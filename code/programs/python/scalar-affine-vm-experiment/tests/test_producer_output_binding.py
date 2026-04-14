@@ -2213,6 +2213,7 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
             owned_root = root / "owned-case"
             base = {
                 "format": "NN59-context-v1",
+                "run_id": "",
                 "source_revision": profile.source_revision,
                 "source_files": [{"path": "synthetic-source.py", "sha256": "b" * 64}],
                 "runtime": "Python 3.13.17",
@@ -2220,6 +2221,10 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
                 "platform": "linux-synthetic",
             }
             provider_rows = []
+            if scenario == "limit_edge":
+                longest_context = {**base, "run_id": "checkpoint-137"}
+                longest_raw = json.dumps(longest_context, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+                base["platform"] += "x" * (4096 - len(longest_raw.encode("utf-8")))
 
             class InertOwnedCase:
                 def __init__(self):
@@ -2262,15 +2267,16 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
                     }
                     if scenario == "late_wrong_run_id":
                         document["run_id"] = "prefix-137"
-                    else:
+                    elif scenario not in {"late_reordered", "late_noncompact"}:
                         field, value = field_values[scenario]
                         document[field] = value
-                serialized = dict(reversed(list(document.items()))) if run_id in {"checkpoint-137", "resumed-run"} else document
-                raw = json.dumps(serialized, separators=(",", ": "), ensure_ascii=False)
-                if run_id == "prefix-137" and scenario == "limit_edge":
-                    raw += " " * (4096 - len(raw.encode("utf-8")))
+                serialized = dict(reversed(list(document.items()))) if scenario == "late_reordered" and run_id == "resumed-run" else document
+                raw = json.dumps(serialized, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
                 if run_id == "prefix-137" and scenario == "over_limit":
-                    raw += " " * (4097 - len(raw.encode("utf-8")))
+                    document["platform"] += "x" * (4097 - len(raw.encode("utf-8")))
+                    raw = json.dumps(document, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+                if run_id == "resumed-run" and scenario == "late_noncompact":
+                    raw += " "
                 provider_rows.append((run_id, raw))
                 return raw
 
@@ -2296,7 +2302,7 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
                 observed["owned_root_exists"] = owned_root.exists()
                 observed["provider_rows"] = list(provider_rows)
 
-    def test_valid_noncompact_contexts_preserve_exact_argv_raw_and_order(self):
+    def test_valid_compact_contexts_preserve_exact_argv_raw_and_order(self):
         for scenario in ("stable", "limit_edge"):
             observed = {}
             with self.subTest(scenario=scenario):
@@ -2317,7 +2323,9 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
                     self.assertEqual(json.loads(raw), expected)
                     self.assertEqual(command["argv"][flag_index:flag_index + 2], ["--context-json", raw])
                 if scenario == "limit_edge":
-                    self.assertEqual(len(rows[3][1].encode("utf-8")), 4096)
+                    self.assertEqual(len(rows[2][1].encode("utf-8")), 4096)
+                    self.assertEqual(json.loads(rows[2][1])["run_id"], "checkpoint-137")
+                    self.assertLessEqual(len(rows[3][1].encode("utf-8")), 4096)
 
     def test_initial_run_id_and_revision_refuse_before_handoff(self):
         cases = (("initial_wrong_run_id", "full-run context run_id"),
@@ -2338,6 +2346,8 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
             ("late_packages", "differs from admitted full-run context"),
             ("late_platform", "differs from admitted full-run context"),
             ("late_wrong_run_id", "run_id mismatch"),
+            ("late_reordered", "differs from admitted full-run context"),
+            ("late_noncompact", "canonical compact JSON"),
             ("over_limit", "4096-byte context limit"),
         )
         for scenario, marker in cases:
