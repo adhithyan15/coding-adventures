@@ -1602,11 +1602,16 @@ def installed_controller(
         def parse_provider_context(raw, expected_run_id, label):
             if type(raw) is not str:
                 raise ValueError(f"{label} context provider must return text")
-            if len(raw.encode("utf-8")) > 4096:
+            if len(raw) > 4096:
+                raise ValueError("installed context exceeds 4096-byte context limit")
+            encoded = raw.encode("utf-8")
+            if len(encoded) > 4096:
                 raise ValueError("installed context exceeds 4096-byte context limit")
             document = json.loads(raw)
             if type(document) is not dict:
                 raise ValueError(f"{label} context must be a JSON object")
+            if raw != compact_bytes(document).decode("utf-8"):
+                raise ValueError(f"{label} context must use canonical compact JSON")
             if document.get("run_id") != expected_run_id:
                 raise ValueError(f"{label} context run_id mismatch")
             return document
