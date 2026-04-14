@@ -553,21 +553,24 @@ production CLI case setup or execute a producer.
 ### Installed command context binding before handoff
 
 The first provider context admitted to the installed plan must be a text JSON
-document no larger than the existing 4096-byte context limit, with the exact
-`full-run` run ID and selected source revision. For each of the four emitted
-train/resume command contexts, require a text JSON document within the same
-limit whose parsed object is exactly the admitted full-run context with only
-`run_id` replaced by that command's intended run ID. Refuse wrong run IDs and
+document within the existing 4096-character and 4096-byte context limits, with
+the exact `full-run` run ID and selected source revision. The input must be the
+canonical compact JSON form accepted by the existing ordered context contract;
+noncompact whitespace, alternate escaping, and reordered fields are refused.
+For each of the four emitted train/resume command contexts, require a text JSON
+document within the same limits whose parsed object, serialized with the
+existing insertion-order `compact_bytes` helper, equals the admitted full-run
+context with only `run_id` replaced by that command's intended run ID. This
+comparison remains type- and key-order-sensitive. Refuse wrong run IDs and
 drift in source revision, source inventory, runtime, package inventory,
 platform, or any other context field before plan/capture handoff. Preserve each
 accepted provider string byte-for-byte in its existing literal
 `--context-json` argv position; do not serialize it again. A refusal uses the
-already owned case cleanup exactly once. Compare parsed documents with the
-existing compact JSON serializer for type-sensitive value equality, so JSON
-booleans, integers and floats cannot compare equal through host-language value
-coercion. The comparison serialization does not replace the raw provider string
-in argv. Inference command context and all existing context/plan formats and
-limits stay unchanged.
+already owned case cleanup exactly once. The comparison serialization does not
+replace the raw provider string in argv. Inference command context and all
+existing context/plan formats and limits stay unchanged. A compact synthetic
+padding case may exercise the 4096-byte size boundary; it does not claim to
+validate a platform value against the full CLI schema.
 
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
