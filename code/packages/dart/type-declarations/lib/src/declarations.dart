@@ -376,9 +376,12 @@ bool _mapsEqual<K, V>(Map<K, V> a, Map<K, V> b) {
 }
 
 int _mapHash<K, V>(Map<K, V> m) {
+  // XOR of per-entry hashes COMMUTES, keeping equal-maps-equal-hashes
+  // regardless of insertion order (Dart maps iterate in insertion
+  // order; chaining Object.hash over entries would not commute).
   var h = 0;
   for (final e in m.entries) {
-    h = Object.hash(h, e.key, e.value);
+    h ^= Object.hash(e.key, e.value);
   }
   return h;
 }
