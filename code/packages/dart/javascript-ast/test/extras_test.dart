@@ -15,8 +15,7 @@ Expression rt(Expression e) =>
 void main() {
   group('uncovered_nodes_roundtrip', () {
     test('regexp_update_new_sequence_yield_await', () {
-      const re = RegExpLiteral(
-          cv: 're.1', pattern: r'\d+', flags: 'gi');
+      const re = RegExpLiteral(cv: 're.1', pattern: r'\d+', flags: 'gi');
       expect(rt(re), re);
       const u = UpdateExpression(
           operator: UpdateOperator.decrement,
@@ -46,8 +45,7 @@ void main() {
       );
       expect(rt(om), om);
       const oc = OptionalCallExpression(
-          callee: Identifier(name: 'f'),
-          arguments: [Identifier(name: 'x')]);
+          callee: Identifier(name: 'f'), arguments: [Identifier(name: 'x')]);
       expect(rt(oc), oc);
       const c = ChainExpression(expression: oc);
       expect(rt(c), c);
@@ -57,19 +55,17 @@ void main() {
       final t = TaggedTemplateExpression(
         cv: 'tt.1',
         tag: const Identifier(name: 'tag'),
-        quasi: TemplateLiteral(quasis: const [
-          TemplateElement(raw: 'x', cooked: 'x', tail: true)
-        ]),
+        quasi: TemplateLiteral(
+            quasis: const [TemplateElement(raw: 'x', cooked: 'x', tail: true)]),
       );
       expect(rt(t), t);
     });
 
     test('rest_param', () {
-      final p = RestParam(const RestElement(
-          cv: 'r.1', argument: Identifier(name: 'rest')));
+      final p = RestParam(
+          const RestElement(cv: 'r.1', argument: Identifier(name: 'rest')));
       final json = jsonEncode(p.toJson());
-      expect(
-          FunctionParam.fromJson(jsonDecode(json)), p);
+      expect(FunctionParam.fromJson(jsonDecode(json)), p);
     });
 
     test('namespace_import_eq', () {
@@ -77,12 +73,11 @@ void main() {
       const b = NamespaceImport(Identifier(name: 'ns'));
       expect(a, b);
       expect(a.hashCode, b.hashCode);
-      expect(a.eqIgnoringCv(
-          const NamespaceImport(Identifier(cv: 'z', name: 'ns'))),
-          isTrue);
       expect(
           a.eqIgnoringCv(
-              const NamespaceImport(Identifier(name: 'm'))),
+              const NamespaceImport(Identifier(cv: 'z', name: 'ns'))),
+          isTrue);
+      expect(a.eqIgnoringCv(const NamespaceImport(Identifier(name: 'm'))),
           isFalse);
     });
 
@@ -93,15 +88,10 @@ void main() {
         generator: false,
         isAsync: false,
       ));
-      expect(
-          ExportDefaultKind.fromJson(jsonDecode(jsonEncode(f.toJson()))),
-          f);
+      expect(ExportDefaultKind.fromJson(jsonDecode(jsonEncode(f.toJson()))), f);
       expect(f.hashCode, f.hashCode);
-      final c = DefaultClass(
-          const ClassDeclaration(id: Identifier(name: 'C')));
-      expect(
-          ExportDefaultKind.fromJson(jsonDecode(jsonEncode(c.toJson()))),
-          c);
+      final c = DefaultClass(const ClassDeclaration(id: Identifier(name: 'C')));
+      expect(ExportDefaultKind.fromJson(jsonDecode(jsonEncode(c.toJson()))), c);
       expect(c.hashCode, c.hashCode);
       expect(c.toString(), contains('DefaultClass'));
     });
@@ -120,16 +110,10 @@ void main() {
     });
 
     test('literal_property_keys', () {
-      const s = StringLiteralKey(
-          StringLiteral(value: 'k', raw: '"k"'));
-      expect(
-          PropertyKey.fromJson(jsonDecode(jsonEncode(s.toJson()))),
-          s);
-      const n =
-          NumericLiteralKey(NumericLiteral(value: 0, raw: '0'));
-      expect(
-          PropertyKey.fromJson(jsonDecode(jsonEncode(n.toJson()))),
-          n);
+      const s = StringLiteralKey(StringLiteral(value: 'k', raw: '"k"'));
+      expect(PropertyKey.fromJson(jsonDecode(jsonEncode(s.toJson()))), s);
+      const n = NumericLiteralKey(NumericLiteral(value: 0, raw: '0'));
+      expect(PropertyKey.fromJson(jsonDecode(jsonEncode(n.toJson()))), n);
     });
 
     test('method_definition_computed_static', () {
@@ -184,9 +168,7 @@ void main() {
       ));
       expect(f.hashCode, f.hashCode);
       expect(f.toString(), contains('FieldMember'));
-      expect(
-          ClassMember.fromJson(jsonDecode(jsonEncode(f.toJson()))),
-          f);
+      expect(ClassMember.fromJson(jsonDecode(jsonEncode(f.toJson()))), f);
       expect(
           f.eqIgnoringCv(FieldMember(PropertyDefinition(
             key: const IdentifierKey(Identifier(name: 'x')),
@@ -199,20 +181,14 @@ void main() {
 
     test('block_body_eq', () {
       const a = BlockBody(BlockStatement());
-      expect(
-          a.eqIgnoringCv(
-              const BlockBody(BlockStatement(cv: 'z'))),
-          isTrue);
+      expect(a.eqIgnoringCv(const BlockBody(BlockStatement(cv: 'z'))), isTrue);
     });
 
     test('declaration_item_program', () {
       final p = Program(
         version: EsVersion.es2025,
         sourceType: SourceType.module,
-        body: [
-          DeclarationItem(
-              VariableDeclaration(kind: VarKind.const_))
-        ],
+        body: [DeclarationItem(VariableDeclaration(kind: VarKind.const_))],
       );
       expect(Program.fromJsonString(p.toJsonString()), p);
     });
@@ -222,11 +198,8 @@ void main() {
     test('helper_type_errors', () {
       // cv must be a string.
       expect(
-          () => Expression.fromJson({
-                'type': 'Identifier',
-                'cv': 42,
-                'name': 'x'
-              }),
+          () => Expression.fromJson(
+              {'type': 'Identifier', 'cv': 42, 'name': 'x'}),
           throwsA(isA<AstFormatException>()));
       // bool fields reject non-bools.
       expect(
@@ -243,17 +216,14 @@ void main() {
               {'type': 'NumericLiteral', 'value': 'x', 'raw': 'x'}),
           throwsA(isA<AstFormatException>()));
       // missing required keys.
-      expect(
-          () => Expression.fromJson({'type': 'Identifier'}),
+      expect(() => Expression.fromJson({'type': 'Identifier'}),
           throwsA(isA<AstFormatException>()));
       expect(() => Expression.fromJson({'name': 'x'}),
           throwsA(isA<AstFormatException>()));
-      expect(() => Expression.fromJson([]),
-          throwsA(isA<AstFormatException>()));
-      expect(() => Statement.fromJson([]),
-          throwsA(isA<AstFormatException>()));
-      expect(() => Declaration.fromJson([]),
-          throwsA(isA<AstFormatException>()));
+      expect(() => Expression.fromJson([]), throwsA(isA<AstFormatException>()));
+      expect(() => Statement.fromJson([]), throwsA(isA<AstFormatException>()));
+      expect(
+          () => Declaration.fromJson([]), throwsA(isA<AstFormatException>()));
     });
 
     test('array_shape_errors', () {
@@ -290,31 +260,23 @@ void main() {
             reason: bad);
       }
       expect(
-          () => SwitchCase.fromJson(jsonDecode(
-                  '{"test":null,"consequent":{}}')
+          () => SwitchCase.fromJson(jsonDecode('{"test":null,"consequent":{}}')
               as Map<String, Object?>),
           throwsA(isA<AstFormatException>()));
     });
 
     test('unknown_tags_rejected', () {
-      expect(
-          () => Expression.fromJson({'type': 'Nope'}),
+      expect(() => Expression.fromJson({'type': 'Nope'}),
           throwsA(isA<AstFormatException>()));
-      expect(
-          () => Statement.fromJson({'type': 'Nope'}),
+      expect(() => Statement.fromJson({'type': 'Nope'}),
           throwsA(isA<AstFormatException>()));
-      expect(
-          () => Declaration.fromJson({'type': 'Nope'}),
+      expect(() => Declaration.fromJson({'type': 'Nope'}),
           throwsA(isA<AstFormatException>()));
-      expect(
-          () => ClassMember.fromJson({'type': 'Nope'}),
+      expect(() => ClassMember.fromJson({'type': 'Nope'}),
           throwsA(isA<AstFormatException>()));
-      expect(
-          () => ImportSpecifier.fromJson({'type': 'Nope'}),
+      expect(() => ImportSpecifier.fromJson({'type': 'Nope'}),
           throwsA(isA<AstFormatException>()));
-      expect(
-          () =>
-              ProgramItem.fromJson({'type': 'Nope'}),
+      expect(() => ProgramItem.fromJson({'type': 'Nope'}),
           throwsA(isA<AstFormatException>()));
     });
 
@@ -340,19 +302,18 @@ void main() {
               }),
           throwsA(isA<AstFormatException>()));
       // reqField missing-key arm.
-      expect(() => FunctionParam.fromJson({}),
-          throwsA(isA<AstFormatException>()));
+      expect(
+          () => FunctionParam.fromJson({}), throwsA(isA<AstFormatException>()));
       // Untagged fallthrough with no usable shape.
-      expect(() => PropertyKey.fromJson({}),
-          throwsA(isA<AstFormatException>()));
+      expect(
+          () => PropertyKey.fromJson({}), throwsA(isA<AstFormatException>()));
     });
   });
 
   group('residue_roundtrips', () {
     test('spread_element_via_expression_dispatch', () {
       const s = SpreadElement(argument: Identifier(name: 'a'));
-      expect(
-          Expression.fromJson(jsonDecode(s.toJsonString())), s);
+      expect(Expression.fromJson(jsonDecode(s.toJsonString())), s);
     });
 
     test('class_expression_with_id_and_superclass', () {
@@ -360,17 +321,106 @@ void main() {
         id: Identifier(name: 'C'),
         superClass: Identifier(name: 'B'),
       );
-      expect(
-          Expression.fromJson(jsonDecode(c.toJsonString())), c);
+      expect(Expression.fromJson(jsonDecode(c.toJsonString())), c);
     });
 
     test('rest_param_eq_true', () {
-      const a = RestParam(
-          RestElement(argument: Identifier(name: 'r')));
+      const a = RestParam(RestElement(argument: Identifier(name: 'r')));
       expect(
-          a.eqIgnoringCv(const RestParam(RestElement(
-              cv: 'z', argument: Identifier(name: 'r')))),
+          a.eqIgnoringCv(const RestParam(
+              RestElement(cv: 'z', argument: Identifier(name: 'r')))),
           isTrue);
+    });
+
+    test('deep_nesting_fails_closed', () {
+      // 5000-deep hostile maps: AstFormatException, never
+      // StackOverflowError (direct maps and JSON text alike).
+      Map<String, Object?> deep(int n) {
+        Map<String, Object?> m = {'type': 'Identifier', 'name': 'x'};
+        for (var i = 0; i < n; i++) {
+          m = {
+            'type': 'UnaryExpression',
+            'operator': '!',
+            'prefix': true,
+            'argument': m,
+          };
+        }
+        return m;
+      }
+
+      expect(() => Expression.fromJson(deep(5000)),
+          throwsA(isA<AstFormatException>()));
+      // Same via JSON text (built as a string: jsonEncode itself
+      // recurses and would overflow first on a 5000-deep map).
+      final open =
+          '{"type":"UnaryExpression","operator":"!","prefix":true,"argument":';
+      final text =
+          '${open * 5000}{"type":"Identifier","name":"x"}${'}' * 5000}';
+      expect(() => Expression.fromJsonString(text),
+          throwsA(isA<AstFormatException>()));
+      // Reasonable depth still parses.
+      expect((Expression.fromJson(deep(100)) as UnaryExpression).operator,
+          UnaryOperator.not);
+    });
+
+    test('cyclic_maps_fail_closed', () {
+      // A hand-built cyclic decoded map (jsonDecode output is always
+      // acyclic, but fromJson takes Maps directly).
+      final m = <String, Object?>{
+        'type': 'UnaryExpression',
+        'operator': '!',
+        'prefix': true,
+      };
+      m['argument'] = m;
+      expect(() => Expression.fromJson(m), throwsA(isA<AstFormatException>()));
+    });
+
+    test('error_messages_stay_bounded', () {
+      // A 6000-deep map as an offending value: the error message
+      // must not render it (that alone would stack-overflow).
+      Map<String, Object?> deep(int n) {
+        Map<String, Object?> m = {'leaf': true};
+        for (var i = 0; i < n; i++) {
+          m = {'nest': m};
+        }
+        return m;
+      }
+
+      try {
+        Expression.fromJson({
+          'type': 'BooleanLiteral',
+          'value': deep(6000),
+        });
+        fail('must throw');
+      } on AstFormatException catch (e) {
+        expect(e.message.length, lessThan(500));
+      }
+      // A 10KB tag string is truncated the same way.
+      try {
+        Expression.fromJson({'type': 'x' * 10000});
+        fail('must throw');
+      } on AstFormatException catch (e) {
+        expect(e.message.length, lessThan(500));
+      }
+    });
+
+    test('non_finite_numbers_rejected', () {
+      // 1e400 decodes to Infinity; the reference can never emit it.
+      expect(
+          () => Expression.fromJsonString(
+              '{"type":"NumericLiteral","value":1e400,"raw":"1e400"}'),
+          throwsA(isA<AstFormatException>()));
+      expect(
+          () => Expression.fromJson({
+                'type': 'NumericLiteral',
+                'value': double.infinity,
+                'raw': '1e400'
+              }),
+          throwsA(isA<AstFormatException>()));
+      expect(
+          () => Expression.fromJson(
+              {'type': 'NumericLiteral', 'value': double.nan, 'raw': 'NaN'}),
+          throwsA(isA<AstFormatException>()));
     });
 
     test('default_function_and_class_eq_true', () {
@@ -391,8 +441,8 @@ void main() {
           isTrue);
       const c = DefaultClass(ClassDeclaration(id: Identifier(name: 'C')));
       expect(
-          c.eqIgnoringCv(const DefaultClass(ClassDeclaration(
-              cv: 'z', id: Identifier(name: 'C')))),
+          c.eqIgnoringCv(const DefaultClass(
+              ClassDeclaration(cv: 'z', id: Identifier(name: 'C')))),
           isTrue);
     });
   });

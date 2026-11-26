@@ -6,6 +6,13 @@
 /// serialize to ESTree-canonical strings (`"=="`, `"==="`, `"&&"`).
 /// Docs below keep the shape/wire contracts; emitter/precedence
 /// essays from the reference are trimmed (no Dart emitter exists).
+///
+/// Ownership: node fields are final, but component `List`s stay
+/// growable (Dart has no `const`-compatible freeze). Do not mutate
+/// a node's lists after construction — cyclic structures recurse
+/// `toJson`/`==`/`hashCode`/`eqIgnoringCv` until [StackOverflowError]
+/// (untrusted JSON cannot induce one: `fromJson` builds fresh
+/// bottom-up lists, and decoded JSON is always acyclic).
 library;
 
 import 'dart:convert';
@@ -23,18 +30,55 @@ class AstFormatException extends FormatException {
   AstFormatException(super.message);
 }
 
+/// Maximum `fromJson` nesting depth. Every factory call consumes
+/// one level, so ~170–250 AST levels fit (each level costs 2–3
+/// calls: dispatcher plus payload, plus the tagged-statement hop).
+/// Far above any legitimate tree, and 8× below `hashCode`'s ~4k
+/// overflow floor — so every parseable tree is safely hashable,
+/// comparable, and serializable. Deeper input fails closed with
+/// [AstFormatException], never [StackOverflowError] (the reference
+/// relies on serde_json's own 128-level limit for the same).
+const int maxJsonDepth = 512;
+
+/// Consume one nesting level, throwing past [maxJsonDepth].
+int nestDepth(int depth) {
+  final next = depth + 1;
+  if (next > maxJsonDepth) {
+    throw AstFormatException('nesting too deep (over $maxJsonDepth)');
+  }
+  return next;
+}
+
+/// Bounded rendering of a hostile JSON value for error messages.
+/// Never recurses into values (a cyclic or 10k-deep offending value
+/// must not blow up message construction) and never emits more than
+/// ~70 characters.
+String describeJson(Object? v) {
+  if (v == null) return 'null';
+  if (v is String) {
+    final s = v.length > 60 ? '${v.substring(0, 60)}...' : v;
+    return '"$s"';
+  }
+  if (v is num || v is bool) return '$v';
+  if (v is List) return 'array(length ${v.length})';
+  if (v is Map) return 'object(${v.length} keys)';
+  return v.runtimeType.toString();
+}
+
 /// Decode a JSON object map, throwing [AstFormatException] on any
 /// other shape.
 Map<String, Object?> asObject(Object? json, String what) {
   if (json is Map<String, Object?>) return json;
-  throw AstFormatException('expected object for $what, got $json');
+  throw AstFormatException(
+      'expected object for $what, got ${describeJson(json)}');
 }
 
 /// Read a required string field.
 String reqString(Map<String, Object?> json, String key, String what) {
   final v = json[key];
   if (v is String) return v;
-  throw AstFormatException('expected string $key in $what, got $v');
+  throw AstFormatException(
+      'expected string $key in $what, got ${describeJson(v)}');
 }
 
 /// Read an optional CV id (missing or null both mean untraced).
@@ -42,44 +86,59 @@ CvId? optCv(Map<String, Object?> json) {
   final v = json['cv'];
   if (v == null) return null;
   if (v is String) return v;
-  throw AstFormatException('expected string cv, got $v');
+  throw AstFormatException('expected string cv, got ${describeJson(v)}');
 }
 
 /// Read a required bool field.
 bool reqBool(Map<String, Object?> json, String key, String what) {
   final v = json[key];
   if (v is bool) return v;
-  throw AstFormatException('expected bool $key in $what, got $v');
+  throw AstFormatException(
+      'expected bool $key in $what, got ${describeJson(v)}');
 }
 
 /// Read a required double field (ints widen, as in serde_json).
+/// Non-finite values are refused: serde_json can never emit them,
+/// so no legitimate wire data is lost, and accepting would only move
+/// the failure to `toJsonString` as an undocumented error.
 double reqDouble(Map<String, Object?> json, String key, String what) {
   final v = json[key];
-  if (v is num) return v.toDouble();
-  throw AstFormatException('expected number $key in $what, got $v');
+  if (v is num) {
+    final d = v.toDouble();
+    if (d.isFinite) return d;
+    throw AstFormatException('non-finite number $key in $what');
+  }
+  throw AstFormatException(
+      'expected number $key in $what, got ${describeJson(v)}');
 }
 
-/// Read a required nested expression field.
-Expression reqExpr(Map<String, Object?> json, String key, String what) {
+/// Read a required nested expression field. [depth] is required (no
+/// default) so the compiler rejects any call site that would
+/// silently reset the nesting budget.
+Expression reqExpr(
+    Map<String, Object?> json, String key, String what, int depth) {
   if (!json.containsKey(key)) {
     throw AstFormatException('missing $key in $what');
   }
-  return Expression.fromJson(json[key]);
+  return Expression.fromJson(json[key], depth);
 }
 
 /// Read an optional nested expression field (missing and null both
 /// mean absent; present-but-malformed throws).
-Expression? optExpr(Map<String, Object?> json, String key) {
+Expression? optExpr(Map<String, Object?> json, String key, int depth) {
   if (!json.containsKey(key) || json[key] == null) return null;
-  return Expression.fromJson(json[key]);
+  return Expression.fromJson(json[key], depth);
 }
 
-/// Read a required expression list field.
+/// Read a required expression list field. Siblings share [depth].
 List<Expression> reqExprList(
-    Map<String, Object?> json, String key, String what) {
+    Map<String, Object?> json, String key, String what, int depth) {
   final v = json[key];
-  if (v is List) return [for (final e in v) Expression.fromJson(e)];
-  throw AstFormatException('expected array $key in $what, got $v');
+  if (v is List) {
+    return [for (final e in v) Expression.fromJson(e, depth)];
+  }
+  throw AstFormatException(
+      'expected array $key in $what, got ${describeJson(v)}');
 }
 
 /// Bit-exact double equality: NaN is unequal to itself, +0 and -0
@@ -102,84 +161,86 @@ sealed class Expression {
 
   Map<String, Object?> toJson();
 
-  factory Expression.fromJson(Object? json) {
+  factory Expression.fromJson(Object? json, [int depth = 0]) {
+    depth = nestDepth(depth);
     final map = asObject(json, 'Expression');
     final type = reqString(map, 'type', 'Expression');
     switch (type) {
       case 'Identifier':
-        return Identifier.fromJson(map);
+        return Identifier.fromJson(map, depth);
       case 'NumericLiteral':
-        return NumericLiteral.fromJson(map);
+        return NumericLiteral.fromJson(map, depth);
       case 'StringLiteral':
-        return StringLiteral.fromJson(map);
+        return StringLiteral.fromJson(map, depth);
       case 'BooleanLiteral':
-        return BooleanLiteral.fromJson(map);
+        return BooleanLiteral.fromJson(map, depth);
       case 'NullLiteral':
-        return NullLiteral.fromJson(map);
+        return NullLiteral.fromJson(map, depth);
       case 'BigIntLiteral':
-        return BigIntLiteral.fromJson(map);
+        return BigIntLiteral.fromJson(map, depth);
       case 'UndefinedLiteral':
-        return UndefinedLiteral.fromJson(map);
+        return UndefinedLiteral.fromJson(map, depth);
       case 'RegExpLiteral':
-        return RegExpLiteral.fromJson(map);
+        return RegExpLiteral.fromJson(map, depth);
       case 'BinaryExpression':
-        return BinaryExpression.fromJson(map);
+        return BinaryExpression.fromJson(map, depth);
       case 'LogicalExpression':
-        return LogicalExpression.fromJson(map);
+        return LogicalExpression.fromJson(map, depth);
       case 'UnaryExpression':
-        return UnaryExpression.fromJson(map);
+        return UnaryExpression.fromJson(map, depth);
       case 'AssignmentExpression':
-        return AssignmentExpression.fromJson(map);
+        return AssignmentExpression.fromJson(map, depth);
       case 'ConditionalExpression':
-        return ConditionalExpression.fromJson(map);
+        return ConditionalExpression.fromJson(map, depth);
       case 'CallExpression':
-        return CallExpression.fromJson(map);
+        return CallExpression.fromJson(map, depth);
       case 'MemberExpression':
-        return MemberExpression.fromJson(map);
+        return MemberExpression.fromJson(map, depth);
       case 'OptionalMemberExpression':
-        return OptionalMemberExpression.fromJson(map);
+        return OptionalMemberExpression.fromJson(map, depth);
       case 'OptionalCallExpression':
-        return OptionalCallExpression.fromJson(map);
+        return OptionalCallExpression.fromJson(map, depth);
       case 'ChainExpression':
-        return ChainExpression.fromJson(map);
+        return ChainExpression.fromJson(map, depth);
       case 'ArrayExpression':
-        return ArrayExpression.fromJson(map);
+        return ArrayExpression.fromJson(map, depth);
       case 'ObjectExpression':
-        return ObjectExpression.fromJson(map);
+        return ObjectExpression.fromJson(map, depth);
       case 'FunctionExpression':
-        return FunctionExpression.fromJson(map);
+        return FunctionExpression.fromJson(map, depth);
       case 'ArrowFunctionExpression':
-        return ArrowFunctionExpression.fromJson(map);
+        return ArrowFunctionExpression.fromJson(map, depth);
       case 'ClassExpression':
-        return ClassExpression.fromJson(map);
+        return ClassExpression.fromJson(map, depth);
       case 'TemplateLiteral':
-        return TemplateLiteral.fromJson(map);
+        return TemplateLiteral.fromJson(map, depth);
       case 'UpdateExpression':
-        return UpdateExpression.fromJson(map);
+        return UpdateExpression.fromJson(map, depth);
       case 'NewExpression':
-        return NewExpression.fromJson(map);
+        return NewExpression.fromJson(map, depth);
       case 'SequenceExpression':
-        return SequenceExpression.fromJson(map);
+        return SequenceExpression.fromJson(map, depth);
       case 'TaggedTemplateExpression':
-        return TaggedTemplateExpression.fromJson(map);
+        return TaggedTemplateExpression.fromJson(map, depth);
       case 'SpreadElement':
-        return SpreadElement.fromJson(map);
+        return SpreadElement.fromJson(map, depth);
       case 'YieldExpression':
-        return YieldExpression.fromJson(map);
+        return YieldExpression.fromJson(map, depth);
       case 'AwaitExpression':
-        return AwaitExpression.fromJson(map);
+        return AwaitExpression.fromJson(map, depth);
       case 'ThisExpression':
-        return ThisExpression.fromJson(map);
+        return ThisExpression.fromJson(map, depth);
       case 'Super':
-        return Super.fromJson(map);
+        return Super.fromJson(map, depth);
       case 'NewTarget':
-        return NewTarget.fromJson(map);
+        return NewTarget.fromJson(map, depth);
       case 'ImportMeta':
-        return ImportMeta.fromJson(map);
+        return ImportMeta.fromJson(map, depth);
       case 'ImportExpression':
-        return ImportExpression.fromJson(map);
+        return ImportExpression.fromJson(map, depth);
       default:
-        throw AstFormatException('unknown Expression type: $type');
+        throw AstFormatException(
+            'unknown Expression type: ${describeJson(type)}');
     }
   }
 
@@ -221,7 +282,7 @@ final class Identifier extends Expression {
         'name': name,
       };
 
-  factory Identifier.fromJson(Map<String, Object?> json) =>
+  factory Identifier.fromJson(Map<String, Object?> json, [int depth = 0]) =>
       Identifier(cv: optCv(json), name: reqString(json, 'name', 'Identifier'));
 }
 
@@ -260,7 +321,8 @@ final class NumericLiteral extends Expression {
         'raw': raw,
       };
 
-  factory NumericLiteral.fromJson(Map<String, Object?> json) => NumericLiteral(
+  factory NumericLiteral.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      NumericLiteral(
         cv: optCv(json),
         value: reqDouble(json, 'value', 'NumericLiteral'),
         raw: reqString(json, 'raw', 'NumericLiteral'),
@@ -301,7 +363,8 @@ final class StringLiteral extends Expression {
         'raw': raw,
       };
 
-  factory StringLiteral.fromJson(Map<String, Object?> json) => StringLiteral(
+  factory StringLiteral.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      StringLiteral(
         cv: optCv(json),
         value: reqString(json, 'value', 'StringLiteral'),
         raw: reqString(json, 'raw', 'StringLiteral'),
@@ -345,7 +408,8 @@ final class RegExpLiteral extends Expression {
         'flags': flags,
       };
 
-  factory RegExpLiteral.fromJson(Map<String, Object?> json) => RegExpLiteral(
+  factory RegExpLiteral.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      RegExpLiteral(
         cv: optCv(json),
         pattern: reqString(json, 'pattern', 'RegExpLiteral'),
         flags: reqString(json, 'flags', 'RegExpLiteral'),
@@ -380,7 +444,8 @@ final class BooleanLiteral extends Expression {
         'value': value,
       };
 
-  factory BooleanLiteral.fromJson(Map<String, Object?> json) => BooleanLiteral(
+  factory BooleanLiteral.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      BooleanLiteral(
         cv: optCv(json),
         value: reqBool(json, 'value', 'BooleanLiteral'),
       );
@@ -410,7 +475,7 @@ final class NullLiteral extends Expression {
         if (cv != null) 'cv': cv,
       };
 
-  factory NullLiteral.fromJson(Map<String, Object?> json) =>
+  factory NullLiteral.fromJson(Map<String, Object?> json, [int depth = 0]) =>
       NullLiteral(cv: optCv(json));
 }
 
@@ -439,7 +504,8 @@ final class UndefinedLiteral extends Expression {
         if (cv != null) 'cv': cv,
       };
 
-  factory UndefinedLiteral.fromJson(Map<String, Object?> json) =>
+  factory UndefinedLiteral.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       UndefinedLiteral(cv: optCv(json));
 }
 
@@ -478,7 +544,8 @@ final class BigIntLiteral extends Expression {
         'raw': raw,
       };
 
-  factory BigIntLiteral.fromJson(Map<String, Object?> json) => BigIntLiteral(
+  factory BigIntLiteral.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      BigIntLiteral(
         cv: optCv(json),
         value: reqString(json, 'value', 'BigIntLiteral'),
         raw: reqString(json, 'raw', 'BigIntLiteral'),
@@ -529,13 +596,14 @@ final class BinaryExpression extends Expression {
         'right': right.toJson(),
       };
 
-  factory BinaryExpression.fromJson(Map<String, Object?> json) =>
+  factory BinaryExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       BinaryExpression(
         cv: optCv(json),
         operator: BinaryOperator.fromWire(
             reqString(json, 'operator', 'BinaryExpression')),
-        left: reqExpr(json, 'left', 'BinaryExpression'),
-        right: reqExpr(json, 'right', 'BinaryExpression'),
+        left: reqExpr(json, 'left', 'BinaryExpression', depth),
+        right: reqExpr(json, 'right', 'BinaryExpression', depth),
       );
 }
 
@@ -622,13 +690,14 @@ final class LogicalExpression extends Expression {
         'right': right.toJson(),
       };
 
-  factory LogicalExpression.fromJson(Map<String, Object?> json) =>
+  factory LogicalExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       LogicalExpression(
         cv: optCv(json),
         operator: LogicalOperator.fromWire(
             reqString(json, 'operator', 'LogicalExpression')),
-        left: reqExpr(json, 'left', 'LogicalExpression'),
-        right: reqExpr(json, 'right', 'LogicalExpression'),
+        left: reqExpr(json, 'left', 'LogicalExpression', depth),
+        right: reqExpr(json, 'right', 'LogicalExpression', depth),
       );
 }
 
@@ -694,13 +763,14 @@ final class UnaryExpression extends Expression {
         'argument': argument.toJson(),
       };
 
-  factory UnaryExpression.fromJson(Map<String, Object?> json) =>
+  factory UnaryExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       UnaryExpression(
         cv: optCv(json),
         operator: UnaryOperator.fromWire(
             reqString(json, 'operator', 'UnaryExpression')),
         prefix: reqBool(json, 'prefix', 'UnaryExpression'),
-        argument: reqExpr(json, 'argument', 'UnaryExpression'),
+        argument: reqExpr(json, 'argument', 'UnaryExpression', depth),
       );
 }
 
@@ -771,13 +841,14 @@ final class UpdateExpression extends Expression {
         'argument': argument.toJson(),
       };
 
-  factory UpdateExpression.fromJson(Map<String, Object?> json) =>
+  factory UpdateExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       UpdateExpression(
         cv: optCv(json),
         operator: UpdateOperator.fromWire(
             reqString(json, 'operator', 'UpdateExpression')),
         prefix: reqBool(json, 'prefix', 'UpdateExpression'),
-        argument: reqExpr(json, 'argument', 'UpdateExpression'),
+        argument: reqExpr(json, 'argument', 'UpdateExpression', depth),
       );
 }
 
@@ -841,13 +912,14 @@ final class AssignmentExpression extends Expression {
         'right': right.toJson(),
       };
 
-  factory AssignmentExpression.fromJson(Map<String, Object?> json) =>
+  factory AssignmentExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       AssignmentExpression(
         cv: optCv(json),
         operator: AssignmentOperator.fromWire(
             reqString(json, 'operator', 'AssignmentExpression')),
-        left: AssignmentTarget.fromJson(reqField(json, 'left')),
-        right: reqExpr(json, 'right', 'AssignmentExpression'),
+        left: AssignmentTarget.fromJson(reqField(json, 'left'), depth),
+        right: reqExpr(json, 'right', 'AssignmentExpression', depth),
       );
 }
 
@@ -900,13 +972,13 @@ sealed class AssignmentTarget {
 
   Map<String, Object?> toJson();
 
-  factory AssignmentTarget.fromJson(Object? json) {
+  factory AssignmentTarget.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'AssignmentTarget');
     // Order mirrors serde's untagged try-order: Identifier first.
     if (map.containsKey('name')) {
-      return IdentifierTarget(Identifier.fromJson(map));
+      return IdentifierTarget(Identifier.fromJson(map, depth));
     }
-    return MemberTarget(MemberExpression.fromJson(map));
+    return MemberTarget(MemberExpression.fromJson(map, depth));
   }
 }
 
@@ -1009,12 +1081,13 @@ final class ConditionalExpression extends Expression {
         'alternate': alternate.toJson(),
       };
 
-  factory ConditionalExpression.fromJson(Map<String, Object?> json) =>
+  factory ConditionalExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ConditionalExpression(
         cv: optCv(json),
-        test: reqExpr(json, 'test', 'ConditionalExpression'),
-        consequent: reqExpr(json, 'consequent', 'ConditionalExpression'),
-        alternate: reqExpr(json, 'alternate', 'ConditionalExpression'),
+        test: reqExpr(json, 'test', 'ConditionalExpression', depth),
+        consequent: reqExpr(json, 'consequent', 'ConditionalExpression', depth),
+        alternate: reqExpr(json, 'alternate', 'ConditionalExpression', depth),
       );
 }
 
@@ -1054,10 +1127,11 @@ final class CallExpression extends Expression {
         'arguments': [for (final a in arguments) a.toJson()],
       };
 
-  factory CallExpression.fromJson(Map<String, Object?> json) => CallExpression(
+  factory CallExpression.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      CallExpression(
         cv: optCv(json),
-        callee: reqExpr(json, 'callee', 'CallExpression'),
-        arguments: reqExprList(json, 'arguments', 'CallExpression'),
+        callee: reqExpr(json, 'callee', 'CallExpression', depth),
+        arguments: reqExprList(json, 'arguments', 'CallExpression', depth),
       );
 }
 
@@ -1099,10 +1173,11 @@ final class NewExpression extends Expression {
         'arguments': [for (final a in arguments) a.toJson()],
       };
 
-  factory NewExpression.fromJson(Map<String, Object?> json) => NewExpression(
+  factory NewExpression.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      NewExpression(
         cv: optCv(json),
-        callee: reqExpr(json, 'callee', 'NewExpression'),
-        arguments: reqExprList(json, 'arguments', 'NewExpression'),
+        callee: reqExpr(json, 'callee', 'NewExpression', depth),
+        arguments: reqExprList(json, 'arguments', 'NewExpression', depth),
       );
 }
 
@@ -1138,10 +1213,12 @@ final class SequenceExpression extends Expression {
         'expressions': [for (final e in expressions) e.toJson()],
       };
 
-  factory SequenceExpression.fromJson(Map<String, Object?> json) =>
+  factory SequenceExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       SequenceExpression(
         cv: optCv(json),
-        expressions: reqExprList(json, 'expressions', 'SequenceExpression'),
+        expressions:
+            reqExprList(json, 'expressions', 'SequenceExpression', depth),
       );
 }
 
@@ -1175,9 +1252,10 @@ final class SpreadElement extends Expression {
         'argument': argument.toJson(),
       };
 
-  factory SpreadElement.fromJson(Map<String, Object?> json) => SpreadElement(
+  factory SpreadElement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      SpreadElement(
         cv: optCv(json),
-        argument: reqExpr(json, 'argument', 'SpreadElement'),
+        argument: reqExpr(json, 'argument', 'SpreadElement', depth),
       );
 }
 
@@ -1217,11 +1295,12 @@ final class YieldExpression extends Expression {
         if (argument != null) 'argument': argument!.toJson(),
       };
 
-  factory YieldExpression.fromJson(Map<String, Object?> json) =>
+  factory YieldExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       YieldExpression(
         cv: optCv(json),
         delegate: reqBool(json, 'delegate', 'YieldExpression'),
-        argument: optExpr(json, 'argument'),
+        argument: optExpr(json, 'argument', depth),
       );
 }
 
@@ -1254,10 +1333,11 @@ final class AwaitExpression extends Expression {
         'argument': argument.toJson(),
       };
 
-  factory AwaitExpression.fromJson(Map<String, Object?> json) =>
+  factory AwaitExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       AwaitExpression(
         cv: optCv(json),
-        argument: reqExpr(json, 'argument', 'AwaitExpression'),
+        argument: reqExpr(json, 'argument', 'AwaitExpression', depth),
       );
 }
 
@@ -1290,10 +1370,11 @@ final class ImportExpression extends Expression {
         'source': source.toJson(),
       };
 
-  factory ImportExpression.fromJson(Map<String, Object?> json) =>
+  factory ImportExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ImportExpression(
         cv: optCv(json),
-        source: reqExpr(json, 'source', 'ImportExpression'),
+        source: reqExpr(json, 'source', 'ImportExpression', depth),
       );
 }
 
@@ -1321,7 +1402,7 @@ final class ThisExpression extends Expression {
         if (cv != null) 'cv': cv,
       };
 
-  factory ThisExpression.fromJson(Map<String, Object?> json) =>
+  factory ThisExpression.fromJson(Map<String, Object?> json, [int depth = 0]) =>
       ThisExpression(cv: optCv(json));
 }
 
@@ -1349,7 +1430,8 @@ final class Super extends Expression {
         if (cv != null) 'cv': cv,
       };
 
-  factory Super.fromJson(Map<String, Object?> json) => Super(cv: optCv(json));
+  factory Super.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      Super(cv: optCv(json));
 }
 
 /// The `new.target` meta-property. An atomic leaf despite its
@@ -1377,7 +1459,7 @@ final class NewTarget extends Expression {
         if (cv != null) 'cv': cv,
       };
 
-  factory NewTarget.fromJson(Map<String, Object?> json) =>
+  factory NewTarget.fromJson(Map<String, Object?> json, [int depth = 0]) =>
       NewTarget(cv: optCv(json));
 }
 
@@ -1406,7 +1488,7 @@ final class ImportMeta extends Expression {
         if (cv != null) 'cv': cv,
       };
 
-  factory ImportMeta.fromJson(Map<String, Object?> json) =>
+  factory ImportMeta.fromJson(Map<String, Object?> json, [int depth = 0]) =>
       ImportMeta(cv: optCv(json));
 }
 
@@ -1454,11 +1536,12 @@ final class MemberExpression extends Expression {
         'computed': computed,
       };
 
-  factory MemberExpression.fromJson(Map<String, Object?> json) =>
+  factory MemberExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       MemberExpression(
         cv: optCv(json),
-        object: reqExpr(json, 'object', 'MemberExpression'),
-        property: reqExpr(json, 'property', 'MemberExpression'),
+        object: reqExpr(json, 'object', 'MemberExpression', depth),
+        property: reqExpr(json, 'property', 'MemberExpression', depth),
         computed: reqBool(json, 'computed', 'MemberExpression'),
       );
 }
@@ -1508,11 +1591,12 @@ final class OptionalMemberExpression extends Expression {
         'computed': computed,
       };
 
-  factory OptionalMemberExpression.fromJson(Map<String, Object?> json) =>
+  factory OptionalMemberExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       OptionalMemberExpression(
         cv: optCv(json),
-        object: reqExpr(json, 'object', 'OptionalMemberExpression'),
-        property: reqExpr(json, 'property', 'OptionalMemberExpression'),
+        object: reqExpr(json, 'object', 'OptionalMemberExpression', depth),
+        property: reqExpr(json, 'property', 'OptionalMemberExpression', depth),
         computed: reqBool(json, 'computed', 'OptionalMemberExpression'),
       );
 }
@@ -1554,11 +1638,13 @@ final class OptionalCallExpression extends Expression {
         'arguments': [for (final a in arguments) a.toJson()],
       };
 
-  factory OptionalCallExpression.fromJson(Map<String, Object?> json) =>
+  factory OptionalCallExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       OptionalCallExpression(
         cv: optCv(json),
-        callee: reqExpr(json, 'callee', 'OptionalCallExpression'),
-        arguments: reqExprList(json, 'arguments', 'OptionalCallExpression'),
+        callee: reqExpr(json, 'callee', 'OptionalCallExpression', depth),
+        arguments:
+            reqExprList(json, 'arguments', 'OptionalCallExpression', depth),
       );
 }
 
@@ -1593,10 +1679,11 @@ final class ChainExpression extends Expression {
         'expression': expression.toJson(),
       };
 
-  factory ChainExpression.fromJson(Map<String, Object?> json) =>
+  factory ChainExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ChainExpression(
         cv: optCv(json),
-        expression: reqExpr(json, 'expression', 'ChainExpression'),
+        expression: reqExpr(json, 'expression', 'ChainExpression', depth),
       );
 }
 
@@ -1633,15 +1720,17 @@ final class ArrayExpression extends Expression {
         'elements': [for (final e in elements) e?.toJson()],
       };
 
-  factory ArrayExpression.fromJson(Map<String, Object?> json) {
+  factory ArrayExpression.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final v = json['elements'];
     if (v is! List) {
       throw AstFormatException(
-          'expected array elements in ArrayExpression, got $v');
+          'expected array elements in ArrayExpression, got \${describeJson(v)}');
     }
     return ArrayExpression(
       cv: optCv(json),
-      elements: [for (final e in v) e == null ? null : Expression.fromJson(e)],
+      elements: [
+        for (final e in v) e == null ? null : Expression.fromJson(e, depth)
+      ],
     );
   }
 }
@@ -1678,15 +1767,16 @@ final class ObjectExpression extends Expression {
         'properties': [for (final p in properties) p.toJson()],
       };
 
-  factory ObjectExpression.fromJson(Map<String, Object?> json) {
+  factory ObjectExpression.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final v = json['properties'];
     if (v is! List) {
       throw AstFormatException(
-          'expected array properties in ObjectExpression, got $v');
+          'expected array properties in ObjectExpression, got \${describeJson(v)}');
     }
     return ObjectExpression(
       cv: optCv(json),
-      properties: [for (final e in v) ObjectMember.fromJson(e)],
+      properties: [for (final e in v) ObjectMember.fromJson(e, depth)],
     );
   }
 }
@@ -1701,14 +1791,14 @@ sealed class ObjectMember {
 
   Map<String, Object?> toJson();
 
-  factory ObjectMember.fromJson(Object? json) {
+  factory ObjectMember.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'ObjectMember');
     // Order mirrors serde's untagged try-order: Property first. A
     // spread is distinguishable by shape (see docs above).
     if (map.containsKey('kind')) {
-      return PropertyMember(Property.fromJson(map));
+      return PropertyMember(Property.fromJson(map, depth));
     }
-    return SpreadMember(SpreadElement.fromJson(map));
+    return SpreadMember(SpreadElement.fromJson(map, depth));
   }
 }
 
@@ -1821,11 +1911,12 @@ final class Property {
         'method': method,
       };
 
-  factory Property.fromJson(Map<String, Object?> json) => Property(
+  factory Property.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      Property(
         cv: optCv(json),
         kind: PropertyKind.fromWire(reqString(json, 'kind', 'Property')),
-        key: PropertyKey.fromJson(reqField(json, 'key')),
-        value: reqExpr(json, 'value', 'Property'),
+        key: PropertyKey.fromJson(reqField(json, 'key'), depth),
+        value: reqExpr(json, 'value', 'Property', depth),
         computed: reqBool(json, 'computed', 'Property'),
         shorthand: reqBool(json, 'shorthand', 'Property'),
         method: reqBool(json, 'method', 'Property'),
@@ -1876,7 +1967,8 @@ final class PrivateName {
         'private_name': name,
       };
 
-  factory PrivateName.fromJson(Map<String, Object?> json) => PrivateName(
+  factory PrivateName.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      PrivateName(
         cv: optCv(json),
         name: reqString(json, 'private_name', 'PrivateName'),
       );
@@ -1892,26 +1984,26 @@ sealed class PropertyKey {
 
   Map<String, Object?> toJson();
 
-  factory PropertyKey.fromJson(Object? json) {
+  factory PropertyKey.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'PropertyKey');
     // Order mirrors serde's untagged try-order exactly: Identifier,
     // PrivateName, StringLiteral, NumericLiteral, Expression. The two
     // literals share the `value`/`raw` shape; serde tells them apart
     // by value type (string vs number), so do we.
     if (map.containsKey('name')) {
-      return IdentifierKey(Identifier.fromJson(map));
+      return IdentifierKey(Identifier.fromJson(map, depth));
     }
     if (map.containsKey('private_name')) {
-      return PrivateNameKey(PrivateName.fromJson(map));
+      return PrivateNameKey(PrivateName.fromJson(map, depth));
     }
     if (map.containsKey('value')) {
       final v = map['value'];
       if (v is String) {
-        return StringLiteralKey(StringLiteral.fromJson(map));
+        return StringLiteralKey(StringLiteral.fromJson(map, depth));
       }
-      return NumericLiteralKey(NumericLiteral.fromJson(map));
+      return NumericLiteralKey(NumericLiteral.fromJson(map, depth));
     }
-    return ExpressionKey(Expression.fromJson(map));
+    return ExpressionKey(Expression.fromJson(map, depth));
   }
 }
 
@@ -2102,20 +2194,22 @@ final class FunctionExpression extends Expression {
         'async': isAsync,
       };
 
-  factory FunctionExpression.fromJson(Map<String, Object?> json) {
+  factory FunctionExpression.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final p = json['params'];
     if (p is! List) {
       throw AstFormatException(
-          'expected array params in FunctionExpression, got $p');
+          'expected array params in FunctionExpression, got \${describeJson(p)}');
     }
     return FunctionExpression(
       cv: optCv(json),
       id: json.containsKey('id') && json['id'] != null
-          ? Identifier.fromJson(asObject(json['id'], 'FunctionExpression.id'))
+          ? Identifier.fromJson(
+              asObject(json['id'], 'FunctionExpression.id'), depth)
           : null,
-      params: [for (final e in p) FunctionParam.fromJson(e)],
+      params: [for (final e in p) FunctionParam.fromJson(e, depth)],
       body: BlockStatement.fromJson(
-          asObject(reqField(json, 'body'), 'FunctionExpression.body')),
+          asObject(reqField(json, 'body'), 'FunctionExpression.body'), depth),
       generator: reqBool(json, 'generator', 'FunctionExpression'),
       isAsync: reqBool(json, 'async', 'FunctionExpression'),
     );
@@ -2163,21 +2257,22 @@ final class ClassExpression extends Expression {
         'body': [for (final m in body) m.toJson()],
       };
 
-  factory ClassExpression.fromJson(Map<String, Object?> json) {
+  factory ClassExpression.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final b = json['body'];
     if (b is! List) {
       throw AstFormatException(
-          'expected array body in ClassExpression, got $b');
+          'expected array body in ClassExpression, got \${describeJson(b)}');
     }
     return ClassExpression(
       cv: optCv(json),
       id: json.containsKey('id') && json['id'] != null
-          ? Identifier.fromJson(asObject(json['id'], 'ClassExpression.id'))
+          ? Identifier.fromJson(
+              asObject(json['id'], 'ClassExpression.id'), depth)
           : null,
       superClass: json.containsKey('superClass') && json['superClass'] != null
-          ? Expression.fromJson(json['superClass'])
+          ? Expression.fromJson(json['superClass'], depth)
           : null,
-      body: [for (final e in b) ClassMember.fromJson(e)],
+      body: [for (final e in b) ClassMember.fromJson(e, depth)],
     );
   }
 }
@@ -2191,20 +2286,21 @@ sealed class ClassMember {
 
   Map<String, Object?> toJson();
 
-  factory ClassMember.fromJson(Object? json) {
+  factory ClassMember.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'ClassMember');
     final type = reqString(map, 'type', 'ClassMember');
     switch (type) {
       case 'Method':
-        return MethodMember(MethodDefinition.fromJson(map));
+        return MethodMember(MethodDefinition.fromJson(map, depth));
       case 'Field':
-        return FieldMember(PropertyDefinition.fromJson(map));
+        return FieldMember(PropertyDefinition.fromJson(map, depth));
       case 'StaticBlock':
         // The block's fields ({cv?, body}) are flattened into this
         // map alongside the tag.
-        return StaticBlockMember(BlockStatement.fromJson(map));
+        return StaticBlockMember(BlockStatement.fromJson(map, depth));
       default:
-        throw AstFormatException('unknown ClassMember type: $type');
+        throw AstFormatException(
+            'unknown ClassMember type: ${describeJson(type)}');
     }
   }
 }
@@ -2347,13 +2443,14 @@ final class MethodDefinition {
         'static': isStatic,
       };
 
-  factory MethodDefinition.fromJson(Map<String, Object?> json) =>
+  factory MethodDefinition.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       MethodDefinition(
         cv: optCv(json),
-        key: PropertyKey.fromJson(reqField(json, 'key')),
+        key: PropertyKey.fromJson(reqField(json, 'key'), depth),
         kind: MethodKind.fromWire(reqString(json, 'kind', 'MethodDefinition')),
         value: FunctionExpression.fromJson(
-            asObject(reqField(json, 'value'), 'MethodDefinition.value')),
+            asObject(reqField(json, 'value'), 'MethodDefinition.value'), depth),
         computed: reqBool(json, 'computed', 'MethodDefinition'),
         isStatic: reqBool(json, 'static', 'MethodDefinition'),
       );
@@ -2405,11 +2502,12 @@ final class PropertyDefinition {
         'static': isStatic,
       };
 
-  factory PropertyDefinition.fromJson(Map<String, Object?> json) =>
+  factory PropertyDefinition.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       PropertyDefinition(
         cv: optCv(json),
-        key: PropertyKey.fromJson(reqField(json, 'key')),
-        value: optExpr(json, 'value'),
+        key: PropertyKey.fromJson(reqField(json, 'key'), depth),
+        value: optExpr(json, 'value', depth),
         computed: reqBool(json, 'computed', 'PropertyDefinition'),
         isStatic: reqBool(json, 'static', 'PropertyDefinition'),
       );
@@ -2478,16 +2576,17 @@ final class ArrowFunctionExpression extends Expression {
         'async': isAsync,
       };
 
-  factory ArrowFunctionExpression.fromJson(Map<String, Object?> json) {
+  factory ArrowFunctionExpression.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final p = json['params'];
     if (p is! List) {
       throw AstFormatException(
-          'expected array params in ArrowFunctionExpression, got $p');
+          'expected array params in ArrowFunctionExpression, got \${describeJson(p)}');
     }
     return ArrowFunctionExpression(
       cv: optCv(json),
-      params: [for (final e in p) FunctionParam.fromJson(e)],
-      body: ArrowBody.fromJson(reqField(json, 'body')),
+      params: [for (final e in p) FunctionParam.fromJson(e, depth)],
+      body: ArrowBody.fromJson(reqField(json, 'body'), depth),
       isAsync: reqBool(json, 'async', 'ArrowFunctionExpression'),
     );
   }
@@ -2503,12 +2602,12 @@ sealed class ArrowBody {
 
   Map<String, Object?> toJson();
 
-  factory ArrowBody.fromJson(Object? json) {
+  factory ArrowBody.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'ArrowBody');
     if (map.containsKey('type')) {
-      return ConciseBody(Expression.fromJson(map));
+      return ConciseBody(Expression.fromJson(map, depth));
     }
-    return BlockBody(BlockStatement.fromJson(map));
+    return BlockBody(BlockStatement.fromJson(map, depth));
   }
 }
 
@@ -2601,7 +2700,7 @@ final class TemplateLiteral extends Expression {
         'expressions': [for (final e in expressions) e.toJson()],
       };
 
-  factory TemplateLiteral.fromJson(Map<String, Object?> json) {
+  factory TemplateLiteral.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final q = json['quasis'];
     final e = json['expressions'];
     if (q is! List || e is! List) {
@@ -2612,9 +2711,9 @@ final class TemplateLiteral extends Expression {
       cv: optCv(json),
       quasis: [
         for (final x in q)
-          TemplateElement.fromJson(asObject(x, 'TemplateElement'))
+          TemplateElement.fromJson(asObject(x, 'TemplateElement'), depth)
       ],
-      expressions: [for (final x in e) Expression.fromJson(x)],
+      expressions: [for (final x in e) Expression.fromJson(x, depth)],
     );
   }
 }
@@ -2655,11 +2754,11 @@ final class TemplateElement {
         'tail': tail,
       };
 
-  factory TemplateElement.fromJson(Map<String, Object?> json) {
+  factory TemplateElement.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final c = json['cooked'];
     if (c != null && c is! String) {
       throw AstFormatException(
-          'expected string cooked in TemplateElement, got $c');
+          'expected string cooked in TemplateElement, got \${describeJson(c)}');
     }
     return TemplateElement(
       cv: optCv(json),
@@ -2707,12 +2806,14 @@ final class TaggedTemplateExpression extends Expression {
         'quasi': quasi.toJson(),
       };
 
-  factory TaggedTemplateExpression.fromJson(Map<String, Object?> json) =>
+  factory TaggedTemplateExpression.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       TaggedTemplateExpression(
         cv: optCv(json),
-        tag: reqExpr(json, 'tag', 'TaggedTemplateExpression'),
-        quasi: TemplateLiteral.fromJson(asObject(
-            reqField(json, 'quasi'), 'TaggedTemplateExpression.quasi')),
+        tag: reqExpr(json, 'tag', 'TaggedTemplateExpression', depth),
+        quasi: TemplateLiteral.fromJson(
+            asObject(reqField(json, 'quasi'), 'TaggedTemplateExpression.quasi'),
+            depth),
       );
 }
 

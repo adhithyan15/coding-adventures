@@ -1,6 +1,10 @@
 /// ESTree-compatible declaration nodes: the [Declaration] tagged
 /// union, variable/function/class/import/export payloads, and
 /// parameter/binding helpers.
+///
+/// Ownership: as in `expression.dart` — fields are final but
+/// component lists stay growable; never mutate them after
+/// construction (see the module docs there for why).
 library;
 
 import 'equality.dart';
@@ -17,26 +21,28 @@ sealed class Declaration {
 
   Map<String, Object?> toJson();
 
-  factory Declaration.fromJson(Object? json) {
+  factory Declaration.fromJson(Object? json, [int depth = 0]) {
+    depth = nestDepth(depth);
     final map = asObject(json, 'Declaration');
     final type = reqString(map, 'type', 'Declaration');
     switch (type) {
       case 'VariableDeclaration':
-        return VariableDeclaration.fromJson(map);
+        return VariableDeclaration.fromJson(map, depth);
       case 'FunctionDeclaration':
-        return FunctionDeclaration.fromJson(map);
+        return FunctionDeclaration.fromJson(map, depth);
       case 'ClassDeclaration':
-        return ClassDeclaration.fromJson(map);
+        return ClassDeclaration.fromJson(map, depth);
       case 'ImportDeclaration':
-        return ImportDeclaration.fromJson(map);
+        return ImportDeclaration.fromJson(map, depth);
       case 'ExportNamedDeclaration':
-        return ExportNamedDeclaration.fromJson(map);
+        return ExportNamedDeclaration.fromJson(map, depth);
       case 'ExportDefaultDeclaration':
-        return ExportDefaultDeclaration.fromJson(map);
+        return ExportDefaultDeclaration.fromJson(map, depth);
       case 'ExportAllDeclaration':
-        return ExportAllDeclaration.fromJson(map);
+        return ExportAllDeclaration.fromJson(map, depth);
       default:
-        throw AstFormatException('unknown Declaration type: $type');
+        throw AstFormatException(
+            'unknown Declaration type: ${describeJson(type)}');
     }
   }
 
@@ -89,18 +95,19 @@ final class VariableDeclaration extends Declaration {
         'declarations': [for (final d in declarations) d.toJson()],
       };
 
-  factory VariableDeclaration.fromJson(Map<String, Object?> json) {
+  factory VariableDeclaration.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final d = json['declarations'];
     if (d is! List) {
       throw AstFormatException(
-          'expected array declarations in VariableDeclaration, got $d');
+          'expected array declarations in VariableDeclaration, got \${describeJson(d)}');
     }
     return VariableDeclaration(
       cv: optCv(json),
       kind: VarKind.fromWire(reqString(json, 'kind', 'VariableDeclaration')),
       declarations: [
         for (final e in d)
-          VariableDeclarator.fromJson(asObject(e, 'VariableDeclarator'))
+          VariableDeclarator.fromJson(asObject(e, 'VariableDeclarator'), depth)
       ],
     );
   }
@@ -157,11 +164,12 @@ final class VariableDeclarator {
         if (init != null) 'init': init!.toJson(),
       };
 
-  factory VariableDeclarator.fromJson(Map<String, Object?> json) =>
+  factory VariableDeclarator.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       VariableDeclarator(
         cv: optCv(json),
-        id: BindingTarget.fromJson(reqField(json, 'id')),
-        init: optExpr(json, 'init'),
+        id: BindingTarget.fromJson(reqField(json, 'id'), depth),
+        init: optExpr(json, 'init', depth),
       );
 }
 
@@ -175,8 +183,9 @@ sealed class BindingTarget {
 
   Map<String, Object?> toJson();
 
-  factory BindingTarget.fromJson(Object? json) =>
-      IdentifierBinding(Identifier.fromJson(asObject(json, 'BindingTarget')));
+  factory BindingTarget.fromJson(Object? json, [int depth = 0]) =>
+      IdentifierBinding(
+          Identifier.fromJson(asObject(json, 'BindingTarget'), depth));
 }
 
 /// An identifier binding target.
@@ -261,19 +270,20 @@ final class FunctionDeclaration extends Declaration {
         'async': isAsync,
       };
 
-  factory FunctionDeclaration.fromJson(Map<String, Object?> json) {
+  factory FunctionDeclaration.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final p = json['params'];
     if (p is! List) {
       throw AstFormatException(
-          'expected array params in FunctionDeclaration, got $p');
+          'expected array params in FunctionDeclaration, got \${describeJson(p)}');
     }
     return FunctionDeclaration(
       cv: optCv(json),
       id: Identifier.fromJson(
-          asObject(reqField(json, 'id'), 'FunctionDeclaration.id')),
-      params: [for (final e in p) FunctionParam.fromJson(e)],
+          asObject(reqField(json, 'id'), 'FunctionDeclaration.id'), depth),
+      params: [for (final e in p) FunctionParam.fromJson(e, depth)],
       body: BlockStatement.fromJson(
-          asObject(reqField(json, 'body'), 'FunctionDeclaration.body')),
+          asObject(reqField(json, 'body'), 'FunctionDeclaration.body'), depth),
       generator: reqBool(json, 'generator', 'FunctionDeclaration'),
       isAsync: reqBool(json, 'async', 'FunctionDeclaration'),
     );
@@ -306,10 +316,12 @@ final class RestElement {
         'argument': argument.toJson()..remove('type'),
       };
 
-  factory RestElement.fromJson(Map<String, Object?> json) => RestElement(
+  factory RestElement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      RestElement(
         cv: optCv(json),
         argument: Identifier.fromJson(
-            asObject(reqField(json, 'argument'), 'RestElement.argument')),
+            asObject(reqField(json, 'argument'), 'RestElement.argument'),
+            depth),
       );
 }
 
@@ -344,12 +356,13 @@ final class AssignmentPattern {
         'right': right.toJson(),
       };
 
-  factory AssignmentPattern.fromJson(Map<String, Object?> json) =>
+  factory AssignmentPattern.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       AssignmentPattern(
         cv: optCv(json),
         left: Identifier.fromJson(
-            asObject(reqField(json, 'left'), 'AssignmentPattern.left')),
-        right: reqExpr(json, 'right', 'AssignmentPattern'),
+            asObject(reqField(json, 'left'), 'AssignmentPattern.left'), depth),
+        right: reqExpr(json, 'right', 'AssignmentPattern', depth),
       );
 }
 
@@ -375,24 +388,24 @@ sealed class FunctionParam {
   /// The default-value expression for an [AssignmentParam], else null.
   ///
   /// (The reference also offers `binding_identifier_mut` /
-  /// `default_value_mut`; Dart nodes are immutable value types, so
-  /// passes rebuild instead — see invariant 3.)
+  /// `default_value_mut`; Dart node fields are final, so passes
+  /// rebuild instead — see invariant 3.)
   Expression? get defaultValue {
     final self = this;
     if (self is AssignmentParam) return self.pattern.right;
     return null;
   }
 
-  factory FunctionParam.fromJson(Object? json) {
+  factory FunctionParam.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'FunctionParam');
     // Order mirrors serde's untagged try-order.
     if (map.containsKey('name')) {
-      return IdentifierParam(Identifier.fromJson(map));
+      return IdentifierParam(Identifier.fromJson(map, depth));
     }
     if (map.containsKey('argument')) {
-      return RestParam(RestElement.fromJson(map));
+      return RestParam(RestElement.fromJson(map, depth));
     }
-    return AssignmentParam(AssignmentPattern.fromJson(map));
+    return AssignmentParam(AssignmentPattern.fromJson(map, depth));
   }
 }
 
@@ -512,20 +525,21 @@ final class ClassDeclaration extends Declaration {
         'body': [for (final m in body) m.toJson()],
       };
 
-  factory ClassDeclaration.fromJson(Map<String, Object?> json) {
+  factory ClassDeclaration.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final b = json['body'];
     if (b is! List) {
       throw AstFormatException(
-          'expected array body in ClassDeclaration, got $b');
+          'expected array body in ClassDeclaration, got \${describeJson(b)}');
     }
     return ClassDeclaration(
       cv: optCv(json),
       id: Identifier.fromJson(
-          asObject(reqField(json, 'id'), 'ClassDeclaration.id')),
+          asObject(reqField(json, 'id'), 'ClassDeclaration.id'), depth),
       superClass: json.containsKey('superClass') && json['superClass'] != null
-          ? Expression.fromJson(json['superClass'])
+          ? Expression.fromJson(json['superClass'], depth)
           : null,
-      body: [for (final e in b) ClassMember.fromJson(e)],
+      body: [for (final e in b) ClassMember.fromJson(e, depth)],
     );
   }
 }
@@ -567,17 +581,19 @@ final class ImportDeclaration extends Declaration {
         'source': source.toJson()..remove('type'),
       };
 
-  factory ImportDeclaration.fromJson(Map<String, Object?> json) {
+  factory ImportDeclaration.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final s = json['specifiers'];
     if (s is! List) {
       throw AstFormatException(
-          'expected array specifiers in ImportDeclaration, got $s');
+          'expected array specifiers in ImportDeclaration, got \${describeJson(s)}');
     }
     return ImportDeclaration(
       cv: optCv(json),
-      specifiers: [for (final e in s) ImportSpecifier.fromJson(e)],
+      specifiers: [for (final e in s) ImportSpecifier.fromJson(e, depth)],
       source: StringLiteral.fromJson(
-          asObject(reqField(json, 'source'), 'ImportDeclaration.source')),
+          asObject(reqField(json, 'source'), 'ImportDeclaration.source'),
+          depth),
     );
   }
 }
@@ -592,25 +608,27 @@ sealed class ImportSpecifier {
 
   Map<String, Object?> toJson();
 
-  factory ImportSpecifier.fromJson(Object? json) {
+  factory ImportSpecifier.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'ImportSpecifier');
     final type = reqString(map, 'type', 'ImportSpecifier');
     switch (type) {
       case 'ImportDefaultSpecifier':
         return DefaultImport(Identifier.fromJson(
-            asObject(reqField(map, 'local'), 'DefaultImport.local')));
+            asObject(reqField(map, 'local'), 'DefaultImport.local'), depth));
       case 'ImportNamespaceSpecifier':
         return NamespaceImport(Identifier.fromJson(
-            asObject(reqField(map, 'local'), 'NamespaceImport.local')));
+            asObject(reqField(map, 'local'), 'NamespaceImport.local'), depth));
       case 'ImportSpecifier':
         return NamedImport(
           imported: Identifier.fromJson(
-              asObject(reqField(map, 'imported'), 'NamedImport.imported')),
+              asObject(reqField(map, 'imported'), 'NamedImport.imported'),
+              depth),
           local: Identifier.fromJson(
-              asObject(reqField(map, 'local'), 'NamedImport.local')),
+              asObject(reqField(map, 'local'), 'NamedImport.local'), depth),
         );
       default:
-        throw AstFormatException('unknown ImportSpecifier type: $type');
+        throw AstFormatException(
+            'unknown ImportSpecifier type: ${describeJson(type)}');
     }
   }
 }
@@ -745,25 +763,26 @@ final class ExportNamedDeclaration extends Declaration {
         if (source != null) 'source': source!.toJson()..remove('type'),
       };
 
-  factory ExportNamedDeclaration.fromJson(Map<String, Object?> json) {
+  factory ExportNamedDeclaration.fromJson(Map<String, Object?> json,
+      [int depth = 0]) {
     final s = json['specifiers'];
     if (s is! List) {
       throw AstFormatException(
-          'expected array specifiers in ExportNamedDeclaration, got $s');
+          'expected array specifiers in ExportNamedDeclaration, got \${describeJson(s)}');
     }
     return ExportNamedDeclaration(
       cv: optCv(json),
       declaration:
           json.containsKey('declaration') && json['declaration'] != null
-              ? Declaration.fromJson(json['declaration'])
+              ? Declaration.fromJson(json['declaration'], depth)
               : null,
       specifiers: [
         for (final e in s)
-          ExportSpecifier.fromJson(asObject(e, 'ExportSpecifier'))
+          ExportSpecifier.fromJson(asObject(e, 'ExportSpecifier'), depth)
       ],
       source: json.containsKey('source') && json['source'] != null
           ? StringLiteral.fromJson(
-              asObject(json['source'], 'ExportNamedDeclaration.source'))
+              asObject(json['source'], 'ExportNamedDeclaration.source'), depth)
           : null,
     );
   }
@@ -801,12 +820,14 @@ final class ExportSpecifier {
         'exported': exported.toJson()..remove('type'),
       };
 
-  factory ExportSpecifier.fromJson(Map<String, Object?> json) =>
+  factory ExportSpecifier.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ExportSpecifier(
         local: Identifier.fromJson(
-            asObject(reqField(json, 'local'), 'ExportSpecifier.local')),
+            asObject(reqField(json, 'local'), 'ExportSpecifier.local'), depth),
         exported: Identifier.fromJson(
-            asObject(reqField(json, 'exported'), 'ExportSpecifier.exported')),
+            asObject(reqField(json, 'exported'), 'ExportSpecifier.exported'),
+            depth),
       );
 }
 
@@ -841,10 +862,12 @@ final class ExportDefaultDeclaration extends Declaration {
         'declaration': declaration.toJson(),
       };
 
-  factory ExportDefaultDeclaration.fromJson(Map<String, Object?> json) =>
+  factory ExportDefaultDeclaration.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ExportDefaultDeclaration(
         cv: optCv(json),
-        declaration: ExportDefaultKind.fromJson(reqField(json, 'declaration')),
+        declaration:
+            ExportDefaultKind.fromJson(reqField(json, 'declaration'), depth),
       );
 }
 
@@ -857,7 +880,7 @@ sealed class ExportDefaultKind {
 
   Map<String, Object?> toJson();
 
-  factory ExportDefaultKind.fromJson(Object? json) {
+  factory ExportDefaultKind.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'ExportDefaultKind');
     final type = reqString(map, 'type', 'ExportDefaultKind');
     // Serde tries Expression first, but the tag sets are disjoint
@@ -866,11 +889,11 @@ sealed class ExportDefaultKind {
     // input.
     switch (type) {
       case 'FunctionDeclaration':
-        return DefaultFunction(FunctionDeclaration.fromJson(map));
+        return DefaultFunction(FunctionDeclaration.fromJson(map, depth));
       case 'ClassDeclaration':
-        return DefaultClass(ClassDeclaration.fromJson(map));
+        return DefaultClass(ClassDeclaration.fromJson(map, depth));
       default:
-        return DefaultExpression(Expression.fromJson(map));
+        return DefaultExpression(Expression.fromJson(map, depth));
     }
   }
 }
@@ -983,15 +1006,18 @@ final class ExportAllDeclaration extends Declaration {
         'source': source.toJson()..remove('type'),
       };
 
-  factory ExportAllDeclaration.fromJson(Map<String, Object?> json) =>
+  factory ExportAllDeclaration.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ExportAllDeclaration(
         cv: optCv(json),
         exported: json.containsKey('exported') && json['exported'] != null
             ? Identifier.fromJson(
-                asObject(json['exported'], 'ExportAllDeclaration.exported'))
+                asObject(json['exported'], 'ExportAllDeclaration.exported'),
+                depth)
             : null,
         source: StringLiteral.fromJson(
-            asObject(reqField(json, 'source'), 'ExportAllDeclaration.source')),
+            asObject(reqField(json, 'source'), 'ExportAllDeclaration.source'),
+            depth),
       );
 }
 

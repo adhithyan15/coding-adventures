@@ -8,6 +8,8 @@ export 'src/disposal.dart';
 export 'src/expression.dart'
     hide
         asObject,
+        describeJson,
+        nestDepth,
         optCv,
         optExpr,
         reqBool,
