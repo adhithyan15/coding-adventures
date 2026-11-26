@@ -1,5 +1,9 @@
 /// The top of the AST: [Program], [ProgramItem], [SourceType], and
 /// the [CvId] alias.
+///
+/// Ownership: as in `expression.dart` — fields are final but
+/// component lists stay growable; never mutate them after
+/// construction (see the module docs there for why).
 library;
 
 import 'dart:convert';
@@ -106,7 +110,7 @@ final class Program {
   /// `jsonEncode(toJson())`, mirroring `serde_json::to_string`.
   String toJsonString() => jsonEncode(toJson());
 
-  factory Program.fromJson(Map<String, Object?> json) {
+  factory Program.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final b = json['body'];
     // Missing body defaults to empty (serde `default`); a present
     // non-array is malformed.
@@ -114,9 +118,10 @@ final class Program {
     if (b == null && !json.containsKey('body')) {
       items = const [];
     } else if (b is List) {
-      items = [for (final e in b) ProgramItem.fromJson(e)];
+      items = [for (final e in b) ProgramItem.fromJson(e, depth)];
     } else {
-      throw AstFormatException('expected array body in Program, got $b');
+      throw AstFormatException(
+          'expected array body in Program, got \${describeJson(b)}');
     }
     // Unknown versions surface as AstFormatException (not the tokens
     // lane's UnknownEsVersion) so every fromJson failure shares one
@@ -151,7 +156,8 @@ sealed class ProgramItem {
 
   Map<String, Object?> toJson();
 
-  factory ProgramItem.fromJson(Object? json) {
+  factory ProgramItem.fromJson(Object? json, [int depth = 0]) {
+    depth = nestDepth(depth);
     final map = asObject(json, 'ProgramItem');
     final type = reqString(map, 'type', 'ProgramItem');
     // Declaration tags route to Declaration; everything else is a
@@ -165,9 +171,9 @@ sealed class ProgramItem {
       case 'ExportNamedDeclaration':
       case 'ExportDefaultDeclaration':
       case 'ExportAllDeclaration':
-        return DeclarationItem(Declaration.fromJson(map));
+        return DeclarationItem(Declaration.fromJson(map, depth));
       default:
-        return StatementItem(Statement.fromJson(map));
+        return StatementItem(Statement.fromJson(map, depth));
     }
   }
 }

@@ -1,6 +1,10 @@
 /// ESTree-compatible statement nodes: the [Statement] untagged
 /// union, the [TaggedStatement] tagged union, every payload struct,
 /// and the `Statement.*` convenience constructors.
+///
+/// Ownership: as in `expression.dart` — fields are final but
+/// component lists stay growable; never mutate them after
+/// construction (see the module docs there for why).
 library;
 
 import 'declaration.dart' show Declaration, VariableDeclaration;
@@ -20,7 +24,8 @@ sealed class Statement {
 
   Map<String, Object?> toJson();
 
-  factory Statement.fromJson(Object? json) {
+  factory Statement.fromJson(Object? json, [int depth = 0]) {
+    depth = nestDepth(depth);
     final map = asObject(json, 'Statement');
     final type = reqString(map, 'type', 'Statement');
     // Declaration tags deserialize into the Declaration arm;
@@ -35,9 +40,9 @@ sealed class Statement {
       case 'ExportNamedDeclaration':
       case 'ExportDefaultDeclaration':
       case 'ExportAllDeclaration':
-        return DeclarationStatement(Declaration.fromJson(map));
+        return DeclarationStatement(Declaration.fromJson(map, depth));
       default:
-        return Tagged(TaggedStatement.fromJson(map));
+        return Tagged(TaggedStatement.fromJson(map, depth));
     }
   }
 
@@ -135,47 +140,49 @@ sealed class TaggedStatement {
 
   Map<String, Object?> toJson();
 
-  factory TaggedStatement.fromJson(Map<String, Object?> json) {
+  factory TaggedStatement.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final type = reqString(json, 'type', 'TaggedStatement');
     switch (type) {
       case 'ExpressionStatement':
-        return TaggedStatementExpression(ExpressionStatement.fromJson(json));
+        return TaggedStatementExpression(
+            ExpressionStatement.fromJson(json, depth));
       case 'BlockStatement':
-        return TaggedStatementBlock(BlockStatement.fromJson(json));
+        return TaggedStatementBlock(BlockStatement.fromJson(json, depth));
       case 'IfStatement':
-        return TaggedStatementIf(IfStatement.fromJson(json));
+        return TaggedStatementIf(IfStatement.fromJson(json, depth));
       case 'WhileStatement':
-        return TaggedStatementWhile(WhileStatement.fromJson(json));
+        return TaggedStatementWhile(WhileStatement.fromJson(json, depth));
       case 'DoWhileStatement':
-        return TaggedStatementDoWhile(DoWhileStatement.fromJson(json));
+        return TaggedStatementDoWhile(DoWhileStatement.fromJson(json, depth));
       case 'ForStatement':
-        return TaggedStatementFor(ForStatement.fromJson(json));
+        return TaggedStatementFor(ForStatement.fromJson(json, depth));
       case 'ForInStatement':
-        return TaggedStatementForIn(ForInStatement.fromJson(json));
+        return TaggedStatementForIn(ForInStatement.fromJson(json, depth));
       case 'ForOfStatement':
-        return TaggedStatementForOf(ForOfStatement.fromJson(json));
+        return TaggedStatementForOf(ForOfStatement.fromJson(json, depth));
       case 'ReturnStatement':
-        return TaggedStatementReturn(ReturnStatement.fromJson(json));
+        return TaggedStatementReturn(ReturnStatement.fromJson(json, depth));
       case 'BreakStatement':
-        return TaggedStatementBreak(BreakStatement.fromJson(json));
+        return TaggedStatementBreak(BreakStatement.fromJson(json, depth));
       case 'ContinueStatement':
-        return TaggedStatementContinue(ContinueStatement.fromJson(json));
+        return TaggedStatementContinue(ContinueStatement.fromJson(json, depth));
       case 'LabeledStatement':
-        return TaggedStatementLabeled(LabeledStatement.fromJson(json));
+        return TaggedStatementLabeled(LabeledStatement.fromJson(json, depth));
       case 'ThrowStatement':
-        return TaggedStatementThrow(ThrowStatement.fromJson(json));
+        return TaggedStatementThrow(ThrowStatement.fromJson(json, depth));
       case 'SwitchStatement':
-        return TaggedStatementSwitch(SwitchStatement.fromJson(json));
+        return TaggedStatementSwitch(SwitchStatement.fromJson(json, depth));
       case 'TryStatement':
-        return TaggedStatementTry(TryStatement.fromJson(json));
+        return TaggedStatementTry(TryStatement.fromJson(json, depth));
       case 'EmptyStatement':
-        return TaggedStatementEmpty(EmptyStatement.fromJson(json));
+        return TaggedStatementEmpty(EmptyStatement.fromJson(json, depth));
       case 'DebuggerStatement':
-        return TaggedStatementDebugger(DebuggerStatement.fromJson(json));
+        return TaggedStatementDebugger(DebuggerStatement.fromJson(json, depth));
       case 'WithStatement':
-        return TaggedStatementWith(WithStatement.fromJson(json));
+        return TaggedStatementWith(WithStatement.fromJson(json, depth));
       default:
-        throw AstFormatException('unknown TaggedStatement type: $type');
+        throw AstFormatException(
+            'unknown TaggedStatement type: ${describeJson(type)}');
     }
   }
 }
@@ -627,10 +634,11 @@ final class ExpressionStatement {
         'expression': expression.toJson(),
       };
 
-  factory ExpressionStatement.fromJson(Map<String, Object?> json) =>
+  factory ExpressionStatement.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ExpressionStatement(
         cv: optCv(json),
-        expression: reqExpr(json, 'expression', 'ExpressionStatement'),
+        expression: reqExpr(json, 'expression', 'ExpressionStatement', depth),
       );
 }
 
@@ -662,14 +670,15 @@ final class BlockStatement {
         'body': [for (final s in body) s.toJson()],
       };
 
-  factory BlockStatement.fromJson(Map<String, Object?> json) {
+  factory BlockStatement.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final b = json['body'];
     if (b is! List) {
-      throw AstFormatException('expected array body in BlockStatement, got $b');
+      throw AstFormatException(
+          'expected array body in BlockStatement, got \${describeJson(b)}');
     }
     return BlockStatement(
       cv: optCv(json),
-      body: [for (final e in b) Statement.fromJson(e)],
+      body: [for (final e in b) Statement.fromJson(e, depth)],
     );
   }
 }
@@ -711,12 +720,13 @@ final class IfStatement {
         if (alternate != null) 'alternate': alternate!.toJson(),
       };
 
-  factory IfStatement.fromJson(Map<String, Object?> json) => IfStatement(
+  factory IfStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      IfStatement(
         cv: optCv(json),
-        test: reqExpr(json, 'test', 'IfStatement'),
-        consequent: Statement.fromJson(reqField(json, 'consequent')),
+        test: reqExpr(json, 'test', 'IfStatement', depth),
+        consequent: Statement.fromJson(reqField(json, 'consequent'), depth),
         alternate: json.containsKey('alternate') && json['alternate'] != null
-            ? Statement.fromJson(json['alternate'])
+            ? Statement.fromJson(json['alternate'], depth)
             : null,
       );
 }
@@ -752,10 +762,11 @@ final class WhileStatement {
         'body': body.toJson(),
       };
 
-  factory WhileStatement.fromJson(Map<String, Object?> json) => WhileStatement(
+  factory WhileStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      WhileStatement(
         cv: optCv(json),
-        test: reqExpr(json, 'test', 'WhileStatement'),
-        body: Statement.fromJson(reqField(json, 'body')),
+        test: reqExpr(json, 'test', 'WhileStatement', depth),
+        body: Statement.fromJson(reqField(json, 'body'), depth),
       );
 }
 
@@ -791,10 +802,11 @@ final class WithStatement {
         'body': body.toJson(),
       };
 
-  factory WithStatement.fromJson(Map<String, Object?> json) => WithStatement(
+  factory WithStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      WithStatement(
         cv: optCv(json),
-        object: reqExpr(json, 'object', 'WithStatement'),
-        body: Statement.fromJson(reqField(json, 'body')),
+        object: reqExpr(json, 'object', 'WithStatement', depth),
+        body: Statement.fromJson(reqField(json, 'body'), depth),
       );
 }
 
@@ -830,11 +842,12 @@ final class DoWhileStatement {
         'test': test.toJson(),
       };
 
-  factory DoWhileStatement.fromJson(Map<String, Object?> json) =>
+  factory DoWhileStatement.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       DoWhileStatement(
         cv: optCv(json),
-        body: Statement.fromJson(reqField(json, 'body')),
-        test: reqExpr(json, 'test', 'DoWhileStatement'),
+        body: Statement.fromJson(reqField(json, 'body'), depth),
+        test: reqExpr(json, 'test', 'DoWhileStatement', depth),
       );
 }
 
@@ -879,14 +892,15 @@ final class ForStatement {
         'body': body.toJson(),
       };
 
-  factory ForStatement.fromJson(Map<String, Object?> json) => ForStatement(
+  factory ForStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      ForStatement(
         cv: optCv(json),
         init: json.containsKey('init') && json['init'] != null
-            ? ForInit.fromJson(json['init'])
+            ? ForInit.fromJson(json['init'], depth)
             : null,
-        test: optExpr(json, 'test'),
-        update: optExpr(json, 'update'),
-        body: Statement.fromJson(reqField(json, 'body')),
+        test: optExpr(json, 'test', depth),
+        update: optExpr(json, 'update', depth),
+        body: Statement.fromJson(reqField(json, 'body'), depth),
       );
 }
 
@@ -900,14 +914,14 @@ sealed class ForInit {
 
   Map<String, Object?> toJson();
 
-  factory ForInit.fromJson(Object? json) {
+  factory ForInit.fromJson(Object? json, [int depth = 0]) {
     final map = asObject(json, 'ForInit');
     // Order mirrors serde's untagged try-order: VariableDeclaration
     // (identified by `kind`) first.
     if (map.containsKey('kind')) {
-      return ForInitDeclaration(VariableDeclaration.fromJson(map));
+      return ForInitDeclaration(VariableDeclaration.fromJson(map, depth));
     }
-    return ForInitExpression(Expression.fromJson(map));
+    return ForInitExpression(Expression.fromJson(map, depth));
   }
 }
 
@@ -1001,11 +1015,12 @@ final class ForInStatement {
         'body': body.toJson(),
       };
 
-  factory ForInStatement.fromJson(Map<String, Object?> json) => ForInStatement(
+  factory ForInStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      ForInStatement(
         cv: optCv(json),
-        left: ForInit.fromJson(reqField(json, 'left')),
-        right: reqExpr(json, 'right', 'ForInStatement'),
-        body: Statement.fromJson(reqField(json, 'body')),
+        left: ForInit.fromJson(reqField(json, 'left'), depth),
+        right: reqExpr(json, 'right', 'ForInStatement', depth),
+        body: Statement.fromJson(reqField(json, 'body'), depth),
       );
 }
 
@@ -1046,11 +1061,12 @@ final class ForOfStatement {
         'body': body.toJson(),
       };
 
-  factory ForOfStatement.fromJson(Map<String, Object?> json) => ForOfStatement(
+  factory ForOfStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      ForOfStatement(
         cv: optCv(json),
-        left: ForInit.fromJson(reqField(json, 'left')),
-        right: reqExpr(json, 'right', 'ForOfStatement'),
-        body: Statement.fromJson(reqField(json, 'body')),
+        left: ForInit.fromJson(reqField(json, 'left'), depth),
+        right: reqExpr(json, 'right', 'ForOfStatement', depth),
+        body: Statement.fromJson(reqField(json, 'body'), depth),
       );
 }
 
@@ -1080,10 +1096,11 @@ final class ReturnStatement {
         if (argument != null) 'argument': argument!.toJson(),
       };
 
-  factory ReturnStatement.fromJson(Map<String, Object?> json) =>
+  factory ReturnStatement.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ReturnStatement(
         cv: optCv(json),
-        argument: optExpr(json, 'argument'),
+        argument: optExpr(json, 'argument', depth),
       );
 }
 
@@ -1113,11 +1130,12 @@ final class BreakStatement {
         if (label != null) 'label': label!.toJson()..remove('type'),
       };
 
-  factory BreakStatement.fromJson(Map<String, Object?> json) => BreakStatement(
+  factory BreakStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      BreakStatement(
         cv: optCv(json),
         label: json.containsKey('label') && json['label'] != null
             ? Identifier.fromJson(
-                asObject(json['label'], 'BreakStatement.label'))
+                asObject(json['label'], 'BreakStatement.label'), depth)
             : null,
       );
 }
@@ -1148,12 +1166,13 @@ final class ContinueStatement {
         if (label != null) 'label': label!.toJson()..remove('type'),
       };
 
-  factory ContinueStatement.fromJson(Map<String, Object?> json) =>
+  factory ContinueStatement.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       ContinueStatement(
         cv: optCv(json),
         label: json.containsKey('label') && json['label'] != null
             ? Identifier.fromJson(
-                asObject(json['label'], 'ContinueStatement.label'))
+                asObject(json['label'], 'ContinueStatement.label'), depth)
             : null,
       );
 }
@@ -1189,12 +1208,13 @@ final class LabeledStatement {
         'body': body.toJson(),
       };
 
-  factory LabeledStatement.fromJson(Map<String, Object?> json) =>
+  factory LabeledStatement.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       LabeledStatement(
         cv: optCv(json),
         label: Identifier.fromJson(
-            asObject(reqField(json, 'label'), 'LabeledStatement.label')),
-        body: Statement.fromJson(reqField(json, 'body')),
+            asObject(reqField(json, 'label'), 'LabeledStatement.label'), depth),
+        body: Statement.fromJson(reqField(json, 'body'), depth),
       );
 }
 
@@ -1225,9 +1245,10 @@ final class ThrowStatement {
         'argument': argument.toJson(),
       };
 
-  factory ThrowStatement.fromJson(Map<String, Object?> json) => ThrowStatement(
+  factory ThrowStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      ThrowStatement(
         cv: optCv(json),
-        argument: reqExpr(json, 'argument', 'ThrowStatement'),
+        argument: reqExpr(json, 'argument', 'ThrowStatement', depth),
       );
 }
 
@@ -1265,17 +1286,17 @@ final class SwitchStatement {
         'cases': [for (final c in cases) c.toJson()],
       };
 
-  factory SwitchStatement.fromJson(Map<String, Object?> json) {
+  factory SwitchStatement.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final c = json['cases'];
     if (c is! List) {
       throw AstFormatException(
-          'expected array cases in SwitchStatement, got $c');
+          'expected array cases in SwitchStatement, got \${describeJson(c)}');
     }
     return SwitchStatement(
       cv: optCv(json),
-      discriminant: reqExpr(json, 'discriminant', 'SwitchStatement'),
+      discriminant: reqExpr(json, 'discriminant', 'SwitchStatement', depth),
       cases: [
-        for (final e in c) SwitchCase.fromJson(asObject(e, 'SwitchCase'))
+        for (final e in c) SwitchCase.fromJson(asObject(e, 'SwitchCase'), depth)
       ],
     );
   }
@@ -1315,16 +1336,16 @@ final class SwitchCase {
         'consequent': [for (final s in consequent) s.toJson()],
       };
 
-  factory SwitchCase.fromJson(Map<String, Object?> json) {
+  factory SwitchCase.fromJson(Map<String, Object?> json, [int depth = 0]) {
     final c = json['consequent'];
     if (c is! List) {
       throw AstFormatException(
-          'expected array consequent in SwitchCase, got $c');
+          'expected array consequent in SwitchCase, got \${describeJson(c)}');
     }
     return SwitchCase(
       cv: optCv(json),
-      test: optExpr(json, 'test'),
-      consequent: [for (final e in c) Statement.fromJson(e)],
+      test: optExpr(json, 'test', depth),
+      consequent: [for (final e in c) Statement.fromJson(e, depth)],
     );
   }
 }
@@ -1368,17 +1389,18 @@ final class TryStatement {
         if (finalizer != null) 'finalizer': finalizer!.toJson()..remove('type'),
       };
 
-  factory TryStatement.fromJson(Map<String, Object?> json) => TryStatement(
+  factory TryStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      TryStatement(
         cv: optCv(json),
         block: BlockStatement.fromJson(
-            asObject(reqField(json, 'block'), 'TryStatement.block')),
+            asObject(reqField(json, 'block'), 'TryStatement.block'), depth),
         handler: json.containsKey('handler') && json['handler'] != null
             ? CatchClause.fromJson(
-                asObject(json['handler'], 'TryStatement.handler'))
+                asObject(json['handler'], 'TryStatement.handler'), depth)
             : null,
         finalizer: json.containsKey('finalizer') && json['finalizer'] != null
             ? BlockStatement.fromJson(
-                asObject(json['finalizer'], 'TryStatement.finalizer'))
+                asObject(json['finalizer'], 'TryStatement.finalizer'), depth)
             : null,
       );
 }
@@ -1416,13 +1438,15 @@ final class CatchClause {
         'body': body.toJson()..remove('type'),
       };
 
-  factory CatchClause.fromJson(Map<String, Object?> json) => CatchClause(
+  factory CatchClause.fromJson(Map<String, Object?> json, [int depth = 0]) =>
+      CatchClause(
         cv: optCv(json),
         param: json.containsKey('param') && json['param'] != null
-            ? Identifier.fromJson(asObject(json['param'], 'CatchClause.param'))
+            ? Identifier.fromJson(
+                asObject(json['param'], 'CatchClause.param'), depth)
             : null,
         body: BlockStatement.fromJson(
-            asObject(reqField(json, 'body'), 'CatchClause.body')),
+            asObject(reqField(json, 'body'), 'CatchClause.body'), depth),
       );
 }
 
@@ -1448,7 +1472,7 @@ final class EmptyStatement {
         if (cv != null) 'cv': cv,
       };
 
-  factory EmptyStatement.fromJson(Map<String, Object?> json) =>
+  factory EmptyStatement.fromJson(Map<String, Object?> json, [int depth = 0]) =>
       EmptyStatement(cv: optCv(json));
 }
 
@@ -1475,7 +1499,8 @@ final class DebuggerStatement {
         if (cv != null) 'cv': cv,
       };
 
-  factory DebuggerStatement.fromJson(Map<String, Object?> json) =>
+  factory DebuggerStatement.fromJson(Map<String, Object?> json,
+          [int depth = 0]) =>
       DebuggerStatement(cv: optCv(json));
 }
 

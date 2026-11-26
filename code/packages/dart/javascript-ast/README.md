@@ -50,3 +50,16 @@ print(program.toJsonString());
   upstream, no callers).
 - Deserialization errors surface as `AstFormatException` (wrapping
   the version error too), mirroring serde's single error type.
+- `fromJson` enforces a nesting budget (`maxJsonDepth`, 512
+  factory calls ≈ 170–250 AST levels): deeper or cyclic input
+  fails closed instead of overflowing the stack. The reference
+  gets this from serde_json's own 128-level recursion limit; Dart
+  has no equivalent, so the lane counts explicitly. The budget
+  sits 8× below `hashCode`'s ~4k overflow floor, so every
+  parseable tree is safely hashable, comparable, and serializable.
+- Non-finite JSON numbers are refused at decode (`reqDouble`
+  requires `isFinite`): serde_json can never emit them, and
+  accepting would only move the failure to `toJsonString` as an
+  undocumented error.
+- Error messages render hostile values bounded
+  (`object(n keys)` / truncated strings), never interpolated raw.
