@@ -83,6 +83,16 @@ void main() {
       expect(doc.root.getChild(null, 'missing'), isNull);
     });
 
+    test('many fragments merge into one text node', () {
+      // 2000 entity references merge into a single TextNode with the
+      // concatenated value (and the merge is linear-time by
+      // construction — StringBuffer, not per-fragment `+`).
+      final doc = parseXml('<p>${'&amp;' * 2000}</p>');
+      expect(doc.root.children.length, equals(1));
+      final text = doc.root.children.single as TextNode;
+      expect(text.text, equals('&' * 2000));
+    });
+
     test('get children repeated', () {
       final doc = parseXml('<list><item>a</item><item>b</item><other/></list>');
       final items = doc.root.getChildren(null, 'item');

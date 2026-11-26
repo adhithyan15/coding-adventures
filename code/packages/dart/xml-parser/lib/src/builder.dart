@@ -273,6 +273,23 @@ XmlElement buildStartTag(
 /// slice.
 List<XmlNode> buildChildren(List<Object> contentChildren, NamespaceStack ns) {
   final out = <XmlNode>[];
+  // Pending text accumulator: adjacent TEXT / ENTITY_REF / CHAR_REF
+  // fragments merge into ONE TextNode. A StringBuffer (not immutable
+  // `+` per fragment) keeps this linear — per-fragment string
+  // concatenation would be O(k²) in attacker-controlled fragment
+  // count (the reference gets this free via Rust's amortized
+  // String::push_str; Dart strings are immutable, so the buffer is
+  // spelled out).
+  final pendingText = StringBuffer();
+  var hasPendingText = false;
+  void flushText() {
+    if (hasPendingText) {
+      out.add(TextNode(pendingText.toString()));
+      pendingText.clear();
+      hasPendingText = false;
+    }
+  }
+
   for (final child in contentChildren) {
     // Each content item is a `Node(content)` wrapping one thing.
     if (child is! ASTNode || child.ruleName != 'content') continue;
@@ -282,6 +299,9 @@ List<XmlNode> buildChildren(List<Object> contentChildren, NamespaceStack ns) {
     if (child.children.isEmpty) continue;
     final inner = child.children.first;
     if (inner is ASTNode) {
+      // Pending text precedes this child in document order — flush
+      // first so node order is preserved.
+      flushText();
       switch (inner.ruleName) {
         case 'element':
           out.add(ElementNode(buildElement(inner, ns)));
@@ -302,20 +322,14 @@ List<XmlNode> buildChildren(List<Object> contentChildren, NamespaceStack ns) {
         case 'TEXT':
         case 'ENTITY_REF':
         case 'CHAR_REF':
-          final decoded = decodeEntities(inner.value);
-          // Merge with a preceding text node so `a&amp;b` yields one
-          // "a&b" node rather than three fragments.
-          final last = out.isEmpty ? null : out.last;
-          if (last is TextNode) {
-            out[out.length - 1] = TextNode(last.text + decoded);
-          } else {
-            out.add(TextNode(decoded));
-          }
+          pendingText.write(decodeEntities(inner.value));
+          hasPendingText = true;
         default:
           break;
       }
     }
   }
+  flushText();
   return out;
 }
 
