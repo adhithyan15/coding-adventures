@@ -664,32 +664,63 @@ final class LexerContext {
   /// The rune [offset] past the current token (1-based), or `''` past
   /// EOF (or for non-positive offsets, which the reference leaves to
   /// unsigned arithmetic).
+  ///
+  /// Decodes forward from [posAfterToken] in O([offset]) — never from
+  /// the start of the source, which made per-token peeking quadratic.
   String peek(int offset) {
     if (offset < 1) return '';
-    final it = source.runes.skip(_runePosAfterToken() + offset - 1).iterator;
-    if (!it.moveNext()) return '';
-    return String.fromCharCode(it.current);
+    var units = posAfterToken;
+    for (var i = 1; i < offset; i++) {
+      if (units >= source.length) return '';
+      units += _runeWidthAt(units);
+    }
+    if (units >= source.length) return '';
+    return String.fromCharCode(_runeAt(units));
   }
 
   /// Up to [length] runes past the current token (fewer at EOF).
+  /// Decodes forward from [posAfterToken] in O([length]).
   String peekStr(int length) {
     if (length <= 0) return '';
-    final runes = source.runes.skip(_runePosAfterToken()).take(length).toList();
+    final runes = <int>[];
+    var units = posAfterToken;
+    while (runes.length < length && units < source.length) {
+      runes.add(_runeAt(units));
+      units += _runeWidthAt(units);
+    }
     return String.fromCharCodes(runes);
   }
 
-  /// The rune index matching [posAfterToken].
-  int _runePosAfterToken() {
-    var units = 0;
-    var runes = 0;
-    for (final rune in source.runes) {
-      if (units >= posAfterToken) break;
-      units += rune > maxBmpCodePoint
-          ? utf16UnitsPerAstralCodePoint
-          : utf16UnitsPerBmpCodePoint;
-      runes++;
+  /// UTF-16 width of the rune starting at [units]: 2 for a valid
+  /// surrogate pair, else 1. Lone surrogates count as one rune,
+  /// matching `String.runes` (which yields U+FFFD for them).
+  int _runeWidthAt(int units) {
+    final first = source.codeUnitAt(units);
+    if (first & 0xFC00 == 0xD800 && units + 1 < source.length) {
+      final second = source.codeUnitAt(units + 1);
+      if (second & 0xFC00 == 0xDC00) return 2;
     }
-    return runes;
+    return 1;
+  }
+
+  /// The rune starting at UTF-16 offset [units], with `String.runes`
+  /// semantics: a valid pair decodes astral, a lone surrogate yields
+  /// U+FFFD.
+  int _runeAt(int units) {
+    final first = source.codeUnitAt(units);
+    if (first & 0xFC00 == 0xD800) {
+      // High surrogate: a following low decodes astral; anything
+      // else (lone, or truncated at EOF) is U+FFFD.
+      if (units + 1 < source.length) {
+        final second = source.codeUnitAt(units + 1);
+        if (second & 0xFC00 == 0xDC00) {
+          return 0x10000 + ((first & 0x3FF) << 10) + (second & 0x3FF);
+        }
+      }
+      return 0xFFFD;
+    }
+    if (first & 0xFC00 == 0xDC00) return 0xFFFD;
+    return first;
   }
 
   /// Toggles skip-pattern processing for subsequent matches.

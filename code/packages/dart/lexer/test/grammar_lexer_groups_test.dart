@@ -147,6 +147,43 @@ void main() {
       expect(ctx.peekStr(-1), '');
     });
 
+    test('peek yields U+FFFD for lone surrogates', () {
+      // Matches String.runes semantics exactly (high without low,
+      // low without high, high at EOF).
+      final loneHigh = 'a${String.fromCharCode(0xD800)}b';
+      expect(makeContext(loneHigh, 1).peek(1), String.fromCharCode(0xFFFD));
+      expect(makeContext(loneHigh, 1).peek(2), 'b');
+      final loneLow = 'a${String.fromCharCode(0xDC00)}b';
+      expect(makeContext(loneLow, 1).peek(1), String.fromCharCode(0xFFFD));
+      expect(makeContext(loneLow, 1).peekStr(2),
+          String.fromCharCode(0xFFFD) + 'b');
+      final highAtEof = 'a${String.fromCharCode(0xD800)}';
+      expect(makeContext(highAtEof, 1).peek(1), String.fromCharCode(0xFFFD));
+      expect(makeContext(highAtEof, 1).peek(2), '');
+      // Two lows in a row are two replacements, never a pair.
+      final lowLow =
+          '${String.fromCharCode(0xDC00)}${String.fromCharCode(0xDC00)}';
+      expect(makeContext(lowLow, 0).peekStr(2),
+          String.fromCharCode(0xFFFD) + String.fromCharCode(0xFFFD));
+    });
+
+    test('peek decodes forward in linear time', () {
+      // Tripwire for quadratic peeking: 100k tokens each peeking
+      // must stay far under the 60s bound (the old from-zero walk
+      // takes minutes here; the forward decode takes milliseconds).
+      final src = 'ab ' * 100000;
+      final sw = Stopwatch()..start();
+      var pos = 0;
+      for (var i = 0; i < 100000; i++) {
+        final ctx = makeContext(src, pos);
+        if (ctx.peek(1) != 'a') fail('peek mismatch at $pos');
+        pos += 3;
+      }
+      sw.stop();
+      expect(sw.elapsedMilliseconds, lessThan(60000),
+          reason: 'peeking must be linear, took ${sw.elapsed}');
+    });
+
     test('setSkipEnabled records the action', () {
       final ctx = makeContext('x', 1);
       ctx.setSkipEnabled(false);
