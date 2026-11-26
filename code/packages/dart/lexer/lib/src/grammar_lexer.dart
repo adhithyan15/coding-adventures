@@ -859,6 +859,17 @@ final class GrammarLexer {
   bool _newlineBeforeNext = false;
   bool _spaceBeforeNext = false;
 
+  // Template-substitution tracking (gap-044b port): F10 flat-mode
+  // transitions like `on NAME -> set-mode div` can fire inside a
+  // template `${...}` expression and overwrite the active mode,
+  // losing the template context. The engine records the brace depth
+  // at each TEMPLATE_HEAD/MIDDLE and restores the template group
+  // when the `}` at that depth is matched. Only grammars emitting
+  // TEMPLATE_* tokens ever activate this; all others behave exactly
+  // as before.
+  int _braceDepth = 0;
+  final List<int> _templateEntryDepths = [];
+
   int _position = 0;
   int _line = 1;
   int _column = 1;
@@ -957,7 +968,20 @@ final class GrammarLexer {
         continue;
       }
 
-      final active = _groupStack.last;
+      // Template-substitution override (gap-044b port): when inside
+      // at least one open template substitution AND the current brace
+      // depth equals the depth recorded when that substitution was
+      // opened, the `}` here MUST be TEMPLATE_TAIL/MIDDLE rather than
+      // RBRACE — restore the template group so those patterns win.
+      var active = _groupStack.last;
+      if (_templateEntryDepths.isNotEmpty &&
+          _braceDepth == _templateEntryDepths.last) {
+        if (active == 'div') {
+          active = 'template_div';
+        } else if (active == 'default') {
+          active = 'template';
+        }
+      }
       // Whether this token starts a line, read before the cursor moves
       // past it.
       final tokenLineStart = _atLineStart();
@@ -992,6 +1016,7 @@ final class GrammarLexer {
 
       final callback = _onToken;
       if (callback == null) {
+        _trackTemplateDepth(definition.name, token.value);
         // Consult the declarative table before the token lands, so the
         // new mode governs the NEXT match.
         _applyTransitions(
@@ -1018,6 +1043,7 @@ final class GrammarLexer {
       Token? mainToken;
       if (!ctx.suppressed) {
         mainToken = token;
+        _trackTemplateDepth(definition.name, token.value);
         _previousToken = token;
         tokens.add(token);
       }
@@ -1034,6 +1060,7 @@ final class GrammarLexer {
               _groupStack.removeLast();
             }
           case EmitToken(:final token):
+            _updateBraceDepth(token.value);
             final bits = unplacedGap;
             unplacedGap = null;
             if (bits != null && bits != 0) {
@@ -1084,8 +1111,38 @@ final class GrammarLexer {
       ..clear()
       ..add(_startMode);
     _skipEnabled = true;
+    _braceDepth = 0;
+    _templateEntryDepths.clear();
     _takeGapFlags();
     return List<Token>.unmodifiable(tokens);
+  }
+
+  /// Brace tracking for gap-044b: mirrors `BracketDepths::update` for
+  /// the brace counter only (paren/bracket have no readers). Only
+  /// whole values of exactly `{`/`}` move the counter; the closer
+  /// clamps at zero.
+  void _updateBraceDepth(String value) {
+    if (value == '{') {
+      _braceDepth++;
+    } else if (value == '}') {
+      if (_braceDepth > 0) _braceDepth--;
+    }
+  }
+
+  /// Template entry stack for gap-044b: records the brace depth at
+  /// each TEMPLATE_HEAD/MIDDLE (matched rule [ruleName]) and pops it
+  /// at TEMPLATE_TAIL. Called with the post-processed token [value],
+  /// exactly like the reference (a one-char string value of `{`
+  /// counts, quirks included).
+  void _trackTemplateDepth(String ruleName, String value) {
+    _updateBraceDepth(value);
+    if (ruleName == 'TEMPLATE_HEAD' || ruleName == 'TEMPLATE_MIDDLE') {
+      _templateEntryDepths.add(_braceDepth);
+    } else if (ruleName == 'TEMPLATE_TAIL') {
+      if (_templateEntryDepths.isNotEmpty) {
+        _templateEntryDepths.removeLast();
+      }
+    }
   }
 
   /// Advances the cursor over matched [text], tracking line/column.
