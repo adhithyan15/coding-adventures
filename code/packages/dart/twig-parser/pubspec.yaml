@@ -1,0 +1,28 @@
+name: coding_adventures_twig_parser
+version: 0.1.0
+description: Twig parser driven by the compiled twig.grammar grammar. Dart lane of twig-parser.
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/twig-parser
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_twig_lexer:
+    path: ../twig-lexer
+  coding_adventures_type_declarations:
+    path: ../type-declarations
+  coding_adventures_grammar_tools:
+    path: ../grammar-tools
+  coding_adventures_lexer:
+    path: ../lexer
+  coding_adventures_parser:
+    path: ../parser
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
