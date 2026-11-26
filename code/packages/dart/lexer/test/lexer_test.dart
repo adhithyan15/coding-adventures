@@ -6,6 +6,23 @@ void main() {
   List<String> types(List<Token> tokens) => tokens.map((token) => token.type).toList();
   List<String> values(List<Token> tokens) => tokens.map((token) => token.value).toList();
 
+  group('token cv', () {
+    test('cv defaults null and participates in equality', () {
+      const plain =
+          Token(type: 'NAME', value: 'x', line: 1, column: 1);
+      const stamped = Token(
+          type: 'NAME', value: 'x', line: 1, column: 1, cv: 'a3f1.1');
+      expect(plain.cv, isNull);
+      expect(stamped.cv, 'a3f1.1');
+      expect(plain == stamped, isFalse);
+      expect(stamped == stamped, isTrue);
+      expect(stamped.hashCode, stamped.hashCode);
+      // toString deliberately omits cv (pinned shape).
+      expect('$stamped', contains('flags: null'));
+      expect('$stamped'.contains('a3f1'), isFalse);
+    });
+  });
+
   group('tokenize', () {
     test('tokenizes a simple assignment', () {
       final tokens = tokenize('x = 1 + 2');
