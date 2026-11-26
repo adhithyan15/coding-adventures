@@ -1,0 +1,32 @@
+name: coding_adventures_javascript_parser
+version: 0.1.0
+description: JavaScript parser backed by compiled ECMAScript parser grammars (es1 through es2025), with ASI, early errors, and a typed-AST bridge. Dart lane of javascript-parser.
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/javascript-parser
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_correlation_vector:
+    path: ../correlation-vector
+  coding_adventures_grammar_tools:
+    path: ../grammar-tools
+  coding_adventures_javascript_ast:
+    path: ../javascript-ast
+  coding_adventures_javascript_lexer:
+    path: ../javascript-lexer
+  coding_adventures_javascript_tokens:
+    path: ../javascript-tokens
+  coding_adventures_lexer:
+    path: ../lexer
+  coding_adventures_parser:
+    path: ../parser
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
