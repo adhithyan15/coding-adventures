@@ -185,6 +185,20 @@ void main() {
       expect(a == d, isFalse);
       final e = TypeDeclarations('lua');
       expect(a == e, isFalse);
+      // Equal maps hash equally regardless of insertion order
+      // (regression: the hash combiner must commute).
+      final f = TypeDeclarations('twig')
+        ..namedTypes['N'] = const AliasDecl(target: IntKind())
+        ..globals['x'] = const IntKind()
+        ..typedMode = TypedModeDecl.strict;
+      final g = TypeDeclarations('twig')
+        ..globals['x'] = const IntKind()
+        ..namedTypes['M'] = const AliasDecl(target: BoolKind())
+        ..namedTypes['N'] = const AliasDecl(target: IntKind())
+        ..typedMode = TypedModeDecl.strict;
+      f.namedTypes['M'] = const AliasDecl(target: BoolKind());
+      expect(f, equals(g));
+      expect(f.hashCode, equals(g.hashCode));
     });
 
     test('decl equality and rendering', () {
@@ -263,16 +277,19 @@ void main() {
     });
 
     test('annotated children affect equality', () {
-      const a = AnnotatedNode(ruleName: 'x', kind: IntKind(), children: [
-        NodeChild(AnnotatedNode(ruleName: 'y', kind: IntKind()))
-      ]);
-      const b = AnnotatedNode(ruleName: 'x', kind: IntKind(), children: [
-        NodeChild(AnnotatedNode(ruleName: 'y', kind: IntKind()))
-      ]);
+      const a = AnnotatedNode(
+          ruleName: 'x',
+          kind: IntKind(),
+          children: [NodeChild(AnnotatedNode(ruleName: 'y', kind: IntKind()))]);
+      const b = AnnotatedNode(
+          ruleName: 'x',
+          kind: IntKind(),
+          children: [NodeChild(AnnotatedNode(ruleName: 'y', kind: IntKind()))]);
       const c = AnnotatedNode(ruleName: 'x', kind: IntKind());
-      const d = AnnotatedNode(ruleName: 'x', kind: IntKind(), children: [
-        NodeChild(AnnotatedNode(ruleName: 'z', kind: IntKind()))
-      ]);
+      const d = AnnotatedNode(
+          ruleName: 'x',
+          kind: IntKind(),
+          children: [NodeChild(AnnotatedNode(ruleName: 'z', kind: IntKind()))]);
       expect(a, equals(b));
       expect(a == c, isFalse); // different child counts
       expect(a == d, isFalse); // same shape, different child
