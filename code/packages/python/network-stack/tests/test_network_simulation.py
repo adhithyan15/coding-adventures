@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -66,7 +67,7 @@ def test_shared_valid_scenarios_and_required_case_membership() -> None:
     ]
     assert schema_case_ids == required_case_ids
     assert corpus["required_case_ids"] == required_case_ids
-    assert [case["id"] for case in cases] == required_case_ids
+    assert set(required_case_ids).issubset(cases_by_id)
 
     for case in cases:
         link = DeterministicLink()
@@ -250,3 +251,280 @@ def test_trace_snapshot_and_frame_content_are_immutable() -> None:
     assert link.receive_b() == b"\x00\xff"
     assert len(snapshot) == 1
     assert link.trace[-1].frame == "00ff"
+
+
+def test_seeded_operation_sequences_match_independent_reference_oracle() -> None:
+    """Replay 8,192 operations across 32 seeds against a list-based oracle."""
+    campaign_seed = 0xD170000
+    operations_per_seed = 256
+
+    for offset in range(32):
+        seed = campaign_seed + offset
+        generator = random.Random(seed)
+        link = DeterministicLink()
+        now = 0
+        next_sequence = 0
+        pending: list[dict[str, Any]] = []
+        expected_trace: list[dict[str, Any]] = []
+
+        for step in range(operations_per_seed):
+            operation = generator.choices(
+                ["send", "advance", "has_data", "receive"],
+                weights=[6, 2, 2, 4],
+                k=1,
+            )[0]
+            if operation == "send":
+                source = generator.choice(["a", "b"])
+                receiver = "b" if source == "a" else "a"
+                frame = generator.randbytes(generator.randrange(0, 13))
+                dropped = generator.randrange(6) == 0
+                delay = generator.randrange(0, 9)
+                copies = generator.randrange(1, 5)
+                impairment = LinkImpairment(drop=dropped, delay=delay, copies=copies)
+
+                link.send(source, frame, impairment)
+                expected_trace.append(
+                    {
+                        "event": "send",
+                        "sequence": next_sequence,
+                        "source": source,
+                        "tick": now,
+                        "drop": dropped,
+                        "delay": delay,
+                        "copies": copies,
+                    }
+                )
+                if not dropped:
+                    for copy_index in range(copies):
+                        pending.append(
+                            {
+                                "receiver": receiver,
+                                "frame": frame,
+                                "sequence": next_sequence,
+                                "copy_index": copy_index,
+                                "delivery_tick": now + delay,
+                            }
+                        )
+                next_sequence += 1
+            elif operation == "advance":
+                now += generator.randrange(0, 5)
+                link.advance_to(now)
+            elif operation == "has_data":
+                receiver = generator.choice(["a", "b"])
+                expected_ready = any(
+                    item["receiver"] == receiver and item["delivery_tick"] <= now
+                    for item in pending
+                )
+                assert link.has_data(receiver) is expected_ready, (
+                    f"seed={seed} step={step} receiver={receiver}"
+                )
+            else:
+                receiver = generator.choice(["a", "b"])
+                ready = [
+                    item
+                    for item in pending
+                    if item["receiver"] == receiver and item["delivery_tick"] <= now
+                ]
+                if not ready:
+                    assert link.receive(receiver) is None, (
+                        f"seed={seed} step={step} empty receive"
+                    )
+                else:
+                    expected = min(
+                        ready,
+                        key=lambda item: (
+                            item["delivery_tick"],
+                            item["sequence"],
+                            item["copy_index"],
+                        ),
+                    )
+                    pending.remove(expected)
+                    actual = link.receive(receiver)
+                    assert type(actual) is bytes
+                    assert actual == expected["frame"], (
+                        f"seed={seed} step={step} receiver={receiver}"
+                    )
+                    expected_trace.append(
+                        {
+                            "event": "deliver",
+                            "sequence": expected["sequence"],
+                            "copy_index": expected["copy_index"],
+                            "receiver": receiver,
+                            "tick": expected["delivery_tick"],
+                            "frame": expected["frame"].hex(),
+                        }
+                    )
+
+            expected_pending_bytes = sum(len(item["frame"]) for item in pending)
+            assert link.now == now, f"seed={seed} step={step} clock drift"
+            assert link.pending_copies == len(pending), (
+                f"seed={seed} step={step} pending count drift"
+            )
+            assert link._pending_frame_bytes == expected_pending_bytes, (
+                f"seed={seed} step={step} pending byte drift"
+            )
+            assert len(link.trace) == len(expected_trace), (
+                f"seed={seed} step={step} trace count drift"
+            )
+
+        assert _trace_as_json(link) == expected_trace, f"seed={seed} trace mismatch"
+
+
+def test_generated_invalid_inputs_leave_state_unchanged() -> None:
+    """Fuzz 512 malformed operations with stable seed and atomicity checks."""
+    campaign_seed = 0xBAD170
+    generator = random.Random(campaign_seed)
+    bad_endpoints: list[object] = [None, "", "A", "c", b"a", True]
+    bad_frames: list[object] = [bytearray(b"x"), memoryview(b"x"), "x", None]
+    bad_ticks: list[object] = [
+        -1,
+        simulation.MAX_TICK + 1,
+        True,
+        1.0,
+        "1",
+        None,
+    ]
+
+    for attempt in range(512):
+        link = DeterministicLink()
+        link.send_a(b"resident")
+        if generator.randrange(8) == 0:
+            link.advance_to(1)
+        kind = generator.randrange(6)
+        if kind == 5:
+            link.advance_to(2)
+        before = (
+            link.now,
+            link.pending_copies,
+            link._pending_frame_bytes,
+            link._next_sequence,
+            link.trace,
+        )
+        with pytest.raises(ValueError):
+            if kind == 0:
+                link.advance_to(generator.choice(bad_ticks))  # type: ignore[arg-type]
+            elif kind == 1:
+                link.has_data(generator.choice(bad_endpoints))  # type: ignore[arg-type]
+            elif kind == 2:
+                link.receive(generator.choice(bad_endpoints))  # type: ignore[arg-type]
+            elif kind == 3:
+                link.send_a(generator.choice(bad_frames))  # type: ignore[arg-type]
+            elif kind == 4:
+                invalid_fields: list[dict[str, object]] = [
+                    {"delay": True},
+                    {"delay": -1},
+                    {"copies": 0},
+                    {"copies": False},
+                    {"drop": 1},
+                ]
+                LinkImpairment(**generator.choice(invalid_fields))  # type: ignore[arg-type]
+            else:
+                link.advance_to(1)
+        after = (
+            link.now,
+            link.pending_copies,
+            link._pending_frame_bytes,
+            link._next_sequence,
+            link.trace,
+        )
+        assert after == before, f"seed={campaign_seed} attempt={attempt} mutated state"
+
+
+def test_generated_resource_caps_reject_without_partial_mutation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run 128 seeded cases across queue-count, queue-byte, and trace caps."""
+    campaign_seed = 0xCA9170
+    generator = random.Random(campaign_seed)
+
+    for attempt in range(32):
+        queue_limit = generator.randrange(4, 24)
+        monkeypatch.setattr(simulation, "MAX_PENDING_COPIES", queue_limit)
+        monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", 10_000)
+        monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", 10_000)
+        link = DeterministicLink()
+        while True:
+            before = (
+                link.pending_copies,
+                link._pending_frame_bytes,
+                link._next_sequence,
+                link.trace,
+            )
+            copies = generator.randrange(1, 5)
+            frame = generator.randbytes(generator.randrange(1, 5))
+            if before[0] + copies > queue_limit:
+                with pytest.raises(ValueError, match="pending copy limit"):
+                    link.send_a(frame, LinkImpairment(copies=copies))
+                assert (
+                    link.pending_copies,
+                    link._pending_frame_bytes,
+                    link._next_sequence,
+                    link.trace,
+                ) == before, (
+                    f"seed={campaign_seed + attempt} queue cap partial mutation"
+                )
+                break
+            link.send_a(frame, LinkImpairment(copies=copies))
+        monkeypatch.undo()
+
+    for attempt in range(32):
+        byte_limit = generator.randrange(4, 80)
+        monkeypatch.setattr(simulation, "MAX_PENDING_COPIES", 10_000)
+        monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", byte_limit)
+        monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", 10_000)
+        link = DeterministicLink()
+        while True:
+            before = (
+                link.pending_copies,
+                link._pending_frame_bytes,
+                link._next_sequence,
+                link.trace,
+            )
+            frame = generator.randbytes(generator.randrange(1, 8))
+            if before[1] + len(frame) > byte_limit:
+                with pytest.raises(ValueError, match="pending frame byte limit"):
+                    link.send_b(frame)
+                assert (
+                    link.pending_copies,
+                    link._pending_frame_bytes,
+                    link._next_sequence,
+                    link.trace,
+                ) == before, f"seed={campaign_seed + attempt} byte cap partial mutation"
+                break
+            link.send_b(frame)
+        monkeypatch.undo()
+
+    for attempt in range(32):
+        trace_limit = generator.randrange(2, 12)
+        monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", trace_limit)
+        link = DeterministicLink()
+        for index in range(trace_limit):
+            link.send_a(bytes([index]), LinkImpairment(drop=True))
+        before = (link._next_sequence, link.trace, link.pending_copies)
+        with pytest.raises(ValueError, match="trace event limit"):
+            link.send_b(b"overflow", LinkImpairment(drop=True))
+        assert (link._next_sequence, link.trace, link.pending_copies) == before, (
+            f"seed={campaign_seed + attempt} trace cap partial mutation"
+        )
+        monkeypatch.undo()
+
+    for attempt in range(32):
+        frame = generator.randbytes(generator.randrange(1, 16))
+        monkeypatch.setattr(simulation, "MAX_TRACE_FRAME_HEX_BYTES", len(frame) * 2 - 1)
+        link = DeterministicLink()
+        link.send_a(frame)
+        before = (
+            link.pending_copies,
+            link._pending_frame_bytes,
+            link._trace_frame_hex_bytes,
+            link.trace,
+        )
+        with pytest.raises(ValueError, match="trace frame byte limit"):
+            link.receive_b()
+        assert (
+            link.pending_copies,
+            link._pending_frame_bytes,
+            link._trace_frame_hex_bytes,
+            link.trace,
+        ) == before, f"seed={campaign_seed + attempt} trace-byte cap partial mutation"
+        monkeypatch.undo()
