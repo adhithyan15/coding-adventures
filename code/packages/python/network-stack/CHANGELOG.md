@@ -2,6 +2,15 @@
 
 All notable changes to the network-stack package will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Added the opt-in `DeterministicLink` virtual-time simulator with explicit
+  delay, drop, duplication, and reordering scripts, bounded queues, immutable
+  traces, and shared language-neutral conformance scenarios. Existing
+  `NetworkWire` behavior is unchanged.
+
 ## [0.1.0] - 2026-03-21
 
 ### Added

@@ -13,7 +13,7 @@ Socket API          <-- application interface
     |
 +-- HTTP Client     <-- Layer 7 (Application)
 +-- DNS Resolver    <-- Layer 7 (Application)
-+-- TCP             <-- Layer 4 (Transport, reliable)
++-- TCP             <-- Layer 4 (Transport state machine)
 +-- UDP             <-- Layer 4 (Transport, fast)
 +-- IP              <-- Layer 3 (Network, routing)
 +-- ARP             <-- Layer 2.5 (IP-to-MAC resolution)
@@ -21,6 +21,11 @@ Socket API          <-- application interface
     |
 NetworkWire         <-- Simulated physical medium
 ```
+
+`NetworkWire` keeps its original immediate, FIFO delivery behavior.
+`DeterministicLink` is an optional learning link for replaying delay, loss,
+duplication, and reordering with a virtual clock. It has no host sockets or
+wall-clock sleeps, and it does not add retransmission behavior to TCP.
 
 ## Modules
 
@@ -34,6 +39,7 @@ NetworkWire         <-- Simulated physical medium
 | `dns` | 7 | Static hostname-to-IP resolution |
 | `http` | 7 | HTTP request/response serialization |
 | `network_wire` | 1 | Simulated Ethernet cable |
+| `network_simulation` | 1 | Bounded virtual-time link with scripted impairments |
 
 ## Usage
 
@@ -70,6 +76,27 @@ mgr.bind(fd, 0, 12345)
 mgr.sendto(fd, b"hello", 0x08080808, 53)
 ```
 
+### Replaying a Link Impairment
+
+```python
+from network_stack import DeterministicLink, LinkImpairment
+
+link = DeterministicLink()
+link.send_a(b"first", LinkImpairment(delay=5))
+link.send_a(b"second", LinkImpairment(delay=1, copies=2))
+link.advance_to(1)
+assert link.receive_b() == b"second"
+assert link.receive_b() == b"second"  # the scripted duplicate
+assert link.receive_b() is None
+link.advance_to(5)
+assert link.receive_b() == b"first"
+```
+
+Every impairment is caller supplied and deterministic. See
+[`NET08-network-simulation.md`](../../../specs/NET08-network-simulation.md)
+and the shared vectors in `code/specs/fixtures/network-simulation-v1/` for
+ordering, resource limits, validation, and trace semantics.
+
 ## Development
 
 ```bash
@@ -80,4 +107,6 @@ python -m pytest tests/ -v
 
 ## Specification
 
-See [D17-network-stack.md](../../../specs/D17-network-stack.md) for the full specification.
+See [D17-network-stack.md](../../../specs/D17-network-stack.md) for the full
+stack specification and [NET08-network-simulation.md](../../../specs/NET08-network-simulation.md)
+for the deterministic link contract.

@@ -31,9 +31,20 @@ Modules
 """
 
 from network_stack.dns import DNSResolver
-from network_stack.ethernet import ARPTable, EthernetFrame, ETHERTYPE_ARP, ETHERTYPE_IPV4
+from network_stack.ethernet import (
+    ETHERTYPE_ARP,
+    ETHERTYPE_IPV4,
+    ARPTable,
+    EthernetFrame,
+)
 from network_stack.http import HTTPClient, HTTPRequest, HTTPResponse
 from network_stack.ipv4 import IPLayer, IPv4Header, RoutingTable
+from network_stack.network_simulation import (
+    DeliveryTrace,
+    DeterministicLink,
+    LinkImpairment,
+    SendTrace,
+)
 from network_stack.network_wire import NetworkWire
 from network_stack.socket_api import Socket, SocketManager, SocketType
 from network_stack.tcp import (
@@ -74,4 +85,8 @@ __all__ = [
     "HTTPResponse",
     "HTTPClient",
     "NetworkWire",
+    "DeterministicLink",
+    "LinkImpairment",
+    "SendTrace",
+    "DeliveryTrace",
 ]
