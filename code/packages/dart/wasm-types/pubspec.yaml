@@ -3,11 +3,14 @@ description: >
   Core WebAssembly 1.0 type and module data structures for Dart.
 version: 0.1.0
 repository: https://github.com/adhithyan15/coding-adventures
+publish_to: none
 
 environment:
   sdk: ^3.0.0
 
-dependencies: {}
+dependencies:
+  coding_adventures_wasm_leb128:
+    path: ../wasm-leb128
 
 dev_dependencies:
   coding_adventures_test_bootstrap:

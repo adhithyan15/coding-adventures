@@ -35,26 +35,33 @@ WasmValue defaultValue(ValueType type) {
     ValueType.i64 => i64(0),
     ValueType.f32 => f32(0),
     ValueType.f64 => f64(0),
+    // GC/reference locals are not representable in this MVP engine's
+    // num-carrying WasmValue.
+    _ => throw TrapError('Unsupported default value type: ${type.name}'),
   };
 }
 
 int asI32(WasmValue value) {
-  if (value.type != ValueType.i32) throw TrapError('Type mismatch: expected i32, got ${value.type.name}');
+  if (value.type != ValueType.i32)
+    throw TrapError('Type mismatch: expected i32, got ${value.type.name}');
   return value.value as int;
 }
 
 int asI64(WasmValue value) {
-  if (value.type != ValueType.i64) throw TrapError('Type mismatch: expected i64, got ${value.type.name}');
+  if (value.type != ValueType.i64)
+    throw TrapError('Type mismatch: expected i64, got ${value.type.name}');
   return value.value as int;
 }
 
 double asF32(WasmValue value) {
-  if (value.type != ValueType.f32) throw TrapError('Type mismatch: expected f32, got ${value.type.name}');
+  if (value.type != ValueType.f32)
+    throw TrapError('Type mismatch: expected f32, got ${value.type.name}');
   return value.value as double;
 }
 
 double asF64(WasmValue value) {
-  if (value.type != ValueType.f64) throw TrapError('Type mismatch: expected f64, got ${value.type.name}');
+  if (value.type != ValueType.f64)
+    throw TrapError('Type mismatch: expected f64, got ${value.type.name}');
   return value.value as double;
 }
 
@@ -109,33 +116,125 @@ class LinearMemory {
 
   void _boundsCheck(int offset, int width) {
     if (offset < 0 || offset + width > _bytes.length) {
-      throw TrapError('Out of bounds memory access: offset=$offset, size=$width, memory size=${_bytes.length}');
+      throw TrapError(
+          'Out of bounds memory access: offset=$offset, size=$width, memory size=${_bytes.length}');
     }
   }
 
-  int loadI32(int offset) { _boundsCheck(offset, 4); return _view.getInt32(offset, Endian.little); }
-  int loadI64(int offset) { _boundsCheck(offset, 8); return _view.getInt64(offset, Endian.little); }
-  double loadF32(int offset) { _boundsCheck(offset, 4); return _view.getFloat32(offset, Endian.little); }
-  double loadF64(int offset) { _boundsCheck(offset, 8); return _view.getFloat64(offset, Endian.little); }
-  int loadI32_8s(int offset) { _boundsCheck(offset, 1); return _view.getInt8(offset); }
-  int loadI32_8u(int offset) { _boundsCheck(offset, 1); return _view.getUint8(offset); }
-  int loadI32_16s(int offset) { _boundsCheck(offset, 2); return _view.getInt16(offset, Endian.little); }
-  int loadI32_16u(int offset) { _boundsCheck(offset, 2); return _view.getUint16(offset, Endian.little); }
-  int loadI64_8s(int offset) { _boundsCheck(offset, 1); return _view.getInt8(offset); }
-  int loadI64_8u(int offset) { _boundsCheck(offset, 1); return _view.getUint8(offset); }
-  int loadI64_16s(int offset) { _boundsCheck(offset, 2); return _view.getInt16(offset, Endian.little); }
-  int loadI64_16u(int offset) { _boundsCheck(offset, 2); return _view.getUint16(offset, Endian.little); }
-  int loadI64_32s(int offset) { _boundsCheck(offset, 4); return _view.getInt32(offset, Endian.little); }
-  int loadI64_32u(int offset) { _boundsCheck(offset, 4); return _view.getUint32(offset, Endian.little); }
-  void storeI32(int offset, int value) { _boundsCheck(offset, 4); _view.setInt32(offset, value, Endian.little); }
-  void storeI64(int offset, int value) { _boundsCheck(offset, 8); _view.setInt64(offset, value, Endian.little); }
-  void storeF32(int offset, double value) { _boundsCheck(offset, 4); _view.setFloat32(offset, value, Endian.little); }
-  void storeF64(int offset, double value) { _boundsCheck(offset, 8); _view.setFloat64(offset, value, Endian.little); }
-  void storeI32_8(int offset, int value) { _boundsCheck(offset, 1); _view.setInt8(offset, value); }
-  void storeI32_16(int offset, int value) { _boundsCheck(offset, 2); _view.setInt16(offset, value, Endian.little); }
-  void storeI64_8(int offset, int value) { _boundsCheck(offset, 1); _view.setInt8(offset, value); }
-  void storeI64_16(int offset, int value) { _boundsCheck(offset, 2); _view.setInt16(offset, value, Endian.little); }
-  void storeI64_32(int offset, int value) { _boundsCheck(offset, 4); _view.setInt32(offset, value, Endian.little); }
+  int loadI32(int offset) {
+    _boundsCheck(offset, 4);
+    return _view.getInt32(offset, Endian.little);
+  }
+
+  int loadI64(int offset) {
+    _boundsCheck(offset, 8);
+    return _view.getInt64(offset, Endian.little);
+  }
+
+  double loadF32(int offset) {
+    _boundsCheck(offset, 4);
+    return _view.getFloat32(offset, Endian.little);
+  }
+
+  double loadF64(int offset) {
+    _boundsCheck(offset, 8);
+    return _view.getFloat64(offset, Endian.little);
+  }
+
+  int loadI32_8s(int offset) {
+    _boundsCheck(offset, 1);
+    return _view.getInt8(offset);
+  }
+
+  int loadI32_8u(int offset) {
+    _boundsCheck(offset, 1);
+    return _view.getUint8(offset);
+  }
+
+  int loadI32_16s(int offset) {
+    _boundsCheck(offset, 2);
+    return _view.getInt16(offset, Endian.little);
+  }
+
+  int loadI32_16u(int offset) {
+    _boundsCheck(offset, 2);
+    return _view.getUint16(offset, Endian.little);
+  }
+
+  int loadI64_8s(int offset) {
+    _boundsCheck(offset, 1);
+    return _view.getInt8(offset);
+  }
+
+  int loadI64_8u(int offset) {
+    _boundsCheck(offset, 1);
+    return _view.getUint8(offset);
+  }
+
+  int loadI64_16s(int offset) {
+    _boundsCheck(offset, 2);
+    return _view.getInt16(offset, Endian.little);
+  }
+
+  int loadI64_16u(int offset) {
+    _boundsCheck(offset, 2);
+    return _view.getUint16(offset, Endian.little);
+  }
+
+  int loadI64_32s(int offset) {
+    _boundsCheck(offset, 4);
+    return _view.getInt32(offset, Endian.little);
+  }
+
+  int loadI64_32u(int offset) {
+    _boundsCheck(offset, 4);
+    return _view.getUint32(offset, Endian.little);
+  }
+
+  void storeI32(int offset, int value) {
+    _boundsCheck(offset, 4);
+    _view.setInt32(offset, value, Endian.little);
+  }
+
+  void storeI64(int offset, int value) {
+    _boundsCheck(offset, 8);
+    _view.setInt64(offset, value, Endian.little);
+  }
+
+  void storeF32(int offset, double value) {
+    _boundsCheck(offset, 4);
+    _view.setFloat32(offset, value, Endian.little);
+  }
+
+  void storeF64(int offset, double value) {
+    _boundsCheck(offset, 8);
+    _view.setFloat64(offset, value, Endian.little);
+  }
+
+  void storeI32_8(int offset, int value) {
+    _boundsCheck(offset, 1);
+    _view.setInt8(offset, value);
+  }
+
+  void storeI32_16(int offset, int value) {
+    _boundsCheck(offset, 2);
+    _view.setInt16(offset, value, Endian.little);
+  }
+
+  void storeI64_8(int offset, int value) {
+    _boundsCheck(offset, 1);
+    _view.setInt8(offset, value);
+  }
+
+  void storeI64_16(int offset, int value) {
+    _boundsCheck(offset, 2);
+    _view.setInt16(offset, value, Endian.little);
+  }
+
+  void storeI64_32(int offset, int value) {
+    _boundsCheck(offset, 4);
+    _view.setInt32(offset, value, Endian.little);
+  }
 
   int grow(int deltaPages) {
     final oldPages = size();
@@ -151,22 +250,34 @@ class LinearMemory {
 
   int size() => _bytes.length ~/ pageSize;
   int byteLength() => _bytes.length;
-  void writeBytes(int offset, List<int> data) { _boundsCheck(offset, data.length); _bytes.setRange(offset, offset + data.length, data); }
-  Uint8List readBytes(int offset, int length) { _boundsCheck(offset, length); return Uint8List.fromList(_bytes.sublist(offset, offset + length)); }
+  void writeBytes(int offset, List<int> data) {
+    _boundsCheck(offset, data.length);
+    _bytes.setRange(offset, offset + data.length, data);
+  }
+
+  Uint8List readBytes(int offset, int length) {
+    _boundsCheck(offset, length);
+    return Uint8List.fromList(_bytes.sublist(offset, offset + length));
+  }
 }
 
 class Table {
-  Table(int initialSize, [this.maxSize]) : _elements = List<int?>.filled(initialSize, null);
+  Table(int initialSize, [this.maxSize])
+      : _elements = List<int?>.filled(initialSize, null);
   final int? maxSize;
   final List<int?> _elements;
 
   int? get(int index) {
-    if (index < 0 || index >= _elements.length) throw TrapError('Out of bounds table access: index=$index, table size=${_elements.length}');
+    if (index < 0 || index >= _elements.length)
+      throw TrapError(
+          'Out of bounds table access: index=$index, table size=${_elements.length}');
     return _elements[index];
   }
 
   void set(int index, int? funcIndex) {
-    if (index < 0 || index >= _elements.length) throw TrapError('Out of bounds table access: index=$index, table size=${_elements.length}');
+    if (index < 0 || index >= _elements.length)
+      throw TrapError(
+          'Out of bounds table access: index=$index, table size=${_elements.length}');
     _elements[index] = funcIndex;
   }
 
@@ -175,13 +286,19 @@ class Table {
     final oldSize = _elements.length;
     final newSize = oldSize + delta;
     if (maxSize != null && newSize > maxSize!) return -1;
-    for (var i = 0; i < delta; i += 1) { _elements.add(null); }
+    for (var i = 0; i < delta; i += 1) {
+      _elements.add(null);
+    }
     return oldSize;
   }
 }
 
 class Label {
-  const Label({required this.arity, required this.targetPc, required this.stackHeight, required this.isLoop});
+  const Label(
+      {required this.arity,
+      required this.targetPc,
+      required this.stackHeight,
+      required this.isLoop});
   final int arity;
   final int targetPc;
   final int stackHeight;
@@ -195,7 +312,13 @@ class ControlTarget {
 }
 
 class SavedFrame {
-  const SavedFrame({required this.locals, required this.labelStack, required this.stackHeight, required this.controlFlowMap, required this.returnPc, required this.returnArity});
+  const SavedFrame(
+      {required this.locals,
+      required this.labelStack,
+      required this.stackHeight,
+      required this.controlFlowMap,
+      required this.returnPc,
+      required this.returnArity});
   final List<WasmValue> locals;
   final List<Label> labelStack;
   final int stackHeight;
@@ -205,7 +328,14 @@ class SavedFrame {
 }
 
 class WasmExecutionContext {
-  const WasmExecutionContext({required this.memory, required this.tables, required this.globals, required this.globalTypes, required this.funcTypes, required this.funcBodies, required this.hostFunctions});
+  const WasmExecutionContext(
+      {required this.memory,
+      required this.tables,
+      required this.globals,
+      required this.globalTypes,
+      required this.funcTypes,
+      required this.funcBodies,
+      required this.hostFunctions});
   final LinearMemory? memory;
   final List<Table> tables;
   final List<WasmValue> globals;
@@ -222,19 +352,26 @@ class MemArg {
 }
 
 class BranchTableImmediate {
-  const BranchTableImmediate({required this.labels, required this.defaultLabel});
+  const BranchTableImmediate(
+      {required this.labels, required this.defaultLabel});
   final List<int> labels;
   final int defaultLabel;
 }
 
 class CallIndirectImmediate {
-  const CallIndirectImmediate({required this.typeIndex, required this.tableIndex});
+  const CallIndirectImmediate(
+      {required this.typeIndex, required this.tableIndex});
   final int typeIndex;
   final int tableIndex;
 }
 
 class DecodedInstruction {
-  const DecodedInstruction({required this.opcode, required this.info, required this.operand, required this.offset, required this.size});
+  const DecodedInstruction(
+      {required this.opcode,
+      required this.info,
+      required this.operand,
+      required this.offset,
+      required this.size});
   final int opcode;
   final OpcodeInfo info;
   final Object? operand;
@@ -256,24 +393,38 @@ List<DecodedInstruction> decodeFunctionBody(FunctionBody body) {
     final start = offset;
     final opcode = code[offset++];
     final info = getOpcode(opcode);
-    if (info == null) throw TrapError('Unknown WASM opcode 0x${opcode.toRadixString(16)}');
+    if (info == null)
+      throw TrapError('Unknown WASM opcode 0x${opcode.toRadixString(16)}');
     Object? operand;
     if (info.immediates.isNotEmpty) {
       final decoded = _decodeImmediates(code, offset, info.immediates);
       operand = decoded.$1;
       offset += decoded.$2;
     }
-    result.add(DecodedInstruction(opcode: opcode, info: info, operand: operand, offset: start, size: offset - start));
+    result.add(DecodedInstruction(
+        opcode: opcode,
+        info: info,
+        operand: operand,
+        offset: start,
+        size: offset - start));
   }
   return result;
 }
 
-(Object?, int) _decodeImmediates(Uint8List code, int offset, List<String> immediates) {
-  if (immediates.length == 1) return _decodeImmediate(code, offset, immediates.first);
-  if (immediates.length == 2 && immediates[0] == 'typeidx' && immediates[1] == 'tableidx') {
+(Object?, int) _decodeImmediates(
+    Uint8List code, int offset, List<String> immediates) {
+  if (immediates.length == 1)
+    return _decodeImmediate(code, offset, immediates.first);
+  if (immediates.length == 2 &&
+      immediates[0] == 'typeidx' &&
+      immediates[1] == 'tableidx') {
     final first = _decodeImmediate(code, offset, immediates.first);
     final second = _decodeImmediate(code, offset + first.$2, immediates.last);
-    return (CallIndirectImmediate(typeIndex: first.$1 as int, tableIndex: second.$1 as int), first.$2 + second.$2);
+    return (
+      CallIndirectImmediate(
+          typeIndex: first.$1 as int, tableIndex: second.$1 as int),
+      first.$2 + second.$2
+    );
   }
   throw TrapError('Unsupported immediate sequence: ${immediates.join(', ')}');
 }
@@ -281,15 +432,25 @@ List<DecodedInstruction> decodeFunctionBody(FunctionBody body) {
 (Object?, int) _decodeImmediate(Uint8List code, int offset, String type) {
   switch (type) {
     case 'i32':
-      final decoded = decodeSigned(code, offset: offset, maxBytes: 5, bitWidth: 32);
+      final decoded =
+          decodeSigned(code, offset: offset, maxBytes: 5, bitWidth: 32);
       return (decoded.value, decoded.bytesRead);
     case 'i64':
-      final decoded = decodeSigned(code, offset: offset, maxBytes: 10, bitWidth: 64);
+      final decoded =
+          decodeSigned(code, offset: offset, maxBytes: 10, bitWidth: 64);
       return (decoded.value, decoded.bytesRead);
     case 'f32':
-      return (ByteData.sublistView(code, offset, offset + 4).getFloat32(0, Endian.little), 4);
+      return (
+        ByteData.sublistView(code, offset, offset + 4)
+            .getFloat32(0, Endian.little),
+        4
+      );
     case 'f64':
-      return (ByteData.sublistView(code, offset, offset + 8).getFloat64(0, Endian.little), 8);
+      return (
+        ByteData.sublistView(code, offset, offset + 8)
+            .getFloat64(0, Endian.little),
+        8
+      );
     case 'labelidx':
     case 'funcidx':
     case 'typeidx':
@@ -301,15 +462,24 @@ List<DecodedInstruction> decodeFunctionBody(FunctionBody body) {
       return (decoded.value, decoded.bytesRead);
     case 'blocktype':
       final byte = code[offset];
-      if (byte == emptyBlockType || byte == ValueType.i32.code || byte == ValueType.i64.code || byte == ValueType.f32.code || byte == ValueType.f64.code) {
+      if (byte == emptyBlockType ||
+          byte == ValueType.i32.byteTag ||
+          byte == ValueType.i64.byteTag ||
+          byte == ValueType.f32.byteTag ||
+          byte == ValueType.f64.byteTag) {
         return (byte == emptyBlockType ? null : byte, 1);
       }
-      final decoded = decodeSigned(code, offset: offset, maxBytes: 5, bitWidth: 32);
+      final decoded =
+          decodeSigned(code, offset: offset, maxBytes: 5, bitWidth: 32);
       return (decoded.value, decoded.bytesRead);
     case 'memarg':
       final align = decodeUnsigned(code, offset: offset, maxBytes: 5);
-      final memOffset = decodeUnsigned(code, offset: offset + align.bytesRead, maxBytes: 5);
-      return (MemArg(align: align.value, offset: memOffset.value), align.bytesRead + memOffset.bytesRead);
+      final memOffset =
+          decodeUnsigned(code, offset: offset + align.bytesRead, maxBytes: 5);
+      return (
+        MemArg(align: align.value, offset: memOffset.value),
+        align.bytesRead + memOffset.bytesRead
+      );
     case 'vec_labelidx':
       final count = decodeUnsigned(code, offset: offset, maxBytes: 5);
       final labels = <int>[];
@@ -321,12 +491,18 @@ List<DecodedInstruction> decodeFunctionBody(FunctionBody body) {
       }
       final defaultLabel = decodeUnsigned(code, offset: pos, maxBytes: 5);
       pos += defaultLabel.bytesRead;
-      return (BranchTableImmediate(labels: List<int>.unmodifiable(labels), defaultLabel: defaultLabel.value), pos - offset);
+      return (
+        BranchTableImmediate(
+            labels: List<int>.unmodifiable(labels),
+            defaultLabel: defaultLabel.value),
+        pos - offset
+      );
   }
   throw TrapError('Unsupported immediate type: $type');
 }
 
-Map<int, ControlTarget> buildControlFlowMap(List<DecodedInstruction> instructions) {
+Map<int, ControlTarget> buildControlFlowMap(
+    List<DecodedInstruction> instructions) {
   final map = <int, ControlTarget>{};
   final stack = <({int index, int? elsePc})>[];
   for (var i = 0; i < instructions.length; i += 1) {
@@ -354,10 +530,12 @@ Map<int, ControlTarget> buildControlFlowMap(List<DecodedInstruction> instruction
 }
 
 List<VmInstruction> toVmInstructions(List<DecodedInstruction> decoded) {
-  return List<VmInstruction>.unmodifiable(decoded.map((value) => VmInstruction(opcode: value.opcode, operand: value.operand)));
+  return List<VmInstruction>.unmodifiable(decoded.map(
+      (value) => VmInstruction(opcode: value.opcode, operand: value.operand)));
 }
 
-WasmValue evaluateConstExpr(Uint8List expr, {List<WasmValue> globals = const []}) {
+WasmValue evaluateConstExpr(Uint8List expr,
+    {List<WasmValue> globals = const []}) {
   var offset = 0;
   WasmValue? result;
   final view = ByteData.sublistView(expr);
@@ -365,12 +543,14 @@ WasmValue evaluateConstExpr(Uint8List expr, {List<WasmValue> globals = const []}
     final opcode = expr[offset++];
     switch (opcode) {
       case 0x41:
-        final decoded = decodeSigned(expr, offset: offset, maxBytes: 5, bitWidth: 32);
+        final decoded =
+            decodeSigned(expr, offset: offset, maxBytes: 5, bitWidth: 32);
         offset += decoded.bytesRead;
         result = i32(decoded.value);
         break;
       case 0x42:
-        final decoded = decodeSigned(expr, offset: offset, maxBytes: 10, bitWidth: 64);
+        final decoded =
+            decodeSigned(expr, offset: offset, maxBytes: 10, bitWidth: 64);
         offset += decoded.bytesRead;
         result = i64(decoded.value);
         break;
@@ -385,29 +565,38 @@ WasmValue evaluateConstExpr(Uint8List expr, {List<WasmValue> globals = const []}
       case 0x23:
         final decoded = decodeUnsigned(expr, offset: offset, maxBytes: 5);
         offset += decoded.bytesRead;
-        if (decoded.value < 0 || decoded.value >= globals.length) throw TrapError('global.get: index ${decoded.value} out of bounds');
+        if (decoded.value < 0 || decoded.value >= globals.length)
+          throw TrapError('global.get: index ${decoded.value} out of bounds');
         result = globals[decoded.value];
         break;
       case 0x0b:
-        if (result == null) throw TrapError('Constant expression produced no value');
+        if (result == null)
+          throw TrapError('Constant expression produced no value');
         return result;
       default:
-        throw TrapError('Illegal opcode 0x${opcode.toRadixString(16).padLeft(2, '0')} in constant expression');
+        throw TrapError(
+            'Illegal opcode 0x${opcode.toRadixString(16).padLeft(2, '0')} in constant expression');
     }
   }
   throw TrapError('Constant expression missing end opcode (0x0B)');
 }
+
 class WasmExecutionEngine {
   WasmExecutionEngine(this.context);
 
   final WasmExecutionContext context;
-  final Map<int, List<DecodedInstruction>> _decodedCache = <int, List<DecodedInstruction>>{};
-  final Map<int, Map<int, ControlTarget>> _controlFlowCache = <int, Map<int, ControlTarget>>{};
+  final Map<int, List<DecodedInstruction>> _decodedCache =
+      <int, List<DecodedInstruction>>{};
+  final Map<int, Map<int, ControlTarget>> _controlFlowCache =
+      <int, Map<int, ControlTarget>>{};
 
   List<WasmValue> callFunction(int funcIndex, List<WasmValue> args) {
-    if (funcIndex < 0 || funcIndex >= context.funcTypes.length) throw TrapError('undefined function index $funcIndex');
+    if (funcIndex < 0 || funcIndex >= context.funcTypes.length)
+      throw TrapError('undefined function index $funcIndex');
     final funcType = context.funcTypes[funcIndex];
-    if (args.length != funcType.params.length) throw TrapError('function $funcIndex expects ${funcType.params.length} arguments, got ${args.length}');
+    if (args.length != funcType.params.length)
+      throw TrapError(
+          'function $funcIndex expects ${funcType.params.length} arguments, got ${args.length}');
     final host = context.hostFunctions[funcIndex];
     if (host != null) return host.call(args);
 
@@ -417,7 +606,9 @@ class WasmExecutionEngine {
 
     while (frames.isNotEmpty) {
       final frame = frames.last;
-      if (frame.pc < 0 || frame.pc >= frame.instructions.length) throw TrapError('Program counter out of bounds for function ${frame.funcIndex}');
+      if (frame.pc < 0 || frame.pc >= frame.instructions.length)
+        throw TrapError(
+            'Program counter out of bounds for function ${frame.funcIndex}');
       final instruction = frame.instructions[frame.pc];
       switch (instruction.opcode) {
         case 0x00:
@@ -459,7 +650,9 @@ class WasmExecutionEngine {
         case 0x0e:
           final immediate = instruction.operand as BranchTableImmediate;
           final index = asI32(stack.removeLast());
-          final target = index >= 0 && index < immediate.labels.length ? immediate.labels[index] : immediate.defaultLabel;
+          final target = index >= 0 && index < immediate.labels.length
+              ? immediate.labels[index]
+              : immediate.defaultLabel;
           _executeBranch(frame, stack, target);
           break;
         case 0x0f:
@@ -474,7 +667,8 @@ class WasmExecutionEngine {
           final tableIndex = asI32(stack.removeLast());
           final target = context.tables[immediate.tableIndex].get(tableIndex);
           if (target == null) throw TrapError('uninitialized table element');
-          _ensureSameFuncType(context.funcTypes[target], context.funcTypes[immediate.typeIndex]);
+          _ensureSameFuncType(context.funcTypes[target],
+              context.funcTypes[immediate.typeIndex]);
           frame.pc += 1;
           _invokeFunction(target, frames, stack);
           break;
@@ -507,7 +701,8 @@ class WasmExecutionEngine {
           break;
         case 0x24:
           final index = instruction.operand as int;
-          if (!context.globalTypes[index].mutable) throw TrapError('Cannot mutate an immutable global');
+          if (!context.globalTypes[index].mutable)
+            throw TrapError('Cannot mutate an immutable global');
           context.globals[index] = stack.removeLast();
           frame.pc += 1;
           break;
@@ -525,12 +720,20 @@ class WasmExecutionEngine {
   _Frame _createFrame(int funcIndex, List<WasmValue> args) {
     final body = context.funcBodies[funcIndex];
     if (body == null) throw TrapError('no body for function $funcIndex');
-    final instructions = _decodedCache.putIfAbsent(funcIndex, () => decodeFunctionBody(body));
-    final control = _controlFlowCache.putIfAbsent(funcIndex, () => buildControlFlowMap(instructions));
-    return _Frame(funcIndex: funcIndex, funcType: context.funcTypes[funcIndex], locals: <WasmValue>[...args, ...body.locals.map(defaultValue)], instructions: instructions, controlFlowMap: control);
+    final instructions =
+        _decodedCache.putIfAbsent(funcIndex, () => decodeFunctionBody(body));
+    final control = _controlFlowCache.putIfAbsent(
+        funcIndex, () => buildControlFlowMap(instructions));
+    return _Frame(
+        funcIndex: funcIndex,
+        funcType: context.funcTypes[funcIndex],
+        locals: <WasmValue>[...args, ...body.locals.map(defaultValue)],
+        instructions: instructions,
+        controlFlowMap: control);
   }
 
-  void _invokeFunction(int funcIndex, List<_Frame> frames, List<WasmValue> stack) {
+  void _invokeFunction(
+      int funcIndex, List<_Frame> frames, List<WasmValue> stack) {
     final funcType = context.funcTypes[funcIndex];
     final args = <WasmValue>[];
     for (var i = 0; i < funcType.params.length; i += 1) {
@@ -544,7 +747,8 @@ class WasmExecutionEngine {
     frames.add(_createFrame(funcIndex, args));
   }
 
-  List<WasmValue>? _returnFromFrame(List<_Frame> frames, List<WasmValue> stack, FuncType funcType) {
+  List<WasmValue>? _returnFromFrame(
+      List<_Frame> frames, List<WasmValue> stack, FuncType funcType) {
     final results = <WasmValue>[];
     for (var i = 0; i < funcType.results.length; i += 1) {
       results.insert(0, stack.removeLast());
@@ -557,24 +761,39 @@ class WasmExecutionEngine {
     return results;
   }
 
-  void _enterBlock(_Frame frame, DecodedInstruction instruction, {required bool isLoop, required List<WasmValue> stack}) {
+  void _enterBlock(_Frame frame, DecodedInstruction instruction,
+      {required bool isLoop, required List<WasmValue> stack}) {
     final blockType = instruction.operand as int?;
     final arity = isLoop ? _blockParamArity(blockType) : _blockArity(blockType);
     final target = frame.controlFlowMap[frame.pc];
-    frame.labels.add(Label(arity: arity, targetPc: isLoop ? frame.pc : (target?.endPc ?? frame.pc + 1), stackHeight: stack.length, isLoop: isLoop));
+    frame.labels.add(Label(
+        arity: arity,
+        targetPc: isLoop ? frame.pc : (target?.endPc ?? frame.pc + 1),
+        stackHeight: stack.length,
+        isLoop: isLoop));
     frame.pc += 1;
   }
 
-  void _executeIf(_Frame frame, DecodedInstruction instruction, List<WasmValue> stack) {
+  void _executeIf(
+      _Frame frame, DecodedInstruction instruction, List<WasmValue> stack) {
     final condition = asI32(stack.removeLast());
     final target = frame.controlFlowMap[frame.pc];
-    frame.labels.add(Label(arity: _blockArity(instruction.operand as int?), targetPc: target?.endPc ?? frame.pc + 1, stackHeight: stack.length, isLoop: false));
-    frame.pc = condition != 0 ? frame.pc + 1 : (target?.elsePc != null ? target!.elsePc! + 1 : target?.endPc ?? frame.pc + 1);
+    frame.labels.add(Label(
+        arity: _blockArity(instruction.operand as int?),
+        targetPc: target?.endPc ?? frame.pc + 1,
+        stackHeight: stack.length,
+        isLoop: false));
+    frame.pc = condition != 0
+        ? frame.pc + 1
+        : (target?.elsePc != null
+            ? target!.elsePc! + 1
+            : target?.endPc ?? frame.pc + 1);
   }
 
   void _executeBranch(_Frame frame, List<WasmValue> stack, int labelIndex) {
     final targetIndex = frame.labels.length - 1 - labelIndex;
-    if (targetIndex < 0) throw TrapError('branch target $labelIndex out of range');
+    if (targetIndex < 0)
+      throw TrapError('branch target $labelIndex out of range');
     final label = frame.labels[targetIndex];
     final carried = <WasmValue>[];
     for (var i = 0; i < label.arity; i += 1) {
@@ -590,23 +809,41 @@ class WasmExecutionEngine {
 
   int _blockArity(int? blockType) {
     if (blockType == null) return 0;
-    if (blockType == ValueType.i32.code || blockType == ValueType.i64.code || blockType == ValueType.f32.code || blockType == ValueType.f64.code) return 1;
-    if (blockType >= 0 && blockType < context.funcTypes.length) return context.funcTypes[blockType].results.length;
+    if (blockType == ValueType.i32.byteTag ||
+        blockType == ValueType.i64.byteTag ||
+        blockType == ValueType.f32.byteTag ||
+        blockType == ValueType.f64.byteTag) return 1;
+    if (blockType >= 0 && blockType < context.funcTypes.length)
+      return context.funcTypes[blockType].results.length;
     return 0;
   }
 
   int _blockParamArity(int? blockType) {
     if (blockType == null) return 0;
-    if (blockType == ValueType.i32.code || blockType == ValueType.i64.code || blockType == ValueType.f32.code || blockType == ValueType.f64.code) return 0;
-    if (blockType >= 0 && blockType < context.funcTypes.length) return context.funcTypes[blockType].params.length;
+    if (blockType == ValueType.i32.byteTag ||
+        blockType == ValueType.i64.byteTag ||
+        blockType == ValueType.f32.byteTag ||
+        blockType == ValueType.f64.byteTag) return 0;
+    if (blockType >= 0 && blockType < context.funcTypes.length)
+      return context.funcTypes[blockType].params.length;
     return 0;
   }
-  bool _executeMemory(DecodedInstruction instruction, _Frame frame, List<WasmValue> stack) {
+
+  bool _executeMemory(
+      DecodedInstruction instruction, _Frame frame, List<WasmValue> stack) {
     if (instruction.info.category != 'memory') return false;
     final memory = context.memory;
     if (memory == null) throw TrapError('no linear memory');
-    if (instruction.info.name == 'memory.size') { stack.add(i32(memory.size())); frame.pc += 1; return true; }
-    if (instruction.info.name == 'memory.grow') { stack.add(i32(memory.grow(asI32(stack.removeLast())))); frame.pc += 1; return true; }
+    if (instruction.info.name == 'memory.size') {
+      stack.add(i32(memory.size()));
+      frame.pc += 1;
+      return true;
+    }
+    if (instruction.info.name == 'memory.grow') {
+      stack.add(i32(memory.grow(asI32(stack.removeLast()))));
+      frame.pc += 1;
+      return true;
+    }
     final memarg = instruction.operand as MemArg;
     final name = instruction.info.name;
     if (name.contains('.store')) {
@@ -614,94 +851,311 @@ class WasmExecutionEngine {
       final base = asI32(stack.removeLast());
       final addr = _u32(base) + memarg.offset;
       switch (instruction.opcode) {
-        case 0x36: memory.storeI32(addr, asI32(value)); break;
-        case 0x37: memory.storeI64(addr, asI64(value)); break;
-        case 0x38: memory.storeF32(addr, asF32(value)); break;
-        case 0x39: memory.storeF64(addr, asF64(value)); break;
-        case 0x3a: memory.storeI32_8(addr, asI32(value)); break;
-        case 0x3b: memory.storeI32_16(addr, asI32(value)); break;
-        case 0x3c: memory.storeI64_8(addr, asI64(value)); break;
-        case 0x3d: memory.storeI64_16(addr, asI64(value)); break;
-        case 0x3e: memory.storeI64_32(addr, asI64(value)); break;
+        case 0x36:
+          memory.storeI32(addr, asI32(value));
+          break;
+        case 0x37:
+          memory.storeI64(addr, asI64(value));
+          break;
+        case 0x38:
+          memory.storeF32(addr, asF32(value));
+          break;
+        case 0x39:
+          memory.storeF64(addr, asF64(value));
+          break;
+        case 0x3a:
+          memory.storeI32_8(addr, asI32(value));
+          break;
+        case 0x3b:
+          memory.storeI32_16(addr, asI32(value));
+          break;
+        case 0x3c:
+          memory.storeI64_8(addr, asI64(value));
+          break;
+        case 0x3d:
+          memory.storeI64_16(addr, asI64(value));
+          break;
+        case 0x3e:
+          memory.storeI64_32(addr, asI64(value));
+          break;
       }
       frame.pc += 1;
       return true;
     }
     final addr = _u32(asI32(stack.removeLast())) + memarg.offset;
     switch (instruction.opcode) {
-      case 0x28: stack.add(i32(memory.loadI32(addr))); break;
-      case 0x29: stack.add(i64(memory.loadI64(addr))); break;
-      case 0x2a: stack.add(f32(memory.loadF32(addr))); break;
-      case 0x2b: stack.add(f64(memory.loadF64(addr))); break;
-      case 0x2c: stack.add(i32(memory.loadI32_8s(addr))); break;
-      case 0x2d: stack.add(i32(memory.loadI32_8u(addr))); break;
-      case 0x2e: stack.add(i32(memory.loadI32_16s(addr))); break;
-      case 0x2f: stack.add(i32(memory.loadI32_16u(addr))); break;
-      case 0x30: stack.add(i64(memory.loadI64_8s(addr))); break;
-      case 0x31: stack.add(i64(memory.loadI64_8u(addr))); break;
-      case 0x32: stack.add(i64(memory.loadI64_16s(addr))); break;
-      case 0x33: stack.add(i64(memory.loadI64_16u(addr))); break;
-      case 0x34: stack.add(i64(memory.loadI64_32s(addr))); break;
-      case 0x35: stack.add(i64(memory.loadI64_32u(addr))); break;
-      default: return false;
+      case 0x28:
+        stack.add(i32(memory.loadI32(addr)));
+        break;
+      case 0x29:
+        stack.add(i64(memory.loadI64(addr)));
+        break;
+      case 0x2a:
+        stack.add(f32(memory.loadF32(addr)));
+        break;
+      case 0x2b:
+        stack.add(f64(memory.loadF64(addr)));
+        break;
+      case 0x2c:
+        stack.add(i32(memory.loadI32_8s(addr)));
+        break;
+      case 0x2d:
+        stack.add(i32(memory.loadI32_8u(addr)));
+        break;
+      case 0x2e:
+        stack.add(i32(memory.loadI32_16s(addr)));
+        break;
+      case 0x2f:
+        stack.add(i32(memory.loadI32_16u(addr)));
+        break;
+      case 0x30:
+        stack.add(i64(memory.loadI64_8s(addr)));
+        break;
+      case 0x31:
+        stack.add(i64(memory.loadI64_8u(addr)));
+        break;
+      case 0x32:
+        stack.add(i64(memory.loadI64_16s(addr)));
+        break;
+      case 0x33:
+        stack.add(i64(memory.loadI64_16u(addr)));
+        break;
+      case 0x34:
+        stack.add(i64(memory.loadI64_32s(addr)));
+        break;
+      case 0x35:
+        stack.add(i64(memory.loadI64_32u(addr)));
+        break;
+      default:
+        return false;
     }
     frame.pc += 1;
     return true;
   }
 
-  bool _executeNumeric(DecodedInstruction instruction, _Frame frame, List<WasmValue> stack) {
+  bool _executeNumeric(
+      DecodedInstruction instruction, _Frame frame, List<WasmValue> stack) {
     switch (instruction.opcode) {
-      case 0x41: stack.add(i32(instruction.operand as int)); frame.pc += 1; return true;
-      case 0x42: stack.add(i64(instruction.operand as int)); frame.pc += 1; return true;
-      case 0x43: stack.add(f32(instruction.operand as double)); frame.pc += 1; return true;
-      case 0x44: stack.add(f64(instruction.operand as double)); frame.pc += 1; return true;
-      case 0x45: stack.add(i32(asI32(stack.removeLast()) == 0 ? 1 : 0)); frame.pc += 1; return true;
-      case 0x46: case 0x47: case 0x48: case 0x49: case 0x4a: case 0x4b: case 0x4c: case 0x4d: case 0x4e: case 0x4f:
-      case 0x67: case 0x68: case 0x69: case 0x6a: case 0x6b: case 0x6c: case 0x6d: case 0x6e: case 0x6f: case 0x70:
-      case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: case 0x76: case 0x77: case 0x78:
-        _executeI32Op(instruction.opcode, stack); frame.pc += 1; return true;
-      case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57: case 0x58: case 0x59: case 0x5a:
-      case 0x79: case 0x7a: case 0x7b: case 0x7c: case 0x7d: case 0x7e: case 0x7f: case 0x80: case 0x81: case 0x82:
-      case 0x83: case 0x84: case 0x85: case 0x86: case 0x87: case 0x88: case 0x89: case 0x8a:
-        _executeI64Op(instruction.opcode, stack); frame.pc += 1; return true;
-      case 0x5b: case 0x5c: case 0x5d: case 0x5e: case 0x5f: case 0x60: case 0x8b: case 0x8c: case 0x8d: case 0x8e: case 0x8f:
-      case 0x90: case 0x91: case 0x92: case 0x93: case 0x94: case 0x95: case 0x96: case 0x97: case 0x98:
-        _executeF32Op(instruction.opcode, stack); frame.pc += 1; return true;
-      case 0x61: case 0x62: case 0x63: case 0x64: case 0x65: case 0x66: case 0x99: case 0x9a: case 0x9b: case 0x9c: case 0x9d:
-      case 0x9e: case 0x9f: case 0xa0: case 0xa1: case 0xa2: case 0xa3: case 0xa4: case 0xa5: case 0xa6:
-        _executeF64Op(instruction.opcode, stack); frame.pc += 1; return true;
-      default: return false;
+      case 0x41:
+        stack.add(i32(instruction.operand as int));
+        frame.pc += 1;
+        return true;
+      case 0x42:
+        stack.add(i64(instruction.operand as int));
+        frame.pc += 1;
+        return true;
+      case 0x43:
+        stack.add(f32(instruction.operand as double));
+        frame.pc += 1;
+        return true;
+      case 0x44:
+        stack.add(f64(instruction.operand as double));
+        frame.pc += 1;
+        return true;
+      case 0x45:
+        stack.add(i32(asI32(stack.removeLast()) == 0 ? 1 : 0));
+        frame.pc += 1;
+        return true;
+      case 0x46:
+      case 0x47:
+      case 0x48:
+      case 0x49:
+      case 0x4a:
+      case 0x4b:
+      case 0x4c:
+      case 0x4d:
+      case 0x4e:
+      case 0x4f:
+      case 0x67:
+      case 0x68:
+      case 0x69:
+      case 0x6a:
+      case 0x6b:
+      case 0x6c:
+      case 0x6d:
+      case 0x6e:
+      case 0x6f:
+      case 0x70:
+      case 0x71:
+      case 0x72:
+      case 0x73:
+      case 0x74:
+      case 0x75:
+      case 0x76:
+      case 0x77:
+      case 0x78:
+        _executeI32Op(instruction.opcode, stack);
+        frame.pc += 1;
+        return true;
+      case 0x50:
+      case 0x51:
+      case 0x52:
+      case 0x53:
+      case 0x54:
+      case 0x55:
+      case 0x56:
+      case 0x57:
+      case 0x58:
+      case 0x59:
+      case 0x5a:
+      case 0x79:
+      case 0x7a:
+      case 0x7b:
+      case 0x7c:
+      case 0x7d:
+      case 0x7e:
+      case 0x7f:
+      case 0x80:
+      case 0x81:
+      case 0x82:
+      case 0x83:
+      case 0x84:
+      case 0x85:
+      case 0x86:
+      case 0x87:
+      case 0x88:
+      case 0x89:
+      case 0x8a:
+        _executeI64Op(instruction.opcode, stack);
+        frame.pc += 1;
+        return true;
+      case 0x5b:
+      case 0x5c:
+      case 0x5d:
+      case 0x5e:
+      case 0x5f:
+      case 0x60:
+      case 0x8b:
+      case 0x8c:
+      case 0x8d:
+      case 0x8e:
+      case 0x8f:
+      case 0x90:
+      case 0x91:
+      case 0x92:
+      case 0x93:
+      case 0x94:
+      case 0x95:
+      case 0x96:
+      case 0x97:
+      case 0x98:
+        _executeF32Op(instruction.opcode, stack);
+        frame.pc += 1;
+        return true;
+      case 0x61:
+      case 0x62:
+      case 0x63:
+      case 0x64:
+      case 0x65:
+      case 0x66:
+      case 0x99:
+      case 0x9a:
+      case 0x9b:
+      case 0x9c:
+      case 0x9d:
+      case 0x9e:
+      case 0x9f:
+      case 0xa0:
+      case 0xa1:
+      case 0xa2:
+      case 0xa3:
+      case 0xa4:
+      case 0xa5:
+      case 0xa6:
+        _executeF64Op(instruction.opcode, stack);
+        frame.pc += 1;
+        return true;
+      default:
+        return false;
     }
   }
 
-  bool _executeConversion(DecodedInstruction instruction, _Frame frame, List<WasmValue> stack) {
+  bool _executeConversion(
+      DecodedInstruction instruction, _Frame frame, List<WasmValue> stack) {
     switch (instruction.opcode) {
-      case 0xa7: stack.add(i32(asI64(stack.removeLast()))); break;
-      case 0xa8: stack.add(i32(_truncInt(asF32(stack.removeLast()), -2147483648, 2147483647))); break;
-      case 0xa9: stack.add(i32(_truncInt(asF32(stack.removeLast()), 0, 4294967295))); break;
-      case 0xaa: stack.add(i32(_truncInt(asF64(stack.removeLast()), -2147483648, 2147483647))); break;
-      case 0xab: stack.add(i32(_truncInt(asF64(stack.removeLast()), 0, 4294967295))); break;
-      case 0xac: stack.add(i64(asI32(stack.removeLast()))); break;
-      case 0xad: stack.add(i64(_u32(asI32(stack.removeLast())))); break;
-      case 0xae: stack.add(i64(_truncInt(asF32(stack.removeLast()), -0x8000000000000000, 0x7fffffffffffffff))); break;
-      case 0xaf: stack.add(i64(_truncInt(asF32(stack.removeLast()), 0, 0xffffffffffffffff))); break;
-      case 0xb0: stack.add(i64(_truncInt(asF64(stack.removeLast()), -0x8000000000000000, 0x7fffffffffffffff))); break;
-      case 0xb1: stack.add(i64(_truncInt(asF64(stack.removeLast()), 0, 0xffffffffffffffff))); break;
-      case 0xb2: stack.add(f32(asI32(stack.removeLast()).toDouble())); break;
-      case 0xb3: stack.add(f32(_u32(asI32(stack.removeLast())).toDouble())); break;
-      case 0xb4: stack.add(f32(asI64(stack.removeLast()).toDouble())); break;
-      case 0xb5: stack.add(f32(_u64(asI64(stack.removeLast())).toDouble())); break;
-      case 0xb6: stack.add(f32(asF64(stack.removeLast()))); break;
-      case 0xb7: stack.add(f64(asI32(stack.removeLast()).toDouble())); break;
-      case 0xb8: stack.add(f64(_u32(asI32(stack.removeLast())).toDouble())); break;
-      case 0xb9: stack.add(f64(asI64(stack.removeLast()).toDouble())); break;
-      case 0xba: stack.add(f64(_u64(asI64(stack.removeLast())).toDouble())); break;
-      case 0xbb: stack.add(f64(asF32(stack.removeLast()))); break;
-      case 0xbc: stack.add(i32(_reinterpretI32FromF32(asF32(stack.removeLast())))); break;
-      case 0xbd: stack.add(i64(_reinterpretI64FromF64(asF64(stack.removeLast())))); break;
-      case 0xbe: stack.add(f32(_reinterpretF32FromI32(asI32(stack.removeLast())))); break;
-      case 0xbf: stack.add(f64(_reinterpretF64FromI64(asI64(stack.removeLast())))); break;
-      default: return false;
+      case 0xa7:
+        stack.add(i32(asI64(stack.removeLast())));
+        break;
+      case 0xa8:
+        stack.add(
+            i32(_truncInt(asF32(stack.removeLast()), -2147483648, 2147483647)));
+        break;
+      case 0xa9:
+        stack.add(i32(_truncInt(asF32(stack.removeLast()), 0, 4294967295)));
+        break;
+      case 0xaa:
+        stack.add(
+            i32(_truncInt(asF64(stack.removeLast()), -2147483648, 2147483647)));
+        break;
+      case 0xab:
+        stack.add(i32(_truncInt(asF64(stack.removeLast()), 0, 4294967295)));
+        break;
+      case 0xac:
+        stack.add(i64(asI32(stack.removeLast())));
+        break;
+      case 0xad:
+        stack.add(i64(_u32(asI32(stack.removeLast()))));
+        break;
+      case 0xae:
+        stack.add(i64(_truncInt(asF32(stack.removeLast()), -0x8000000000000000,
+            0x7fffffffffffffff)));
+        break;
+      case 0xaf:
+        stack.add(
+            i64(_truncInt(asF32(stack.removeLast()), 0, 0xffffffffffffffff)));
+        break;
+      case 0xb0:
+        stack.add(i64(_truncInt(asF64(stack.removeLast()), -0x8000000000000000,
+            0x7fffffffffffffff)));
+        break;
+      case 0xb1:
+        stack.add(
+            i64(_truncInt(asF64(stack.removeLast()), 0, 0xffffffffffffffff)));
+        break;
+      case 0xb2:
+        stack.add(f32(asI32(stack.removeLast()).toDouble()));
+        break;
+      case 0xb3:
+        stack.add(f32(_u32(asI32(stack.removeLast())).toDouble()));
+        break;
+      case 0xb4:
+        stack.add(f32(asI64(stack.removeLast()).toDouble()));
+        break;
+      case 0xb5:
+        stack.add(f32(_u64(asI64(stack.removeLast())).toDouble()));
+        break;
+      case 0xb6:
+        stack.add(f32(asF64(stack.removeLast())));
+        break;
+      case 0xb7:
+        stack.add(f64(asI32(stack.removeLast()).toDouble()));
+        break;
+      case 0xb8:
+        stack.add(f64(_u32(asI32(stack.removeLast())).toDouble()));
+        break;
+      case 0xb9:
+        stack.add(f64(asI64(stack.removeLast()).toDouble()));
+        break;
+      case 0xba:
+        stack.add(f64(_u64(asI64(stack.removeLast())).toDouble()));
+        break;
+      case 0xbb:
+        stack.add(f64(asF32(stack.removeLast())));
+        break;
+      case 0xbc:
+        stack.add(i32(_reinterpretI32FromF32(asF32(stack.removeLast()))));
+        break;
+      case 0xbd:
+        stack.add(i64(_reinterpretI64FromF64(asF64(stack.removeLast()))));
+        break;
+      case 0xbe:
+        stack.add(f32(_reinterpretF32FromI32(asI32(stack.removeLast()))));
+        break;
+      case 0xbf:
+        stack.add(f64(_reinterpretF64FromI64(asI64(stack.removeLast()))));
+        break;
+      default:
+        return false;
     }
     frame.pc += 1;
     return true;
@@ -710,71 +1164,249 @@ class WasmExecutionEngine {
   void _executeI32Op(int opcode, List<WasmValue> stack) {
     int pop() => asI32(stack.removeLast());
     switch (opcode) {
-      case 0x46: final b = pop(), a = pop(); stack.add(i32(a == b ? 1 : 0)); return;
-      case 0x47: final b = pop(), a = pop(); stack.add(i32(a != b ? 1 : 0)); return;
-      case 0x48: final b = pop(), a = pop(); stack.add(i32(a < b ? 1 : 0)); return;
-      case 0x49: final b = _u32(pop()), a = _u32(pop()); stack.add(i32(a < b ? 1 : 0)); return;
-      case 0x4a: final b = pop(), a = pop(); stack.add(i32(a > b ? 1 : 0)); return;
-      case 0x4b: final b = _u32(pop()), a = _u32(pop()); stack.add(i32(a > b ? 1 : 0)); return;
-      case 0x4c: final b = pop(), a = pop(); stack.add(i32(a <= b ? 1 : 0)); return;
-      case 0x4d: final b = _u32(pop()), a = _u32(pop()); stack.add(i32(a <= b ? 1 : 0)); return;
-      case 0x4e: final b = pop(), a = pop(); stack.add(i32(a >= b ? 1 : 0)); return;
-      case 0x4f: final b = _u32(pop()), a = _u32(pop()); stack.add(i32(a >= b ? 1 : 0)); return;
-      case 0x67: stack.add(i32(_clz32(pop()))); return;
-      case 0x68: stack.add(i32(_ctz32(pop()))); return;
-      case 0x69: stack.add(i32(_popcnt32(pop()))); return;
-      case 0x6a: final b = pop(), a = pop(); stack.add(i32(a + b)); return;
-      case 0x6b: final b = pop(), a = pop(); stack.add(i32(a - b)); return;
-      case 0x6c: final b = pop(), a = pop(); stack.add(i32(a * b)); return;
-      case 0x6d: final b = pop(), a = pop(); if (b == 0) throw TrapError('integer divide by zero'); if (a == -2147483648 && b == -1) throw TrapError('integer overflow'); stack.add(i32(a ~/ b)); return;
-      case 0x6e: final b = _u32(pop()), a = _u32(pop()); if (b == 0) throw TrapError('integer divide by zero'); stack.add(i32(a ~/ b)); return;
-      case 0x6f: final b = pop(), a = pop(); if (b == 0) throw TrapError('integer divide by zero'); stack.add(i32(a == -2147483648 && b == -1 ? 0 : a % b)); return;
-      case 0x70: final b = _u32(pop()), a = _u32(pop()); if (b == 0) throw TrapError('integer divide by zero'); stack.add(i32(a % b)); return;
-      case 0x71: final b = pop(), a = pop(); stack.add(i32(a & b)); return;
-      case 0x72: final b = pop(), a = pop(); stack.add(i32(a | b)); return;
-      case 0x73: final b = pop(), a = pop(); stack.add(i32(a ^ b)); return;
-      case 0x74: final b = pop(), a = pop(); stack.add(i32(a << (b & 31))); return;
-      case 0x75: final b = pop(), a = pop(); stack.add(i32(a >> (b & 31))); return;
-      case 0x76: final b = pop(), a = _u32(pop()); stack.add(i32(a >> (b & 31))); return;
-      case 0x77: final b = pop(), a = _u32(pop()); final n = b & 31; stack.add(i32(n == 0 ? a : ((a << n) | (a >> (32 - n))))); return;
-      case 0x78: final b = pop(), a = _u32(pop()); final n = b & 31; stack.add(i32(n == 0 ? a : ((a >> n) | (a << (32 - n))))); return;
+      case 0x46:
+        final b = pop(), a = pop();
+        stack.add(i32(a == b ? 1 : 0));
+        return;
+      case 0x47:
+        final b = pop(), a = pop();
+        stack.add(i32(a != b ? 1 : 0));
+        return;
+      case 0x48:
+        final b = pop(), a = pop();
+        stack.add(i32(a < b ? 1 : 0));
+        return;
+      case 0x49:
+        final b = _u32(pop()), a = _u32(pop());
+        stack.add(i32(a < b ? 1 : 0));
+        return;
+      case 0x4a:
+        final b = pop(), a = pop();
+        stack.add(i32(a > b ? 1 : 0));
+        return;
+      case 0x4b:
+        final b = _u32(pop()), a = _u32(pop());
+        stack.add(i32(a > b ? 1 : 0));
+        return;
+      case 0x4c:
+        final b = pop(), a = pop();
+        stack.add(i32(a <= b ? 1 : 0));
+        return;
+      case 0x4d:
+        final b = _u32(pop()), a = _u32(pop());
+        stack.add(i32(a <= b ? 1 : 0));
+        return;
+      case 0x4e:
+        final b = pop(), a = pop();
+        stack.add(i32(a >= b ? 1 : 0));
+        return;
+      case 0x4f:
+        final b = _u32(pop()), a = _u32(pop());
+        stack.add(i32(a >= b ? 1 : 0));
+        return;
+      case 0x67:
+        stack.add(i32(_clz32(pop())));
+        return;
+      case 0x68:
+        stack.add(i32(_ctz32(pop())));
+        return;
+      case 0x69:
+        stack.add(i32(_popcnt32(pop())));
+        return;
+      case 0x6a:
+        final b = pop(), a = pop();
+        stack.add(i32(a + b));
+        return;
+      case 0x6b:
+        final b = pop(), a = pop();
+        stack.add(i32(a - b));
+        return;
+      case 0x6c:
+        final b = pop(), a = pop();
+        stack.add(i32(a * b));
+        return;
+      case 0x6d:
+        final b = pop(), a = pop();
+        if (b == 0) throw TrapError('integer divide by zero');
+        if (a == -2147483648 && b == -1) throw TrapError('integer overflow');
+        stack.add(i32(a ~/ b));
+        return;
+      case 0x6e:
+        final b = _u32(pop()), a = _u32(pop());
+        if (b == 0) throw TrapError('integer divide by zero');
+        stack.add(i32(a ~/ b));
+        return;
+      case 0x6f:
+        final b = pop(), a = pop();
+        if (b == 0) throw TrapError('integer divide by zero');
+        stack.add(i32(a == -2147483648 && b == -1 ? 0 : a % b));
+        return;
+      case 0x70:
+        final b = _u32(pop()), a = _u32(pop());
+        if (b == 0) throw TrapError('integer divide by zero');
+        stack.add(i32(a % b));
+        return;
+      case 0x71:
+        final b = pop(), a = pop();
+        stack.add(i32(a & b));
+        return;
+      case 0x72:
+        final b = pop(), a = pop();
+        stack.add(i32(a | b));
+        return;
+      case 0x73:
+        final b = pop(), a = pop();
+        stack.add(i32(a ^ b));
+        return;
+      case 0x74:
+        final b = pop(), a = pop();
+        stack.add(i32(a << (b & 31)));
+        return;
+      case 0x75:
+        final b = pop(), a = pop();
+        stack.add(i32(a >> (b & 31)));
+        return;
+      case 0x76:
+        final b = pop(), a = _u32(pop());
+        stack.add(i32(a >> (b & 31)));
+        return;
+      case 0x77:
+        final b = pop(), a = _u32(pop());
+        final n = b & 31;
+        stack.add(i32(n == 0 ? a : ((a << n) | (a >> (32 - n)))));
+        return;
+      case 0x78:
+        final b = pop(), a = _u32(pop());
+        final n = b & 31;
+        stack.add(i32(n == 0 ? a : ((a >> n) | (a << (32 - n)))));
+        return;
     }
   }
 
   void _executeI64Op(int opcode, List<WasmValue> stack) {
     int pop() => asI64(stack.removeLast());
     switch (opcode) {
-      case 0x50: stack.add(i32(pop() == 0 ? 1 : 0)); return;
-      case 0x51: final b = pop(), a = pop(); stack.add(i32(a == b ? 1 : 0)); return;
-      case 0x52: final b = pop(), a = pop(); stack.add(i32(a != b ? 1 : 0)); return;
-      case 0x53: final b = pop(), a = pop(); stack.add(i32(a < b ? 1 : 0)); return;
-      case 0x54: final b = _u64(pop()), a = _u64(pop()); stack.add(i32(a < b ? 1 : 0)); return;
-      case 0x55: final b = pop(), a = pop(); stack.add(i32(a > b ? 1 : 0)); return;
-      case 0x56: final b = _u64(pop()), a = _u64(pop()); stack.add(i32(a > b ? 1 : 0)); return;
-      case 0x57: final b = pop(), a = pop(); stack.add(i32(a <= b ? 1 : 0)); return;
-      case 0x58: final b = _u64(pop()), a = _u64(pop()); stack.add(i32(a <= b ? 1 : 0)); return;
-      case 0x59: final b = pop(), a = pop(); stack.add(i32(a >= b ? 1 : 0)); return;
-      case 0x5a: final b = _u64(pop()), a = _u64(pop()); stack.add(i32(a >= b ? 1 : 0)); return;
-      case 0x79: stack.add(i64(_clz64(pop()))); return;
-      case 0x7a: stack.add(i64(_ctz64(pop()))); return;
-      case 0x7b: stack.add(i64(_popcnt64(pop()))); return;
-      case 0x7c: final b = pop(), a = pop(); stack.add(i64(a + b)); return;
-      case 0x7d: final b = pop(), a = pop(); stack.add(i64(a - b)); return;
-      case 0x7e: final b = pop(), a = pop(); stack.add(i64(a * b)); return;
-      case 0x7f: final b = pop(), a = pop(); if (b == 0) throw TrapError('integer divide by zero'); if (a == -0x8000000000000000 && b == -1) throw TrapError('integer overflow'); stack.add(i64(a ~/ b)); return;
-      case 0x80: final b = _u64(pop()), a = _u64(pop()); if (b == 0) throw TrapError('integer divide by zero'); stack.add(i64(a ~/ b)); return;
-      case 0x81: final b = pop(), a = pop(); if (b == 0) throw TrapError('integer divide by zero'); stack.add(i64(a == -0x8000000000000000 && b == -1 ? 0 : a % b)); return;
-      case 0x82: final b = _u64(pop()), a = _u64(pop()); if (b == 0) throw TrapError('integer divide by zero'); stack.add(i64(a % b)); return;
-      case 0x83: final b = pop(), a = pop(); stack.add(i64(a & b)); return;
-      case 0x84: final b = pop(), a = pop(); stack.add(i64(a | b)); return;
-      case 0x85: final b = pop(), a = pop(); stack.add(i64(a ^ b)); return;
-      case 0x86: final b = _u64(pop()) & 63, a = pop(); stack.add(i64(a << b)); return;
-      case 0x87: final b = _u64(pop()) & 63, a = pop(); stack.add(i64(a >> b)); return;
-      case 0x88: final b = _u64(pop()) & 63, a = _u64(pop()); stack.add(i64(a >> b)); return;
-      case 0x89: final b = _u64(pop()) & 63, a = _u64(pop()); stack.add(i64(b == 0 ? a : ((a << b) | (a >> (64 - b))))); return;
-      case 0x8a: final b = _u64(pop()) & 63, a = _u64(pop()); stack.add(i64(b == 0 ? a : ((a >> b) | (a << (64 - b))))); return;
+      case 0x50:
+        stack.add(i32(pop() == 0 ? 1 : 0));
+        return;
+      case 0x51:
+        final b = pop(), a = pop();
+        stack.add(i32(a == b ? 1 : 0));
+        return;
+      case 0x52:
+        final b = pop(), a = pop();
+        stack.add(i32(a != b ? 1 : 0));
+        return;
+      case 0x53:
+        final b = pop(), a = pop();
+        stack.add(i32(a < b ? 1 : 0));
+        return;
+      case 0x54:
+        final b = _u64(pop()), a = _u64(pop());
+        stack.add(i32(a < b ? 1 : 0));
+        return;
+      case 0x55:
+        final b = pop(), a = pop();
+        stack.add(i32(a > b ? 1 : 0));
+        return;
+      case 0x56:
+        final b = _u64(pop()), a = _u64(pop());
+        stack.add(i32(a > b ? 1 : 0));
+        return;
+      case 0x57:
+        final b = pop(), a = pop();
+        stack.add(i32(a <= b ? 1 : 0));
+        return;
+      case 0x58:
+        final b = _u64(pop()), a = _u64(pop());
+        stack.add(i32(a <= b ? 1 : 0));
+        return;
+      case 0x59:
+        final b = pop(), a = pop();
+        stack.add(i32(a >= b ? 1 : 0));
+        return;
+      case 0x5a:
+        final b = _u64(pop()), a = _u64(pop());
+        stack.add(i32(a >= b ? 1 : 0));
+        return;
+      case 0x79:
+        stack.add(i64(_clz64(pop())));
+        return;
+      case 0x7a:
+        stack.add(i64(_ctz64(pop())));
+        return;
+      case 0x7b:
+        stack.add(i64(_popcnt64(pop())));
+        return;
+      case 0x7c:
+        final b = pop(), a = pop();
+        stack.add(i64(a + b));
+        return;
+      case 0x7d:
+        final b = pop(), a = pop();
+        stack.add(i64(a - b));
+        return;
+      case 0x7e:
+        final b = pop(), a = pop();
+        stack.add(i64(a * b));
+        return;
+      case 0x7f:
+        final b = pop(), a = pop();
+        if (b == 0) throw TrapError('integer divide by zero');
+        if (a == -0x8000000000000000 && b == -1)
+          throw TrapError('integer overflow');
+        stack.add(i64(a ~/ b));
+        return;
+      case 0x80:
+        final b = _u64(pop()), a = _u64(pop());
+        if (b == 0) throw TrapError('integer divide by zero');
+        stack.add(i64(a ~/ b));
+        return;
+      case 0x81:
+        final b = pop(), a = pop();
+        if (b == 0) throw TrapError('integer divide by zero');
+        stack.add(i64(a == -0x8000000000000000 && b == -1 ? 0 : a % b));
+        return;
+      case 0x82:
+        final b = _u64(pop()), a = _u64(pop());
+        if (b == 0) throw TrapError('integer divide by zero');
+        stack.add(i64(a % b));
+        return;
+      case 0x83:
+        final b = pop(), a = pop();
+        stack.add(i64(a & b));
+        return;
+      case 0x84:
+        final b = pop(), a = pop();
+        stack.add(i64(a | b));
+        return;
+      case 0x85:
+        final b = pop(), a = pop();
+        stack.add(i64(a ^ b));
+        return;
+      case 0x86:
+        final b = _u64(pop()) & 63, a = pop();
+        stack.add(i64(a << b));
+        return;
+      case 0x87:
+        final b = _u64(pop()) & 63, a = pop();
+        stack.add(i64(a >> b));
+        return;
+      case 0x88:
+        final b = _u64(pop()) & 63, a = _u64(pop());
+        stack.add(i64(a >> b));
+        return;
+      case 0x89:
+        final b = _u64(pop()) & 63, a = _u64(pop());
+        stack.add(i64(b == 0 ? a : ((a << b) | (a >> (64 - b)))));
+        return;
+      case 0x8a:
+        final b = _u64(pop()) & 63, a = _u64(pop());
+        stack.add(i64(b == 0 ? a : ((a >> b) | (a << (64 - b)))));
+        return;
     }
   }
+
   void _executeF32Op(int opcode, List<WasmValue> stack) {
     double pop() => asF32(stack.removeLast());
     switch (opcode) {
@@ -785,23 +1417,65 @@ class WasmExecutionEngine {
       case 0x5f:
       case 0x60:
         final b = pop(), a = pop();
-        final result = switch (opcode) { 0x5b => a == b, 0x5c => a != b, 0x5d => a < b, 0x5e => a > b, 0x5f => a <= b, _ => a >= b };
+        final result = switch (opcode) {
+          0x5b => a == b,
+          0x5c => a != b,
+          0x5d => a < b,
+          0x5e => a > b,
+          0x5f => a <= b,
+          _ => a >= b
+        };
         stack.add(i32(result ? 1 : 0));
         return;
-      case 0x8b: stack.add(f32(pop().abs())); return;
-      case 0x8c: stack.add(f32(-pop())); return;
-      case 0x8d: stack.add(f32(pop().ceilToDouble())); return;
-      case 0x8e: stack.add(f32(pop().floorToDouble())); return;
-      case 0x8f: stack.add(f32(pop().truncateToDouble())); return;
-      case 0x90: stack.add(f32(_nearestF32(pop()))); return;
-      case 0x91: stack.add(f32(math.sqrt(pop()))); return;
-      case 0x92: final b = pop(), a = pop(); stack.add(f32(a + b)); return;
-      case 0x93: final b = pop(), a = pop(); stack.add(f32(a - b)); return;
-      case 0x94: final b = pop(), a = pop(); stack.add(f32(a * b)); return;
-      case 0x95: final b = pop(), a = pop(); stack.add(f32(a / b)); return;
-      case 0x96: final b = pop(), a = pop(); stack.add(f32(_minFloat(a, b))); return;
-      case 0x97: final b = pop(), a = pop(); stack.add(f32(_maxFloat(a, b))); return;
-      case 0x98: final b = pop(), a = pop(); stack.add(f32(_copySign(a, b))); return;
+      case 0x8b:
+        stack.add(f32(pop().abs()));
+        return;
+      case 0x8c:
+        stack.add(f32(-pop()));
+        return;
+      case 0x8d:
+        stack.add(f32(pop().ceilToDouble()));
+        return;
+      case 0x8e:
+        stack.add(f32(pop().floorToDouble()));
+        return;
+      case 0x8f:
+        stack.add(f32(pop().truncateToDouble()));
+        return;
+      case 0x90:
+        stack.add(f32(_nearestF32(pop())));
+        return;
+      case 0x91:
+        stack.add(f32(math.sqrt(pop())));
+        return;
+      case 0x92:
+        final b = pop(), a = pop();
+        stack.add(f32(a + b));
+        return;
+      case 0x93:
+        final b = pop(), a = pop();
+        stack.add(f32(a - b));
+        return;
+      case 0x94:
+        final b = pop(), a = pop();
+        stack.add(f32(a * b));
+        return;
+      case 0x95:
+        final b = pop(), a = pop();
+        stack.add(f32(a / b));
+        return;
+      case 0x96:
+        final b = pop(), a = pop();
+        stack.add(f32(_minFloat(a, b)));
+        return;
+      case 0x97:
+        final b = pop(), a = pop();
+        stack.add(f32(_maxFloat(a, b)));
+        return;
+      case 0x98:
+        final b = pop(), a = pop();
+        stack.add(f32(_copySign(a, b)));
+        return;
     }
   }
 
@@ -815,29 +1489,76 @@ class WasmExecutionEngine {
       case 0x65:
       case 0x66:
         final b = pop(), a = pop();
-        final result = switch (opcode) { 0x61 => a == b, 0x62 => a != b, 0x63 => a < b, 0x64 => a > b, 0x65 => a <= b, _ => a >= b };
+        final result = switch (opcode) {
+          0x61 => a == b,
+          0x62 => a != b,
+          0x63 => a < b,
+          0x64 => a > b,
+          0x65 => a <= b,
+          _ => a >= b
+        };
         stack.add(i32(result ? 1 : 0));
         return;
-      case 0x99: stack.add(f64(pop().abs())); return;
-      case 0x9a: stack.add(f64(-pop())); return;
-      case 0x9b: stack.add(f64(pop().ceilToDouble())); return;
-      case 0x9c: stack.add(f64(pop().floorToDouble())); return;
-      case 0x9d: stack.add(f64(pop().truncateToDouble())); return;
-      case 0x9e: stack.add(f64(_nearestF64(pop()))); return;
-      case 0x9f: stack.add(f64(math.sqrt(pop()))); return;
-      case 0xa0: final b = pop(), a = pop(); stack.add(f64(a + b)); return;
-      case 0xa1: final b = pop(), a = pop(); stack.add(f64(a - b)); return;
-      case 0xa2: final b = pop(), a = pop(); stack.add(f64(a * b)); return;
-      case 0xa3: final b = pop(), a = pop(); stack.add(f64(a / b)); return;
-      case 0xa4: final b = pop(), a = pop(); stack.add(f64(_minFloat(a, b))); return;
-      case 0xa5: final b = pop(), a = pop(); stack.add(f64(_maxFloat(a, b))); return;
-      case 0xa6: final b = pop(), a = pop(); stack.add(f64(_copySign(a, b))); return;
+      case 0x99:
+        stack.add(f64(pop().abs()));
+        return;
+      case 0x9a:
+        stack.add(f64(-pop()));
+        return;
+      case 0x9b:
+        stack.add(f64(pop().ceilToDouble()));
+        return;
+      case 0x9c:
+        stack.add(f64(pop().floorToDouble()));
+        return;
+      case 0x9d:
+        stack.add(f64(pop().truncateToDouble()));
+        return;
+      case 0x9e:
+        stack.add(f64(_nearestF64(pop())));
+        return;
+      case 0x9f:
+        stack.add(f64(math.sqrt(pop())));
+        return;
+      case 0xa0:
+        final b = pop(), a = pop();
+        stack.add(f64(a + b));
+        return;
+      case 0xa1:
+        final b = pop(), a = pop();
+        stack.add(f64(a - b));
+        return;
+      case 0xa2:
+        final b = pop(), a = pop();
+        stack.add(f64(a * b));
+        return;
+      case 0xa3:
+        final b = pop(), a = pop();
+        stack.add(f64(a / b));
+        return;
+      case 0xa4:
+        final b = pop(), a = pop();
+        stack.add(f64(_minFloat(a, b)));
+        return;
+      case 0xa5:
+        final b = pop(), a = pop();
+        stack.add(f64(_maxFloat(a, b)));
+        return;
+      case 0xa6:
+        final b = pop(), a = pop();
+        stack.add(f64(_copySign(a, b)));
+        return;
     }
   }
 }
 
 class _Frame {
-  _Frame({required this.funcIndex, required this.funcType, required this.locals, required this.instructions, required this.controlFlowMap});
+  _Frame(
+      {required this.funcIndex,
+      required this.funcType,
+      required this.locals,
+      required this.instructions,
+      required this.controlFlowMap});
   final int funcIndex;
   final FuncType funcType;
   final List<WasmValue> locals;
@@ -848,9 +1569,17 @@ class _Frame {
 }
 
 void _ensureSameFuncType(FuncType actual, FuncType expected) {
-  if (actual.params.length != expected.params.length || actual.results.length != expected.results.length) throw TrapError('indirect call type mismatch');
-  for (var i = 0; i < actual.params.length; i += 1) { if (actual.params[i] != expected.params[i]) throw TrapError('indirect call type mismatch'); }
-  for (var i = 0; i < actual.results.length; i += 1) { if (actual.results[i] != expected.results[i]) throw TrapError('indirect call type mismatch'); }
+  if (actual.params.length != expected.params.length ||
+      actual.results.length != expected.results.length)
+    throw TrapError('indirect call type mismatch');
+  for (var i = 0; i < actual.params.length; i += 1) {
+    if (actual.params[i] != expected.params[i])
+      throw TrapError('indirect call type mismatch');
+  }
+  for (var i = 0; i < actual.results.length; i += 1) {
+    if (actual.results[i] != expected.results[i])
+      throw TrapError('indirect call type mismatch');
+  }
 }
 
 int _clz32(int value) => _u32(value) == 0 ? 32 : 32 - _u32(value).bitLength;
@@ -860,7 +1589,10 @@ int _ctz32(int value) {
   var v = _u32(value);
   if (v == 0) return 32;
   var c = 0;
-  while ((v & 1) == 0) { c += 1; v >>= 1; }
+  while ((v & 1) == 0) {
+    c += 1;
+    v >>= 1;
+  }
   return c;
 }
 
@@ -868,19 +1600,28 @@ int _ctz64(int value) {
   var v = _u64(value);
   if (v == 0) return 64;
   var c = 0;
-  while ((v & 1) == 0) { c += 1; v >>= 1; }
+  while ((v & 1) == 0) {
+    c += 1;
+    v >>= 1;
+  }
   return c;
 }
 
 int _popcnt32(int value) {
   var v = _u32(value), c = 0;
-  while (v != 0) { c += v & 1; v >>= 1; }
+  while (v != 0) {
+    c += v & 1;
+    v >>= 1;
+  }
   return c;
 }
 
 int _popcnt64(int value) {
   var v = _u64(value), c = 0;
-  while (v != 0) { c += v & 1; v >>= 1; }
+  while (v != 0) {
+    c += v & 1;
+    v >>= 1;
+  }
   return c;
 }
 
