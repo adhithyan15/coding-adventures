@@ -46,11 +46,11 @@
       "id": "drop_and_clock_boundary",
       "operations": [
         {"op": "send", "endpoint": "b", "frame": "", "impairment": {"drop": true, "delay": 0, "copies": 3}},
-        {"op": "advance", "tick": 9223372036854775807},
+        {"op": "advance", "tick": 9007199254740991},
         {"op": "has_data", "endpoint": "a", "expect": false},
         {"op": "receive", "endpoint": "a", "expect": null}
       ],
-      "final_tick": 9223372036854775807,
+      "final_tick": 9007199254740991,
       "trace": [
         {"event": "send", "sequence": 0, "source": "b", "tick": 0, "drop": true, "delay": 0, "copies": 3}
       ]

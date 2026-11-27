@@ -16,13 +16,14 @@ future language ports.
 
 The link has endpoints `a` and `b`, and two independent directions. Sending at
 endpoint `a` targets `b`; sending at `b` targets `a`. A finite virtual clock
-starts at tick zero. Ticks are abstract integer units, not seconds. The allowed
-clock range is `0..2^63-1` inclusive.
+starts at tick zero; every scenario begins at tick zero. Ticks are abstract integer units, not seconds. The allowed
+clock range is `0..2^53-1` inclusive, matching the exact integer range of JSON
+numbers in every target language.
 
 Each send supplies an explicit impairment record:
 
 * `drop` is a Boolean. A dropped frame creates no delivery event.
-* `delay` is an exact integer from zero through `2^63-1`. It is added to the
+* `delay` is an exact integer from zero through `2^53-1`. It is added to the
   current clock to determine the delivery tick; overflow is an error.
 * `copies` is an exact positive integer from 1 through `65,535`. A value of 1
   sends one copy; larger values add duplicates. A dropped send has no copies.
@@ -56,15 +57,17 @@ receives and clock advances emit no trace record. Dropped sends emit the send
 record only. Trace ordering follows operation order; no delivery record is
 created merely because time advanced.
 
-V1 limits a frame to 1 MiB, pending copies to 100,000, trace records to
-1,000,000, and send sequence numbers to `0..2^63-1`. A send is rejected before
+V1 limits a frame to 1 MiB, pending copies to 100,000, aggregate pending frame
+bytes to 64 MiB, trace records to 1,000,000, aggregate delivered frame hex to
+64 MiB, and send sequence numbers to `0..2^53-1`. A send is rejected before
 changing state if the frame, impairment, due tick, sequence, pending-copy
-count, or trace capacity would exceed a limit. This preflight is atomic:
-rejected sends consume no sequence number, queue space, or trace slot. Each
-delivered copy frees one pending slot and uses one trace slot. If the trace is
-full, a ready receive is rejected atomically and leaves its frame queued. These
-fixed bounds prevent accidental unbounded allocation and are shared by all
-language ports.
+count, pending-byte count, or trace capacity would exceed a limit. This
+preflight is atomic: rejected sends consume no sequence number, queue space, or
+trace slot. Each delivered copy frees one pending slot and its frame bytes and
+uses one trace slot plus twice the frame length in trace bytes. If either trace
+limit is full, a ready receive is rejected atomically and leaves its frame
+queued. These fixed bounds prevent accidental unbounded allocation and are
+shared by all language ports.
 
 Frame values must be immutable byte strings. Inputs are stored as bytes and
 returned as bytes without modification. Integers use exact integer semantics:
@@ -76,9 +79,9 @@ invalid operation does not change clock, sequence, queues, or trace.
 ## JSON fixtures
 
 `fixtures/network-simulation-v1/schema.json` describes the fixture format.
-`cases.json` contains executable scenarios: initial clock, ordered operations,
+`cases.json` contains executable scenarios: ordered operations,
 and expected receive results, readiness, final clock, and trace. `invalid.json`
-contains malformed operations with their expected failure category. Native
+contains malformed operations that must be rejected. Native
 conformance tests must assert the required case IDs declared in the schema,
 then execute every valid and invalid vector; discovering zero vectors is a test
 failure.

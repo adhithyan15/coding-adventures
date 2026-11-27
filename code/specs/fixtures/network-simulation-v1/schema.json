@@ -1,30 +1,145 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Deterministic network simulation v1 scenarios",
-  "type": "object",
-  "required": ["version", "required_case_ids", "cases"],
-  "properties": {
-    "version": {"const": 1},
-    "required_case_ids": {
-      "type": "array",
-      "items": {"type": "string"},
-      "minItems": 3,
-      "uniqueItems": true
+  "oneOf": [
+    {"$ref": "#/$defs/validCorpus"},
+    {"$ref": "#/$defs/invalidCorpus"}
+  ],
+  "$defs": {
+    "tick": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "hex": {"type": "string", "maxLength": 2097152, "pattern": "^(?:[0-9a-fA-F]{2})*$"},
+    "endpoint": {"enum": ["a", "b"]},
+    "impairment": {
+      "type": "object",
+      "required": ["drop", "delay", "copies"],
+      "properties": {
+        "drop": {"type": "boolean"},
+        "delay": {"$ref": "#/$defs/tick"},
+        "copies": {"type": "integer", "minimum": 1, "maximum": 65535}
+      },
+      "additionalProperties": false
     },
-    "cases": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["id", "operations", "final_tick", "trace"],
-        "properties": {
-          "id": {"type": "string"},
-          "operations": {"type": "array", "items": {"type": "object"}},
-          "final_tick": {"type": "integer", "minimum": 0},
-          "trace": {"type": "array", "items": {"type": "object"}}
+    "sendOperation": {
+      "type": "object",
+      "required": ["op", "endpoint", "frame", "impairment"],
+      "properties": {
+        "op": {"const": "send"},
+        "endpoint": {"$ref": "#/$defs/endpoint"},
+        "frame": {"$ref": "#/$defs/hex"},
+        "impairment": {"$ref": "#/$defs/impairment"}
+      },
+      "additionalProperties": false
+    },
+    "advanceOperation": {
+      "type": "object",
+      "required": ["op", "tick"],
+      "properties": {"op": {"const": "advance"}, "tick": {"$ref": "#/$defs/tick"}},
+      "additionalProperties": false
+    },
+    "hasDataOperation": {
+      "type": "object",
+      "required": ["op", "endpoint", "expect"],
+      "properties": {
+        "op": {"const": "has_data"},
+        "endpoint": {"$ref": "#/$defs/endpoint"},
+        "expect": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "receiveOperation": {
+      "type": "object",
+      "required": ["op", "endpoint", "expect"],
+      "properties": {
+        "op": {"const": "receive"},
+        "endpoint": {"$ref": "#/$defs/endpoint"},
+        "expect": {"oneOf": [{"$ref": "#/$defs/hex"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "operation": {
+      "oneOf": [
+        {"$ref": "#/$defs/sendOperation"},
+        {"$ref": "#/$defs/advanceOperation"},
+        {"$ref": "#/$defs/hasDataOperation"},
+        {"$ref": "#/$defs/receiveOperation"}
+      ]
+    },
+    "sendTrace": {
+      "type": "object",
+      "required": ["event", "sequence", "source", "tick", "drop", "delay", "copies"],
+      "properties": {
+        "event": {"const": "send"},
+        "sequence": {"$ref": "#/$defs/tick"},
+        "source": {"$ref": "#/$defs/endpoint"},
+        "tick": {"$ref": "#/$defs/tick"},
+        "drop": {"type": "boolean"},
+        "delay": {"$ref": "#/$defs/tick"},
+        "copies": {"type": "integer", "minimum": 1, "maximum": 65535}
+      },
+      "additionalProperties": false
+    },
+    "deliveryTrace": {
+      "type": "object",
+      "required": ["event", "sequence", "copy_index", "receiver", "tick", "frame"],
+      "properties": {
+        "event": {"const": "deliver"},
+        "sequence": {"$ref": "#/$defs/tick"},
+        "copy_index": {"type": "integer", "minimum": 0, "maximum": 65534},
+        "receiver": {"$ref": "#/$defs/endpoint"},
+        "tick": {"$ref": "#/$defs/tick"},
+        "frame": {"$ref": "#/$defs/hex"}
+      },
+      "additionalProperties": false
+    },
+    "trace": {"oneOf": [{"$ref": "#/$defs/sendTrace"}, {"$ref": "#/$defs/deliveryTrace"}]},
+    "validCase": {
+      "type": "object",
+      "required": ["id", "operations", "final_tick", "trace"],
+      "properties": {
+        "id": {"type": "string"},
+        "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+        "final_tick": {"$ref": "#/$defs/tick"},
+        "trace": {"type": "array", "items": {"$ref": "#/$defs/trace"}}
+      },
+      "additionalProperties": false
+    },
+    "validCorpus": {
+      "type": "object",
+      "required": ["version", "required_case_ids", "cases"],
+      "properties": {
+        "version": {"const": 1},
+        "required_case_ids": {
+          "const": ["immediate_full_duplex", "delay_duplicate_reorder", "drop_and_clock_boundary"]
         },
-        "additionalProperties": false
-      }
+        "cases": {"type": "array", "items": {"$ref": "#/$defs/validCase"}}
+      },
+      "additionalProperties": false
+    },
+    "invalidOperation": {
+      "type": "object",
+      "properties": {"op": {"enum": ["send", "advance", "has_data", "receive"]}},
+      "required": ["op"],
+      "additionalProperties": true
+    },
+    "invalidCase": {
+      "type": "object",
+      "required": ["id", "operation", "expect_rejection"],
+      "properties": {
+        "id": {"type": "string"},
+        "setup": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+        "operation": {"$ref": "#/$defs/invalidOperation"},
+        "expect_rejection": {"const": true}
+      },
+      "additionalProperties": false
+    },
+    "invalidCorpus": {
+      "type": "object",
+      "required": ["version", "invalid_cases"],
+      "properties": {
+        "version": {"const": 1},
+        "invalid_cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/invalidCase"}}
+      },
+      "additionalProperties": false
     }
-  },
-  "additionalProperties": false
+  }
 }
