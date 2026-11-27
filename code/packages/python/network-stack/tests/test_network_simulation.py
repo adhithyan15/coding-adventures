@@ -50,16 +50,23 @@ def _trace_as_json(link: DeterministicLink) -> list[dict[str, Any]]:
 
 
 def test_shared_valid_scenarios_and_required_case_membership() -> None:
-    corpus = json.loads((_fixture_dir() / "cases.json").read_text(encoding="utf-8"))
+    fixture_dir = _fixture_dir()
+    schema = json.loads((fixture_dir / "schema.json").read_text(encoding="utf-8"))
+    corpus = json.loads((fixture_dir / "cases.json").read_text(encoding="utf-8"))
     cases = corpus["cases"]
     cases_by_id = {case["id"]: case for case in cases}
     assert len(cases_by_id) == len(cases)
-    assert corpus["required_case_ids"] == [
+    required_case_ids = [
         "immediate_full_duplex",
         "delay_duplicate_reorder",
         "drop_and_clock_boundary",
     ]
-    assert set(corpus["required_case_ids"]).issubset(cases_by_id)
+    schema_case_ids = schema["$defs"]["validCorpus"]["properties"]["required_case_ids"][
+        "const"
+    ]
+    assert schema_case_ids == required_case_ids
+    assert corpus["required_case_ids"] == required_case_ids
+    assert [case["id"] for case in cases] == required_case_ids
 
     for case in cases:
         link = DeterministicLink()
