@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "invalid_cases": [
+    {"id": "boolean_clock_is_not_integer", "operation": {"op": "advance", "tick": true}, "error": "invalid_tick"},
+    {"id": "backward_clock", "setup": [{"op": "advance", "tick": 1}], "operation": {"op": "advance", "tick": 0}, "error": "invalid_tick"},
+    {"id": "delay_overflow", "setup": [{"op": "advance", "tick": 9223372036854775807}], "operation": {"op": "send", "endpoint": "a", "frame": "00", "impairment": {"drop": false, "delay": 1, "copies": 1}}, "error": "invalid_impairment"},
+    {"id": "zero_copies", "operation": {"op": "send", "endpoint": "a", "frame": "00", "impairment": {"drop": false, "delay": 0, "copies": 0}}, "error": "invalid_impairment"},
+    {"id": "boolean_copies", "operation": {"op": "send", "endpoint": "a", "frame": "00", "impairment": {"drop": false, "delay": 0, "copies": true}}, "error": "invalid_impairment"},
+    {"id": "unknown_endpoint", "operation": {"op": "has_data", "endpoint": "c"}, "error": "invalid_endpoint"},
+    {"id": "mutable_frame", "operation": {"op": "send", "endpoint": "a", "frame_type": "bytearray"}, "error": "invalid_frame"}
+  ]
+}

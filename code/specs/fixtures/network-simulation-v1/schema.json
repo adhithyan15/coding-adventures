@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Deterministic network simulation v1 scenarios",
+  "type": "object",
+  "required": ["version", "required_case_ids", "cases"],
+  "properties": {
+    "version": {"const": 1},
+    "required_case_ids": {
+      "type": "array",
+      "items": {"type": "string"},
+      "minItems": 3,
+      "uniqueItems": true
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "operations", "final_tick", "trace"],
+        "properties": {
+          "id": {"type": "string"},
+          "operations": {"type": "array", "items": {"type": "object"}},
+          "final_tick": {"type": "integer", "minimum": 0},
+          "trace": {"type": "array", "items": {"type": "object"}}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

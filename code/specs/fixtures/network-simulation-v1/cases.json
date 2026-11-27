@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "required_case_ids": ["immediate_full_duplex", "delay_duplicate_reorder", "drop_and_clock_boundary"],
+  "cases": [
+    {
+      "id": "immediate_full_duplex",
+      "operations": [
+        {"op": "send", "endpoint": "a", "frame": "00ff", "impairment": {"drop": false, "delay": 0, "copies": 1}},
+        {"op": "send", "endpoint": "b", "frame": "aabb", "impairment": {"drop": false, "delay": 0, "copies": 1}},
+        {"op": "has_data", "endpoint": "a", "expect": true},
+        {"op": "receive", "endpoint": "a", "expect": "aabb"},
+        {"op": "receive", "endpoint": "b", "expect": "00ff"},
+        {"op": "has_data", "endpoint": "b", "expect": false}
+      ],
+      "final_tick": 0,
+      "trace": [
+        {"event": "send", "sequence": 0, "source": "a", "tick": 0, "drop": false, "delay": 0, "copies": 1},
+        {"event": "send", "sequence": 1, "source": "b", "tick": 0, "drop": false, "delay": 0, "copies": 1},
+        {"event": "deliver", "sequence": 1, "copy_index": 0, "receiver": "a", "tick": 0, "frame": "aabb"},
+        {"event": "deliver", "sequence": 0, "copy_index": 0, "receiver": "b", "tick": 0, "frame": "00ff"}
+      ]
+    },
+    {
+      "id": "delay_duplicate_reorder",
+      "operations": [
+        {"op": "send", "endpoint": "a", "frame": "01", "impairment": {"drop": false, "delay": 5, "copies": 1}},
+        {"op": "send", "endpoint": "a", "frame": "02", "impairment": {"drop": false, "delay": 1, "copies": 2}},
+        {"op": "has_data", "endpoint": "b", "expect": false},
+        {"op": "advance", "tick": 1},
+        {"op": "receive", "endpoint": "b", "expect": "02"},
+        {"op": "receive", "endpoint": "b", "expect": "02"},
+        {"op": "receive", "endpoint": "b", "expect": null},
+        {"op": "advance", "tick": 5},
+        {"op": "receive", "endpoint": "b", "expect": "01"}
+      ],
+      "final_tick": 5,
+      "trace": [
+        {"event": "send", "sequence": 0, "source": "a", "tick": 0, "drop": false, "delay": 5, "copies": 1},
+        {"event": "send", "sequence": 1, "source": "a", "tick": 0, "drop": false, "delay": 1, "copies": 2},
+        {"event": "deliver", "sequence": 1, "copy_index": 0, "receiver": "b", "tick": 1, "frame": "02"},
+        {"event": "deliver", "sequence": 1, "copy_index": 1, "receiver": "b", "tick": 1, "frame": "02"},
+        {"event": "deliver", "sequence": 0, "copy_index": 0, "receiver": "b", "tick": 5, "frame": "01"}
+      ]
+    },
+    {
+      "id": "drop_and_clock_boundary",
+      "operations": [
+        {"op": "send", "endpoint": "b", "frame": "", "impairment": {"drop": true, "delay": 0, "copies": 3}},
+        {"op": "advance", "tick": 9223372036854775807},
+        {"op": "has_data", "endpoint": "a", "expect": false},
+        {"op": "receive", "endpoint": "a", "expect": null}
+      ],
+      "final_tick": 9223372036854775807,
+      "trace": [
+        {"event": "send", "sequence": 0, "source": "b", "tick": 0, "drop": true, "delay": 0, "copies": 3}
+      ]
+    }
+  ]
+}
