@@ -187,6 +187,15 @@ no-PSK client composition, followed by server/full-profile children; F18 is the 
 leaves can proceed in parallel only after their chosen implementation and
 oracle dependencies are explicitly reconciled.
 
+F02 fixture-selection probe: a local synthetic diff changing only the canonical
+F01b `cases.json` selected both `rust/tls13-hkdf-label` through normal package
+path matching and `python/tls13-hkdf-label` through the exact repository-input
+registration. The emitted plan had 153 affected packages because the Rust
+crate's ordinary dependents were included; this is normal dependency
+propagation, not a TLS-wide evidence claim. A later optimization may scope this
+specific test-only corpus input and cache re-selection so it does not propagate
+through Rust dependents, but F02 does not change generic selector behavior.
+
 Backlog receipt: PR #20269 merged as squash commit
 `5bfd7a52089491bc2ca1b55fd3267389935ffd34` from reviewed head
 `795732ecd93594b4b77051b6f5ad99bacae03014`. The CI gate was run
