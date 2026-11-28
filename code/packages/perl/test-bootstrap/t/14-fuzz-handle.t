@@ -234,20 +234,24 @@ subtest 'the caller\'s own alarm survives an execution' => sub {
         cmp_ok( $left, '>=', 25, 'the outer alarm still has about 30 seconds' );
     }
     # an outer deadline that is nearer than ours bounds the execution
-    my $err;
+    my $outer_fired = 0;
+    my $outer_outcome;
     SKIP: {
         skip 'selected alarm backend cannot restore/query the caller deadline', 2 if !$TIMER_REPORTS_REMAINING;
         {
-            local $SIG{ALRM} = sub { die "outer alarm fired\n" };
+            # Do not throw from this callback: the restored deadline can expire
+            # between the executor returning and the next Test::More assertion.
+            local $SIG{ALRM} = sub { ++$outer_fired };
             test_alarm(0.2);
             my ($exec) = CodingAdventures::TestBootstrap::Fuzz::Executor::make( sub { 1 while 1 }, opts( timeout_ms => 20_000 ) );
-            my ($o) = $exec->('x');
-            is( $o->{kind}, 'timeout', 'the nearer outer deadline ended the execution as a timeout' );
-            eval { select( undef, undef, undef, 2 ); 1 };    # the outer alarm is re-armed and fires shortly after
-            $err = $@;
+            ($outer_outcome) = $exec->('x');
+            # The executor restores the remaining outer interval. Wait for its
+            # callback without letting that callback interrupt TAP output.
+            select( undef, undef, undef, 2 ) if !$outer_fired;
             test_alarm(0);
         }
-        is( $err, "outer alarm fired\n", 'and the outer alarm then fired in its own handler' );
+        is( $outer_outcome->{kind}, 'timeout', 'the nearer outer deadline ended the execution as a timeout' );
+        is( $outer_fired, 1, 'and the outer alarm then fired in its own handler' );
     }
 };
 
