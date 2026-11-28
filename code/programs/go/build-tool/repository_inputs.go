@@ -356,6 +356,8 @@ var (
 	historicalWebVectorsPath           = "code/specs/fixtures/historical-web-v1/vectors.json"
 	historicalWebHTML2ParagraphsPath   = "code/specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json"
 	historicalWebHTTP10RequestLinePath = "code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json"
+	tls13HkdfLabelCasesPath            = "code/packages/rust/tls13-hkdf-label/tests/fixtures/cases.json"
+	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -666,6 +668,15 @@ var (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// F02's public Python replay reads the canonical Rust-owned corpus and its
+	// independent candidate oracle. Register both exact inputs for selection,
+	// Kiln export, and the legacy package cache key.
+	{
+		name: "python/tls13-hkdf-label", language: "python",
+		inputs:  "the canonical TLS HKDF label corpus and independent Python oracle",
+		matches: isTls13HkdfLabelInput,
+		paths:   []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath},
+	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
 	{
@@ -2202,6 +2213,10 @@ func isHistoricalWebPythonInput(changed string) bool {
 	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath || changed == historicalWebHTTP10RequestLinePath
 }
 
+func isTls13HkdfLabelInput(changed string) bool {
+	return changed == tls13HkdfLabelCasesPath || changed == tls13HkdfLabelOraclePath
+}
+
 func isOSArchitectureFixtureInput(changed string) bool {
 	switch changed {
 	case osArchitectureProfilesPath, osArchitectureVerifyPath,
@@ -2308,6 +2323,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "python/tls13-hkdf-label":
+		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
 		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath}
 	case "go/historical-web":
