@@ -1,2 +1,2 @@
-REM prereqs: ../test-bootstrap
+REM # build-tool: deps=perl/test-bootstrap
 powershell -NoProfile -ExecutionPolicy Bypass -File ..\..\..\scripts\run-perl-tests-windows.ps1 -Deps test-bootstrap
