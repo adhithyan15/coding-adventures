@@ -33,6 +33,7 @@ IV representation; the 64-bit domain overapproximates Perl values above the
 locally demonstrated `ord` range through U+FFFFFFFF. The model does not prove
 storage validation, character decoding, values beyond 64 bits, or full parser
 behavior. The public checks in
-[`../t/00-assurance.t`](../t/00-assurance.t) cover flagged and unflagged
-semantics, accept U+10FFFF and unflagged U+00FF, and reject U+D800 and
-U+110000 with character offsets.
+[`../t/00-assurance.t`](../t/00-assurance.t) exercise flagged and unflagged
+semantics. Outside coverage mode, they replay every Unicode scalar through
+U+10FFFF; they also reject all 2,048 surrogate code points, reject U+110000,
+and accept unflagged U+00FF with character-index diagnostics where applicable.
