@@ -11,6 +11,24 @@ use lib "$FindBin::Bin/lib";
 use TBHelper qw(bounded_by);
 use CodingAdventures::TestBootstrap;
 
+# Mirror the executor's selected timer backend.  The environment switches are test-only:
+# one exercises its real integer fallback on HiRes hosts, and the other models a backend
+# whose alarm can run but cannot report a previous timer's remaining interval.
+my $FORCE_INTEGER_TIMER = $ENV{TB_TEST_FORCE_INTEGER_ALARM} ? 1 : 0;
+$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM = 1 if $FORCE_INTEGER_TIMER;
+my $HAVE_HIRES_ALARM = eval { Time::HiRes::alarm(0); 1 } ? 1 : 0;
+sub test_alarm {
+    my ($seconds) = @_;
+    return Time::HiRes::alarm($seconds)
+      if $HAVE_HIRES_ALARM && !$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM;
+    return CORE::alarm( $seconds <= 0 ? 0 : int($seconds) + ( $seconds > int($seconds) ? 1 : 0 ) );
+}
+my $TIMER_REPORTS_REMAINING = do {
+    test_alarm(30);
+    test_alarm(0) > 0 ? 1 : 0;
+};
+$TIMER_REPORTS_REMAINING = 0 if $ENV{TB_TEST_ALARM_QUERY_OPAQUE};
+
 my $H = 'CodingAdventures::TestBootstrap::Fuzz::Handle';
 my $SENT = 'CodingAdventures::TestBootstrap::Fuzz::Handle::Sentinel';
 my $OBJ  = 'CodingAdventures::TestBootstrap::Fuzz::Handle::Object';
@@ -206,25 +224,31 @@ subtest 'the caller\'s own alarm survives an execution' => sub {
     my $left;
     {
         local $SIG{ALRM} = sub { die "outer alarm fired\n" };
-        alarm 30;
+        test_alarm(30);
         my ($exec) = CodingAdventures::TestBootstrap::Fuzz::Executor::make( sub { 1 }, opts() );
         $exec->('x');    # (not through `once`: its bounded_by helper owns the alarm)
-        $left = alarm 0;
+        $left = test_alarm(0);
     }
-    cmp_ok( $left, '>=', 25, 'the outer alarm still has about 30 seconds' );
+    SKIP: {
+        skip 'selected alarm backend does not report remaining time', 1 if !$TIMER_REPORTS_REMAINING;
+        cmp_ok( $left, '>=', 25, 'the outer alarm still has about 30 seconds' );
+    }
     # an outer deadline that is nearer than ours bounds the execution
     my $err;
-    {
-        local $SIG{ALRM} = sub { die "outer alarm fired\n" };
-        Time::HiRes::alarm(0.2);
-        my ($exec) = CodingAdventures::TestBootstrap::Fuzz::Executor::make( sub { 1 while 1 }, opts( timeout_ms => 20_000 ) );
-        my ($o) = $exec->('x');
-        is( $o->{kind}, 'timeout', 'the nearer outer deadline ended the execution as a timeout' );
-        eval { select( undef, undef, undef, 2 ); 1 };    # the outer alarm is re-armed and fires shortly after
-        $err = $@;
-        alarm 0;
+    SKIP: {
+        skip 'selected alarm backend cannot restore/query the caller deadline', 2 if !$TIMER_REPORTS_REMAINING;
+        {
+            local $SIG{ALRM} = sub { die "outer alarm fired\n" };
+            test_alarm(0.2);
+            my ($exec) = CodingAdventures::TestBootstrap::Fuzz::Executor::make( sub { 1 while 1 }, opts( timeout_ms => 20_000 ) );
+            my ($o) = $exec->('x');
+            is( $o->{kind}, 'timeout', 'the nearer outer deadline ended the execution as a timeout' );
+            eval { select( undef, undef, undef, 2 ); 1 };    # the outer alarm is re-armed and fires shortly after
+            $err = $@;
+            test_alarm(0);
+        }
+        is( $err, "outer alarm fired\n", 'and the outer alarm then fired in its own handler' );
     }
-    is( $err, "outer alarm fired\n", 'and the outer alarm then fired in its own handler' );
 };
 
 subtest 'tampering with the alarm is detected, never a pass' => sub {
@@ -232,14 +256,22 @@ subtest 'tampering with the alarm is detected, never a pass' => sub {
     is_deeply( [ $out->{kind}, $out->{crash_kind}, $out->{escaped} ], [ 'crash', 'alarm-tampered', 1 ], 'a replaced handler: a tampered, leaked execution' );
     ($out) = once( sub { $SIG{ALRM} = sub { 1 }; return 1 }, undef, timeout_ms => 2000 );
     is( $out->{crash_kind}, 'alarm-tampered', 'a replaced handler (a different sub)' );
-    ($out) = once( sub { Time::HiRes::alarm(0); return 1 }, undef, timeout_ms => 2000 );
+    ($out) = once( sub { test_alarm(0); return 1 }, undef, timeout_ms => 2000 );
     is_deeply( [ $out->{kind}, $out->{escaped} ], [ 'pass', 0 ], 'a cancelled timer within the deadline is not tampering' );
-    ($out) = once( sub { Time::HiRes::alarm(60); return 1 }, undef, timeout_ms => 2000 );
+    ($out) = once( sub { test_alarm(60); return 1 }, undef, timeout_ms => 2000 );
     is_deeply( [ $out->{kind}, $out->{escaped} ], [ 'pass', 0 ], 'a timer re-armed for later, within the deadline, is not tampering' );
-    ($out) = once( sub { Time::HiRes::alarm(60); select( undef, undef, undef, 0.45 ); return 1 }, undef, timeout_ms => 100 );
+    my $rounded_overrun_sleep = $HAVE_HIRES_ALARM && !$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM ? 0.45 : 1.5;
+    my $rounded_cancel_sleep = $HAVE_HIRES_ALARM && !$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM ? 0.4 : 1.5;
+    my $timer_start = Time::HiRes::time();
+    ($out) = once( sub { test_alarm(60); select( undef, undef, undef, $rounded_overrun_sleep ); return 1 }, undef, timeout_ms => 100 );
+    my $overrun_elapsed = Time::HiRes::time() - $timer_start;
     is_deeply( [ $out->{crash_kind}, $out->{escaped} ], [ 'alarm-tampered', 1 ], 'a timer re-armed for later that let the run overrun is tampering' );
-    ($out) = once( sub { Time::HiRes::alarm(0); select( undef, undef, undef, 0.4 ); return 1 }, undef, timeout_ms => 100 );
+    cmp_ok( $overrun_elapsed, '>=', 1.25, 'the integer fallback overrun exceeds its rounded 1 s deadline plus 0.25 s margin' ) if !$HAVE_HIRES_ALARM || $CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM;
+    $timer_start = Time::HiRes::time();
+    ($out) = once( sub { test_alarm(0); select( undef, undef, undef, $rounded_cancel_sleep ); return 1 }, undef, timeout_ms => 100 );
+    my $cancel_elapsed = Time::HiRes::time() - $timer_start;
     is( $out->{crash_kind}, 'alarm-tampered', 'a cancelled timer that let the run pass its deadline' );
+    cmp_ok( $cancel_elapsed, '>=', 1.25, 'the integer fallback cancellation overrun exceeds its rounded 1 s deadline plus 0.25 s margin' ) if !$HAVE_HIRES_ALARM || $CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM;
     ($out) = once( sub { $SIG{ALRM} = 'IGNORE'; eval { $_[1]->tick for 1 .. 10 }; return 1 }, undef, timeout_ms => 2000 );
     is_deeply( [ $out->{kind}, $out->{escaped} ], [ 'timeout', 1 ], 'a tampered execution that also broke its budget is a leaked timeout' );
     ($out) = once( sub { local $SIG{ALRM} = 'IGNORE'; return 1 } );
@@ -258,22 +290,32 @@ subtest 'the honest alarm idiom is not tampering' => sub {
     ok( CodingAdventures::TestBootstrap::Fuzz::Report::clean($r), '... and the campaign is clean' );
     # the target's own alarm fires into the target's own handler
     my $fired = 0;
-    ($out) = once( sub { local $SIG{ALRM} = sub { $fired++ }; Time::HiRes::alarm(0.05); select( undef, undef, undef, 0.3 ); 1 }, undef, timeout_ms => 5000 );
+    my $own_alarm = $HAVE_HIRES_ALARM && !$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM ? 0.05 : 1;
+    my $own_wait = $HAVE_HIRES_ALARM && !$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM ? 0.3 : 1.5;
+    ($out) = once( sub { local $SIG{ALRM} = sub { $fired++ }; test_alarm($own_alarm); select( undef, undef, undef, $own_wait ); 1 }, undef, timeout_ms => 5000 );
     is( $fired, 1, 'its own alarm ran its own handler' );
     is( $out->{kind}, 'pass', 'and that is not tampering either' );
     # a replaced handler is still tampering
     ($out) = once( sub { $SIG{ALRM} = sub { 1 }; alarm 0; return 1 }, undef, timeout_ms => 2000 );
     is_deeply( [ $out->{crash_kind}, $out->{escaped} ], [ 'alarm-tampered', 1 ], 'a replaced handler is tampered' );
     # cancelling the alarm and then overrunning the deadline is caught, never a pass
-    ($out) = once( sub { alarm 0; select( undef, undef, undef, 0.5 ); 1 }, undef, timeout_ms => 100 );
+    my $honest_overrun_sleep = $HAVE_HIRES_ALARM && !$FORCE_INTEGER_TIMER ? 0.5 : 1.5;
+    my $honest_overrun_start = Time::HiRes::time();
+    ($out) = once( sub { test_alarm(0); select( undef, undef, undef, $honest_overrun_sleep ); 1 }, undef, timeout_ms => 100 );
     isnt( $out->{kind}, 'pass', 'cancel + overrun is not a pass' );
     is( $out->{crash_kind}, 'alarm-tampered', '... it is tampered' );
+    cmp_ok( Time::HiRes::time() - $honest_overrun_start, '>=', 1.25, 'the integer fallback cancellation exceeds its rounded deadline plus margin' ) if !$HAVE_HIRES_ALARM || $FORCE_INTEGER_TIMER;
 };
 
 subtest 'the whole-second fallback (no Time::HiRes::alarm) is honest too' => sub {
     local $CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM = 1;
+    my $core_reports_remaining = do { CORE::alarm(30); CORE::alarm(0) > 0 ? 1 : 0 };
+    $core_reports_remaining = 0 if $ENV{TB_TEST_ALARM_QUERY_OPAQUE};
+    my $quick_started = Time::HiRes::time();
     my ($out) = once( sub { 1 }, undef, timeout_ms => 150 );
+    my $quick_elapsed = Time::HiRes::time() - $quick_started;
     is_deeply( [ $out->{kind}, $out->{escaped} ], [ 'pass', 0 ], 'an honest execution is not tampered (a 150 ms wish is a 1 s timer)' );
+    cmp_ok( $quick_elapsed, '<', 1.25, 'the successful fallback execution stayed within its rounded deadline plus margin' );
     my $r = bounded_by( 60, sub { CodingAdventures::TestBootstrap::Fuzz::run( ['a'], opts( max_iterations => 20, timeout_ms => 150 ), sub { 1 } ) } );
     is_deeply( [ $r->{leaked}, $r->{iterations} ], [ 0, 20 ], 'twenty honest executions do not leak' );
     ($out) = once( sub { 1 while 1 }, undef, timeout_ms => 150 );
@@ -285,12 +327,15 @@ subtest 'the whole-second fallback (no Time::HiRes::alarm) is honest too' => sub
     my $left;
     {
         local $SIG{ALRM} = sub { die "outer\n" };
-        alarm 30;
+        test_alarm(30);
         my ($exec) = CodingAdventures::TestBootstrap::Fuzz::Executor::make( sub { 1 }, opts() );
         $exec->('x');
-        $left = alarm 0;
+        $left = test_alarm(0);
     }
-    cmp_ok( $left, '>=', 25, 'the caller\'s alarm still survives' );
+    SKIP: {
+        skip 'integer alarm backend does not report remaining time', 1 if !$core_reports_remaining;
+        cmp_ok( $left, '>=', 25, 'the caller\'s alarm still survives' );
+    }
 };
 
 subtest 'tampering with the engine is detected and repaired' => sub {
