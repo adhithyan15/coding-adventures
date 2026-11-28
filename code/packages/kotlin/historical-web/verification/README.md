@@ -1,7 +1,7 @@
 # HWEB13 JVM unsigned-byte verification bridge
 
 The response decoder in
-[`../src/main/kotlin/com/codingadventures/historicalweb/HistoricalWeb.kt`](../src/main/kotlin/com/codingadventures/historicalweb/HistoricalWeb.kt)
+[`../src/main/kotlin/com/codingadventures/historicalwebkt/HistoricalWeb.kt`](../src/main/kotlin/com/codingadventures/historicalwebkt/HistoricalWeb.kt)
 converts a signed Kotlin `Byte` with `body[index].toInt() and 0xff`, then
 rejects values above `0x7f`. Sign extension followed by masking to the low
 eight bits is the same zero-extended octet used by Java's
@@ -20,7 +20,7 @@ HWEB_GO=/path/to/pinned/go/bin/go \
 
 The Kotlin public API linkage is the assurance test
 `allResponseOctetsCheckUnsignedAsciiAdmission` in
-[`../src/test/kotlin/com/codingadventures/historicalweb/HistoricalWebAssuranceTest.kt`](../src/test/kotlin/com/codingadventures/historicalweb/HistoricalWebAssuranceTest.kt).
+[`../src/test/kotlin/com/codingadventures/historicalwebkt/HistoricalWebAssuranceTest.kt`](../src/test/kotlin/com/codingadventures/historicalwebkt/HistoricalWebAssuranceTest.kt).
 It exercises every one-byte body from `0x00` through `0xff`: `0x00..0x7f`
 must decode to the same ASCII character; `0x80..0xff` must throw
 `INVALID_RESPONSE` at offset 0. This exhaustive runtime sweep bridges the
