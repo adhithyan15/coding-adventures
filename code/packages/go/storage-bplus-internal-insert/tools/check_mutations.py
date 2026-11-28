@@ -20,8 +20,20 @@ MUTANTS = (
     (
         "TestTiedRouteInsertionKeepsExistingLeftmost",
         "leftmost child changed:",
-        "LeftPage: decoded.LeftPage",
-        "LeftPage: rightPage",
+        "return decoded, separators, nil",
+        "decoded.LeftPage = rightPage\n\treturn decoded, separators, nil",
+    ),
+    (
+        "TestPlanInsertPromotesSeparatorAndPartitionsRoutes",
+        "left unary child=",
+        "LeftPage: leftmost, Separators: separators[:bestOrdinal],",
+        "LeftPage: leftmost, Separators: separators[:bestOrdinal+1],",
+    ),
+    (
+        "TestPlanInsertPromotesSeparatorAndPartitionsRoutes",
+        "right routes=",
+        "LeftPage: promoted.RightPage, Separators: separators[bestOrdinal+1:],",
+        "LeftPage: promoted.RightPage + 1, Separators: separators[bestOrdinal+1:],",
     ),
 )
 

@@ -2,4 +2,4 @@
 
 ## Unreleased
 
-- Add pure insertion of a promoted separator and right-child route into a B+ internal page.
+- Add demand-balanced internal separator split planning while preserving `Insert` behavior.
