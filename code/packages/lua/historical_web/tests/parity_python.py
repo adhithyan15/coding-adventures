@@ -28,12 +28,34 @@ def wire_node(node: Element | str) -> str:
 
 
 def corpus() -> list[str]:
-    fixture = json.loads((REPO / "code/specs/fixtures/historical-web-v1/vectors.json").read_text())
+    fixture = json.loads(
+        (REPO / "code/specs/fixtures/historical-web-v1/vectors.json").read_text(
+            encoding="utf-8"
+        )
+    )
     sources = [vector["source"] for vector in fixture["html-tags-1992"]]
-    sources.append(bytes.fromhex(fixture["exchanges"][0]["response_hex"]).decode("ascii"))
+    sources.append(
+        bytes.fromhex(fixture["exchanges"][0]["response_hex"]).decode("ascii")
+    )
 
     rng = random.Random(340280642)
-    tags = ["A", "ADDRESS", "P", "H1", "H2", "UL", "MENU", "LI", "DL", "DT", "DD", "XMP", "LISTING", "TITLE", "PLAINTEXT"]
+    tags = [
+        "A",
+        "ADDRESS",
+        "P",
+        "H1",
+        "H2",
+        "UL",
+        "MENU",
+        "LI",
+        "DL",
+        "DT",
+        "DD",
+        "XMP",
+        "LISTING",
+        "TITLE",
+        "PLAINTEXT",
+    ]
     texts = ["alpha", "A &amp; B", "<", "term", "line\nnext", "caf\u00e9"]
     for _ in range(5000):
         pieces: list[str] = []
@@ -43,7 +65,9 @@ def corpus() -> list[str]:
             if choice < 42:
                 pieces.append(rng.choice(texts))
             elif choice < 70:
-                attrs = rng.choice(["", " HREF=/x", ' HREF="/a&amp;b" NAME=n', " TYPE=up>down"])
+                attrs = rng.choice(
+                    ["", " HREF=/x", ' HREF="/a&amp;b" NAME=n', " TYPE=up>down"]
+                )
                 pieces.append(f"<{tag}{attrs}>")
             elif choice < 88:
                 pieces.append(f"</{tag}>")
@@ -61,26 +85,47 @@ def main() -> int:
     if shutil.which(lua) is None:
         raise SystemExit(f"Lua interpreter not found: {lua}")
     documents = corpus()
-    expected = [";".join(wire_node(node) for node in parse_html_tags_1992(source)) for source in documents]
+    expected = [
+        ";".join(wire_node(node) for node in parse_html_tags_1992(source))
+        for source in documents
+    ]
     environment = os.environ.copy()
     environment["HWEB_LUA_SRC"] = str(PACKAGE / "src")
     environment["LUA_PATH"] = (
-        str(PACKAGE / "src/?.lua") + ";" + str(PACKAGE / "src/?/init.lua") + ";"
-        + str(REPO / "code/packages/lua/test_bootstrap/src/?.lua") + ";"
-        + str(REPO / "code/packages/lua/test_bootstrap/src/?/init.lua") + ";;"
+        str(PACKAGE / "src/?.lua")
+        + ";"
+        + str(PACKAGE / "src/?/init.lua")
+        + ";"
+        + str(REPO / "code/packages/lua/test_bootstrap/src/?.lua")
+        + ";"
+        + str(REPO / "code/packages/lua/test_bootstrap/src/?/init.lua")
+        + ";;"
     )
-    encoded_inputs = "".join(source.encode("utf-8").hex() + "\n" for source in documents)
+    encoded_inputs = "".join(
+        source.encode("utf-8").hex() + "\n" for source in documents
+    )
     driver = PACKAGE / "tests/lua_tree_dump.lua"
     actual = subprocess.run(
-        [lua, str(driver)], input=encoded_inputs, text=True, capture_output=True,
-        cwd=PACKAGE, env=environment, check=True,
+        [lua, str(driver)],
+        input=encoded_inputs,
+        text=True,
+        capture_output=True,
+        cwd=PACKAGE,
+        env=environment,
+        check=True,
     ).stdout.splitlines()
     if len(actual) != len(expected):
-        raise AssertionError(f"Lua emitted {len(actual)} trees for {len(expected)} source documents")
+        raise AssertionError(
+            f"Lua emitted {len(actual)} trees for {len(expected)} source documents"
+        )
     for index, (lua_tree, python_tree) in enumerate(zip(actual, expected, strict=True)):
         if lua_tree != python_tree:
-            raise AssertionError(f"tree mismatch at document {index}: {documents[index]!r}\nLua: {lua_tree}\nPython: {python_tree}")
-    print("Python/Lua HTML tree parity: 5,014/5,014 documents (14 shared sources + 5,000 seeded)")
+            raise AssertionError(
+                f"tree mismatch at document {index}: {documents[index]!r}\nLua: {lua_tree}\nPython: {python_tree}"
+            )
+    print(
+        "Python/Lua HTML tree parity: 5,014/5,014 documents (14 shared sources + 5,000 seeded)"
+    )
     return 0
 
 

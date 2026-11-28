@@ -50,7 +50,7 @@ documents. The run used seed `340280642`; Lua and Python trees matched on
 ## Coverage and build validation
 
 With Lua 5.4.7, Busted 2.3.0, and LuaCov 0.17.0, `sh BUILD` passed: 11 normal
-tests and 7 coverage-mode tests. LuaCov measured 319/324 executable lines
+tests and 7 coverage-mode tests. LuaCov measured 320/325 executable lines
 (98.46%) in `src/coding_adventures/historical_web/init.lua`; `check_coverage.lua`
 enforces at least 95%. Coverage mode omits the exhaustive loops and VER fuzz
 campaign because the fuzz engine owns Lua's debug hook; those checks run in the
