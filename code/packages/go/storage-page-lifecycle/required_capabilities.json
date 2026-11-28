@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-page-lifecycle",
+  "capabilities": [],
+  "justification": "The package reduces caller-owned scalar lifecycle state and performs no device or filesystem operations."
+}
