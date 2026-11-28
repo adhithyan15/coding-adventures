@@ -19,8 +19,8 @@ and the Kotlin-specific contract in `code/specs/HWEB13-historical-web-kotlin.md`
 ## Use
 
 ```kotlin
-import com.codingadventures.historicalweb.HtmlTags1992
-import com.codingadventures.historicalweb.Http09
+import com.codingadventures.historicalwebkt.HtmlTags1992
+import com.codingadventures.historicalwebkt.Http09
 
 val wire = Http09.encodeRequest("/index.html".toByteArray(Charsets.US_ASCII))
 val address = Http09.parseRequest(wire)

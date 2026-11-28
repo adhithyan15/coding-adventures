@@ -2,7 +2,7 @@
 //
 // The wire codec works on octets; the HTML builder works on valid UTF-16
 // strings. The document arena uses indexes instead of recursive child values.
-package com.codingadventures.historicalweb
+package com.codingadventures.historicalwebkt
 
 import java.nio.charset.StandardCharsets
 import java.util.ArrayList

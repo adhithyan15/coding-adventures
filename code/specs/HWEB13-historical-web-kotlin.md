@@ -5,8 +5,9 @@ Kotlin/JVM 21 library using the Kotlin standard library and JDK APIs, with no
 additional runtime package dependencies. It does not include
 the later HTML 2.0 paragraph slice from HWEB06. The package is
 `code/packages/kotlin/historical-web`, namespace
-`com.codingadventures.historicalweb`, and Gradle coordinates
-`com.codingadventures:historical-web:0.1.0`.
+`com.codingadventures.historicalwebkt`, and Gradle coordinates
+`com.codingadventures:historical-web-kt:0.1.0`. The distinct namespace and
+artifact name allow this JVM implementation to coexist with the Java port.
 
 ## API, diagnostics, and ownership
 
