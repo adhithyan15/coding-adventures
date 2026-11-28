@@ -13,8 +13,15 @@ which requires explicit and case-sensitive matching, and with current
 WHATWG-oriented HTML builders, which model a much larger living standard.
 
 The 1992 document is an archived draft-era profile, not a substitute for the
-later HTML 2.0 specification. See `code/specs/HWEB00-historical-web-profiles.md`
-and the Kotlin-specific contract in `code/specs/HWEB13-historical-web-kotlin.md`.
+later HTML 2.0 specification. See the shared
+[HWEB00 profile](../../../specs/HWEB00-historical-web.md) and this port's
+[HWEB13 contract](../../../specs/HWEB13-historical-web-kotlin.md).
+
+This is the Kotlin/JVM 21 library with coordinates
+`com.codingadventures:historical-web-kt:0.1.0`. Its namespace is distinct from
+the Java port so both libraries can coexist. The
+[assurance receipt](VERIFICATION.md) records the pinned JDK 21 test, coverage,
+parity, and bounded verification results.
 
 ## Use
 
