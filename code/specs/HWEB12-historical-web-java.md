@@ -25,8 +25,9 @@ public final class HtmlTags1992 {
 
 The caller must keep each input array stable for the duration of a call. Null
 array/string arguments raise `NullPointerException`. Successful request and
-address outputs are fresh arrays; response and HTML results are immutable
-strings. Request output length uses `Math.addExact` before allocating, so an
+address outputs are fresh arrays; response output is an immutable string, and
+HTML output is an immutable `HtmlDocument` containing immutable strings and
+records. Request output length uses `Math.addExact` before allocating, so an
 integer overflow raises `ArithmeticException`, distinct from malformed input.
 
 `HistoricalWebException` extends `IllegalArgumentException` and exposes
