@@ -123,7 +123,9 @@ def _miter(*, query: str) -> str:
         else:
             model.clause(model.unsigned_ge_constant(bits, 0x21))
             value = 0x7F
-        model.clause(*(bit if (value >> index) & 1 else -bit for index, bit in enumerate(bits)))
+        model.clause(
+            *(bit if (value >> index) & 1 else -bit for index, bit in enumerate(bits))
+        )
         # Removing the relevant guard admits this boundary byte.
     else:
         raise ValueError(f"unknown query: {query}")
@@ -149,7 +151,12 @@ def _solve(cnf: str) -> str:
 def main() -> None:
     actual = tuple(
         _solve(_miter(query=query))
-        for query in ("legal", "mismatch", "lower_guard_disabled", "upper_guard_disabled")
+        for query in (
+            "legal",
+            "mismatch",
+            "lower_guard_disabled",
+            "upper_guard_disabled",
+        )
     )
     expected = ("SAT", "UNSAT", "SAT", "SAT")
     if actual != expected:
