@@ -337,19 +337,23 @@ public final class HtmlTags1992 {
             if (length <= 0) {
                 return;
             }
+            int finish = Math.addExact(start, length);
             if (!decodeEntities) {
-                pendingText.append(source, start, length);
+                pendingText.append(source, start, finish);
                 return;
             }
-            int finish = start + length;
+            appendDecoded(pendingText, source, start, finish);
+        }
+
+        private static void appendDecoded(StringBuilder destination, String text, int start, int finish) {
             int cursor = start;
             while (cursor < finish) {
                 boolean matched = false;
-                if (source.charAt(cursor) == '&') {
+                if (text.charAt(cursor) == '&') {
                     for (int entity = 0; entity < ENTITY_NAMES.length; entity++) {
                         String name = ENTITY_NAMES[entity];
-                        if (name.length() <= finish - cursor && source.startsWith(name, cursor)) {
-                            pendingText.append(ENTITY_VALUES[entity]);
+                        if (name.length() <= finish - cursor && text.startsWith(name, cursor)) {
+                            destination.append(ENTITY_VALUES[entity]);
                             cursor += name.length();
                             matched = true;
                             break;
@@ -357,7 +361,7 @@ public final class HtmlTags1992 {
                     }
                 }
                 if (!matched) {
-                    pendingText.append(source.charAt(cursor));
+                    destination.append(text.charAt(cursor));
                     cursor++;
                 }
             }
@@ -489,25 +493,7 @@ public final class HtmlTags1992 {
 
         private static String decodeAttribute(String value) {
             StringBuilder decoded = new StringBuilder(value.length());
-            int cursor = 0;
-            while (cursor < value.length()) {
-                boolean matched = false;
-                if (value.charAt(cursor) == '&') {
-                    for (int entity = 0; entity < ENTITY_NAMES.length; entity++) {
-                        String name = ENTITY_NAMES[entity];
-                        if (value.startsWith(name, cursor)) {
-                            decoded.append(ENTITY_VALUES[entity]);
-                            cursor += name.length();
-                            matched = true;
-                            break;
-                        }
-                    }
-                }
-                if (!matched) {
-                    decoded.append(value.charAt(cursor));
-                    cursor++;
-                }
-            }
+            appendDecoded(decoded, value, 0, value.length());
             return decoded.toString();
         }
 
