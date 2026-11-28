@@ -2273,6 +2273,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/register-vm",
           "code/packages/typescript/repl",
           "code/packages/typescript/resp-protocol",
+          "code/packages/typescript/riscv-core-adapter",
           "code/packages/typescript/riscv-simulator",
           "code/packages/typescript/rom-bios",
           "code/packages/typescript/rpc",

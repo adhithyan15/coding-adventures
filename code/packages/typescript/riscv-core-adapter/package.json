@@ -1,0 +1,23 @@
+{
+  "name": "@coding-adventures/riscv-core-adapter",
+  "version": "0.1.0",
+  "description": "Bounded RV32I adapter for the generic five-stage Core",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@coding-adventures/core": "file:../core",
+    "@coding-adventures/cpu-simulator": "file:../cpu-simulator",
+    "@coding-adventures/cpu-pipeline": "file:../cpu-pipeline",
+    "@coding-adventures/riscv-simulator": "file:../riscv-simulator"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^4.1.11",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.11"
+  }
+}

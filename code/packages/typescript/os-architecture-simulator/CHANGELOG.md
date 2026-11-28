@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a resumable RV32I board adapter with detached per-instruction snapshots;
+  retain the existing bounded whole-run helper and fixture output.
 - Expose one-transition stepping and support bounded recursive finite JSON data
   in stimuli, state, and effects. Shared fixture conformance runs from the build
   driver outside the pure package boundary.
