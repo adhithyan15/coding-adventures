@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-device-validation",
+  "capabilities": [],
+  "justification": "The validator reads caller-supplied logical pages through the block-device contract and performs no writes or flushes."
+}
