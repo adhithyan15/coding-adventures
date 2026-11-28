@@ -14,14 +14,20 @@ import (
 )
 
 func linearRoute(node storagebplusinternalpage.Internal, key []byte) int64 {
+	return linearChild(node, key).PageID
+}
+
+func linearChild(node storagebplusinternalpage.Internal, key []byte) Child {
 	child := node.LeftPage
+	ordinal := 0
 	for _, sep := range node.Separators {
 		if bytes.Compare(sep.Key, key) > 0 {
 			break
 		}
 		child = sep.RightPage
+		ordinal++
 	}
-	return child
+	return Child{Ordinal: ordinal, PageID: child}
 }
 
 func linearFind(leaf storagebplusleafpage.Leaf, key []byte) ([]byte, bool) {
@@ -45,6 +51,10 @@ func requireRoute(t *testing.T, page []byte, node storagebplusinternalpage.Inter
 	if err != nil || got != want {
 		t.Fatalf("Route(%x): got %d, %v; want %d", query, got, err, want)
 	}
+	gotChild, err := RouteChild(page, query)
+	if err != nil || gotChild != linearChild(node, query) {
+		t.Fatalf("RouteChild(%x): got %+v, %v; want %+v", query, gotChild, err, linearChild(node, query))
+	}
 	if !bytes.Equal(page, copyBefore) {
 		t.Fatal("Route modified its input")
 	}
@@ -60,8 +70,42 @@ func TestRouteSeparatorEqualityEntersRightChild(t *testing.T) {
 	if err != nil || got != 3 {
 		t.Fatalf("separator equality routed left: got %d, %v", got, err)
 	}
+	child, err := RouteChild(page, []byte("a"))
+	if err != nil || child != (Child{Ordinal: 1, PageID: 3}) {
+		t.Fatalf("separator equality child: got %+v, %v", child, err)
+	}
 	for _, query := range [][]byte{[]byte(""), []byte("a"), []byte("b"), []byte("c"), []byte("z")} {
 		requireRoute(t, page, node, query)
+	}
+}
+
+func TestRouteChildOrdinalsUseKeyOrderWithRepeatedPageIDs(t *testing.T) {
+	keys := [][]byte{nil, []byte("a"), []byte("ab"), {0xff}}
+	seps := make([]storagebplusinternalpage.Separator, len(keys))
+	for i, key := range keys {
+		seps[i] = storagebplusinternalpage.Separator{Key: key, RightPage: 7}
+	}
+	node := storagebplusinternalpage.Internal{LeftPage: 7, Separators: seps}
+	page, err := storagebplusinternalpage.Encode(256, node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := [][]byte{nil, {}, {0}, []byte("a"), []byte("aa"), []byte("ab"), []byte("abc"), {0xff}, {0xff, 0}}
+	for _, query := range queries {
+		ordinal := 0
+		for _, separator := range keys {
+			if bytes.Compare(separator, query) <= 0 {
+				ordinal++
+			}
+		}
+		got, err := RouteChild(page, query)
+		if err != nil || got != (Child{Ordinal: ordinal, PageID: 7}) {
+			t.Fatalf("RouteChild(%x): got %+v, %v; ordinal %d", query, got, err, ordinal)
+		}
+		routed, err := Route(page, query)
+		if err != nil || routed != got.PageID {
+			t.Fatalf("Route(%x): %d, %v; child %+v", query, routed, err, got)
+		}
 	}
 }
 
@@ -126,6 +170,9 @@ func TestFullPageDecodePrecedesSearch(t *testing.T) {
 	if got, err := Route(internal, []byte{}); got != 0 || !errors.Is(err, storagebplusinternalpage.ErrKeyOrder) {
 		t.Fatalf("Route did not validate later malformed separator: %d, %v", got, err)
 	}
+	if got, err := RouteChild(internal, []byte{}); got != (Child{}) || !errors.Is(err, storagebplusinternalpage.ErrKeyOrder) {
+		t.Fatalf("RouteChild did not validate later malformed separator: %+v, %v", got, err)
+	}
 
 	leafHeader := make([]byte, 16)
 	copy(leafHeader, "DBBL")
@@ -151,6 +198,9 @@ func TestTypedRefusalsAndZeroResults(t *testing.T) {
 	if child, err := Route([]byte{1}, nil); child != 0 || !errors.Is(err, storagebplusinternalpage.ErrInternalWidth) {
 		t.Fatalf("route refusal: %d %v", child, err)
 	}
+	if child, err := RouteChild([]byte{1}, nil); child != (Child{}) || !errors.Is(err, storagebplusinternalpage.ErrInternalWidth) {
+		t.Fatalf("route-child refusal: %+v %v", child, err)
+	}
 	if value, present, err := Find([]byte{1}, nil); value != nil || present || !errors.Is(err, storagebplusleafpage.ErrLeafWidth) {
 		t.Fatalf("find refusal: %x %v %v", value, present, err)
 	}
@@ -163,6 +213,9 @@ func TestTypedRefusalsAndZeroResults(t *testing.T) {
 	}
 	if child, err := Route(bad, nil); child != 0 || !errors.Is(err, storagebplusinternalpage.ErrInternalHeader) {
 		t.Fatalf("typed route error: %d %v", child, err)
+	}
+	if child, err := RouteChild(bad, nil); child != (Child{}) || !errors.Is(err, storagebplusinternalpage.ErrInternalHeader) {
+		t.Fatalf("typed route-child error: %+v %v", child, err)
 	}
 }
 
@@ -220,6 +273,10 @@ func TestFiniteAndSeededLinearModels(t *testing.T) {
 		if err != nil || route != linearRoute(node, q) {
 			t.Fatalf("seeded route %d", run)
 		}
+		child, err := RouteChild(ip, q)
+		if err != nil || child != linearChild(node, q) {
+			t.Fatalf("seeded route child %d", run)
+		}
 		value, present, err := Find(lp, q)
 		want, wantPresent := linearFind(leaf, q)
 		if err != nil || present != wantPresent || !bytes.Equal(value, want) {
@@ -261,6 +318,10 @@ func FuzzSearchMatchesLinearModel(f *testing.F) {
 		gotRoute, err := Route(ip, query)
 		if err != nil || gotRoute != linearRoute(node, query) {
 			t.Fatal("route differs from linear model")
+		}
+		gotChild, err := RouteChild(ip, query)
+		if err != nil || gotChild != linearChild(node, query) {
+			t.Fatal("route child differs from linear model")
 		}
 		got, present, err := Find(lp, query)
 		want, wantPresent := linearFind(leaf, query)

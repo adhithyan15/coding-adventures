@@ -9,19 +9,34 @@ import (
 	storagebplusleafpage "github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-page"
 )
 
+// Child preserves both a selected page identity and its separator ordinal.
+type Child struct {
+	Ordinal int
+	PageID  int64
+}
+
 // Route selects the child page for key after validating the complete internal page.
 func Route(internalPage, key []byte) (int64, error) {
-	node, err := storagebplusinternalpage.Decode(internalPage)
+	child, err := RouteChild(internalPage, key)
 	if err != nil {
 		return 0, err
 	}
-	firstGreater := sort.Search(len(node.Separators), func(i int) bool {
+	return child.PageID, nil
+}
+
+// RouteChild validates the complete internal page and returns the selected child ordinal.
+func RouteChild(internalPage, key []byte) (Child, error) {
+	node, err := storagebplusinternalpage.Decode(internalPage)
+	if err != nil {
+		return Child{}, err
+	}
+	ordinal := sort.Search(len(node.Separators), func(i int) bool {
 		return bytes.Compare(node.Separators[i].Key, key) > 0
 	})
-	if firstGreater == 0 {
-		return node.LeftPage, nil
+	if ordinal == 0 {
+		return Child{Ordinal: 0, PageID: node.LeftPage}, nil
 	}
-	return node.Separators[firstGreater-1].RightPage, nil
+	return Child{Ordinal: ordinal, PageID: node.Separators[ordinal-1].RightPage}, nil
 }
 
 // Find searches a fully validated leaf page and returns a detached value on a hit.
