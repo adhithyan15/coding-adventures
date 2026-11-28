@@ -27,6 +27,7 @@ var (
 	ErrTreeRange        = errors.New("B+ image key is outside its inherited range")
 	ErrUnequalLeafDepth = errors.New("B+ image leaves have unequal depth")
 	ErrTreeLeafLink     = errors.New("B+ image leaf links do not match traversal order")
+	ErrTreeReader       = errors.New("B+ image page reader is nil")
 )
 
 // Report describes a fully validated captured tree. Refusals return the zero report.
@@ -44,10 +45,12 @@ type bounds struct {
 	hasUpper bool
 }
 
+type pageReader func(int64) ([]byte, error)
+
 type walkState struct {
 	catalogID    int64
 	width        int
-	pages        map[int64][]byte
+	readPage     pageReader
 	visited      map[int64]struct{}
 	leafDepth    int
 	previousNext int64
@@ -57,12 +60,9 @@ type walkState struct {
 // Validate checks every supplied page against the catalog-rooted tree and its in-order leaf chain.
 // It reads the supplied images without mutating them and returns an owned scalar summary.
 func Validate(catalogID int64, catalogImage []byte, pages map[int64][]byte) (Report, error) {
-	root, err := storagebplusrootpage.Decode(catalogImage)
+	root, err := decodeCatalog(catalogID, catalogImage)
 	if err != nil {
 		return Report{}, err
-	}
-	if !portableID(catalogID) {
-		return Report{}, ErrTreePageID
 	}
 	if !root.Present {
 		if len(pages) == 0 {
@@ -70,28 +70,74 @@ func Validate(catalogID int64, catalogImage []byte, pages map[int64][]byte) (Rep
 		}
 		return Report{}, ErrUnreachablePage
 	}
-	visitedCapacity := len(pages)
+	read := func(id int64) ([]byte, error) {
+		page, exists := pages[id]
+		if !exists {
+			return nil, ErrTreeMissing
+		}
+		return page, nil
+	}
+	report, visited, err := validateTree(catalogID, len(catalogImage), root.PageID, read, len(pages))
+	if err != nil {
+		return Report{}, err
+	}
+	if visited != len(pages) {
+		return Report{}, ErrUnreachablePage
+	}
+	return report, nil
+}
+
+// ValidateReachable validates pages as the shared tree walk requests them.
+// It reads only reached pages and propagates the first reader error unchanged.
+func ValidateReachable(catalogID int64, catalogImage []byte, read func(int64) ([]byte, error)) (Report, error) {
+	root, err := decodeCatalog(catalogID, catalogImage)
+	if err != nil {
+		return Report{}, err
+	}
+	if !root.Present {
+		return Report{}, nil
+	}
+	if read == nil {
+		return Report{}, ErrTreeReader
+	}
+	report, _, err := validateTree(catalogID, len(catalogImage), root.PageID, pageReader(read), 0)
+	if err != nil {
+		return Report{}, err
+	}
+	return report, nil
+}
+
+func decodeCatalog(catalogID int64, catalogImage []byte) (storagebplusrootpage.Root, error) {
+	root, err := storagebplusrootpage.Decode(catalogImage)
+	if err != nil {
+		return storagebplusrootpage.Root{}, err
+	}
+	if !portableID(catalogID) {
+		return storagebplusrootpage.Root{}, ErrTreePageID
+	}
+	return root, nil
+}
+
+func validateTree(catalogID int64, width int, rootID int64, read pageReader, capacity int) (Report, int, error) {
+	visitedCapacity := capacity
 	if visitedCapacity > maxTreePages {
 		visitedCapacity = maxTreePages
 	}
 	state := walkState{
 		catalogID: catalogID,
-		width:     len(catalogImage),
-		pages:     pages,
+		width:     width,
+		readPage:  read,
 		visited:   make(map[int64]struct{}, visitedCapacity),
-		report:    Report{RootID: root.PageID},
+		report:    Report{RootID: rootID},
 	}
-	if err := state.visit(root.PageID, 1, bounds{}); err != nil {
-		return Report{}, err
+	if err := state.visit(rootID, 1, bounds{}); err != nil {
+		return Report{}, len(state.visited), err
 	}
 	if state.previousNext != storagebplusleafpage.NoNextPage {
-		return Report{}, ErrTreeLeafLink
-	}
-	if len(state.visited) != len(pages) {
-		return Report{}, ErrUnreachablePage
+		return Report{}, len(state.visited), ErrTreeLeafLink
 	}
 	state.report.Height = state.leafDepth
-	return state.report, nil
+	return state.report, len(state.visited), nil
 }
 
 func portableID(id int64) bool { return id >= 0 && uint64(id) <= maxPageID }
@@ -103,9 +149,9 @@ func (state *walkState) visit(id int64, depth int, inherited bounds) error {
 	if _, exists := state.visited[id]; exists {
 		return ErrTreeAlias
 	}
-	image, exists := state.pages[id]
-	if !exists {
-		return ErrTreeMissing
+	image, err := state.readPage(id)
+	if err != nil {
+		return err
 	}
 	if len(image) != state.width {
 		return ErrTreeWidth

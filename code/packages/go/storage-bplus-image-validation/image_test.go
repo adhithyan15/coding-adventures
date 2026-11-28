@@ -403,6 +403,16 @@ func FuzzValidateGeneratedImage(f *testing.F) {
 		if err != nil || got != want {
 			t.Fatalf("input=%x got=%+v err=%v want=%+v", input, got, err, want)
 		}
+		readerResult, readerErr := ValidateReachable(rootID+100, catalog, func(id int64) ([]byte, error) {
+			page, ok := pages[id]
+			if !ok {
+				return nil, ErrTreeMissing
+			}
+			return page, nil
+		})
+		if readerErr != nil || readerResult != want {
+			t.Fatalf("reader input=%x got=%+v err=%v want=%+v", input, readerResult, readerErr, want)
+		}
 	})
 }
 

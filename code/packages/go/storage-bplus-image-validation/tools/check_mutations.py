@@ -21,6 +21,18 @@ CONTROLS = (
         "if state.previousNext != id {",
         "if false && state.previousNext != id {",
     ),
+    (
+        "TestReaderAliasMutantWitness",
+        "reader alias callback witness",
+        "if _, exists := state.visited[id]; exists {",
+        "if false && state.visited[id] != (struct{}{}) {",
+    ),
+    (
+        "TestReaderErrorMutantWitness",
+        "reader error identity witness",
+        "if err != nil {\n\t\treturn err\n\t}\n\tif len(image) != state.width {",
+        "if false {\n\t\treturn err\n\t}\n\tif len(image) != state.width {",
+    ),
 )
 
 def run(name: str) -> subprocess.CompletedProcess[str]:
