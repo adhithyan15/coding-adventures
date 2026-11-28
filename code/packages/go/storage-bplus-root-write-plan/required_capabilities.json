@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-root-write-plan",
+  "capabilities": [],
+  "justification": "The root write planner prepares owned data-page images using pure page and record codecs without device I/O."
+}
