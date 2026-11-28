@@ -386,8 +386,9 @@ function M.parse_html_tags_1992(source)
     local best = -1
     for name in pairs(names) do
       local positions_for_name = positions[name]
-      if positions_for_name and positions_for_name[#positions_for_name] and positions_for_name[#positions_for_name] > best then
-        best = positions_for_name[#positions_for_name]
+      local current = positions_for_name and positions_for_name[#positions_for_name]
+      if current and current > best then
+        best = current
       end
     end
     return best >= 0 and best or nil
