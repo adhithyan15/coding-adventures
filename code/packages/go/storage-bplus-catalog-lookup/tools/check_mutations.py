@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run two clean controls and exact catalog-lookup safety mutants."""
+"""Run clean-controlled catalog-root and path-capture mutants."""
 
 from __future__ import annotations
 
@@ -12,10 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "lookup.go"
 MUTANTS = (
     (
-        "TestCatalogLookupHasExactSelectedRoot",
-        "catalog-selected lookup mismatch:",
-        "storagebpluspointtraversal.Lookup(device, data, root.PageID, key)",
-        "storagebpluspointtraversal.Lookup(device, data, catalogID, key)",
+        "TestCapturePathInternalRoot",
+        "catalog path mismatch:",
+        "return catalogImage, root.PageID, true, nil",
+        "return catalogImage, catalogID, true, nil",
+    ),
+    (
+        "TestCapturePathRefusesPartialSnapshot",
+        "partial snapshot escaped path refusal:",
+        "if err != nil {\n\t\treturn Snapshot{}, err\n\t}\n\treturn Snapshot{\n\t\tCatalogID:    catalogID,",
+        "if err != nil {\n\t\treturn Snapshot{CatalogID: catalogID, CatalogImage: catalogImage, Path: path}, err\n\t}\n\treturn Snapshot{\n\t\tCatalogID:    catalogID,",
     ),
     (
         "TestCatalogSelfLinkRefused",
