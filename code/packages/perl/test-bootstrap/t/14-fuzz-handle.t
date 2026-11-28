@@ -296,7 +296,17 @@ subtest 'the honest alarm idiom is not tampering' => sub {
     my $fired = 0;
     my $own_alarm = $HAVE_HIRES_ALARM && !$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM ? 0.05 : 1;
     my $own_wait = $HAVE_HIRES_ALARM && !$CodingAdventures::TestBootstrap::Fuzz::Executor::FORCE_INTEGER_ALARM ? 0.3 : 1.5;
-    ($out) = once( sub { local $SIG{ALRM} = sub { $fired++ }; test_alarm($own_alarm); select( undef, undef, undef, $own_wait ); 1 }, undef, timeout_ms => 5000 );
+    ($out) = once( sub {
+        local $SIG{ALRM} = sub { $fired++ };
+        test_alarm($own_alarm);
+        # Win32's alarm is a message-window timer.  A blocking select does not
+        # pump that message, but ordinary Perl ops do; keep polling only until
+        # the signal arrives or this short deadline expires.
+        my $deadline = Time::HiRes::time() + $own_wait;
+        while ( !$fired && Time::HiRes::time() < $deadline ) { }
+        test_alarm(0);
+        1;
+    }, undef, timeout_ms => 5000 );
     is( $fired, 1, 'its own alarm ran its own handler' );
     is( $out->{kind}, 'pass', 'and that is not tampering either' );
     # a replaced handler is still tampering

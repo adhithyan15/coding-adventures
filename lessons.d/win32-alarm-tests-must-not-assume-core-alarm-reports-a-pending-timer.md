@@ -18,3 +18,11 @@ portable whole-second expectations when the executor falls back to
 cannot query a pending timer. Continue to test the engine's own timeout,
 replacement, cancellation, re-arming, and overrun behavior with durations
 rounded up past its deadline and margin.
+
+On Win32, `CORE::alarm` is implemented with a `SetTimer` message-window timer.
+A blocking `select` does not pump that window, so a test that sleeps waiting
+for its own alarm can falsely report that the handler never ran. To prove
+delivery, poll a short `Time::HiRes::time` deadline in ordinary Perl ops and
+exit the poll as soon as the handler records that it fired. Keep that deadline
+below the executor's own timeout so a broken timer still produces a bounded,
+diagnostic assertion failure.
