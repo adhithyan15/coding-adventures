@@ -1,7 +1,8 @@
 # HWEB13 — Historical Web profiles in Kotlin/JVM
 
 This port implements HWEB00 `http-0.9` and `html-tags-1992` as an independent
-Kotlin/JVM 21 library using the JDK standard library only. It does not include
+Kotlin/JVM 21 library using the Kotlin standard library and JDK APIs, with no
+additional runtime package dependencies. It does not include
 the later HTML 2.0 paragraph slice from HWEB06. The package is
 `code/packages/kotlin/historical-web`, namespace
 `com.codingadventures.historicalweb`, and Gradle coordinates
