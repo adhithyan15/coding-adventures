@@ -7,3 +7,6 @@ license = "MIT"
 
 [dependencies]
 coding_adventures_hkdf = { path = "../hkdf" }
+
+[dev-dependencies]
+serde_json = "1.0"
