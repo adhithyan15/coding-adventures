@@ -15040,6 +15040,7 @@ name = "tls13-hkdf-label"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_hkdf",
+ "serde_json",
 ]
 
 [[package]]
