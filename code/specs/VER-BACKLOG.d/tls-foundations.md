@@ -187,6 +187,15 @@ no-PSK client composition, followed by server/full-profile children; F18 is the 
 leaves can proceed in parallel only after their chosen implementation and
 oracle dependencies are explicitly reconciled.
 
+F02 fixture-selection probe: a local synthetic diff changing only the canonical
+F01b `cases.json` selected both `rust/tls13-hkdf-label` through normal package
+path matching and `python/tls13-hkdf-label` through the exact repository-input
+registration. The emitted plan had 153 affected packages because the Rust
+crate's ordinary dependents were included; this is normal dependency
+propagation, not a TLS-wide evidence claim. A later optimization may scope this
+specific test-only corpus input and cache re-selection so it does not propagate
+through Rust dependents, but F02 does not change generic selector behavior.
+
 Backlog receipt: PR #20269 merged as squash commit
 `5bfd7a52089491bc2ca1b55fd3267389935ffd34` from reviewed head
 `795732ecd93594b4b77051b6f5ad99bacae03014`. The CI gate was run
@@ -202,6 +211,17 @@ Discovery: Warrant corpus v2 currently refuses `inout` at generator lowering
 until CV2-S12, already owned in the portable-Warrant backlog. Any later adapter
 path may need a separate borrowed-result reconciliation. F01b remains a finite
 JSON/oracle/Rust-test path independent of that tooling and makes no proof claim.
+
+F01b receipt: PR #20275 merged as squash commit
+`3baba5ad50d84fd2f9d597b7c50d5bf17d07ad8c`, matching reviewed head
+`744edc79df1af79f2e79ecbd3855eb35971d275e`. The exact CI gate run was
+`46181687947` / job `141100463904`; Books was `46181687909` / job
+`141092529204`. This receipt covers corpus and Rust API checks only. F02's
+Python implementation contract is recorded in
+[`tls13-hkdf-label-python.md`](../tls13-hkdf-label-python.md); fixture selection
+for both consumers must be proven through the repository's registered narrow
+external-input rules, or delivered as a separate dependency if that requires
+broader infrastructure work.
 
 The current `tls-platform.md` describes OS-backed TLS and is not evidence for
 any lane above. `tls-server-identity.md` specifies a narrow already-decoded SAN
