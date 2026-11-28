@@ -356,6 +356,83 @@ describe("multiple source registers", () => {
     detector = new DataHazardDetector();
   });
 
+  it("returns typed per-source EX and MEM bypasses in source order, including zero", () => {
+    const result = detector.detect(
+      new PipelineSlot({
+        valid: true,
+        sourceOperands: [
+          { operand: "rs1", register: 1 },
+          { operand: "rs2", register: 2 },
+        ],
+      }),
+      new PipelineSlot({ valid: true, destReg: 1, destValue: 0 }),
+      new PipelineSlot({ valid: true, destReg: 2, destValue: 8 }),
+    );
+
+    expect(result.action).toBe(HazardAction.FORWARD_FROM_EX);
+    expect(result.forwardedOperands).toEqual([
+      { operand: "rs1", register: 1, value: 0, sourceStage: "EX" },
+      { operand: "rs2", register: 2, value: 8, sourceStage: "MEM" },
+    ]);
+  });
+
+  it("omits every typed bypass when one source has an EX load-use wait", () => {
+    const result = detector.detect(
+      new PipelineSlot({
+        valid: true,
+        sourceOperands: [
+          { operand: "rs1", register: 1 },
+          { operand: "rs2", register: 2 },
+        ],
+      }),
+      new PipelineSlot({ valid: true, destReg: 1, memRead: true }),
+      new PipelineSlot({ valid: true, destReg: 2, destValue: 8 }),
+    );
+
+    expect(result.action).toBe(HazardAction.STALL);
+    expect(result.forwardedOperands).toBeUndefined();
+  });
+
+  it("chooses the youngest typed producer and permits a zero-valued MEM result", () => {
+    const source = (register: number) => new PipelineSlot({
+      valid: true,
+      sourceOperands: [{ operand: "rs1", register }],
+    });
+    const detector = new DataHazardDetector();
+    expect(detector.detect(
+      source(1),
+      new PipelineSlot({ valid: true, destReg: 1, destValue: 9 }),
+      new PipelineSlot({ valid: true, destReg: 1, destValue: 3 }),
+    ).forwardedOperands).toEqual([
+      { operand: "rs1", register: 1, value: 9, sourceStage: "EX" },
+    ]);
+    expect(detector.detect(
+      source(2),
+      new PipelineSlot(),
+      new PipelineSlot({ valid: true, destReg: 2, destValue: 0 }),
+    ).forwardedOperands).toEqual([
+      { operand: "rs1", register: 2, value: 0, sourceStage: "MEM" },
+    ]);
+  });
+
+  it("ignores zero-register dependencies only when that convention is enabled", () => {
+    const detector = new DataHazardDetector();
+    const producer = new PipelineSlot({ valid: true, destReg: 0, destValue: 5 });
+    const consumer = new PipelineSlot({
+      valid: true,
+      sourceOperands: [{ operand: "rs1", register: 0 }],
+      zeroRegister: true,
+    });
+    expect(detector.detect(consumer, producer, new PipelineSlot()).action).toBe(HazardAction.NONE);
+    expect(detector.detect(
+      new PipelineSlot({ valid: true, sourceOperands: [{ operand: "rs1", register: 0 }] }),
+      producer,
+      new PipelineSlot(),
+    ).forwardedOperands).toEqual([
+      { operand: "rs1", register: 0, value: 5, sourceStage: "EX" },
+    ]);
+  });
+
   it("should detect hazard when one source has hazard and other does not", () => {
     /** ADD R4, R1, R5 — R1 has a hazard (EX writes R1), R5 is fine. */
     const idStage = new PipelineSlot({
