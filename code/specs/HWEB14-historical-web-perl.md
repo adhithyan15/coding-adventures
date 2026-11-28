@@ -32,16 +32,23 @@ string, the corresponding error has an undefined offset because there is no
 input octet at that position. A flagged Latin-1 scalar is copied and
 losslessly downgraded first, then checked as octets; e.g. U+00E9 becomes byte
 `0xE9` and fails the printable-ASCII rule at byte offset zero. Caller values
-are never modified. Invalid arguments that are references or undefined throw
-`invalid_*` errors without offsets.
+are never modified. A malformed internally UTF-8-flagged Perl scalar is
+rejected by `utf8::valid` before downgrade, with the corresponding typed HTTP
+error and an undefined offset. Invalid arguments that are references or
+undefined throw `invalid_*` errors without offsets.
 
 Perl character semantics are explicit: an unflagged HTML scalar supplies
 code points 0 through 255, while a UTF-8-flagged scalar supplies its Unicode
 characters. Valid Unicode scalar values, including NUL, are accepted.
 Surrogate code points and values above U+10FFFF throw `invalid_unicode` at the
-character index. HTML offsets count Perl characters under these rules, not
-UTF-8 bytes or UTF-16 code units. CRLF normalization applies to a private
-source copy.
+character index. A flagged scalar whose internal UTF-8 storage fails Perl's
+`utf8::valid` check throws `invalid_unicode` with an undefined offset because
+its character sequence cannot be safely indexed. HTML offsets count Perl
+characters under these rules, not UTF-8 bytes or UTF-16 code units. Validation
+walks characters monotonically with an explicit character counter. After
+validation and CRLF normalization, the parser scans one private UTF-8 byte
+snapshot because its syntax is ASCII; completed text and attribute values are
+decoded back to Perl characters once.
 
 The HTML document is an opaque, flat arena rather than a recursive object
 tree. Its public methods are `nodes()`, `attributes()`, `node_at($index)`,
@@ -53,8 +60,9 @@ hashes with `name` and `value`; undefined value means valueless and an empty
 string means explicitly empty. `first_root()` returns zero or -1. Missing
 links and attributes use -1. Collection accessors return defensive snapshots,
 and individual record accessors return detached copies; callers cannot mutate
-the parser's retained arena through a returned value. The arena retains no
-reference to the input string.
+the parser's retained arena through a returned value. `node_at` and
+`attribute_at` return undef for negative, malformed, or out-of-range indexes.
+The arena retains no reference to the input string.
 
 ## HTTP/0.9 byte behavior
 
@@ -63,8 +71,9 @@ An address is nonempty printable ASCII `0x21..0x7e`. Encoding emits exactly
 line with CRLF or LF termination, requires a nonempty address, and rejects
 extra lines or words. Response decoding accepts ASCII octets only and
 preserves body bytes and line endings; an empty body becomes an empty scalar.
-For HTTP arguments, a private scalar copy is downgraded only when every code
-point fits in one byte. ASCII values therefore have the same behavior whether
+For HTTP arguments, a private scalar copy is first checked with `utf8::valid`,
+then downgraded only when every code point fits in one byte. ASCII values
+therefore have the same behavior whether
 or not Perl marked their scalar UTF-8; wider characters are rejected before
 byte parsing. No implicit encoding conversion is performed.
 
