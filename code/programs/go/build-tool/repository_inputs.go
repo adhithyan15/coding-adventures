@@ -173,6 +173,8 @@ var (
 	goRiscvD05FixtureTracePath      = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
 	goRiscvD05FixtureAdapterPath    = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
 	goRiscvD05FixturePaths          = []string{goRiscvD05FixtureInputPath, goRiscvD05FixtureTracePath, goRiscvD05FixtureAdapterPath}
+	riscvD05InputPath               = goRiscvD05FixtureInputPath
+	riscvD05TypeScriptAdapterPath   = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/typescript/adapter.test.ts"
 	goRiscvDmemReadyInputPath       = "code/specs/fixtures/go-riscv-dmem-ready-v1/input.json"
 	goRiscvDmemReadyOraclePath      = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_oracle.json"
 	goRiscvDmemReadyTracePath       = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_trace.json"
@@ -724,6 +726,22 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 			osMachineBoardsPath, osMachineVerifyPath,
 			osMachineRiscvPath, osMachineRiscvVerifyPath,
 		},
+	},
+	// HOS07b: the TypeScript staged adapter reads only the canonical D05 input
+	// and its fixture-adjacent verifier. The Go expected trace is not an input.
+	{
+		name: "typescript/riscv-core-adapter", language: "typescript",
+		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
+		matches: isTypeScriptRiscvD05Input,
+		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
+	},
+	// HOS07b's workbench directly imports the canonical program input and also
+	// runs the fixture-adjacent adapter test from its BUILD front.
+	{
+		name: "typescript/programs/unix-history-simulator", language: "typescript",
+		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
+		matches: isTypeScriptRiscvD05Input,
+		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
 	},
 	// HOS-002b: each reusable port replays the canonical shared trace. The
 	// helper/build drivers and external adapters are narrower inputs read only
@@ -2236,6 +2254,10 @@ func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
 
+func isTypeScriptRiscvD05Input(changed string) bool {
+	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
+}
+
 func isGoRiscvD05FixtureInput(changed string) bool {
 	for _, path := range goRiscvD05FixturePaths {
 		if changed == path {
@@ -2273,6 +2295,12 @@ func repositoryInputsForPackage(packageName string) []string {
 			osMachineBoardsPath, osMachineVerifyPath,
 			osMachineRiscvPath, osMachineRiscvVerifyPath,
 		}
+	}
+	if packageName == "typescript/riscv-core-adapter" {
+		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+	}
+	if packageName == "typescript/programs/unix-history-simulator" {
+		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "elixir/unix_history_simulator" {
 		return []string{

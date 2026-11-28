@@ -8,6 +8,12 @@ scheduler run on that engine. The separate bytecode stepper exercises explicit
 fetch, data access, device, and memory-map boundaries on two board configs. A
 bounded adapter also runs authentic RV32I encodings from the repository's
 RISC-V simulator through the same board bus.
+`RiscVBoardMachine` keeps that CPU, memory adapter, and board alive so callers
+can advance one instruction with `step()`, run a bounded number of additional
+instructions with `run(budget)`, and inspect a detached `snapshot()` after
+each change. Construct a new instance to reset; snapshots are observations,
+not restorable machine state. The existing `runRiscVBoard` helper remains the
+one-shot fixture interface and delegates to a fresh stateful machine.
 
 Profiles and callers exchange finite JSON payloads, including nested records,
 arrays, numeric values, booleans, and null. The core copies and sorts records,
@@ -34,5 +40,6 @@ transaction-wide store-atomicity claim. The bus uses bounded non-overlapping
 regions and explicit permissions, and devices keep effects in simulated state.
 See [HOS03](../../../specs/HOS03-modular-os-simulation.md),
 [HOS03a](../../../specs/HOS03a-machine-layer.md), and
-[HOS03b](../../../specs/HOS03b-real-isa-adapter.md). All profiles and board
+[HOS03b](../../../specs/HOS03b-real-isa-adapter.md), and
+[HOS03b1](../../../specs/HOS03b1-live-riscv-board-stepper.md). All profiles and board
 maps are synthetic examples, not claims of historical or production fidelity.
