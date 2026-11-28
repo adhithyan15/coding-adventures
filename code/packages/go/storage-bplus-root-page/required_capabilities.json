@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-root-page",
+  "capabilities": [],
+  "justification": "The root catalog codec transforms page bytes in memory using the pure DBRF framing package."
+}
