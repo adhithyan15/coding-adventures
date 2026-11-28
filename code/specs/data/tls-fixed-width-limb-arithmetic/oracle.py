@@ -17,6 +17,24 @@ from pathlib import Path
 
 CORPUS = Path(__file__).with_name("cases.json")
 U64_MASK = (1 << 64) - 1
+EXHAUSTIVE_WIDTHS = (4, 8)
+WIDER_WIDTHS = (32, 64)
+FIXTURE_WIDTHS = frozenset((*EXHAUSTIVE_WIDTHS, *WIDER_WIDTHS))
+RANDOM_PAIRS_PER_OPERATION = 256
+EXPECTED_BOUNDARY_VALUES = {
+    32: [0, 1, 2, 2147483647, 2147483648, 2147483649, 4294967294, 4294967295],
+    64: [
+        0,
+        1,
+        2,
+        9223372036854775807,
+        9223372036854775808,
+        9223372036854775809,
+        18446744073709551614,
+        18446744073709551615,
+    ],
+}
+EXPECTED_SEEDS = {32: "0xF03B000000000020", 64: "0xF03B000000000040"}
 
 
 def require_domain(width: int, a: int, b: int, input_bit: int) -> None:
@@ -176,7 +194,7 @@ def check_chain(case: dict[str, object]) -> None:
     result, output_bit = case["result"], case["output_bit"]
     assert type(width) is int and type(operation) is str
     assert type(a) is list and type(b) is list and type(result) is list
-    assert len(a) == len(b) == len(result) and len(a) > 0
+    assert len(a) == len(b) == len(result) and len(a) == 2
     assert type(input_bit) is int and type(output_bit) is int
     assert all(type(x) is int for x in [*a, *b, *result])
     assert all(0 <= x < (1 << width) for x in [*a, *b, *result])
@@ -188,8 +206,12 @@ def check_chain(case: dict[str, object]) -> None:
             width, operation, left, right, carry_or_borrow
         )
         expected_limbs.append(out)
-    if expected_limbs != result or carry_or_borrow != output_bit:
-        raise AssertionError(f"{case['id']}: pinned chain outputs disagree with oracle")
+    mismatch = compare_observed((result, output_bit), (expected_limbs, carry_or_borrow))
+    if mismatch is not None:
+        raise AssertionError(
+            f"{case['id']}: pinned chain mismatch at {mismatch}: "
+            f"expected={(result, output_bit)}, observed={(expected_limbs, carry_or_borrow)}"
+        )
     base_n = 1 << (width * len(a))
     left_value, right_value, result_value = (
         value(a, width),
@@ -207,13 +229,38 @@ def check_chain(case: dict[str, object]) -> None:
 
 
 def compare_observed(
-    expected: tuple[int, int], observed: tuple[int, int]
+    expected: tuple[int | list[int], int], observed: tuple[int | list[int], int]
 ) -> str | None:
-    if expected[0] != observed[0]:
+    expected_result, expected_bit = expected
+    observed_result, observed_bit = observed
+    if isinstance(expected_result, list):
+        if not isinstance(observed_result, list):
+            return "result"
+        if len(expected_result) != len(observed_result):
+            return "result.length"
+        for index, (want, got) in enumerate(zip(expected_result, observed_result)):
+            if want != got:
+                return f"result.limb[{index}]"
+    elif expected_result != observed_result:
         return "result"
-    if expected[1] != observed[1]:
+    if expected_bit != observed_bit:
         return "output_bit"
     return None
+
+
+def check_mutation_control(
+    name: str,
+    expected: tuple[int | list[int], int],
+    observed: tuple[int | list[int], int],
+    expected_field: str,
+) -> None:
+    if observed == expected:
+        raise AssertionError(f"{name}: mutation did not change the observed output")
+    actual_field = compare_observed(expected, observed)
+    if actual_field != expected_field:
+        raise AssertionError(
+            f"{name}: expected mismatch at {expected_field}, got {actual_field}"
+        )
 
 
 def check_negative_controls(cases: dict[str, object]) -> None:
@@ -221,33 +268,33 @@ def check_negative_controls(cases: dict[str, object]) -> None:
     chains = {case["id"]: case for case in cases["chains"]}
     add = edge["add-max-plus-one"]
     expected_add = (add["result"], add["output_bit"])
-    assert (
-        compare_observed(expected_add, (expected_add[0], expected_add[1] ^ 1))
-        == "output_bit"
+    check_mutation_control(
+        "add carry mutation",
+        expected_add,
+        (expected_add[0], expected_add[1] ^ 1),
+        "output_bit",
     )
-    assert (
-        compare_observed(expected_add, ((expected_add[0] + 1) % 16, expected_add[1]))
-        == "result"
+    check_mutation_control(
+        "add result mutation",
+        expected_add,
+        ((expected_add[0] + 1) % 16, expected_add[1]),
+        "result",
     )
     sub = edge["sub-minimum-negative-d"]
     expected_sub = (sub["result"], sub["output_bit"])
-    assert (
-        compare_observed(expected_sub, (expected_sub[0], expected_sub[1] ^ 1))
-        == "output_bit"
+    check_mutation_control(
+        "sub borrow mutation",
+        expected_sub,
+        (expected_sub[0], expected_sub[1] ^ 1),
+        "output_bit",
     )
     order_case = chains["add-two-limb-order-control"]
-    expected_limbs = order_case["result"]
-    observed_reversed = list(reversed(expected_limbs))
-    mismatched_limb = next(
-        (
-            index
-            for index, (want, got) in enumerate(zip(expected_limbs, observed_reversed))
-            if want != got
-        ),
-        None,
-    )
-    assert mismatched_limb == 0, (
-        "reversed observed limbs must fail at limb zero against pinned output"
+    expected_chain = (order_case["result"], order_case["output_bit"])
+    check_mutation_control(
+        "limb-order mutation",
+        expected_chain,
+        (list(reversed(expected_chain[0])), expected_chain[1]),
+        "result.limb[0]",
     )
 
     invalid_inputs = [
@@ -269,9 +316,52 @@ def check_negative_controls(cases: dict[str, object]) -> None:
             )
 
 
+def require_exact_widths(
+    rows: object, expected_widths: tuple[int, ...], label: str
+) -> list[dict[str, object]]:
+    if type(rows) is not list:
+        raise AssertionError(f"{label} must be an array")
+    if any(type(row) is not dict for row in rows):
+        raise AssertionError(f"{label} entries must be objects")
+    widths = [row.get("width") for row in rows]
+    if any(type(width) is not int for width in widths):
+        raise AssertionError(f"{label} widths must be integers")
+    if widths != list(expected_widths):
+        raise AssertionError(
+            f"{label} widths must be exactly ordered {list(expected_widths)}, found {widths}"
+        )
+    return rows
+
+
+def validate_fixture_widths(cases: dict[str, object]) -> None:
+    # This runs before fixture values reach any shift, domain loop, or allocation.
+    require_exact_widths(
+        cases.get("exhaustive_domains"), EXHAUSTIVE_WIDTHS, "exhaustive_domains"
+    )
+    require_exact_widths(cases.get("wider_samples"), WIDER_WIDTHS, "wider_samples")
+    for collection in ("edge_cases", "chains"):
+        rows = cases.get(collection)
+        if type(rows) is not list:
+            raise AssertionError(f"{collection} must be an array")
+        for case in rows:
+            if type(case) is not dict:
+                raise AssertionError(f"{collection} entries must be objects")
+            width = case.get("width")
+            if type(width) is not int or width not in FIXTURE_WIDTHS:
+                raise AssertionError(
+                    f"{collection} width must be one of {sorted(FIXTURE_WIDTHS)}; found {width!r}"
+                )
+
+
 def check_receipts(cases: dict[str, object], print_receipts: bool) -> dict[str, object]:
+    domains = require_exact_widths(
+        cases.get("exhaustive_domains"), EXHAUSTIVE_WIDTHS, "exhaustive_domains"
+    )
+    samples = require_exact_widths(
+        cases.get("wider_samples"), WIDER_WIDTHS, "wider_samples"
+    )
     receipt: dict[str, object] = {"exhaustive": {}, "wider_samples": {}}
-    for domain in cases["exhaustive_domains"]:
+    for domain in domains:
         width = domain["width"]
         expected_count = (1 << width) * (1 << width) * 2
         for operation in ("add", "sub"):
@@ -291,15 +381,21 @@ def check_receipts(cases: dict[str, object], print_receipts: bool) -> dict[str, 
                 "sha256": actual_sha,
             }
 
-    for sample in cases["wider_samples"]:
+    for sample in samples:
         width = sample["width"]
         values = sample["boundary_values"]
-        if (
-            len(values) != 8
-            or len(set(values)) != 8
-            or any(not 0 <= x < (1 << width) for x in values)
-        ):
-            raise AssertionError(f"width={width} boundary values invalid")
+        if values != EXPECTED_BOUNDARY_VALUES[width]:
+            raise AssertionError(
+                f"width={width} boundary values differ from the pinned set"
+            )
+        if sample["random_seed"] != EXPECTED_SEEDS[width]:
+            raise AssertionError(
+                f"width={width} random seed differs from the pinned seed"
+            )
+        if sample["random_pairs_per_operation"] != RANDOM_PAIRS_PER_OPERATION:
+            raise AssertionError(
+                f"width={width} random_pairs_per_operation must be {RANDOM_PAIRS_PER_OPERATION}"
+            )
         seed_base = int(sample["random_seed"], 16)
         boundary_count = len(values) * len(values) * 2
         if sample["boundary_cases_per_operation"] != boundary_count:
@@ -323,6 +419,15 @@ def check_receipts(cases: dict[str, object], print_receipts: bool) -> dict[str, 
                 count, actual_sha = count_and_digest_rows(rows)
                 key = f"{operation}_{suffix}"
                 pinned_sha = sample["expected_sha256"][key]
+                expected_count = (
+                    boundary_count
+                    if suffix == "boundary"
+                    else RANDOM_PAIRS_PER_OPERATION
+                )
+                if count != expected_count:
+                    raise AssertionError(
+                        f"width={width} {key} count {count} != {expected_count}"
+                    )
                 if not print_receipts and actual_sha != pinned_sha:
                     raise AssertionError(
                         f"width={width} {key} receipt mismatch: {actual_sha} != {pinned_sha}"
@@ -362,16 +467,19 @@ def check_fixture(cases: dict[str, object]) -> None:
         != "UTF-8 decimal rows a,b,input_bit,result,output_bit followed by LF; lower-case SHA-256."
     ):
         raise AssertionError("receipt encoding drift")
+    validate_fixture_widths(cases)
     for case in cases["edge_cases"]:
         if not isinstance(case.get("provenance"), str) or not case["provenance"]:
             raise AssertionError(f"{case.get('id', '?')}: missing provenance")
         width = case["width"]
         operation = case["operation"]
         expected = (case["result"], case["output_bit"])
-        actual = check_pair(width, operation, case["a"], case["b"], case["input_bit"])
-        if actual != expected:
+        observed = check_pair(width, operation, case["a"], case["b"], case["input_bit"])
+        mismatch = compare_observed(expected, observed)
+        if mismatch is not None:
             raise AssertionError(
-                f"{case['id']}: pinned edge output {expected} != oracle {actual}"
+                f"{case['id']}: pinned edge mismatch at {mismatch}: "
+                f"expected={expected}, observed={observed}"
             )
     for case in cases["chains"]:
         if not isinstance(case.get("provenance"), str) or not case["provenance"]:

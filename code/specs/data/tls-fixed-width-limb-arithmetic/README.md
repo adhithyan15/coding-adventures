@@ -15,7 +15,7 @@ and observed-output mutation controls are also checked. The compact receipts
 pin a count and SHA-256 over canonical decimal input/output rows; the inputs are
 generated deterministically, not stored as a large dump.
 
-Run from any directory with:
+Run from the repository root with:
 
 ```bash
 python3 code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py --check
