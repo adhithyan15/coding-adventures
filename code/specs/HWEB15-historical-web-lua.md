@@ -10,9 +10,8 @@ profiles in dependency-free Lua 5.4.7. It does not implement the later HTML
 
 The module exports `encode_http09_request(address)`,
 `parse_http09_request(wire)`, `decode_http09_response(body)`, and
-`parse_html_tags_1992(source)`. It also exports constructors for typed
-`Error`, `HtmlDocument`, `Node`, and `Attribute` records only where needed to
-inspect returned values; callers cannot create or modify parser-owned records.
+`parse_html_tags_1992(source)`. It exports no constructors for its errors or parser-owned records; returned
+records can only be inspected through the documented operations.
 
 Inputs and outputs are Lua strings (byte sequences). HTTP addresses and
 responses are checked byte-for-byte and accept only printable ASCII address
@@ -23,7 +22,9 @@ accepted ASCII byte, including line endings.
 
 Malformed input raises a typed error with `kind`, `offset`, and `message`.
 Kinds are `invalid_address`, `invalid_request`, `invalid_response`, and
-`invalid_unicode`. Offsets are zero-based byte indexes in the original Lua
+`invalid_unicode`. Non-string HTTP arguments raise the corresponding typed
+error without an offset; a non-string HTML argument raises `invalid_unicode`
+without an offset. Offsets are zero-based byte indexes in the original Lua
 string; absent offsets are `nil`. A bad request prefix reports its first
 mismatching byte (or the input length if short); missing LF reports the input
 length; an empty address reports byte 4; and invalid address/response bytes
@@ -32,7 +33,8 @@ report their first byte. An empty address passed to the encoder has no offset.
 HTML input is validated as strict UTF-8 encoding Unicode scalar values before
 parsing. Overlong encodings, surrogate encodings, out-of-range scalars,
 continuation bytes without a lead, and truncated sequences raise
-`invalid_unicode` at the offending zero-based byte offset. Syntax is ASCII and
+`invalid_unicode` at the zero-based byte offset where the first ill-formed
+sequence begins (the offset convention of Lua's `utf8.len`). Syntax is ASCII and
 is scanned monotonically in the original byte string; copied text and values
 remain UTF-8 byte sequences. CRLF becomes LF; adjacent text under one parent
 coalesces. Malformed markup remains text according to HWEB00. This contract
