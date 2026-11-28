@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -118,6 +119,110 @@ func TestLookupUsesSelectedChild(t *testing.T) {
 	if err != nil || !present || string(value) != "right-m" {
 		t.Fatalf("wrong child selected: got %q/%v, err=%v", value, present, err)
 	}
+	device.reads = nil
+	path, err := CapturePath(device, layout, 0, []byte("m"))
+	if err != nil || len(path.Ancestors) != 1 || path.Ancestors[0].PageID != 0 || path.Ancestors[0].ChildOrdinal != 1 || path.LeafID != 2 {
+		t.Fatalf("captured path mismatch: %+v err=%v", path, err)
+	}
+	if !bytes.Equal(path.Ancestors[0].Image, devicePage(t, device, layout, 0)) || !bytes.Equal(path.Leaf, devicePage(t, device, layout, 2)) {
+		t.Fatal("captured images differ from visited persisted pages")
+	}
+	if !reflect.DeepEqual(device.reads, []int64{0, 1, 4, 5}) || device.writes != 0 {
+		t.Fatalf("capture effects reads=%v writes=%d", device.reads, device.writes)
+	}
+}
+
+func devicePage(t *testing.T, device *memoryDevice, layout storagepagelayout.Layout, id int64) []byte {
+	t.Helper()
+	span, err := layout.Span(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := make([]byte, 0, int(span.BlockCount*layout.Geometry.BytesPerBlock))
+	for offset := int64(0); offset < span.BlockCount; offset++ {
+		block, ok := device.blocks[span.FirstBlock+offset]
+		if !ok {
+			block = make([]byte, layout.Geometry.BytesPerBlock)
+		}
+		page = append(page, block...)
+	}
+	return page
+}
+
+func TestCapturePathRetainsOrdinalAndDetachedImages(t *testing.T) {
+	layout := layoutFor(4, 128, 0, 4, 1)
+	device := newMemory(4, 128)
+	root, err := storagebplusinternalpage.Encode(128, storagebplusinternalpage.Internal{
+		LeftPage: 1,
+		Separators: []storagebplusinternalpage.Separator{
+			{Key: []byte("m"), RightPage: 1},
+			{Key: []byte("t"), RightPage: 1},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := storagebplusleafpage.Encode(128, storagebplusleafpage.Leaf{
+		NextPage: storagebplusleafpage.NoNextPage,
+		Entries:  []storagebplusleafpage.Entry{{Key: []byte("m"), Value: []byte("M")}, {Key: []byte("t"), Value: []byte("T")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installPage(t, device, layout, 0, root)
+	installPage(t, device, layout, 1, leaf)
+	wantOrdinals := []int{0, 1, 2, 2}
+	for i, query := range [][]byte{[]byte("a"), []byte("m"), []byte("t"), []byte("z")} {
+		device.reads = nil
+		path, err := CapturePath(device, layout, 0, query)
+		if err != nil || len(path.Ancestors) != 1 || path.Ancestors[0].ChildOrdinal != wantOrdinals[i] || path.Ancestors[0].PageID != 0 || path.LeafID != 1 {
+			t.Fatalf("query %q: path=%+v err=%v", query, path, err)
+		}
+		if !reflect.DeepEqual(device.reads, []int64{0, 1}) {
+			t.Fatalf("query %q reads=%v", query, device.reads)
+		}
+	}
+	original, err := CapturePath(device, layout, 0, []byte("m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalAncestor := append([]byte(nil), original.Ancestors[0].Image...)
+	originalLeaf := append([]byte(nil), original.Leaf...)
+	original.Ancestors[0].Image[0] ^= 0xff
+	original.Leaf[0] ^= 0xff
+	again, err := CapturePath(device, layout, 0, []byte("m"))
+	if err != nil || !bytes.Equal(again.Ancestors[0].Image, originalAncestor) || !bytes.Equal(again.Leaf, originalLeaf) {
+		t.Fatal("captured path images alias device or prior results")
+	}
+}
+
+func TestCapturePathFailureReturnsZero(t *testing.T) {
+	device, layout := installTree(t, nil)
+	failure := errors.New("injected path leaf failure")
+	device.failBlock = 4
+	device.fail = failure
+	path, err := CapturePath(device, layout, 0, []byte("m"))
+	if !errors.Is(err, failure) || !reflect.DeepEqual(path, Path{}) || !reflect.DeepEqual(device.reads, []int64{0, 1, 4}) || device.writes != 0 {
+		t.Fatalf("partial path escaped refusal: %+v err=%v reads=%v writes=%d", path, err, device.reads, device.writes)
+	}
+}
+
+func TestCapturePathMatchesLookupRefusalOrder(t *testing.T) {
+	for _, block := range []int64{0, 1, 4, 5} {
+		t.Run(fmt.Sprintf("read block %d", block), func(t *testing.T) {
+			device, layout := installTree(t, nil)
+			failure := errors.New("injected path block refusal")
+			device.failBlock = block
+			device.fail = failure
+			_, _, lookupErr := Lookup(device, layout, 0, []byte("m"))
+			lookupReads := append([]int64(nil), device.reads...)
+			device.reads = nil
+			path, captureErr := CapturePath(device, layout, 0, []byte("m"))
+			if captureErr != lookupErr || !errors.Is(captureErr, failure) || !reflect.DeepEqual(path, Path{}) || !reflect.DeepEqual(device.reads, lookupReads) {
+				t.Fatalf("capture result=%+v err=%v reads=%v; Lookup err=%v reads=%v", path, captureErr, device.reads, lookupErr, lookupReads)
+			}
+		})
+	}
 }
 
 func TestRootLeafEmptyKeyAndEmptyValue(t *testing.T) {
@@ -136,6 +241,14 @@ func TestRootLeafEmptyKeyAndEmptyValue(t *testing.T) {
 	}
 	if !reflect.DeepEqual(device.reads, []int64{1}) || device.writes != 0 {
 		t.Fatalf("effects reads=%v writes=%d", device.reads, device.writes)
+	}
+	device.reads = nil
+	path, err := CapturePath(device, layout, 1, nil)
+	if err != nil || path.Ancestors != nil || path.LeafID != 1 || !bytes.Equal(path.Leaf, page) {
+		t.Fatalf("root-leaf capture=%+v err=%v", path, err)
+	}
+	if !reflect.DeepEqual(device.reads, []int64{1}) || device.writes != 0 {
+		t.Fatalf("root-leaf capture effects reads=%v writes=%d", device.reads, device.writes)
 	}
 }
 
@@ -166,6 +279,11 @@ func TestCycleStopsBeforeRepeatedRead(t *testing.T) {
 	if value != nil || present || !errors.Is(err, ErrPageCycle) || !reflect.DeepEqual(device.reads, []int64{0}) {
 		t.Fatalf("cycle did not stop before repeat read: %x %v %v reads=%v", value, present, err, device.reads)
 	}
+	device.reads = nil
+	path, err := CapturePath(device, layout, 0, nil)
+	if !reflect.DeepEqual(path, Path{}) || !errors.Is(err, ErrPageCycle) || !reflect.DeepEqual(device.reads, []int64{0}) {
+		t.Fatalf("captured cycle refusal: %+v %v reads=%v", path, err, device.reads)
+	}
 }
 
 func TestDepthBoundaryAndNoReadPastLimit(t *testing.T) {
@@ -192,9 +310,19 @@ func TestDepthBoundaryAndNoReadPastLimit(t *testing.T) {
 			if err != nil || present || value != nil || len(device.reads) != int(MaxTraversalPages) {
 				t.Fatalf("depth boundary failed: value=%x present=%v err=%v reads=%d", value, present, err, len(device.reads))
 			}
+			device.reads = nil
+			path, captureErr := CapturePath(device, layout, 0, nil)
+			if captureErr != nil || len(path.Ancestors) != int(MaxTraversalPages-1) || path.LeafID != MaxTraversalPages-1 || len(device.reads) != int(MaxTraversalPages) {
+				t.Fatalf("captured depth boundary failed: path=%+v err=%v reads=%d", path, captureErr, len(device.reads))
+			}
 		} else {
 			if !errors.Is(err, ErrTraversalDepth) || value != nil || present || len(device.reads) != int(MaxTraversalPages) {
 				t.Fatalf("depth did not stop before further read: %v reads=%d", err, len(device.reads))
+			}
+			device.reads = nil
+			path, captureErr := CapturePath(device, layout, 0, nil)
+			if !errors.Is(captureErr, ErrTraversalDepth) || !reflect.DeepEqual(path, Path{}) || len(device.reads) != int(MaxTraversalPages) {
+				t.Fatalf("captured depth refusal=%+v err=%v reads=%d", path, captureErr, len(device.reads))
 			}
 		}
 	}
@@ -220,6 +348,11 @@ func TestDepthPrecedesNextCycleAndOutOfRangeChild(t *testing.T) {
 		if value != nil || present || !errors.Is(err, ErrTraversalDepth) || len(device.reads) != MaxTraversalPages {
 			t.Fatalf("depth precedence for child %d: value=%x present=%v err=%v reads=%d", target, value, present, err, len(device.reads))
 		}
+		device.reads = nil
+		path, captureErr := CapturePath(device, layout, 0, nil)
+		if !errors.Is(captureErr, ErrTraversalDepth) || !reflect.DeepEqual(path, Path{}) || len(device.reads) != MaxTraversalPages {
+			t.Fatalf("capture depth precedence for child %d: path=%+v err=%v reads=%d", target, path, captureErr, len(device.reads))
+		}
 	}
 }
 
@@ -234,6 +367,10 @@ func TestPageBoundsAndReadFaultPrecedeFurtherTraversal(t *testing.T) {
 	device.reads = nil
 	if value, present, err := Lookup(device, layout, 0, nil); value != nil || present || !errors.Is(err, storagepagelayout.ErrInvalidPage) || !reflect.DeepEqual(device.reads, []int64{0}) {
 		t.Fatalf("invalid child effect: %x %v %v reads=%v", value, present, err, device.reads)
+	}
+	device.reads = nil
+	if path, err := CapturePath(device, layout, 0, nil); !reflect.DeepEqual(path, Path{}) || !errors.Is(err, storagepagelayout.ErrInvalidPage) || !reflect.DeepEqual(device.reads, []int64{0}) {
+		t.Fatalf("invalid captured child: %+v %v reads=%v", path, err, device.reads)
 	}
 	fault := errors.New("injected child block read")
 	layout = layoutFor(9, 64, 1, 4, 2)
@@ -324,6 +461,10 @@ func TestLowerAndTypedSearchErrorsArePreserved(t *testing.T) {
 	installPage(t, device, layout, 0, badInternal)
 	if value, present, err := Lookup(device, layout, 0, []byte("a")); value != nil || present || !errors.Is(err, storagebplusinternalpage.ErrKeyOrder) {
 		t.Fatalf("internal search error lost: %x %v %v", value, present, err)
+	}
+	device.reads = nil
+	if path, err := CapturePath(device, layout, 0, []byte("a")); !reflect.DeepEqual(path, Path{}) || !errors.Is(err, storagebplusinternalpage.ErrKeyOrder) || !reflect.DeepEqual(device.reads, []int64{0}) {
+		t.Fatalf("captured malformed internal result=%+v err=%v reads=%v", path, err, device.reads)
 	}
 }
 
@@ -425,6 +566,15 @@ func TestSeededLinearTreeOracle(t *testing.T) {
 		if present != wantPresent || !bytes.Equal(value, want) {
 			t.Fatalf("seeded lookup run=%d key=%x got=%x/%v want=%x/%v", run, query, value, present, want, wantPresent)
 		}
+		device.reads = nil
+		path, err := CapturePath(device, layout, 0, query)
+		wantOrdinal, wantLeaf := 0, int64(1)
+		if bytes.Compare(query, sep) >= 0 {
+			wantOrdinal, wantLeaf = 1, 2
+		}
+		if err != nil || len(path.Ancestors) != 1 || path.Ancestors[0].ChildOrdinal != wantOrdinal || path.LeafID != wantLeaf {
+			t.Fatalf("seeded path run=%d path=%+v err=%v", run, path, err)
+		}
 	}
 }
 
@@ -474,6 +624,14 @@ func FuzzLookupMatchesSmallReference(f *testing.F) {
 		}
 		if present != wantPresent || !bytes.Equal(value, want) {
 			t.Fatal("lookup differs from independent tree model")
+		}
+		path, err := CapturePath(device, layout, 0, query)
+		wantOrdinal, wantLeaf := 0, int64(1)
+		if bytes.Compare(query, separator) >= 0 {
+			wantOrdinal, wantLeaf = 1, 2
+		}
+		if err != nil || len(path.Ancestors) != 1 || path.Ancestors[0].ChildOrdinal != wantOrdinal || path.Ancestors[0].PageID != 0 || path.LeafID != wantLeaf {
+			t.Fatal("captured path differs from independent tree model")
 		}
 	})
 }

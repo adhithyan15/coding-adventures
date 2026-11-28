@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run clean-controlled cycle and wrong-child traversal mutants."""
+"""Run clean-controlled path ordinal, refusal, cycle, and routing mutants."""
 
 from __future__ import annotations
 
@@ -13,16 +13,28 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "traversal.go"
 MUTANTS = (
     (
+        "TestCapturePathRetainsOrdinalAndDetachedImages",
+        'query "a": path=',
+        "ChildOrdinal: child.Ordinal,",
+        "ChildOrdinal:       child.Ordinal + 1,",
+    ),
+    (
+        "TestCapturePathFailureReturnsZero",
+        "partial path escaped refusal",
+        "if err != nil {\n\t\treturn Path{}, err\n\t}\n\treturn path, nil",
+        "if err != nil {\n\t\treturn path, err\n\t}\n\treturn path, nil",
+    ),
+    (
         "TestCycleStopsBeforeRepeatedRead",
         "cycle did not stop before repeat read:",
-        "if previous == child {",
-        "if false && previous == child {",
+        "if previous == child.PageID {",
+        "if false && previous == child.PageID {",
     ),
     (
         "TestLookupUsesSelectedChild",
         "wrong child selected:",
-        "pageID = child",
-        "pageID = child - 1",
+        "pageID = child.PageID",
+        "pageID = child.PageID - 1",
     ),
 )
 
