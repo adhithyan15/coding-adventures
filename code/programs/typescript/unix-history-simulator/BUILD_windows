@@ -26,7 +26,7 @@ pushd ..\..\..\packages\typescript\os-architecture-simulator && npm run build &&
 pushd ..\..\..\packages\typescript\cpu-pipeline && npm run build && npm test && popd
 pushd ..\..\..\packages\typescript\core && npm run build && npm test && popd
 pushd ..\..\..\packages\typescript\riscv-core-adapter && npm run build && npm run test:coverage && popd
-pushd ..\..\..\packages\typescript\riscv-core-adapter && npx vitest run --root ..\..\..\specs\fixtures\go-riscv-d05-v1\test-adapters\typescript --config vitest.config.ts adapter.test.ts && popd
+pushd ..\..\..\packages\typescript\riscv-core-adapter && npx vitest run --root ..\..\..\specs\fixtures\go-riscv-d05-v1\test-adapters\typescript --config ..\..\..\..\..\packages\typescript\riscv-core-adapter\vitest.config.ts adapter.test.ts && popd
 npm ci --quiet
 npm run build
 npm test
