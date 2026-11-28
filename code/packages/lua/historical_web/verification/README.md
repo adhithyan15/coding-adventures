@@ -1,11 +1,14 @@
 # HWEB15 printable address byte proof
 
-Run this bounded SAT miter from the repository root with the pinned Go toolchain:
+Run this bounded SAT miter from the repository root:
 
 ```sh
-HWEB_GO=/workspace/.coding-adventures-tools/go/bin/go \
-  python3 code/packages/lua/historical_web/verification/sat_printable_ascii.py
+python3 code/packages/lua/historical_web/verification/sat_printable_ascii.py
 ```
+
+The scripts use `go` from `PATH` by default. Set `HWEB_GO` to the repository's
+pinned Go binary when it is not available under that name, for example
+`HWEB_GO=/path/to/repo-pinned/go/bin/go`.
 
 The source-side model is the `is_printable_ascii(byte)` guard in
 [`../src/coding_adventures/historical_web/init.lua`](../src/coding_adventures/historical_web/init.lua): it accepts a Lua integer byte when
@@ -27,11 +30,10 @@ the byte-to-integer extraction, encoder framing, or the rest of HWEB15.
 
 ## Complete-sequence UTF-8 scalar checks
 
-Run the second miter with the same pinned toolchain:
+Run the second miter from the repository root:
 
 ```sh
-HWEB_GO=/workspace/.coding-adventures-tools/go/bin/go \
-  python3 code/packages/lua/historical_web/verification/sat_utf8_scalar.py
+python3 code/packages/lua/historical_web/verification/sat_utf8_scalar.py
 ```
 
 [`sat_utf8_scalar.py`](sat_utf8_scalar.py) models each width branch in
