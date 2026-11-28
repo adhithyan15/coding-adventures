@@ -10,6 +10,7 @@ require (
 
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/block-device-contract v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-split v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-key-value-record v0.0.0 // indirect
 )
 
@@ -22,3 +23,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-l
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-slotted-page => ../storage-slotted-page
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/block-device-contract => ../block-device-contract
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-split => ../storage-bplus-leaf-split
