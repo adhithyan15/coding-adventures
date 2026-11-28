@@ -1996,10 +1996,11 @@ func TestRubyHistoricalUnixFixtureHashIsExactAndIsolated(t *testing.T) {
 	}
 }
 
-func TestOSArchitectureFixtureRoutesGoAndTypescriptConsumers(t *testing.T) {
+func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "typescript/os-architecture-simulator", Language: "typescript"},
 		{Name: "go/os-architecture-simulator", Language: "go"},
+		{Name: "python/os-architecture-simulator", Language: "python"},
 		{Name: "typescript/adjacent", Language: "typescript"},
 	}
 	tsInputs := []string{
@@ -2013,6 +2014,7 @@ func TestOSArchitectureFixtureRoutesGoAndTypescriptConsumers(t *testing.T) {
 		want := map[string]bool{"typescript/os-architecture-simulator": true}
 		if changed == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
+			want["python/os-architecture-simulator"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s selected %v, err %v; want %v", changed, got, err, want)
@@ -2067,6 +2069,7 @@ func TestOSArchitectureFixtureRoutesGoAndTypescriptConsumers(t *testing.T) {
 		want := map[string]bool{"typescript/os-architecture-simulator": true}
 		if renamedInput == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
+			want["python/os-architecture-simulator"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("rename paths for %s selected %v, err %v; want %v", renamedInput, got, err, want)
@@ -2078,6 +2081,122 @@ func TestOSArchitectureFixtureRoutesGoAndTypescriptConsumers(t *testing.T) {
 	goInputs := []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
 	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, goInputs) {
 		t.Fatalf("Go package hash inputs = %v, want exactly %v", got, goInputs)
+	}
+}
+
+func TestPythonOSArchitectureFixtureRoutesOnlyItsExactConsumer(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "typescript/os-architecture-simulator", Language: "typescript"},
+		{Name: "go/os-architecture-simulator", Language: "go"},
+		{Name: "python/os-architecture-simulator", Language: "python"},
+		{Name: "python/adjacent", Language: "python"},
+		{Name: "go/riscv-simulator", Language: "go"},
+		{Name: "rust/riscv-simulator", Language: "rust"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
+		{Name: "typescript/riscv-core-adapter", Language: "typescript"},
+	}
+	pythonPackage := "python/os-architecture-simulator"
+	pythonInputs := []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
+	for _, changed := range []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath} {
+		want := map[string]bool{pythonPackage: true}
+		if changed == osArchitectureProfilesPath {
+			want["go/os-architecture-simulator"] = true
+			want["typescript/os-architecture-simulator"] = true
+		}
+		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s selected %v, err %v; want %v", changed, got, err, want)
+		}
+		got, err = repositoryInputConsumersForChange([]string{changed}, packages, "python")
+		if err != nil || !reflect.DeepEqual(got, map[string]bool{pythonPackage: true}) {
+			t.Errorf("Python-only %s selected %v, err %v", changed, got, err)
+		}
+		for _, language := range []string{"go", "typescript", "rust"} {
+			got, err = repositoryInputConsumersForChange([]string{changed}, packages, language)
+			languageWant := map[string]bool{}
+			if changed == osArchitectureProfilesPath && language == "go" {
+				languageWant["go/os-architecture-simulator"] = true
+			}
+			if changed == osArchitectureProfilesPath && language == "typescript" {
+				languageWant["typescript/os-architecture-simulator"] = true
+			}
+			if err != nil || !reflect.DeepEqual(got, languageWant) {
+				t.Errorf("%s-only %s selected %v, err %v; want %v", language, changed, got, err, languageWant)
+			}
+		}
+	}
+	for changed, want := range map[string]map[string]bool{
+		osArchitectureGoConformancePath: {"go/os-architecture-simulator": true},
+		osArchitectureVerifyPath:        {"typescript/os-architecture-simulator": true},
+	} {
+		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("non-Python verifier %s selected %v, err %v; want %v", changed, got, err, want)
+		}
+	}
+	for _, changed := range []string{
+		"code/specs/fixtures/os-architecture-v1",
+		"code/specs/fixtures/os-architecture-v1/README.md",
+		osArchitectureProfilesPath + ".bak",
+		osArchitecturePythonVerifyPath + ".bak",
+		"code/specs/fixtures/os-architecture-v1/test-adapters/python",
+		"code/specs/fixtures/os-architecture-v1x/profiles.json",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || len(got) != 0 {
+			t.Errorf("lookalike %s selected %v, err %v; want none", changed, got, err)
+		}
+	}
+	got, err := repositoryInputConsumersForChange([]string{osArchitectureProfilesPath, "docs/renamed-profiles.json"}, packages, "all")
+	want := map[string]bool{
+		"go/os-architecture-simulator":         true,
+		"typescript/os-architecture-simulator": true,
+		pythonPackage:                          true,
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("profile rename selected %v, err %v; want %v", got, err, want)
+	}
+	if got := repositoryInputsForPackage(pythonPackage); !reflect.DeepEqual(got, pythonInputs) {
+		t.Fatalf("Python cache inputs = %v, want exactly %v", got, pythonInputs)
+	}
+	if got := repositoryInputsForPackage("python/adjacent"); len(got) != 0 {
+		t.Fatalf("unrelated Python cache inputs = %v, want none", got)
+	}
+
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "python", "os-architecture-simulator")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "pyproject.toml"), []byte("[project]\nname = 'os-architecture-simulator'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range pythonInputs {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: pythonPackage, Language: "python", Path: packageRoot}
+	for _, input := range pythonInputs {
+		before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, pythonInputs)
+		if err != nil {
+			t.Fatalf("hash before editing %s: %v", input, err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, pythonInputs)
+		if err != nil {
+			t.Fatalf("hash after editing %s: %v", input, err)
+		}
+		if before == after {
+			t.Errorf("editing declared Python input %s did not change package hash", input)
+		}
 	}
 }
 
