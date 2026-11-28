@@ -32,7 +32,9 @@ U+0000 through U+10FFFF except the surrogate range as one text node: 1,112,064
 scalars in total. Malformed one-, two-, three-, and four-byte sequences cover
 standalone continuations, overlong forms, truncated sequences, surrogates,
 above-maximum code points, and invalid interior bytes; each reports the exact
-zero-based lead-byte offset.
+zero-based lead-byte offset. The test also compares parser acceptance and exact
+failure offsets with Lua's built-in `utf8.len` for all 65,792 one- and two-byte
+strings; accepted text is checked after the profile's CRLF-to-LF normalization.
 
 The real Lua test bootstrap runs 900 deterministic VER05 generated arbitrary
 byte-address cases against the independent wire oracle. VER06 uses the actual
@@ -47,8 +49,8 @@ documents. The run used seed `340280642`; Lua and Python trees matched on
 
 ## Coverage and build validation
 
-With Lua 5.4.7, Busted 2.3.0, and LuaCov 0.17.0, `sh BUILD` passed: 10 normal
-tests and 6 coverage-mode tests. LuaCov measured 319/324 executable lines
+With Lua 5.4.7, Busted 2.3.0, and LuaCov 0.17.0, `sh BUILD` passed: 11 normal
+tests and 7 coverage-mode tests. LuaCov measured 319/324 executable lines
 (98.46%) in `src/coding_adventures/historical_web/init.lua`; `check_coverage.lua`
 enforces at least 95%. Coverage mode omits the exhaustive loops and VER fuzz
 campaign because the fuzz engine owns Lua's debug hook; those checks run in the

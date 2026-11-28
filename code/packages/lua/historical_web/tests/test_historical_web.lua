@@ -259,6 +259,30 @@ describe("HTML arena and Unicode", function()
     assert.are.equal(1, doc:node_count())
     assert.are.equal(source, doc:node_at(doc:first_root()).text)
   end)
+
+  it("matches Lua utf8.len on every one- and two-byte input", function()
+    if os.getenv("HWEB_COVERAGE") then return end
+    local cases = 0
+    for length = 1, 2 do
+      for word = 0, 256 ^ length - 1 do
+        local n, bytes = word, {}
+        for _ = 1, length do bytes[#bytes + 1] = string.char(n & 255); n = n >> 8 end
+        local input = table.concat(bytes)
+        local expected_count, builtin_bad_index = utf8.len(input)
+        local ok, result = pcall(web.parse_html_tags_1992, input)
+        if expected_count then
+          assert.is_true(ok, string.format("builtin accepted length=%d word=%d", length, word))
+          assert.are.equal((input:gsub("\r\n", "\n")), result:node_at(result:first_root()).text)
+        else
+          assert.is_false(ok, string.format("builtin rejected length=%d word=%d", length, word))
+          assert.are.equal("invalid_unicode", result.kind)
+          assert.are.equal(builtin_bad_index - 1, result.offset)
+        end
+        cases = cases + 1
+      end
+    end
+    assert.are.equal(65792, cases)
+  end)
 end)
 
 if not os.getenv("HWEB_COVERAGE") then
