@@ -26,9 +26,11 @@ query is SAT, and removing either the U+10FFFF upper bound or the surrogate
 exclusion admits a SAT invalid-scalar witness.
 
 The model assumes a valid Perl scalar for which `utf8::valid` succeeds and the
-character scan plus `ord` expose an exact nonnegative integer within the
-selected 32-bit or 64-bit domain. These finite domains include all Unicode
-scalars and their invalid witnesses. They do not prove Perl SV representation,
+character scan plus `ord` expose an exact nonnegative integer in the modeled
+domain. These finite domains include all Unicode scalars and their invalid
+witnesses. They are abstract unsigned bit-vectors, not claims about Perl SV or
+IV representation; the 64-bit domain overapproximates Perl values above the
+locally demonstrated `ord` range through U+FFFFFFFF. The model does not prove
 storage validation, character decoding, values beyond 64 bits, or full parser
 behavior. The public checks in
 [`../t/00-assurance.t`](../t/00-assurance.t) cover flagged and unflagged
