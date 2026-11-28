@@ -168,6 +168,7 @@ var (
 	}
 	osArchitectureProfilesPath      = "code/specs/fixtures/os-architecture-v1/profiles.json"
 	osArchitectureVerifyPath        = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
+	osArchitecturePythonVerifyPath  = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
 	goRiscvD05FixtureInputPath      = "code/specs/fixtures/go-riscv-d05-v1/input.json"
 	goRiscvD05FixtureTracePath      = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
@@ -712,6 +713,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical OS architecture profiles and Go conformance verifier",
 		matches: isGoOSArchitectureFixtureInput,
 		paths:   []string{osArchitectureProfilesPath, osArchitectureGoConformancePath},
+	},
+	// HOS03e: the Python semantic simulator replays the same profiles through
+	// its external verifier. Keep its adapter hash and selector exact.
+	{
+		name:     "python/os-architecture-simulator",
+		language: "python",
+		inputs:   "the canonical OS architecture profiles and Python external verifier",
+		matches:  isPythonOSArchitectureFixtureInput,
+		paths:    []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath},
 	},
 	// HOS-ARCH-b/c: the architecture package BUILD validates canonical
 	// architecture profiles, machine-board fixtures, and the RV32I board
@@ -2243,6 +2253,10 @@ func isGoOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitectureGoConformancePath
 }
 
+func isPythonOSArchitectureFixtureInput(changed string) bool {
+	return changed == osArchitectureProfilesPath || changed == osArchitecturePythonVerifyPath
+}
+
 func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
@@ -2281,6 +2295,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
+	}
+	if packageName == "python/os-architecture-simulator" {
+		return []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
 	}
 	if packageName == "typescript/os-architecture-simulator" {
 		return []string{
