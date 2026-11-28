@@ -60,9 +60,6 @@ function M.parse_http09_request(wire)
   if #wire < #prefix then
     fail("invalid_request", #wire, "Malformed HTTP/0.9 request")
   end
-  if #wire < #prefix + 2 then
-    fail("invalid_request", #wire, "Malformed HTTP/0.9 request")
-  end
   if string.byte(wire, #wire) ~= 10 then
     fail("invalid_request", #wire, "Malformed HTTP/0.9 request")
   end
@@ -326,7 +323,9 @@ local function parse_attributes(source)
     if not name then break end
     name = ascii_lower(name)
     if (name == "href" or name == "name" or name == "type") and not present[name] then
-      attrs[#attrs + 1] = { name = name, value = value == nil and nil or decode_entities(value), present = value ~= nil }
+      local decoded = nil
+      if value ~= nil then decoded = decode_entities(value) end
+      attrs[#attrs + 1] = { name = name, value = decoded, present = value ~= nil }
       present[name] = true
     end
     cursor = next_cursor
@@ -341,7 +340,8 @@ function M.parse_html_tags_1992(source)
 
   local nodes, attributes = {}, {}
   local last_child, stack, positions = {}, {}, {}
-  local root_count, first_root = 0, -1
+  local root_count, first_root, last_root = 0, -1, -1
+  local pending_text, pending_parent = {}, nil
   local function parent_index()
     return stack[#stack] and stack[#stack].node or -1
   end
@@ -351,7 +351,9 @@ function M.parse_html_tags_1992(source)
     local parent = parent_index()
     if parent < 0 then
       root_count = root_count + 1
-      if first_root < 0 then first_root = index end
+      if first_root < 0 then first_root = index
+      else nodes[last_root + 1].next_sibling_index = index end
+      last_root = index
     else
       local p = nodes[parent + 1]
       if p.first_child_index < 0 then p.first_child_index = index
@@ -360,25 +362,25 @@ function M.parse_html_tags_1992(source)
     end
     return index
   end
+  local function flush_text()
+    if #pending_text == 0 then return end
+    local value = table.concat(pending_text)
+    pending_text = {}
+    local expected_parent = pending_parent
+    pending_parent = nil
+    if parent_index() ~= expected_parent then
+      error("internal text buffer crossed a tree scope", 0)
+    end
+    append_node({ kind = "text", parent_index = expected_parent, first_child_index = -1,
+      next_sibling_index = -1, tag = nil, text = value,
+      first_attribute_index = -1, attribute_count = 0 })
+  end
   local function append_text(value)
     if value == "" then return end
     local parent = parent_index()
-    if parent >= 0 then
-      local previous = last_child[parent]
-      if previous ~= nil and nodes[previous + 1].kind == "text" then
-        nodes[previous + 1].text = nodes[previous + 1].text .. value
-        return
-      end
-    elseif #nodes > 0 then
-      local previous = #nodes - 1
-      if nodes[previous + 1].parent_index < 0 and nodes[previous + 1].kind == "text" then
-        nodes[previous + 1].text = nodes[previous + 1].text .. value
-        return
-      end
-    end
-    append_node({ kind = "text", parent_index = parent, first_child_index = -1,
-      next_sibling_index = -1, tag = nil, text = value,
-      first_attribute_index = -1, attribute_count = 0 })
+    if pending_parent ~= nil and pending_parent ~= parent then flush_text() end
+    if pending_parent == nil then pending_parent = parent end
+    pending_text[#pending_text + 1] = value
   end
   local function latest(names)
     local best = -1
@@ -422,12 +424,12 @@ function M.parse_html_tags_1992(source)
         name = ascii_lower(name)
         cursor = after
         if not (closing and EMPTY[name]) and KNOWN[name] then
-          -- Pending text has already been attached before changing stack scope.
           local slot
           if closing then slot = latest({ [name] = true })
           elseif name == "li" then slot = latest_scoped({ li = true }, LISTS)
           elseif TERMS[name] then slot = latest_scoped(TERMS, { dl = true })
           elseif HEADINGS[name] then slot = latest(HEADINGS) end
+          if not closing or slot ~= nil then flush_text() end
           if slot ~= nil then close_at(slot) end
           if not closing then
             local attr_list = name == "a" and parse_attributes(raw_attributes or "") or {}
@@ -446,15 +448,18 @@ function M.parse_html_tags_1992(source)
             end
             if name == "plaintext" then
               append_text(string.sub(source, cursor))
+              flush_text()
               cursor = length + 1
             elseif LITERAL[name] then
               local raw_start, raw_after = raw_end(source, cursor, name)
               if raw_start then
                 append_text(string.sub(source, cursor, raw_start - 1))
+                flush_text()
                 close_at(#stack)
                 cursor = raw_after
               else
                 append_text(string.sub(source, cursor))
+                flush_text()
                 cursor = length + 1
               end
             end
@@ -463,6 +468,7 @@ function M.parse_html_tags_1992(source)
       end
     end
   end
+  flush_text()
   local proxy = setmetatable({}, Document)
   document_data[proxy] = { nodes = nodes, attributes = attributes,
     root_count = root_count, first_root = first_root }

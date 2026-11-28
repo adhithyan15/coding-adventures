@@ -49,7 +49,8 @@ zero-based; absent links and `first_root()` use `-1`. Invalid indexes return
 `nil`. Each read returns a detached record or detached collection snapshot.
 Node records contain `kind`, `parent_index`, `first_child_index`,
 `next_sibling_index`, `tag`, `text`, `first_attribute_index`, and
-`attribute_count`. Attribute records contain `name` and `value`; `nil` means
+`attribute_count`. Root nodes use parent `-1` and form one sibling chain just
+like children under an element. Attribute records contain `name` and `value`; `nil` means
 valueless and `""` means explicitly empty. The backing arena is inaccessible,
 and the document retains no reference to the input string.
 
