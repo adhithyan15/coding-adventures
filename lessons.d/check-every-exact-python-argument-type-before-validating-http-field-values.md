@@ -15,4 +15,3 @@ before checking any value domain. Then validate status range and reason octets.
 Keep the same order in a directly constructed frozen result record and public
 encoder. A mixed-invalid pair such as `encode_http10_status_line(99,
 bytearray())` should raise `TypeError` first.
-
