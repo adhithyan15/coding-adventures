@@ -846,9 +846,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00 historical web vectors",
-		matches:  isHistoricalWebVectors,
-		paths:    []string{historicalWebVectorsPath},
+		inputs:   "the shared HWEB-00 and HTML 2.0 paragraph vectors",
+		matches:  isHistoricalWebGoInput,
+		paths:    []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath},
 	},
 	{
 		name:     "rust/historical-web",
@@ -2400,6 +2400,10 @@ func isHistoricalWebPythonInput(changed string) bool {
 	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath || changed == historicalWebHTTP10RequestLinePath
 }
 
+func isHistoricalWebGoInput(changed string) bool {
+	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath
+}
+
 func isTls13HkdfLabelInput(changed string) bool {
 	return changed == tls13HkdfLabelCasesPath || changed == tls13HkdfLabelOraclePath
 }
@@ -2559,7 +2563,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "python/historical-web":
 		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath}
 	case "go/historical-web":
-		return []string{historicalWebVectorsPath}
+		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
 	case "rust/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "typescript/historical-web":
