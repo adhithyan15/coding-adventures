@@ -1050,6 +1050,7 @@ members = [
     "read-write-separation",
     "mini-sqlite",
     "window-core",
+    "window-cadence-input",
     "window-appkit",
     "window-win32",
     "win32-event-loop",
