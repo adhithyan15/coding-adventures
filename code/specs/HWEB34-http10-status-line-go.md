@@ -72,7 +72,7 @@ restriction. See [RFC 1945](https://www.rfc-editor.org/rfc/rfc1945), sections
 
 Appendix B recommends tolerant operational clients accept flexible SP or HT
 spacing. This deterministic profile follows the exact single-SP grammar.
-HWEB34 consumes one exact line only; header fields and entity processing are
+HWEB34 consumes one exact line only. Header fields and entity processing are
 outside its scope. See [HWEB23](HWEB23-http10-status-line.md) for the Python
 reference and portable vectors, [HWEB33](HWEB33-http10-request-line-go.md) for
 the separate Go request-line profile, and [HWEB00](HWEB00-historical-web.md)
