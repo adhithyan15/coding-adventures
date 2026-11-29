@@ -88,7 +88,17 @@ a soak.
 go build -o kiln .
 ./kiln version                                   # kiln 0.1.0 (key schema 1)
 ./kiln verify-vectors ../../../specs/fixtures/kiln/key-vectors-v1.json
+./kiln plan --root /path/to/repository --package code/packages/go/example
 ```
+
+`kiln plan` accepts one `kiln 1` one-off BUILD file and emits an
+`unresolved-structural` JSON plan. It uses the shared grammar lexer/parser,
+matches source files through `Source`, and never resolves or executes tools.
+The initial profile supports `inputs`, `test-inputs`, `tools`, `outputs`,
+`build`, `test`, and the `copy`, `mkdir`, `remove`, and `write` built-ins.
+Rules, overlays, interpolation, fetch, shell blocks, and action keys are not
+part of this bootstrap profile. See
+[`KILN05`](../../../specs/KILN05-native-bootstrap.md) for its exact limits.
 
 ```go
 k, err := key.Key(action)   // [32]byte
