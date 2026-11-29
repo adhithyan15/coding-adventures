@@ -8,10 +8,10 @@ parse_html2_lists_1995(source: str) -> list[Node]
 ```
 
 It returns a one-element list containing one root `Element` of tag `ul` or
-`ol`. The tree uses the existing `historical_web.Element | str` types. Each
-list has one or more `li` children. An item has an empty attributes mapping and
-contains either no child or one text child. This narrow list profile leaves
-HWEB00 and HWEB06 unchanged.
+`ol`. The tree uses the existing `historical_web.Element | str` types. The
+root list has an empty attributes mapping and one or more `li` children. Each
+item also has an empty attributes mapping and contains either no child or one
+text child. This narrow list profile leaves HWEB00 and HWEB06 unchanged.
 
 ## Accepted source
 
@@ -26,16 +26,18 @@ wording is not part of the API.
 
 Exactly one root list is required. Its opening tag determines the matching
 required closing tag. There may be ASCII separator whitespace before and
-after that one root, but no second root and no non-whitespace root content.
-The separator set is ASCII space, tab, LF, CR, and form feed.
+after that one root, and between explicitly ended items. There may be no
+second root, non-whitespace text outside the root, or non-whitespace text
+directly between items. The separator set is ASCII space, tab, LF, CR, and
+form feed.
 
 A list must contain at least one item. Before its first `<LI>`, only separator
 whitespace is accepted. Every item requires a start tag, and the content
 between item boundaries is text only. A raw `<` inside an item must begin one
 of the six recognized list tags or the call fails. No list nesting is
 accepted, even though the RFC DTD permits nested lists as block content. An
-item may be empty; the DTD requires one or more items in a list, while `%flow`
-allows an item to contain no content.
+item may be empty; the DTD requires one or more items in a list, while
+`%flow` allows an item to contain no content.
 
 An item end tag may be omitted. An open `li` ends at an explicit `</LI>`, the
 next `<LI>`, or the matching root `</UL>`/`</OL>`. A list end tag is required
@@ -92,8 +94,9 @@ For example, after the source CRLF convention:
 ```
 
 returns an `ol` root with two `li` children containing `One` and `Two`.
-Whitespace after the first omitted item end belongs to that item's text; use
-an explicit `</LI>` when intervening separator whitespace should be discarded.
+Whitespace immediately before the next `<LI>` belongs to the still-open
+preceding item. Use an explicit `</LI>` when intervening separator whitespace
+should be discarded.
 
 ## Verification goals
 
