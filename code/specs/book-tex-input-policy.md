@@ -65,6 +65,15 @@ The fixtures must not reuse an earlier permissive PDF/aux database as a
 restricted result. The real driver, rather than a duplicated test invocation,
 is the restricted arm so removing its policy breaks the regression.
 
+Static typography witnesses must follow the same basename-import contract.
+The long-nasal-vowel gate must recognize an active `\input{nasal-macron.tex}`
+line rather than searching for the removed `_shared/` path spelling. Preserve
+its corpus-derived carrier set, hyperref-before-input ordering, later Unicode
+override refusal and exact U+0303 source checks. A working canonical import and
+a missing/comment-only counterexample must distinguish real inclusion from a
+filename mentioned in prose. This corrects the current-head CI witness; it
+does not change a preamble, rendering macro or warning budget.
+
 ## Real-corpus acceptance
 
 Run the TypeScript materializer on the selected source, then the real
