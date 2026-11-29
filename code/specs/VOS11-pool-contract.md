@@ -154,9 +154,12 @@ an explicit Boolean tag, not a sentinel), that `lowest` is below every free id
 (rather than comparing it only with itself), that `put` changes only the
 indexed bit (rather than relying on the same helper used by the abstract
 transitions), and that `Id(255)` is rejected explicitly.
-The configuration lemma ties
-`contract.vos`'s `B = 8` to the Warrant range predicate and is also tested by the
-tool-generated `B = 7` and `B = 9` configuration mutants.
+The shared `contract.part` uses the fixed shape literal and stays self-contained:
+`gen-doc` copies it into implementation documents, where the evaluator-only
+`cfg_B()` model is not injected. The configuration lemma belongs in
+`lemmas.part`, which `check-contract` evaluates with its generated `cfg_B()`
+model; it ties `contract.vos`'s `B = 8` to the Warrant range predicate and is
+tested by the tool-generated `B = 7` and `B = 9` configuration mutants.
 
 The X1 domain includes all 256 abstract states and every `u8` free argument,
 including `255`. The any-tier free operation's oracle-preservation obligations
