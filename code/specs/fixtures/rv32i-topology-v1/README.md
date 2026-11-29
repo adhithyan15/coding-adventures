@@ -14,7 +14,9 @@ state and topology-specific cycle counts are part of the input contract; the
 sequential architectural result should also be checked with each language's
 native RV32I simulator.
 
-This is input and expected-state evidence only. No native Core adapter or
-replay trace is included yet, and no Go trace is a cross-language oracle. The
-fixture does not exercise data memory, hazards, branches, precise faults,
-store retirement, or variable D-MEM latency.
+The Go fixture-side adapter at `test-adapters/go/main.go` runs both layouts
+through the native configurable Core and compares them with the sequential
+RV32I simulator. It checks retired PCs, retirement cycles, register state, and
+the complete final RAM image. This is native topology evidence; no Go cycle
+trace is a cross-language oracle. The fixture does not exercise data memory,
+hazards, branches, precise faults, store retirement, or variable D-MEM latency.
