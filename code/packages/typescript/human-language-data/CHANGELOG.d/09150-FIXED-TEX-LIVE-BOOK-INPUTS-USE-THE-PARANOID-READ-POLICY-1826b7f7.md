@@ -11,3 +11,5 @@
 - Give wrapped chapter-contents titles finite outer-edge flexibility while retaining aligned page numbers, and select real bold/bold-oblique Latin Modern Mono companions in Spanish. Add the four observed long contents titles to the native fixture; all warning thresholds and baselines remain unchanged.
 
 - Preserve existing ragged-right contents glue by matching the full plain assignment. Exercise the actual Japanese, Marwadi and Punjabi macros in native PDFs; the regression fails in all three before correction and passes after it.
+
+- Keep the long-nasal-vowel typography gate effective after basename migration: match the active canonical import, reject comment-only and obsolete-path witnesses, and retain hyperref ordering and later Unicode-override checks.
