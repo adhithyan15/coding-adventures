@@ -40,10 +40,12 @@ pub enum CheckError {
     PreludeNotFirst,
     /// A `claim` file appears before the last position (E1: the claim file is last).
     ClaimNotLast,
-    /// A role appears out of order (prelude, adl, library, model, axioms, claim).
+    /// A role appears out of order (prelude, adl, library, model, axioms, proof, claim).
     RoleOrder { index: usize },
     /// A role that may appear once appears twice (prelude, model, axioms, claim).
     DuplicateRole { index: usize },
+    /// The control files recognize `proof`, but this gate version does not load proof-side files.
+    ProofSideUnsupported { index: usize },
     /// E4: a base-chain file is not on the gate's allow-list.
     NotAllowListed { index: usize, digest: String },
     /// E1: the chain file's base disagrees with the sign-off's base chain.
@@ -129,6 +131,7 @@ impl CheckError {
             CheckError::ClaimNotLast => "ClaimNotLast",
             CheckError::RoleOrder { .. } => "RoleOrder",
             CheckError::DuplicateRole { .. } => "DuplicateRole",
+            CheckError::ProofSideUnsupported { .. } => "ProofSideUnsupported",
             CheckError::NotAllowListed { .. } => "NotAllowListed",
             CheckError::SignoffChainMismatch => "SignoffChainMismatch",
             CheckError::Unvetted => "Unvetted",
@@ -178,6 +181,9 @@ impl CheckError {
             }
             CheckError::RoleOrder { index } => format!("file {index} is out of role order"),
             CheckError::DuplicateRole { index } => format!("file {index} repeats a once-only role"),
+            CheckError::ProofSideUnsupported { index } => format!(
+                "file {index} has the proof role, whose loading is not implemented by this gate version"
+            ),
             CheckError::NotAllowListed { index, digest } => {
                 format!("base file {index} ({digest}) is not on the allow-list")
             }

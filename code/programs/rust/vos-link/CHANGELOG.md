@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
+
 All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
