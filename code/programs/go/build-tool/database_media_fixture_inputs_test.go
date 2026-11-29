@@ -20,6 +20,12 @@ func databaseMediaPackages(root string) []discovery.Package {
 		{Name: "c/nand-flash", Language: "c"},
 		{Name: "cpp/nand-flash", Language: "cpp"},
 		{Name: "go/nand-flash", Language: "go"},
+		{Name: "go/nand-page-program-cuts", Language: "go"},
+		{Name: "go/nand-block-erase-cuts", Language: "go"},
+		{Name: "go/ftl-page-map", Language: "go"},
+		{Name: "go/ftl-erase-victim", Language: "go"},
+		{Name: "go/ftl-evacuation-plan", Language: "go"},
+		{Name: "go/ftl-nand-relocation", Language: "go"},
 		{Name: "python/hdd-simulator", Language: "python"},
 		{Name: "typescript/hdd-simulator", Language: "typescript"},
 		{Name: "c/hdd-simulator", Language: "c"},
@@ -56,6 +62,20 @@ func TestDatabaseMediaFixtureSelectionAndKilnInputsAreExact(t *testing.T) {
 			inputs:           nandFlashFixtureInputs,
 		},
 		{
+			fixture:   nandPageProgramCutsFixturePath,
+			predicate: isNANDPageProgramCutsFixture,
+			readers:   map[string]bool{"go/nand-page-program-cuts": true},
+			goReader:  "go/nand-page-program-cuts",
+			inputs:    nandPageProgramCutsFixtureInputs,
+		},
+		{
+			fixture:   nandBlockEraseCutsFixturePath,
+			predicate: isNANDBlockEraseCutsFixture,
+			readers:   map[string]bool{"go/nand-block-erase-cuts": true},
+			goReader:  "go/nand-block-erase-cuts",
+			inputs:    nandBlockEraseCutsFixtureInputs,
+		},
+		{
 			fixture:          hddSimulatorFixturePath,
 			predicate:        isHDDSimulatorFixture,
 			readers:          map[string]bool{"python/hdd-simulator": true, "typescript/hdd-simulator": true, "c/hdd-simulator": true, "go/hdd-simulator": true},
@@ -70,6 +90,76 @@ func TestDatabaseMediaFixtureSelectionAndKilnInputsAreExact(t *testing.T) {
 			readers:   map[string]bool{"go/hdd-write-crash-cuts": true},
 			goReader:  "go/hdd-write-crash-cuts",
 			inputs:    hddWriteCrashCutsFixtureInputs,
+		},
+		{
+			fixture:   ftlPageMapFixturePath,
+			predicate: isFTLPageMapFixture,
+			readers:   map[string]bool{"go/ftl-page-map": true},
+			goReader:  "go/ftl-page-map",
+			inputs:    ftlPageMapFixtureInputs,
+		},
+		{
+			fixture:   ftlPageReclamationFixturePath,
+			predicate: isFTLPageMapFixture,
+			readers:   map[string]bool{"go/ftl-page-map": true},
+			goReader:  "go/ftl-page-map",
+			inputs:    ftlPageMapFixtureInputs,
+		},
+		{
+			fixture:   ftlEraseVictimFixturePath,
+			predicate: isFTLEraseVictimFixture,
+			readers:   map[string]bool{"go/ftl-erase-victim": true},
+			goReader:  "go/ftl-erase-victim",
+			inputs:    ftlEraseVictimFixtureInputs,
+		},
+		{
+			fixture:   ftlCopyAwareVictimFixturePath,
+			predicate: isFTLEraseVictimFixture,
+			readers:   map[string]bool{"go/ftl-erase-victim": true},
+			goReader:  "go/ftl-erase-victim",
+			inputs:    ftlEraseVictimFixtureInputs,
+		},
+		{
+			fixture:   ftlEvacuationPlanFixturePath,
+			predicate: isFTLEvacuationPlanFixture,
+			readers:   map[string]bool{"go/ftl-evacuation-plan": true},
+			goReader:  "go/ftl-evacuation-plan",
+			inputs:    ftlEvacuationPlanFixtureInputs,
+		},
+		{
+			fixture:   ftlRetirementDrainPlanFixturePath,
+			predicate: isFTLEvacuationPlanFixture,
+			readers:   map[string]bool{"go/ftl-evacuation-plan": true},
+			goReader:  "go/ftl-evacuation-plan",
+			inputs:    ftlEvacuationPlanFixtureInputs,
+		},
+		{
+			fixture:   ftlBlockReclamationFixturePath,
+			predicate: isFTLNANDRelocationFixture,
+			readers:   map[string]bool{"go/ftl-nand-relocation": true},
+			goReader:  "go/ftl-nand-relocation",
+			inputs:    ftlNANDRelocationFixtureInputs,
+		},
+		{
+			fixture:   ftlEvacuationFixturePath,
+			predicate: isFTLNANDRelocationFixture,
+			readers:   map[string]bool{"go/ftl-nand-relocation": true},
+			goReader:  "go/ftl-nand-relocation",
+			inputs:    ftlNANDRelocationFixtureInputs,
+		},
+		{
+			fixture:   ftlLivePageCopyFixturePath,
+			predicate: isFTLNANDRelocationFixture,
+			readers:   map[string]bool{"go/ftl-nand-relocation": true},
+			goReader:  "go/ftl-nand-relocation",
+			inputs:    ftlNANDRelocationFixtureInputs,
+		},
+		{
+			fixture:   ftlNANDRelocationFixturePath,
+			predicate: isFTLNANDRelocationFixture,
+			readers:   map[string]bool{"go/ftl-nand-relocation": true},
+			goReader:  "go/ftl-nand-relocation",
+			inputs:    ftlNANDRelocationFixtureInputs,
 		},
 	}
 
@@ -128,6 +218,12 @@ func TestDatabaseMediaFixtureSelectionAndKilnInputsAreExact(t *testing.T) {
 
 	negativeControls := []string{
 		nandFlashFixturePath + ".bak",
+		nandPageProgramCutsFixturePath + ".bak",
+		nandBlockEraseCutsFixturePath + ".bak",
+		"code/specs/fixtures/database-media-v1/nand-block-erase-cuts/extra.json",
+		"code/specs/fixtures/database-media-v2/nand-block-erase-cuts.json",
+		"code/specs/fixtures/database-media-v1/nand-page-program-cuts/extra.json",
+		"code/specs/fixtures/database-media-v2/nand-page-program-cuts.json",
 		"code/specs/fixtures/database-media-v1/nand-flash/extra.json",
 		"code/specs/fixtures/database-media-v1/nand-flash.json/",
 		"code/specs/fixtures/database-media-v1ish/nand-flash.json",
@@ -135,6 +231,35 @@ func TestDatabaseMediaFixtureSelectionAndKilnInputsAreExact(t *testing.T) {
 		"code/specs/fixtures/database-media-v2/hdd-simulator.json",
 		"code/specs/fixtures/database-media-v1/hdd-simulator.json/extra",
 		hddWriteCrashCutsFixturePath + ".bak",
+		ftlPageMapFixturePath + ".bak",
+		ftlPageReclamationFixturePath + ".bak",
+		ftlEraseVictimFixturePath + ".bak",
+		ftlCopyAwareVictimFixturePath + ".bak",
+		ftlEvacuationPlanFixturePath + ".bak",
+		ftlRetirementDrainPlanFixturePath + ".bak",
+		"code/specs/fixtures/database-media-v1/ftl-page-map.json/extra",
+		"code/specs/fixtures/database-media-v1/ftl-page-reclamation.json.bak",
+		"code/specs/fixtures/database-media-v2/ftl-page-map.json",
+		"code/specs/fixtures/database-media-v2/ftl-erase-victim.json",
+		"code/specs/fixtures/database-media-v2/ftl-copy-aware-victim.json",
+		"code/specs/fixtures/database-media-v2/ftl-evacuation-plan.json",
+		"code/specs/fixtures/database-media-v2/ftl-retirement-drain-plan.json",
+		"code/specs/fixtures/database-media-v1/ftl-erase-victim.json/extra",
+		"code/specs/fixtures/database-media-v1/ftl-copy-aware-victim.json/extra",
+		"code/specs/fixtures/database-media-v1/ftl-evacuation-plan.json/extra",
+		"code/specs/fixtures/database-media-v1/ftl-retirement-drain-plan.json/extra",
+		ftlNANDRelocationFixturePath + ".bak",
+		ftlBlockReclamationFixturePath + ".bak",
+		ftlLivePageCopyFixturePath + ".bak",
+		ftlEvacuationFixturePath + ".bak",
+		"code/specs/fixtures/database-media-v2/ftl-nand-relocation.json",
+		"code/specs/fixtures/database-media-v2/ftl-block-reclamation.json",
+		"code/specs/fixtures/database-media-v2/ftl-live-page-copy.json",
+		"code/specs/fixtures/database-media-v2/ftl-evacuation.json",
+		"code/specs/fixtures/database-media-v1/ftl-nand-relocation.json/extra",
+		"code/specs/fixtures/database-media-v1/ftl-block-reclamation.json/extra",
+		"code/specs/fixtures/database-media-v1/ftl-live-page-copy.json/extra",
+		"code/specs/fixtures/database-media-v1/ftl-evacuation.json/extra",
 		"code/specs/fixtures/database-media-v1/hdd-write-crash-cuts/extra.json",
 		"code/specs/fixtures/database-media-v2/nand-flash.json",
 		"code/specs/fixtures/database-media-v1",
@@ -143,7 +268,7 @@ func TestDatabaseMediaFixtureSelectionAndKilnInputsAreExact(t *testing.T) {
 		`code\specs\fixtures\database-media-v1\hdd-simulator.json`,
 	}
 	for _, changed := range negativeControls {
-		if isNANDFlashFixture(changed) || isHDDSimulatorFixture(changed) || isHDDWriteCrashCutsFixture(changed) {
+		if isNANDFlashFixture(changed) || isNANDPageProgramCutsFixture(changed) || isNANDBlockEraseCutsFixture(changed) || isHDDSimulatorFixture(changed) || isHDDWriteCrashCutsFixture(changed) || isFTLPageMapFixture(changed) || isFTLEraseVictimFixture(changed) || isFTLEvacuationPlanFixture(changed) || isFTLNANDRelocationFixture(changed) {
 			t.Errorf("media predicate accepted lookalike %q", changed)
 		}
 		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
@@ -157,16 +282,22 @@ func TestDatabaseMediaFixtureSelectionAndKilnInputsAreExact(t *testing.T) {
 		t.Fatalf("build Kiln graph with database media inputs: %v", err)
 	}
 	for packageName, expected := range map[string][]string{
-		"python/nand-flash":        {nandFlashFixturePath},
-		"typescript/nand-flash":    {nandFlashFixturePath},
-		"c/nand-flash":             {nandFlashFixturePath},
-		"cpp/nand-flash":           {nandFlashFixturePath},
-		"go/nand-flash":            {nandFlashFixturePath},
-		"python/hdd-simulator":     {hddSimulatorFixturePath},
-		"typescript/hdd-simulator": {hddSimulatorFixturePath},
-		"c/hdd-simulator":          {hddSimulatorFixturePath},
-		"go/hdd-simulator":         {hddSimulatorFixturePath},
-		"go/hdd-write-crash-cuts":  {hddWriteCrashCutsFixturePath},
+		"python/nand-flash":         {nandFlashFixturePath},
+		"typescript/nand-flash":     {nandFlashFixturePath},
+		"c/nand-flash":              {nandFlashFixturePath},
+		"cpp/nand-flash":            {nandFlashFixturePath},
+		"go/nand-flash":             {nandFlashFixturePath},
+		"go/nand-page-program-cuts": {nandPageProgramCutsFixturePath},
+		"go/nand-block-erase-cuts":  {nandBlockEraseCutsFixturePath},
+		"python/hdd-simulator":      {hddSimulatorFixturePath},
+		"typescript/hdd-simulator":  {hddSimulatorFixturePath},
+		"c/hdd-simulator":           {hddSimulatorFixturePath},
+		"go/hdd-simulator":          {hddSimulatorFixturePath},
+		"go/hdd-write-crash-cuts":   {hddWriteCrashCutsFixturePath},
+		"go/ftl-page-map":           {ftlPageMapFixturePath, ftlPageReclamationFixturePath},
+		"go/ftl-erase-victim":       {ftlCopyAwareVictimFixturePath, ftlEraseVictimFixturePath},
+		"go/ftl-evacuation-plan":    {ftlEvacuationPlanFixturePath, ftlRetirementDrainPlanFixturePath},
+		"go/ftl-nand-relocation":    {ftlBlockReclamationFixturePath, ftlEvacuationFixturePath, ftlLivePageCopyFixturePath, ftlNANDRelocationFixturePath},
 	} {
 		var got []string
 		for _, pkg := range graph.Packages {
@@ -235,6 +366,120 @@ func TestDeletedNANDFixtureStillSelectsEachReader(t *testing.T) {
 	}
 }
 
+func TestDeletedNANDPageProgramCutsFixtureStillSelectsGoReader(t *testing.T) {
+	root := t.TempDir()
+	packages := databaseMediaPackages(root)
+	missing := filepath.Join(root, filepath.FromSlash(nandPageProgramCutsFixturePath))
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("fixture should be absent for deletion case: %v", err)
+	}
+	for _, language := range []string{"go", "c", "cpp", "python", "typescript", "all"} {
+		got, err := repositoryInputConsumersForChange([]string{nandPageProgramCutsFixturePath}, packages, language)
+		want := map[string]bool{}
+		if language == "go" || language == "all" {
+			want = map[string]bool{"go/nand-page-program-cuts": true}
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("deleted NAND page-program fixture %s selection = %v, err %v; want %v", language, got, err, want)
+		}
+	}
+}
+
+func TestDeletedNANDBlockEraseCutsFixtureStillSelectsGoReader(t *testing.T) {
+	root := t.TempDir()
+	packages := databaseMediaPackages(root)
+	missing := filepath.Join(root, filepath.FromSlash(nandBlockEraseCutsFixturePath))
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("fixture should be absent for deletion case: %v", err)
+	}
+	for _, language := range []string{"go", "c", "cpp", "python", "typescript", "all"} {
+		got, err := repositoryInputConsumersForChange([]string{nandBlockEraseCutsFixturePath}, packages, language)
+		want := map[string]bool{}
+		if language == "go" || language == "all" {
+			want = map[string]bool{"go/nand-block-erase-cuts": true}
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("deleted NAND block-erase fixture %s selection = %v, err %v; want %v", language, got, err, want)
+		}
+	}
+}
+
+func TestDeletedFTLPageMapFixturesStillSelectGoReader(t *testing.T) {
+	root := t.TempDir()
+	packages := databaseMediaPackages(root)
+	for _, fixture := range []string{ftlPageMapFixturePath, ftlPageReclamationFixturePath} {
+		missing := filepath.Join(root, filepath.FromSlash(fixture))
+		if _, err := os.Stat(missing); !os.IsNotExist(err) {
+			t.Fatalf("fixture should be absent for deletion case: %v", err)
+		}
+		for _, language := range []string{"go", "python", "all"} {
+			got, err := repositoryInputConsumersForChange([]string{fixture}, packages, language)
+			want := map[string]bool{}
+			if language == "go" || language == "all" {
+				want = map[string]bool{"go/ftl-page-map": true}
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("deleted FTL fixture %s selection for %s = %v, err %v; want %v", fixture, language, got, err, want)
+			}
+		}
+	}
+}
+
+func TestDeletedFTLPlanningFixturesStillSelectTheirGoReaders(t *testing.T) {
+	root := t.TempDir()
+	packages := databaseMediaPackages(root)
+	fixtures := []struct {
+		path   string
+		reader string
+	}{
+		{ftlEraseVictimFixturePath, "go/ftl-erase-victim"},
+		{ftlCopyAwareVictimFixturePath, "go/ftl-erase-victim"},
+		{ftlEvacuationPlanFixturePath, "go/ftl-evacuation-plan"},
+		{ftlRetirementDrainPlanFixturePath, "go/ftl-evacuation-plan"},
+	}
+	for _, fixture := range fixtures {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(fixture.path))); !os.IsNotExist(err) {
+			t.Fatalf("fixture should be absent for deletion case: %s (%v)", fixture.path, err)
+		}
+		for _, language := range []string{"go", "python", "all"} {
+			got, err := repositoryInputConsumersForChange([]string{fixture.path}, packages, language)
+			want := map[string]bool{}
+			if language == "go" || language == "all" {
+				want = map[string]bool{fixture.reader: true}
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("deleted FTL planning fixture %s selection for %s = %v, err %v; want %v", fixture.path, language, got, err, want)
+			}
+		}
+	}
+}
+
+func TestDeletedFTLRelocationFixturesStillSelectTheirGoReader(t *testing.T) {
+	root := t.TempDir()
+	packages := databaseMediaPackages(root)
+	fixtures := []string{
+		ftlNANDRelocationFixturePath,
+		ftlBlockReclamationFixturePath,
+		ftlLivePageCopyFixturePath,
+		ftlEvacuationFixturePath,
+	}
+	for _, fixture := range fixtures {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(fixture))); !os.IsNotExist(err) {
+			t.Fatalf("fixture should be absent for deletion case: %s (%v)", fixture, err)
+		}
+		for _, language := range []string{"go", "python", "all"} {
+			got, err := repositoryInputConsumersForChange([]string{fixture}, packages, language)
+			want := map[string]bool{}
+			if language == "go" || language == "all" {
+				want = map[string]bool{"go/ftl-nand-relocation": true}
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("deleted FTL relocation fixture %s selection for %s = %v, err %v; want %v", fixture, language, got, err, want)
+			}
+		}
+	}
+}
+
 func TestDatabaseMediaFixtureContentChangesOnlyItsReadersCacheHash(t *testing.T) {
 	fixtures := []struct {
 		path    string
@@ -245,12 +490,60 @@ func TestDatabaseMediaFixtureContentChangesOnlyItsReadersCacheHash(t *testing.T)
 			readers: map[string]bool{"python/nand-flash": true, "typescript/nand-flash": true, "c/nand-flash": true, "cpp/nand-flash": true, "go/nand-flash": true},
 		},
 		{
+			path:    nandPageProgramCutsFixturePath,
+			readers: map[string]bool{"go/nand-page-program-cuts": true},
+		},
+		{
+			path:    nandBlockEraseCutsFixturePath,
+			readers: map[string]bool{"go/nand-block-erase-cuts": true},
+		},
+		{
 			path:    hddSimulatorFixturePath,
 			readers: map[string]bool{"python/hdd-simulator": true, "typescript/hdd-simulator": true, "c/hdd-simulator": true, "go/hdd-simulator": true},
 		},
 		{
 			path:    hddWriteCrashCutsFixturePath,
 			readers: map[string]bool{"go/hdd-write-crash-cuts": true},
+		},
+		{
+			path:    ftlPageMapFixturePath,
+			readers: map[string]bool{"go/ftl-page-map": true},
+		},
+		{
+			path:    ftlPageReclamationFixturePath,
+			readers: map[string]bool{"go/ftl-page-map": true},
+		},
+		{
+			path:    ftlEraseVictimFixturePath,
+			readers: map[string]bool{"go/ftl-erase-victim": true},
+		},
+		{
+			path:    ftlCopyAwareVictimFixturePath,
+			readers: map[string]bool{"go/ftl-erase-victim": true},
+		},
+		{
+			path:    ftlEvacuationPlanFixturePath,
+			readers: map[string]bool{"go/ftl-evacuation-plan": true},
+		},
+		{
+			path:    ftlRetirementDrainPlanFixturePath,
+			readers: map[string]bool{"go/ftl-evacuation-plan": true},
+		},
+		{
+			path:    ftlNANDRelocationFixturePath,
+			readers: map[string]bool{"go/ftl-nand-relocation": true},
+		},
+		{
+			path:    ftlBlockReclamationFixturePath,
+			readers: map[string]bool{"go/ftl-nand-relocation": true},
+		},
+		{
+			path:    ftlLivePageCopyFixturePath,
+			readers: map[string]bool{"go/ftl-nand-relocation": true},
+		},
+		{
+			path:    ftlEvacuationFixturePath,
+			readers: map[string]bool{"go/ftl-nand-relocation": true},
 		},
 	}
 	for _, fixture := range fixtures {
@@ -281,7 +574,7 @@ func TestDatabaseMediaFixtureContentChangesOnlyItsReadersCacheHash(t *testing.T)
 					t.Fatal(err)
 				}
 			}
-			for _, path := range []string{nandFlashFixturePath, hddSimulatorFixturePath, hddWriteCrashCutsFixturePath} {
+			for _, path := range []string{nandFlashFixturePath, nandPageProgramCutsFixturePath, nandBlockEraseCutsFixturePath, hddSimulatorFixturePath, hddWriteCrashCutsFixturePath, ftlPageMapFixturePath, ftlPageReclamationFixturePath, ftlEraseVictimFixturePath, ftlCopyAwareVictimFixturePath, ftlEvacuationPlanFixturePath, ftlRetirementDrainPlanFixturePath, ftlNANDRelocationFixturePath, ftlBlockReclamationFixturePath, ftlLivePageCopyFixturePath, ftlEvacuationFixturePath} {
 				fullPath := filepath.Join(root, filepath.FromSlash(path))
 				if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 					t.Fatal(err)
@@ -340,6 +633,16 @@ func TestDatabaseMediaFixtureBoundaryMatchesExactPackageInputs(t *testing.T) {
 			roots:   []string{"code/packages/c/nand-flash", "code/packages/cpp/nand-flash", "code/packages/go/nand-flash", "code/packages/python/nand-flash", "code/packages/typescript/nand-flash"},
 		},
 		{
+			id:      "repository-database-media-nand-page-program-cuts-fixture-inputs",
+			fixture: nandPageProgramCutsFixturePath,
+			roots:   []string{"code/packages/go/nand-page-program-cuts"},
+		},
+		{
+			id:      "repository-database-media-nand-block-erase-cuts-fixture-inputs",
+			fixture: nandBlockEraseCutsFixturePath,
+			roots:   []string{"code/packages/go/nand-block-erase-cuts"},
+		},
+		{
 			id:      "repository-database-media-hdd-fixture-inputs",
 			fixture: hddSimulatorFixturePath,
 			roots:   []string{"code/packages/c/hdd-simulator", "code/packages/go/hdd-simulator", "code/packages/python/hdd-simulator", "code/packages/typescript/hdd-simulator"},
@@ -348,6 +651,56 @@ func TestDatabaseMediaFixtureBoundaryMatchesExactPackageInputs(t *testing.T) {
 			id:      "repository-database-media-hdd-crash-cuts-fixture-inputs",
 			fixture: hddWriteCrashCutsFixturePath,
 			roots:   []string{"code/packages/go/hdd-write-crash-cuts"},
+		},
+		{
+			id:      "repository-database-media-ftl-page-map-fixture-inputs",
+			fixture: ftlPageMapFixturePath,
+			roots:   []string{"code/packages/go/ftl-page-map"},
+		},
+		{
+			id:      "repository-database-media-ftl-page-reclamation-fixture-inputs",
+			fixture: ftlPageReclamationFixturePath,
+			roots:   []string{"code/packages/go/ftl-page-map"},
+		},
+		{
+			id:      "repository-database-media-ftl-erase-victim-fixture-inputs",
+			fixture: ftlEraseVictimFixturePath,
+			roots:   []string{"code/packages/go/ftl-erase-victim"},
+		},
+		{
+			id:      "repository-database-media-ftl-copy-aware-victim-fixture-inputs",
+			fixture: ftlCopyAwareVictimFixturePath,
+			roots:   []string{"code/packages/go/ftl-erase-victim"},
+		},
+		{
+			id:      "repository-database-media-ftl-evacuation-plan-fixture-inputs",
+			fixture: ftlEvacuationPlanFixturePath,
+			roots:   []string{"code/packages/go/ftl-evacuation-plan"},
+		},
+		{
+			id:      "repository-database-media-ftl-retirement-drain-plan-fixture-inputs",
+			fixture: ftlRetirementDrainPlanFixturePath,
+			roots:   []string{"code/packages/go/ftl-evacuation-plan"},
+		},
+		{
+			id:      "repository-database-media-ftl-nand-relocation-fixture-inputs",
+			fixture: ftlNANDRelocationFixturePath,
+			roots:   []string{"code/packages/go/ftl-nand-relocation"},
+		},
+		{
+			id:      "repository-database-media-ftl-block-reclamation-fixture-inputs",
+			fixture: ftlBlockReclamationFixturePath,
+			roots:   []string{"code/packages/go/ftl-nand-relocation"},
+		},
+		{
+			id:      "repository-database-media-ftl-live-page-copy-fixture-inputs",
+			fixture: ftlLivePageCopyFixturePath,
+			roots:   []string{"code/packages/go/ftl-nand-relocation"},
+		},
+		{
+			id:      "repository-database-media-ftl-evacuation-fixture-inputs",
+			fixture: ftlEvacuationFixturePath,
+			roots:   []string{"code/packages/go/ftl-nand-relocation"},
 		},
 	} {
 		found := false

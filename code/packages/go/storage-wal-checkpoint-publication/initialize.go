@@ -20,6 +20,23 @@ var (
 // Initialize publishes the first Ready checkpoint only when slot one is vacant
 // and both the log and data reservations contain only zero bytes.
 func Initialize(device blockdevicecontract.Device, log, data, checkpoint storagepagelayout.Layout) (Receipt, error) {
+	return initializeBootstrap(device, log, data, checkpoint, storagewalcheckpointrecord.Record{
+		Phase: storagewalcheckpointrecord.Ready,
+		Epoch: 1,
+	})
+}
+
+// InitializeResetting publishes the first Resetting checkpoint only when slot
+// one is vacant and both the log and data reservations contain only zero bytes.
+// The record lets restart safely resume writing epoch one's frontier copies.
+func InitializeResetting(device blockdevicecontract.Device, log, data, checkpoint storagepagelayout.Layout) (Receipt, error) {
+	return initializeBootstrap(device, log, data, checkpoint, storagewalcheckpointrecord.Record{
+		Phase: storagewalcheckpointrecord.Resetting,
+		Epoch: 1,
+	})
+}
+
+func initializeBootstrap(device blockdevicecontract.Device, log, data, checkpoint storagepagelayout.Layout, initial storagewalcheckpointrecord.Record) (Receipt, error) {
 	pages, err := storagewalcheckpointcapture.ReadPages(device, log, data, checkpoint)
 	if err != nil {
 		return Receipt{}, err
@@ -38,10 +55,6 @@ func Initialize(device blockdevicecontract.Device, log, data, checkpoint storage
 		return Receipt{}, ErrCheckpointOccupied
 	}
 
-	initial := storagewalcheckpointrecord.Record{
-		Phase: storagewalcheckpointrecord.Ready,
-		Epoch: 1,
-	}
 	alreadyCurrent := states[0] == storagewalcheckpointslot.Published && records[0] == initial
 	if !alreadyCurrent && states[0] != storagewalcheckpointslot.Vacant && states[0] != storagewalcheckpointslot.Staged {
 		return Receipt{}, ErrCheckpointOccupied

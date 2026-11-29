@@ -1,0 +1,89 @@
+// Package ftlmetadatacheckpointfragments packs canonical checkpoint frames into
+// committed 52-byte payload fragments on protected NAND metadata pages.
+package ftlmetadatacheckpointfragments
+
+import (
+	"errors"
+
+	ftlmetadatacheckpointrecord "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-record"
+	nandpageprogramcuts "github.com/adhithyan15/coding-adventures/code/packages/go/nand-page-program-cuts"
+)
+
+const (
+	PayloadSize = 52
+	SlotSize    = PayloadSize + 1
+)
+
+var (
+	ErrFrameWidth          = errors.New("checkpoint fragments: frame width outside supported range")
+	ErrPageCount           = errors.New("checkpoint fragments: page count does not match frame width")
+	ErrPageWidth           = errors.New("checkpoint fragments: physical page width must be 53 bytes")
+	ErrUncommittedFragment = errors.New("checkpoint fragments: fragment is not durably committed")
+	ErrPadding             = errors.New("checkpoint fragments: final fragment padding must be erased")
+)
+
+// Pack validates a complete FTLC frame and returns detached payload-plus-marker
+// pages. Every unused payload byte remains at the erased value 0xff.
+func Pack(frame []byte) ([][SlotSize]byte, error) {
+	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != nil {
+		return nil, err
+	}
+	count := (len(frame) + PayloadSize - 1) / PayloadSize
+	pages := make([][SlotSize]byte, count)
+	for i := range pages {
+		for j := 0; j < PayloadSize; j++ {
+			pages[i][j] = 0xff
+		}
+		start := i * PayloadSize
+		end := start + PayloadSize
+		if end > len(frame) {
+			end = len(frame)
+		}
+		copy(pages[i][:end-start], frame[start:end])
+		pages[i][PayloadSize] = 0
+	}
+	return pages, nil
+}
+
+// Unpack validates fragment order and physical commit state, checks erased tail
+// padding, assembles a detached frame, and admits the complete FTLC codec.
+func Unpack(frameBytes int64, pages []nandpageprogramcuts.PageState) ([]byte, error) {
+	minimum := int64(ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize)
+	maximum := int64(ftlmetadatacheckpointrecord.MaxFrameSize)
+	if frameBytes < minimum || frameBytes > maximum {
+		return nil, ErrFrameWidth
+	}
+	count := int((frameBytes + PayloadSize - 1) / PayloadSize)
+	if len(pages) != count {
+		return nil, ErrPageCount
+	}
+	for i, page := range pages {
+		if len(page.Bytes) != SlotSize {
+			return nil, ErrPageWidth
+		}
+		if !page.Programmed || page.Bytes[PayloadSize] != 0 {
+			return nil, ErrUncommittedFragment
+		}
+		if i == count-1 {
+			used := int(frameBytes) - i*PayloadSize
+			for _, value := range page.Bytes[used:PayloadSize] {
+				if value != 0xff {
+					return nil, ErrPadding
+				}
+			}
+		}
+	}
+	frame := make([]byte, int(frameBytes))
+	for i, page := range pages {
+		start := i * PayloadSize
+		end := start + PayloadSize
+		if end > len(frame) {
+			end = len(frame)
+		}
+		copy(frame[start:end], page.Bytes[:end-start])
+	}
+	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != nil {
+		return nil, err
+	}
+	return frame, nil
+}

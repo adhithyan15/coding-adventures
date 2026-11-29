@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nvme-queue-pair",
+  "capabilities": [],
+  "justification": "The queue pair is an in-memory state model over two pure ring packages."
+}

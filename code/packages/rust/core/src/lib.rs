@@ -45,16 +45,21 @@ pub mod stats;
 
 // Re-export the main types at the crate root for convenient access.
 pub use config::{
-    CoreConfig, FPUnitConfig, MultiCoreConfig, RegisterFileConfig,
-    cortex_a78_like_config, create_branch_predictor, simple_config,
+    cortex_a78_like_config, create_branch_predictor, simple_config, CoreConfig, FPUnitConfig,
+    MultiCoreConfig, RegisterFileConfig,
 };
-pub use core::Core;
+pub use core::{
+    Core, LoadFaultAccess, LoadFaultCause, LoadFaultOutcome, PreciseMemoryAccess,
+    PreciseMemoryFaultCause, PreciseMemoryFaultOutcome, StoreCommitReceipt,
+};
 pub use decoder::{
-    ISADecoder, MockDecoder, encode_add, encode_addi, encode_branch, encode_halt, encode_load,
-    encode_nop, encode_program, encode_store, encode_sub,
+    encode_add, encode_addi, encode_branch, encode_halt, encode_load, encode_nop, encode_program,
+    encode_store, encode_sub, ISADecoder, MockDecoder,
 };
 pub use interrupt_controller::{AcknowledgedInterrupt, InterruptController, PendingInterrupt};
-pub use memory_controller::{MemoryController, MemoryReadResult};
+pub use memory_controller::{
+    MemoryController, MemoryImageError, MemoryReadResult, MemorySegment, MemoryWordAccessError,
+};
 pub use multi_core::MultiCoreCPU;
 pub use register_file::RegisterFile;
 pub use stats::CoreStats;

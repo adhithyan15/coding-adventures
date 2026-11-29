@@ -18,13 +18,49 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		{Name: "typescript/historical-web", Language: "typescript"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
+		{Name: "ruby/historical_web", Language: "ruby"},
+		{Name: "ruby/test_bootstrap", Language: "ruby"},
+		{Name: "c/historical-web", Language: "c"},
+		{Name: "c/iso-harness", Language: "c"},
+		{Name: "c/test-bootstrap", Language: "c"},
+		{Name: "c/bounded-json", Language: "c"},
+		{Name: "cpp/historical-web", Language: "cpp"},
+		{Name: "cpp/bounded-json", Language: "cpp"},
+		{Name: "cpp/test-bootstrap", Language: "cpp"},
+		{Name: "csharp/historical-web", Language: "csharp"},
+		{Name: "csharp/test-bootstrap", Language: "csharp"},
+		{Name: "fsharp/historical-web", Language: "fsharp"},
+		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
+		{Name: "java/historical-web", Language: "java"},
+		{Name: "java/test-bootstrap", Language: "java"},
+		{Name: "kotlin/historical-web", Language: "kotlin"},
+		{Name: "kotlin/test-bootstrap", Language: "kotlin"},
+		{Name: "perl/historical-web", Language: "perl"},
+		{Name: "perl/test-bootstrap", Language: "perl"},
+		{Name: "lua/historical_web", Language: "lua"},
+		{Name: "lua/test_bootstrap", Language: "lua"},
+		{Name: "elixir/historical_web", Language: "elixir"},
+		{Name: "haskell/historical-web", Language: "haskell"},
+		{Name: "ocaml/historical-web", Language: "ocaml"},
+		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
+		{Name: "dart/historical-web", Language: "dart"},
+		{Name: "swift/historical-web", Language: "swift"},
 	}
 	selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "all")
-	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true, "python/historical-web": true, "rust/historical-web": true, "typescript/historical-web": true}) {
+	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true, "python/historical-web": true, "rust/historical-web": true, "typescript/historical-web": true, "ruby/historical_web": true, "c/historical-web": true, "cpp/historical-web": true, "csharp/historical-web": true, "fsharp/historical-web": true, "java/historical-web": true, "kotlin/historical-web": true, "perl/historical-web": true, "lua/historical_web": true, "elixir/historical_web": true, "haskell/historical-web": true, "ocaml/historical-web": true, "dart/historical-web": true, "swift/historical-web": true}) {
 		t.Fatalf("all-language vector selection = %v, err %v; want all historical-web packages", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
 		t.Fatalf("Go-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTML 2.0 paragraphs selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HWEB-06 consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 fixture selection = %v, err %v; want Python only", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only vector selection = %v, err %v", selected, err)
@@ -34,6 +70,49 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "typescript"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"typescript/historical-web": true}) {
 		t.Fatalf("TypeScript-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "ruby"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"ruby/historical_web": true}) {
+		t.Fatalf("Ruby-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "c"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"c/historical-web": true}) {
+		t.Fatalf("C-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "cpp"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"cpp/historical-web": true}) {
+		t.Fatalf("C++-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "csharp"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"csharp/historical-web": true}) {
+		t.Fatalf("C#-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "fsharp"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"fsharp/historical-web": true}) {
+		t.Fatalf("F#-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "java"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"java/historical-web": true}) {
+		t.Fatalf("Java-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "kotlin"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"kotlin/historical-web": true}) {
+		t.Fatalf("Kotlin-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "perl"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"perl/historical-web": true}) {
+		t.Fatalf("Perl-only vector selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "lua"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"lua/historical_web": true}) {
+		t.Fatalf("Lua-only vector selection = %v, err %v", selected, err)
+	}
+
+	for _, changed := range []string{
+		historicalWebHTML2ParagraphsPath + ".bak",
+		"code/specs/fixtures/historical-web-html2-paragraphs-v1/README.md",
+		"code/specs/fixtures/historical-web-html2-paragraphs-v2/vectors.json",
+		historicalWebHTTP10RequestLinePath,
+		`code\specs\fixtures\historical-web-html2-paragraphs-v1\vectors.json`,
+	} {
+		if isHistoricalWebGoInput(changed) {
+			t.Errorf("Go predicate accepted HWEB-06 lookalike or unrelated fixture %q", changed)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || selected["go/historical-web"] {
+			t.Errorf("Go HWEB-06 lookalike or unrelated fixture %q selected %v, err %v", changed, selected, err)
+		}
 	}
 
 	for _, changed := range []string{
@@ -53,8 +132,9 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 
 	inputs := repositoryInputsForPackage("go/historical-web")
-	if !reflect.DeepEqual(inputs, []string{historicalWebVectorsPath}) {
-		t.Fatalf("fallback hash inputs = %v; want exactly vectors.json", inputs)
+	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
+	if !reflect.DeepEqual(inputs, wantGoInputs) {
+		t.Fatalf("fallback hash inputs = %v; want %v", inputs, wantGoInputs)
 	}
 	rustInputs := repositoryInputsForPackage("rust/historical-web")
 	if !reflect.DeepEqual(rustInputs, []string{historicalWebVectorsPath}) {
@@ -63,6 +143,42 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	tsInputs := repositoryInputsForPackage("typescript/historical-web")
 	if !reflect.DeepEqual(tsInputs, []string{historicalWebVectorsPath}) {
 		t.Fatalf("TypeScript fallback hash inputs = %v; want exactly vectors.json", tsInputs)
+	}
+	rubyInputs := repositoryInputsForPackage("ruby/historical_web")
+	if !reflect.DeepEqual(rubyInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("Ruby fallback hash inputs = %v; want exactly vectors.json", rubyInputs)
+	}
+	cInputs := repositoryInputsForPackage("c/historical-web")
+	if !reflect.DeepEqual(cInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("C fallback hash inputs = %v; want exactly vectors.json", cInputs)
+	}
+	cppInputs := repositoryInputsForPackage("cpp/historical-web")
+	if !reflect.DeepEqual(cppInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("C++ fallback hash inputs = %v; want exactly vectors.json", cppInputs)
+	}
+	csharpInputs := repositoryInputsForPackage("csharp/historical-web")
+	if !reflect.DeepEqual(csharpInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("C# fallback hash inputs = %v; want exactly vectors.json", csharpInputs)
+	}
+	fsharpInputs := repositoryInputsForPackage("fsharp/historical-web")
+	if !reflect.DeepEqual(fsharpInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("F# fallback hash inputs = %v; want exactly vectors.json", fsharpInputs)
+	}
+	javaInputs := repositoryInputsForPackage("java/historical-web")
+	if !reflect.DeepEqual(javaInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("Java fallback hash inputs = %v; want exactly vectors.json", javaInputs)
+	}
+	kotlinInputs := repositoryInputsForPackage("kotlin/historical-web")
+	if !reflect.DeepEqual(kotlinInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("Kotlin fallback hash inputs = %v; want exactly vectors.json", kotlinInputs)
+	}
+	perlInputs := repositoryInputsForPackage("perl/historical-web")
+	if !reflect.DeepEqual(perlInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("Perl fallback hash inputs = %v; want exactly vectors.json", perlInputs)
+	}
+	luaInputs := repositoryInputsForPackage("lua/historical_web")
+	if !reflect.DeepEqual(luaInputs, []string{historicalWebVectorsPath}) {
+		t.Fatalf("Lua fallback hash inputs = %v; want exactly vectors.json", luaInputs)
 	}
 	root := t.TempDir()
 	packageRoot := filepath.Join(root, "code", "packages", "go", "historical-web")
@@ -79,6 +195,13 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if err := os.WriteFile(vector, []byte("initial\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	paragraphs := filepath.Join(root, filepath.FromSlash(historicalWebHTML2ParagraphsPath))
+	if err := os.MkdirAll(filepath.Dir(paragraphs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paragraphs, []byte("initial paragraphs\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "go/historical-web", Language: "go", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
@@ -87,12 +210,29 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if err := os.WriteFile(vector, []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	afterVectors, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before == after {
-		t.Fatal("editing vectors.json did not change the Go package hash")
+	if before == afterVectors {
+		t.Fatal("editing HWEB-00 vectors.json did not change the Go package hash")
+	}
+	if err := os.WriteFile(vector, []byte("initial\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	beforeParagraphs, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paragraphs, []byte("changed paragraphs\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterParagraphs, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeParagraphs == afterParagraphs {
+		t.Fatal("editing HWEB-06 vectors.json did not change the Go package hash")
 	}
 
 	checkout := toolchainFixtureRepoRoot(t)
@@ -102,27 +242,78 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	packages[3].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/historical-web"))
 	packages[4].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/test-bootstrap"))
 	packages[5].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/test-bootstrap"))
+	packages[6].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/historical_web"))
+	packages[7].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/test_bootstrap"))
+	packages[8].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/historical-web"))
+	packages[9].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/iso-harness"))
+	packages[10].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/test-bootstrap"))
+	packages[11].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/bounded-json"))
+	packages[12].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/historical-web"))
+	packages[13].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/bounded-json"))
+	packages[14].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/test-bootstrap"))
+	packages[15].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/historical-web"))
+	packages[16].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/test-bootstrap"))
+	packages[17].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/historical-web"))
+	packages[18].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/test-bootstrap"))
+	packages[19].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/historical-web"))
+	packages[20].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/test-bootstrap"))
+	packages[21].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/historical-web"))
+	packages[22].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/test-bootstrap"))
+	packages[23].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/historical-web"))
+	packages[24].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/test-bootstrap"))
+	packages[25].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/historical_web"))
+	packages[26].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/test_bootstrap"))
+	packages[27].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/elixir/historical_web"))
+	packages[28].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/haskell/historical-web"))
+	packages[29].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/historical-web"))
+	packages[30].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/test-bootstrap"))
+	packages[31].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/dart/historical-web"))
+	packages[32].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/swift/historical-web"))
 	graph, err := buildKilnLegacyGraph(packages, checkout)
 	if err != nil {
 		t.Fatalf("build Kiln graph: %v", err)
 	}
-	foundGo, foundRust, foundTypeScript := false, false, false
+	foundGo, foundRust, foundTypeScript, foundRuby, foundC, foundCPP, foundCSharp, foundFSharp, foundJava, foundKotlin, foundPerl, foundLua, foundElixir := false, false, false, false, false, false, false, false, false, false, false, false, false
 	for _, node := range graph.Packages {
-		if node.Name != "go/historical-web" && node.Name != "rust/historical-web" && node.Name != "typescript/historical-web" {
+		if node.Name != "go/historical-web" && node.Name != "rust/historical-web" && node.Name != "typescript/historical-web" && node.Name != "ruby/historical_web" && node.Name != "c/historical-web" && node.Name != "cpp/historical-web" && node.Name != "csharp/historical-web" && node.Name != "fsharp/historical-web" && node.Name != "java/historical-web" && node.Name != "kotlin/historical-web" && node.Name != "perl/historical-web" && node.Name != "lua/historical_web" && node.Name != "elixir/historical_web" {
 			continue
 		}
-		if !reflect.DeepEqual(node.RepoInputs, []string{historicalWebVectorsPath}) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
-			t.Fatalf("Kiln inputs for %s = %v, globs = %v, unknown = %v; want only vectors.json", node.Name, node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown)
+		wantNodeInputs := []string{historicalWebVectorsPath}
+		if node.Name == "go/historical-web" {
+			wantNodeInputs = []string{historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
+		}
+		if !reflect.DeepEqual(node.RepoInputs, wantNodeInputs) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
+			t.Fatalf("Kiln inputs for %s = %v, globs = %v, unknown = %v; want %v", node.Name, node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantNodeInputs)
 		}
 		if node.Name == "go/historical-web" {
 			foundGo = true
 		} else if node.Name == "rust/historical-web" {
 			foundRust = true
-		} else {
+		} else if node.Name == "typescript/historical-web" {
 			foundTypeScript = true
+		} else if node.Name == "ruby/historical_web" {
+			foundRuby = true
+		} else if node.Name == "c/historical-web" {
+			foundC = true
+		} else if node.Name == "cpp/historical-web" {
+			foundCPP = true
+		} else if node.Name == "csharp/historical-web" {
+			foundCSharp = true
+		} else if node.Name == "fsharp/historical-web" {
+			foundFSharp = true
+		} else if node.Name == "java/historical-web" {
+			foundJava = true
+		} else if node.Name == "kotlin/historical-web" {
+			foundKotlin = true
+		} else if node.Name == "perl/historical-web" {
+			foundPerl = true
+		} else if node.Name == "lua/historical_web" {
+			foundLua = true
+		} else {
+			foundElixir = true
 		}
 	}
-	if !foundGo || !foundRust || !foundTypeScript {
-		t.Fatalf("Kiln graph missing historical-web nodes: Go=%v Rust=%v TypeScript=%v", foundGo, foundRust, foundTypeScript)
+	if !foundGo || !foundRust || !foundTypeScript || !foundRuby || !foundC || !foundCPP || !foundCSharp || !foundFSharp || !foundJava || !foundKotlin || !foundPerl || !foundLua || !foundElixir {
+		t.Fatalf("Kiln graph missing historical-web nodes: Go=%v Rust=%v TypeScript=%v Ruby=%v C=%v C++=%v C#=%v F#=%v Java=%v Kotlin=%v Perl=%v Lua=%v Elixir=%v", foundGo, foundRust, foundTypeScript, foundRuby, foundC, foundCPP, foundCSharp, foundFSharp, foundJava, foundKotlin, foundPerl, foundLua, foundElixir)
 	}
 }

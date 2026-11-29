@@ -94,3 +94,6 @@ On the wire side, add the HTTP/1.0 request/status lines and headers described
 in [RFC 1945](https://www.rfc-editor.org/rfc/rfc1945) and the repository's
 [HTTP/1.0 parser spec](NET04-http1.0-parser.md), then proceed to HTTP/1.1.
 RFC 1945 is Informational and records the HTTP/1.0 protocol already in use.
+
+See [HWEB21](HWEB21-historical-web-support.md) for the supported library
+matrix, runnable profile comparisons, and bounded host-target roadmap.

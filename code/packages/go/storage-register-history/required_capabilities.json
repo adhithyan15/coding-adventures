@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-register-history",
+  "capabilities": [],
+  "justification": "The package searches bounded value histories with local Go data and the pure client-interval order checker."
+}

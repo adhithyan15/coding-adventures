@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+
 	branchpredictor "github.com/adhithyan15/coding-adventures/code/packages/go/branch-predictor"
 	"github.com/adhithyan15/coding-adventures/code/packages/go/cache"
 	"github.com/adhithyan15/coding-adventures/code/packages/go/clock"
@@ -95,6 +97,63 @@ type Core struct {
 
 	// flushCount tracks total pipeline flush cycles.
 	flushCount int
+
+	// preciseWordMemory is an explicit opt-in policy used by the bounded
+	// RISC-V adapter. The default core retains legacy MEM-time effects.
+	preciseWordMemory         bool
+	preciseWordMemoryLatency  int
+	pendingStores             []pendingPreciseStore
+	pendingMemory             *pendingPreciseMemoryRequest
+	memoryRequestEvents       []PreciseMemoryRequestEvent
+	nextMemoryRequestSequence uint64
+	storeReceipts             []PreciseStoreReceipt
+	preciseFault              *cpupipeline.PreciseFault
+}
+
+type pendingPreciseStore struct {
+	pc      int
+	address uint32
+	value   uint32
+}
+
+type pendingPreciseMemoryRequest struct {
+	token               *cpupipeline.PipelineToken
+	remainingWaitCycles int
+	loadValue           int
+	isLoad              bool
+	eventIndex          int
+}
+
+// PreciseStoreReceipt records a flat-RAM store when its instruction reaches
+// the opt-in WB commit boundary.
+type PreciseStoreReceipt struct {
+	PC      int
+	Address uint32
+	Value   uint32
+	Cycle   int
+}
+
+// PreciseMemoryRequestEvent records one dynamic precise D-MEM request. A
+// completed store event means the timing request became ready; the store's
+// architectural write and receipt still occur later at WB.
+type PreciseMemoryRequestEvent struct {
+	Sequence        uint64
+	PC              int
+	Access          string
+	Address         uint32
+	IssueCycle      int
+	WaitCycles      []int
+	Completed       bool
+	CompletionCycle int
+}
+
+type preciseFaultResult struct {
+	fault cpupipeline.PreciseFault
+	ok    bool
+}
+
+type preciseStoreReceiptsResult struct {
+	receipts []PreciseStoreReceipt
 }
 
 // NewCore creates a fully-wired processor core from the given configuration
@@ -178,6 +237,99 @@ func NewCore(config CoreConfig, decoder ISADecoder) (*Core, error) {
 	return result, err
 }
 
+// EnablePreciseWordMemory opts this core into checked, retirement-ordered
+// aligned word accesses. It is intentionally explicit and must be called
+// before the first pipeline cycle. The mode is supported only by the classic
+// IF/ID/EX/MEM/WB topology; default Core construction is unchanged.
+func (c *Core) EnablePreciseWordMemory() error {
+	latencyCycles := c.config.DataMemoryLatencyCycles
+	if latencyCycles == 0 {
+		latencyCycles = 1
+	}
+	return c.EnablePreciseWordMemoryWithLatency(latencyCycles)
+}
+
+// EnablePreciseWordMemoryWithLatency opts this core into precise flat-RAM
+// word accesses with a deterministic D-MEM service latency. A latency of one
+// preserves the synchronous MEM-entry behavior; larger values add exactly
+// latency-1 wait cycles. This must be enabled before the first pipeline step.
+func (c *Core) EnablePreciseWordMemoryWithLatency(latencyCycles int) error {
+	_, err := StartNew[struct{}]("core.Core.EnablePreciseWordMemory", struct{}{},
+		func(op *Operation[struct{}], rf *ResultFactory[struct{}]) *OperationResult[struct{}] {
+			if latencyCycles < 1 {
+				return rf.Fail(struct{}{}, errors.New("precise D-MEM latency must be at least one cycle"))
+			}
+			if c.cycle != 0 || c.pipeline.Stats().TotalCycles != 0 {
+				return rf.Fail(struct{}{}, errors.New("precise word memory must be enabled before stepping the core"))
+			}
+			if !c.config.HazardDetection {
+				return rf.Fail(struct{}{}, errors.New("precise word memory requires hazard detection to be enabled"))
+			}
+			pipelineConfig := c.config.Pipeline
+			if len(pipelineConfig.Stages) == 0 {
+				pipelineConfig = cpupipeline.Classic5Stage()
+			}
+			want := []cpupipeline.StageCategory{
+				cpupipeline.StageFetch, cpupipeline.StageDecode, cpupipeline.StageExecute,
+				cpupipeline.StageMemory, cpupipeline.StageWriteback,
+			}
+			if len(pipelineConfig.Stages) != len(want) {
+				return rf.Fail(struct{}{}, errors.New("precise word memory requires the classic five-stage pipeline"))
+			}
+			for index, stage := range pipelineConfig.Stages {
+				if stage.Category != want[index] {
+					return rf.Fail(struct{}{}, errors.New("precise word memory requires the classic IF/ID/EX/MEM/WB stage order"))
+				}
+			}
+			c.preciseWordMemory = true
+			c.preciseWordMemoryLatency = latencyCycles
+			c.config.DataMemoryLatencyCycles = latencyCycles
+			return rf.Generate(true, false, struct{}{})
+		}).GetResult()
+	return err
+}
+
+// PreciseFaultOutcome returns a copy of the terminal selected data fault, if
+// precise word memory is enabled and a faulting token has reached WB.
+func (c *Core) PreciseFaultOutcome() (cpupipeline.PreciseFault, bool) {
+	result, _ := StartNew[preciseFaultResult]("core.Core.PreciseFaultOutcome", preciseFaultResult{},
+		func(op *Operation[preciseFaultResult], rf *ResultFactory[preciseFaultResult]) *OperationResult[preciseFaultResult] {
+			if c.preciseFault == nil {
+				return rf.Generate(true, false, preciseFaultResult{})
+			}
+			return rf.Generate(true, false, preciseFaultResult{fault: *c.preciseFault, ok: true})
+		}).GetResult()
+	return result.fault, result.ok
+}
+
+// PreciseStoreReceipts returns caller-owned copies of successful opt-in WB
+// store commits. The default MEM-time path does not emit these receipts.
+func (c *Core) PreciseStoreReceipts() []PreciseStoreReceipt {
+	result, _ := StartNew[preciseStoreReceiptsResult]("core.Core.PreciseStoreReceipts", preciseStoreReceiptsResult{},
+		func(op *Operation[preciseStoreReceiptsResult], rf *ResultFactory[preciseStoreReceiptsResult]) *OperationResult[preciseStoreReceiptsResult] {
+			return rf.Generate(true, false, preciseStoreReceiptsResult{
+				receipts: append([]PreciseStoreReceipt(nil), c.storeReceipts...),
+			})
+		}).GetResult()
+	return result.receipts
+}
+
+// PreciseMemoryRequestEvents returns caller-owned request timing evidence in
+// issue order. Wait cycles and completion cycles are observed separately from
+// the precise WB store-commit boundary.
+func (c *Core) PreciseMemoryRequestEvents() []PreciseMemoryRequestEvent {
+	result, _ := StartNew[[]PreciseMemoryRequestEvent]("core.Core.PreciseMemoryRequestEvents", nil,
+		func(op *Operation[[]PreciseMemoryRequestEvent], rf *ResultFactory[[]PreciseMemoryRequestEvent]) *OperationResult[[]PreciseMemoryRequestEvent] {
+			events := make([]PreciseMemoryRequestEvent, len(c.memoryRequestEvents))
+			for index, event := range c.memoryRequestEvents {
+				events[index] = event
+				events[index].WaitCycles = append([]int(nil), event.WaitCycles...)
+			}
+			return rf.Generate(true, false, events)
+		}).GetResult()
+	return result
+}
+
 // buildCacheHierarchy creates the L1I, L1D, and optional L2 caches.
 func (c *Core) buildCacheHierarchy(config CoreConfig, memLatency int) *cache.CacheHierarchy {
 	l1iCfg := config.L1ICache
@@ -226,8 +378,11 @@ func (c *Core) decodeCallback(raw int, token *cpupipeline.PipelineToken) *cpupip
 // executeCallback is called by the pipeline's EX stage.
 func (c *Core) executeCallback(token *cpupipeline.PipelineToken) *cpupipeline.PipelineToken {
 	result := c.decoder.Execute(token, c.regFile)
+	if c.preciseWordMemory && (result.MemRead || result.MemWrite) {
+		result.PreciseFault = c.checkPreciseWordAccess(result)
+	}
 
-	if result.IsBranch {
+	if result.IsBranch && result.PreciseFault == nil {
 		c.predictor.Update(result.PC, result.BranchTaken, result.BranchTarget)
 		if result.BranchTaken {
 			c.btb.Update(result.PC, result.BranchTarget, "conditional")
@@ -239,6 +394,61 @@ func (c *Core) executeCallback(token *cpupipeline.PipelineToken) *cpupipeline.Pi
 
 // memoryCallback is called by the pipeline's MEM stage.
 func (c *Core) memoryCallback(token *cpupipeline.PipelineToken) *cpupipeline.PipelineToken {
+	if c.preciseWordMemory {
+		if token.PreciseFault != nil {
+			return token
+		}
+		address := uint32(token.ALUResult)
+		loadValue := 0
+		if token.MemRead {
+			c.cacheHierarchy.Read(int(address), false, c.cycle)
+			if value, ok := c.pendingStoreValue(address); ok {
+				loadValue = int(value)
+			} else {
+				loadValue = c.memCtrl.ReadWord(int(address))
+			}
+			if c.preciseWordMemoryLatency <= 1 {
+				token.MemData = loadValue
+				token.WriteData = token.MemData
+			}
+		} else if token.MemWrite {
+			if len(c.pendingStores) >= 2 {
+				panic("precise store intent queue exceeded classic pipeline bound")
+			}
+			c.pendingStores = append(c.pendingStores, pendingPreciseStore{
+				pc: token.PC, address: address, value: uint32(token.WriteData),
+			})
+		}
+		if (token.MemRead || token.MemWrite) && c.preciseWordMemoryLatency > 1 {
+			if c.pendingMemory != nil {
+				panic("precise D-MEM issued a second request before the first completed")
+			}
+		}
+		if token.MemRead || token.MemWrite {
+			access := "load"
+			if token.MemWrite {
+				access = "store"
+			}
+			c.nextMemoryRequestSequence++
+			event := PreciseMemoryRequestEvent{
+				Sequence: c.nextMemoryRequestSequence, PC: token.PC, Access: access,
+				Address: address, IssueCycle: c.cycle, CompletionCycle: -1,
+			}
+			if c.preciseWordMemoryLatency <= 1 {
+				event.Completed = true
+				event.CompletionCycle = c.cycle
+			}
+			eventIndex := len(c.memoryRequestEvents)
+			c.memoryRequestEvents = append(c.memoryRequestEvents, event)
+			if c.preciseWordMemoryLatency > 1 {
+				c.pendingMemory = &pendingPreciseMemoryRequest{
+					token: token, remainingWaitCycles: c.preciseWordMemoryLatency - 1,
+					loadValue: loadValue, isLoad: token.MemRead, eventIndex: eventIndex,
+				}
+			}
+		}
+		return token
+	}
 	if token.MemRead {
 		c.cacheHierarchy.Read(token.ALUResult, false, c.cycle)
 		token.MemData = c.memCtrl.ReadWord(token.ALUResult)
@@ -253,9 +463,80 @@ func (c *Core) memoryCallback(token *cpupipeline.PipelineToken) *cpupipeline.Pip
 
 // writebackCallback is called by the pipeline's WB stage.
 func (c *Core) writebackCallback(token *cpupipeline.PipelineToken) {
+	if token.PreciseFault != nil {
+		fault := *token.PreciseFault
+		c.preciseFault = &fault
+		return
+	}
+	if c.preciseWordMemory && token.MemWrite {
+		c.commitPreciseStore(token)
+		return
+	}
 	if token.RegWrite && token.Rd >= 0 {
 		c.regFile.Write(token.Rd, token.WriteData)
 	}
+}
+
+func (c *Core) checkPreciseWordAccess(token *cpupipeline.PipelineToken) *cpupipeline.PreciseFault {
+	access := "load"
+	unsupported := token.Opcode != "lw"
+	if token.MemWrite {
+		access = "store"
+		unsupported = token.Opcode != "sw"
+	}
+	address := uint32(token.ALUResult)
+	fault := &cpupipeline.PreciseFault{
+		PC: token.PC, RawInstruction: uint32(token.RawInstruction),
+		Access: access, Address: address, Width: 4,
+	}
+	if unsupported {
+		fault.Cause = "unsupported_memory_operation"
+		return fault
+	}
+	if address%4 != 0 {
+		if access == "load" {
+			fault.Cause = "load_address_misaligned"
+		} else {
+			fault.Cause = "store_address_misaligned"
+		}
+		return fault
+	}
+	if uint64(address)+4 > uint64(c.memCtrl.MemorySize()) {
+		if access == "load" {
+			fault.Cause = "load_access_fault"
+		} else {
+			fault.Cause = "store_access_fault"
+		}
+		return fault
+	}
+	return nil
+}
+
+func (c *Core) pendingStoreValue(address uint32) (uint32, bool) {
+	for i := len(c.pendingStores) - 1; i >= 0; i-- {
+		if c.pendingStores[i].address == address {
+			return c.pendingStores[i].value, true
+		}
+	}
+	return 0, false
+}
+
+func (c *Core) commitPreciseStore(token *cpupipeline.PipelineToken) {
+	if len(c.pendingStores) == 0 {
+		panic("precise store reached WB without a pending MEM intent")
+	}
+	intent := c.pendingStores[0]
+	address := uint32(token.ALUResult)
+	value := uint32(token.WriteData)
+	if intent.pc != token.PC || intent.address != address || intent.value != value {
+		panic("precise store WB token does not match oldest pending MEM intent")
+	}
+	c.cacheHierarchy.Write(int(address), []int{int(value & 0xff)}, c.cycle)
+	c.memCtrl.WriteWord(int(address), int(value))
+	c.storeReceipts = append(c.storeReceipts, PreciseStoreReceipt{
+		PC: token.PC, Address: address, Value: value, Cycle: c.cycle,
+	})
+	c.pendingStores = c.pendingStores[1:]
 }
 
 // hazardCallback is called at the start of each cycle to check for hazards.
@@ -267,6 +548,7 @@ func (c *Core) hazardCallback(stages []*cpupipeline.PipelineToken) cpupipeline.H
 	}
 
 	var ifTok, idTok, exTok, memTok *cpupipeline.PipelineToken
+	idStageIndex, exStageIndex, memStageIndex := -1, -1, -1
 	for i, stage := range pipelineCfg.Stages {
 		if i >= numStages {
 			break
@@ -279,21 +561,60 @@ func (c *Core) hazardCallback(stages []*cpupipeline.PipelineToken) cpupipeline.H
 			}
 		case cpupipeline.StageDecode:
 			idTok = tok
+			idStageIndex = i
 		case cpupipeline.StageExecute:
 			if exTok == nil {
 				exTok = tok
+				exStageIndex = i
 			}
 		case cpupipeline.StageMemory:
 			if memTok == nil {
 				memTok = tok
+				memStageIndex = i
 			}
 		}
 	}
+	if c.preciseWordMemory && c.pendingMemory != nil {
+		if memTok != c.pendingMemory.token {
+			panic("precise D-MEM pending request is detached from its MEM token")
+		}
+		if c.pendingMemory.remainingWaitCycles > 0 {
+			c.pendingMemory.remainingWaitCycles--
+			event := &c.memoryRequestEvents[c.pendingMemory.eventIndex]
+			event.WaitCycles = append(event.WaitCycles, c.cycle)
+			if c.pendingMemory.remainingWaitCycles == 0 && c.pendingMemory.isLoad {
+				c.pendingMemory.token.MemData = c.pendingMemory.loadValue
+				c.pendingMemory.token.WriteData = c.pendingMemory.loadValue
+			}
+			if c.pendingMemory.remainingWaitCycles == 0 {
+				event.Completed = true
+				event.CompletionCycle = c.cycle
+			}
+			c.stallCount++
+			return cpupipeline.HazardResponse{
+				Action: cpupipeline.HazardMemoryWait, MemoryWaitStageIndex: memStageIndex,
+			}
+		}
+		// Completion was recorded at the end of the final held cycle. Remove
+		// the request before resolving normal hazards or a younger precise fault.
+		c.pendingMemory = nil
+	}
+	if c.preciseWordMemory && exTok != nil && exTok.PreciseFault != nil {
+		return cpupipeline.HazardResponse{
+			Action: cpupipeline.HazardPreciseFault, PreciseFaultStageIndex: exStageIndex,
+		}
+	}
 
-	ifSlot := tokenToSlot(ifTok)
-	idSlot := tokenToSlot(idTok)
-	exSlot := tokenToSlot(exTok)
-	memSlot := tokenToSlot(memTok)
+	zeroRegister := -1
+	if convention, ok := c.decoder.(interface{ ZeroRegisterIndex() (int, bool) }); ok {
+		if index, enabled := convention.ZeroRegisterIndex(); enabled {
+			zeroRegister = index
+		}
+	}
+	ifSlot := tokenToSlot(ifTok, zeroRegister, cpupipeline.StageFetch)
+	idSlot := tokenToSlot(idTok, zeroRegister, cpupipeline.StageDecode)
+	exSlot := tokenToSlot(exTok, zeroRegister, cpupipeline.StageExecute)
+	memSlot := tokenToSlot(memTok, zeroRegister, cpupipeline.StageMemory)
 
 	result := c.hazardUnit.Check(ifSlot, idSlot, exSlot, memSlot)
 
@@ -304,7 +625,16 @@ func (c *Core) hazardCallback(stages []*cpupipeline.PipelineToken) cpupipeline.H
 	switch result.Action {
 	case hazarddetection.ActionStall:
 		response.Action = cpupipeline.HazardStall
-		response.StallStages = result.StallCycles
+		// The hazard detector reports a duration, while the pipeline API uses
+		// StallStages as the bubble insertion index. For a load-use dependency,
+		// hold ID and inject the bubble at the first execute stage.
+		response.StallStages = 1
+		for i, stage := range pipelineCfg.Stages {
+			if stage.Category == cpupipeline.StageExecute {
+				response.StallStages = i
+				break
+			}
+		}
 		c.stallCount++
 
 	case hazarddetection.ActionFlush:
@@ -325,6 +655,10 @@ func (c *Core) hazardCallback(stages []*cpupipeline.PipelineToken) cpupipeline.H
 			response.ForwardValue = *result.ForwardedValue
 		}
 		response.ForwardSource = result.ForwardedFrom
+		response.ForwardedOperands = c.typedForwardedOperands(result.ForwardedOperands)
+		if len(response.ForwardedOperands) > 0 {
+			response.ForwardedOperandsStageIndex = &idStageIndex
+		}
 		c.forwardCount++
 
 	case hazarddetection.ActionForwardFromMEM:
@@ -333,6 +667,10 @@ func (c *Core) hazardCallback(stages []*cpupipeline.PipelineToken) cpupipeline.H
 			response.ForwardValue = *result.ForwardedValue
 		}
 		response.ForwardSource = result.ForwardedFrom
+		response.ForwardedOperands = c.typedForwardedOperands(result.ForwardedOperands)
+		if len(response.ForwardedOperands) > 0 {
+			response.ForwardedOperandsStageIndex = &idStageIndex
+		}
 		c.forwardCount++
 	}
 
@@ -355,7 +693,32 @@ func (c *Core) predictCallback(pc int) int {
 }
 
 // tokenToSlot converts a PipelineToken to a hazard-detection PipelineSlot.
-func tokenToSlot(tok *cpupipeline.PipelineToken) hazarddetection.PipelineSlot {
+// typedForwardedOperands opts only decoders that advertise typed source
+// consumption into the new metadata path; generic decoders retain their old
+// scalar-only behavior.
+func (c *Core) typedForwardedOperands(records []hazarddetection.ForwardedOperand) []cpupipeline.ForwardedOperand {
+	if !c.config.Forwarding {
+		return nil
+	}
+	consumer, ok := c.decoder.(interface{ SupportsTypedOperandForwarding() bool })
+	if !ok || !consumer.SupportsTypedOperandForwarding() {
+		return nil
+	}
+	forwarded := make([]cpupipeline.ForwardedOperand, 0, len(records))
+	for _, record := range records {
+		operand := cpupipeline.SourceOperand(record.SourceIndex)
+		if operand != cpupipeline.SourceOperand1 && operand != cpupipeline.SourceOperand2 {
+			continue
+		}
+		forwarded = append(forwarded, cpupipeline.ForwardedOperand{
+			Operand: operand, Register: record.SourceRegister,
+			Value: record.Value, SourceStage: record.SourceStage,
+		})
+	}
+	return forwarded
+}
+
+func tokenToSlot(tok *cpupipeline.PipelineToken, zeroRegister int, stage cpupipeline.StageCategory) hazarddetection.PipelineSlot {
 	if tok == nil || tok.IsBubble {
 		return hazarddetection.PipelineSlot{Valid: false}
 	}
@@ -366,25 +729,26 @@ func tokenToSlot(tok *cpupipeline.PipelineToken) hazarddetection.PipelineSlot {
 		IsBranch: tok.IsBranch,
 		MemRead:  tok.MemRead,
 		MemWrite: tok.MemWrite,
-		UsesALU:  true,
+		// The ALU is used at EX. A decoded token in ID only names its
+		// operation; marking it as a simultaneous ALU user invents a structural
+		// conflict with the older instruction currently executing.
+		UsesALU: stage == cpupipeline.StageExecute,
 	}
 
 	if tok.Rs1 >= 0 {
 		slot.SourceRegs = append(slot.SourceRegs, tok.Rs1)
+		slot.SourceIndices = append(slot.SourceIndices, 0)
 	}
 	if tok.Rs2 >= 0 {
 		slot.SourceRegs = append(slot.SourceRegs, tok.Rs2)
+		slot.SourceIndices = append(slot.SourceIndices, 1)
 	}
 
-	if tok.Rd >= 0 && tok.RegWrite {
+	if tok.Rd >= 0 && tok.Rd != zeroRegister && tok.RegWrite {
 		slot.DestReg = hazarddetection.IntPtr(tok.Rd)
-		if tok.ALUResult != 0 || tok.WriteData != 0 {
-			val := tok.ALUResult
-			if tok.WriteData != 0 {
-				val = tok.WriteData
-			}
-			slot.DestValue = hazarddetection.IntPtr(val)
-		}
+		// The core invokes this callback only for EX/MEM/WB stage contents.
+		// WriteData is the executed result there and may legitimately be zero.
+		slot.DestValue = hazarddetection.IntPtr(tok.WriteData)
 	}
 
 	if tok.IsBranch {

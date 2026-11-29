@@ -1,0 +1,273 @@
+# TLS foundations backlog
+
+This shard tracks a repository-owned, auditable TLS 1.3 implementation path
+across the repository's 18 language lanes. Its 18 `TLS-Fxx` rows below are
+protocol milestones, not language lanes. This is a planning and gap record,
+not an implementation or an assurance claim.
+The existing [`tls-platform`](../tls-platform.md) contract deliberately delegates
+cryptography and certificate verification to operating-system providers; this
+backlog describes a separate, future Rust implementation that could eventually
+sit behind a transport seam. It does not change that platform contract or
+authorize production use.
+
+## Protocol and evidence policy
+
+Use [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846.html) as the current TLS
+1.3 specification baseline; it obsoletes
+[RFC 8446](https://www.rfc-editor.org/rfc/rfc8446.html). Record the exact
+edition and relevant sections in each future spec and fixture manifest. RFC
+8446 may be cited for historical context or when an RFC
+9846 section explicitly references it, but must not silently remain the
+normative baseline. Every future profile/spec must include an RFC 9846 §9
+compliance table. In the absence of a published application profile that says
+otherwise, §9.1 requires `TLS_AES_128_GCM_SHA256`, signature support for
+`rsa_pkcs1_sha256` (certificates), `rsa_pss_rsae_sha256` (CertificateVerify
+and certificates), and `ecdsa_secp256r1_sha256`, and `secp256r1` key exchange;
+it recommends `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, and
+X25519. Section 9.2 requires support for `supported_versions`, `cookie`,
+`signature_algorithms`, `signature_algorithms_cert`, `supported_groups`,
+`key_share`, and `server_name`, with conditional send/use requirements for
+the applicable features. Deviations from §9 SHOULD recommendations require a
+written profile rationale and review. The initial no-PSK pilot below is
+deliberately a bounded profile and does not claim a generally TLS-compliant
+endpoint. Queue a
+server and full declared-profile milestone before any endpoint/compliance
+claim; document any application-profile exception rather than silently
+omitting an RFC §9 requirement.
+
+Keep [RFC 8448](https://www.rfc-editor.org/rfc/rfc8448.html) example traces as
+**illustrative examples with provenance**:
+record the RFC section, example/flight, source bytes or exact transcription,
+any transformations, and the expected comparison. They are useful for checking
+that a stated handshake example still parses and for teaching/debugging. They
+are not normative requirements, a complete conformance corpus, or a substitute
+for independently specified expected results. Label every 8448-derived fixture
+as such; distinguish it from vectors generated from normative algorithms and
+from independent implementation/interoperability evidence.
+
+No lane may claim constant-time behavior from source inspection alone. Each
+cryptographic implementation needs an explicit leakage/threat boundary, review
+of compiler and target assumptions, and a concrete validation plan. A passing
+fixture proves only the fixture's bounded case. Keep unsupported algorithms,
+extensions, groups, certificate forms, and platform behaviors explicit and
+fail closed. Do not imply complete TLS 1.3 support until the applicable
+conformance and interoperability scope is enumerated and met.
+
+## Milestone contract and status
+
+Each `TLS-Fxx` milestone is a bounded body of work, not a promise that the
+entire protocol is implementable in one change. A row that spans distinct
+specification, corpus, primitive, and composition changes must be split into
+separate row-sized PRs, with the milestone row retained as the parent/receipt
+index. `Proposed` means this shard makes no assurance claim. Reconcile actual
+packages, evidence, fetched `origin/main`, and open PRs before choosing work.
+Every implementation PR's definition of done (DoD) means:
+
+1. a normative, version-pinned spec states input/output bounds, validation,
+   errors, security boundary, and non-goals;
+2. a machine-readable fixture corpus has provenance per case, valid and invalid
+   controls, and an independent oracle or derivation; fixture runner behavior
+   is deterministic and fails closed;
+3. local tests cover boundary values, malformed encodings, and regression
+   cases, and CI runs the canonical corpus; reported test evidence names the
+   exact revision and commands;
+4. security review addresses secret lifetime, zeroization where applicable,
+   timing/leakage assumptions, parser/resource bounds, and unsafe/FFI boundary;
+5. remaining unsupported behavior and evidence limits are recorded. No
+   conformance claim exceeds the checked corpus and target matrix.
+
+## Language-lane evidence rollout
+
+VER04i defines the lanes as `rust`, `python`, `typescript`, `go`, `ruby`, `c`,
+`cpp`, `java`, `kotlin`, `csharp`, `fsharp`, `elixir`, `lua`, `perl`,
+`haskell`, `swift`, `dart`, and `ocaml`. These are 18 independent evidence
+consumers. The initial implementation/protocol pilot remains Rust-only; every
+other lane is a rollout item, not an inferred port. Use VER30's single canonical
+corpus/generator and lane-specific runners/manifests rather than maintaining 18
+independent fixture generators.
+
+| Rollout stage | Per-lane acceptance and honest label |
+|---|---|
+| A. Portable, required before lane promotion | The real exported TLS primitive/component is called through its lane binding against the canonical corpus; include canonical finite cases, malformed/negative controls, and sabotage proving the runner detects a wrong result. Re-derive expected outputs with an independent oracle outside the implementation under test. Write manifests from the actual run and verify them with the canonical report/check path. This proves only the enumerated behavior. |
+| B. Native, after A | Run that lane's PBT/fuzz engines against the same model and canonical `pbt-v1`/`fuzz-v1` controls where those engines are available. Record seeds, bounds and manifests. This is sampled evidence, not exhaustiveness. |
+| C. Proof, only when toolchain supports it | Use the real lane source-to-WIR lowering and WIR proof pipeline. Never hand-author or copy labels. Until a claim has the corresponding generated certificate, retain the actual non-Rust `unchecked` label. Do not call a sampled or finite corpus run `bounded(N)`; VER31 reserves `bounded(N)` for a checked certificate over every input through N. `exhaustive` requires the full finite domain and the qualifying report fields, and is currently unreachable through the canonical report gate. Use `proved`, `proved-to-isa`, or `proved-to-gate-level` only when the VER31 gate validates the exact certificate/evidence chain and required assumptions. VER04i currently says non-Rust proof labels are unchecked. |
+
+The 18-lane rollout order is Rust pilot, then one portable lane at a time using
+the VER04i conformance kit, then that lane's native rung, then proof only when
+its WIR frontend exists. F02's Python stdlib oracle replay is distinct from its
+Python public encoder implementation port; only the latter can count as a
+Python portable-lane API check. Track lane states as `not inventoried`,
+`planned`, `portable`, `native`, or `proof` with linked receipts, never as a
+TLS-support boolean. Initial inventory: Rust has existing implementation
+packages but requires evidence reconciliation; the other 17 lanes are
+`not inventoried` for TLS support until their real package/API and evidence are
+checked.
+
+## Existing Rust inventory and platform assumptions
+
+Fetched `origin/main` already contains many narrowly scoped `tls13-*` Rust
+packages, including `tls13-hkdf-label`, record/inner-plaintext/nonce and record
+protection, key schedule, handshake/message components, X25519, AES-GCM,
+ChaCha20-Poly1305, and a no-PSK server-flight path. This inventory is a
+discovery aid, not an acceptance receipt. The initial F17a client composition
+remains queued; the existing server-flight package is not itself an end-to-end
+handshake receipt. Before changing any milestone, map
+existing package specs, fixture corpora, tests, open PRs, and their limits into
+the row; preserve independent package boundaries and do not rewrite existing
+APIs to fit this roadmap. In particular, F01 closes specification/corpus/
+independent-evidence gaps around the existing encoder; it does not add another
+encoder, a decoder, or a public API.
+
+The current `tls-platform.md` describes Schannel on Windows 11/Server 2022,
+Network.framework on macOS, and OpenSSL FFI on Linux. These are design-level
+provider baselines only: supported macOS/Linux release minima and exact
+provider versions, exact compiler/toolchain versions,
+OpenSSL version/configuration, CPU/ISA assumptions, timing properties, root
+store behavior, clock policy, and CI target matrix remain to be pinned by
+evidence before any platform claim. The Rust in-memory pilot does not inherit
+these provider claims.
+
+## Composition gates and run-loop receipts
+
+VER04i controls finite evidence and labels per lane; do not turn a corpus pass
+into a timing or universal proof claim. VER29 applies only when one component
+assumes another component's published claim: pin the lower manifest/claim and
+digest, check exact operation coverage and failure paths, and keep unresolved
+links visible. VER30 supplies the per-language rollout and inventory discipline;
+do not create a parallel TLS evidence registry. VER31 is the release-tier
+computation and release gate: a TLS release needs its computed report, declared
+assumptions, exact reviewed bytes and all applicable floors. No publishing is
+authorized here, and VER00 §12.1 still blocks approval machinery. VER33's ADL
+algorithm profile remains a draft pending approval; do not treat its proof
+requirements as live before that approval.
+
+For each row-sized PR and after each merge, follow the central [VER delivery
+and prioritization run loop](../VER-BACKLOG.md#delivery-and-prioritization):
+reconcile fetched `origin/main` and open PRs; update this row with the merged
+commit, exact commands/CI run or evidence receipt, what it does not establish,
+and the next dependency. Preserve failed runs and unresolved assumptions; do
+not replace them with a successful retry without recording both.
+
+| Milestone | Bounded work | Prerequisites | Definition of done / evidence boundary | Status |
+|---|---|---|---|---|
+| TLS-F01 | Specify and evidence the existing Rust `tls13-hkdf-label` public encoding | Repository contains `code/packages/rust/tls13-hkdf-label`; reconcile the current API/implementation and RFC 9846 before scoping. This parent indexes two row-sized children; neither adds a decoder or replacement encoder. | Specify and fixture only the public `HkdfLabel` encoding. Labels are 1..=249 opaque bytes; context is 0..=255 bytes. Any u16 output length is valid for framing; distinguish its wire field from HKDF-Expand limit (`255 * HashLen`). Exact bytes, boundaries, error precedence, no-mutation controls, and independent derivation are required. Expansion/output-secret cases belong to F08/F12; no decode/round-trip requirement. | Proposed; children F01a/F01b below |
+| TLS-F01a | Normative spec for Rust `HkdfLabel` public encoding | TLS-F01 parent; existing Rust API and RFC 9846 §7.1 reconciliation. | Add [the encoding contract](../tls-hkdf-label-encoding.md) for exact wire bytes, limits, validation/error precedence, capacity and mutation behavior, public surface, mathematical model, and evidence boundaries. Docs only: no corpus, tests, proof, or tool-support claim. | Merged as PR #20271; exact merge and gates recorded below |
+| TLS-F01b | Canonical corpus and independent evidence for Rust encoder | Merged TLS-F01a contract. Portable Warrant `inout` adapter evidence is not available until existing CV2-S12 lands; this finite corpus does not depend on that tooling work. | Add one package-local versioned JSON corpus, independently derive expected bytes with a standard-library Python oracle, and replay the same records through the existing Rust public API. Include boundaries, constructor error precedence, buffer atomicity/tail preservation, and field-specific mutation controls. This finite corpus establishes only its listed cases. Warrant adapter work remains owned by CV2-S12; no duplicate Warrant request, decoder, API change, or proof claim. | Proposed; independent finite evidence; CV2-S12 remains an optional later Warrant path |
+| TLS-F02 | Second-lane API replay and portable fixture provenance | F01 corpus; Rust API and one additional public language API are needed. | Replay the corpus through the existing Rust public encoder and an actual second-lane public implementation (start with a Python public encoder port); compare both against independently derived expected bytes. Python stdlib may separately replay/reference-check expected fixture records, but label that as oracle/reference replay, not TLS lane implementation evidence. Verify corpus digest/version and stable bounded diagnostics. This proves only the two APIs and cases exercised, not general cross-language TLS parity. | Proposed; depends on F01 |
+| TLS-F03 | Fixed-width integer and carry/borrow arithmetic | None; foundational math contract before field/curve code. | Split into specification/evidence and later implementation children. No general arbitrary-precision API or claim about compiler-generated machine code. | In progress: F03a spec; F03b corpus/oracle; F03c implementation |
+| TLS-F03a | Normative fixed-width limb add-with-carry and subtract-with-borrow spec | F03; mathematical contract before field/curve work. | Add [the fixed-width limb arithmetic contract](../tls-fixed-width-limb-arithmetic.md) for `B = 2^w`, exact single-limb equations, little-endian chaining, range invariants, oracle and negative-control targets, neighboring package boundaries, and separate timing assumptions. Docs only; no fixtures, tests, implementation, generated proof, or timing claim. | Merged as PR #20284; exact merge and gates recorded below |
+| TLS-F03b | Finite evidence corpus and independent integer oracle | Merged F03a spec; no candidate API required for oracle validation. | Validate the independent arbitrary-integer oracle and pinned edge vectors before implementation exists using the [F03b fixture and checker](../data/tls-fixed-width-limb-arithmetic/README.md). Define deterministic 4/8-bit enumeration (512 additions and 512 subtractions at 4-bit; 131,072 of each at 8-bit) using compact domain/generator receipts rather than a required per-case dump; record provenance, exact counts, and oracle-checker negative controls. Add boundary-rich seeded 32/64-bit samples and multi-limb reconstruction. No candidate replay or proof claim; CI integration is staged with F03c. | Merged as PR #20288; exact merge and gates recorded below |
+| TLS-F03c | Initial Rust fixed-width limb add/sub candidate | Merged F03a/F03b; Rust width/intermediate contract and exact external corpus binding. | Implement the small public API in [the Rust package spec](../tls-fixed-width-limb-arithmetic-rust.md) at 4/8/32/64 bits with typed carry/borrow bits and checked operand bounds. Package BUILD checks the F03b oracle, then the actual public exports replay the pinned 4/8-bit exhaustive and 32/64-bit sampled receipts plus edge/chain vectors. Add candidate-output mutation controls and state the non-constant-time boundary. No field arithmetic or proof claim. | In progress |
+| TLS-F03d | Fixed-width limb source/model proof | F03c candidate and stable API; proof toolchain and explicit model boundary. | Separately state and check source-to-model correspondence or a kernel-checked refinement; report exact claims, assumptions, tool and generated evidence. No claim inherited from F03b finite evidence. | Proposed; after F03c |
+| TLS-F03e | Fixed-width wide multiplication and multiply-accumulate contract | F03a bounds plus selected word/implementation representation. | Specify exact widened-product/accumulator ranges and carry width before any field arithmetic consumes multiplication. Keep the operation and proof/evidence scope separate from add/sub. | Proposed; prerequisite to F04 multiplication |
+| TLS-F04 | Prime-field arithmetic for selected TLS groups | F03c and F03e; selected group and limb layout explicitly scoped. | Independently checked add/subtract/multiply/reduce/invert/square operations with canonical encoding, zero/noncanonical controls, arithmetic invariants, and target-specific timing review. Does not imply curve correctness. | Proposed; depends on F03c and F03e |
+| TLS-F05 | Required P-256 and recommended X25519 key exchange | F03-F04; selected implementation groups are explicit. P-256 is mandatory by RFC 9846 §9.1 absent an application-profile exception; X25519 is recommended. | Keep encoding rules distinct. For P-256, enforce the selected SEC1 encoding, canonical coordinates, on-curve and required subgroup/point checks with invalid-point controls. For X25519, implement RFC 7748 decoding/acceptance semantics, including permitted non-canonical u-coordinate inputs and all-zero shared-secret handling at the protocol boundary; do not apply P-256 rejection rules. Test against independent vectors and state exactly which group(s) the profile supports. No generic curve framework implied. | Proposed; depends on F03-F04 |
+| TLS-F06 | SHA-256 primitive boundary for TLS | Existing repository implementation inventory and API review. | Pin digest behavior and bounded streaming semantics; run applicable published vectors, chunking equivalence, empty/boundary cases, and negative API tests. Review aliasing/state reset. A hash vector suite is not collision-resistance proof. | Proposed |
+| TLS-F07 | HMAC-SHA-256 | F06. | Independent published vectors, key-length and message boundaries, verify/truncation rules where used, and constant-time tag comparison contract. Zeroization and key handling reviewed. | Proposed; depends on F06 |
+| TLS-F08 | HKDF Extract/Expand | F07; F01 encoding remains a separate tested serialization dependency for TLS use. | RFC algorithm vectors plus empty/maximum legal input cases; enforce output bound, label separation, and PRK/OKM handling. TLS-specific labels are composed only through F01. Does not establish handshake state correctness. | Proposed; depends on F01, F07 |
+| TLS-F09 | AES-GCM AEAD boundary | Existing AES primitive inventory; F03 as needed by implementation. | Published vectors, nonce/tag/AAD/ciphertext boundary cases, invalid-tag rejection with no plaintext release, nonce uniqueness ownership contract, and timing/side-channel review for supported targets. No claim that callers satisfy nonce policy automatically. | Proposed |
+| TLS-F10 | ChaCha20-Poly1305 AEAD boundary | Existing primitive inventory; F03 as needed. | Published vectors, counter/length boundaries, invalid-tag rejection with no plaintext release, nonce ownership contract, and target review. Does not imply TLS record integration. | Proposed |
+| TLS-F11 | Signature arithmetic/verification on typed keys | F06 and selected hash; typed public-key input is supplied by fixtures, not parsed from X.509. | Specify each scheme's verification encoding and bounds, with valid/invalid signatures, algorithm/key mismatch controls, and an independent oracle. First bounded slice may cover only the no-PSK pilot's certificate-verification schemes. RFC 9846 §9.1 mandatory certificate/CertificateVerify schemes remain tracked as a full-profile requirement. No certificate parsing or signing API is implied. | Proposed; depends on F06 |
+| TLS-F12 | TLS 1.3 key schedule and traffic-secret derivation | F01, F07-F08. Accepts an independently computed transcript-hash input; does not own transcript parsing or depend on AEAD. Initial pilot covers no-PSK only; PSK modes, resumption and 0-RTT are later separately scoped work. | Derive no-PSK early/handshake/master/application/exporter secrets from bounded input secrets and supplied transcript-hash bytes, with independently checked fixtures, labels and failure behavior. Keep PSK/resumption/early-data unsupported and fail closed in the pilot. RFC 8448 traces are supplemental. Record-traffic key/IV derivation, sequencing and AEAD remain in F16. No handshake parser/state-machine claim. | Proposed; depends on F01, F07-F08 |
+| TLS-F13 | Transcript hash, handshake encodings, and core state transitions | F06; F12 consumes the separately supplied digest input. | Bounded handshake message parser/encoder and transcript updates with canonical lengths, fragmentation-independent transcript bytes, illegal ordering and truncation controls, and state-transition table. Only listed messages/states supported. | Proposed; depends on F06 |
+| TLS-F14 | Key shares, supported groups, PSK modes, and negotiation policy | F05, F12-F13; only declared groups and modes. | Negotiation rejects duplicate, unsupported, malformed, or policy-forbidden inputs; test downgrade/selection controls and key-share validation. State extension and PSK identity limits. No resumption or 0-RTT claim unless separately specified. | Proposed; depends on F05, F12-F13 |
+| TLS-F15 | Certificate parsing, path validation, and server identity composition | Existing X.509/identity specs and implementation inventory; F11 typed-key verification is complete first. | Explicit DER/resource limits, path-building/trust-anchor policy, validity-time source, name constraints and identity rules; malformed certificate and chain fixtures; compose with `tls-server-identity` without upgrading SAN match to trust. No system-root parity claim absent per-platform evidence. This is a separate integration milestone after F11, so there is no F11/F15 dependency cycle. | Proposed; depends on F11 |
+| TLS-F16 | Traffic-key derivation, TLS record protection and alert handling | F09/F10, F12-F13. | Derive record traffic key/IV from traffic secrets; specify sequence/nonce derivation, AEAD associated data, limits/key updates and alert behavior; reject tampering, truncation, overflow, and wrong epoch. No application-data stream claim beyond tested record transitions. | Proposed; depends on F09-F10, F12-F13 |
+| TLS-F17 | Client/server handshake composition and platform boundary | F14-F16 and `tls-platform` contract reconciliation. | Split into row-sized child PRs: **F17a**, first no-PSK client handshake over deterministic in-memory transport (pilot only); **F17b**, server flight/peer composition; **F17c**, full declared-profile reconciliation and interoperability. Each child has bounded states/messages, time/resource limits, alerts and close/error behavior. F17a is not RFC-wide compliance; F17b/F17c must show §9 matrix including mandatory items and justified SHOULD deviations before an endpoint claim. No production claim follows from unit composition. | Proposed; depends on F14-F16 |
+| TLS-F18 | Wider conformance, differential and interoperability evidence | Declared profile in F17; 18 language rollout; independent implementations and platform matrix selected. | For every supported language lane, inherit VER04i Layer A portable corpus + sabotage controls, Layer B native `pbt-v1`/`fuzz-v1` where the lane has those engines, and Layer C only the actual bounded proof labels/evidence. Apply VER29 contract linking when composed packages assume lower claims; use VER30's per-lane rollout/inventory, not a parallel evidence registry. Compute any release tier with VER31; this backlog authorizes no publication, and VER00 §12.1 remains authoritative. VER33 is still draft: its ADL algorithm-profile gates are not in force until approved; then apply only to algorithms opting into that profile. Record OS/provider/compiler/target baselines and unresolved timing, trust-store, clock, and interoperability assumptions. Passing means only declared-profile conformance on named lanes/targets. | Proposed; depends on declared F17 profile and lane evidence |
+
+## Dependency and prioritization notes
+
+F01 is intentionally first: TLS uses a compact, independently testable encoding
+for HKDF labels, and the Rust encoder already exists. Its spec-first child F01a
+specifies the public encoding contract; F01b adds a provenance-bearing corpus
+and independent byte derivations. F01b must not add an encoder replacement,
+decoder, or API. The pre-existing Rust unit tests exercise encoding, including
+boundaries and output-buffer behavior; their presence is discovery context, not
+a corpus receipt. F02 then checks the canonical vectors against a real
+second-lane public API as well as a separate independent oracle replay. F03-F11
+establish mathematical and cryptographic leaves; F12-F16 compose secrets,
+handshake messages, identity, traffic keys, and records. F17a is the first
+no-PSK client composition, followed by server/full-profile children; F18 is the wider conformance phase. Independent
+leaves can proceed in parallel only after their chosen implementation and
+oracle dependencies are explicitly reconciled.
+
+F02 fixture-selection probe: a local synthetic diff changing only the canonical
+F01b `cases.json` selected both `rust/tls13-hkdf-label` through normal package
+path matching and `python/tls13-hkdf-label` through the exact repository-input
+registration. The emitted plan had 153 affected packages because the Rust
+crate's ordinary dependents were included; this is normal dependency
+propagation, not a TLS-wide evidence claim. A later optimization may scope this
+specific test-only corpus input and cache re-selection so it does not propagate
+through Rust dependents, but F02 does not change generic selector behavior.
+
+Backlog receipt: PR #20269 merged as squash commit
+`5bfd7a52089491bc2ca1b55fd3267389935ffd34` from reviewed head
+`795732ecd93594b4b77051b6f5ad99bacae03014`. The CI gate was run
+`46174216962` (job `141071389408`) and Books was run `46174217076`
+(job `141069232600`). This receipt records backlog integration only. It is
+not evidence for a TLS implementation or security claim.
+
+F01a receipt: PR #20271 merged as squash commit
+`6c43f7ad8bfa2131bdf0f9a2b6e5a71cbadf9afb`, matching reviewed head
+`b023621d51f58dc802a583111af580a7cc13affc`. CI gate `46175617982` / job
+`141085781368` and Books gate `46175617859` / job `141074021843` passed.
+Discovery: Warrant corpus v2 currently refuses `inout` at generator lowering
+until CV2-S12, already owned in the portable-Warrant backlog. Any later adapter
+path may need a separate borrowed-result reconciliation. F01b remains a finite
+JSON/oracle/Rust-test path independent of that tooling and makes no proof claim.
+
+F01b receipt: PR #20275 merged as squash commit
+`3baba5ad50d84fd2f9d597b7c50d5bf17d07ad8c`, matching reviewed head
+`744edc79df1af79f2e79ecbd3855eb35971d275e`. The exact CI gate run was
+`46181687947` / job `141100463904`; Books was `46181687909` / job
+`141092529204`. This receipt covers corpus and Rust API checks only. F02's
+Python implementation contract is recorded in
+[`tls13-hkdf-label-python.md`](../tls13-hkdf-label-python.md); fixture selection
+for both consumers must be proven through the repository's registered narrow
+external-input rules, or delivered as a separate dependency if that requires
+broader infrastructure work.
+
+F02 receipt: PR #20280 merged as squash commit
+`ecbbcd8c78188cbdd5ef7f685d92a1cda4357f54`, from reviewed head
+`1cdcc71a963c3b40007c48f964b8e26b25163b88`. CI gate `46186946376` / job
+`141113690799` and Books `46186946366` / job `141108933674` passed. This
+receipt records the second-lane encoder replay scope only; it does not establish
+F03 arithmetic behavior or any TLS conformance claim.
+
+F03a receipt: PR #20284 merged as squash commit
+`127bfe7757e0728ced6a0304b3ddc34854f50126` from exact reviewed head
+`963ca7ccef9bd9be6aafa8ff1891d64be4dbcf15`. CI gate `46189332928` / job
+`141118369891` and Books `46189332935` / job `141116396443` passed. This
+receipt covers the docs-only mathematical contract; it does not establish
+candidate behavior, generated proof, or timing properties.
+
+F03b receipt: PR #20288 merged as squash commit
+`4d3dd1bf0829117f3aaf6fc4bc91b585814bc5da`, matching reviewed head
+`74597576f4f7e2d630d4c81f370f3694e1d73896`. CI gate `46191862214` / job
+`141126325998` and Books gate `46191862161` / job `141124341203` passed. This
+receipt covers independent oracle validation, deterministic domain receipts,
+and pinned vectors; it does not test a candidate implementation.
+
+F03c coverage follow-up: PR #20337 at source head
+`973a834f08fc073f834bb4449bdb0a498517b1d6` failed Ubuntu CI run `46229751393`
+/ job `141244858717`: Tarpaulin measured 0.46% because its default ptrace scope
+included unrelated workspace files. The package BUILD now uses the LLVM engine
+and includes only `tls-limb-arithmetic/src/*` while running both library and
+integration targets; retain the 90% package source threshold. This is a
+coverage-selection correction, not a behavior or proof result.
+
+Portability follow-up, after the Rust replay: F03b's 64-bit JSON operands
+include values above `2^53 - 1`. Rust `serde_json`'s `u64` path preserves those
+values, but future JavaScript or other binary64-backed JSON consumers must use
+lossless decimal strings/hex or a lossless integer parser and include a boundary
+control. This is a later lane concern, not a change to the Rust corpus here.
+
+The current `tls-platform.md` describes OS-backed TLS and is not evidence for
+any lane above. `tls-server-identity.md` specifies a narrow already-decoded SAN
+matching primitive; it is not certificate parsing, path validation, or chain
+trust. Repository cryptography specifications such as
+[`msg-crypto-foundation.md`](../msg-crypto-foundation.md) are educational design
+material until a TLS lane explicitly maps an implementation and evidence to
+the relevant normative requirements. Keep those boundaries visible in future
+status updates.

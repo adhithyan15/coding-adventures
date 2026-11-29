@@ -53,6 +53,19 @@ export enum StageCategory {
   Writeback = "writeback",
 }
 
+export type SourceOperandName = "rs1" | "rs2";
+export type ForwardingStageName = "EX" | "MEM";
+
+export interface SourceOperandRef {
+  operand: SourceOperandName;
+  register: number;
+}
+
+export interface ForwardedOperand extends SourceOperandRef {
+  value: number;
+  sourceStage: ForwardingStageName;
+}
+
 // =========================================================================
 // PipelineStage -- definition of a single stage
 // =========================================================================
@@ -164,6 +177,10 @@ export interface PipelineToken {
   stageEntered: Record<string, number>;
   /** Which stage provided a forwarded value, if any. Empty string means none. */
   forwardedFrom: string;
+  /** Optional decoder opt-in to operand-indexed forwarding. */
+  forwardingMode?: "operand-indexed-v1";
+  /** Current-cycle typed bypasses for an opted-in decoder. */
+  forwardedOperands?: ForwardedOperand[];
 }
 
 /**
@@ -234,10 +251,13 @@ export function tokenToString(t: PipelineToken): string {
  */
 export function cloneToken(t: PipelineToken | null): PipelineToken | null {
   if (t === null) return null;
-  return {
+  const clone: PipelineToken = {
     ...t,
     stageEntered: { ...t.stageEntered },
   };
+  if (t.forwardedOperands === undefined) delete clone.forwardedOperands;
+  else clone.forwardedOperands = t.forwardedOperands.map((operand) => ({ ...operand }));
+  return clone;
 }
 
 // =========================================================================
@@ -403,6 +423,12 @@ export interface HazardResponse {
   flushCount: number;
   /** Correct PC to fetch from after a flush. */
   redirectPC: number;
+  /** Stage index at which to insert the bubble; independent of wait count. */
+  stallInsertionStageIndex?: number;
+  /** Typed bypasses to replace on a decoded token. */
+  forwardedOperands?: ForwardedOperand[];
+  /** Decode-stage index of the checked typed consumer. */
+  forwardedOperandsStageIndex?: number;
 }
 
 /**

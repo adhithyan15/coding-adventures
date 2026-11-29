@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/fixtures/sleeper-wakeup-v1/schema.json",
+  "title": "HOS04e sleeper/wakeup profile fixture v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "provenance", "cases", "invalidSnapshots"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "note"],
+      "properties": {
+        "kind": { "const": "new-public-reconstruction" },
+        "note": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/case" }
+    },
+    "invalidSnapshots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/invalidSnapshot" }
+    }
+  },
+  "$defs": {
+    "json": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "array", "items": { "$ref": "#/$defs/json" }, "maxItems": 100000 },
+        { "type": "object", "additionalProperties": { "$ref": "#/$defs/json" }, "maxProperties": 100000 }
+      ]
+    },
+    "processRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pid", "parentPid", "state", "exitResult"],
+      "properties": {
+        "pid": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "parentPid": { "oneOf": [{"type":"null"},{"type":"integer","minimum":1,"maximum":9007199254740991}] },
+        "state": { "enum": ["created", "ready", "running", "blocked", "exited"] },
+        "exitResult": { "$ref": "#/$defs/json" }
+      }
+    },
+    "processSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "config", "nextPid", "records"],
+      "properties": {
+        "version": { "const": 1 },
+        "config": {
+          "type": "object", "additionalProperties": false,
+          "required": ["capacity", "pidLimit"],
+          "properties": {
+            "capacity": { "type": "integer", "minimum": 1, "maximum": 10000 },
+            "pidLimit": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+          }
+        },
+        "nextPid": { "oneOf": [{"type":"null"},{"type":"integer","minimum":1,"maximum":9007199254740991}] },
+        "records": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/processRecord" } }
+      }
+    },
+    "timerPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "pid"],
+      "properties": {
+        "kind": { "const": "process.sleep" },
+        "pid": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "timerRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timerId", "deadline", "payload"],
+      "properties": {
+        "timerId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "deadline": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "payload": { "$ref": "#/$defs/timerPayload" }
+      }
+    },
+    "timerOperation": {
+      "type": "object",
+      "maxProperties": 4,
+      "propertyNames": { "type": "string", "maxLength": 100 },
+      "additionalProperties": { "$ref": "#/$defs/json" }
+    },
+    "timerSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "capacity", "now", "nextTimerId", "timers", "history"],
+      "properties": {
+        "version": { "const": 1 },
+        "capacity": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "now": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "nextTimerId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "timers": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/timerRecord" } },
+        "history": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/timerOperation" } }
+      }
+    },
+    "componentPair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["processTable", "timerQueue"],
+      "properties": {
+        "processTable": { "$ref": "#/$defs/processSnapshot" },
+        "timerQueue": { "$ref": "#/$defs/timerSnapshot" }
+      }
+    },
+    "profileSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "profile", "initial", "current", "history"],
+      "properties": {
+        "version": { "const": 1 },
+        "profile": { "const": "process-sleeper-wakeup-v1" },
+        "initial": { "$ref": "#/$defs/componentPair" },
+        "current": { "$ref": "#/$defs/componentPair" },
+        "history": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/rawOperation" } }
+      }
+    },
+    "rawOperation": {
+      "description": "Raw request object; malformed keys and values are preserved for E_INVALID_REQUEST cases.",
+      "type": "object",
+      "maxProperties": 8,
+      "propertyNames": { "type": "string", "maxLength": 100 },
+      "additionalProperties": { "$ref": "#/$defs/json" }
+    },
+    "effect": {
+      "oneOf": [
+        { "type":"object", "additionalProperties":false, "required":["kind","pid","from"], "properties":{"kind":{"const":"process.blocked"},"pid":{"type":"integer"},"from":{"enum":["ready","running"]}} },
+        { "type":"object", "additionalProperties":false, "required":["kind","timerId","deadline","pid"], "properties":{"kind":{"const":"timer.scheduled"},"timerId":{"type":"integer"},"deadline":{"type":"integer"},"pid":{"type":"integer"}} },
+        { "type":"object", "additionalProperties":false, "required":["kind","from","to"], "properties":{"kind":{"const":"clock.advanced"},"from":{"type":"integer"},"to":{"type":"integer"}} },
+        { "type":"object", "additionalProperties":false, "required":["kind","pid","timerId","deadline"], "properties":{"kind":{"const":"process.woken"},"pid":{"type":"integer"},"timerId":{"type":"integer"},"deadline":{"type":"integer"}} }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effects", "error", "snapshot"],
+      "properties": {
+        "effects": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/effect" } },
+        "error": { "oneOf": [{"type":"null"},{"enum":["E_INVALID_REQUEST","E_PID_UNKNOWN","E_PROCESS_NOT_SLEEPABLE","E_CAPACITY_EXHAUSTED","E_DEADLINE_EXHAUSTED","E_TIME_REVERSED","E_LIMIT_EXCEEDED","E_INVALID_ASSOCIATION"]}] },
+        "snapshot": { "$ref": "#/$defs/profileSnapshot" }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "initial", "operations", "expectedSteps", "restoreAfter"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "initial": { "$ref": "#/$defs/componentPair" },
+        "operations": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/rawOperation" } },
+        "expectedSteps": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/step" } },
+        "restoreAfter": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 100 } }
+      }
+    },
+    "invalidSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "profileSnapshot", "error"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "profileSnapshot": { "$ref": "#/$defs/json" },
+        "error": { "const": "E_INVALID_SNAPSHOT" }
+      }
+    }
+  }
+}
