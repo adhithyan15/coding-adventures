@@ -247,7 +247,7 @@ below it is a sibling and not a tier. That argument is now the general rule.
 
 | Interface | M; ops | Tiers | Implementations | Profiles | Rung | X1 | X3 / risk |
 |---|---|---|---|---|---|---|---|
-| `pool` (ids: frames, blocks, ASIDs, slots) | free set of B ids; `init alloc free(id)` | safety (alloc returns a free id; no double alloc), policy (lowest first, deterministic for noninterference), canonical | `pool-bitmap`, `pool-freelist` (representation mode), `any` | G, V; F for buffers | L2, L8 | B = 8, 65,536 | R0 bitmap (the cheapest second interface); freelist R2 |
+| `pool` (ids: frames, blocks, ASIDs, slots) | free set of B ids; `init alloc free(id)` | safety (alloc returns a free id; no double alloc), policy (lowest first, deterministic for noninterference), canonical | `pool-bitmap`, `pool-freelist` (representation mode), `any` | G, V; F for buffers | L2, L8 | B = 8; 262,144 per any-tier oracle claim, 64 free-id claims | R0 bitmap (the cheapest second interface); freelist R2 |
 | `untyped` (watermark retype) | (watermark, size); `retype(n,size) reset` | safety (disjoint, in bounds) | `untyped-bump`, `any` | G | L12 | 3-bit | R0 |
 | `region` (variable-size) | disjoint intervals; `alloc(size,align) free(base)` | safety, policy (first-fit or buddy) | `region-buddy`, `region-firstfit`, `any` | G only | L8 | 8 granules, at most 2 live | R2 or R3; **not in the pool until redesigned** (rule 12); prefer fixed pools |
 | `prot` (PMP, MPU or static stage-2 plan) | static per-domain regions plus the loaded domain; `init(cfg) load(d)` returns a config image; `check(d,addr,len,access)` | safety (grants are a subset of d's regions, never the kernel or another domain; **image agreement**: the config image `load(d)` returns grants exactly what `check(d,..)` allows), policy (exact) | `prot-pmp-napot`, `prot-pmp-tor`, later `prot-stage2-static`, `prot-none`, `any` | H S F; V via stage-2 | L12 | R = 2, 8 granules, config quantified, 262,144 (65 percent of budget) | REF over a **shared** PMP-match model, 2S; R1. The match model must be the same Warrant text the emulator's PMP claims use (VOS-021), and it is **differentially tested against `riscv-simulator`'s independent PMP** (VOS-D074) |
@@ -436,13 +436,19 @@ H). *Why.* The reduced X1 width wraps where the shipped width does not. A
 at real width. Logged as VOS-D069; it binds `timer`, `budget`, `psched` and
 `sample`.
 
-**Rule 8: static configuration is an `init(cfg)` argument and a binder in X1
-claims.** *Why.* Evidence then covers **every configuration of the reduced
-shape**, not one hand-picked configuration. A partition table with W = 3
-windows is evidenced over all tables, not over the one the flight profile
-happens to use. The mechanism for evidencing one implementation at two
-configurations (a small X1 configuration and the shipped X2 configuration) is
-open: VOS-D068.
+**Rule 8: value configuration is an `init(cfg)` argument and a binder in X1
+claims; fixed shape constants are pinned separately.** An associated constant
+that defines the state type's bounded shape (for example, a fixed B) is pinned
+by `contract.vos`; it does not imply a runtime configuration argument. A
+profile-selected value configuration is passed to `init(cfg)` and is a binder
+in X1 claims, so evidence covers every value of the reduced shape instead of
+one hand-picked configuration. A partition table with W = 3 windows is
+evidenced over all tables, not over the one the flight profile happens to use.
+The mechanism for evidencing one implementation at two shapes (a small X1
+shape and the shipped X2 shape) is open: VOS-D068.
+
+VOS11's `pool` illustrates the distinction: `B = 8` is its one fixed shape,
+`init()` starts with all eight ids free, and no second-width claim is made.
 
 **Rule 9: degenerate implementations** (kind `production`) instead of optional
 slots (decision 1.2). `vos-budget-none`, `vos-psched-single` and `vos-hm-halt`
