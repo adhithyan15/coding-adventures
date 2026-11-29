@@ -199,6 +199,120 @@ fn check_bsp_traversal_and_raster_zero_alloc(_ctx: &Ctx) -> Verdict {
     })
 }
 
+fn build_shared_index_bench_bsp_bytes() -> Vec<u8> {
+    let planes = [RawBspPlane {
+        normal: [1.0, 0.0, 0.0],
+        dist: 0.0,
+        plane_type: 0,
+    }];
+    let vertices = [
+        RawBspVertex {
+            pos: [-0.5, -0.5, -3.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0, 1.0],
+            rgba: [200, 100, 50, 255],
+        },
+        RawBspVertex {
+            pos: [0.5, -0.5, -3.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [1.0, 1.0],
+            rgba: [50, 200, 100, 255],
+        },
+        RawBspVertex {
+            pos: [0.0, 0.5, -3.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.5, 0.0],
+            rgba: [50, 100, 200, 255],
+        },
+    ];
+    let mut indices = Vec::with_capacity(30);
+    for _ in 0..10 {
+        indices.extend_from_slice(&[0, 1, 2]);
+    }
+    let faces = vec![
+        RawBspFace {
+            plane_idx: 0,
+            side: 0,
+            first_index: 0,
+            index_count: 30,
+            texture_id: 0,
+            light_style: 0,
+        };
+        50
+    ];
+    let nodes = [RawBspNode {
+        plane_idx: 0,
+        children: [-1, -2],
+        mins: [-2.0, -2.0, -5.0],
+        maxs: [2.0, 2.0, 2.0],
+        first_face: 0,
+        num_faces: 0,
+    }];
+    let markfaces: Vec<u32> = (0..50).collect();
+    let leaves = [
+        RawBspLeaf {
+            contents: 0,
+            vis_offset: 0,
+            mins: [0.0, -2.0, -5.0],
+            maxs: [2.0, 2.0, 2.0],
+            first_markface: 0,
+            num_markfaces: 50,
+        },
+        RawBspLeaf {
+            contents: 0,
+            vis_offset: 1,
+            mins: [-2.0, -2.0, -5.0],
+            maxs: [0.0, 2.0, 2.0],
+            first_markface: 0,
+            num_markfaces: 1,
+        },
+    ];
+    encode_bsp3d_to_bytes(
+        &planes,
+        &vertices,
+        &indices,
+        &faces,
+        &nodes,
+        &leaves,
+        &markfaces,
+        &[0b11, 0b11],
+    )
+}
+
+fn check_shared_index_bsp_zero_alloc(_ctx: &Ctx) -> Verdict {
+    let bsp = parse_bsp3d_from_bytes(&build_shared_index_bench_bsp_bytes()).expect("valid BSP");
+    assert_eq!(bsp.bsp_total_face_indices(), 1_500);
+    let mut scratch = BspRenderScratch::bsp_scratch_for(&bsp).expect("scratch");
+    let mut fb = PixelContainer::new(48, 48);
+    let mut zb = vec![1.0_f64; 48 * 48];
+
+    let cam_pos = Vec3::new(0.25, 0.0, 0.0);
+    let view = Mat4::look_at(cam_pos, Vec3::new(0.0, 0.0, -3.0), Vec3::unit_y()).unwrap();
+    let proj = Mat4::perspective(std::f64::consts::FRAC_PI_3, 1.0, 0.5, 20.0).unwrap();
+    let vp = proj.mul(&view).unwrap();
+    let mut cfg = RasterConfig::raster_config_new(vp).unwrap();
+    cfg.light = LightRig::light_rig_unlit();
+
+    bench_zero_alloc("shared_index_bsp_zero_alloc", || {
+        clear_framebuffer(black_box(&mut fb), [0, 0, 0, 255]).expect("clear_fb");
+        clear_depth_f64(black_box(&mut zb), 1.0).expect("clear_zb");
+        let stats = render_bsp3d_into(
+            black_box(&bsp),
+            black_box(&vp),
+            black_box(cam_pos),
+            black_box(&cfg),
+            None,
+            black_box(&mut scratch),
+            DepthBufferMut::F64(&mut zb),
+            black_box(&mut fb),
+        )
+        .expect("render_bsp3d_into");
+        assert_eq!(stats.faces_emitted, 50);
+        let digest = bsp_frame_digest_fnv1a(black_box(&fb));
+        black_box((stats, digest));
+    })
+}
+
 fn check_sabotage_allocation_detected(_ctx: &Ctx) -> Verdict {
     let harness = BenchmarkHarness::new(fast_bench_config(5));
     let budget = zero_budget();
@@ -271,6 +385,10 @@ fn main() {
     suite.add(
         "bench/alloc/bsp_traversal_and_raster_zero_alloc",
         check_bsp_traversal_and_raster_zero_alloc,
+    );
+    suite.add(
+        "bench/alloc/shared_index_bsp_zero_alloc",
+        check_shared_index_bsp_zero_alloc,
     );
     suite.add(
         "bench/alloc/sabotage_allocation_detected",

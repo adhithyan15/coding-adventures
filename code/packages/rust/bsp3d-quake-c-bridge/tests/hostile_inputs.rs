@@ -8,12 +8,12 @@
 #![forbid(unsafe_code)]
 
 use bsp3d_quake_c_bridge::{
-    encode_bsp3d_to_bytes, encode_quakec_to_bytes, find_bsp_leaf, is_leaf_visible_in_pvs,
-    lift_quakec_to_iir, parse_bsp3d_from_bytes, parse_quakec_program, render_bsp3d_into,
-    BspQuakeError, BspRenderScratch, DepthBufferMut, Mat4, PixelContainer, QuakeCOpcode,
-    QuakeCWorld, RasterConfig, RawBspFace, RawBspLeaf, RawBspNode, RawBspPlane, RawBspVertex,
-    RawQuakeCFunction, RawQuakeCStatement, Vec3, MAX_BSP_DEPTH, MAX_QC_ENTITIES, MAX_VM_STEPS,
-    QC_OFS_SELF,
+    clear_depth_f64, clear_framebuffer, encode_bsp3d_to_bytes, encode_quakec_to_bytes,
+    find_bsp_leaf, is_leaf_visible_in_pvs, lift_quakec_to_iir, parse_bsp3d_from_bytes,
+    parse_quakec_program, render_bsp3d_into, BspQuakeError, BspRenderScratch, DepthBufferMut,
+    LightRig, Mat4, PixelContainer, QuakeCOpcode, QuakeCWorld, RasterConfig, RawBspFace,
+    RawBspLeaf, RawBspNode, RawBspPlane, RawBspVertex, RawQuakeCFunction, RawQuakeCStatement, Vec3,
+    MAX_BSP_DEPTH, MAX_INDICES, MAX_QC_ENTITIES, MAX_VM_STEPS, QC_OFS_SELF,
 };
 
 struct SplitMix64(u64);
@@ -705,4 +705,132 @@ fn hostile_seeded_2000_case_fuzz_campaign() {
         }
     }
     assert!(qc_rejected > 0);
+}
+
+fn build_shared_index_bsp_bytes(tri_reps: usize, face_count: usize, markface_all: bool) -> Vec<u8> {
+    let planes = [RawBspPlane {
+        normal: [1.0, 0.0, 0.0],
+        dist: 0.0,
+        plane_type: 0,
+    }];
+    let vertices = [
+        RawBspVertex {
+            pos: [-0.5, -0.5, -3.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0, 1.0],
+            rgba: [200, 100, 50, 255],
+        },
+        RawBspVertex {
+            pos: [0.5, -0.5, -3.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [1.0, 1.0],
+            rgba: [50, 200, 100, 255],
+        },
+        RawBspVertex {
+            pos: [0.0, 0.5, -3.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.5, 0.0],
+            rgba: [50, 100, 200, 255],
+        },
+    ];
+    let mut indices = Vec::with_capacity(tri_reps * 3);
+    for _ in 0..tri_reps {
+        indices.extend_from_slice(&[0, 1, 2]);
+    }
+    let idx_count_u32 = u32::try_from(indices.len()).expect("indices len fits u32");
+    let faces = vec![
+        RawBspFace {
+            plane_idx: 0,
+            side: 0,
+            first_index: 0,
+            index_count: idx_count_u32,
+            texture_id: 0,
+            light_style: 0,
+        };
+        face_count
+    ];
+    let nodes = [RawBspNode {
+        plane_idx: 0,
+        children: [-1, -2],
+        mins: [-2.0, -2.0, -5.0],
+        maxs: [2.0, 2.0, 2.0],
+        first_face: 0,
+        num_faces: 0,
+    }];
+    let markfaces: Vec<u32> = if markface_all {
+        (0..u32::try_from(face_count).expect("face_count fits u32")).collect()
+    } else {
+        vec![0]
+    };
+    let leaf0_markfaces = u32::try_from(markfaces.len()).expect("markfaces len fits u32");
+    let leaves = [
+        RawBspLeaf {
+            contents: 0,
+            vis_offset: 0,
+            mins: [0.0, -2.0, -5.0],
+            maxs: [2.0, 2.0, 2.0],
+            first_markface: 0,
+            num_markfaces: leaf0_markfaces,
+        },
+        RawBspLeaf {
+            contents: 0,
+            vis_offset: 1,
+            mins: [-2.0, -2.0, -5.0],
+            maxs: [0.0, 2.0, 2.0],
+            first_markface: 0,
+            num_markfaces: 1,
+        },
+    ];
+    encode_bsp3d_to_bytes(
+        &planes,
+        &vertices,
+        &indices,
+        &faces,
+        &nodes,
+        &leaves,
+        &markfaces,
+        &[0b11, 0b11],
+    )
+}
+
+#[test]
+fn hostile_bsp_rejects_shared_index_amplification_bomb_and_sizes_valid_shared_scratch() {
+    // (a) Amplification bomb: 300 raw indices shared by 1,000 faces => 300,000 > MAX_INDICES.
+    let bomb_bytes = build_shared_index_bsp_bytes(100, 1_000, false);
+    const { assert!(300_000 > MAX_INDICES) };
+    let err = parse_bsp3d_from_bytes(&bomb_bytes).unwrap_err();
+    assert_eq!(err, BspQuakeError::BspLimitExceeded);
+
+    // (b) Valid shared-index BSP: 30 raw indices shared by 50 faces => 1,500 total_face_indices.
+    let valid_bytes = build_shared_index_bsp_bytes(10, 50, true);
+    let bsp = parse_bsp3d_from_bytes(&valid_bytes).expect("shared-index BSP within MAX_INDICES");
+    assert_eq!(bsp.bsp_total_face_indices(), 1_500);
+
+    let mut scratch = BspRenderScratch::bsp_scratch_for(&bsp).expect("scratch");
+    assert!(scratch.bsp_scratch_can_fit(&bsp));
+
+    let mut fb = PixelContainer::new(48, 48);
+    let mut zb = vec![1.0_f64; 48 * 48];
+    clear_framebuffer(&mut fb, [0, 0, 0, 255]).expect("clear_fb");
+    clear_depth_f64(&mut zb, 1.0).expect("clear_zb");
+
+    let cam_pos = Vec3::new(0.25, 0.0, 0.0);
+    let view = Mat4::look_at(cam_pos, Vec3::new(0.0, 0.0, -3.0), Vec3::unit_y()).unwrap();
+    let proj = Mat4::perspective(std::f64::consts::FRAC_PI_3, 1.0, 0.5, 20.0).unwrap();
+    let vp = proj.mul(&view).unwrap();
+    let mut cfg = RasterConfig::raster_config_new(vp).unwrap();
+    cfg.light = LightRig::light_rig_unlit();
+
+    let stats = render_bsp3d_into(
+        &bsp,
+        &vp,
+        cam_pos,
+        &cfg,
+        None,
+        &mut scratch,
+        DepthBufferMut::F64(&mut zb),
+        &mut fb,
+    )
+    .expect("shared-index render succeeds without reallocation");
+    assert_eq!(stats.faces_emitted, 50);
 }

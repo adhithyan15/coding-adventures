@@ -140,6 +140,7 @@ pub struct Bsp3D {
     pvs: Vec<u8>,
     pvs_stride: usize,
     max_depth: usize,
+    total_face_indices: usize,
 }
 
 impl Bsp3D {
@@ -191,6 +192,12 @@ impl Bsp3D {
         self.max_depth
     }
 
+    /// Total triangle vertex indices summed across all BSP faces (`<= MAX_INDICES`).
+    #[inline]
+    pub fn bsp_total_face_indices(&self) -> usize {
+        self.total_face_indices
+    }
+
     /// Read-only slice of pre-validated `raster3d-soft` vertices.
     #[inline]
     pub fn bsp_vertices(&self) -> &[Vertex] {
@@ -240,7 +247,7 @@ impl BspRenderScratch {
         let raster = RasterScratch::scratch_with_capacity(bsp.vertices.len())?;
         Ok(Self {
             raster,
-            emitted_indices: Vec::with_capacity(bsp.indices.len()),
+            emitted_indices: Vec::with_capacity(bsp.total_face_indices),
             face_seen: vec![0u8; bsp.faces.len()],
         })
     }
@@ -266,7 +273,7 @@ impl BspRenderScratch {
     #[inline]
     pub fn bsp_scratch_can_fit(&self, bsp: &Bsp3D) -> bool {
         self.raster.scratch_capacity() >= bsp.vertices.len()
-            && self.emitted_indices.capacity() >= bsp.indices.len()
+            && self.emitted_indices.capacity() >= bsp.total_face_indices
             && self.face_seen.len() >= bsp.faces.len()
     }
 
@@ -485,6 +492,7 @@ pub fn parse_bsp3d_impl(bytes: &[u8]) -> Result<Bsp3D, BspQuakeError> {
     // 4. Faces
     let face_count = faces_raw.len() / FACE_STRIDE;
     let mut faces = Vec::with_capacity(face_count);
+    let mut total_face_indices: usize = 0;
     for i in 0..face_count {
         let base = i * FACE_STRIDE;
         let plane_idx = usize::try_from(read_u32_le(faces_raw, base)?)
@@ -505,6 +513,12 @@ pub fn parse_bsp3d_impl(bytes: &[u8]) -> Result<Bsp3D, BspQuakeError> {
             .ok_or(BspQuakeError::ArithmeticOverflow)?;
         if end > indices.len() {
             return Err(BspQuakeError::IndexOutOfBounds);
+        }
+        total_face_indices = total_face_indices
+            .checked_add(count)
+            .ok_or(BspQuakeError::ArithmeticOverflow)?;
+        if total_face_indices > MAX_INDICES {
+            return Err(BspQuakeError::BspLimitExceeded);
         }
         let texture_id = read_u32_le(faces_raw, base + 16)?;
         let light_style = read_u8_at(faces_raw, base + 20)?;
@@ -652,6 +666,7 @@ pub fn parse_bsp3d_impl(bytes: &[u8]) -> Result<Bsp3D, BspQuakeError> {
         pvs: pvs_raw.to_vec(),
         pvs_stride,
         max_depth,
+        total_face_indices,
     })
 }
 
@@ -896,6 +911,14 @@ pub fn bsp_render_into_impl(
                     .indices
                     .get(face.first_index..i_end)
                     .ok_or(BspQuakeError::IndexOutOfBounds)?;
+                let next_len = scratch
+                    .emitted_indices
+                    .len()
+                    .checked_add(tri_slice.len())
+                    .ok_or(BspQuakeError::ArithmeticOverflow)?;
+                if next_len > scratch.emitted_indices.capacity() {
+                    return Err(BspQuakeError::ScratchTooSmall);
+                }
                 scratch.emitted_indices.extend_from_slice(tri_slice);
                 stats.faces_emitted += 1;
                 stats.triangles_emitted += (face.index_count / 3) as u64;

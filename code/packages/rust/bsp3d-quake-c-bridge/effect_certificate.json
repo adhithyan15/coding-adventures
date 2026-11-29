@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/bsp3d-quake-c-bridge",
-  "source_digest": "f4364f402f3b49a81fa128a7cb3aae164a01d8e6cbcfa7b43c389c8137a2bde2",
+  "source_digest": "07e61038f2247b0689efacbef727874c1d9ce455ca904d66a9fff3c2ec8e6b7f",
   "manifest_digest": "9b58661a2e579dcd19a29e9be8ec975ee7905762573cc77da718991ac5490c33",
   "declared_effects": [],
   "entry_points": [
