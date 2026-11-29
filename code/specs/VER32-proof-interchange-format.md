@@ -1282,6 +1282,23 @@ disabling a check.
 | Imports | 64 per file (the chain of 3.7 is linear, so cycles and diamonds cannot occur) | |
 | Nesting of anything else | none exists | The grammar has no recursion; depth comes only from backward references |
 
+### Gate policy for unsigned chain bytes (PIF-LIMIT-001)
+
+The gate applies a cumulative **64 MiB default allowance** to the exact resolved
+bytes of all unsigned `proof` files and the final `claim` file in one chain.
+The allowance is gate configuration and may be lowered for a deployment or a
+test. Signed base files do not consume it, and neither a certificate nor a
+separate input file may raise it. Every unsigned file is charged once, including
+the claim; splitting bytes across files does not reset the allowance. The
+existing 64 MiB per-file resolver cap remains in force independently.
+
+This is checker resource policy, separate from PIF wire validity. A successful
+charge only says the resolved input byte lengths fit the configured aggregate;
+it is not a hard bound on decoded memory, transient resolver buffers, CPU time,
+or total process resources. In particular, a resolver may already have
+materialized one file before the gate charges its length. Broader decoded-memory
+and process-resource controls are tracked separately under PIF-LIMIT-002.
+
 Properties the reader must have, each a corpus test (section 10):
 
 1. **Fail closed.** Any error stops the read; no partially read file is ever
