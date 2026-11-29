@@ -51,7 +51,7 @@ syntax:
 | `id` | Stable ASCII identifier matching `[A-Z][A-Z0-9_-]*`, unique in the file. |
 | `operation` | One of `crc16`, `frame`, `hello`, or `ping`. This names the decode boundary being tested. |
 | `input_hex` | Lowercase, even-length hexadecimal bytes. `-` means the empty byte sequence. |
-| `expected` | `crc16=<4 lowercase hex digits>`, `error=<ProtocolError variant>`, or an operation-specific accepted value below. |
+| `expected` | `crc16=<4 lowercase hex digits>`, `error=<stable category>`, or an operation-specific accepted value below. |
 
 Accepted values are:
 
@@ -61,13 +61,21 @@ hello=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<min-vers
 ping=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<nonce-u32-decimal>
 ```
 
+Error categories are language-neutral snake-case names matching the protocol
+layer that returned them: `input_too_short`, `missing_terminator`, `invalid_cobs`,
+`truncated_uleb`, `uleb_overflow`, `payload_length_mismatch`, `bad_crc`,
+`unsupported_version:<u8>`, `reserved_flags:<u8>`, `invalid_utf8`, and
+`trailing_bytes`. Numeric suffixes carry the rejected version or reserved flag
+bits. Each language adapter maps these categories to its native error shape
+without changing the vector identifier or bytes.
+
 Integers are unsigned decimal with no sign or leading zeroes, except the
 protocol version is prefixed by literal `v`. Message payload strings are
 compared as their UTF-8 bytes and represented as lowercase hexadecimal; this
 keeps the TSV unambiguous for empty strings, delimiters, and non-ASCII text.
 Rows with an `error=` expectation call exactly the named operation: for example,
 wire truncation is tested by `frame`, while invalid UTF-8 inside a valid HELLO
-frame is tested by `hello` and expects `InvalidUtf8`.
+frame is tested by `hello` and expects `error=invalid_utf8`.
 
 ## Required Slice 1 Vectors
 
@@ -79,9 +87,9 @@ The fixture must include:
   message type at the frame codec boundary. Device dispatch support is a
   separate layer and must not be inferred from this vector.
 - Valid payload-length ULEB boundaries at 0, 127, 128, 16,383, and 16,384.
-- Every strict prefix of each valid wire frame, with the exact error from the
-  selected API stage (`InputTooShort` for empty wire input; otherwise
-  `MissingTerminator` when the zero delimiter is absent).
+- Every strict prefix of each valid wire frame, with the exact error category
+  from the selected API stage (`input_too_short` for empty wire input;
+  otherwise `missing_terminator` when the zero delimiter is absent).
 - Unsupported protocol version, reserved flags, truncated and overflowing
   ULEB, declared/actual payload-length mismatch, CRC mismatch, zero COBS code,
   truncated COBS block, and invalid UTF-8 in a HELLO name.
