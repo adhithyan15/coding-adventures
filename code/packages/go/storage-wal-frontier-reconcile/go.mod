@@ -24,6 +24,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-checkpoint-layout v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-checkpoint-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-data-layout v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-bank-selection v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-page-slot v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-reservation v0.0.0 // indirect
@@ -77,3 +78,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-sc
 replace github.com/adhithyan15/coding-adventures/code/packages/go/hdd-block-device => ../hdd-block-device
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/memory-block-device => ../memory-block-device
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-bank-selection => ../storage-wal-frontier-bank-selection

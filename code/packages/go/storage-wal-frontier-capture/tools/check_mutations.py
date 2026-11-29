@@ -36,6 +36,8 @@ def mutate(label: str, old: str, new: str, selector: str, marker: str) -> None:
 def main() -> None:
     witness("^TestNonzeroPaddingIsNonvote$", "--- PASS: TestNonzeroPaddingIsNonvote", False, "clean padding gate")
     witness("^TestValidatePreservesLayoutShapeGeometryAndOverlapOrder$", "--- PASS: TestValidatePreservesLayoutShapeGeometryAndOverlapOrder", False, "clean overlap gate")
+    witness("^TestValidateBankDetectsFourthPageOnlyOverlap$", "--- PASS: TestValidateBankDetectsFourthPageOnlyOverlap", False, "clean four-page overlap gate")
+    witness("^TestCaptureBankPaddingIsNonvote$", "--- PASS: TestCaptureBankPaddingIsNonvote", False, "clean padded bank gate")
     mutate(
         "admit-nonzero-padding",
         "if hasNonzeroPadding(page[storagewalfrontierrecord.FrameBytes:]) {",
@@ -49,6 +51,20 @@ def main() -> None:
         "if false {",
         "^TestValidatePreservesLayoutShapeGeometryAndOverlapOrder$",
         "--- FAIL: TestValidatePreservesLayoutShapeGeometryAndOverlapOrder",
+    )
+    mutate(
+        "ignore-fourth-page-data-overlap",
+        "if overlaps(frontier, log) || overlaps(frontier, data) || overlaps(frontier, checkpoint) {",
+        "if overlaps(frontier, log) || false || overlaps(frontier, checkpoint) {",
+        "^TestValidateBankDetectsFourthPageOnlyOverlap$",
+        "--- FAIL: TestValidateBankDetectsFourthPageOnlyOverlap",
+    )
+    mutate(
+        "admit-padded-bank-vote",
+        "if hasNonzeroPadding(page[storagewalfrontierrecord.FrameBytes:]) {",
+        "if false {",
+        "^TestCaptureBankPaddingIsNonvote$",
+        "--- FAIL: TestCaptureBankPaddingIsNonvote",
     )
 
 

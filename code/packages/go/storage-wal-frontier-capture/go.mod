@@ -23,6 +23,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-record-frame v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-checkpoint-record v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-bank-selection v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-page-slot v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-reservation v0.0.0 // indirect
@@ -74,3 +75,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-re
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-reservation => ../storage-wal-reservation
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-scan => ../storage-wal-scan
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-bank-selection => ../storage-wal-frontier-bank-selection
