@@ -279,6 +279,30 @@ When a program ends:
 - Stored programs keep handles until they halt, fault, or are stopped.
 - `RESET_VM` closes all handles.
 
+`RESET_VM` is fallible. It clears interpreter execution state and attempts to
+close every runtime-owned GPIO, TCP, and UDP resource. A successful HAL close
+releases that resource and invalidates its portable handle. If a close returns
+an error, the runtime retains that token and kind for a later reset retry, but
+does not permit bytecode execution while any close is still pending. Reset
+continues attempting other closable resources after the first error and reports
+the first failure. A failed reset must not be acknowledged as STOPPED, start a
+new run, or request a bootloader reboot. A later reset may retry retained
+resources; successful closes are never repeated.
+
+The `BoardHal` close contract is that `Ok(())` means the resource is released
+and `Err(_)` means the resource remains owned by the HAL and can be retried.
+GPIO and TCP/UDP socket handles have matching close operations. The current
+I2C, SPI, UART, and CAN open hooks return bus identifiers but have no matching
+close hooks; those identifiers are borrowed bus references in this tranche,
+not resources whose release is guaranteed by RESET_VM. This boundary must be
+revisited if an adapter makes one of those opens acquire owned state.
+
+Portable handles and advertised handle counts use `u8` fields. Runtime tables
+therefore admit at most 255 simultaneously open handles (indices 0 through
+254); larger compile-time arrays do not extend the usable table and must not
+cause token acquisition without a representable handle. Board descriptors
+advertise the same effective capacity.
+
 ## Main Loop
 
 The firmware main loop is transport-driven:
