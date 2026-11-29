@@ -31,6 +31,8 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
 - Protocol version is `1`; fixed-width integers are little-endian; CRC is the
   two-byte little-endian CRC-16/CCITT-FALSE over the raw frame without CRC.
 - A byte-stream frame is COBS(`raw || crc`) followed by one `0x00` delimiter.
+  When the final COBS block contains exactly 254 nonzero bytes, the canonical
+  encoding ends at that full block and does not append an empty code byte.
 - The v1 flags are `response_required`, `is_response`, and
   `is_error_response`; reserved or compressed bits are rejected.
 - ULEB128 input is bounded to unsigned 32-bit values and at most five bytes.
@@ -53,6 +55,17 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
 - Every numeric field is validated at runtime as an integer in its wire range.
   The API rejects strings, booleans, fractions, `NaN`, infinities, and
   out-of-range numbers; it does not coerce.
+- Optional session/TCP numbers use defaults only when omitted or `undefined`;
+  explicit `null` is invalid. TCP connection validates every local option and
+  the complete encoded HELLO payload size before opening the caller-supplied
+  endpoint. Host and session names are bounded before scanning UTF-16 input.
+- Raw decoding snapshots accepted byte input before CRC and field validation;
+  returned payload bytes are owned by the decoded frame and do not alias the
+  caller's `Buffer` or typed-array storage. Proxies that lack a real Uint8Array
+  internal brand and revoked proxies are rejected as typed input errors.
+  Defending against hostile same-realm overrides on genuine typed-array
+  subclasses or modified JavaScript intrinsics is outside this slice's threat
+  model.
 
 ## Session and transport behavior
 

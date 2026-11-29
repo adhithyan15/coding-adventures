@@ -10,7 +10,7 @@ and independently reviewed.
 
 The next review may add protocol-level capability reporting, BVM02 module
 validation and construction, bounded program upload, RUN/STOP/RESET requests,
-and a small TypeScript facade. All new payloads must consume the shared BVM07
+and a small TypeScript facade. All new payloads must consume the shared BVM09
 corpus. The client must reject modules or operations the board descriptor does
 not support before transmitting them.
 
