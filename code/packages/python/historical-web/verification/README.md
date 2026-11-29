@@ -54,6 +54,66 @@ separate exhaustive replay of bounded inputs against the real parser is the
 source-level conformance evidence for the Python source so far; no equivalent
 exhaustive replay has yet been established for Rust.
 
+## HWEB26 list slice
+
+HWEB26 adds one-root, text-only `UL` and `OL` parsing. The tested parser
+module has SHA-256
+`418c7694e427fbd78a0681ef7e0ec7ff81d5ea2fdf2c527c5d873befe43738e9`.
+
+The package's pinned offline build passed 113 tests with 98.86% total package
+coverage. The HWEB26 parser itself reached 69/69 statements and 44/44 branch
+outcomes. The capability check passed. HWEB26 coverage included 14 positive
+and 24 negative fixture rows, 66,430 event-token words of lengths zero
+through five, 768 arbitrary and 768 constructive properties, and two
+2,048-iteration coverage-guided `sys.monitoring` fuzz campaigns, one for token
+traces and one for raw sources. The token campaign reached 291 edges and the
+raw-source campaign reached 305 edges. Neither had crashes, timeouts, or OOMs.
+Additional checks cover 20,000 flat LI
+items, omitted and required closing tags, and non-string proxy rejection. The
+Go build-tool fixture-only projection at
+`ad6cb209` selected `python/historical-web` only for this fixture change.
+Reproduce from this package directory with the project's pinned CPython
+3.13.17 installation:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent temporary regex-grammar harness also matched the public API in
+normal and optimized CPython 3.13.17 modes. Its explicit mismatch checks do not
+depend on Python `assert`. It compared 111,111 bounded event sequences (104
+accepted), plus three longer sources: 85,009 characters before normalization
+for 5,000 flat list items, 60,013 characters rejected at unsupported markup
+inside an item, and 150,013 characters exercising long text with Unicode,
+entity decoding, CRLF normalization, and text preservation. This temporary
+scratch harness was not committed. The `BUILD` command above is the
+reproducible package-suite command.
+
+The verification scope defined by HWEB26 includes required matching list
+closures and at least one item, explicit and implied `LI` end handling, empty
+items, one-root and text-only restrictions, separator whitespace ownership,
+CRLF normalization, one-pass entity decoding, case folding, atomic rejection
+of malformed or unsupported markup, and `TypeError` for non-string input.
+Cross-profile examples should preserve the supported UL tree in HWEB00 while
+showing that HWEB06 rejects list markup, and distinguish HWEB26's ordered OL
+tree from HWEB00's behavior of skipping unknown OL tags. XML01 accepts an
+equivalent explicitly closed, case-matched form while rejecting omitted or
+mismatched end tags. The XML01 comparison was run against its parser API.
+
+The pinned HWEB26 SAT check passed in both normal and optimized CPython 3.13.17
+modes. It checks 14 fixed transition traces and 8 symbolic queries using at
+most seven event slots, plus 12 public API probes tied to the parser hash
+above. The bounded model covers list kind, required nonempty root, LI closure,
+matching required list end, one-root scope, and mutation controls. It abstracts
+text and whitespace tokens, and does not model the scanner, entity values,
+tree construction, or unbounded sources. From this package directory, run
+both modes with pinned Go and Python paths:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_html2_lists_1995.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_html2_lists_1995.py
+```
+
 ## HWEB08 request-line boundary SAT slice
 
 `sat_http10_request_line.py` uses the repository Go CDCL solver for a bounded
