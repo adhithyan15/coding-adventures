@@ -440,6 +440,7 @@ members = [
     "adjudication-rulebook",
     "loss-functions",
     "markov-chain",
+    "daw-timeline",
     "midi-core",
     "note-frequency",
     "oscillator",
@@ -1573,6 +1574,8 @@ members = [
   "game-flight-sim",
   "pif-grammar",
   "daw-envelope-lfo",
-    "synth-physical-granular",
-    "synth-subtractive",
+    "indian-percussion",
+  "synth-physical-granular",
+  "synth-subtractive",
+  "sim-nes-ppu",
 ]

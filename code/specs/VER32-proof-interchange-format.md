@@ -662,7 +662,13 @@ hex.) Digests are printed as 64 lowercase hex digits.
 
 - **The base must be vetted.** With neither an allow-list nor a sign-off the gate
   **refuses** (`Unvetted`) unless an explicit unsafe flag is given; the report's
-  `base_trust` says `signed`, `allow-listed` or `unvetted`.
+  `base_trust` says `signed`, `signoff-checked`, `allow-listed` or `unvetted`.
+  `signoff-checked` means the gate compared the sign-off's base environment,
+  goals and aggregate with its computed values. It does not authenticate a
+  signer. The standalone `pif-check` CLI does not verify detached signatures
+  and must report `signoff-checked` when a sign-off is supplied; `signed` is
+  reserved for a gate path that verifies the exact sign-off bytes against an
+  authenticated principal before accepting them.
 - A sign-off is complete or refused (above); the report says which parts were
   checked, which are pending and which are absent (`base_environment`, `goals`,
   `aggregate`).
