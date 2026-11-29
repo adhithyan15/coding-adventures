@@ -146,14 +146,14 @@ profile with its own package surfaces and lane-local threats.
 The first package profile is
 [`rust-board-vm-protocol.md`](data/board-vm-verification/rust-board-vm-protocol.md).
 It maps the production frame, COBS, CRC, ULEB, payload encoder/decoder, and
-cursor APIs to actual named Rust tests and the shared protocol fixture.
-`python3 code/fixtures/board-vm/protocol/v1/reference.py --check` checks the
-independent standard-library reference and committed fixture; the Rust corpus
-integration consumer is a separate command and evidence location.
+cursor APIs to the package's current named unit tests. On the base revision for
+this profile, the BVM09 shared fixture, reference script, and Rust corpus
+consumer are absent; they are pending separate integration and are not listed
+as current validation commands.
 
-The profile explicitly records unproven surfaces, including 16-bit pointer
-width conversions, non-empty capability/run-report arrays, and behaviors not
-covered by the first corpus slice. Its listed commands and tests are evidence
+The profile records unproven surfaces, including 16-bit pointer-width
+conversions, non-empty capability/run-report arrays, and behaviors not covered
+by the current unit-test domain. Its listed commands and tests are evidence
 locators only: their outcomes must be reported by the run that executes them.
 
 ## Analyzer and proof limitations
