@@ -1,0 +1,119 @@
+-- GAME27a -- Ricoh 2C02 NES Picture Processing Unit (sim-nes-ppu).
+--
+-- Warrant document for sim-nes-ppu (VER04j and VER04m: state=explicit).
+-- Formal verification contract for NTSC 2C02 scanline/dot timing, odd-frame
+-- cycle skip, VBlank/NMI edge rules, nametable mirroring, palette backdrop
+-- aliasing, and bounded step budgets.
+
+warrant sim_nes_ppu v1
+  error PpuError = StepBudgetExceeded | BufferTooSmall | InvalidDimensions | ContainerMismatch | InvalidRegisterAddress | OutOfBounds | InvalidScanlineOrDot | CorruptedStateInvariant | CpuBridgeError
+
+  model Unit = Bool
+
+  variant MirroringMode = Horizontal | Vertical | SingleScreenLower | SingleScreenUpper | FourScreen
+
+  record PpuTimingState(scanline: U32, dot: U32, frame_count: U64, odd_frame: Bool, rendering_enabled: Bool, vblank: Bool, nmi_enable: Bool, sprite_0_hit: Bool, sprite_overflow: Bool)
+
+  model valid_timing_state(s: PpuTimingState) -> Bool = s.scanline < 262u32 and s.dot < 341u32
+
+  model validate_step_budget_model(dots: U32) -> Result<Unit, PpuError> = if dots <= 1000000u32 then Ok(true) else Err(PpuError.StepBudgetExceeded)
+
+  model validate_ppu_state_model(s: PpuTimingState) -> Result<Unit, PpuError> = if valid_timing_state(s) then Ok(true) else Err(PpuError.InvalidScanlineOrDot)
+
+  model next_vblank(s: PpuTimingState) -> Bool = if s.scanline == 241u32 and s.dot == 1u32 then true else if s.scanline == 261u32 and s.dot == 1u32 then false else s.vblank
+
+  model next_sprite_0_hit(s: PpuTimingState) -> Bool = if s.scanline == 261u32 and s.dot == 1u32 then false else s.sprite_0_hit
+
+  model next_sprite_overflow(s: PpuTimingState) -> Bool = if s.scanline == 261u32 and s.dot == 1u32 then false else s.sprite_overflow
+
+  model is_odd_skip(s: PpuTimingState) -> Bool = s.scanline == 261u32 and s.dot == 339u32 and s.odd_frame and s.rendering_enabled
+
+  model is_end_of_frame(s: PpuTimingState) -> Bool = is_odd_skip(s) or (s.scanline == 261u32 and s.dot == 340u32)
+
+  model next_scanline(s: PpuTimingState) -> U32 = if is_end_of_frame(s) then 0u32 else if s.dot == 340u32 then s.scanline + 1u32 else s.scanline
+
+  model next_dot(s: PpuTimingState) -> U32 = if is_end_of_frame(s) or s.dot == 340u32 then 0u32 else s.dot + 1u32
+
+  model next_frame_count(s: PpuTimingState) -> U64 = if is_end_of_frame(s) then s.frame_count + 1u64 else s.frame_count
+
+  model next_odd_frame(s: PpuTimingState) -> Bool = if is_end_of_frame(s) then not s.odd_frame else s.odd_frame
+
+  model step_one_dot_model(s: PpuTimingState) -> Result<PpuTimingState, PpuError> = if not valid_timing_state(s) then Err(PpuError.InvalidScanlineOrDot) else Ok(PpuTimingState(next_scanline(s), next_dot(s), next_frame_count(s), next_odd_frame(s), s.rendering_enabled, next_vblank(s), s.nmi_enable, next_sprite_0_hit(s), next_sprite_overflow(s)))
+
+  model mask_palette_index_model(raw_idx: U32) -> U32 = if raw_idx == 16u32 then 0u32 else if raw_idx == 20u32 then 4u32 else if raw_idx == 24u32 then 8u32 else if raw_idx == 28u32 then 12u32 else raw_idx
+
+  op validate_step_budget(dots: U32) -> Result<Unit, PpuError>
+  op validate_ppu_state(state: PpuTimingState) -> Result<Unit, PpuError>
+  op step_one_dot(state: PpuTimingState) -> Result<PpuTimingState, PpuError>
+  op mask_palette_index(raw_idx: U32) -> Result<U32, PpuError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_step_budget:
+    dots public
+  labels validate_ppu_state:
+    state public
+  labels step_one_dot:
+    state public
+  labels mask_palette_index:
+    raw_idx public
+
+  input validate_step_budget.dots:
+    hostile
+    ensures no_panic, terminates
+  input validate_ppu_state.state:
+    hostile
+    ensures no_panic, terminates
+  input step_one_dot.state:
+    hostile
+    ensures no_panic, terminates
+  input mask_palette_index.raw_idx:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_step_budget:
+    steps <= 16
+    heap <= 0
+    depth <= 2
+  bound validate_ppu_state:
+    steps <= 16
+    heap <= 0
+    depth <= 2
+  bound step_one_dot:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound mask_palette_index:
+    steps <= 16
+    heap <= 0
+    depth <= 2
+
+  model state_inv(s: PpuTimingState) -> Bool = valid_timing_state(s)
+
+  example budget_max_ok:
+    validate_step_budget(1000000u32) == Ok(true)
+  example budget_overflow_err:
+    validate_step_budget(1000001u32) == Err(PpuError.StepBudgetExceeded)
+  example state_valid_ok:
+    validate_ppu_state(PpuTimingState(241u32, 1u32, 0u64, false, true, false, true, false, false)) == Ok(true)
+  example state_invalid_scanline:
+    validate_ppu_state(PpuTimingState(262u32, 0u32, 0u64, false, true, false, true, false, false)) == Err(PpuError.InvalidScanlineOrDot)
+  example backdrop_alias_3f10:
+    mask_palette_index(16u32) == Ok(0u32)
+  example backdrop_alias_3f1c:
+    mask_palette_index(28u32) == Ok(12u32)
+
+  claim validate_step_budget_matches_model:
+    forall d: U32. validate_step_budget(d) == validate_step_budget_model(d)
+
+  claim validate_ppu_state_matches_model:
+    forall s: PpuTimingState. validate_ppu_state(s) == validate_ppu_state_model(s)
+
+  claim step_one_dot_preserves_invariant:
+    forall s: PpuTimingState. if state_inv(s) then (match step_one_dot(s) with Ok(next) -> state_inv(next) | Err(_) -> false) else true
+
+  claim step_one_dot_matches_model:
+    forall s: PpuTimingState. step_one_dot(s) == step_one_dot_model(s)
