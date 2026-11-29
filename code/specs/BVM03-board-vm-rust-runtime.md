@@ -423,6 +423,46 @@ or embedded targets make another shape cleaner.
 - Recovery test: bad stored program can be bypassed during host grace period.
 - Board smoke test: blink onboard LED.
 
+## Deterministic Runtime Validation Scope
+
+The runtime crate's validation suite uses deterministic inputs and independent
+expected results for edge behavior at public VM boundaries. This work does not
+include fuzzing and must not be described as fuzz coverage or as a proof over
+all bytecode programs. The coverage percentage is line coverage for
+`board-vm-runtime/src/` only; it is an implementation coverage measure, not a
+claim that the runtime's input domain is exhaustive.
+
+The package-level validation record includes these concrete domains:
+
+- **Slice fuel and cursors:** the finite matrix of budgets `0..=5`, NOP-stream
+  lengths `0..=6`, and starting cumulative totals `{0, 1, u32::MAX - 1,
+  u32::MAX}`. For each case, an expected result is computed from
+  `min(budget, code_len)`, not by copying the runtime counter algorithm. Check
+  the cursor position, saturated cumulative count, report count, and status.
+  Separate cases exercise zero-budget behavior, backward and forward jumps,
+  exact-budget termination, a loop stopped by one slice's budget, and pause /
+  resume after the diagnostic total saturates.
+- **Instruction decoding:** independently enumerate the declared opcode-byte
+  set and the reserved bytes. For each instruction form with operands, check
+  every strict truncated prefix and the complete encoding; exercise signed
+  jump offsets at the accepted edges and targets before, within, and beyond the
+  code slice. Rejections must return a runtime error without executing a
+  partial instruction.
+- **Stack values and operands:** check empty-stack underflow, stack-capacity
+  overflow, and wrong-type operands for each public value kind consumed by an
+  instruction. Check byte-buffer offsets and lengths at empty, one-byte,
+  maximum, and just-over-maximum boundaries against literal expected bytes or
+  errors.
+- **Handles and HAL refusal:** check successful handle use plus empty, stale,
+  wrong-kind, and full-table cases. A minimal HAL that retains the trait's
+  default refusal behavior must map unsupported capability calls to the
+  documented runtime error without creating a handle or reporting success.
+
+Finite subdomains are named with their exact values and expected outcomes in
+the tests. A bounded set of cases is never called “exhaustive” for the full
+bytecode language. When reporting coverage, include the changed package's
+`src/` numerator and denominator and do not use the virtual-workspace aggregate.
+
 ## Future Extensions
 
 - RTOS integration for true background tasks.
