@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-write-propagation",
+  "capabilities": [],
+  "justification": "The planner validates captured page images and prepares detached page updates using pure codecs without device I/O."
+}

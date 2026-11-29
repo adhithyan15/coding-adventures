@@ -1,0 +1,20 @@
+[package]
+name = "play-hamurabi"
+version = "0.1.0"
+edition = "2021"
+description = "Playable interactive CLI for Hamurabi (GAME01), driving the pure deterministic hamurabi simulation core"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+name = "play_hamurabi"
+path = "src/lib.rs"
+
+[[bin]]
+name = "play-hamurabi"
+path = "src/main.rs"
+
+[dependencies]
+hamurabi = { path = "../../../packages/rust/hamurabi" }

@@ -185,6 +185,8 @@ describe("Token", () => {
     expect(tok.rd).toBe(-1);
     expect(tok.isBubble).toBe(false);
     expect(tok.stageEntered).toBeDefined();
+    expect("forwardedOperands" in tok).toBe(false);
+    expect(JSON.parse(JSON.stringify(tok))).not.toHaveProperty("forwardedOperands");
   });
 
   it("creates a bubble", () => {
@@ -217,10 +219,22 @@ describe("Token", () => {
     expect(clone).not.toBeNull();
     expect(clone!.pc).toBe(100);
     expect(clone!.opcode).toBe("ADD");
+    expect("forwardedOperands" in clone!).toBe(false);
+    expect(JSON.parse(JSON.stringify(clone))).not.toHaveProperty("forwardedOperands");
 
     // Mutating the clone should not affect the original.
     clone!.stageEntered["EX"] = 3;
     expect(tok.stageEntered["EX"]).toBeUndefined();
+  });
+
+  it("deep-copies typed operand forwarding records", () => {
+    const tok = newToken();
+    tok.forwardedOperands = [
+      { operand: "rs1", register: 1, value: 0, sourceStage: "MEM" },
+    ];
+    const clone = cloneToken(tok)!;
+    clone.forwardedOperands![0].value = 9;
+    expect(tok.forwardedOperands![0].value).toBe(0);
   });
 
   it("clones null returns null", () => {
@@ -557,6 +571,158 @@ describe("Forwarding", () => {
     const exTok = p.stageContents("EX");
     expect(exTok).not.toBeNull();
     expect(exTok!.forwardedFrom).toBe("EX");
+  });
+
+  it("targets a typed handoff by decode index and replaces stale records", () => {
+    const stages = [
+      { name: "IF", description: "fetch", category: StageCategory.Fetch },
+      { name: "ID1", description: "decode 1", category: StageCategory.Decode },
+      { name: "ID2", description: "decode 2", category: StageCategory.Decode },
+      { name: "EX", description: "execute", category: StageCategory.Execute },
+      { name: "MEM", description: "memory", category: StageCategory.Memory },
+      { name: "WB", description: "writeback", category: StageCategory.Writeback },
+    ];
+    const config: PipelineConfig = { stages, executionWidth: 1 };
+    const p = Pipeline.create(config, () => 1, (_raw, tok) => {
+      tok.opcode = "ADD";
+      tok.rs2 = 2;
+      tok.forwardingMode = "operand-indexed-v1";
+      return tok;
+    }, (tok) => tok, (tok) => tok, () => {});
+    let cycle = 0;
+    p.setHazardFunc(() => {
+      cycle++;
+      if (cycle === 4) {
+        return {
+          ...noHazard(),
+          action: HazardAction.ForwardFromEX,
+          forwardValue: 41,
+          forwardSource: "EX",
+          forwardedOperands: [
+            { operand: "rs2", register: 2, value: 0, sourceStage: "MEM" },
+          ],
+          forwardedOperandsStageIndex: 2,
+        };
+      }
+      return noHazard();
+    });
+
+    p.step(); p.step(); p.step(); p.step();
+    const snap = p.snapshot();
+    expect(snap.stages.EX?.forwardedOperands).toEqual([
+      { operand: "rs2", register: 2, value: 0, sourceStage: "MEM" },
+    ]);
+    expect(snap.stages.EX?.aluResult).toBe(41);
+    expect(snap.stages.ID2?.forwardedOperands).toEqual([]);
+  });
+
+  it("clears typed records on an advancing cycle without changing scalar fields", () => {
+    const p = Pipeline.create(
+      classic5Stage(),
+      () => makeInstruction(OP_ADD, 1, 2, 3),
+      (_raw, token) => { token.opcode = "ADD"; return token; },
+      (token) => token,
+      (token) => token,
+      () => {},
+    );
+    let cycle = 0;
+    p.setHazardFunc((slots) => {
+      cycle++;
+      if (cycle === 3 && slots[1]) {
+        slots[1]!.forwardedOperands = [
+          { operand: "rs1", register: 1, value: 7, sourceStage: "MEM" },
+        ];
+        slots[1]!.forwardingMode = "operand-indexed-v1";
+        slots[1]!.aluResult = 99;
+        slots[1]!.forwardedFrom = "legacy";
+      }
+      return noHazard();
+    });
+    p.step(); p.step(); p.step();
+    const advanced = p.stageContents("EX")!;
+    expect(advanced.forwardedOperands).toEqual([]);
+    expect(advanced.aluResult).toBe(99);
+    expect(advanced.forwardedFrom).toBe("legacy");
+  });
+
+  it("clears typed records on stall and flush without rewriting scalar metadata", () => {
+    const create = () => Pipeline.create(
+      classic5Stage(),
+      () => 1,
+      (_raw, token) => { token.opcode = "ADD"; token.forwardingMode = "operand-indexed-v1"; return token; },
+      (token) => token,
+      (token) => token,
+      () => {},
+    );
+    const stale = () => ({ operand: "rs1" as const, register: 1, value: 9, sourceStage: "MEM" as const });
+
+    const stalled = create();
+    let held: PipelineToken | null = null;
+    let cycle = 0;
+    stalled.setHazardFunc((slots) => {
+      cycle++;
+      if (cycle === 3 && slots[1]) {
+        held = slots[1];
+        held.forwardedOperands = [stale()];
+        held.aluResult = 12;
+        held.forwardedFrom = "legacy";
+        return { ...noHazard(), action: HazardAction.Stall, stallInsertionStageIndex: 2 };
+      }
+      return noHazard();
+    });
+    stalled.step(); stalled.step(); stalled.step();
+    expect(held?.forwardedOperands).toEqual([]);
+    expect(held?.aluResult).toBe(12);
+    expect(held?.forwardedFrom).toBe("legacy");
+
+    const flushed = create();
+    let discarded: PipelineToken | null = null;
+    cycle = 0;
+    flushed.setHazardFunc((slots) => {
+      cycle++;
+      if (cycle === 3 && slots[1]) {
+        discarded = slots[1];
+        discarded.forwardedOperands = [stale()];
+        discarded.aluResult = 13;
+        discarded.forwardedFrom = "legacy";
+        return { ...noHazard(), action: HazardAction.Flush, flushCount: 2, redirectPC: 64 };
+      }
+      return noHazard();
+    });
+    flushed.step(); flushed.step(); flushed.step();
+    expect(discarded?.forwardedOperands).toEqual([]);
+    expect(discarded?.aluResult).toBe(13);
+    expect(discarded?.forwardedFrom).toBe("legacy");
+  });
+
+  it("rejects a typed record that does not match the target operand", () => {
+    const p = Pipeline.create(
+      classic5Stage(),
+      () => 1,
+      (_raw, token) => {
+        token.opcode = "ADD";
+        token.rs1 = 1;
+        token.forwardingMode = "operand-indexed-v1";
+        return token;
+      },
+      (token) => token,
+      (token) => token,
+      () => {},
+    );
+    let cycle = 0;
+    p.setHazardFunc(() => {
+      cycle++;
+      return cycle === 3 ? {
+        ...noHazard(),
+        action: HazardAction.ForwardFromEX,
+        forwardedOperands: [
+          { operand: "rs1", register: 2, value: 5, sourceStage: "EX" },
+        ],
+        forwardedOperandsStageIndex: 1,
+      } : noHazard();
+    });
+    p.step(); p.step();
+    expect(() => p.step()).toThrow("typed forwarding register does not match Decode operand");
   });
 });
 

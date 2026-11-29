@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-empty-right-leaf-capture",
+  "capabilities": [],
+  "justification": "The Go B+ empty-right-leaf capture validates and reads pages through the block-device interface without writes or flushes."
+}

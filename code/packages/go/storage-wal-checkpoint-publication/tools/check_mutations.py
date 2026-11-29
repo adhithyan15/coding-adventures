@@ -73,6 +73,24 @@ def main() -> None:
         None,
         INITIALIZE_SOURCE,
     )
+    witness("TestInitializeResettingEmptyAndPaddedReservations", None, False, "clean Resetting phase witness")
+    witness("TestInitializeResettingRejectsWrongPublishedSlotZero", None, False, "clean wrong-phase refusal witness")
+    mutate(
+        "publish-Ready-instead-of-Resetting",
+        "func InitializeResetting(device blockdevicecontract.Device, log, data, checkpoint storagepagelayout.Layout) (Receipt, error) {\n\treturn initializeBootstrap(device, log, data, checkpoint, storagewalcheckpointrecord.Record{\n\t\tPhase: storagewalcheckpointrecord.Resetting,",
+        "func InitializeResetting(device blockdevicecontract.Device, log, data, checkpoint storagepagelayout.Layout) (Receipt, error) {\n\treturn initializeBootstrap(device, log, data, checkpoint, storagewalcheckpointrecord.Record{\n\t\tPhase: storagewalcheckpointrecord.Ready,",
+        "TestInitializeResettingEmptyAndPaddedReservations",
+        None,
+        INITIALIZE_SOURCE,
+    )
+    mutate(
+        "accept-wrong-published-phase",
+        "if !alreadyCurrent && states[0] != storagewalcheckpointslot.Vacant && states[0] != storagewalcheckpointslot.Staged {",
+        "if !alreadyCurrent && states[0] != storagewalcheckpointslot.Vacant && states[0] != storagewalcheckpointslot.Staged && states[0] != storagewalcheckpointslot.Published {",
+        "TestInitializeResettingRejectsWrongPublishedSlotZero",
+        None,
+        INITIALIZE_SOURCE,
+    )
 
 
 if __name__ == "__main__":

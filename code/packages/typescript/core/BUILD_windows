@@ -8,4 +8,4 @@ cd ../arithmetic && npm ci --silent
 cd ../state-machine && npm ci --silent
 cd ../branch-predictor && npm ci --silent
 cd ../cache && npm ci --silent
-npm ci --silent && npx vitest run
+cd ../core && npm ci --silent && npx vitest run

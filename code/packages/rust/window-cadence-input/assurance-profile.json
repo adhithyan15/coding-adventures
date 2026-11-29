@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "window-cadence-input",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded monotonic timestamps, refresh frequencies, deadzone parameters, quantized input frames, and binary replay streams"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure cadence and input stream transform: package implements deterministic vsync frame scheduling, gamepad/input normalization, and WCIS stream framing using FNV-1a solely as a non-cryptographic replay integrity checksum with no cipher or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: cadence catch-up is capped at max_catchup_ticks (<= 1024), input batches are capped at MAX_CHANGES (256), and stream capacity is capped at MAX_STREAM_FRAMES (65536)"
+    }
+  }
+}

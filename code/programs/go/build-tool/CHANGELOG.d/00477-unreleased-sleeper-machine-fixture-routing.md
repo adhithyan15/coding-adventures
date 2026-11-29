@@ -1,0 +1,1 @@
+- Include the test-only HOS03 Machine adapter among the exact external inputs for the Python sleeper profile.

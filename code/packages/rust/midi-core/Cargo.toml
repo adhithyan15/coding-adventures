@@ -1,0 +1,17 @@
+[package]
+name = "midi-core"
+version = "0.1.0"
+edition = "2021"
+description = "DAW03: Standard MIDI File (SMF), MIDI 1.0, MPE, and exact integer tempo-map core"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false

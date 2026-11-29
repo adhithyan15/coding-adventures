@@ -1,0 +1,2 @@
+REM # build-tool: deps = haskell/test-bootstrap
+cabal test all && powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-coverage.ps1

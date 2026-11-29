@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-page-reuse",
+  "capabilities": [],
+  "justification": "The operation uses the caller-provided block-device interface and does not access filesystems or networks."
+}

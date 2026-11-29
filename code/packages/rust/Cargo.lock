@@ -6097,6 +6097,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "daw-envelope-lfo"
+version = "0.1.0"
+
+[[package]]
+name = "daw-time-fx"
+version = "0.1.0"
+
+[[package]]
 name = "debug-sidecar"
 version = "0.1.0"
 dependencies = [
@@ -8408,6 +8416,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "indian-music-theory"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9962,6 +9979,13 @@ name = "microwatt-powerisa-simulator"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
+]
+
+[[package]]
+name = "midi-core"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -12107,7 +12131,10 @@ version = "0.1.0"
 name = "riscv-simulator"
 version = "0.1.0"
 dependencies = [
+ "core",
+ "cpu-pipeline",
  "cpu-simulator",
+ "serde_json",
 ]
 
 [[package]]
@@ -14535,6 +14562,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-physical-granular"
+version = "0.1.0"
+
+[[package]]
+name = "synth-subtractive"
+version = "0.1.0"
+
+[[package]]
 name = "synthesis"
 version = "0.1.0"
 dependencies = [
@@ -14839,6 +14874,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tls-limb-arithmetic"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "serde_json",
+]
+
+[[package]]
 name = "tls-platform"
 version = "0.1.0"
 dependencies = [
@@ -15037,6 +15083,7 @@ name = "tls13-hkdf-label"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_hkdf",
+ "serde_json",
 ]
 
 [[package]]
@@ -16818,6 +16865,18 @@ name = "window-c"
 version = "0.1.0"
 dependencies = [
  "window-appkit",
+ "window-core",
+]
+
+[[package]]
+name = "window-cadence-input"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
  "window-core",
 ]
 

@@ -476,12 +476,32 @@ console.log(prose, nested);
         # +1: os-architecture-simulator is a standalone noEmit semantic package.
         # +1: rank-statistics is the deterministic MB02 TypeScript foundation.
         # Its shared compiler configuration adds one inherited rootDir and outDir.
+        # +1: riscv-core-adapter is a bounded shared-config RV32I package.
         # +1: historical-web is the HWEB04 TypeScript profile package with
         # standalone TypeScript configuration and a pinned package lockfile.
-        self.assertEqual(summary.total_projects, 524)
-        self.assertEqual(summary.shared_projects, 306)
-        self.assertEqual(summary.inherited_root_dir, 137)
-        self.assertEqual(summary.inherited_out_dir, 140)
+        self.assertEqual(summary.total_projects, 525)
+        self.assertEqual(summary.shared_projects, 307)
+        self.assertEqual(summary.inherited_root_dir, 138)
+        self.assertEqual(summary.inherited_out_dir, 141)
+        adapter_config_path = (
+            REPO_ROOT / "code/packages/typescript/riscv-core-adapter/tsconfig.json"
+        )
+        adapter_config = json.loads(adapter_config_path.read_text(encoding="utf-8"))
+        self.assertTrue(
+            portability._extends_shared_base(
+                REPO_ROOT, adapter_config_path, adapter_config
+            )
+        )
+        self.assertTrue(portability._has_input_boundary(adapter_config))
+        self.assertEqual(
+            portability._effective_root_dir(
+                REPO_ROOT,
+                adapter_config_path,
+                adapter_config,
+                portability._compiler_options(adapter_config),
+            ),
+            (adapter_config_path.parent / "src").resolve(),
+        )
         # forme-authoring-core, forme-authoring-editor,
         # forme-authoring-preview, forme-authoring-publish, and
         # forme-authoring-shell are isolated standalone emitters, adding five
@@ -669,7 +689,8 @@ console.log(prose, nested);
         # +1: os-architecture-simulator locks its standalone TypeScript compiler.
         # +1: rank-statistics locks its standalone compiler and test graph.
         # +1: historical-web locks its standalone compiler and local test harness.
-        self.assertEqual(summary.locked_compilers, 537)
+        # +1: riscv-core-adapter locks its shared compiler and test toolchain.
+        self.assertEqual(summary.locked_compilers, 538)
 
 
 if __name__ == "__main__":
