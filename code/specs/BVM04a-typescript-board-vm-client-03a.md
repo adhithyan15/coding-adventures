@@ -37,9 +37,16 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
   Truncation and overflow are errors. Decoding accepts bounded non-minimal
   spellings because BVM01/Rust currently accept them; encoders always emit the
   shortest spelling. This slice does not impose a new canonical-wire rule.
-- The default frame payload maximum is 4096 bytes. Both input and output sizes
-  are checked before copying or growing buffers; the maximum encoded frame and
-  session receive buffer are derived from that limit.
+- The session's default and hard maximum frame payload is 4096 bytes. The
+  standalone frame/payload codecs accept an explicit limit up to the protocol's
+  u16 maximum of 65,535 bytes, so the shared corpus can exercise 16,383/16,384
+  ULEB boundaries. Both input and output sizes are checked before copying or
+  growing buffers; the session receive buffer is derived from its independent
+  4096-byte policy and any smaller negotiated limit. For raw input within its
+  outer encoded-size bound, after CRC, version, flags, and ULEB checks, a
+  declared payload above the configured limit returns `PayloadTooLarge` before
+  comparing the declaration with the remaining bytes; a length mismatch
+  within the configured cap returns `PayloadLengthMismatch`.
 - Payload strings are UTF-8. Decoding rejects malformed UTF-8 instead of
   replacement decoding and preserves a leading U+FEFF. Encoding rejects lone
   UTF-16 surrogates rather than allowing `TextEncoder` replacement.
@@ -75,9 +82,10 @@ before it is copied.
 
 Tests compile TypeScript once and execute emitted JavaScript using the pinned
 Node.js runtime and `node:test`. They consume
-`code/fixtures/board-vm/protocol/v1/frames.tsv` directly after the BVM07 corpus
-is committed, preserving its vector IDs and error categories. Expected wire
-bytes come from that independent reference corpus, not from this implementation.
+`code/fixtures/board-vm/protocol/v1/frames.tsv` directly from the BVM09 corpus,
+preserving its vector IDs and error categories for operations implemented by
+03a. Expected wire bytes come from that independent reference corpus, not from
+this implementation.
 
 The deterministic suite covers the published CRC check vector; all 256 one-
 byte values for bounded ULEB; every truncation prefix and overflow length; COBS
@@ -95,16 +103,17 @@ is at least 95%. Fixture completeness alone does not satisfy coverage.
 
 ## Security accounting
 
-The package is a network client and byte parser. Its threat review covers
-CWE-20, CWE-400, CWE-754, CWE-190, CWE-116, CWE-252, CWE-362, and CWE-665
-through bounded buffers, checked field/range validation, strict framing,
-single-flight state, deadlines, and close/error handling. CWE-78 and CWE-94
-are excluded by the absence of process execution and dynamic evaluation;
-CWE-1321 is excluded by constructing only typed records and never merging
-untrusted properties into prototype-bearing objects. The `required_capabilities`
-manifest declares the narrowly scoped network connect/DNS capability used by
-the explicit TCP adapter. These deterministic tests are not formal proof or a
-VER15 discharge and do not authorize a VER31 tier.
+The package is a network client and byte parser. Review surfaces include
+`codec.ts` raw/COBS/ULEB/CRC parsing, `payload.ts` typed UTF-8 fields,
+`session.ts` single-flight request correlation and deadlines, and `transport.ts`
+explicit Node TCP. Tests name bounded parser, field, response-identity,
+fragmentation, timeout, EOF, and close cases. This is not a formal CWE
+exclusion, discharge, or VER31 tier claim. A review-only lane profile will
+account for the complete registry-v2 ID set and local hazards, retaining open
+gaps; check results and source hashes belong to the exact-head PR receipt.
+The `required_capabilities` manifest declares the network connect/DNS access
+used by the explicit TCP adapter and test-only read access to the shared fixture.
+No exemption or verification-tier claim is made.
 
 ## Later slice (03b)
 

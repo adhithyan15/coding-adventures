@@ -1,0 +1,260 @@
+import { BoardVmError } from "./errors.js";
+import {
+  DEFAULT_MAX_FRAME_PAYLOAD,
+  FRAME_CRC_BYTES,
+  MAX_FRAME_PAYLOAD,
+  MAX_U32,
+  PROTOCOL_VERSION,
+  RAW_HEADER_MAX_BYTES,
+  assertUint8Array,
+  requireByte,
+  requireFrameLimit,
+  requireInteger,
+  requireObjectFields,
+  requireU16,
+} from "./validation.js";
+
+export const FLAG_RESPONSE_REQUIRED = 0x01;
+export const FLAG_IS_RESPONSE = 0x02;
+export const FLAG_IS_ERROR_RESPONSE = 0x04;
+export const FLAG_COMPRESSED_PAYLOAD = 0x08;
+export const ALLOWED_V1_FLAGS = FLAG_RESPONSE_REQUIRED | FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE;
+export const MAX_RAW_FRAME_BYTES = RAW_HEADER_MAX_BYTES + MAX_FRAME_PAYLOAD + FRAME_CRC_BYTES;
+export const MAX_WIRE_FRAME_BYTES = maxCobsEncodedLength(MAX_RAW_FRAME_BYTES) + 1;
+
+export function maxWireFrameBytes(maxPayload: number): number {
+  const limit = requireFrameLimit(maxPayload);
+  return maxCobsEncodedLength(RAW_HEADER_MAX_BYTES + limit + FRAME_CRC_BYTES) + 1;
+}
+
+export interface Frame {
+  readonly version: number;
+  readonly flags: number;
+  readonly messageType: number;
+  readonly requestId: number;
+  readonly payload: Uint8Array;
+}
+
+export function maxCobsEncodedLength(inputLength: number): number {
+  if (!Number.isSafeInteger(inputLength) || inputLength < 0) {
+    throw new BoardVmError("InvalidField", "inputLength must be a nonnegative safe integer");
+  }
+  return inputLength + Math.floor(inputLength / 254) + 1;
+}
+
+export function encodeUleb128(value: number): Uint8Array {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_U32) {
+    throw new BoardVmError("InvalidField", "ULEB128 value must be a u32 integer");
+  }
+  const out: number[] = [];
+  let remaining = value;
+  do {
+    const low = remaining % 128;
+    remaining = Math.floor(remaining / 128);
+    out.push(low | (remaining === 0 ? 0 : 0x80));
+  } while (remaining !== 0);
+  return Uint8Array.from(out);
+}
+
+export interface DecodedUleb128 {
+  readonly value: number;
+  readonly bytesRead: number;
+}
+
+export function decodeUleb128(input: Uint8Array, offset = 0): DecodedUleb128 {
+  assertUint8Array(input, "input");
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > input.length) {
+    throw new BoardVmError("InvalidField", "ULEB128 offset is outside the input");
+  }
+  let value = 0;
+  for (let index = 0; index < 5; index += 1) {
+    const at = offset + index;
+    if (at >= input.length) throw new BoardVmError("TruncatedUleb", "truncated ULEB128 value");
+    const byte = input[at]!;
+    const chunk = byte & 0x7f;
+    if (index === 4 && chunk > 0x0f) throw new BoardVmError("UlebOverflow", "ULEB128 exceeds u32");
+    value += chunk * 2 ** (index * 7);
+    if ((byte & 0x80) === 0) return { value, bytesRead: index + 1 };
+  }
+  throw new BoardVmError("UlebOverflow", "ULEB128 exceeds five bytes");
+}
+
+export function crc16CcittFalse(input: Uint8Array): number {
+  assertUint8Array(input, "input");
+  let crc = 0xffff;
+  for (const byte of input) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
+
+export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX_RAW_FRAME_BYTES)): Uint8Array {
+  assertUint8Array(input, "input");
+  requireInteger(maximum, 0, maxCobsEncodedLength(MAX_RAW_FRAME_BYTES), "maximum");
+  if (input.length > MAX_RAW_FRAME_BYTES) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the maximum frame size");
+  const bound = maxCobsEncodedLength(input.length);
+  if (bound > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
+  const out = new Uint8Array(bound);
+  let readIndex = 0;
+  let writeIndex = 1;
+  let codeIndex = 0;
+  let code = 1;
+  while (readIndex < input.length) {
+    const byte = input[readIndex]!;
+    if (byte === 0) {
+      out[codeIndex] = code;
+      codeIndex = writeIndex;
+      writeIndex += 1;
+      code = 1;
+      readIndex += 1;
+    } else {
+      out[writeIndex] = byte;
+      writeIndex += 1;
+      readIndex += 1;
+      code += 1;
+      if (code === 0xff) {
+        out[codeIndex] = code;
+        codeIndex = writeIndex;
+        writeIndex += 1;
+        code = 1;
+      }
+    }
+  }
+  out[codeIndex] = code;
+  return out.slice(0, writeIndex);
+}
+
+export function cobsDecode(input: Uint8Array, maximum = MAX_RAW_FRAME_BYTES): Uint8Array {
+  assertUint8Array(input, "input");
+  requireInteger(maximum, 0, MAX_RAW_FRAME_BYTES, "maximum");
+  if (input.length === 0) throw new BoardVmError("InputTooShort", "empty COBS frame");
+  if (input.length > maxCobsEncodedLength(maximum)) {
+    throw new BoardVmError("PayloadTooLarge", "COBS frame exceeds the configured bound");
+  }
+  const out = new Uint8Array(Math.min(maximum, input.length));
+  let readIndex = 0;
+  let writeIndex = 0;
+  while (readIndex < input.length) {
+    const code = input[readIndex]!;
+    if (code === 0) throw new BoardVmError("InvalidCobs", "COBS code byte cannot be zero");
+    readIndex += 1;
+    const blockLength = code - 1;
+    if (readIndex + blockLength > input.length) {
+      throw new BoardVmError("InvalidCobs", "COBS block extends beyond the encoded frame");
+    }
+    if (writeIndex + blockLength > maximum) {
+      throw new BoardVmError("PayloadTooLarge", "decoded COBS frame exceeds the configured bound");
+    }
+    for (let i = 0; i < blockLength; i += 1) out[writeIndex++] = input[readIndex + i]!;
+    readIndex += blockLength;
+    if (code !== 0xff && readIndex < input.length) {
+      if (writeIndex >= maximum) throw new BoardVmError("PayloadTooLarge", "decoded COBS frame exceeds the configured bound");
+      out[writeIndex++] = 0;
+    }
+  }
+  return out.slice(0, writeIndex);
+}
+
+export function encodeRawFrame(frame: Omit<Frame, "version">, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Uint8Array {
+  const limit = requireFrameLimit(maxPayload);
+  const fields = requireObjectFields(frame, ["flags", "messageType", "requestId", "payload"], "frame");
+  const flags = requireByte(fields.flags, "flags");
+  validateFlags(flags);
+  const messageType = requireByte(fields.messageType, "messageType");
+  const requestId = requireU16(fields.requestId, "requestId");
+  assertUint8Array(fields.payload, "payload");
+  if (fields.payload.byteLength > limit) throw new BoardVmError("PayloadTooLarge", "payload exceeds maxFramePayload");
+  const length = encodeUleb128(fields.payload.byteLength);
+  const raw = new Uint8Array(5 + length.length + fields.payload.byteLength + FRAME_CRC_BYTES);
+  raw[0] = PROTOCOL_VERSION;
+  raw[1] = flags;
+  raw[2] = messageType;
+  writeU16LE(raw, 3, requestId);
+  raw.set(length, 5);
+  raw.set(fields.payload, 5 + length.length);
+  writeU16LE(raw, raw.length - FRAME_CRC_BYTES, crc16CcittFalse(raw.subarray(0, raw.length - FRAME_CRC_BYTES)));
+  return raw;
+}
+
+export function decodeRawFrame(input: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Frame {
+  const limit = requireFrameLimit(maxPayload);
+  assertUint8Array(input, "input");
+  if (input.length < 8) throw new BoardVmError("InputTooShort", "raw frame is shorter than its header and CRC");
+  if (input.length > 5 + 5 + limit + FRAME_CRC_BYTES) {
+    throw new BoardVmError("PayloadTooLarge", "raw frame exceeds maxFramePayload");
+  }
+  const crcOffset = input.length - FRAME_CRC_BYTES;
+  const expectedCrc = readU16LE(input, crcOffset);
+  const actualCrc = crc16CcittFalse(input.subarray(0, crcOffset));
+  if (expectedCrc !== actualCrc) throw new BoardVmError("BadCrc", "raw frame CRC does not match");
+  const version = input[0]!;
+  if (version !== PROTOCOL_VERSION) throw new BoardVmError("UnsupportedVersion", `unsupported protocol version ${version}`, version);
+  const flags = input[1]!;
+  validateFlags(flags);
+  const messageType = input[2]!;
+  const requestId = readU16LE(input, 3);
+  const length = decodeUleb128(input.subarray(5, crcOffset), 0);
+  if (length.value > limit) {
+    throw new BoardVmError("PayloadTooLarge", "declared payload exceeds maxFramePayload");
+  }
+  const payloadOffset = 5 + length.bytesRead;
+  if (crcOffset - payloadOffset !== length.value) {
+    throw new BoardVmError("PayloadLengthMismatch", "declared payload length does not match frame bytes");
+  }
+  return {
+    version,
+    flags,
+    messageType,
+    requestId,
+    payload: input.slice(payloadOffset, crcOffset),
+  };
+}
+
+export function encodeWireFrame(rawFrame: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Uint8Array {
+  const limit = requireFrameLimit(maxPayload);
+  const rawLimit = 5 + 5 + limit + FRAME_CRC_BYTES;
+  assertUint8Array(rawFrame, "rawFrame");
+  if (rawFrame.length > rawLimit) throw new BoardVmError("PayloadTooLarge", "raw frame exceeds maxFramePayload");
+  const encoded = cobsEncode(rawFrame, maxCobsEncodedLength(rawLimit));
+  const wire = new Uint8Array(encoded.length + 1);
+  wire.set(encoded);
+  wire[wire.length - 1] = 0;
+  return wire;
+}
+
+export function decodeWireFrame(wireFrame: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Uint8Array {
+  const limit = requireFrameLimit(maxPayload);
+  const rawLimit = 5 + 5 + limit + FRAME_CRC_BYTES;
+  const wireLimit = maxCobsEncodedLength(rawLimit) + 1;
+  assertUint8Array(wireFrame, "wireFrame");
+  if (wireFrame.length === 0) throw new BoardVmError("InputTooShort", "empty wire frame");
+  if (wireFrame.length > wireLimit) throw new BoardVmError("PayloadTooLarge", "wire frame exceeds maxFramePayload");
+  if (wireFrame[wireFrame.length - 1] !== 0) throw new BoardVmError("MissingTerminator", "wire frame lacks terminator");
+  return cobsDecode(wireFrame.subarray(0, wireFrame.length - 1), rawLimit);
+}
+
+export function encodeFrame(frame: Omit<Frame, "version">, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Uint8Array {
+  return encodeWireFrame(encodeRawFrame(frame, maxPayload), maxPayload);
+}
+
+export function decodeFrame(wireFrame: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Frame {
+  return decodeRawFrame(decodeWireFrame(wireFrame, maxPayload), maxPayload);
+}
+
+function validateFlags(flags: number): void {
+  if ((flags & ~ALLOWED_V1_FLAGS) !== 0) {
+    throw new BoardVmError("ReservedFlags", `reserved or unsupported flags ${flags}`, flags);
+  }
+}
+
+function writeU16LE(out: Uint8Array, offset: number, value: number): void {
+  out[offset] = value & 0xff;
+  out[offset + 1] = (value >>> 8) & 0xff;
+}
+
+function readU16LE(input: Uint8Array, offset: number): number {
+  return input[offset]! | (input[offset + 1]! << 8);
+}

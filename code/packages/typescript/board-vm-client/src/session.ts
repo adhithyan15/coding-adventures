@@ -1,0 +1,260 @@
+import { BoardVmError } from "./errors.js";
+import {
+  decodeFrame,
+  encodeFrame,
+  FLAG_IS_RESPONSE,
+  FLAG_RESPONSE_REQUIRED,
+  maxWireFrameBytes,
+} from "./codec.js";
+import { decodeHelloAck, decodePong, encodeHello, encodePing, type HelloAck } from "./payload.js";
+import { ByteTransport, connectTcp, type TcpTarget } from "./transport.js";
+import {
+  DEFAULT_MAX_FRAME_PAYLOAD,
+  MAX_U16,
+  PROTOCOL_VERSION,
+  requireInteger,
+  requireObjectFields,
+  requireSessionFrameLimit,
+  requireString,
+  requireU32,
+} from "./validation.js";
+
+export const MESSAGE_HELLO = 0x01;
+export const MESSAGE_HELLO_ACK = 0x02;
+export const MESSAGE_PING = 0x14;
+export const MESSAGE_PONG = 0x15;
+
+export interface SessionOptions {
+  readonly hostName: string;
+  readonly hostNonce: number;
+  readonly requestTimeoutMs?: number;
+  readonly maxFramePayload?: number;
+}
+
+export interface TcpSessionOptions extends SessionOptions, TcpTarget {}
+
+export class BoardVmSession {
+  private nextId = 1;
+  private requestPending = false;
+  private closed = false;
+  private connected = false;
+  private closeTask: Promise<void> | undefined;
+  private negotiatedMaxPayload: number;
+  private board: HelloAck | undefined;
+
+  private constructor(
+    private readonly transport: ByteTransport,
+    private readonly hostName: string,
+    private readonly hostNonce: number,
+    private readonly timeoutMs: number,
+    private readonly localMaxPayload: number,
+  ) {
+    this.negotiatedMaxPayload = localMaxPayload;
+  }
+
+  static async connect(transport: ByteTransport, options: SessionOptions): Promise<BoardVmSession> {
+    if (transport === null || typeof transport !== "object" ||
+      typeof transport.write !== "function" || typeof transport.read !== "function" ||
+      typeof transport.close !== "function") {
+      throw new BoardVmError("InvalidField", "transport must implement write, read, and close");
+    }
+    const validated = validateSessionOptions(options);
+    const session = new BoardVmSession(transport, validated.hostName, validated.hostNonce, validated.timeoutMs, validated.maxPayload);
+    try {
+      await session.handshake();
+      return session;
+    } catch (error) {
+      session.closeQuietly();
+      throw error;
+    }
+  }
+
+  static async connectTcp(options: TcpSessionOptions): Promise<BoardVmSession> {
+    const fields = requireObjectFields(
+      options,
+      ["host", "port", "hostName", "hostNonce"],
+      "TCP session options",
+      ["host", "port", "connectTimeoutMs", "maxQueuedBytes", "hostName", "hostNonce", "requestTimeoutMs", "maxFramePayload"],
+    );
+    const sessionOptions = validateSessionOptions({
+      hostName: fields.hostName as string,
+      hostNonce: fields.hostNonce as number,
+      requestTimeoutMs: fields.requestTimeoutMs as number | undefined,
+      maxFramePayload: fields.maxFramePayload as number | undefined,
+    });
+    const transport = await connectTcp({
+      host: fields.host as string,
+      port: fields.port as number,
+      connectTimeoutMs: fields.connectTimeoutMs as number | undefined,
+      maxQueuedBytes: fields.maxQueuedBytes as number | undefined,
+    });
+    try {
+      return await BoardVmSession.connect(transport, {
+        hostName: sessionOptions.hostName,
+        hostNonce: sessionOptions.hostNonce,
+        requestTimeoutMs: sessionOptions.timeoutMs,
+        maxFramePayload: sessionOptions.maxPayload,
+      });
+    } catch (error) {
+      await transport.close().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  get descriptor(): HelloAck {
+    this.assertConnected();
+    return this.board!;
+  }
+
+  get maxFramePayload(): number {
+    return this.negotiatedMaxPayload;
+  }
+
+  async ping(nonce: number): Promise<{ readonly nonce: number }> {
+    this.assertConnected();
+    const payload = encodePing({ nonce }, this.negotiatedMaxPayload);
+    const response = await this.exchange(MESSAGE_PING, payload, MESSAGE_PONG);
+    try {
+      const pong = decodePong(response.payload, this.negotiatedMaxPayload);
+      if (pong.nonce !== nonce) throw new BoardVmError("UnexpectedResponse", "PONG nonce does not match the request");
+      return pong;
+    } catch (error) {
+      this.closeQuietly();
+      throw error;
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closeTask) return this.closeTask;
+    this.closed = true;
+    this.connected = false;
+    this.closeTask = this.transport.close();
+    return this.closeTask;
+  }
+
+  private async handshake(): Promise<void> {
+    const payload = encodeHello(
+      { minVersion: PROTOCOL_VERSION, maxVersion: PROTOCOL_VERSION, hostName: this.hostName, hostNonce: this.hostNonce },
+      this.localMaxPayload,
+    );
+    const response = await this.exchange(MESSAGE_HELLO, payload, MESSAGE_HELLO_ACK);
+    const ack = decodeHelloAck(response.payload, this.localMaxPayload);
+    if (ack.selectedVersion !== PROTOCOL_VERSION || ack.hostNonce !== this.hostNonce || ack.maxFramePayload === 0) {
+      throw new BoardVmError("UnexpectedResponse", "HELLO_ACK selected invalid version, nonce, or frame limit");
+    }
+    this.negotiatedMaxPayload = Math.min(ack.maxFramePayload, this.localMaxPayload);
+    this.board = ack;
+    this.connected = true;
+  }
+
+  private async exchange(messageType: number, payload: Uint8Array, expectedType: number) {
+    if (this.closed) throw new BoardVmError("SessionClosed", "session is closed");
+    if (this.requestPending) throw new BoardVmError("RequestInFlight", "only one request may be active");
+    this.requestPending = true;
+    const requestId = this.allocateRequestId();
+    try {
+      const operation = (async () => {
+        const wire = encodeFrame({
+          flags: FLAG_RESPONSE_REQUIRED,
+          messageType,
+          requestId,
+          payload,
+        }, this.negotiatedMaxPayload);
+        await this.transport.write(wire);
+        const response = await this.readFrame();
+        if (response.requestId !== requestId || response.messageType !== expectedType || response.flags !== FLAG_IS_RESPONSE) {
+          throw new BoardVmError("UnexpectedResponse", "response ID, type, or direction does not match the request");
+        }
+        return response;
+      })();
+      const response = await this.withDeadline(operation);
+      return response;
+    } catch (error) {
+      this.closeQuietly();
+      throw error;
+    } finally {
+      this.requestPending = false;
+    }
+  }
+
+  private allocateRequestId(): number {
+    const id = this.nextId;
+    this.nextId = id >= MAX_U16 ? 1 : id + 1;
+    return id;
+  }
+
+  private async withDeadline<T>(operation: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new BoardVmError("RequestTimeout", "Board VM request timed out")), this.timeoutMs);
+    });
+    try {
+      return await Promise.race([operation, deadline]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  private async readFrame() {
+    const encoded = new Uint8Array(maxWireFrameBytes(this.negotiatedMaxPayload));
+    let length = 0;
+    for (;;) {
+      const chunk = await this.transport.read();
+      if (chunk === null) throw new BoardVmError("InputTooShort", "transport reached EOF before a complete frame");
+      if (!(chunk instanceof Uint8Array) || chunk.length === 0) {
+        throw new BoardVmError("TransportFailure", "transport returned an empty or invalid byte chunk");
+      }
+      if (chunk.length > encoded.length) throw new BoardVmError("PayloadTooLarge", "transport chunk exceeds maximum frame size");
+      for (let index = 0; index < chunk.length; index += 1) {
+        const byte = chunk[index]!;
+        if (byte === 0) {
+          if (length === 0) throw new BoardVmError("InputTooShort", "empty wire frame received");
+          if (index !== chunk.length - 1) {
+            throw new BoardVmError("UnexpectedResponse", "unexpected extra frame bytes arrived without a pending request");
+          }
+          const wireFrame = new Uint8Array(length + 1);
+          wireFrame.set(encoded.subarray(0, length));
+          wireFrame[length] = 0;
+          return decodeFrame(wireFrame, this.negotiatedMaxPayload);
+        }
+        if (length === encoded.length - 1) throw new BoardVmError("PayloadTooLarge", "unterminated frame exceeds maximum wire size");
+        encoded[length++] = byte;
+      }
+    }
+  }
+
+  private closeQuietly(): void {
+    try {
+      // A custom transport must release pending I/O, but the request deadline
+      // must not depend on its close promise settling.
+      void this.close().catch(() => undefined);
+    } catch {
+      // Keep the protocol or timeout error as the observable failure.
+    }
+  }
+
+  private assertConnected(): void {
+    if (this.closed) throw new BoardVmError("SessionClosed", "session is closed");
+    if (!this.connected) throw new BoardVmError("SessionClosed", "session has not completed HELLO");
+  }
+}
+
+function validateSessionOptions(options: SessionOptions): {
+  hostName: string;
+  hostNonce: number;
+  timeoutMs: number;
+  maxPayload: number;
+} {
+  const fields = requireObjectFields(
+    options,
+    ["hostName", "hostNonce"],
+    "session options",
+    ["hostName", "hostNonce", "requestTimeoutMs", "maxFramePayload"],
+  );
+  return {
+    hostName: requireString(fields.hostName, "hostName"),
+    hostNonce: requireU32(fields.hostNonce, "hostNonce"),
+    timeoutMs: requireInteger(fields.requestTimeoutMs ?? 1000, 1, 60_000, "requestTimeoutMs"),
+    maxPayload: requireSessionFrameLimit(fields.maxFramePayload ?? DEFAULT_MAX_FRAME_PAYLOAD),
+  };
+}
