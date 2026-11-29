@@ -38,7 +38,7 @@ def parse_html2_lists_1995(source: str) -> list[Node]:
     closes it. The list's own matching end tag is required. Unsupported
     elements are rejected rather than guessed at as general SGML or HTML.
     """
-    if not isinstance(source, str):
+    if not issubclass(type(source), str):
         raise TypeError("source must be a str")
 
     source = str.replace(source, "\r\n", "\n")
