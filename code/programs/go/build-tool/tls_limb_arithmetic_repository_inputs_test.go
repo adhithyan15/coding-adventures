@@ -29,6 +29,8 @@ func TestTlsLimbArithmeticInputsSelectRustReplay(t *testing.T) {
 	for _, lookalike := range []string{
 		tlsLimbArithmeticCasesPath + ".bak",
 		"code/specs/data/tls-fixed-width-limb-arithmetic/nested/cases.json",
+		tlsLimbMultiplyCasesPath + ".bak",
+		"code/specs/data/tls-fixed-width-limb-multiply/nested/cases.json",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
 		if err != nil || len(got) != 0 {
