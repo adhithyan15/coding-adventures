@@ -317,9 +317,9 @@ struct HasherTests {
         )
 
         #expect(checkedObject.isEqual(productionObject))
-        #expect(checked.boundaries.count == 42)
-        #expect(checked.boundaries.flatMap(\.inputs).count == 57)
-        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 48)
+        #expect(checked.boundaries.count == 46)
+        #expect(checked.boundaries.flatMap(\.inputs).count == 61)
+        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 52)
         #expect(
             Hasher.repositorySourceInputBoundaryDigest
                 == "b00cb943a060d0a38fc0e66201b4a8cdc7f7293cc9df766c42d00b039eaf28a2"
