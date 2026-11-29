@@ -71,6 +71,13 @@ members = [
     "dsp-stft",
     "dsp-wavelets",
     "music-analysis",
+    "synth-subtractive",
+    "synth-fm-wavetable",
+    "synth-physical-granular",
+    "indian-music-theory",
+    "indian-plucked-drone",
+    "indian-wind-bowed-reed",
+    "indian-percussion",
 ]
 
 [tool.uv.sources]
@@ -140,6 +147,13 @@ coding-adventures-dsp-conv = { workspace = true }
 coding-adventures-dsp-stft = { workspace = true }
 coding-adventures-dsp-wavelets = { workspace = true }
 coding-adventures-music-analysis = { workspace = true }
+coding-adventures-synth-subtractive = { workspace = true }
+coding-adventures-synth-fm-wavetable = { workspace = true }
+coding-adventures-synth-physical-granular = { workspace = true }
+coding-adventures-indian-music-theory = { workspace = true }
+coding-adventures-indian-plucked-drone = { workspace = true }
+coding-adventures-indian-wind-bowed-reed = { workspace = true }
+coding-adventures-indian-percussion = { workspace = true }
 
 [dependency-groups]
 dev = [
