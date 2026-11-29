@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add checked single-limb wide multiplication and multiply-accumulate for
+  widths 4, 8, 32, and 64, preserving the existing add/sub error API.
+- Replay the pinned F03e2 multiply corpus through the public operations and
+  check targeted output mutations against fixed expectations. No timing or
+  field-arithmetic claim is made.
+
 ## 0.1.0
 
 - Add checked fixed-width unsigned limb add-with-carry and subtract-with-borrow

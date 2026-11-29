@@ -533,6 +533,11 @@ class CiWiring(unittest.TestCase):
 
     def test_repeat_step_prints_every_failed_run_in_full(self) -> None:
         body = self.job().split("      - name: Repeat the restart and signal real-strace tests\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn(
+            "if: always() && (github.event_name == 'schedule' || "
+            "(github.event_name == 'workflow_dispatch' && inputs.full_build))",
+            body,
+        )
         self.assertIn("go test -json -timeout 12m -count=20", body)
         self.assertIn("go test -json -timeout 10m -count=5", body)
         self.assertIn('--failures "$json1"', body)
@@ -540,6 +545,27 @@ class CiWiring(unittest.TestCase):
         self.assertIn("STRACE_LISTEN_RETRIES", body)
         self.assertIn("::notice::", body)
         self.assertNotIn("tail -n 200", body)
+
+    def test_repeat_stress_is_full_build_only_and_singlepass_stays_required(self) -> None:
+        job = self.job()
+        stress_condition = (
+            "if: always() && (github.event_name == 'schedule' || "
+            "(github.event_name == 'workflow_dispatch' && inputs.full_build))"
+        )
+        for name in (
+            "Repeat the probe-exercising sandbox tests (flake class)",
+            "Repeat the restart and signal real-strace tests",
+        ):
+            step = job.split(f"      - name: {name}\n", 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn(stress_condition, step, name)
+
+        singlepass = job.split("      - name: Run the sandbox tests (skips are failures)\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("go test -count=1 -run Sandbox -v -json .", singlepass)
+        self.assertNotIn("        if:", singlepass)
+        self.assertIn("KILN_REQUIRE_SANDBOX: '1'", singlepass)
+        self.assertIn("KILN_TRACE_DIFF: '1'", singlepass)
+        self.assertIn("KILN_G1_GATE: '1'", singlepass)
+        self.assertIn("Assert every sandbox test ran and passed", job)
 
     def test_failed_runs_keeps_each_failed_iteration_of_a_repeated_test(self) -> None:
         def ev(action: str, test: str | None = None, text: str | None = None) -> str:

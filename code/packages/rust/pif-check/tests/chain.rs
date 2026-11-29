@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use lean_kernel::pif::FileClass;
 use lean_kernel::pif::PifError;
 use pif_check::chain::{load_chain, LoadOptions};
 use pif_check::control::{check_shape, parse_allow, ChainEntry, Role};
@@ -192,6 +193,60 @@ fn reordered_chains_fail_with_their_exact_errors() {
     // Several ADL layers are fine.
     assert_eq!(check_shape(&[ep, e1, e2, model, ec]), Ok(()));
     assert_eq!(check_shape(&[]), Err(CheckError::EmptyChain));
+}
+
+#[test]
+fn proof_roles_repeat_after_the_signed_base_and_before_the_claim() {
+    let entry = |role| ChainEntry {
+        role,
+        digest: Digest::of(role.word().as_bytes()),
+    };
+    assert_eq!(Role::Proof.word(), "proof");
+    assert_eq!(Role::Proof.class(), FileClass::ProofSide);
+    assert_eq!(
+        check_shape(&[
+            entry(Role::Prelude),
+            entry(Role::Adl),
+            entry(Role::Library),
+            entry(Role::Model),
+            entry(Role::Axioms),
+            entry(Role::Proof),
+            entry(Role::Proof),
+            entry(Role::Claim),
+        ]),
+        Ok(())
+    );
+    assert_eq!(
+        check_shape(&[
+            entry(Role::Prelude),
+            entry(Role::Proof),
+            entry(Role::Adl),
+            entry(Role::Claim),
+        ]),
+        Err(CheckError::RoleOrder { index: 2 })
+    );
+    assert_eq!(
+        check_shape(&[
+            entry(Role::Prelude),
+            entry(Role::Proof),
+            entry(Role::Claim),
+            entry(Role::Proof),
+        ]),
+        Err(CheckError::ClaimNotLast)
+    );
+}
+
+#[test]
+fn load_chain_refuses_proof_before_resolving_any_digest() {
+    let chain = [
+        entry(Role::Prelude, b"absent prelude"),
+        entry(Role::Proof, b"absent proof-side file"),
+    ];
+    let source = mem(&[]);
+    let error = load_chain(&Resolver::new(&source), &chain, &LoadOptions::default())
+        .err()
+        .unwrap();
+    assert_eq!(error, CheckError::ProofSideUnsupported { index: 1 });
 }
 
 #[test]

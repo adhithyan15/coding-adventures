@@ -669,23 +669,27 @@ have been read"), which a later stage could judge.
 **Real-strace refusal test oracle.** The Linux `TestSandboxStraceDyingThreads`
 integration test may classify one additional observation as an expected
 *refusal*, never as an accepted trace: the exact `openat` resumed line whose
-result is bare `= ?`. It is a known dying-thread shape only when the full trace
-later contains a parsed terminal exit for that same PID before any known spawn
-record reuses the PID. A known spawn may be printed as one complete call or as
-an unfinished start and a later resumed half; for the latter, the helper must
-match the same PID and syscall while allowing interleaved trace lines. It must
-validate both forms with the trace parser before treating a child PID as a known
-generation. Successful `clone3` remains refused by production policy; the test
+result is bare `= ?`, optionally column-aligned with one or more ASCII spaces
+between `)` and `=`. Argument tails, tabs, other results, and trailing text are
+not part of this test-only shape. It is a known dying-thread shape only when
+the full trace later contains a parsed terminal exit for that same PID before
+any known spawn record reuses the PID. A known spawn may be printed as one
+complete call or as an unfinished start and a later resumed half; for the
+latter, the helper must match the same PID and syscall while allowing
+interleaved trace lines. It must validate both forms with the trace parser
+before treating a child PID as a known generation, including column-aligned
+results. Successful `clone3` remains refused by production policy; the test
 oracle must require the parser to recognize that exact refusal and separately
-validate the translated child PID/parent relationship through a parser-supported
-spawn record. The test helper must require the existing refusal reason, the exact
-refusal line and PID, and that later terminal record; a different syscall,
-trailing text, missing or earlier exit, another PID's exit, or an ambiguous PID
-generation fails the test. This oracle does not change the D35 parser policy:
-the production readers still refuse the incomplete trace. Keep the 20 completed
-probe iterations, empty stderr and reader agreement checks. The predicate and
-its negative controls must be testable on every host OS even though only Linux
-runs the real-strace driver.
+validate the translated child PID/parent relationship through a
+parser-supported spawn record. The test helper must require the existing
+refusal reason, the exact refusal line and PID, and that later terminal record;
+a different syscall, argument tails, tabs, trailing text, missing or earlier
+exit, another PID's exit, or an ambiguous PID generation fails the test. This
+oracle does not change the D35 parser policy: the production readers still
+refuse the incomplete trace. Keep the 20 completed probe iterations, empty
+stderr and reader agreement checks. The predicate and its negative controls
+must be testable on every host OS even though only Linux runs the real-strace
+driver.
 
 
 **Process model.**
@@ -6995,6 +6999,8 @@ is what the code does.
 
 ## 12. Tests that must exist
 
+**Go package validation budget.** The Kiln package BUILD must continue to run its full module build, vet, and `go test ./... -cover` suite on every supported platform. A macOS-specific `BUILD_mac` may give the complete Go test process a bounded 20-minute test timeout and enable verbose test timings (`go test ./... -cover -timeout=20m -v`) when the macOS suite needs more than Go's default alarm. This changes only the outer Go test alarm and timing output: keep every test, assertion, stress round, and operation-specific deadline unchanged. The timeout is not a CPU benchmark threshold and does not establish why the host run was slower.
+
 - **Absence.** An action probes a missing file and is recorded. Adding
   that file inside a package, outside every package, or as a **new nested
   package** makes lookup miss.
@@ -7146,6 +7152,19 @@ probe before it records anything: a trivial step through `kiln sandbox-exec`
 with the real configuration, which fails the job (records nothing) when the
 sandbox cannot be built. The required `kiln-sandbox` CI job also runs on every
 scheduled and dispatched full build.
+
+**Required PR check versus repeat stress.** On every affected pull request, the
+required `kiln-sandbox` job runs one complete `go test -count=1 -run Sandbox`
+suite with `KILN_REQUIRE_SANDBOX=1`, real-strace grammar cross-checking and the
+G1 throughput gate. Its JSON assertion must still prove that every named
+sandbox test (including the dying-thread test) ran and passed, no test skipped,
+and the gated G1 probe was present. This is the per-change acceptance check.
+The additional count-8 probe repeats and count-20 restart / count-5 signal and
+dying-thread repeats are stress sampling: run them on scheduled and manually
+dispatched full builds, where they retain their current non-vacuous assertions.
+They do not replace or weaken the required single-pass acceptance suite. This
+keeps repeat-sampling cost off the pull-request critical path while preserving
+periodic coverage for timing-sensitive failures.
 
 ## 14. Residual risks
 
