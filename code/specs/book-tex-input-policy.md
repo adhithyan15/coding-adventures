@@ -28,7 +28,9 @@ builds that same fixed entrypoint. Do not weaken `openin_any` or set a broader
 The real corpus also uses parent-relative `\input{../../_shared/...}`
 references, which `p` rejects. Change those authored preambles to request the
 shared files by basename, and append the exact non-recursive `_shared`
-directory to the trusted driver's package search roots. Do not add a recursive
+directory to the trusted driver's package search roots. Before exposure, reject
+a symlinked shared root, escaped resolution, nested symlinks and scan errors;
+the local driver must provide this guard independently of CI hygiene. Do not add a recursive
 repository root or an exemption for arbitrary parent paths. Preserve the
 track-specific generated root first and the ordinary default package search.
 Vendored font loading is a separate XeTeX reader and remains unchanged; this
