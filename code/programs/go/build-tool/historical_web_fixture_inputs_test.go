@@ -15,6 +15,7 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		{Name: "python/historical-web", Language: "python"},
 		{Name: "go/historical-web", Language: "go"},
 		{Name: "rust/historical-web", Language: "rust"},
+		{Name: "rust/historical-web-twig", Language: "rust"},
 		{Name: "typescript/historical-web", Language: "typescript"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
@@ -45,15 +46,16 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "dart/historical-web", Language: "dart"},
 		{Name: "swift/historical-web", Language: "swift"},
+		{Name: "rust/twig-vm", Language: "rust"},
 	}
 	selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "all")
-	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true, "rust/historical-web": true, "typescript/historical-web": true, "ruby/historical_web": true, "c/historical-web": true, "cpp/historical-web": true, "csharp/historical-web": true, "fsharp/historical-web": true, "java/historical-web": true, "kotlin/historical-web": true, "perl/historical-web": true, "lua/historical_web": true, "elixir/historical_web": true, "haskell/historical-web": true, "ocaml/historical-web": true, "dart/historical-web": true, "swift/historical-web": true}) {
+	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true, "rust/historical-web": true, "rust/historical-web-twig": true, "typescript/historical-web": true, "ruby/historical_web": true, "c/historical-web": true, "cpp/historical-web": true, "csharp/historical-web": true, "fsharp/historical-web": true, "java/historical-web": true, "kotlin/historical-web": true, "perl/historical-web": true, "lua/historical_web": true, "elixir/historical_web": true, "haskell/historical-web": true, "ocaml/historical-web": true, "dart/historical-web": true, "swift/historical-web": true}) {
 		t.Fatalf("vector selection = %v, err %v; want all historical-web packages", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only vector selection = %v, err %v", selected, err)
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "rust"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"rust/historical-web": true}) {
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "rust"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"rust/historical-web": true, "rust/historical-web-twig": true}) {
 		t.Fatalf("Rust-only vector selection = %v, err %v", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
@@ -166,50 +168,83 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	}
 
 	checkout := toolchainFixtureRepoRoot(t)
+	twigVMRoot := t.TempDir()
 	packages[0].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/python/historical-web"))
 	packages[1].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/go/historical-web"))
 	packages[2].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/historical-web"))
-	packages[3].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/historical-web"))
-	packages[4].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/test-bootstrap"))
-	packages[5].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/test-bootstrap"))
-	packages[6].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/historical_web"))
-	packages[7].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/test_bootstrap"))
-	packages[8].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/historical-web"))
-	packages[9].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/iso-harness"))
-	packages[10].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/test-bootstrap"))
-	packages[11].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/bounded-json"))
-	packages[12].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/historical-web"))
-	packages[13].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/bounded-json"))
-	packages[14].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/test-bootstrap"))
-	packages[15].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/historical-web"))
-	packages[16].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/test-bootstrap"))
-	packages[17].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/historical-web"))
-	packages[18].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/test-bootstrap"))
-	packages[19].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/historical-web"))
-	packages[20].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/test-bootstrap"))
-	packages[21].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/historical-web"))
-	packages[22].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/test-bootstrap"))
-	packages[23].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/historical-web"))
-	packages[24].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/test-bootstrap"))
-	packages[25].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/historical_web"))
-	packages[26].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/test_bootstrap"))
-	packages[27].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/elixir/historical_web"))
-	packages[28].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/haskell/historical-web"))
-	packages[29].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/historical-web"))
-	packages[30].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/test-bootstrap"))
-	packages[31].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/dart/historical-web"))
-	packages[32].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/swift/historical-web"))
+	packages[3].Path = filepath.Join(twigVMRoot, "rust", "historical-web-twig")
+	packages[4].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/historical-web"))
+	packages[5].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/test-bootstrap"))
+	packages[6].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/test-bootstrap"))
+	packages[7].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/historical_web"))
+	packages[8].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/test_bootstrap"))
+	packages[9].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/historical-web"))
+	packages[10].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/iso-harness"))
+	packages[11].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/test-bootstrap"))
+	packages[12].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/bounded-json"))
+	packages[13].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/historical-web"))
+	packages[14].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/bounded-json"))
+	packages[15].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/test-bootstrap"))
+	packages[16].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/historical-web"))
+	packages[17].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/test-bootstrap"))
+	packages[18].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/historical-web"))
+	packages[19].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/test-bootstrap"))
+	packages[20].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/historical-web"))
+	packages[21].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/test-bootstrap"))
+	packages[22].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/historical-web"))
+	packages[23].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/test-bootstrap"))
+	packages[24].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/historical-web"))
+	packages[25].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/test-bootstrap"))
+	packages[26].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/historical_web"))
+	packages[27].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/test_bootstrap"))
+	packages[28].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/elixir/historical_web"))
+	packages[29].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/haskell/historical-web"))
+	packages[30].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/historical-web"))
+	packages[31].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/test-bootstrap"))
+	packages[32].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/dart/historical-web"))
+	packages[33].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/swift/historical-web"))
+	// Keep the synthetic Kiln graph focused on the host dependency edge; the
+	// real Rust VM's much larger Cargo dependency tree is checked separately.
+	twigHostRoot := filepath.Join(twigVMRoot, "rust", "historical-web-twig")
+	twigVMPackageRoot := filepath.Join(twigVMRoot, "rust", "twig-vm")
+	if err := os.MkdirAll(twigHostRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(twigVMPackageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(twigHostRoot, "Cargo.toml"), []byte("[package]\nname = \"historical-web-twig\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dev-dependencies]\ntwig-vm = { path = \"../twig-vm\" }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(twigVMPackageRoot, "Cargo.toml"), []byte("[package]\nname = \"twig-vm\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	packages[34].Path = twigVMPackageRoot
 	graph, err := buildKilnLegacyGraph(packages, checkout)
 	if err != nil {
 		t.Fatalf("build Kiln graph: %v", err)
 	}
+	foundPython, foundTwigHost := false, false
 	for _, node := range graph.Packages {
-		if node.Name == "python/historical-web" {
+		switch node.Name {
+		case "python/historical-web":
 			if !reflect.DeepEqual(node.RepoInputs, wantKilnInputs) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
-				t.Fatalf("Kiln inputs = %v, globs = %v, unknown = %v; want %v", node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantKilnInputs)
+				t.Fatalf("Python Kiln inputs = %v, globs = %v, unknown = %v; want %v", node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantKilnInputs)
 			}
-			return
+			foundPython = true
+		case "rust/historical-web-twig":
+			want := []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath}
+			if !reflect.DeepEqual(node.RepoInputs, want) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown || !reflect.DeepEqual(node.DevDeps, []string{"rust/twig-vm"}) {
+				t.Fatalf("Twig host Kiln inputs = %v, globs = %v, unknown = %v, dev deps = %v; want inputs %v and rust/twig-vm dev dependency", node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, node.DevDeps, want)
+			}
+			foundTwigHost = true
+		case "rust/twig-vm":
+			if len(node.RepoInputs) != 0 {
+				t.Fatalf("Twig VM unexpectedly owns HWEB fixture inputs: %v", node.RepoInputs)
+			}
 		}
 	}
-	t.Fatal("python/historical-web missing from Kiln graph")
+	if !foundPython || !foundTwigHost {
+		t.Fatalf("Kiln graph missing consumers: Python=%v Twig host=%v", foundPython, foundTwigHost)
+	}
 }
