@@ -138,6 +138,24 @@ fn parse_bool(value: &str) -> bool {
     }
 }
 
+fn expected_program_format(value: &str) -> ProgramFormat {
+    match parse_u8(value) {
+        1 => ProgramFormat::BvmModule,
+        other => panic!("BVM01 has no expected program format tag {other}"),
+    }
+}
+
+fn expected_run_status(value: &str) -> RunStatus {
+    match parse_u8(value) {
+        0 => RunStatus::Halted,
+        1 => RunStatus::Running,
+        2 => RunStatus::Stopped,
+        3 => RunStatus::BudgetExceeded,
+        4 => RunStatus::Faulted,
+        other => panic!("BVM01 has no expected run status tag {other}"),
+    }
+}
+
 fn parse_signed_i16(value: &str) -> i16 {
     let parsed: i16 = value.parse().expect("i16 decimal field");
     assert_eq!(
@@ -245,9 +263,9 @@ macro_rules! payload_semantic_match {
 fn check_frame_round_trip(case: &Case<'_>, fields: &[&str], payload: &[u8]) {
     assert_eq!(fields.len(), 5, "{}: frame field count", case.id);
     assert_eq!(fields[0], "v1", "{}: protocol version", case.id);
-    let flags = parse_decimal(fields[1]) as u8;
-    let message_type = parse_decimal(fields[2]) as u8;
-    let request_id = parse_decimal(fields[3]) as u16;
+    let flags = parse_u8(fields[1]);
+    let message_type = parse_u8(fields[2]);
+    let request_id = parse_u16(fields[3]);
     assert_eq!(decode_hex(fields[4]), payload, "{}: payload bytes", case.id);
 
     let input = decode_hex(case.input_hex);
@@ -410,7 +428,7 @@ fn consumes_language_neutral_protocol_vectors() {
                 let fields = parse_expected(case, "program_begin", 4);
                 let expected = ProgramBegin {
                     program_id: parse_u16(fields[0]),
-                    format: ProgramFormat::from_u8(parse_u8(fields[1])).expect("expected format"),
+                    format: expected_program_format(fields[1]),
                     total_len: parse_decimal(fields[2]),
                     program_crc32: parse_decimal(fields[3]),
                 };
@@ -549,7 +567,7 @@ fn consumes_language_neutral_protocol_vectors() {
                 let fields = parse_expected(case, "run_report_header", 7);
                 let expected = RunReportHeader {
                     program_id: parse_u16(fields[0]),
-                    status: RunStatus::from_u8(parse_u8(fields[1])).expect("expected run status"),
+                    status: expected_run_status(fields[1]),
                     instructions_executed: parse_decimal(fields[2]),
                     elapsed_ms: parse_decimal(fields[3]),
                     stack_depth: parse_u8(fields[4]),
@@ -583,9 +601,9 @@ fn consumes_language_neutral_protocol_vectors() {
                 Ok(frame) => {
                     let fields = parse_expected(case, "raw", 5);
                     assert_eq!(fields[0], "v1", "{}: protocol version", case.id);
-                    let flags = parse_decimal(fields[1]) as u8;
-                    let message_type = parse_decimal(fields[2]) as u8;
-                    let request_id = parse_decimal(fields[3]) as u16;
+                    let flags = parse_u8(fields[1]);
+                    let message_type = parse_u8(fields[2]);
+                    let request_id = parse_u16(fields[3]);
                     let payload = decode_hex(fields[4]);
                     assert_eq!(frame.flags, flags, "{}: flags", case.id);
                     assert_eq!(
@@ -635,12 +653,12 @@ fn consumes_language_neutral_protocol_vectors() {
                         Ok(hello) => {
                             let fields = parse_expected(case, "hello", 9);
                             assert_eq!(fields[0], "v1", "{}: protocol version", case.id);
-                            let flags = parse_decimal(fields[1]) as u8;
-                            let message_type = parse_decimal(fields[2]) as u8;
-                            let request_id = parse_decimal(fields[3]) as u16;
+                            let flags = parse_u8(fields[1]);
+                            let message_type = parse_u8(fields[2]);
+                            let request_id = parse_u16(fields[3]);
                             let payload = decode_hex(fields[4]);
-                            let min_version = parse_decimal(fields[5]) as u8;
-                            let max_version = parse_decimal(fields[6]) as u8;
+                            let min_version = parse_u8(fields[5]);
+                            let max_version = parse_u8(fields[6]);
                             let host_name_bytes = decode_hex(fields[7]);
                             let host_name =
                                 core::str::from_utf8(&host_name_bytes).expect("expected UTF-8");
@@ -698,9 +716,9 @@ fn consumes_language_neutral_protocol_vectors() {
                         Ok(ping) => {
                             let fields = parse_expected(case, "ping", 6);
                             assert_eq!(fields[0], "v1", "{}: protocol version", case.id);
-                            let flags = parse_decimal(fields[1]) as u8;
-                            let message_type = parse_decimal(fields[2]) as u8;
-                            let request_id = parse_decimal(fields[3]) as u16;
+                            let flags = parse_u8(fields[1]);
+                            let message_type = parse_u8(fields[2]);
+                            let request_id = parse_u16(fields[3]);
                             let payload = decode_hex(fields[4]);
                             let nonce = parse_decimal(fields[5]);
                             assert_eq!(frame.flags, flags, "{}: flags", case.id);
