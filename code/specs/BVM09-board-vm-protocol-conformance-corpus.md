@@ -51,7 +51,7 @@ syntax:
 | `id` | Stable ASCII identifier matching `[A-Z][A-Z0-9_-]*`, unique in the file. |
 | `operation` | One of `crc16`, `raw`, `frame`, `hello`, `hello_ack`, `capability`, `caps_header`, `program_begin`, `program_chunk`, `program_end`, `run_request`, `run_report_header`, `store_program`, `error`, `ping`, `pong`, or `value`. This names the decode boundary being tested. |
 | `input_hex` | Lowercase, even-length hexadecimal bytes. `-` means the empty byte sequence. |
-| `expected` | `crc16=<4 lowercase hex digits>`, `error=<stable category>`, `round_trip`, or an operation-specific accepted value below. |
+| `expected` | `crc16=<4 lowercase hex digits>`, `error=<stable category>`, or an operation-specific accepted value below. |
 
 Accepted values are:
 
@@ -60,6 +60,26 @@ raw=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->
 frame=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->
 hello=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<min-version>,<max-version>,<host-name-hex-or->,<nonce-u32-decimal>
 ping=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<nonce-u32-decimal>
+hello_ack=<selected-version>,<board-name-hex>,<runtime-name-hex>,<host-nonce>,<board-nonce>,<max-frame-payload>
+capability=<id>,<version>,<flags>,<name-hex>
+caps_header=<board-id-hex>,<runtime-id-hex>,<max-program-bytes>,<max-stack-values>,<max-handles>,<supports-store-0-or-1>,<capability-count>
+program_begin=<program-id>,<format>,<total-len>,<program-crc32>
+program_chunk=<program-id>,<offset>,<bytes-hex-or->
+program_end=<program-id>
+run_request=<program-id>,<flags>,<instruction-budget>,<time-budget-ms>
+run_report_header=<program-id>,<status>,<instructions-executed>,<elapsed-ms>,<stack-depth>,<open-handles>,<return-count>
+store_program=<program-id>,<slot>,<boot-policy>
+error_payload=<code>,<request-id>,<program-id>,<bytecode-offset>,<message-hex>
+pong=<nonce>
+value=unit
+value=bool,<0-or-1>
+value=u8,<value>
+value=u16,<value>
+value=u32,<value>
+value=i16,<value>
+value=handle,<value>
+value=bytes,<hex-or->
+value=string,<utf8-hex-or->
 ```
 
 For the `raw` operation only, an accepted value may append
@@ -68,13 +88,16 @@ bytes when the accepted decoder input has a different spelling, such as a
 non-minimal but bounded ULEB128 length. The separator is a literal semicolon;
 the payload fields before it retain their comma-separated grammar.
 
-Payload operations use `round_trip` for accepted input. A consumer decodes the
-payload using the named BVM01 operation, checks its semantic fields, re-encodes
-the typed value, and requires byte-for-byte equality with `input_hex`. The
-`caps_header` and `run_report_header` operations cover the header APIs; their
-valid vectors have zero trailing array elements so the API's returned decoder
-is also checked for the expected remaining-byte count. The `value` operation
-covers each tagged value variant as an independent vector.
+Each payload operation's accepted value is the independently specified semantic
+field tuple for that decoder. Integers use unsigned decimal with no leading
+zeroes (except signed `i16`), and string/byte fields use lowercase hex. A
+consumer constructs the expected typed value from these fields, compares it to
+the decoded value, then encodes the expected typed value and requires
+byte-for-byte equality with `input_hex`. The `caps_header` and
+`run_report_header` operations cover the header APIs; their valid vectors have
+zero trailing array elements so the returned decoder is also checked for zero
+remaining bytes. The `value` operation covers each tagged value variant as an
+independent typed value.
 
 Error categories are language-neutral snake-case names matching the protocol
 layer that returned them: `input_too_short`, `missing_terminator`, `invalid_cobs`,
@@ -116,7 +139,7 @@ The fixture must include:
   truncated COBS block, and invalid UTF-8 in a HELLO name.
 - At least one payload decode truncation in HELLO and one invalid PING payload
   length, each tested at the payload decoder boundary.
-- Round trips for HELLO_ACK, a capability descriptor and CAPS_REPORT header,
+- Semantic decode and independent encode checks for HELLO_ACK, a capability descriptor and CAPS_REPORT header,
   PROGRAM_BEGIN/CHUNK/END, RUN request and report header, STORE_PROGRAM,
   ERROR, PONG, and all nine tagged `Value` variants.
 - Applicable malformed payload boundaries for every operation: short fixed
