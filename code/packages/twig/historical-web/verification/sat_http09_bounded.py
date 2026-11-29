@@ -127,42 +127,70 @@ def _framing_model(query: str) -> str:
     """Model the independent 0..2-byte address plus LF/CRLF frame relation."""
     model = CNF()
     # Two bits encode 0, 1, 2, or 3 content octets; 3 is outside this small
-    # check. `crlf` selects a two-byte rather than one-byte terminator.
+    # check. `final_lf_octet` and `cr_octet` are independent 8-bit octets;
+    # `has_cr` says whether the latter occupies the optional pre-LF position.
     address_length = [model.var(), model.var()]
-    crlf = model.var()
+    final_lf_octet = [model.var() for _ in range(8)]
+    cr_octet = [model.var() for _ in range(8)]
+    has_cr = model.var()
+    final_lf = model.equals_constant(final_lf_octet, 0x0A)
+    cr_is_cr = model.equals_constant(cr_octet, 0x0D)
     length_is_zero = model.equals_constant(address_length, 0)
     length_is_one = model.equals_constant(address_length, 1)
     length_is_two = model.equals_constant(address_length, 2)
     length_is_three = model.equals_constant(address_length, 3)
 
-    # The accepted source-level frame has fixed 4-byte `GET `, then a nonempty
-    # address, then LF with optional CR immediately before it.
+    # The accepted frame has a final LF, with an optional preceding CR, and a
+    # nonempty address within the small 2-byte cap.
     source_nonempty = model.at_least(address_length, 1)
     source_within_cap = model.at_most(address_length, 2)
-    source_accepted = model.and_gate(source_nonempty, source_within_cap)
-    canonical_accepted = model.or_many([length_is_one, length_is_two])
+    source_ending = model.and_gate(final_lf, model.or_gate(-has_cr, cr_is_cr))
+    source_accepted = model.and_gate(
+        model.and_gate(source_nonempty, source_within_cap), source_ending
+    )
+    canonical_address_length = model.or_many([length_is_one, length_is_two])
+    canonical_lf = model.equals_constant(final_lf_octet, 0x0A)
+    canonical_cr = model.equals_constant(cr_octet, 0x0D)
+    canonical_ending = model.and_gate(
+        canonical_lf, model.or_gate(-has_cr, canonical_cr)
+    )
+    canonical_accepted = model.and_gate(canonical_address_length, canonical_ending)
 
     if query == "legal":
         model.clause(source_accepted)
         model.clause(length_is_one)
-        # Both terminators are legal; this query leaves the choice free.
+        # The optional CR selector is free in this query.
     elif query == "legal_lf":
         model.clause(source_accepted)
         model.clause(length_is_one)
-        model.clause(-crlf)
+        model.clause(final_lf)
+        model.clause(-has_cr)
     elif query == "legal_crlf":
         model.clause(source_accepted)
         model.clause(length_is_one)
-        model.clause(crlf)
+        model.clause(final_lf)
+        model.clause(has_cr)
+        model.clause(cr_is_cr)
     elif query == "mismatch":
         model.clause(source_accepted, canonical_accepted)
         model.clause(-source_accepted, -canonical_accepted)
     elif query == "empty_address_witness":
         # Mutant: remove the nonempty-address check. At length zero, both
         # terminators produce a syntactically framed but forbidden request.
-        weakened = source_within_cap
+        weakened = model.and_gate(source_within_cap, final_lf)
         model.clause(weakened)
         model.clause(length_is_zero)
+    elif query == "wrong_ending_rejected":
+        model.clause(source_accepted)
+        model.clause(length_is_one)
+        model.clause(-final_lf)
+    elif query == "missing_lf_guard":
+        # Mutant: permit the CR selector without requiring a final LF.
+        model.clause(source_nonempty)
+        model.clause(source_within_cap)
+        model.clause(-final_lf)
+        model.clause(has_cr)
+        model.clause(cr_is_cr)
     elif query == "over_cap_rejected":
         model.clause(source_accepted)
         model.clause(length_is_three)
@@ -223,6 +251,16 @@ def main() -> None:
     )
     check("legal short LF request", _solve(_framing_model("legal_lf")), "SAT")
     check("legal short CRLF request", _solve(_framing_model("legal_crlf")), "SAT")
+    check(
+        "wrong request ending rejection",
+        _solve(_framing_model("wrong_ending_rejected")),
+        "UNSAT",
+    )
+    check(
+        "missing final-LF guard",
+        _solve(_framing_model("missing_lf_guard")),
+        "SAT",
+    )
     check(
         "short framing relation mismatch", _solve(_framing_model("mismatch")), "UNSAT"
     )

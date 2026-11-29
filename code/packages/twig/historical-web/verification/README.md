@@ -18,13 +18,17 @@ separate exclusion-of-outside-intervals formulation; response admission
 SAT, boundary-admitted counterexamples are UNSAT, and a weakened address rule
 that drops the lower bound has a NUL SAT witness. The framing model restricts
 address lengths to 0 through 3 and models the accepted 1- or 2-byte address
-range with an independent finite membership rule. LF and CRLF legal witnesses
-are SAT, an admission/model disagreement query and over-cap acceptance are UNSAT,
-and removing the nonempty-address guard yields a SAT witness. This framing
-model checks the short address-length subrelation; it does not encode the GET
-prefix, LF byte, or source's recursive list traversal. The SAT model is
-specification-level and does not encode the Twig source; the integration
-replay provides source-linked finite evidence.
+range with an independent finite membership rule. Its ending model uses two
+independent 8-bit octets constrained to LF (`0x0a`) and optional CR (`0x0d`),
+with a presence selector for that CR. LF and CRLF witnesses are SAT, requiring
+an accepted request with a non-LF final octet is UNSAT, and removing the
+final-LF guard admits a wrong-ending SAT witness. An admission/model
+disagreement query and over-cap acceptance are UNSAT; removing the
+nonempty-address guard also yields a SAT witness. This framing model checks the
+short address-length and final ending octets; it does not encode the GET
+prefix, the positions of other wire bytes, or the source's recursive list
+traversal. The SAT model is specification-level and does not encode the Twig
+source; the integration replay provides source-linked finite evidence.
 
 Before solving, the script checks the Twig module against the SHA-256 above, so
 the receipt stops if the source changes.
