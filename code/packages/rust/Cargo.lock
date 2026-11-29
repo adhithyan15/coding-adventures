@@ -7595,6 +7595,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "historical-web-twig"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "twig-vm",
+]
+
+[[package]]
 name = "host-vm-lowering"
 version = "0.1.0"
 
@@ -12767,6 +12775,18 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-nes-ppu"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "palette-indexed",
+ "pixel-container",
 ]
 
 [[package]]

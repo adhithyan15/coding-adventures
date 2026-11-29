@@ -23,6 +23,7 @@ members = [
     "browser-form-controls",
     "browser-form-submission",
     "historical-web",
+    "historical-web-twig",
     "adj-lang",
     "adj-lang-cli",
     "adj-constraint-solver",
@@ -1571,6 +1572,7 @@ members = [
   "game-flight-sim",
   "pif-grammar",
   "daw-envelope-lfo",
-    "synth-physical-granular",
-    "synth-subtractive",
+  "synth-physical-granular",
+  "synth-subtractive",
+  "sim-nes-ppu",
 ]
