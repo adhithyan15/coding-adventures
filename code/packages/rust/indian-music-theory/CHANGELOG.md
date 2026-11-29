@@ -1,0 +1,9 @@
+# Changelog
+
+All notable changes to `indian-music-theory` will be documented in this file.
+
+## 0.1.0
+
+- Added `code/specs/IND01-indian-music-theory-shruti-raga-tala.md`, `code/specs/indian-music-theory.warrant`, and local `indian-music-theory.warrant`.
+- Implemented self-contained, zero-dependency, `#![forbid(unsafe_code)]` modules: `error.rs`, `shruti.rs`, `scl.rs`, `raga.rs`, `tala.rs`, `ornament.rs`, `mpe.rs`, `capabilities.rs`, and `lib.rs`.
+- Added hostile input tests (`tests/test_hostile_inputs.rs`), SplitMix64 property-based tests (`tests/test_pbt.rs`), and full `VER01`/`VER04h`/`VER15` control-plane evidence (`evidence.bindings`, `tests/generated/warrant_evidence.rs`, `code/specs/fixtures/indian-music-theory-warrant-v2/`, `effect_certificate.json`, `assurance-profile.json`, `assurance_report.json`, `evidence/proof-manifest.json`, `evidence/test-manifest.json`).
