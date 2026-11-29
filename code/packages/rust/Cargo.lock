@@ -6101,6 +6101,10 @@ name = "daw-envelope-lfo"
 version = "0.1.0"
 
 [[package]]
+name = "daw-eq-dynamics"
+version = "0.1.0"
+
+[[package]]
 name = "daw-time-fx"
 version = "0.1.0"
 
