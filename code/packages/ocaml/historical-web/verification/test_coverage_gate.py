@@ -1,4 +1,5 @@
 """Synthetic controls pin the coverage threshold and source filter."""
+
 import unittest
 
 from check_coverage import coverage_counts, passes_gate
