@@ -420,33 +420,41 @@ var (
 		"code/specs/fixtures/game-clock-v1/cases.json",
 		"code/specs/game-clock.warrant",
 	}
-	typescriptGameClockCorpusPaths    = []string{"code/specs/fixtures/game-clock-v1"}
-	gameInputFrameV1Paths             = []string{"code/specs/fixtures/game-input-frame-v1"}
-	nandFlashFixturePath              = "code/specs/fixtures/database-media-v1/nand-flash.json"
-	nandPageProgramCutsFixturePath    = "code/specs/fixtures/database-media-v1/nand-page-program-cuts.json"
-	nandBlockEraseCutsFixturePath     = "code/specs/fixtures/database-media-v1/nand-block-erase-cuts.json"
-	hddSimulatorFixturePath           = "code/specs/fixtures/database-media-v1/hdd-simulator.json"
-	hddWriteCrashCutsFixturePath      = "code/specs/fixtures/database-media-v1/hdd-write-crash-cuts.json"
-	ftlPageMapFixturePath             = "code/specs/fixtures/database-media-v1/ftl-page-map.json"
-	ftlPageReclamationFixturePath     = "code/specs/fixtures/database-media-v1/ftl-page-reclamation.json"
-	ftlEraseVictimFixturePath         = "code/specs/fixtures/database-media-v1/ftl-erase-victim.json"
-	ftlCopyAwareVictimFixturePath     = "code/specs/fixtures/database-media-v1/ftl-copy-aware-victim.json"
-	ftlEvacuationPlanFixturePath      = "code/specs/fixtures/database-media-v1/ftl-evacuation-plan.json"
-	ftlRetirementDrainPlanFixturePath = "code/specs/fixtures/database-media-v1/ftl-retirement-drain-plan.json"
-	ftlNANDRelocationFixturePath      = "code/specs/fixtures/database-media-v1/ftl-nand-relocation.json"
-	ftlBlockReclamationFixturePath    = "code/specs/fixtures/database-media-v1/ftl-block-reclamation.json"
-	ftlLivePageCopyFixturePath        = "code/specs/fixtures/database-media-v1/ftl-live-page-copy.json"
-	ftlEvacuationFixturePath          = "code/specs/fixtures/database-media-v1/ftl-evacuation.json"
-	nandFlashFixtureInputs            = []string{nandFlashFixturePath}
-	nandPageProgramCutsFixtureInputs  = []string{nandPageProgramCutsFixturePath}
-	nandBlockEraseCutsFixtureInputs   = []string{nandBlockEraseCutsFixturePath}
-	hddSimulatorFixtureInputs         = []string{hddSimulatorFixturePath}
-	hddWriteCrashCutsFixtureInputs    = []string{hddWriteCrashCutsFixturePath}
-	ftlPageMapFixtureInputs           = []string{ftlPageMapFixturePath, ftlPageReclamationFixturePath}
-	ftlEraseVictimFixtureInputs       = []string{ftlCopyAwareVictimFixturePath, ftlEraseVictimFixturePath}
-	ftlEvacuationPlanFixtureInputs    = []string{ftlEvacuationPlanFixturePath, ftlRetirementDrainPlanFixturePath}
-	ftlNANDRelocationFixtureInputs    = []string{ftlBlockReclamationFixturePath, ftlEvacuationFixturePath, ftlLivePageCopyFixturePath, ftlNANDRelocationFixturePath}
-	typescriptGameInputFrameInputs    = []string{
+	typescriptGameClockCorpusPaths       = []string{"code/specs/fixtures/game-clock-v1"}
+	gameInputFrameV1Paths                = []string{"code/specs/fixtures/game-input-frame-v1"}
+	nandFlashFixturePath                 = "code/specs/fixtures/database-media-v1/nand-flash.json"
+	nandPageProgramCutsFixturePath       = "code/specs/fixtures/database-media-v1/nand-page-program-cuts.json"
+	nandBlockEraseCutsFixturePath        = "code/specs/fixtures/database-media-v1/nand-block-erase-cuts.json"
+	hddSimulatorFixturePath              = "code/specs/fixtures/database-media-v1/hdd-simulator.json"
+	hddWriteCrashCutsFixturePath         = "code/specs/fixtures/database-media-v1/hdd-write-crash-cuts.json"
+	nandReadFaultScheduleFixturePath     = "code/specs/fixtures/database-media-v1/nand-read-fault-schedule.json"
+	nandFactoryBadBlocksFixturePath      = "code/specs/fixtures/database-media-v1/nand-factory-bad-blocks.json"
+	ftlEraseBudgetFixturePath            = "code/specs/fixtures/database-media-v1/ftl-erase-budget.json"
+	ftlAllocationRetirementFixturePath   = "code/specs/fixtures/database-media-v1/ftl-allocation-retirement.json"
+	ftlPageMapFixturePath                = "code/specs/fixtures/database-media-v1/ftl-page-map.json"
+	ftlPageReclamationFixturePath        = "code/specs/fixtures/database-media-v1/ftl-page-reclamation.json"
+	ftlEraseVictimFixturePath            = "code/specs/fixtures/database-media-v1/ftl-erase-victim.json"
+	ftlCopyAwareVictimFixturePath        = "code/specs/fixtures/database-media-v1/ftl-copy-aware-victim.json"
+	ftlEvacuationPlanFixturePath         = "code/specs/fixtures/database-media-v1/ftl-evacuation-plan.json"
+	ftlRetirementDrainPlanFixturePath    = "code/specs/fixtures/database-media-v1/ftl-retirement-drain-plan.json"
+	ftlNANDRelocationFixturePath         = "code/specs/fixtures/database-media-v1/ftl-nand-relocation.json"
+	ftlBlockReclamationFixturePath       = "code/specs/fixtures/database-media-v1/ftl-block-reclamation.json"
+	ftlLivePageCopyFixturePath           = "code/specs/fixtures/database-media-v1/ftl-live-page-copy.json"
+	ftlEvacuationFixturePath             = "code/specs/fixtures/database-media-v1/ftl-evacuation.json"
+	nandFlashFixtureInputs               = []string{nandFlashFixturePath}
+	nandPageProgramCutsFixtureInputs     = []string{nandPageProgramCutsFixturePath}
+	nandBlockEraseCutsFixtureInputs      = []string{nandBlockEraseCutsFixturePath}
+	hddSimulatorFixtureInputs            = []string{hddSimulatorFixturePath}
+	hddWriteCrashCutsFixtureInputs       = []string{hddWriteCrashCutsFixturePath}
+	nandReadFaultScheduleFixtureInputs   = []string{nandReadFaultScheduleFixturePath}
+	nandFactoryBadBlocksFixtureInputs    = []string{nandFactoryBadBlocksFixturePath}
+	ftlEraseBudgetFixtureInputs          = []string{ftlEraseBudgetFixturePath}
+	ftlAllocationRetirementFixtureInputs = []string{ftlAllocationRetirementFixturePath, nandFactoryBadBlocksFixturePath}
+	ftlPageMapFixtureInputs              = []string{ftlPageMapFixturePath, ftlPageReclamationFixturePath}
+	ftlEraseVictimFixtureInputs          = []string{ftlCopyAwareVictimFixturePath, ftlEraseVictimFixturePath}
+	ftlEvacuationPlanFixtureInputs       = []string{ftlEvacuationPlanFixturePath, ftlRetirementDrainPlanFixturePath}
+	ftlNANDRelocationFixtureInputs       = []string{ftlBlockReclamationFixturePath, ftlEvacuationFixturePath, ftlLivePageCopyFixturePath, ftlNANDRelocationFixturePath}
+	typescriptGameInputFrameInputs       = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
 		"code/packages/rust/Cargo.lock",
@@ -1366,6 +1374,34 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the exact DB04a shared HDD write crash-cut vector",
 		matches:  isHDDWriteCrashCutsFixture,
 		paths:    hddWriteCrashCutsFixtureInputs,
+	},
+	{
+		name:     "go/nand-read-fault-schedule",
+		language: "go",
+		inputs:   "the exact DB04c1 shared read-fault schedule vector",
+		matches:  isNANDReadFaultScheduleFixture,
+		paths:    nandReadFaultScheduleFixtureInputs,
+	},
+	{
+		name:     "go/nand-factory-bad-blocks",
+		language: "go",
+		inputs:   "the exact DB04c2 factory bad-block vector",
+		matches:  isNANDFactoryBadBlocksFixture,
+		paths:    nandFactoryBadBlocksFixtureInputs,
+	},
+	{
+		name:     "go/ftl-erase-budget",
+		language: "go",
+		inputs:   "the exact DB05d1 erase-budget vector",
+		matches:  isFTLEraseBudgetFixture,
+		paths:    ftlEraseBudgetFixtureInputs,
+	},
+	{
+		name:     "go/ftl-allocation-retirement",
+		language: "go",
+		inputs:   "the exact DB05d2a retirement and DB04c2 factory bad-block vectors",
+		matches:  isFTLAllocationRetirementFixture,
+		paths:    ftlAllocationRetirementFixtureInputs,
 	},
 	{
 		name:     "go/ftl-page-map",
@@ -2533,6 +2569,14 @@ func repositoryInputsForPackage(packageName string) []string {
 		return hddSimulatorFixtureInputs
 	case "go/hdd-write-crash-cuts":
 		return hddWriteCrashCutsFixtureInputs
+	case "go/nand-read-fault-schedule":
+		return nandReadFaultScheduleFixtureInputs
+	case "go/nand-factory-bad-blocks":
+		return nandFactoryBadBlocksFixtureInputs
+	case "go/ftl-erase-budget":
+		return ftlEraseBudgetFixtureInputs
+	case "go/ftl-allocation-retirement":
+		return ftlAllocationRetirementFixtureInputs
 	case "go/ftl-page-map":
 		return ftlPageMapFixtureInputs
 	case "go/ftl-erase-victim":
@@ -3263,6 +3307,22 @@ func isHDDSimulatorFixture(changed string) bool {
 
 func isHDDWriteCrashCutsFixture(changed string) bool {
 	return changed == hddWriteCrashCutsFixturePath
+}
+
+func isNANDReadFaultScheduleFixture(changed string) bool {
+	return changed == nandReadFaultScheduleFixturePath
+}
+
+func isNANDFactoryBadBlocksFixture(changed string) bool {
+	return changed == nandFactoryBadBlocksFixturePath
+}
+
+func isFTLEraseBudgetFixture(changed string) bool {
+	return changed == ftlEraseBudgetFixturePath
+}
+
+func isFTLAllocationRetirementFixture(changed string) bool {
+	return changed == ftlAllocationRetirementFixturePath || isNANDFactoryBadBlocksFixture(changed)
 }
 
 func isFTLPageMapFixture(changed string) bool {

@@ -1169,6 +1169,25 @@ internal static class SourceInputRegistryProjection
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "repository-database-media-ftl-allocation-retirement-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-allocation-retirement"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-allocation-retirement.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go allocation-retirement tests read their exact shared DB05d2a vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "repository-database-media-ftl-block-reclamation-fixture-inputs",
       "input_origin": "repository",
       "applies_to": {
@@ -1204,6 +1223,25 @@ internal static class SourceInputRegistryProjection
         }
       ],
       "reason": "The Go ftl-erase-victim tests read their exact shared DB05c3c copy-aware victim-selection vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-erase-budget-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-erase-budget"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-erase-budget.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go erase-budget tests read their exact shared DB05d1 vector from the repository fixtures.",
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
@@ -1419,6 +1457,26 @@ internal static class SourceInputRegistryProjection
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "repository-database-media-nand-factory-bad-blocks-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-allocation-retirement",
+          "code/packages/go/nand-factory-bad-blocks"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-factory-bad-blocks.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go NAND factory-bad-blocks tests and allocation-retirement composition tests both read the exact shared DB04c2 vector.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "repository-database-media-nand-fixture-inputs",
       "input_origin": "repository",
       "applies_to": {
@@ -1458,6 +1516,25 @@ internal static class SourceInputRegistryProjection
         }
       ],
       "reason": "The Go nand-page-program-cuts tests read their exact shared DB04b interrupted-program vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-read-fault-schedule-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/nand-read-fault-schedule"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-read-fault-schedule.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go nand-read-fault-schedule tests read their exact shared DB04c1 vector from the repository fixtures.",
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {

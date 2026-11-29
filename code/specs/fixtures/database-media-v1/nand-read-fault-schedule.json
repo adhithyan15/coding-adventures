@@ -1,0 +1,46 @@
+{
+  "schema": "coding-adventures.database-media.nand-read-fault-schedule.v1",
+  "cases": [
+    {
+      "name": "wrong address expires event and invalid addresses preserve ordinal",
+      "blocks": 2,
+      "pages_per_block": 3,
+      "events": [
+        {"attempt": 1, "block": 0, "page": 0},
+        {"attempt": 3, "block": 1, "page": 2}
+      ],
+      "reads": [
+        {"block": 0, "page": 1, "expected": {"attempt": 1, "decision": "pass_through"}},
+        {"block": 0, "page": 0, "expected": {"attempt": 2, "decision": "pass_through"}},
+        {"block": 1, "page": 2, "expected": {"attempt": 3, "decision": "retryable"}},
+        {"block": 2, "page": 0, "expected": {"attempt": 3, "error": "invalid_block"}},
+        {"block": 1, "page": 3, "expected": {"attempt": 3, "error": "invalid_page"}},
+        {"block": 1, "page": 2, "expected": {"attempt": 4, "decision": "pass_through"}}
+      ]
+    },
+    {
+      "name": "consecutive retryable attempts",
+      "blocks": 1,
+      "pages_per_block": 2,
+      "events": [
+        {"attempt": 1, "block": 0, "page": 1},
+        {"attempt": 2, "block": 0, "page": 1}
+      ],
+      "reads": [
+        {"block": 0, "page": 1, "expected": {"attempt": 1, "decision": "retryable"}},
+        {"block": 0, "page": 1, "expected": {"attempt": 2, "decision": "retryable"}},
+        {"block": 0, "page": 1, "expected": {"attempt": 3, "decision": "pass_through"}}
+      ]
+    },
+    {
+      "name": "empty schedule passes valid reads",
+      "blocks": 1,
+      "pages_per_block": 1,
+      "events": [],
+      "reads": [
+        {"block": 0, "page": -1, "expected": {"attempt": 0, "error": "invalid_page"}},
+        {"block": 0, "page": 0, "expected": {"attempt": 1, "decision": "pass_through"}}
+      ]
+    }
+  ]
+}
