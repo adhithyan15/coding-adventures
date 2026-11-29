@@ -22,9 +22,20 @@ A release-profile diagnostic run on checkpoint `60e3040928b824baf5aa7b84a63524c7
 recorded 256/256 passing TAP entries and 16,974,338 exhaustive assignments,
 including all 16,777,216 free-oracle cases. Its manifest SHA256 is
 `0c8c8429c4649cc89fdbf43850fef62eaf8dd0bd5a2e7304e2b15b43a4656a85`. The
-archive `/tmp/vos-pool-any-release-diagnostic-60e3040928` retains that manifest,
-partial TAP output, and run provenance. This is diagnostic evidence only; the
-corrected evidence-writer/pre-clean and optimized-test workflow is still
-pending. The package has no SAT or compiled-code proof, and this evidence makes
-no universal OS correctness claim. No sampling or narrower oracle domain is
-used.
+archive `/tmp/vos-pool-any-release-diagnostic-60e3040928` retains the original
+manifest, partial TAP output, and provenance.
+
+The final canonical workflow on reviewed integration HEAD
+`50059c693de5a9b5f498c0e91970d0276c6a1149` used the safe `clear-evidence`
+command and a command-scoped `--config profile.test.opt-level=3` for the positive
+suite and all 87 filtered sabotage commands. The test profile retained debug
+assertions and overflow checks. All 256 TAP entries passed with the same measured
+case totals above; all 87 external controls passed, `check-component`/CC08
+passed, and LLVM coverage using the generated default coverage command was
+97.47% (77/79 source lines; floor 95%). GNU time recorded 55:55.70 elapsed and
+683,056 KiB maximum RSS for the positive Cargo command. The final manifest SHA256
+is the same as the diagnostic manifest above. Final logs, timing, CC08 output,
+coverage report, and manifest are archived in
+`/tmp/vos-pool-any-final-50059c69`. The package has no SAT or compiled-code
+proof, and this evidence makes no universal OS correctness claim. No sampling or
+narrower oracle domain is used.
