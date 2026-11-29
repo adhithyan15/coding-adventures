@@ -152,3 +152,12 @@ not captured from an implementation.
 The fixture is a small semantic model of documented GM-NAA concepts. It is
 not a historical job deck, source program, binary card image, or exact trace
 from an IBM 704 installation.
+
+For the `failure-dump-continue` case, an external consumer must inject all six
+declared stimuli into the HOS03 machine, in fixture order, before executing
+step 1. The checkpoint is taken immediately after step 4. At that point the
+machine snapshot must still contain the two already-queued stimuli for steps 5
+and 6. Restore that snapshot and continue by consuming those pending stimuli;
+do not inject them again. Compare this continuation with the direct run that
+also consumes the original queue. This makes the checkpoint test cover queue
+preservation as well as profile state restoration.

@@ -34,6 +34,12 @@ The digest includes its final newline.
 - A genuine machine snapshot checkpoint after the first job fails, followed
   by restore-and-continue of the queued suffix and comparison with direct run.
 
+External consumers must enqueue all six stimuli for the case before step 1.
+Capture the machine snapshot immediately after step 4; it must retain exactly
+the two stimuli for steps 5 and 6. Restore and continue by consuming that
+pending queue without reinjecting either stimulus, then compare with the
+direct run over the same queue.
+
 The schema permits only the fixture envelope and its bounded event/state
 shapes. Schema validation alone is not conformance; expected state and effects,
 tick indexes, checkpoint, and final output order must also be checked.
