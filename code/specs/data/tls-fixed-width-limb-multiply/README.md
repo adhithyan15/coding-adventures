@@ -39,9 +39,10 @@ The required domains are:
 
 The boundary-grid values and deterministic index mapping are defined by
 `cases.json`. Seeded tuples use SplitMix64 with explicit modulo-`2^64`
-arithmetic and fixed seeds. Samples may include duplicates and are not
-exhaustive. F03e2 validates the oracle/checker and these finite domains; F03e3
-owns replay through the Rust public operations.
+arithmetic and fixed seeds. Sample counts count generated rows; repeats are
+allowed and do not make the domain exhaustive. F03e2 validates the
+oracle/checker and these finite domains; F03e3 owns replay through the Rust
+public operations.
 
 The runner expands the fixture's symbolic invalid value `B` to `2^width`,
 then checks each invalid argument label independently for `-1` and `B` in
@@ -52,8 +53,14 @@ pinned while swapping low/high outputs, omitting the MAC addend, or truncating
 a full-limb incoming carry to its low bit. Each control uses a witness for
 which that exact mutation changes the output.
 
-The F03e2 runner is intentionally staged with F03e3; this data-only child adds
-no package or CI dependency. After the runner is implemented, it should be
-invoked from the repository root with a command recorded in the backlog and
-should support a check mode that compares computed receipts without rewriting
-the fixture.
+The stand-alone runner ships with F03e2, but repository package/CI integration
+is staged with F03e3. From the repository root, run:
+
+```bash
+python3 code/specs/data/tls-fixed-width-limb-multiply/oracle.py --check
+```
+
+`--check` recomputes the direct oracle and shift/add checker for every domain,
+checks exact counts and pinned digests, validates edge and invalid-input
+controls, and leaves `cases.json` unchanged. `--print-receipts` prints
+recomputed counts and digests for deliberate fixture review.
