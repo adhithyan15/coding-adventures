@@ -25,6 +25,7 @@ import (
 	ftlmetadatarecordslot "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-record-slot"
 	ftlmetadataslotreader "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-slot-reader"
 	ftlnandrelocation "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-nand-relocation"
+	ftlpagemap "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map"
 	nandblockerasecuts "github.com/adhithyan15/coding-adventures/code/packages/go/nand-block-erase-cuts"
 	nandinservicereadfaults "github.com/adhithyan15/coding-adventures/code/packages/go/nand-in-service-read-faults"
 	nandpageprogramcuts "github.com/adhithyan15/coding-adventures/code/packages/go/nand-page-program-cuts"
@@ -652,4 +653,169 @@ func TestPublishPreservesLostAuthorityAcknowledgementControl(t *testing.T) {
 	if mountErr != nil || state.Authority.Generation != 2 {
 		t.Fatalf("durable lost-ack authority was not cold-selected: state=%#v err=%v", state, mountErr)
 	}
+}
+
+func TestPublishMalformedPartitionReturnsFirstLayoutRefusal(t *testing.T) {
+	f := newFixture(t, ftlcheckpointlayout.BankA)
+	badBankA := []int64{0, 0}
+	calls := 0
+	latest, result, err := Publish(f.device, f.metadata, f.ledger, f.profile, badBankA, f.bankB,
+		func(ftlcheckpointlayout.Slot) ftlnandrelocation.Cut {
+			calls++
+			return ftlnandrelocation.Cut{Kind: nandpageprogramcuts.Complete}
+		})
+	if err != ftlcheckpointlayout.ErrBlockOrder || result != (Result{}) || calls != 0 {
+		t.Fatalf("malformed partition latest/result/err/calls=%#v/%#v/%v/%d", latest, result, err, calls)
+	}
+	if !reflect.DeepEqual(observed(t, latest), f.media) || !reflect.DeepEqual(observed(t, f.device), f.media) {
+		t.Fatal("malformed partition refusal changed media")
+	}
+}
+
+func TestPublishRefusesLiveOwnerInPredecessorMetadataBlock(t *testing.T) {
+	device, err := ftlnandrelocation.NewWithEraseBlocks(testLogicalPages, testPhysicalPages, 53, testPagesPerBlock, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := ftlmetadatalayout.New(testBlocks, testPagesPerBlock, []int64{0, 1, 2, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := ftlallocationretirement.New(testPhysicalPages, testPagesPerBlock, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := nandinservicereadfaults.New(int(testBlocks), int(testPagesPerBlock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bankA, bankB := []int64{0, 2}, []int64{1, 3}
+	area, err := ftlcheckpointlayout.New(metadata, bankA, bankB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := ftlcheckpointbankpublicationplan.Compose(area, ftlcheckpointlayout.BankA, 1, emptySnapshot(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Writes) < 2 {
+		t.Fatalf("v1 checkpoint plan has too few writes: %d", len(plan.Writes))
+	}
+	// Give the predecessor's first encoded fragment a live logical owner at
+	// that exact physical coordinate. The raw checkpoint bytes still mount as
+	// an empty-owner checkpoint; the owner lives only in the physical device map.
+	fragment := plan.Writes[0]
+	physical := fragment.Slot.Block*testPagesPerBlock + fragment.Slot.Page
+	excluded := make([]bool, int(testPhysicalPages))
+	for page := range excluded {
+		excluded[page] = true
+	}
+	excluded[int(physical)] = false
+	owned, ownerReceipt, err := device.WriteExcluding(0, fragment.Payload[:], ftlnandrelocation.Cut{Kind: nandpageprogramcuts.Complete}, excluded)
+	if err != nil || !ownerReceipt.Acknowledged || ownerReceipt.Physical != physical {
+		t.Fatalf("seed predecessor fragment owner receipt=%#v err=%v", ownerReceipt, err)
+	}
+	device = owned
+	for _, write := range plan.Writes[1:] {
+		device, _, err = device.ProgramUnownedPage(write.Slot.Block, write.Slot.Page, write.Payload[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.Complete})
+		if err != nil {
+			t.Fatalf("seed predecessor checkpoint slot=%#v: %v", write.Slot, err)
+		}
+	}
+	before := observed(t, device)
+	f := fixture{device: device, media: before, metadata: metadata, ledger: ledger, profile: profile, bankA: bankA, bankB: bankB, pagesPerBlock: testPagesPerBlock, physicalPages: testPhysicalPages}
+	state, mountErr := mountVersioned(f, device)
+	if mountErr != nil || state.Authority.Generation != 1 || len(state.Owners) != 0 {
+		t.Fatalf("raw predecessor did not mount independently of device owner: state=%#v err=%v", state, mountErr)
+	}
+	calls := 0
+	latest, result, publishErr := Publish(device, metadata, ledger, profile, bankA, bankB,
+		func(ftlcheckpointlayout.Slot) ftlnandrelocation.Cut {
+			calls++
+			return ftlnandrelocation.Cut{Kind: nandpageprogramcuts.Complete}
+		})
+	wantErr := ftlmetadatadevice.MetadataBlockHasOwners{Block: fragment.Slot.Block}
+	if publishErr != wantErr || calls != 1 || result.Publication != (ftlcheckpointbankpublish.Receipt{Attempted: 1}) || result.LastProgram != (ftlnandrelocation.UnownedProgramReceipt{}) {
+		t.Fatalf("reserved predecessor owner latest/result/err/calls=%#v/%#v/%v/%d want=%#v", latest, result, publishErr, calls, wantErr)
+	}
+	if !reflect.DeepEqual(observed(t, latest), before) || !reflect.DeepEqual(observed(t, device), before) {
+		t.Fatal("reserved predecessor owner refusal changed raw media")
+	}
+	latestOwners, ownerErr := latest.ObserveReclamation()
+	inputOwners, inputErr := device.ObserveReclamation()
+	if ownerErr != nil || inputErr != nil || !reflect.DeepEqual(latestOwners.PhysicalStatus, inputOwners.PhysicalStatus) || latestOwners.PhysicalStatus[int(physical)] != ftlpagemap.Live {
+		t.Fatalf("reserved predecessor owner refusal changed live map: latest=%#v input=%#v errors=%v/%v", latestOwners.PhysicalStatus, inputOwners.PhysicalStatus, ownerErr, inputErr)
+	}
+	afterState, afterErr := mountVersioned(f, latest)
+	if afterErr != nil || !reflect.DeepEqual(afterState, state) {
+		t.Fatalf("reserved predecessor owner refusal changed cold mount: after=%#v err=%v before=%#v", afterState, afterErr, state)
+	}
+}
+
+func FuzzPublishSuccessorCuts(f *testing.F) {
+	for _, seed := range [][5]byte{
+		{0, 0, 3, 0, 0}, {1, 1, 3, 0, 1}, {0, 0, 1, 52, 0},
+		{1, 3, 1, 1, 1}, {0, 2, 2, 0, 0}, {1, 0, 255, 255, 3},
+		{0, 1, 2, 1, 2},
+	} {
+		f.Add(seed[0], seed[1], seed[2], seed[3], seed[4])
+	}
+	f.Fuzz(func(t *testing.T, oldBankByte, writeByte, kindByte, prefixByte, shapeByte byte) {
+		oldBank := ftlcheckpointlayout.Bank(oldBankByte & 1)
+		fixture := newFixture(t, oldBank)
+		if shapeByte&1 != 0 {
+			fixture = newMultiBlockFrameFixture(t, oldBank)
+		}
+		prepared, err := ftlcheckpointbankreplacement.PrepareCapturedSuccessor(fixture.media, fixture.metadata, fixture.profile, fixture.bankA, fixture.bankB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := ftlcheckpointbankpublicationplan.ComposeSuccessor(prepared.Area, prepared.Target, prepared.Generation, prepared.Snapshot, 0,
+			ftlcheckpointbankpublicationplan.Predecessor{Generation: prepared.PredecessorGeneration, LeadErases: prepared.PredecessorLeadErases})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeIndex := int(writeByte) % len(plan.Writes)
+		cut := ftlnandrelocation.Cut{}
+		if shapeByte&2 != 0 {
+			cut.Kind = nandpageprogramcuts.CutKind(kindByte)
+			cut.PrefixBytes = int(int8(prefixByte))
+		} else {
+			cut.Kind = nandpageprogramcuts.CutKind(kindByte % 4)
+			if cut.Kind == nandpageprogramcuts.AfterPrefix {
+				cut.PrefixBytes = int(prefixByte % 53)
+			}
+		}
+		selected := make(map[ftlcheckpointlayout.Slot]ftlnandrelocation.Cut, len(plan.Writes))
+		for index, write := range plan.Writes {
+			if index == writeIndex {
+				selected[write.Slot] = cut
+			} else {
+				selected[write.Slot] = ftlnandrelocation.Cut{Kind: nandpageprogramcuts.Complete}
+			}
+		}
+		latest, result, publishErr := Publish(fixture.device, fixture.metadata, fixture.ledger, fixture.profile, fixture.bankA, fixture.bankB,
+			func(slot ftlcheckpointlayout.Slot) ftlnandrelocation.Cut { return selected[slot] })
+		wantMedia, wantReceipt, wantLast, wantErr := referencePublish(fixture.media, plan.Writes, writeIndex, cut)
+		if !reflect.DeepEqual(observed(t, latest), wantMedia) {
+			t.Fatalf("cut=%+v write=%d returned raw image differs from independent model", cut, writeIndex)
+		}
+		if result.Publication != wantReceipt || publishErr != wantErr {
+			t.Fatalf("cut=%+v write=%d result/error=%#v/%v want=%#v/%v", cut, writeIndex, result.Publication, publishErr, wantReceipt, wantErr)
+		}
+		if result.LastProgram != wantLast {
+			t.Fatalf("cut=%+v write=%d last receipt=%#v want=%#v", cut, writeIndex, result.LastProgram, wantLast)
+		}
+		state, mountErr := mountVersioned(fixture, latest)
+		wantGeneration := uint64(1)
+		if wantReceipt.Acknowledged == len(plan.Writes) || (wantLast.Programmed && wantReceipt.Attempted == len(plan.Writes) && cut.Kind == nandpageprogramcuts.AfterMedia) {
+			wantGeneration = 2
+		}
+		if mountErr != nil || state.Authority.Generation != wantGeneration {
+			t.Fatalf("cut=%+v write=%d cold generation=%d err=%v want=%d", cut, writeIndex, state.Authority.Generation, mountErr, wantGeneration)
+		}
+		if !reflect.DeepEqual(observed(t, fixture.device), fixture.media) {
+			t.Fatal("fuzz publication changed input image")
+		}
+	})
 }

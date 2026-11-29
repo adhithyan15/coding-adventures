@@ -48,7 +48,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-device v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-replay-order v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-nand-relocation v0.0.0
-	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-terminal-owner v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/nand-in-service-read-faults v0.0.0
 )
