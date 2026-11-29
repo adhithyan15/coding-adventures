@@ -9,3 +9,6 @@ capability dispatch remain shared.
 `RunCursor` lets firmware execute bytecode in bounded slices and resume from the
 last instruction pointer. That keeps the interpreter board-neutral while giving
 board-specific transports a way to stay responsive during long-running programs.
+Each slice enforces its own remaining-instruction counter. The cumulative
+`instructions_executed` diagnostic saturates at `u32::MAX`, so a seeded or
+long-lived cursor cannot change the work allowed by a slice.
