@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.1.0
+
+- Add checked fixed-width unsigned limb add-with-carry and subtract-with-borrow
+  at 4, 8, 32, and 64 bits with typed bit inputs and outputs.
+- Replay the F03b pinned independent oracle receipts through the public Rust
+  API; this does not claim constant-time behavior or a generated proof.
+- Scope Linux Tarpaulin coverage to this package's library and tests with the
+  LLVM engine; retain the 90% source coverage floor.

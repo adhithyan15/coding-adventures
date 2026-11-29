@@ -375,6 +375,8 @@ var (
 	fuzzConformanceScriptPath          = "code/scripts/fuzz_conformance.py"
 	tls13HkdfLabelCasesPath            = "code/packages/rust/tls13-hkdf-label/tests/fixtures/cases.json"
 	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
+	tlsLimbArithmeticCasesPath         = "code/specs/data/tls-fixed-width-limb-arithmetic/cases.json"
+	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -708,6 +710,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical TLS HKDF label corpus and independent Python oracle",
 		matches: isTls13HkdfLabelInput,
 		paths:   []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath},
+	},
+	// F03c's Rust candidate replays the independent F03b arithmetic corpus.
+	{
+		name: "rust/tls-limb-arithmetic", language: "rust",
+		inputs:  "the pinned TLS limb arithmetic cases and independent Python oracle",
+		matches: isTlsLimbArithmeticInput,
+		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -2418,6 +2427,10 @@ func isTls13HkdfLabelInput(changed string) bool {
 	return changed == tls13HkdfLabelCasesPath || changed == tls13HkdfLabelOraclePath
 }
 
+func isTlsLimbArithmeticInput(changed string) bool {
+	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath
+}
+
 func isOSArchitectureFixtureInput(changed string) bool {
 	switch changed {
 	case osArchitectureProfilesPath, osArchitectureVerifyPath,
@@ -2568,6 +2581,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/tls-limb-arithmetic":
+		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
