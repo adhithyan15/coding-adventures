@@ -40,7 +40,6 @@ fn every_variant_has_a_distinct_code_and_a_one_line_detail() {
         CheckError::ClaimNotLast,
         CheckError::RoleOrder { index: 1 },
         CheckError::DuplicateRole { index: 1 },
-        CheckError::ProofSideUnsupported { index: 1 },
         CheckError::NotAllowListed {
             index: 0,
             digest: s("d"),

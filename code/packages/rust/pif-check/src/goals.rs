@@ -27,8 +27,8 @@
 //! The reader refuses a claim file that declares a constant occurring in a goal, but only
 //! if it is told the goal's constants (gate-fed). The goals list supplies them before the
 //! file is read ([`list_constants`]). After the read the gate repeats the check from the
-//! *stored* goal terms ([`constants_of`]), so the rule holds even when no goals list was
-//! given.
+//! *stored* goal terms ([`constants_of`]) against declarations in every proof-side and claim
+//! file, so the rule holds even when no goals list was given.
 
 use crate::chain::Loaded;
 use crate::control::{Role, Signoff};
@@ -119,8 +119,13 @@ pub fn list_constants(list: &[GoalLine]) -> HashSet<Name> {
 
 /// Every constant name that occurs in `e`, walking the DAG once with an explicit stack.
 pub fn constants_of(store: &ExprStore, e: Expr) -> HashSet<Name> {
+    constants_of_many(store, [e])
+}
+
+/// Every constant in several terms, walking their combined DAG once.
+fn constants_of_many(store: &ExprStore, roots: impl IntoIterator<Item = Expr>) -> HashSet<Name> {
     let (mut seen, mut out): (HashSet<Expr>, HashSet<Name>) = (HashSet::new(), HashSet::new());
-    let mut work = vec![e];
+    let mut work: Vec<Expr> = roots.into_iter().collect();
     while let Some(x) = work.pop() {
         if !seen.insert(x) {
             continue;
@@ -140,6 +145,55 @@ pub fn constants_of(store: &ExprStore, e: Expr) -> HashSet<Name> {
         }
     }
     out
+}
+
+/// R-GOL-4 from the actual claim theorem types, before a loaded environment escapes the gate.
+/// The optional goals list is an early reader hint, not the authority: this check derives names
+/// from the kernel-accepted store and includes every declared name reported by the reader (also
+/// inductive constructors and derived recursors) in both proof-side and claim files.
+pub(crate) fn validate_loaded_goal_boundary(l: &Loaded) -> Result<(), CheckError> {
+    if let Some(index) = l
+        .files
+        .iter()
+        .position(|f| f.role != Role::Claim && !f.goals.is_empty())
+    {
+        return Err(CheckError::GoalInBaseFile { index });
+    }
+
+    let mut roots = Vec::new();
+    for goal in l
+        .files
+        .iter()
+        .filter(|f| f.role == Role::Claim)
+        .flat_map(|f| f.goals.iter())
+    {
+        let ty = l
+            .env
+            .get(&goal.theorem)
+            .map(|declaration| declaration.ty)
+            .ok_or_else(|| CheckError::Cte {
+                claim: goal.claim_id.clone(),
+                error: crate::cte::CteError::Unsupported("theorem missing"),
+            })?;
+        roots.push(ty);
+    }
+    let goal_constants = constants_of_many(&l.env.store, roots);
+    for file in l
+        .files
+        .iter()
+        .filter(|f| matches!(f.role, Role::Proof | Role::Claim))
+    {
+        if let Some(declaration) = file
+            .decls
+            .iter()
+            .find(|declaration| goal_constants.contains(&declaration.name))
+        {
+            return Err(CheckError::GoalConstantRedeclared(crate::report::dotted(
+                &declaration.name,
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The goal-signing aggregate of PIF-020: SHA-256 of the sorted lines
@@ -174,9 +228,6 @@ pub fn check_goals(
         return Err(CheckError::GoalInBaseFile { index });
     }
     let claim_file = l.files.iter().find(|f| f.role == Role::Claim);
-    let declared: HashSet<&Name> = claim_file
-        .map(|f| f.decls.iter().map(|d| &d.name).collect())
-        .unwrap_or_default();
     let mut out: Vec<CheckedGoal> = Vec::new();
     // Index the list once: lookups by claim id are O(1), not a scan per claim.
     let by_id: HashMap<&str, &GoalLine> = list
@@ -204,15 +255,6 @@ pub fn check_goals(
                 recorded: g.digest.clone(),
                 computed: digest.hex(),
             });
-        }
-        // R-GOL-4 from the stored goal term.
-        if let Some(c) = constants_of(&l.env.store, ty)
-            .into_iter()
-            .find(|c| declared.contains(c))
-        {
-            return Err(CheckError::GoalConstantRedeclared(crate::report::dotted(
-                &c,
-            )));
         }
         let mut listed = false;
         if list.is_none() {
