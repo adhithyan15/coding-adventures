@@ -59,6 +59,15 @@ already returned each file's buffer, it is not a hard aggregate I/O/heap, decode
 limit. Broader resource limits are tracked under PIF-LIMIT-002. The gate enables proof-side
 loading with this aggregate quota and the intrinsic proof and goal checks described above.
 
+Unsigned `proof` and `claim` files share a gate-owned 64 MiB aggregate byte allowance by
+default. `LoadOptions::max_unsigned_chain_bytes` may lower it for a gate or test, and a larger
+value cannot raise the default. Signed base files are excluded. The loader charges each
+resolved unsigned file before PIF decoding, while the resolver independently enforces its
+per-file cap. This policy bounds the aggregate wire bytes accepted; because `Source::get` has
+already returned each file's buffer, it is not a hard aggregate I/O/heap, decoded-memory, or CPU
+limit. Broader resource limits are tracked under PIF-LIMIT-002. Proof-side loading remains
+guarded in this preparation slice.
+
 The role fixes the reader's `FileClass`: prelude, adl, model and axioms are *reviewed* (R-NAM-3,
 ASCII names), a library is not, proof maps to `ProofSide`, and the claim gets the strictest rules.
 
@@ -93,7 +102,9 @@ hex digits.
 
 * **The base must be vetted.** Without `--allow` or `--signoff` the gate refuses (`"ok":false`,
   error `Unvetted`, exit 3) unless `--unsafe-no-allow` is given. The report's top-level
-  `"base_trust"` is `"signed"`, `"allow-listed"` or `"unvetted"`.
+  `"base_trust"` is `"signoff-checked"`, `"allow-listed"` or `"unvetted"`. The standalone CLI
+  checks a supplied sign-off's base environment, goals and aggregate, but does not verify a
+  detached signature or authenticate a signer; it therefore never reports `"signed"`.
 * **A sign-off is complete or refused.** It must carry `base-environment`, at least one `goal`
   line (unique, G3-valid ids) and `goals-sha256`. The report's `"signoff"` object says what was
   checked (`base_environment`, `goals`, `aggregate`: `checked`, `pending` or `absent`).

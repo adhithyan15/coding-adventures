@@ -266,3 +266,76 @@ mod budget_tests {
         assert_eq!(charged, 6, "a rejected charge must not change the budget");
     }
 }
+
+/// Configuration can make the gate stricter but cannot raise its fixed default.
+fn effective_unsigned_limit(configured: Option<u64>) -> u64 {
+    configured
+        .unwrap_or(DEFAULT_MAX_UNSIGNED_CHAIN_BYTES)
+        .min(DEFAULT_MAX_UNSIGNED_CHAIN_BYTES)
+}
+
+/// Charge one resolved file against the aggregate policy. The cumulative check is deliberately
+/// in the loader, before `read`; the resolver has already returned a per-file buffer.
+fn charge_unsigned_bytes(
+    charged: &mut u64,
+    role: Role,
+    index: usize,
+    len: usize,
+    limit: u64,
+) -> Result<(), CheckError> {
+    if !matches!(role, Role::Proof | Role::Claim) {
+        return Ok(());
+    }
+    let attempted = u128::from(*charged) + len as u128;
+    if attempted > u128::from(limit) {
+        return Err(CheckError::UnsignedChainBytesExceeded {
+            index,
+            role: role.word(),
+            attempted,
+            limit,
+        });
+    }
+    *charged = attempted as u64;
+    Ok(())
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::{
+        charge_unsigned_bytes, effective_unsigned_limit, DEFAULT_MAX_UNSIGNED_CHAIN_BYTES,
+    };
+    use crate::control::Role;
+    use crate::error::CheckError;
+
+    #[test]
+    fn configuration_can_lower_but_not_raise_the_default() {
+        assert_eq!(
+            effective_unsigned_limit(None),
+            DEFAULT_MAX_UNSIGNED_CHAIN_BYTES
+        );
+        assert_eq!(effective_unsigned_limit(Some(7)), 7);
+        assert_eq!(
+            effective_unsigned_limit(Some(DEFAULT_MAX_UNSIGNED_CHAIN_BYTES + 1)),
+            DEFAULT_MAX_UNSIGNED_CHAIN_BYTES
+        );
+    }
+
+    #[test]
+    fn signed_base_is_excluded_and_proof_plus_claim_share_one_budget() {
+        let mut charged = 0;
+        charge_unsigned_bytes(&mut charged, Role::Prelude, 0, 900, 10).unwrap();
+        assert_eq!(charged, 0);
+        charge_unsigned_bytes(&mut charged, Role::Proof, 1, 6, 10).unwrap();
+        assert_eq!(charged, 6);
+        assert_eq!(
+            charge_unsigned_bytes(&mut charged, Role::Claim, 2, 5, 10),
+            Err(CheckError::UnsignedChainBytesExceeded {
+                index: 2,
+                role: "claim",
+                attempted: 11,
+                limit: 10,
+            })
+        );
+        assert_eq!(charged, 6, "a rejected charge must not change the budget");
+    }
+}

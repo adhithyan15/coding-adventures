@@ -6105,6 +6105,15 @@ name = "daw-time-fx"
 version = "0.1.0"
 
 [[package]]
+name = "daw-timeline"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "debug-sidecar"
 version = "0.1.0"
 dependencies = [
@@ -8431,6 +8440,10 @@ dependencies = [
  "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
 ]
+
+[[package]]
+name = "indian-percussion"
+version = "0.1.0"
 
 [[package]]
 name = "inout"
