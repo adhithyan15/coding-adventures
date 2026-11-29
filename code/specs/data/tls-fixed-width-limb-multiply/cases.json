@@ -1,0 +1,87 @@
+{
+  "schema": "tls-fixed-width-limb-multiply-v1",
+  "contract": "code/specs/tls-fixed-width-limb-multiply.md",
+  "model": "unsigned one-limb wide product and one product plus one addend and one full-limb carry-in",
+  "widths": ["4", "8", "32", "64"],
+  "receipt_encoding": {
+    "input_row": "operation|width|a|b|addend|carry_in\\n",
+    "output_row": "operation|width|lo|hi_or_carry_out\\n",
+    "missing_mac_fields": "-",
+    "encoding": "UTF-8; canonical decimal strings for width and every operand/output; SHA-256 per operation and width, separately for inputs and outputs"
+  },
+  "generators": {
+    "splitmix64": "state += 0x9e3779b97f4a7c15 modulo 2^64; z=state; z=(z xor (z>>30))*0xbf58476d1ce4e5b9 modulo 2^64; z=(z xor (z>>27))*0x94d049bb133111eb modulo 2^64; output=z xor (z>>31)",
+    "wide_product": {
+      "exhaustive_widths": ["4", "8"],
+      "sampled_widths": ["32", "64"],
+      "boundary_count": 256,
+      "random_count": 4096,
+      "seeds": {
+        "32": "0x3200000000000001",
+        "64": "0x6400000000000001"
+      }
+    },
+    "multiply_accumulate": {
+      "exhaustive_widths": ["4"],
+      "edge_cartesian_widths": ["8"],
+      "sampled_widths": ["8", "32", "64"],
+      "boundary_count": 256,
+      "random_count": 4096,
+      "edge_values_by_width": {
+        "8": ["0", "1", "254", "255"]
+      },
+      "boundary_values_wide": [
+        "0", "1", "2", "3",
+        "1073741823", "1073741824", "1073741825",
+        "2147483647", "2147483648", "2147483649",
+        "3221225471", "3221225472", "3221225473",
+        "4294967293", "4294967294", "4294967295"
+      ],
+      "seeds": {
+        "8": "0x0800000000000001",
+        "32": "0x3200000000000002",
+        "64": "0x6400000000000002"
+      }
+    },
+    "wide_boundary_values": {
+      "32": [
+        "0", "1", "2", "3",
+        "1073741823", "1073741824", "1073741825",
+        "2147483647", "2147483648", "2147483649",
+        "3221225471", "3221225472", "3221225473",
+        "4294967293", "4294967294", "4294967295"
+      ],
+      "64": [
+        "0", "1", "2", "3",
+        "4611686018427387903", "4611686018427387904", "4611686018427387905",
+        "9223372036854775807", "9223372036854775808", "9223372036854775809",
+        "13835058055282163711", "13835058055282163712", "13835058055282163713",
+        "18446744073709551613", "18446744073709551614", "18446744073709551615"
+      ]
+    },
+    "boundary_indexing": {
+      "product": "for i in 0..255: a=values[i mod 16], b=values[floor(i/16)]",
+      "multiply_accumulate": "for i in 0..255: a=values[i mod 16], b=values[floor(i/16)], addend=values[(5*i+floor(i/16)) mod 16], carry_in=values[(7*i+3*floor(i/16)) mod 16]"
+    }
+  },
+  "edge_vectors": [
+    {"id": "wide-zero", "operation": "wide_product", "width": "4", "a": "0", "b": "0", "lo": "0", "hi_or_carry_out": "0"},
+    {"id": "wide-all-max", "operation": "wide_product", "width": "4", "a": "15", "b": "15", "lo": "1", "hi_or_carry_out": "14"},
+    {"id": "mac-zero", "operation": "multiply_accumulate", "width": "4", "a": "0", "b": "0", "addend": "0", "carry_in": "0", "lo": "0", "hi_or_carry_out": "0"},
+    {"id": "mac-all-max", "operation": "multiply_accumulate", "width": "4", "a": "15", "b": "15", "addend": "15", "carry_in": "15", "lo": "15", "hi_or_carry_out": "15"},
+    {"id": "mac-addend-only", "operation": "multiply_accumulate", "width": "4", "a": "0", "b": "0", "addend": "1", "carry_in": "0", "lo": "1", "hi_or_carry_out": "0"},
+    {"id": "mac-full-carry-only", "operation": "multiply_accumulate", "width": "4", "a": "0", "b": "0", "addend": "0", "carry_in": "15", "lo": "15", "hi_or_carry_out": "0"}
+  ],
+  "invalid_arguments": {
+    "values": ["-1", "B"],
+    "wide_product_labels": ["a", "b"],
+    "multiply_accumulate_labels": ["a", "b", "addend", "carry_in"],
+    "widths": ["4", "8", "32", "64"]
+  },
+  "mutation_witnesses": [
+    {"id": "swapped-wide-limbs", "edge_vector": "wide-all-max", "mutation": "swap lo and hi_or_carry_out"},
+    {"id": "omitted-addend", "edge_vector": "mac-addend-only", "mutation": "compute as if addend were zero"},
+    {"id": "truncated-full-carry", "edge_vector": "mac-full-carry-only", "mutation": "replace carry_in with carry_in mod 2"}
+  ],
+  "receipts": {}
+}
