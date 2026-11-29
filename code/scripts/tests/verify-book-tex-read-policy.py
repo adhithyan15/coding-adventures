@@ -222,6 +222,57 @@ class BookReadPolicy(unittest.TestCase):
     def test_absolute_runner_path(self) -> None:
         self.assert_read_is_refused("absolute")
 
+    def test_existing_ragged_contents_definitions(self) -> None:
+        """Keep actual non-bidi chapter glue intact across the shared hook."""
+
+        source = ROOT / "code/learning/human-languages"
+        for track in ("japanese", "marwadi", "punjabi"):
+            with self.subTest(track=track):
+                books = self.root / track / "books"
+                book = books / "sample" / "book"
+                book.mkdir(parents=True)
+                shutil.copy2(source / "_shared/visual.tex", book / "visual.tex")
+                preamble = (source / track / "book/preamble.tex").read_text()
+                # Import the actual macro, rather than reproducing the token
+                # shape that the implementation happens to expect. Other
+                # track-specific packages and chapter content are unnecessary.
+                definition = r"\renewcommand*\l@chapter" + preamble.split(
+                    r"\renewcommand*\l@chapter", 1
+                )[1].split(r"\renewcommand*\l@section", 1)[0]
+                (book / "book.tex").write_text(
+                    r"""\documentclass[11pt,twoside]{book}
+\usepackage{fontspec}
+\input{visual.tex}
+\makeatletter
+"""
+                    + definition
+                    + r"""
+\renewcommand\@pnumwidth{2.4em}
+\renewcommand\chaptermark[1]{\markboth{Chapter \thechapter}{}}
+\makeatother
+\begin{document}
+\tableofcontents
+\setcounter{chapter}{99}
+\chapter[Preface]{BOOKSRAGGEDONE}
+\chapter[Who Someone Is --- Neighbour, Friend, Teacher, Nurse, Cook]{BOOKSRAGGEDTWO}
+\end{document}
+""",
+                    encoding="utf-8",
+                )
+                manifest = self.root / f"{track}-manifest.txt"
+                self.run_command(
+                    ["bash", str(DRIVER), "--strict", f"--book-root={books}",
+                     f"--manifest={manifest}"], ROOT,
+                )
+                self.assertEqual(manifest.read_text().splitlines(), [str(book.resolve())])
+                observed = self.pdf_text(book)
+                self.assertIn("BOOKSRAGGEDONE", observed)
+                self.assertIn("BOOKSRAGGEDTWO", observed)
+                self.assertNotRegex(observed, r"plus\s+1fil")
+                log = (book / "book.log").read_text(errors="replace")
+                for warning in ("Overfull ", "Underfull ", "Missing character:"):
+                    self.assertNotIn(warning, log, log[-6000:])
+
     def test_parent_traversal(self) -> None:
         self.assert_read_is_refused("parent")
 
