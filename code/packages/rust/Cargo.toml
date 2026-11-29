@@ -1573,6 +1573,7 @@ members = [
   "game-flight-sim",
   "pif-grammar",
   "daw-envelope-lfo",
-    "synth-physical-granular",
-    "synth-subtractive",
+  "synth-physical-granular",
+  "synth-subtractive",
+  "sim-nes-ppu",
 ]
