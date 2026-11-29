@@ -76,9 +76,26 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Python status-line consumer must fail closed")
 	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("HTML 2.0 lists selection = %v, err %v; want Python only", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("Python-only HTML 2.0 lists selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "go"); err != nil || len(selected) != 0 {
+		t.Fatalf("Go HTML 2.0 lists selection = %v, err %v; want none", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Python HTML 2.0 lists consumer must fail closed")
+	}
 
 	for _, changed := range []string{
 		historicalWebHTTP10StatusLinePath + ".bak",
+		historicalWebHTML2ListsPath + ".bak",
+		"code/specs/fixtures/historical-web-html2-lists-v1/README.md",
+		"code/specs/fixtures/historical-web-html2-lists-v2/vectors.json",
+		"code/specs/fixtures/historical-web-html2-lists-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-html2-lists-v1\vectors.json`,
 		"code/specs/fixtures/historical-web-http10-status-line-v1/README.md",
 		"code/specs/fixtures/historical-web-http10-status-line-v2/vectors.json",
 		"code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json/extra",
@@ -109,10 +126,15 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		}
 	}
 
-	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath}
-	wantKilnInputs := []string{historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
+	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebHTML2ListsPath}
+	wantKilnInputs := []string{historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
 	if got := repositoryInputsForPackage("python/historical-web"); !reflect.DeepEqual(got, wantInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", got, wantInputs)
+	}
+	mutableInputs := repositoryInputsForPackage("python/historical-web")
+	mutableInputs[0] = "mutated"
+	if got := repositoryInputsForPackage("python/historical-web"); !reflect.DeepEqual(got, wantInputs) {
+		t.Fatalf("mutating returned fallback inputs changed the registered paths: %v", got)
 	}
 	inputs := repositoryInputsForPackage("python/historical-web")
 	root := t.TempDir()
@@ -151,6 +173,13 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if err := os.WriteFile(statusLineVector, []byte("initial HTTP/1.0 status line\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	listsVector := filepath.Join(root, filepath.FromSlash(historicalWebHTML2ListsPath))
+	if err := os.MkdirAll(filepath.Dir(listsVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(listsVector, []byte("initial HTML 2.0 lists\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "python/historical-web", Language: "python", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
@@ -166,69 +195,41 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if before == after {
 		t.Fatal("editing HTTP/1.0 status-line vectors.json did not change the package hash")
 	}
-
-	checkout := toolchainFixtureRepoRoot(t)
-	twigVMRoot, err := os.MkdirTemp(checkout, ".historical-web-twig-")
+	before, err = hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(twigVMRoot); err != nil {
-			t.Errorf("remove temporary Twig fixture: %v", err)
+	if err := os.WriteFile(listsVector, []byte("changed HTML 2.0 lists\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err = hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == after {
+		t.Fatal("editing HTML 2.0 list vectors.json did not change the package hash")
+	}
+
+	// Build a single synthetic checkout root in t.TempDir() so every package
+	// path shares the same drive and root as repoRoot on Windows CI (where the
+	// real checkout is on D:\ and %TEMP% is on C:\), while keeping the Cargo
+	// graph focused on the rust/historical-web-twig -> rust/twig-vm edge.
+	kilnRoot := t.TempDir()
+	for i := range packages {
+		packages[i].Path = filepath.Join(kilnRoot, "code", "packages", filepath.FromSlash(packages[i].Name))
+		if err := os.MkdirAll(packages[i].Path, 0o755); err != nil {
+			t.Fatal(err)
 		}
-	})
-	packages[0].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/python/historical-web"))
-	packages[1].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/go/historical-web"))
-	packages[2].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/historical-web"))
-	packages[3].Path = filepath.Join(twigVMRoot, "rust", "historical-web-twig")
-	packages[4].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/historical-web"))
-	packages[5].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/test-bootstrap"))
-	packages[6].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/test-bootstrap"))
-	packages[7].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/historical_web"))
-	packages[8].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/test_bootstrap"))
-	packages[9].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/historical-web"))
-	packages[10].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/iso-harness"))
-	packages[11].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/test-bootstrap"))
-	packages[12].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/bounded-json"))
-	packages[13].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/historical-web"))
-	packages[14].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/bounded-json"))
-	packages[15].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/test-bootstrap"))
-	packages[16].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/historical-web"))
-	packages[17].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/test-bootstrap"))
-	packages[18].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/historical-web"))
-	packages[19].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/test-bootstrap"))
-	packages[20].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/historical-web"))
-	packages[21].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/test-bootstrap"))
-	packages[22].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/historical-web"))
-	packages[23].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/test-bootstrap"))
-	packages[24].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/historical-web"))
-	packages[25].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/test-bootstrap"))
-	packages[26].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/historical_web"))
-	packages[27].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/test_bootstrap"))
-	packages[28].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/elixir/historical_web"))
-	packages[29].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/haskell/historical-web"))
-	packages[30].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/historical-web"))
-	packages[31].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/test-bootstrap"))
-	packages[32].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/dart/historical-web"))
-	packages[33].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/swift/historical-web"))
-	// Keep the synthetic Kiln graph focused on the host dependency edge; the
-	// real Rust VM's much larger Cargo dependency tree is checked separately.
-	twigHostRoot := filepath.Join(twigVMRoot, "rust", "historical-web-twig")
-	twigVMPackageRoot := filepath.Join(twigVMRoot, "rust", "twig-vm")
-	if err := os.MkdirAll(twigHostRoot, 0o755); err != nil {
-		t.Fatal(err)
 	}
-	if err := os.MkdirAll(twigVMPackageRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	twigHostRoot := filepath.Join(kilnRoot, "code", "packages", "rust", "historical-web-twig")
+	twigVMPackageRoot := filepath.Join(kilnRoot, "code", "packages", "rust", "twig-vm")
 	if err := os.WriteFile(filepath.Join(twigHostRoot, "Cargo.toml"), []byte("[package]\nname = \"historical-web-twig\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dev-dependencies]\ntwig-vm = { path = \"../twig-vm\" }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(twigVMPackageRoot, "Cargo.toml"), []byte("[package]\nname = \"twig-vm\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	packages[34].Path = twigVMPackageRoot
-	graph, err := buildKilnLegacyGraph(packages, checkout)
+	graph, err := buildKilnLegacyGraph(packages, kilnRoot)
 	if err != nil {
 		t.Fatalf("build Kiln graph: %v", err)
 	}
