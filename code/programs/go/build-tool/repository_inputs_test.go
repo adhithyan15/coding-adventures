@@ -652,6 +652,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
+		{Name: "ruby/test_bootstrap", Language: "ruby"},
 		{Name: "rust/ct-compare", Language: "rust"},
 	}
 	corpus := []string{"code/specs/fixtures/test-bootstrap-v1/cases.tfv"}
@@ -659,10 +660,15 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	want := map[string]bool{
+		"rust/test-bootstrap": true,
+		"dart/test-bootstrap": true,
+		"ruby/test_bootstrap": true,
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
-	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "all"); err == nil {
+	if _, err := repositoryInputConsumersForChange(corpus, packages[2:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
 	}
 }
