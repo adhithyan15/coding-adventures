@@ -37,11 +37,12 @@ inputs from the quantified source domain.
 
 ## 2. Typed vocabulary
 
-For one checked descriptor `B`, let `R_B` be its model result type, `W_B` its declared host
-return type, `A_B` its model argument tuple, and `P_B` its target source parameter tuple.
-The descriptor binds these types to one model function, one exported function, one build
-profile set, one whole artifact identity, and one canonical embedding
-`embed_B : P_B → A_B`.
+For checked descriptor `B`, let `R_B` be its model result type, `W_B` its host return type,
+and `A_B` its model argument tuple. WIR program `P` and selected entry `e` have a parameter
+tuple `Params(P,e)` in the checked signature. `B` binds the exact `P`, `e`, signature, model,
+profile set and WIR artifact; it selects `embed_B : Params(P,e) → A_B`. Source parameters
+`SourceParams(S,e)` become available only after reviewed source semantics proves their link
+to `(P,e)`; a descriptor cannot assert source types by itself.
 
 The ABI encoder is a partial typed function:
 
@@ -53,10 +54,9 @@ enc_B : R_B → Option W_B
 cannot be represented. Encoders inspect exact constructors, widths, signs, and ranges;
 they do not truncate, wrap, saturate, coerce through text, or discard fields.
 
-The observation domain is VER25's `Status`, with terminal returns `ret w`, traps `trap t`,
-`stuck ub`, and `running`. A trap identity `t` includes the static trap site and its
-reviewed identity. This relation does not observe resource counters or diagnostic text.
-Those require separate goals if claimed.
+The observation domain is VER25's `Status` (`ret w`, `trap t`, `stuck ub`, `running`). A trap
+identity `t` includes its static site and reviewed identity. Resource counters and
+diagnostic text require separate goals.
 
 ## 3. Exact terminal matching
 
@@ -80,8 +80,10 @@ host constructor. It is not reinterpreted as a trap. `Bool` stays `Bool` under t
 named canonical ABI rule. There is no implicit Bool-to-integer rule.
 
 An explicitly declared `panic_to_error` descriptor is the only exception to ordinary
-return matching. It applies to the *outermost* `Result<T,E>` and gives a finite set of
-approved trap identities for each declared error constructor:
+return matching. In this first slice it applies only to an *outermost* `Result<T,E>` whose
+error type has exactly one declared constructor (`|E| = 1`), and gives a finite set of
+approved trap identities for that sole constructor. Multiple-error `panic_to_error`
+descriptors are refused until separately specified:
 
 ```text
 Approved_B : E → Finset TrapIdentity
@@ -106,17 +108,17 @@ artifact digest, profile, export, function, and model error constructor. Static 
 substitutions are permitted only where the source semantics proves each substituted value;
 the descriptor cannot accept arbitrary run-time text.
 
-No wildcard, prefix, regex, empty set, or message-only match is valid. Two source sites
-with the same fixed message remain distinct site identities unless the checked descriptor
-explicitly maps both sites to the same model error. An unrelated panic, generated bounds
-panic, overflow panic, `unwrap`, or assertion without a reviewed site binding is not
-approved merely because its text resembles a declared message.
+No wildcard, prefix, regex, empty set, or message-only match is valid. Same-message sites
+remain distinct unless the descriptor explicitly maps both to one model error. Unrelated,
+generated bounds, overflow, `unwrap`, or unbound assertion traps are never approved by
+similar text.
 
-For the current gates, the two `validate_bit` assertion sites and their static `a`/`b`
-message contexts are the only proposed `INVALID_INPUT` sites; VER33 §4.8 records the
-finite messages. This is a descriptor fact to validate, not a license to match arbitrary
-runtime text. The current `lower.rs` generic “assertion failed” representation has no site
-identity, so a WIR-only result from it cannot claim a trap-to-error link.
+For the current gates, `validate_bit` has one physical `assert!` site. Its fixed `a` and
+`b` validation contexts are distinct call-context identities with the corresponding static
+message forms; these are the only proposed `INVALID_INPUT` identities. VER33 §4.8 records
+the finite messages. This is a descriptor fact to validate, not a license to match
+arbitrary runtime text. The current `lower.rs` generic “assertion failed” representation
+has no site identity, so a WIR-only result from it cannot claim a trap-to-error link.
 
 A WIR-only trap witness binds at least the program digest, function, block, terminator,
 and trap reason/site. It establishes a property of that WIR artifact alone. It does not
@@ -125,26 +127,25 @@ static; those are source-lowering obligations, and remain open for the existing 
 
 ## 5. Refinement over the complete target domain
 
-For a deterministic WIR function `f`, model function `m`, and checked descriptor `B`,
-WIR-level refinement is:
+For a deterministic WIR program `P`, selected export/entry `e`, model function `m`, and
+checked descriptor `B` bound to that same program and entry, WIR-level refinement is:
 
 ```text
-Refines_B(f, m) :=
-  ∀ p : P_B, ∃ n : Nat,
-    Matches_B(m(embed_B(p)), (run n program (canonicalEntry program p)).status)
+Refines_B(P, e, m) :=
+  ∀ p : Params(P,e), ∃ n : Nat,
+    Matches_B(m(embed_B(p)), (run n P (canonicalEntry(P, e, p))).status)
 ```
 
-`canonicalEntry` supplies the program's declared entry state with exactly the arguments
-`p`; it is not a caller-selected state that can hide parameters. The target domain is every
-value of the source function's declared parameter types for the selected export and
-profiles. For a source-level goal, those types and the export map come from the reviewed
-whole-unit source semantics, as VER33 §8.1 requires.
+`Params(P,e)` comes from the exact WIR entry signature, not the descriptor.
+`canonicalEntry(P,e,p)` supplies that entry state with exactly `p`, not a caller-selected
+state that can hide parameters. This predicate quantifies over WIR parameters only; by
+itself it makes no claim about source types.
 
-The canonical embedding is total and preserves the entire source domain. It may not narrow,
-filter, downcast, wrap, or silently choose only representable inputs. A host `u16` or
-unbounded host `int` embedded into model `U8` fails at 256 unless the actual checked source
-signature itself declares the narrower domain. The binding's Warrant input type does not
-shrink the source domain.
+The WIR embedding is total over `Params(P,e)`. A source theorem must quantify over every
+`SourceParams(S,e)` value and prove the reviewed semantics maps that whole domain to this
+entry. Neither link may narrow, filter, downcast, wrap, or silently select representable
+inputs. A host `u16` or `int` embedded into model `U8` fails at 256 unless the checked
+source signature is narrower; the binding's Warrant type shrinks neither domain.
 
 `∃ n` makes execution step-bounded per input, while requiring an actual matching terminal
 status. It is not a fuel-exhaustion success case: if `run n` remains `running`, the
@@ -160,11 +161,10 @@ this document does not erase those behaviors by observing only a convenient retu
 
 ## 6. Source equivalence is a stronger link
 
-A source-equivalence goal can be claimed only after the kernel-side source semantics has
-identified the full artifact, all compilation-unit members, the export map, all supported
-build profiles, and actual source parameter and result types. It proves that the source
-export has a WIR interpretation under each supported profile and that this interpretation
-satisfies `Refines_B` for the same full domain.
+A source-equivalence goal requires kernel-side semantics for the full artifact and unit,
+export map, supported profiles, and actual source types. For every supported profile and
+every `SourceParams(S,e)` value, it proves that the source export maps to the bound `(P,e)`
+and satisfies `Refines_B` without shrinking the domain.
 
 Matching function text or a matching function name is insufficient. Changing the crate or
 artifact digest, selected export, source signature, or build profile invalidates the
@@ -201,10 +201,12 @@ termination, or reinterpret `None` from `f_fuel` as a declared model-level error
 Auxiliary checks cannot bootstrap the theorems they are meant to justify. In particular,
 `.total` cannot be accepted using a goal that already consumes the same measure-defined
 function as if totality were established, and `.mono` cannot establish `.total` by an
-unregistered side condition. Before a consuming goal is accepted, both checked theorem
-declarations must be available in that goal's compatible signed base, with their exact
-model and theorem types bound there. Proof-side files may help prove those declarations
-under VER32, but cannot silently supply or replace a base declaration. This section does
+unregistered side condition. Each theorem's proof must be kernel-checked against the same
+compatible signed base as the consuming goal, with the exact expected theorem type,
+model/fuel definition, and dependency footprint. The theorem proof may live in a VER32 E7
+proof-side file; E7 still forbids that file from declaring a constant occurring in a
+signed goal or changing the signed base. Thus proof-side lemmas may establish the required
+theorem, but cannot replace the meaning of the goal or the checked base. This section does
 not alter VER33's current delivery gate status for those obligations.
 
 ## 8. Required acceptance and refusal cases
@@ -214,9 +216,10 @@ semantic acceptance conditions; negative rows must fail closed.
 
 | Case | Required result |
 |---|---|
-| NAND Boolean model result to the declared Bool ABI | Accept when the exact encoded value is returned. |
-| NAND model `Err(INVALID_INPUT)` at either approved `a` or `b` validation site | Accept only when the descriptor binds that exact artifact, profile, export, site, and fixed message context. |
-| `Ok(None)` or `Ok(Err(e))` under an ordinary nested-value ABI | Treat `None` / `Err(e)` as payload constructors; never as a panic. |
+| `nand_gate(1,1) = Ok(0)` from the model's `Result<Int,GateError>` to declared integer ABI return `0` | Accept the exact integer encoding; do not reinterpret the model's `Result` as a Boolean. |
+| A `Bool` model value under a declared Bool ABI | Accept only exact Bool encoding; conversion to integer needs a named canonical ABI rule. |
+| `nand_gate(...)=Err(INVALID_INPUT)` at the approved `validate_bit` `a` or `b` call context | Accept only when the descriptor binds that exact artifact, profile, export, static call-context identity, and message. |
+| `Ok(None)` or `Ok(Err(e))` with an outer `panic_to_error` and nested payload | Encode `None` / `Err(e)` as payload constructors; never as a panic. |
 | Model `Ok(256)` with host `u8` payload | Reject both `ret 0` truncation and trap matching. |
 | Same message at a different site, or generic wildcard/prefix message rule | Reject absent an explicit, site-specific checked binding. |
 | `running`, `stuck`, UB, unrelated/generated trap, or budget exhaustion | Never accept as a return, declared error, or termination witness. |
