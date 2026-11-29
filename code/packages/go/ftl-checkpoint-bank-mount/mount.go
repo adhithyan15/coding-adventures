@@ -6,6 +6,7 @@ import (
 	ftlcheckpointbankreader "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-reader"
 	ftlcheckpointbankselection "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-selection"
 	ftlcheckpointsuffixscan "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-suffix-scan"
+	ftleraseroleevidence "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-role-evidence"
 	ftlmappingrecord "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record"
 	ftlmappingreplayowners "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-owners"
 	ftlcheckpointlayout "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-layout"
@@ -13,12 +14,16 @@ import (
 	ftlmetadatareplayorder "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-replay-order"
 )
 
-// State is the selected bank, replay cursor, mapping owners and next log slot.
+// State is the selected bank, replay cursor, mapping owners and next log slot,
+// with the exact last mixed record and newly accepted suffix erase intents.
 type State struct {
 	Authority                   ftlcheckpointbankauthority.Record
 	LogicalPages, PhysicalPages int64
 	Cursor                      ftlmetadatareplayorder.Cursor
 	Owners                      []ftlmappingreplayowners.Owner
+	HasLast                     bool
+	Last                        ftlmetadatarecordslot.Observation
+	SuffixIntents               []ftleraseroleevidence.RetainedIntent
 	Next                        ftlcheckpointlayout.Slot
 	HasNext                     bool
 }
@@ -43,11 +48,18 @@ func Mount(plan ftlcheckpointlayout.Layout, read ftlcheckpointbankreader.ReadPag
 	if err != nil {
 		return zero, err
 	}
+	hasLast := candidate.Checkpoint.HasLast
+	last := candidate.Checkpoint.Last
+	var suffixIntents []ftleraseroleevidence.RetainedIntent
 	watermark, _ := cursor.LastSequence()
 	mappings := make([]ftlmappingrecord.Record, 0, len(suffix.Accepted))
 	for _, observation := range suffix.Accepted {
+		hasLast = true
+		last = observation
 		if observation.Family == ftlmetadatarecordslot.Mapping {
 			mappings = append(mappings, observation.Mapping)
+		} else if observation.Family == ftlmetadatarecordslot.EraseIntent {
+			suffixIntents = append(suffixIntents, detachIntent(observation.EraseIntent))
 		}
 	}
 	owners, err := ftlmappingreplayowners.ReplayMappingSuffix(
@@ -66,7 +78,22 @@ func Mount(plan ftlcheckpointlayout.Layout, read ftlcheckpointbankreader.ReadPag
 		PhysicalPages: candidate.Checkpoint.PhysicalPages,
 		Cursor:        suffix.Cursor,
 		Owners:        owners,
+		HasLast:       hasLast,
+		Last:          detachObservation(last),
+		SuffixIntents: suffixIntents,
 		Next:          suffix.Next,
 		HasNext:       suffix.HasNext,
 	}, nil
+}
+
+func detachObservation(observation ftlmetadatarecordslot.Observation) ftlmetadatarecordslot.Observation {
+	if observation.Family == ftlmetadatarecordslot.EraseIntent {
+		observation.EraseIntent = detachIntent(observation.EraseIntent)
+	}
+	return observation
+}
+
+func detachIntent(intent ftleraseroleevidence.RetainedIntent) ftleraseroleevidence.RetainedIntent {
+	intent.Stale = append([]bool(nil), intent.Stale...)
+	return intent
 }
