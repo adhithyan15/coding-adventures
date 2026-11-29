@@ -5286,6 +5286,22 @@ jobs:
         with:
           name: build-plan
 
+      # code/scripts is a repository-wide input, not a package path, so BUILD
+      # selection never runs the warrant-grammar consumer on Windows. Its
+      # Windows BUILD owns this direct negctl unit suite; run it here when the
+      # same consumer appears in the detected plan.
+      - name: Test Warrant negative-control wrapper on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $plan = Get-Content build-plan.json -Raw | ConvertFrom-Json
+          $runTest = ('${{ needs.detect.outputs.full_build }}' -eq 'true') -or (@($plan.affected_packages) -contains 'rust/warrant-grammar')
+          if ($runTest) {
+            python -m unittest discover -s code/scripts/tests -p 'test_warrant_negctl.py'
+          } else {
+            Write-Host 'Skipping Warrant negctl tests; rust/warrant-grammar is not affected.'
+          }
+
       # ── Build the build tool ──────────────────────────────────
       - name: Compile build tool
         shell: bash

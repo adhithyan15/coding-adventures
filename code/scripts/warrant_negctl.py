@@ -23,14 +23,16 @@ The command line
     [FAULT/FILTER ENVIRONMENT] python3 warrant_negctl.py -- CMD [ARG ...]
 
 * Everything after ``--`` is the sabotage command.  It is run **directly**:
-  no shell, no ``2>/dev/null``, no pipe, no temporary file.  Quoting
+  no shell, no ``2>/dev/null`` or shell pipe.  Quoting
   therefore cannot differ between ``sh`` and ``cmd``.
 * The fault and the filter are **not** arguments.  They travel in the
   environment, exactly as the existing BUILD lines already pass them, and the
   child inherits them unchanged.
-* stdout and stderr are captured **in memory**.  Nothing is written to
-  ``%TEMP%``, so a stale file from an earlier run can never satisfy the check
-  and two builds of one package on one machine cannot race.
+* stdout and stderr are captured in private temporary files. The deadline is
+  measured against the direct command process, so a descendant retaining an
+  inherited Windows output handle cannot keep the checker waiting for pipe EOF.
+  TemporaryFile creates and removes the capture files; parallel builds do not
+  race or reuse stale output.
 * Exit status of this script: ``0`` the control caught the fault; ``1`` it did
   not (the reasons and the captured output are printed); ``2`` bad usage.
 
@@ -157,6 +159,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
@@ -308,53 +311,52 @@ def _restore_term_handler(previous) -> None:
 def run_command(
     argv: Sequence[str], timeout: float | None = None
 ) -> tuple[int, str, str, str | None, bool]:
-    """Run ``argv`` with no shell.
+    """Run ``argv`` with no shell and capture output without waiting for pipe EOF.
 
-    Return (returncode, stdout, stderr, launch_error, timed_out).
-    ``launch_error`` is set when the program could not be started at all.
-    ``timed_out`` is set when ``timeout`` seconds passed: the whole process
-    tree is then killed and whatever it had printed so far is returned, so a
-    hang is a loud, diagnosable failure rather than a silent 90-minute wait.
-    The command runs in its own session (Unix) so the kill reaches its
-    grandchildren: a kill of the command alone cannot bound a grandchild that
-    still holds the output pipes.
+    Return (returncode, stdout, stderr, launch_error, timed_out). The timeout
+    measures the direct command's lifetime. Temporary-file capture prevents a
+    descendant's inherited Windows output handle from keeping a pipe open after
+    that process exits.
     """
-    try:
-        proc = subprocess.Popen(
-            list(argv),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=os.environ.copy(),
-            start_new_session=(os.name != "nt"),
-        )
-    except (OSError, ValueError) as error:  # not found, not executable, NUL in argv ...
-        return -1, "", "", f"cannot run {argv[0]!r}: {error}", False
-    timed_out = False
-    previous = _install_term_handler()
-    try:
+    with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(
+        mode="w+b"
+    ) as stderr_file:
         try:
-            out, err = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired as expired:
-            timed_out = True
-            _kill_tree(proc)
-            # communicate() after the kill returns everything accumulated so
-            # far (not just the new part), so it replaces, never appends.
+            proc = subprocess.Popen(
+                list(argv),
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_file,
+                stderr=stderr_file,
+                env=os.environ.copy(),
+                start_new_session=(os.name != "nt"),
+            )
+        except (OSError, ValueError) as error:  # not found, not executable, NUL in argv ...
+            return -1, "", "", f"cannot run {argv[0]!r}: {error}", False
+        timed_out = False
+        previous = _install_term_handler()
+        try:
             try:
-                out, err = proc.communicate(timeout=30)
+                code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                # A survivor still holds a pipe; report what the first wait saw.
-                out, err = expired.stdout or b"", expired.stderr or b""
-    except BaseException:
-        # Any abnormal exit of the checker (SIGTERM from a CI cancel or the
-        # build tool, Ctrl-C, an unexpected error): the command runs in its own
-        # session, so nothing else would ever stop it.
-        _kill_tree(proc)
-        raise
-    finally:
-        _restore_term_handler(previous)
+                timed_out = True
+                _kill_tree(proc)
+                try:
+                    code = proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    # The process could not be reaped even after tree kill.
+                    code = -1
+        except BaseException:
+            _kill_tree(proc)
+            raise
+        finally:
+            _restore_term_handler(previous)
+
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        out = stdout_file.read()
+        err = stderr_file.read()
     return (
-        proc.returncode if proc.returncode is not None else -1,
+        code,
         out.decode("utf-8", errors="replace"),
         err.decode("utf-8", errors="replace"),
         None,
@@ -392,9 +394,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if timed_out:
             problems.insert(
                 0,
-                f"the command did not finish within {bound:g} s and its process tree "
-                "was killed (a hang is never a detection); the output below is what "
-                "it had printed",
+                f"the direct command did not exit within {bound:g} s; process-tree "
+                "termination was requested (a hang is never a detection); the "
+                "output below is the captured snapshot",
             )
 
     if not problems:
