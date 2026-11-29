@@ -126,6 +126,7 @@
   "package": "rust/sim-nes-apu-mappers",
   "profile": "sim-nes-apu-mappers",
   "profile_sha256": "1126bd08a26bbd7ccc7b1bd16b1a2bb88aeeafbb91de92438bf5a120be67c5ad",
+  "lanes": [],
   "public_symbols_without_claims": [],
   "rungs": {
     "E0": "pass",

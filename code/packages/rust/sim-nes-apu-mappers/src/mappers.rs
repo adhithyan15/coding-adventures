@@ -164,7 +164,7 @@ impl Cartridge {
     ///
     /// Validates `mapper_id`, `prg_rom` (16 KiB–512 KiB, multiple of 16 KiB),
     /// `chr_rom` (empty -> 8 KiB CHR-RAM, or multiple of 8 KiB up to 256 KiB),
-    /// and `prg_ram_bytes` (`<= 32 KiB`, non-zero multiple of 8 KiB) before
+    /// and `prg_ram_bytes` (`<= 32 KiB`, with `0` defaulting to `8 KiB`) before
     /// constructing the cartridge.
     pub fn from_parts(
         mapper_id: u16,

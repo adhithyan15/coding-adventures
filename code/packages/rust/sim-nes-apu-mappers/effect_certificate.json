@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/sim-nes-apu-mappers",
-  "source_digest": "e66adcb0a5b200ed9b9637126067b098b36d43ad81d911ba40fe2ac95efefb92",
+  "source_digest": "f1558b511d0d612f0fe11f1be7539b21a9ef3bc276571dfb1620b7ee47590d8b",
   "manifest_digest": "2d6062b70d235731bb9d6875f9216916be877785df188e16911bd8f69765a4e1",
   "declared_effects": [],
   "entry_points": [

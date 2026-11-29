@@ -14,7 +14,7 @@ use capability_runtime_conformance::{
     run_package_gate, Check, Exercise, GateConfig, PolicyOptions, Rings,
 };
 use sim_nes_apu_mappers::{
-    advance_dmc_address, build_ines_rom, mix_2a03_nonlinear, parse_ines_rom,
+    advance_dmc_address, build_ines_rom, mix_2a03_nonlinear, parse_ines_header, parse_ines_rom,
     push_apu_samples_to_ring_buffer, step_frame_counter_mode, validate_apu_step_budget,
     validate_ines_header_counts, validate_sample_rate, Apu2A03, Cartridge, NesConsoleBus,
     NullDmcReader,
@@ -36,6 +36,7 @@ fn prepare() -> Exercise {
     let chr = vec![0x55u8; 16 * 1024]; // 16 KiB
     let rom_bytes = build_ines_rom(4, MirroringMode::Horizontal, false, &prg, &chr)
         .expect("build test MMC3 iNES");
+    let _phase_a_rom = parse_ines_rom(&rom_bytes).expect("parse MMC3 ROM in Phase A");
     let cart = Cartridge::from_ines_bytes(&rom_bytes).expect("parse MMC3 cart");
     let mut bus = NesConsoleBus::new(cart, 44_100).expect("console bus");
     let mut apu = Apu2A03::new_apu(44_100).expect("apu");
@@ -75,8 +76,11 @@ fn prepare() -> Exercise {
             render.is_ok() && ring_res.is_some(),
         ));
 
-        let parsed = parse_ines_rom(&rom_bytes);
-        checks.push(check("iNES parser validates MMC3 ROM", parsed.is_ok()));
+        let parsed_hdr = parse_ines_header(&rom_bytes);
+        checks.push(check(
+            "iNES header parser validates MMC3 ROM zero-alloc",
+            parsed_hdr.is_ok(),
+        ));
 
         bus.bus_cpu_write(0xC000, 1);
         bus.bus_cpu_write(0xC001, 0);
