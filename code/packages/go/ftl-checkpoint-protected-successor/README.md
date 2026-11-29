@@ -11,23 +11,23 @@ The returned device is the state to retain after every attempted write. In
 particular, `AfterMedia` can change NAND while the acknowledgement is lost.
 Keep the returned value and reopen it on restart.
 A refusal before the first program callback returns the original device and a
-zero `Result`. The optional per-slot cut selector controls each planned slot;
-pass `nil` for complete programs.
+zero `Result`. The optional cut selector controls each planned slot. Pass
+`nil` for complete programs.
 
 ```go
 next, result, err := ftlcheckpointprotectedsuccessor.Publish(
     device, metadata, ledger, profile, bankA, bankB,
     nil,
 )
-// Keep next on every outcome: lower media may have changed before an error.
-_ = result.Publication
-_ = err
+// Retain the returned media even if the program acknowledgement was lost.
+device = next
+fmt.Println(result.Publication, err)
 ```
 
 The caller serializes device access for the duration of the operation. The
-package does not alter the input device value.
+input device is an immutable value.
 
 Run the isolated lost-acknowledgement mutation controls with
 `python3 tools/check_mutations.py` from this package directory. They verify
-that the returned device retains a physical effect and that a lost authority
-acknowledgement is not reported as successful.
+that the returned device retains a physical effect and that the result
+preserves a lost authority acknowledgement.
