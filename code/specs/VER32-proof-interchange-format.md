@@ -1192,9 +1192,11 @@ over zero and `econst` with no universe arguments; and `axiom`, `def`,
 `theorem`, and `opaque` declarations with empty universe-parameter lists.
 Definitions' hints are retained. `goal` is outside the implemented validation
 subset (ProofSide's prohibition is still checked). Tests exercise the four
-file classes for the supported ASCII-name, ProofSide axiom/goal prohibition,
-and simplified Claim axiom-registry gate cases. They do not implement every
-class rule or the gate's cryptographic statement matching.
+file classes for ASCII-name checks at declaration use, ProofSide axiom/goal
+prohibitions, and Claim's `Warrant.Assume.*` / profile-matching `Src.*` shape
+before a mock registration boolean. Supported name/producer strings check the
+canonical Unicode escape rules. They do not implement every class rule or the
+gate's cryptographic statement/prefix matching.
 
 The translator consumes grammar AST nodes, emits its own dense typed tables
 and ordered call IR, compares with hand-written goldens, and replays through
