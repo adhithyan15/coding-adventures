@@ -62,10 +62,15 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
   explicit `null` is invalid. TCP connection validates every local option and
   the complete encoded HELLO payload size before opening the caller-supplied
   endpoint. Host and session names are bounded before scanning UTF-16 input.
-- Raw decoding snapshots accepted byte input before CRC and field validation;
-  returned payload bytes are owned by the decoded frame and do not alias the
-  caller's `Buffer` or typed-array storage. Proxies that lack a real Uint8Array
-  internal brand and revoked proxies are rejected as typed input errors.
+- Frame, payload, and COBS decode paths snapshot accepted byte input before
+  parsing; returned payload bytes are owned by the decoded frame and do not
+  alias the caller's `Buffer` or typed-array storage. Public byte inputs must be
+  genuine `Uint8Array`/`Buffer` views over fixed-size backing storage. Growable
+  `SharedArrayBuffer` views are rejected as typed input errors so another
+  worker cannot enlarge the view between length validation and copying; fixed
+  size shared views remain accepted.
+  Proxies that lack a real Uint8Array internal brand and revoked proxies are
+  rejected as typed input errors.
   Defending against hostile same-realm overrides on genuine typed-array
   subclasses or modified JavaScript intrinsics is outside this slice's threat
   model.
