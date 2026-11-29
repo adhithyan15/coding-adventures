@@ -911,7 +911,8 @@ over its cap) is *no verdict*, exit 2.
 | `CC09` | `bound` rows against the ceilings (VOS-039b-2b, VOS-D055) | see below |
 | `CC10` | The dependencies and build of a contract crate (VOS-D112), kind `contract` only | `Cargo.toml` has an entry in `[dependencies]`, `[build-dependencies]` or any `[target.*.dependencies]` table, a `build` key or a `build.rs`, a `[lib]` `proc-macro` that is not the literal `false`, a `[lib]` `crate-type` naming `proc-macro`, or a top-level `[patch]`, `[replace]` or `[workspace]` table |
 | `CC11` | Oracle preservation (VOS-039c, VOS-D080), kind `any` only | see below |
-| `CC13` | Arithmetic lint root (VOS-D032), every component kind | `src/lib.rs` lacks a direct crate-root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`, or contains an attribute that can lower that lint; comments, `cfg_attr` and nested-module attributes do not satisfy the root requirement |
+| `CC12` | No model-SAT claim from an implementation crate (VOS-040c, VOS31 section 10) | see below |
+| `CC13` | Arithmetic lint root (VOS-D032), every component kind | `src/lib.rs` lacks a direct crate-root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`, or any Rust source under `src/` has `allow`/`warn`/`expect` for this lint or its `clippy::restriction` group; all source files are read through the hardened loader, while comments, `cfg_attr` and nested-module attributes do not satisfy the root requirement |
 
 **CC08, the manifest, bound to the document and the source.** `evidence/test-manifest.json`
 is read by the repository's `bounded-json`. It must have schema `warrant-test-evidence-v1`;

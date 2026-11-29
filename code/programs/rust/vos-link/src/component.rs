@@ -22,6 +22,7 @@
 //!   CC09 `bound` rows against the ceilings of contract.vos (VOS-039b-2b, [`crate::bounds`])
 //!   CC10 a contract crate has no dependency, build script or proc-macro (VOS-D112)
 //!   CC11 every `-any` attacks the oracle of each state-producing operation (VOS-039c, [`crate::oracle`])
+//!   CC13 every component kind has a root arithmetic lint and no scoped waiver (VOS-D032)
 //! ```
 //!
 //! ## Contract crates (VOS-039b-1)
@@ -50,6 +51,7 @@ use vos_shape_check::manifest::{
     parse_vos_toml, Kind, VosToml, CARGO_TOML_MAX_BYTES, VOS_TOML_MAX_BYTES,
 };
 use vos_shape_check::toml::{self as toml_reader, Value};
+use vos_shape_check::{lexer, syntax};
 
 use crate::bounds;
 use crate::build_gen::{
@@ -275,12 +277,14 @@ pub fn check_component(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Outc
         notes: Vec::new(),
     };
 
+    arithmetic_lint_rule(&mut cx)?;
+
     if kind == Kind::Contract {
         contract_component(&mut cx)?;
         out.findings = cx.f;
         out.notes = cx.notes;
         out.notes.push(
-            "check-component (contract crate): the file set, BUILD and BUILD_windows byte-equal to `gen-build`'s contract region (VOS04 5.6, which runs `check-contract`: lemmas, mutants, config mutants, the Rust-enum/Warrant-variant correspondence and the generated table, and `vos-shape-check` with its command-type rule SH19) and the build-tool row `vosContractRow` are present and consistent. Not checked: that the lines PASS (the build does that). A contract has no evidence manifest, coverage floor or `-any` rule (VOS10 section 15).".to_string(),
+            "check-component (contract crate): the root arithmetic lint (CC13), file set, BUILD and BUILD_windows byte-equal to `gen-build`'s contract region (VOS04 5.6, which runs `check-contract`: lemmas, mutants, config mutants, the Rust-enum/Warrant-variant correspondence and the generated table, and `vos-shape-check` with its command-type rule SH19) and the build-tool row `vosContractRow` are present and consistent. Not checked: that the lines PASS (the build does that). A contract has no evidence manifest, coverage floor or `-any` rule (VOS10 section 15).".to_string(),
         );
         return Ok(out);
     }
@@ -301,9 +305,145 @@ pub fn check_component(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Outc
     out.findings = cx.f;
     out.notes = cx.notes;
     out.notes.push(
-        "check-component: the file set, BUILD and BUILD_windows byte-equal to `gen-build` (VOS04 5.2 lines 1 to 9, the coverage gate and this command), the sabotage plan, the tolerance script, the build-tool row, publish = false for `-any`, the `bound` rows at or under the contract's ceilings (CC09), the oracle attack of each state-producing operation of an `-any` (CC11) and the evidence manifest bound to the document are present and consistent. Not checked: that the lines PASS (the build does that), that a bound is the TRUE worst case (the step counter, VOS-D089), the exact operations-times-tiers control count (VOS-D105), a parser's fuzz corpus (VOS-D106), the command-type check (VOS-D077), deriving the plan (VOS-D108), and line 10 (SAT, n/a until VOS-029; CC12 fails an implementation whose vos.toml, BUILD or warrant/ makes any SAT claim).".to_string(),
+        "check-component: the root arithmetic lint and absence of scoped waivers (CC13), file set, BUILD and BUILD_windows byte-equal to `gen-build` (VOS04 5.2 lines 1 to 9, the coverage gate and this command), the sabotage plan, the tolerance script, the build-tool row, publish = false for `-any`, the `bound` rows at or under the contract's ceilings (CC09), the oracle attack of each state-producing operation of an `-any` (CC11) and the evidence manifest bound to the document are present and consistent. Not checked: that the lines PASS (the build does that), that a bound is the TRUE worst case (the step counter, VOS-D089), the exact operations-times-tiers control count (VOS-D105), a parser's fuzz corpus (VOS-D106), the command-type check (VOS-D077), deriving the plan (VOS-D108), and line 10 (SAT, n/a until VOS-029; CC12 fails an implementation whose vos.toml, BUILD or warrant/ makes any SAT claim).".to_string(),
     );
     Ok(out)
+}
+
+/// CC13 (VOS-D032): every component kind protects arithmetic with a crate-root lint.
+///
+/// Only a literal inner attribute in the leading crate-level run counts. The same lexer and
+/// bracket matcher used by `vos-shape-check` discard comments and keep nested module attributes
+/// distinct from crate attributes. A root `forbid` is accepted as stronger than `deny`; any
+/// scoped `allow`, `warn` or `expect` for this lint is refused, including one nested in `cfg_attr`.
+fn arithmetic_lint_rule(cx: &mut Ctx) -> Result<(), NoVerdict> {
+    let src_dir = cx.layout.impl_dir.join("src");
+    match fs::symlink_metadata(&src_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(NoVerdict::new(format!("{}: {e}", q(&src_dir)))),
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(NoVerdict::new(format!("{}: is a symlink", q(&src_dir))))
+        }
+        Ok(m) if !m.is_dir() => {
+            return Err(NoVerdict::new(format!(
+                "{}: is not a directory",
+                q(&src_dir)
+            )))
+        }
+        Ok(_) => {}
+    }
+    let sources =
+        vos_shape_check::loader::load_sources(&cx.layout.impl_dir).map_err(NoVerdict::new)?;
+
+    let mut root_lint = false;
+    let mut weakener_file = None;
+    for source in &sources {
+        let tokens = lexer::lex(&source.text).map_err(|e| {
+            NoVerdict::new(format!(
+                "{}:{}: cannot lex {} for CC13: {}",
+                q(&cx.layout.impl_dir),
+                e.line,
+                esc(&source.path),
+                esc(&e.message)
+            ))
+        })?;
+        let pairs = lexer::pair_brackets(&tokens).map_err(|e| {
+            NoVerdict::new(format!(
+                "{}:{}: cannot pair {} for CC13: {}",
+                q(&cx.layout.impl_dir),
+                e.line,
+                esc(&source.path),
+                esc(&e.message)
+            ))
+        })?;
+        let attrs = syntax::find_attrs(&tokens, &pairs);
+
+        if source.path == "src/lib.rs" {
+            // Crate attributes are the leading run of #![...] items. An inner attribute inside a
+            // module or after an item is not a crate-root attribute and cannot satisfy this rule.
+            let mut root_starts = BTreeSet::new();
+            let mut cursor = 0usize;
+            while tokens.get(cursor).is_some_and(|t| t.is_punct("#"))
+                && tokens.get(cursor + 1).is_some_and(|t| t.is_punct("!"))
+                && tokens.get(cursor + 2).is_some_and(|t| t.is_punct("["))
+            {
+                root_starts.insert(cursor);
+                cursor = pairs[cursor + 2] + 1;
+            }
+            root_lint = attrs.iter().any(|attr| {
+                if !attr.inner || !root_starts.contains(&attr.start) {
+                    return false;
+                }
+                let body = &tokens[attr.open + 1..attr.close];
+                body.len() == 6
+                    && (body[0].is_ident("deny") || body[0].is_ident("forbid"))
+                    && body[1].is_punct("(")
+                    && body[2].is_ident("clippy")
+                    && body[3].is_punct("::")
+                    && body[4].is_ident("arithmetic_side_effects")
+                    && body[5].is_punct(")")
+            });
+        }
+
+        // `deny` can be lowered in a narrower scope. Find lint-level overrides in every attribute of
+        // every source file, including list arguments after another lint and nested `cfg_attr`.
+        if weakener_file.is_none() && has_arithmetic_lint_weakener(&tokens, &pairs, &attrs) {
+            weakener_file = Some(source.path.clone());
+        }
+    }
+
+    if !root_lint || weakener_file.is_some() {
+        let why = match (root_lint, weakener_file) {
+            (false, Some(file)) => format!("has no direct root deny/forbid attribute and `{file}` contains a scoped lint-level override"),
+            (false, None) => "lacks the direct crate-root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]` attribute".to_string(),
+            (true, Some(file)) => format!("`{file}` contains an `allow`, `warn` or `expect` that can lower the arithmetic lint"),
+            (true, None) => unreachable!(),
+        };
+        cx.find(
+            "CC13",
+            format!("src/lib.rs: {why}; comments, `cfg_attr` and nested-module attributes do not satisfy the root rule (VOS-D032)"),
+        );
+    }
+    Ok(())
+}
+
+/// Does an attribute contain a scoped level override for the arithmetic lint or its Clippy group?
+///
+/// The `restriction` group contains `arithmetic_side_effects`; `all` and `warnings` do not, as
+/// verified with Clippy 1.100. Look only in attributes and parse the full level argument group,
+/// so later comma-separated names and `cfg_attr` nesting cannot hide a waiver in ordinary text.
+/// Each argument group is scanned once and then skipped, keeping the walk linear even for a
+/// deeply nested malformed attribute.
+fn has_arithmetic_lint_weakener(
+    tokens: &[lexer::Token],
+    pairs: &[usize],
+    attrs: &[syntax::Attr],
+) -> bool {
+    for attr in attrs {
+        let mut i = attr.open + 1;
+        while i < attr.close {
+            if (tokens[i].is_ident("allow")
+                || tokens[i].is_ident("warn")
+                || tokens[i].is_ident("expect"))
+                && tokens.get(i + 1).is_some_and(|t| t.is_punct("("))
+            {
+                let close = pairs[i + 1];
+                if (i + 2..close).any(|j| {
+                    tokens[j].is_ident("clippy")
+                        && tokens.get(j + 1).is_some_and(|t| t.is_punct("::"))
+                        && tokens.get(j + 2).is_some_and(|t| {
+                            t.is_ident("arithmetic_side_effects") || t.is_ident("restriction")
+                        })
+                }) {
+                    return true;
+                }
+                i = close + 1;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    false
 }
 
 /// CC12 (VOS-040c, VOS31 10.2): an **implementation** crate makes no SAT claim.
