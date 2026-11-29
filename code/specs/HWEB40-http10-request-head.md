@@ -42,8 +42,10 @@ rejected.
 
 The parser finds the first CRLF and delegates the complete prefix through it
 to `parse_http10_request_line`. It passes every remaining byte to
-`parse_http10_header_block`, which requires the blank line at EOF. HWEB40 does
-not duplicate either component grammar. The parser is linear in the complete
+`parse_http10_header_block`, which requires the blank line at EOF. The request
+head is complete only when that final blank-line CRLF is also the end of the
+input. Any entity-body bytes or other suffix are rejected. HWEB40 does not
+duplicate either component grammar. The parser is linear in the complete
 input size and imposes no additional length cap.
 
 The result preserves the request method and target as validated by HWEB08.
@@ -57,8 +59,8 @@ RFC 1945 section 4.1 distinguishes a Simple-Request from a Full-Request. A
 Simple-Request is only `"GET" SP Request-URI CRLF`, contains no headers, and
 uses no version field. A Full-Request begins with the section 5.1 versioned
 Request-Line, then zero or more headers, a blank line, and an optional entity
-body. HWEB40 parses the request head through the blank line and stops before
-any body bytes.
+body. HWEB40 parses only the request head through its final blank line and
+requires that CRLF to be the end of the input.
 
 For example, the earlier HTTP/0.9 line `b"GET /\r\n"` is accepted by HWEB00,
 while HWEB40 accepts `b"GET / HTTP/1.0\r\n\r\n"`. The HWEB40 call explicitly
