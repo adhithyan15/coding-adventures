@@ -15972,6 +15972,154 @@ fn matrix_every_proven_cell_agrees() {
 /// corpus rows now declare all eight backends. This is a corpus boundary,
 /// not a claim of complete language or historical CPU semantics.
 #[test]
+fn build_filter_inventory_matches_intended_test_set() {
+    use std::collections::{BTreeSet, HashSet};
+    use std::fs;
+
+    // These were broad substring filters in BUILD before batching. Apply the
+    // same `contains` semantics to the actual compiled libtest inventory, so a
+    // future test that joins one of these families is still required in CI.
+    let substring_intents = [
+        "t7_differential_random_basic_",
+        "portable_text_stdout_",
+        "macrooct",
+    ];
+    let inventory = Command::new(std::env::current_exe().unwrap())
+        .arg("--list")
+        .output()
+        .expect("run this integration-test binary in listing mode");
+    assert!(
+        inventory.status.success(),
+        "libtest --list failed: {}",
+        String::from_utf8_lossy(&inventory.stderr)
+    );
+    let output = String::from_utf8(inventory.stdout).expect("libtest listing is UTF-8");
+    let compiled: BTreeSet<String> = output
+        .lines()
+        .filter_map(|line| line.strip_suffix(": test"))
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        !compiled.is_empty(),
+        "libtest returned an empty test inventory"
+    );
+
+    let mut required: BTreeSet<String> = compiled
+        .iter()
+        .filter(|name| substring_intents.iter().any(|intent| name.contains(intent)))
+        .cloned()
+        .collect();
+    // Reviewed exact selectors from the former BUILD roster. The JavaScript
+    // JIT entry uses its current name; the stale former name matched nothing.
+    const EXACT_INTENTS: &[&str] = &[
+        "matrix_every_proven_cell_agrees",
+        "proven_columns_do_not_silently_skip",
+        "feature_coverage_doc_counts_match_programs_source",
+        "ruby_rows_run_on_every_available_backend",
+        "ruby_rows_are_rb_int_puts_corpus_cases",
+        "ruby_rows_agree_with_the_host_ruby_oracle",
+        "ruby_rows_pass_the_lang83_check_on_all_nine_backends",
+        "ruby_rows_run_their_corpus_case",
+        "trap_kinds_are_read_from_every_columns_stderr",
+        "t7_differential_random_u8_expressions_agree",
+        "twig_beam_match_union",
+        "twig_beam_string_ops",
+        "twig_beam_dynamic_arith_list_ops_and_closures",
+        "every_backend_name_round_trips_through_the_single_cell_env_var",
+        "algol_out_of_range_entier_traps_on_every_available_standard_backend",
+        "mixed_print_i64_and_print_str_output_is_one_ordered_stream_on_every_available_backend",
+        "perl_rows_run_on_every_available_backend",
+        "perl_rows_agree_with_the_host_perl_oracle",
+        "perl_rows_pass_the_lang83_check_on_all_nine_backends",
+        "perl_rows_run_their_corpus_case",
+        "python_rows_run_on_every_available_backend",
+        "python_rows_are_py_int_print_corpus_cases",
+        "python_rows_agree_with_the_host_python_oracle",
+        "python_rows_pass_the_lang83_check_on_all_nine_backends",
+        "python_rows_run_their_corpus_case",
+        "javascript_rows_run_on_every_available_backend",
+        "javascript_rows_agree_with_the_host_node_oracle",
+        "javascript_rows_pass_the_lang83_check_on_all_nine_backends",
+        "javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit",
+        "javascript_reference_errors_trap_after_output_on_every_available_backend",
+        "javascript_rows_run_their_corpus_case",
+    ];
+    for name in EXACT_INTENTS {
+        assert!(
+            compiled.contains(*name),
+            "required exact test {name:?} is absent from the compiled inventory"
+        );
+        required.insert((*name).to_owned());
+    }
+    assert_eq!(required.len(), 79, "reviewed CI selection intent changed");
+
+    let build = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/BUILD"))
+        .expect("read lang-aot BUILD");
+    let groups: Vec<(Vec<String>, bool)> = build
+        .lines()
+        .filter(|line| line.starts_with("cargo test -p lang-aot --test lang_matrix "))
+        .map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let delimiter = words
+                .iter()
+                .position(|word| *word == "--")
+                .expect("matrix command forwards filters to libtest");
+            let args = &words[delimiter + 1..];
+            assert!(args.contains(&"--exact"), "matrix filters must be exact");
+            let names = args
+                .iter()
+                .filter(|arg| !arg.starts_with("--"))
+                .map(|arg| (*arg).to_owned())
+                .collect();
+            (names, args.contains(&"--nocapture"))
+        })
+        .collect();
+    assert_eq!(groups.len(), 4, "expected four filtered matrix commands");
+
+    let actual: Vec<String> = groups
+        .iter()
+        .flat_map(|(names, _)| names.iter().cloned())
+        .collect();
+    let actual_set: HashSet<&str> = actual.iter().map(String::as_str).collect();
+    assert_eq!(
+        actual.len(),
+        actual_set.len(),
+        "a matrix test must be selected exactly once"
+    );
+    let guard = "build_filter_inventory_matches_intended_test_set";
+    let expected_set: HashSet<String> = required
+        .iter()
+        .cloned()
+        .chain(std::iter::once(guard.to_owned()))
+        .collect();
+    assert_eq!(actual_set.len(), 80, "required tests plus this guard");
+    assert_eq!(
+        actual_set,
+        expected_set.iter().map(String::as_str).collect(),
+        "BUILD must include the historical selector union and this inventory guard"
+    );
+    assert_eq!(
+        groups[0].0.len(),
+        76,
+        "safe exact group plus inventory guard"
+    );
+    assert!(!groups[0].1, "ordinary tests should retain captured output");
+    assert_eq!(
+        groups[1].0.len(),
+        2,
+        "MacroOct identity tests stay together"
+    );
+    assert!(groups[1].1, "MacroOct diagnostics require --nocapture");
+    assert_eq!(
+        groups[2].0,
+        ["every_backend_name_round_trips_through_the_single_cell_env_var"]
+    );
+    assert!(!groups[2].1, "single-cell test keeps captured output");
+    assert_eq!(groups[3].0, ["matrix_every_proven_cell_agrees"]);
+    assert!(groups[3].1, "full matrix keeps --nocapture");
+}
+
+#[test]
 fn feature_coverage_doc_counts_match_programs_source() {
     fn rows_and_cells(lang: Language) -> (usize, usize) {
         PROGRAMS

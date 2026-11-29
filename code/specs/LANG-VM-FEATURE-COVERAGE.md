@@ -405,13 +405,14 @@ tenth universal backend.
 
 [lang-aot/BUILD](../packages/rust/lang-aot/BUILD) explicitly includes the
 `conformance`, `macsyma_conformance`, `jit_mccarthy`, per-backend lambda/heap,
-and `cargo_archive_path` targets in its first cargo command. It separately runs:
-
-```sh
-cargo test -p lang-aot --test lang_matrix t7_differential_random_basic_
-cargo test -p lang-aot --test lang_matrix portable_text_stdout_
-cargo test -p lang-aot --test lang_matrix non_algol_matrix_every_proven_cell_agrees -- --exact --nocapture
-```
+and `cargo_archive_path` targets in its first cargo command. Its filtered
+`lang_matrix` inventory uses four additional invocations: 75 safe exact test
+names plus the inventory guard in one harness process, two MacroOct identity
+checks with `--nocapture`, then separate processes for the single-cell
+environment test and complete matrix sweep. The guard compares libtest's
+compiled inventory against the historical substring selectors and exact list.
+Together the commands run 79 behavioral tests plus the guard, without repeating
+the trap-kind test.
 
 The complete unfiltered `lang_matrix` target is excluded (VM-025). Frontend
 BUILD files run their own package tests, including FLOW-MATIC's stream JIT and
@@ -435,9 +436,9 @@ toolchain flag). The declaration follows the exact pattern
 
 The `lang_matrix` target uses exact test names because the unfiltered target
 includes the known ALGOL exclusion. Keep its selection roster aligned with the
-test inventory: the current roster executes 79 distinct tests, including the
-full matrix sweep and the single-cell environment-variable test. Those two
-process-global tests run in separate test processes: the single-cell test
+test inventory: the roster executes 79 behavioral tests plus the inventory
+guard, including the full matrix sweep and the single-cell environment-variable
+test. Those two process-global tests run in separate test processes: the single-cell test
 writes `LANG_MATRIX_ONLY_CELL`, while the full sweep reads it and owns the
 optional report-all panic hook. MacroOct's identity checks retain
 `--nocapture` for their lowering diagnostics. When changing this roster, verify

@@ -56,117 +56,16 @@
 # raised `VerifyError: Stack size too large` on captured 3-D/4-D real arrays
 # (#12032: iir-to-jvm-class-file declared a fixed max_stack).
 cargo test -p lang-aot --lib --test cargo_archive_path --test array_ref_tracing --test beam_array_len --test beam_cons --test beam_emit --test beam_predicates --test beam_symbols_lambda --test cil_cons --test cil_emit --test cil_lambda --test cil_predicates --test cil_symbols --test clr_long_branches --test clr_real_cons --test clr_real_lambda --test clr_real_macsyma --test clr_real_predicates --test clr_real_scalar --test clr_real_symbols --test clr_source_typed --test clr_strict_flow --test clr_typed_scalars --test conformance --test e6d2b_dynamic_arith --test end_to_end_smoke --test e6d6_llvm_records --test e6d6b_union_match_tagged --test e6d7a_wasm_closures --test historical_round_trip --test jit_mccarthy --test jvm_cons --test jvm_emit --test jvm_lambda --test jvm_predicates --test jvm_symbols --test llvm_cond --test llvm_cons --test llvm_gc_completion --test llvm_gc_write_barrier --test llvm_lambda --test llvm_predicates --test llvm_scalar --test llvm_symbols --test macos_native_lisp --test macsyma_conformance --test metacircular --test vm_gc_reclamation --test wasm_emit --test wasm_memory_growth --test op_conformance
-cargo test -p lang-aot --test lang_matrix t7_differential_random_basic_
-cargo test -p lang-aot --test lang_matrix portable_text_stdout_
-cargo test -p lang-aot --test lang_matrix matrix_every_proven_cell_agrees -- --exact --nocapture
-cargo test -p lang-aot --test lang_matrix proven_columns_do_not_silently_skip -- --exact
-# PREP01 slice 1's acceptance criterion. The line above already RUNS the nine
-# MacroOct rows on every backend whose toolchain is present, but running them
-# only proves the selected program behaves; these two prove it is the SAME
-# program as its hand-expanded Oct equivalent, which is the claim the whole
-# slice exists to make. A filter rather than a new test target, so the oracle
-# cannot drift from the rows it checks — it reads `PROGRAMS` directly and fails
-# if any MacroOct row lacks a hand-expanded twin.
-cargo test -p lang-aot --test lang_matrix macrooct -- --nocapture
-# The pinned corpus counts. Also filtered in rather than left to the unfiltered
-# target, which is excluded above — so before this line the declaration in
-# LANG-VM-FEATURE-COVERAGE.md and the corpus could diverge in CI without
-# anything noticing, which is exactly the failure the test was written to stop.
-cargo test -p lang-aot --test lang_matrix feature_coverage_doc_counts_match_programs_source -- --exact
-# LANG84 phase 5a (= LANG83 PR2): Ruby on every backend. The Ruby rows
-# also run in the full-corpus aggregate above; these name the Ruby-specific
-# claims so a Ruby regression is reported as one. The oracle compares every
-# expectation with a host ruby 3.3 (skips without one); the corpus test ties
-# each row to code/grammars/ruby/corpus/rb-int-puts; the LANG83 check runs
-# `check_module_for` on all nine backends, CLR, BEAM and AArch64 included.
-cargo test -p lang-aot --test lang_matrix ruby_rows_run_on_every_available_backend -- --exact
-cargo test -p lang-aot --test lang_matrix ruby_rows_are_rb_int_puts_corpus_cases -- --exact
-cargo test -p lang-aot --test lang_matrix ruby_rows_agree_with_the_host_ruby_oracle -- --exact
-cargo test -p lang-aot --test lang_matrix ruby_rows_pass_the_lang83_check_on_all_nine_backends -- --exact
-# LANG84 phase 5b slice 2: the Ruby rows (now 28: the corpus on the default 3.3.6
-# and on 3.3.5, the IIR-identity class representative) are exactly the release
-# sweep's boundary set in code/grammars/ruby/release_classes.csv.
-cargo test -p lang-aot --test lang_matrix ruby_rows_run_their_corpus_case -- --exact
-cargo test -p lang-aot --test lang_matrix trap_kinds_are_read_from_every_columns_stderr -- --exact
-#
-# VM-065 AUDIT (2026-09-21): `lang_matrix` is run BY NAME FILTER here, because
-# the unfiltered target is red (above). A filter is not a file: a test living
-# in lang_matrix.rs that matches none of these lines does not run, and nothing
-# reports it -- the same defect as an omitted `--test` target, but harder to
-# see, because the file IS named. Auditing every #[test] in that file against
-# these filters found six that ran nowhere:
-#
-#   feature_coverage_doc_counts_match_programs_source   ← the test PINNING the
-#       coverage doc against this file. It had never run, which is why the
-#       ALGOL row drifted 233 -> 292 rows unchallenged (VM-063).
-#   t7_differential_random_u8_expressions_agree         ← the `t7_..._basic_`
-#       filter has a trailing underscore and never matched the u8 sibling.
-#   twig_beam_match_union / _string_ops /
-#       _dynamic_arith_list_ops_and_closures            ← BEAM track tests.
-#   every_backend_name_round_trips_through_the_single_cell_env_var
-#
-# All five are now listed below. The sixth,
-#
-#   proven_columns_do_not_silently_skip  was held back while ALGOL 60 on the
-#       JVM raised `VerifyError: Stack size too large` (#12032). It guards
-#       against silent backend skips and runs above since #12032 closed.
-#
-# When adding a test to lang_matrix.rs, add a filter for it here in the SAME
-# commit, and prefer `-- --exact` so a later rename fails loudly instead of
-# silently matching nothing.
-cargo test -p lang-aot --test lang_matrix t7_differential_random_u8_expressions_agree -- --exact
-cargo test -p lang-aot --test lang_matrix twig_beam_match_union -- --exact
-cargo test -p lang-aot --test lang_matrix twig_beam_string_ops -- --exact
-cargo test -p lang-aot --test lang_matrix twig_beam_dynamic_arith_list_ops_and_closures -- --exact
-cargo test -p lang-aot --test lang_matrix every_backend_name_round_trips_through_the_single_cell_env_var -- --exact
-cargo test -p lang-aot --test lang_matrix algol_out_of_range_entier_traps_on_every_available_standard_backend -- --exact
-# LANG83 ordered output stream: one ALGOL program mixing `print_i64` and
-# `print_str` must produce one ordered stream on every available column (WASM/VM/
-# JIT used to drop the integers whenever any byte output existed).
-cargo test -p lang-aot --test lang_matrix mixed_print_i64_and_print_str_output_is_one_ordered_stream_on_every_available_backend -- --exact
-# LANG84 phases 4a and 4c: Perl on every backend. The 33 Perl rows (the
-# pl-int-print corpus on the three release-class representatives) also run in
-# the full-corpus aggregate above; these name the Perl-specific claims so a Perl
-# regression is reported as one. The oracle compares every row's expectation
-# with a host `perl` (skips without one); the LANG83 check runs
-# `check_module_for` on all nine backends, CLR and BEAM included; the corpus
-# test ties every row to its corpus case and to the release sweep's boundary set.
-cargo test -p lang-aot --test lang_matrix perl_rows_run_on_every_available_backend -- --exact
-cargo test -p lang-aot --test lang_matrix perl_rows_agree_with_the_host_perl_oracle -- --exact
-cargo test -p lang-aot --test lang_matrix perl_rows_pass_the_lang83_check_on_all_nine_backends -- --exact
-cargo test -p lang-aot --test lang_matrix perl_rows_run_their_corpus_case -- --exact
-# LANG84 phase 7a: Python's py-int-print on every backend. The Python rows
-# also run in the full-corpus aggregate above; these name the
-# Python-specific claims so a Python regression is reported as one. The oracle
-# compares every expectation with a host python3 3.13 (skips without one); the
-# corpus test ties the rows to code/grammars/python/corpus/py-int-print in both
-# directions; the LANG83 check runs `check_module_for` on all nine backends,
-# CLR, BEAM and AArch64 included. The StdoutThenTrap trap-kind reader is pinned
-# by the last line (shared with LANG84 phase 5a, which lists it too).
-cargo test -p lang-aot --test lang_matrix python_rows_run_on_every_available_backend -- --exact
-cargo test -p lang-aot --test lang_matrix python_rows_are_py_int_print_corpus_cases -- --exact
-cargo test -p lang-aot --test lang_matrix python_rows_agree_with_the_host_python_oracle -- --exact
-cargo test -p lang-aot --test lang_matrix python_rows_pass_the_lang83_check_on_all_nine_backends -- --exact
-# LANG84 phase 7b slice 2: the Python rows (now 53: the corpus on the default
-# 3.13.16 and on the class representatives 3.0a1 and 3.12.3) are exactly the
-# release sweep's boundary set in code/grammars/python/release_classes.csv.
-# LANG84 phase 7c slice 1 adds 19 py2-int-print rows (Python 2: the print
-# statement and classic `/`) on 2.2, its one class's representative: the same
-# five tests cover them (run, LANG83 check, boundary set per subset; the
-# corpus and host-python3 oracle tests read the py-int-print rows only).
-cargo test -p lang-aot --test lang_matrix python_rows_run_their_corpus_case -- --exact
-# LANG84 phase 6e: JavaScript's es-number-log on every backend. The 38 rows
-# (the corpus on es2016, es2021 and the default es2020) also run in the
-# full-corpus aggregate above; these name the JavaScript-specific claims. The
-# oracle compares every row with a host node v22 (skips without one); the
-# LANG83 check runs `check_module_for` on all nine backends and pins exactly
-# which rows BEAM refuses at compile time (the IEEE `f64_*` arithmetic); the JIT
-# test compiles `main` and runs it compiled (no interpreter fallback); the trap test
-# checks `Trap.Unbound` (JavaScript's ReferenceError) after output on every column.
-cargo test -p lang-aot --test lang_matrix javascript_rows_run_on_every_available_backend -- --exact
-cargo test -p lang-aot --test lang_matrix javascript_rows_agree_with_the_host_node_oracle -- --exact
-cargo test -p lang-aot --test lang_matrix javascript_rows_pass_the_lang83_check_on_all_nine_backends -- --exact
-cargo test -p lang-aot --test lang_matrix javascript_rows_compile_and_run_on_the_jit_without_its_interpreter_fallback -- --exact
-cargo test -p lang-aot --test lang_matrix javascript_reference_errors_trap_after_output_on_every_available_backend -- --exact
-cargo test -p lang-aot --test lang_matrix javascript_rows_run_their_corpus_case -- --exact
-cargo test -p lang-aot --test lang_matrix trap_kinds_are_read_from_every_columns_stderr -- --exact
+# `lang_matrix` is intentionally not run unfiltered: the ALGOL full-matrix
+# owner exclusion remains. Run the 79-test reviewed selector union plus its
+# inventory guard by exact names. The guard applies the historical substring
+# selectors to libtest's compiled --list output and checks all BUILD groups.
+# Exact filters that match zero tests succeed silently; keep the guard in this
+# command so selection drift fails CI. Group counts are 76 + 2 + 1 + 1.
+cargo test -p lang-aot --test lang_matrix -- algol_out_of_range_entier_traps_on_every_available_standard_backend build_filter_inventory_matches_intended_test_set feature_coverage_doc_counts_match_programs_source javascript_reference_errors_trap_after_output_on_every_available_backend javascript_rows_agree_with_the_host_node_oracle javascript_rows_pass_the_lang83_check_on_all_nine_backends javascript_rows_run_on_every_available_backend javascript_rows_run_their_corpus_case javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit mixed_print_i64_and_print_str_output_is_one_ordered_stream_on_every_available_backend perl_rows_agree_with_the_host_perl_oracle perl_rows_pass_the_lang83_check_on_all_nine_backends perl_rows_run_on_every_available_backend perl_rows_run_their_corpus_case portable_text_stdout_accepts_lf_and_crlf portable_text_stdout_basic_multiline_runs_on_available_backends portable_text_stdout_beam_arithmetic_immediates portable_text_stdout_beam_comparison_and_move_immediates portable_text_stdout_beam_putchar_preserves_loop_state portable_text_stdout_brainfuck_beam_corpus portable_text_stdout_brainfuck_beam_input portable_text_stdout_brainfuck_beam_raw_bytes portable_text_stdout_clr_input_more_peek portable_text_stdout_clr_numeric_eof portable_text_stdout_cobol_beam_boolean_and_evaluate portable_text_stdout_cobol_beam_condition_names_and_evaluate portable_text_stdout_cobol_beam_control_rounding portable_text_stdout_cobol_beam_initial_output portable_text_stdout_cobol_beam_inspect_remaining portable_text_stdout_cobol_beam_inspect_tallying_replacing portable_text_stdout_cobol_beam_pointer_overflow portable_text_stdout_cobol_beam_refmod_move_and_trap portable_text_stdout_cobol_beam_regions_selfmove portable_text_stdout_cobol_beam_signed_and_algebra portable_text_stdout_cobol_beam_string_ops_and_refmod portable_text_stdout_cobol_beam_string_size_and_delimiter portable_text_stdout_cobol_beam_unstring_and_delimiter portable_text_stdout_cobol_region_intersection portable_text_stdout_dartmouth_basic_beam_arrays_and_data portable_text_stdout_dartmouth_basic_beam_general_arithmetic_and_control_flow portable_text_stdout_dartmouth_basic_beam_input portable_text_stdout_dartmouth_basic_beam_math_builtins portable_text_stdout_dartmouth_basic_beam_neg_and_pow portable_text_stdout_dartmouth_basic_beam_numeric_baseline portable_text_stdout_dartmouth_basic_beam_rnd portable_text_stdout_dartmouth_basic_beam_string_arrays portable_text_stdout_dartmouth_basic_beam_strings portable_text_stdout_flow_matic_beam_output portable_text_stdout_flow_matic_beam_read_item_and_eof portable_text_stdout_generic_input_more_peek portable_text_stdout_input_more_peek portable_text_stdout_jvm_input_more_peek portable_text_stdout_nib_beam_corpus portable_text_stdout_oct_beam_corpus portable_text_stdout_preserves_content_and_brainfuck_bytes portable_text_stdout_wasm_input_more_peek proven_columns_do_not_silently_skip python_rows_agree_with_the_host_python_oracle python_rows_are_py_int_print_corpus_cases python_rows_pass_the_lang83_check_on_all_nine_backends python_rows_run_on_every_available_backend python_rows_run_their_corpus_case ruby_rows_agree_with_the_host_ruby_oracle ruby_rows_are_rb_int_puts_corpus_cases ruby_rows_pass_the_lang83_check_on_all_nine_backends ruby_rows_run_on_every_available_backend ruby_rows_run_their_corpus_case t7_differential_random_basic_conditionals_agree t7_differential_random_basic_llvm_link_args_include_linux_libm t7_differential_random_basic_loops_agree t7_differential_random_basic_print_agree t7_differential_random_u8_expressions_agree trap_kinds_are_read_from_every_columns_stderr twig_beam_dynamic_arith_list_ops_and_closures twig_beam_match_union twig_beam_string_ops --exact
+# Keep MacroOct's identity-oracle diagnostics visible on failure.
+cargo test -p lang-aot --test lang_matrix -- macrooct_compiles_every_oct_corpus_row_byte_identically macrooct_rows_lower_to_iir_identical_to_hand_expanded_oct --exact --nocapture
+# These two tests share process-global environment/panic-hook state; isolate
+# them so the cell selector cannot shrink the full-matrix sweep.
+cargo test -p lang-aot --test lang_matrix -- every_backend_name_round_trips_through_the_single_cell_env_var --exact
+cargo test -p lang-aot --test lang_matrix -- matrix_every_proven_cell_agrees --exact --nocapture

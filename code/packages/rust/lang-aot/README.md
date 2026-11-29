@@ -288,6 +288,9 @@ cargo test -p lang-aot --test lang_matrix portable_text_stdout_ -- --nocapture
 
 Missing external tools are reported as skips; available backends must execute
 and match. This focused command does not replace full-matrix validation.
+CI batches the exact matrix inventory; `build_filter_inventory_matches_intended_test_set`
+compares the selected names with libtest's compiled listing, including tests
+that match the historical substring selectors.
 
 The JVM path preserves integer widths in modules that use floating-point values.
 This matters for BASIC's RND helper: two small i64 operands can multiply to a
