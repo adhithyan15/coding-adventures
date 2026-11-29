@@ -8,16 +8,24 @@ from .http10_request_line import (
     encode_http10_request_line,
     parse_http10_request_line,
 )
+from .http10_status_line import (
+    Http10StatusLine,
+    encode_http10_status_line,
+    parse_http10_status_line,
+)
 
 __all__ = [
     "Element",
     "Http10RequestLine",
+    "Http10StatusLine",
     "Node",
     "decode_http09_response",
     "encode_http09_request",
     "encode_http10_request_line",
+    "encode_http10_status_line",
     "parse_html_tags_1992",
     "parse_html2_paragraphs_1995",
     "parse_http09_request",
     "parse_http10_request_line",
+    "parse_http10_status_line",
 ]

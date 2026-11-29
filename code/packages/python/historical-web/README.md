@@ -1,7 +1,7 @@
 # Historical Web
 
-Python reference for `http-0.9`, the 1991 CERN wire protocol, a closed
-`http-1.0-request-line-1996` request-line slice, and
+Python reference for `http-0.9`, the 1991 CERN wire protocol, the
+`http-1.0-request-line-1996` and `http-1.0-status-line-1996` slices, and
 `html-tags-1992`, a markup profile based on the archived 1992 HTML Tags
 document. The wire codec handles bytes in memory. HTML parsers take characters
 and return ordered trees of elements and text. `parse_html2_paragraphs_1995`
@@ -13,11 +13,14 @@ parser.
 ```python
 from historical_web import (
     Http10RequestLine,
+    Http10StatusLine,
     decode_http09_response,
     encode_http09_request,
     encode_http10_request_line,
+    encode_http10_status_line,
     parse_html2_paragraphs_1995,
     parse_http10_request_line,
+    parse_http10_status_line,
     parse_html_tags_1992,
 )
 
@@ -29,6 +32,11 @@ assert line_bytes == b"HEAD /index.html HTTP/1.0\r\n"
 assert parse_http10_request_line(line_bytes) == Http10RequestLine(
     method="HEAD", target="/index.html"
 )
+
+status_wire = b"HTTP/1.0 200 OK\r\n"
+assert parse_http10_status_line(status_wire) == Http10StatusLine(200, b"OK")
+assert encode_http10_status_line(200, b"OK") == status_wire
+assert decode_http09_response(status_wire) == "HTTP/1.0 200 OK\r\n"
 
 # In a network client these bytes would be read until the server closes TCP.
 response = b"<TITLE>Early Web</TITLE><UL><LI>HTTP<LI>HTML</UL>"
@@ -55,6 +63,11 @@ The [HTTP/1.0 request-line slice](../../../specs/HWEB08-http10-request-line.md)
 accepts only uppercase `GET`, `HEAD`, or `POST`, a restricted ASCII absolute
 path, the exact `HTTP/1.0` token, and terminal CRLF. It does not parse headers
 or bodies and does not change the earlier HTTP/0.9 API.
+The [HTTP/1.0 status-line slice](../../../specs/HWEB23-http10-status-line.md)
+parses one exact status line with a required phrase separator and preserves
+reason bytes. On the same ASCII bytes, `decode_http09_response` treats the
+line as opaque HTTP/0.9 response content while `parse_http10_status_line`
+returns status 200 and reason `b"OK"`; profile choice supplies the meaning.
 
 Run `sh BUILD` to check the reference on Unix, or run `BUILD_windows` commands
 in `cmd.exe` on Windows. Future ports can replay the same
