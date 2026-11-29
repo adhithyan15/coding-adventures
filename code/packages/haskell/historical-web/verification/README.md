@@ -20,3 +20,19 @@ is rejected by the source guard, and widening either endpoint rejects U+D7FF or
 U+E000. These claims cover only the encoder's address-byte classifier and the
 surrogate guard's bounded ordinal arithmetic.
 They do not prove request framing, request parsing, or the package as a whole.
+
+## Optional Python parity audit
+
+From the package directory, run:
+
+```sh
+python3 verification/parity_audit.py
+```
+
+The audit compiles `verification/ParityAdapter.hs` once with pinned GHC 9.4.8
+into a temporary directory and feeds one persistent worker 14 shared HWEB00
+documents plus 5,000 deterministic generated inputs (seed `0x48454218`). It
+compares every node and attribute in the flat Haskell arena with a tree built
+independently by the Python reference parser. The expected receipt is
+`matched=5014`; this optional audit is not part of BUILD and adds no package
+dependencies.
