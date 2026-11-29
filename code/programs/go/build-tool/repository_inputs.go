@@ -942,6 +942,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    []string{historicalWebVectorsPath},
 	},
 	{
+		name:     "ocaml/historical-web",
+		language: "ocaml",
+		inputs:   "the shared HWEB-00 historical web vectors",
+		matches:  isHistoricalWebVectors,
+		paths:    []string{historicalWebVectorsPath},
+	},
+	{
 		name:     "dart/historical-web",
 		language: "dart",
 		inputs:   "the shared HWEB-00 historical web vectors",
@@ -2578,6 +2585,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "elixir/historical_web":
 		return []string{historicalWebVectorsPath}
 	case "haskell/historical-web":
+		return []string{historicalWebVectorsPath}
+	case "ocaml/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "dart/historical-web":
 		return []string{historicalWebVectorsPath}
