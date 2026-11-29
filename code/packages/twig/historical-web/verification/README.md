@@ -64,5 +64,10 @@ with source SHA-256
 `1ea69078abe60f6a6cd50736f7064ecde38bed0afc237abac66067fa6ec0d838`; its
 `include_str!` resolved the module at the exact committed runtime source above.
 
+A measured rerun of that same compiled test and source also passed with 1
+passed in 299.10 s. Python `resource.getrusage(RUSAGE_CHILDREN)` measured peak
+Linux child RSS at 214,824 KiB around the test executable. This is one observed
+run measurement, not a bound on memory use.
+
 The regular Twig VM suite remains separately runnable with
 `cargo test -p twig-vm`.
