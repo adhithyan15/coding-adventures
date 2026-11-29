@@ -514,17 +514,17 @@ HWEB_GO=/path/to/pinned/go/bin/go GOTOOLCHAIN=local python3 -O verification/sat_
 
 The proof commit is `2a63ce7a`. It pins the parser at the source SHA above.
 The exact-source Go probe passed 787 checks. The SAT model passed nine
-byte-class queries, five boundary and mutant checks, and 30 `q−1`, `q`, `q+1`
-by digit pairs comparing the arithmetic guard with exact bounded arithmetic.
-This is a finite final-step guard check, not a proof of arbitrary-length
-parser behavior. Long leading-zero and overflow behavior are finite execution
-evidence.
+byte-class queries and five boundary or mutant queries. Its 30 `q−1`, `q`,
+`q+1` by digit checks exhaustively compare the final-step overflow guard with
+exact bounded arithmetic across those selected values and digits. This gives
+finite assurance for the accumulation guard. Long leading-zero and overflow
+strings are separately exercised by native and independent parser runs. These
+checks do not establish arbitrary-length parser equivalence.
 
-The full Go overlay and vet passed. Fixture-only routing at
-`79ffbd9bac728b991636a563984b098ff6c4c638` selected only
+The full pinned Go overlay and `go vet` passed across 16 packages. The
+fixture-only route selected both `go/historical-web` and
 `python/historical-web` overall and in Linux, macOS, and Windows overrides.
-An isolated Python wheel imported HWEB29 field parsing, parsed HWEB39's
-maximum, and rejected maximum plus one. See
+The Windows native-only `BUILD_windows` recipe was checked. See
 [HWEB39](../../../../specs/HWEB39-http10-content-length-go.md) and the
 [canonical vectors](../../../../specs/fixtures/historical-web-http10-content-length-v1/vectors.json)
 for the ASCII digit grammar, SP/HT-only outer trimming, and signed 64-bit
