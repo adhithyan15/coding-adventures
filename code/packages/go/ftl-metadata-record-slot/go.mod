@@ -7,13 +7,19 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-role-evidence v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record-page v0.0.0
-	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/nand-page-program-cuts v0.0.0
 )
 
+require github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map v0.0.0 // indirect
+
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-intent-record => ../ftl-erase-intent-record
+
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-role-evidence => ../ftl-erase-role-evidence
+
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record => ../ftl-mapping-record
+
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record-page => ../ftl-mapping-record-page
+
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map => ../ftl-page-map
+
 replace github.com/adhithyan15/coding-adventures/code/packages/go/nand-page-program-cuts => ../nand-page-program-cuts
