@@ -24,9 +24,26 @@ type Plan struct {
 	Suffix []ftlcheckpointlayout.Slot
 }
 
+// Predecessor contains the authority evidence carried by a successor checkpoint.
+type Predecessor struct {
+	Generation uint64
+	LeadErases uint64
+}
+
 // Compose encodes a full snapshot and plans its fragments, final authority and suffix.
 // Refusals preserve the exact lower error and return a zero Plan.
 func Compose(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, generation uint64, snapshot ftlcheckpointrecord.Record, suffixSlots int64) (Plan, error) {
+	return compose(area, bank, generation, snapshot, suffixSlots, nil)
+}
+
+// ComposeSuccessor plans a full snapshot with a guarded version-two authority
+// that binds its predecessor generation and leading-block erase count.
+// Refusals preserve the exact lower error and return a zero Plan.
+func ComposeSuccessor(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, generation uint64, snapshot ftlcheckpointrecord.Record, suffixSlots int64, predecessor Predecessor) (Plan, error) {
+	return compose(area, bank, generation, snapshot, suffixSlots, &predecessor)
+}
+
+func compose(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, generation uint64, snapshot ftlcheckpointrecord.Record, suffixSlots int64, predecessor *Predecessor) (Plan, error) {
 	frame, err := ftlcheckpointrecord.Encode(snapshot)
 	if err != nil {
 		return Plan{}, err
@@ -47,10 +64,18 @@ func Compose(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, gen
 		}
 		sequence, _ = cursor.LastSequence()
 	}
-	authority, err := ftlcheckpointauthoritypage.EncodeSlot(ftlcheckpointbankauthority.Record{
+	authorityRecord := ftlcheckpointbankauthority.Record{
 		Bank: uint8(bank), Generation: generation, MixedSequence: sequence,
 		CheckpointLength: uint32(len(frame)), CheckpointChecksum: binary.LittleEndian.Uint32(frame[len(frame)-ftlcheckpointrecord.ChecksumSize:]),
-	})
+	}
+	var authority [ftlcheckpointauthoritypage.SlotSize]byte
+	if predecessor == nil {
+		authority, err = ftlcheckpointauthoritypage.EncodeSlot(authorityRecord)
+	} else {
+		authority, err = ftlcheckpointauthoritypage.EncodeSuccessorSlot(ftlcheckpointbankauthority.Successor{
+			Authority: authorityRecord, PredecessorGeneration: predecessor.Generation, PredecessorLeadErases: predecessor.LeadErases,
+		})
+	}
 	if err != nil {
 		return Plan{}, err
 	}
