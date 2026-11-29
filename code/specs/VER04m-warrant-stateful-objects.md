@@ -537,11 +537,13 @@ checked Warrant document, not from a caller-supplied manifest kind:
   in deterministic source traversal order. A bare identifier is not an applied
   call. A call to a declared operation without a usable binding remains a subject
   binding error; it MUST NOT be reclassified as a lemma.
-* A **model lemma** is a universally quantified claim with at least one binder and
-  no applied operation call. The expression MUST type-check in a no-operation
-  context and be emitted/evaluated with operation calls disabled. Model bodies are
-  already required to be acyclic and may not call operations (W0203/W0301), so a
-  model helper cannot hide a subject call from this classification.
+* A **model lemma** is a closed Boolean claim or a universally quantified claim
+  with one or more binders, and has no applied operation call. Its expression MUST
+  type-check in a no-operation context and be emitted/evaluated with operation
+  calls disabled. Model bodies are already required to be acyclic and may not call
+  operations (W0203/W0301), so a model helper cannot hide a subject call from this
+  classification. A closed Boolean claim is evaluated once over the empty product;
+  free-variable, non-Boolean, and unsupported claim forms are refused.
 
 The applied-call scan MUST inspect the complete checked expression tree, including
 call arguments, nested calls, tuples, projections, conditionals, lists and every
@@ -555,16 +557,18 @@ such call is a subject claim even if it also contains model expressions.
 A lemma is emitted as exactly one `tests` entry with `kind: "lemma"`,
 `id: "warrant/<module>/lemma/<claim>"`, and the source claim name in `claim`;
 `op` is the empty string. The entry records its evaluated verdict and case counts.
-It does not receive the exhaustive/property/fuzz triplet, an operation attribution, or a generated
-operation negative-control attachment. Lemma entries are model-only results: they
-MUST NOT enter subject case totals, operation coverage, LP-012/VER29 rungs, or
+It does not receive the exhaustive/property/fuzz triplet, an operation
+attribution, or a generated operation negative-control attachment. Lemma entries
+are model-only results: they MUST NOT enter subject case totals, operation
+coverage, LP-012/VER29 rungs, or
 published strength. Reports MUST show them separately so a failed model check is
 visible without turning it into implementation evidence.
 
 The lemma evaluator enumerates the complete Cartesian product of the declared
-binder domains before applying any declared binder refinements. No binder may be
-demoted, sampled, or treated as random-only for a lemma. Every binder must have a
-complete finite domain supported by the evaluator; an unsupported or sample-only
+binder domains (the empty product has one assignment) before applying any
+declared binder refinements. No binder may be demoted, sampled, or treated as
+random-only for a lemma. Every binder must have a complete finite domain
+supported by the evaluator; an unsupported or sample-only
 domain is refused. The pre-refinement product MUST satisfy the existing exhaustive
 case budget and domain-byte limit (E10); exceeding either is a generation error,
 not permission to truncate or sample. The entry reports admitted and discarded
@@ -588,8 +592,10 @@ an ID alone is not sufficient. Lemma entries never satisfy a subject claim's
 suite requirements, and subject suite entries never satisfy a lemma requirement.
 
 The acceptance fixture set MUST include: a model-only universal claim with a model
-helper; an ordinary subject claim; subject calls hidden in a list element, nested
-call argument, and each match arm; a bare operation-spelled binder reference that
+helper; closed `true` and `false` Boolean lemmas (one evaluated case each, with the
+false result visible as a failed model result and never subject evidence); an
+ordinary subject claim; subject calls hidden in a list element, nested call
+argument, and each match arm; a bare operation-spelled binder reference that
 is not a call; and a model helper that attempts to call an operation (rejected by
 the checker). It MUST compare the generated lemma row's exact ID, kind, empty
 `op`, claim name and full case count, and the existing subject suite/control
