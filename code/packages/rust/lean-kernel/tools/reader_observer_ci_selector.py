@@ -32,6 +32,11 @@ def _object_without_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, An
     return result
 
 
+def _reject_non_json_constant(value: str) -> None:
+    """Python accepts NaN and infinities by default, but build plans are JSON."""
+    raise PlanError(f"non-JSON numeric constant {value!r}")
+
+
 def should_run_for_plan(plan: Any) -> bool:
     """Return whether a validated version-1 plan selects lean-kernel tests."""
     if not isinstance(plan, dict):
@@ -61,7 +66,11 @@ def should_run_for_file(plan_path: Path) -> bool:
     """Treat an absent plan as full-build selection; reject unreadable plans."""
     try:
         with plan_path.open("r", encoding="utf-8") as handle:
-            plan = json.load(handle, object_pairs_hook=_object_without_duplicate_keys)
+            plan = json.load(
+                handle,
+                object_pairs_hook=_object_without_duplicate_keys,
+                parse_constant=_reject_non_json_constant,
+            )
     except FileNotFoundError:
         return True
     return should_run_for_plan(plan)

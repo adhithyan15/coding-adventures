@@ -109,6 +109,27 @@ class ReaderObserverCiSelectorTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("build-plan error", result.stderr)
 
+    def test_cli_rejects_non_json_numeric_constants_in_ignored_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "build-plan.json"
+            for constant in ("NaN", "Infinity", "-Infinity"):
+                with self.subTest(constant=constant):
+                    path.write_text(
+                        '{"schema_version":1,"force":false,'
+                        f'"affected_packages":[],"unused":{constant}'
+                        "}",
+                        encoding="utf-8",
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(SCRIPT), str(path)],
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("non-JSON numeric constant", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
