@@ -1,0 +1,15 @@
+name: historical_web
+version: 0.1.0
+description: Pure Dart profiles for HTTP/0.9 and HTML Tags 1992.
+repository: https://github.com/adhithyan15/coding-adventures
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  coding_adventures_fuzz:
+    path: ../fuzz
+  coding_adventures_pbt:
+    path: ../pbt
+  test: ^1.25.0
