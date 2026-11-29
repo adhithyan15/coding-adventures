@@ -45,16 +45,21 @@ type exchange struct {
 	Tree        []json.RawMessage `json:"tree"`
 }
 
-func loadVectors(t *testing.T) vectors {
+func readFixtureJSON(t *testing.T, path string, destination any) {
 	t.Helper()
-	data, err := os.ReadFile("../../../specs/fixtures/historical-web-v1/vectors.json")
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var v vectors
-	if err := json.Unmarshal(data, &v); err != nil {
+	if err := json.Unmarshal(data, destination); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func loadVectors(t *testing.T) vectors {
+	t.Helper()
+	var v vectors
+	readFixtureJSON(t, "../../../specs/fixtures/historical-web-v1/vectors.json", &v)
 	if len(v.HTTP.Requests) == 0 || len(v.Documents) == 0 || len(v.Exchanges) == 0 {
 		t.Fatal("fixture is missing a top-level category")
 	}

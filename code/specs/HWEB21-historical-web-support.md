@@ -22,8 +22,9 @@ validation guidance is [VER27](VER27-layered-validation-roadmap.md) and
    recovery rules. The date identifies the archive, not an IETF standard.
    [Archived Tags](https://www.w3.org/History/19921103-hypertext/hypertext/WWW/MarkUp/Tags.html)
 3. **November 1995 — HTML 2.0, RFC 1866.** This was the first IETF HTML
-   specification. HWEB06 implements a Python `P`/`H1` text-paragraph slice,
-   including the optional paragraph end tag defined in RFC 1866.
+   specification. HWEB06 defines a `P`/`H1` text-paragraph slice, including
+   the optional paragraph end tag defined in RFC 1866. Python is the reference
+   implementation; Go implements the same profile in [HWEB22](HWEB22-html2-paragraphs-go.md).
    [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866)
 4. **May 1996 — HTTP/1.0, RFC 1945.** RFC 1945 is an Informational RFC that
    records HTTP/1.0 already in use. HWEB08 is a Python-only request-line
@@ -103,8 +104,8 @@ Run the crate tests from the repository root with
 
 The shared HWEB00 corpus is
 [`historical-web-v1/vectors.json`](fixtures/historical-web-v1/vectors.json).
-The request-line and HTML 2.0 additions have separate, currently Python-only
-corpora: [`historical-web-http10-request-line-v1/vectors.json`](fixtures/historical-web-http10-request-line-v1/vectors.json)
+The request-line and HTML 2.0 additions have separate corpora:
+[`historical-web-http10-request-line-v1/vectors.json`](fixtures/historical-web-http10-request-line-v1/vectors.json)
 and [`historical-web-html2-paragraphs-v1/vectors.json`](fixtures/historical-web-html2-paragraphs-v1/vectors.json).
 Each HWEB00 port below has its own implementation and replays the shared
 vectors.
@@ -130,14 +131,19 @@ vectors.
 | Swift | [swift/historical-web](../packages/swift/historical-web/README.md) | [HWEB19](HWEB19-historical-web-swift.md) |
 | OCaml | [ocaml/historical-web](../packages/ocaml/historical-web/README.md) | [HWEB20](HWEB20-historical-web-ocaml.md) |
 
-HWEB06 and HWEB08 are separate Python profiles. Their implementations are
-[`html2_paragraphs_1995.py`](../packages/python/historical-web/src/historical_web/html2_paragraphs_1995.py)
-and [`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py),
-with contracts in [HWEB06](HWEB06-html2-paragraph-slice.md) and
-[HWEB08](HWEB08-http10-request-line.md). HWEB06 accepts simple `P` and `H1`
-tags with text content and the optional paragraph end tag; HWEB08 accepts a
-closed method and ASCII path subset on one exact HTTP/1.0 request line. The
-18-language matrix above covers HWEB00; HWEB06 and HWEB08 remain Python-only.
+HWEB06 and HWEB08 are separate profiles. The Python HWEB06 reference is
+[`html2_paragraphs_1995.py`](../packages/python/historical-web/src/historical_web/html2_paragraphs_1995.py);
+the Go HWEB06 port is in the
+[Go historical-web package](../packages/go/historical-web/README.md). Their
+contracts are [HWEB06](HWEB06-html2-paragraph-slice.md) and
+[HWEB22](HWEB22-html2-paragraphs-go.md). HWEB06 accepts simple `P` and `H1`
+tags with text content and the optional paragraph end tag.
+
+HWEB08 remains Python-only: its implementation is
+[`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py),
+with contract [HWEB08](HWEB08-http10-request-line.md). It accepts a closed
+method and ASCII path subset on one exact HTTP/1.0 request line. The
+18-language matrix above covers HWEB00.
 
 ## Other host targets and bounded next steps
 
