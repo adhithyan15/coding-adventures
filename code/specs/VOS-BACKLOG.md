@@ -427,9 +427,10 @@ review, a CI failure, a measurement, a PR) and the item it came from.
 
 ### 2026-11-29: bounded D158 common-part slice during evidence waits
 
-While C01a validation and the C01i/pool-any evidence runs continue, implement the
+While C01a's large evidence run and existing PR CI are in progress, implement the
 producer-time `contract.part` self-containment check as an independent, local
-tooling slice. It adds no implementation-shape or tier-context declarations. The
+tooling slice. C01i validation is complete. This slice adds no implementation-shape
+or tier-context declarations. The
 remaining D158 work is still to type-check operation-bound tier claims against
 explicit, narrow consumer declaration contexts; this slice makes no such claim.
 
