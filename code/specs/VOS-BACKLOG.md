@@ -429,7 +429,7 @@ review, a CI failure, a measurement, a PR) and the item it came from.
 | VOS-D163 | C01i `vos-sched-any` runtime profile planning, after preserving the 60e release diagnostic checkpoint | The generated full positive evidence command, each filtered sabotage command, and the generated tolerance script all use Cargo's unoptimized test profile. Give only those evidence invocations `--config profile.test.opt-level=3`, in Unix and Windows generation, so the large evidence workload is optimized while the profile's default debug assertions and overflow checks remain active. Keep unit/behavior/doc/coverage commands and all evidence inputs unchanged; do not use `--release`, raise timeouts, or weaken the run. Add generator parity tests for all three command categories and both templates, plus a bounded runtime probe of the test profile's assertions and overflow behavior. Do not rerun the Any workload until D162 is reviewed and the Any owner coordinates the final command/profile measurement | P1 (unblocks `vos-sched-any` evidence within the existing build-tool command budget) | spec committed first; generator implementation in progress; final Any measurement coordinated after D162 |
 | VOS-D148 | VOS-040c (VOS-040b result, `policy_admits_only_top`) | `policy_admits_only_top` folds to the constant true on the honest encoder (`constant-fold` at every width). Its premise is witnessed and its control is SAT, so it is not vacuous and the lane accepts it, but a lemma that folds says the encoder proves it structurally; the owner may want its lemma and mutant text reviewed (like `closure_at_m` and `config_n_is_the_id_range`, which also fold) | P3 | queued |
 | VOS-D162 | Security review of the generated evidence-manifest path (2026-11-29) | The shared BUILD template used shell `rm`/`del` on `evidence/test-manifest.json`; if `evidence/` is a symlink or Windows junction, cleanup can delete a manifest outside the crate. `test-bootstrap::manifest::write` creates parents recursively and CC08 reads through parents too. Harden writer, fixed-target cleanup and CC08 with component-wise static link/reparse checks; preserve same-directory atomic rename. This is a P1 publication blocker for the pool implementations and must land before the VOS-028c3d capacity recording because `test-bootstrap/src` is a recorded input. This bounded check does not claim race-free protection from another process swapping a directory after validation | P1 | **resolved** in reviewed commit `40f826818a` |
-| VOS-D164 | Warrant WX-E parallel test run (2026-11-29) | The release `warrant-grammar --all-targets` run exposed a parallel test-isolation race in `tests/wxe_evidence.rs`: `tests/generated/wxv_evidence.rs` stores every fault-free `run_table` call in process-global `TABLE_STATS`, while `write_manifest_for` reads that map. The full suite assertion saw the two failed rows from the independent panic-row test (`len-0`, `len-1`) instead of its passing suite statistics. The exact assertion passes alone (1/1) and the entire `wxe_evidence` binary passes serially (12/12). Isolate/reset per-run table statistics in tests or serialize only the affected test path; do not change evidence producer semantics. This is separate from D162 path safety | P2 | queued; test-only isolation |
+| VOS-D164 | Warrant WX-E parallel test run (2026-11-29) | The release `warrant-grammar --all-targets` run exposed a parallel test-isolation race in `tests/wxe_evidence.rs`: `tests/generated/wxv_evidence.rs` stores every fault-free `run_table` call in process-global `TABLE_STATS`, while `write_manifest_for` reads that map. The full suite assertion saw the two failed rows from the independent panic-row test (`len-0`, `len-1`) instead of its passing suite statistics. A single test-only mutex now covers `run_once` through manifest serialization and every direct table helper caller; the generated evidence runtime and semantics are unchanged. This is separate from D162 path safety | P2 | resolved by WX-E test-only guard; default-parallel WXE 12/12 and full Warrant all-targets release pass |
 
 ## Decision log
 
@@ -450,11 +450,13 @@ A parallel `warrant-grammar --all-targets --release` run failed one WX-E
 manifest assertion with two failed rows from a separate fault-free table helper
 call. `run_table` writes all `Fault::None` statistics to the process-global
 `TABLE_STATS` map, and `write_manifest_for` reads that shared map; unrelated
-same-binary tests can overwrite the suite statistics during manifest writing.
-The exact assertion passed alone (1/1), and the affected `wxe_evidence` test
-binary passed with `--test-threads=1` (12/12). Track a test-only isolation fix
-under VOS-D164. The D162 manifest path change does not change table statistics
-or Warrant evidence semantics.
+same-binary tests could overwrite suite statistics during manifest writing.
+VOS-D164 is resolved by a test-only mutex in `tests/wxe_evidence.rs` and
+`tests/support/wxv_runner.rs`. It covers `run_once`, the direct helpers and
+all generated table-stat writers, without changing generated harness code or
+runtime evidence semantics. The affected WXE binary passes in default parallel
+mode (12/12 and ten consecutive stress runs), and the full Warrant release
+all-targets run passes. The D162 path change itself did not change table stats.
 
 ### 2026-11-16: advisor review of the original direction
 
