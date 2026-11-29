@@ -163,6 +163,11 @@ reported.
 Message types `0x80..0xFF` are board-vendor extensions. A portable host SDK
 must not require them for core behavior.
 
+`RESET_VM` has an empty request payload. A successful reset replies with an
+empty `RESET_VM` response carrying the request id; a cleanup failure replies
+with `ERROR` and the same request id. The response is sent only after the
+runtime has released all resources it can close.
+
 ## Payloads
 
 ### `Hello`
