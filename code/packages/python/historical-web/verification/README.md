@@ -575,15 +575,19 @@ character classes, numeric step, and no-rescan behavior.
 An isolated installed wheel decoded optional-semicolon, one-pass, literal named
 and hexadecimal, and CRLF examples. It rejected unused positions, overflow, and
 ambiguous missing-semicolon forms. The check also confirmed HWEB06 continues
-to preserve its existing literal numeric-reference text behavior. The
-coordinator repeated HWEB42, HWEB40, and HWEB28 `BUILD` and proof checks.
+to preserve its existing literal numeric-reference text behavior.
 
-After the HWEB42 rebase at `965b46640957b26edf720c787fcffac2083d03d8`,
-the full Go overlay and vet compiled the exact replacements with absolute keys
-in the HWEB29 full checkout. Fixture-only routing at
-`177aa9cae07205427bde364f8603575c8d114a72` selected exactly
-`python/historical-web` overall and in Linux, Darwin, and Windows overrides.
+After the HWEB42 rebase, the pinned HWEB42 package `BUILD` passed again. The
+source-pinned HWEB42 proof passed in normal and optimized modes. The coordinator
+also repeated the pinned package `BUILD` and source-pinned proof checks for
+HWEB40 and HWEB28.
 
+The authoritative HWEB42 route at
+`965b46640957b26edf720c787fcffac2083d03d8` was validated by the full Go
+overlay and vet using the exact replacements with absolute keys in the HWEB29
+full checkout. An isolated fixture-only selector probe used a scratch diff
+containing only the HWEB42 vector and selected exactly `python/historical-web`
+overall and in Linux, Darwin, and Windows overrides.
 The contract is
 [HWEB42](../../../../specs/HWEB42-html2-decimal-references-1995.md) and the
 canonical vectors are
