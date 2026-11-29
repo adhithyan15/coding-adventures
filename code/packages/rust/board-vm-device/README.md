@@ -14,7 +14,10 @@ stream endpoint reads one zero-terminated COBS wire frame, dispatches it through
 the device, writes the encoded response frame, and keeps the transport itself
 board-specific. Blocking transports can use `serve_one()`, while USB CDC-style
 transports can use `serve_available()` to return quickly when no host byte is
-ready.
+ready. `serve_available()` uses only the nonblocking byte API, retains partial
+frames across polls, and dispatches at most one complete frame per call. A
+blocking `serve_one()` can resume a partial frame. Oversize input is discarded
+through its terminating zero before a later frame is accepted.
 
 Background `RUN` requests are scheduled into a resumable VM cursor and execute a
 bounded instruction slice before returning `RUN_REPORT`. Firmware can call

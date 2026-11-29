@@ -299,6 +299,20 @@ loop:
 Boards without background execution can run only foreground programs and return
 `UnsupportedCapability` or `BoardBusy` for background requests.
 
+The generic `DeviceStreamEndpoint` owns a fixed-capacity wire buffer and retains
+an incomplete zero-terminated COBS frame between calls. `serve_available()`
+reads only through the transport's nonblocking `try_read_byte()` method. It
+returns `Idle` when no byte is ready or when the available bytes end before a
+frame delimiter, preserving partial bytes for the next poll. It dispatches at
+most one complete frame per call, so a continuously ready transport cannot
+starve the firmware loop. `serve_one()` remains blocking and can resume a frame
+started by `serve_available()`.
+
+The receive buffer is bounded by its compile-time capacity, including the
+terminating zero. A frame that cannot fit returns `IncomingWireFrameTooLarge`
+and is discarded through its next zero delimiter before a later frame can be
+accepted. A zero-capacity wire buffer rejects input without indexing it.
+
 ## Instruction Budget
 
 Every run has an instruction budget. The runtime decrements it after each
