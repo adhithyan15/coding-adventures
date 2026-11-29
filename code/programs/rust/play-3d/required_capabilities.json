@@ -29,9 +29,15 @@
     },
     {
       "category": "ui",
-      "action": "present",
+      "action": "write",
       "target": "native platform window host via window-core/window-win32/window-appkit",
       "justification": "Optionally creates a platform presentation host window when --mode window is selected on Windows or macOS."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Polls keyboard and pointer events from the platform host window when --mode window is selected on Windows or macOS."
     }
   ],
   "justification": "Playable Shell 3 host executables integrating deterministic Labyrinth 3D and 6-DOF Flight Simulator cores with bounded CLI, WCIS/GFDR stream I/O, ASCII rendering via paint-vm-ascii and luminance downsampling, RGBA software framebuffers, and optional native window presentation."
