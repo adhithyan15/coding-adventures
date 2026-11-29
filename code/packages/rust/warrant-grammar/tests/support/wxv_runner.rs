@@ -26,6 +26,9 @@ pub fn message(o: &Outcome) -> String {
 }
 
 pub fn run_once() -> &'static RunResult {
+    // The including WX-E test module also serializes its direct table helpers
+    // through this same guard, keeping manifest snapshots tied to this suite.
+    let _stats_guard = table_stats_test_guard();
     static RUN: OnceLock<RunResult> = OnceLock::new();
     RUN.get_or_init(|| {
         let previous = std::panic::take_hook();
