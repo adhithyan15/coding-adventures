@@ -6,12 +6,26 @@ All notable changes to the Journal App will be documented in this file.
 
 ### Changed
 
+- Migrated unit and React component tests from `vitest` / `@vitest/coverage-v8` /
+  `@testing-library/jest-dom` to `@coding-adventures/test-bootstrap` and Node's
+  built-in test runner (`node --import=./test/setup.mjs --test`), adding
+  `test/loader.mjs`, `test/setup.mjs`, and `src/__tests__/test-utils.ts`, and
+  removing `vitest.config.ts`.
+- Added `BUILD_windows` and updated `BUILD` to install and build
+  `@coding-adventures/test-bootstrap` and run `npm run build` + `npm test`.
 - No longer released. `release-journal.yml` now releases the Mosaic Journal
   (`code/programs/mosaic/journal-app`, J5e of #14416), so this app's Electron
   build and its `journal-v*` tag-push trigger are gone. That release never
   ran: no `journal-v*` tag was ever pushed. The app's code, its
   `electron-builder.yml` and its local `electron:build` script are unchanged
   and still work. Deleting the app is a separate decision.
+
+### Security
+
+- Added an npm `overrides` rule for `minimatch@>=7.0.0 <11.0.1` (`^11.0.9`)
+  so `electron-builder` transitive dependencies (`app-builder-lib`,
+  `@electron/universal`) no longer pull vulnerable `minimatch` 9.x/10.x
+  releases (GHSA-g3hv-75wg-m249; `npm audit` reports 0 vulnerabilities).
 
 ## [0.1.0] - 2026-04-02
 

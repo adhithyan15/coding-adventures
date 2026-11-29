@@ -10,6 +10,22 @@ following RFC 1866's optional paragraph end tag and required H1 end tag rules.
 Unsupported markup raises `ValueError`; it is not a general SGML or browser
 parser.
 
+`parse_html2_lists_1995` adds a second, separately versioned HTML 2.0 slice
+for one text-only `UL` or `OL` list. The root needs a matching end tag and at
+least one `LI`. An item end tag may be explicit or omitted before the next
+item or list end. The scanner recognizes only the six fixed UL/OL/LI tag
+forms, with ASCII case folding and no tag whitespace or attributes. Items
+contain text only, with no nested markup. ASCII separator whitespace outside
+the root is discarded. Item text is preserved without trimming or collapsing,
+CRLF becomes LF, and the archived `&lt;`, `&gt;`, and `&amp;` references decode
+once. Non-string input raises `TypeError`; malformed or unsupported markup
+raises `ValueError`. See the
+[HWEB26 contract](../../../specs/HWEB26-html2-lists-1995.md) for exact tag
+forms, whitespace ownership, and all boundary rules. This narrow profile
+follows [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866) §§5.6.1–5.6.2
+and §9.1's UL/OL/LI tag-minimization rules without changing HWEB00's 1992
+recovery behavior or HWEB06's P/H1 parser.
+
 ```python
 from historical_web import (
     Http10RequestLine,
@@ -18,6 +34,7 @@ from historical_web import (
     encode_http09_request,
     encode_http10_request_line,
     encode_http10_status_line,
+    parse_html2_lists_1995,
     parse_html2_paragraphs_1995,
     parse_http10_request_line,
     parse_http10_status_line,
@@ -49,10 +66,41 @@ paragraphs = parse_html2_paragraphs_1995(
 )
 assert [node.tag for node in paragraphs] == ["h1", "p", "p"]
 assert paragraphs[1].children == ["First paragraph"]
+
+# HTML 2.0 lists contain LI elements. Their end tags are optional, but the
+# outer UL/OL end tag is required by this profile.
+unordered_source = "<UL><LI>One<LI>Two</UL>"
+unordered = parse_html2_lists_1995(unordered_source)
+assert [item.children for item in unordered[0].children] == [["One"], ["Two"]]
+
+# HWEB00 recognizes UL and implies the first LI's end at the next LI, so this
+# supported unordered-list example has the same Element tree in both profiles.
+assert unordered == parse_html_tags_1992(unordered_source)
+
+ordered_source = "<OL><LI>One<LI>Two</OL>"
+ordered = parse_html2_lists_1995(ordered_source)
+assert ordered[0].tag == "ol"
+assert [item.children for item in ordered[0].children] == [["One"], ["Two"]]
+
+# HWEB00 does not know OL: it skips that tag and keeps the recognized LI roots.
+old_ordered = parse_html_tags_1992(ordered_source)
+assert [node.tag for node in old_ordered] == ["li", "li"]
+
+# The archived entity decoder runs once, so `&amp;lt;` remains the text `&lt;`.
+entity_list = parse_html2_lists_1995("<UL><LI>A&amp;lt;B</UL>")
+assert entity_list[0].children[0].children == ["A&lt;B"]
 ```
 
-Omitted list-item end tags show how early HTML used SGML minimization. In
-XML, the equivalent list needs an end tag for each item. The
+The [HWEB26 list vectors](../../../specs/fixtures/historical-web-html2-lists-v1/vectors.json)
+stay separate from the existing
+[HWEB00 vectors](../../../specs/fixtures/historical-web-v1/vectors.json).
+
+Omitted item end tags show how HTML used SGML minimization. HWEB06 is P/H1-only
+and rejects list markup. Repository [XML01](../../../specs/XML01-xml-parser.md)
+requires case-sensitive, matching explicit end tags: it accepts
+`<ul><li>One</li><li>Two</li></ul>` but rejects HWEB26's omitted-`</LI>`
+example. XML01 also rejects `<ul><LI>One</li></ul>` because the names differ
+in case. The
 [historical specification](../../../specs/HWEB00-historical-web.md) traces
 that relationship and defines the recovery rules for this teaching profile.
 The [HTML 2.0 paragraph slice](../../../specs/HWEB06-html2-paragraph-slice.md)

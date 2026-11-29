@@ -5,7 +5,7 @@
  * and the category extraction function (getUniqueCategories).
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "./test-utils.js";
 import {
   todayDateString,
   isOverdue,
