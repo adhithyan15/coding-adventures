@@ -20,6 +20,7 @@ require (
 )
 
 require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-reader v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-intent-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-sequence v0.0.0 // indirect
 )
@@ -55,3 +56,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-r
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map => ../ftl-page-map
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/nand-page-program-cuts => ../nand-page-program-cuts
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-reader => ../ftl-checkpoint-bank-reader
