@@ -1,0 +1,37 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/sim-gameboy-apu-mbc",
+  "source_digest": "a7995e927e2b89d71879cde4aa108b5d22b435349b32860d1759beb78dacd666",
+  "manifest_digest": "53274bb1410e552b1cbc6a97df4204637cddd9927a5e7c009710d8e35ecd6ca7",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_step_budget",
+      "signature": "pub fn validate_step_budget(cycles: u64) -> Result<bool, ApuMbcError>",
+      "effects": []
+    },
+    {
+      "name": "validate_sample_rate",
+      "signature": "pub fn validate_sample_rate(rate_hz: u32) -> Result<bool, ApuMbcError>",
+      "effects": []
+    },
+    {
+      "name": "validate_cartridge_bounds",
+      "signature": "pub fn validate_cartridge_bounds(rom_bytes: usize, ram_bytes: usize) -> Result<bool, ApuMbcError>",
+      "effects": []
+    },
+    {
+      "name": "advance_frame_sequencer_step",
+      "signature": "pub fn advance_frame_sequencer_step(step_idx: u8) -> Result<u8, ApuMbcError>",
+      "effects": []
+    },
+    {
+      "name": "timer_prescaler_cycles",
+      "signature": "pub fn timer_prescaler_cycles(tac_select: u8) -> Result<u16, ApuMbcError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
