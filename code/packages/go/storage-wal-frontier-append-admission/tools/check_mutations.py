@@ -1,81 +1,129 @@
 #!/usr/bin/env python3
-"""Run isolated semantic mutants for suffix content and page ordering."""
-from pathlib import Path
+"""Run exact append-frontier clean controls and mutants in a disposable package copy."""
+
+from __future__ import annotations
+
 import hashlib
+import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
-package = Path(__file__).resolve().parents[1]
-env = os.environ.copy()
-env.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOMAXPROCS": "2", "GOFLAGS": "-p=1", "GOPROXY": "off"})
-env.setdefault("GOCACHE", "/workspace/scratch/db-shared-go-compiler-cache.KMKqYD")
-env.setdefault("TMPDIR", "/tmp")
-env.setdefault("GOTMPDIR", "/tmp")
+PACKAGE = Path(__file__).resolve().parents[1]
+SOURCE_NAME = "append_admission.go"
+GO = os.environ.get("GO") or shutil.which("go") or "go"
+ENV = os.environ.copy()
+ENV["GOWORK"] = "off"
+ENV["GOPROXY"] = "off"
 
-with tempfile.TemporaryDirectory(prefix="db12d6c8a-mutants-") as scratch:
-    scratch_root = Path(scratch)
-    root = scratch_root / package.name
-    shutil.copytree(package, root, ignore=shutil.ignore_patterns("*.test", "*.out", "__pycache__"))
-    for relative in re.findall(r"=> \.\./([^\s]+)", (root / "go.mod").read_text()):
-        if relative != package.name:
-            (scratch_root / relative).symlink_to(package.parent / relative, target_is_directory=True)
-    source = root / "append_admission.go"
-    original = source.read_text()
-    pristine = hashlib.sha256(original.encode()).hexdigest()
 
-    def run(test: str, should_pass: bool) -> None:
-        result = subprocess.run(
-            ["go", "test", "-count=1", "-p=1", "-parallel=1", "-run", f"^{test}$", "-v", "."],
-            cwd=root, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        )
-        marker = ("--- PASS: " if should_pass else "--- FAIL: ") + test
-        failed_unexpectedly = result.returncode != 0 if should_pass else result.returncode == 0
-        if failed_unexpectedly or marker not in result.stdout:
-            outcome = "PASS" if should_pass else "FAIL"
-            raise SystemExit(f"expected named {outcome} {test}\n{result.stdout}")
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
+
+def run_go(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([GO, *args], check=False, cwd=cwd, env=ENV, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def local_replacements() -> list[str]:
+    result = run_go(["mod", "edit", "-json"], PACKAGE)
+    if result.returncode:
+        raise SystemExit(f"go mod edit -json failed:\n{result.stdout}")
+    manifest = json.loads(result.stdout)
+    replacements: list[str] = []
+    for item in manifest.get("Replace", []):
+        old, new = item["Old"], item["New"]
+        path = new.get("Path", "")
+        if not path:
+            continue
+        target = Path(path)
+        if not target.is_absolute():
+            target = (PACKAGE / target).resolve()
+        if not target.is_dir():
+            raise SystemExit(f"local replacement target is missing: {target}")
+        old_spec = old["Path"] + ("@" + old["Version"] if old.get("Version") else "")
+        replacements.append(old_spec + "=" + str(target))
+    return replacements
+
+
+def isolated_package(parent: Path) -> Path:
+    root = parent / PACKAGE.name
+    shutil.copytree(PACKAGE, root, ignore=shutil.ignore_patterns("*.test", "*.out", "__pycache__"))
+    for replacement in local_replacements():
+        result = run_go(["mod", "edit", "-replace=" + replacement], root)
+        if result.returncode:
+            raise SystemExit(f"could not set disposable local replacement {replacement}:\n{result.stdout}")
+    return root
+
+
+def run_test(root: Path, name: str, should_pass: bool) -> None:
+    result = run_go(["test", "-count=1", "-p=1", "-parallel=1", "-run", f"^{name}$", "-v", "."], root)
+    marker = ("--- PASS: " if should_pass else "--- FAIL: ") + name
+    failed_unexpectedly = result.returncode != 0 if should_pass else result.returncode == 0
+    if failed_unexpectedly or marker not in result.stdout:
+        outcome = "PASS" if should_pass else "FAIL"
+        raise SystemExit(f"expected named {outcome} {name}\n{result.stdout}")
+
+
+def mutate(root: Path, original: str, expected_hash: str, old: str, new: str,
+           name: str, test: str, failure: str) -> None:
+    if original.count(old) != 1:
+        raise SystemExit(f"{name} mutation anchor missing or ambiguous")
+    source = root / SOURCE_NAME
+    source.write_text(original.replace(old, new, 1))
     try:
-        run("TestCaptureRejectsCompleteUnauthorizedSuffixTransaction", True)
-        uncleared_anchor = """\t\tfor _, value := range page {
-\t\t\tif value != 0 {
-\t\t\t\treturn storagewalfrontieradmission.Snapshot{}, storagewalfrontierprefix.SlotError{Page: pageID, Cause: ErrUnclearedSuffix}
-\t\t\t}
-\t\t}
-"""
-        uncleared_mutant = uncleared_anchor.replace("if value != 0", "if false && value != 0")
-        if original.count(uncleared_anchor) != 1:
-            raise SystemExit("uncleared suffix mutation anchor missing or ambiguous")
-        source.write_text(original.replace(uncleared_anchor, uncleared_mutant))
-        run("TestCaptureRejectsCompleteUnauthorizedSuffixTransaction", False)
-        source.write_text(original)
-
-        run("TestCaptureWrapsSuffixReadAndWidthFailuresAtExactPage", True)
-        read_anchor = """\t\tpage, err := pager.ReadPage(pageID)
-\t\tif err != nil {
-\t\t\treturn storagewalfrontieradmission.Snapshot{}, storagewalfrontierprefix.SlotError{Page: pageID, Cause: err}
-\t\t}
-"""
-        read_mutant = """\t\tpage, err := pager.ReadPage(pageID)
-\t\tif err != nil {
-\t\t\tcontinue
-\t\t}
-"""
-        if original.count(read_anchor) != 1:
-            raise SystemExit("suffix read mutation anchor missing or ambiguous")
-        source.write_text(original.replace(read_anchor, read_mutant))
-        run("TestCaptureWrapsSuffixReadAndWidthFailuresAtExactPage", False)
+        run_test(root, test, False)
     finally:
         source.write_text(original)
+    if digest(source.read_bytes()) != expected_hash:
+        raise SystemExit(f"mutation source was not restored in disposable copy after {name}")
+    print(f"KILLED {name}: {failure}")
 
-    restored = hashlib.sha256(source.read_bytes()).hexdigest()
-    if restored != pristine:
-        raise SystemExit("mutation source was not restored exactly")
 
-print("PASS TestCaptureRejectsCompleteUnauthorizedSuffixTransaction")
-print("PASS mutant rejected: complete unauthorized suffix accepted")
-print("PASS TestCaptureWrapsSuffixReadAndWidthFailuresAtExactPage")
-print("PASS mutant rejected: read continues past first refused suffix page")
-print(f"PASS source restored: {pristine}")
+def main() -> None:
+    original = (PACKAGE / SOURCE_NAME).read_text()
+    original_hash = digest(original.encode())
+    package_hashes = {p.relative_to(PACKAGE): digest(p.read_bytes()) for p in PACKAGE.rglob("*") if p.is_file()}
+    with tempfile.TemporaryDirectory(prefix="storage-wal-frontier-append-mutations-") as temp:
+        root = isolated_package(Path(temp))
+        run_test(root, "TestCaptureRejectsCompleteUnauthorizedSuffixTransaction", True)
+        print("PASS clean TestCaptureRejectsCompleteUnauthorizedSuffixTransaction")
+
+        uncleared = """		for _, value := range page {
+			if value != 0 {
+				return storagewalfrontieradmission.Snapshot{}, storagewalfrontierprefix.SlotError{Page: pageID, Cause: ErrUnclearedSuffix}
+			}
+		}
+"""
+        uncleared_mutant = uncleared.replace("if value != 0", "if false && value != 0")
+        mutate(root, original, original_hash, uncleared, uncleared_mutant,
+               "uncleared-suffix-accepted", "TestCaptureRejectsCompleteUnauthorizedSuffixTransaction",
+               "complete unauthorized suffix accepted")
+
+        run_test(root, "TestCaptureWrapsSuffixReadAndWidthFailuresAtExactPage", True)
+        print("PASS clean TestCaptureWrapsSuffixReadAndWidthFailuresAtExactPage")
+        read = """		page, err := pager.ReadPage(pageID)
+		if err != nil {
+			return storagewalfrontieradmission.Snapshot{}, storagewalfrontierprefix.SlotError{Page: pageID, Cause: err}
+		}
+"""
+        read_mutant = """		page, err := pager.ReadPage(pageID)
+		if err != nil {
+			continue
+		}
+"""
+        mutate(root, original, original_hash, read, read_mutant,
+               "suffix-read-refusal-skipped", "TestCaptureWrapsSuffixReadAndWidthFailuresAtExactPage",
+               "first refused suffix page ignored")
+
+    actual_hashes = {p.relative_to(PACKAGE): digest(p.read_bytes()) for p in PACKAGE.rglob("*") if p.is_file()}
+    if actual_hashes != package_hashes:
+        raise SystemExit("original package changed while running disposable mutations")
+    print(f"PASS original package unchanged; source sha256={original_hash}")
+
+
+if __name__ == "__main__":
+    main()
