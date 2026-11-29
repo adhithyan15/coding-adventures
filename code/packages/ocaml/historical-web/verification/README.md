@@ -7,15 +7,22 @@ do not change `BUILD`. The runtime source audited here is
 Run from `code/packages/ocaml/historical-web` with the pinned toolchain:
 
 ```sh
-PYTHON=/workspace/.coding-adventures-tools/venv/bin/python
-HWEB_GO=/workspace/.coding-adventures-tools/go/bin/go
-OCAMLC=/workspace/.coding-adventures-tools/ocaml-toolchain/switch/_opam/bin/ocamlc
+export PYTHON=/workspace/.coding-adventures-tools/venv/bin/python
+export HWEB_GO=/workspace/.coding-adventures-tools/go/bin/go
+export OCAMLC=/workspace/.coding-adventures-tools/ocaml-toolchain/switch/_opam/bin/ocamlc
+export OCAMLOPT=/workspace/.coding-adventures-tools/ocaml-toolchain/switch/_opam/bin/ocamlopt
 "$PYTHON" verification/parity_audit.py
 "$PYTHON" -O verification/parity_audit.py
-HWEB_GO="$HWEB_GO" "$PYTHON" verification/sat_octet_and_span.py
+OCAML_BACKEND=native "$PYTHON" verification/parity_audit.py
+OCAML_BACKEND=native "$PYTHON" -O verification/parity_audit.py
+"$PYTHON" verification/sat_octet_and_span.py
 ```
 
-The parity audit compiles a temporary streaming OCaml CLI with OCaml 5.2.1.
+The parity audit copies both checked-in OCaml module files into a temporary
+directory, compiles the public `.mli` before the implementation and adapter,
+and links a streaming CLI without leaving compiler output in the source tree.
+It supports bytecode (`OCAMLC`) and optimized native (`OCAMLOPT`) backends;
+both use OCaml 5.2.1.
 It compares the complete node and attribute arenas, plus root metadata, for the
 14 shared HWEB00 documents and 5,000 deterministic generated inputs (seed
 `0x48454218`) against the independent Python parser. Input is transmitted as
