@@ -19,5 +19,10 @@
 - Focused narration-cues, drivable-instructions, and modality-manifest tests
   pass 354/354, and `tsc` passes. A pinned-baseline comparison on the same
   63,268 lessons produced byte-identical full modality manifests and rendered
-  narration chapters. The complete 254-file coverage command is still pending;
-  no suite-speedup claim is made yet.
+  narration chapters. With Node v22.23.5 and absent task-local lesson and
+  narration caches at start, the cold 254-file coverage command passed with 4,608
+  tests passed, 1 skipped, and 91.95% line coverage against the unchanged 85%
+  threshold. It took 1,375.923 seconds in the in-process subprocess timer. The
+  earlier cold run failed one modality hook at 1,356.933 seconds, so this proves
+  a complete local pass but not a wall-time speedup or a sub-ten-minute build;
+  hosted CI remains pending.

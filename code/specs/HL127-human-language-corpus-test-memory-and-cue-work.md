@@ -9,12 +9,11 @@ loading and deriving the manifest. A V8 profile attributed about 1.017 seconds
 inclusive to speech rendering inside the modality cue scan. Exact-text reuse
 across cue owners was simulated with two bounded LRUs and saved only about
 0.06 seconds per 11.156-second instrumented manifest build; no LRU is proposed.
-The full Vitest coverage command has not yet completed successfully on this
-worktree, so no suite-speedup claim is established. The focused narration,
-drivable-instructions, and modality-manifest tests pass (354/354), and TypeScript
-build passes. A separate Vite SSR comparison loaded both changed production
-modules from pinned baseline blobs (`f065f3295f`) and the candidate modules once
-each, fed both the same 63,268 parsed lessons, and compared complete bytes:
+The focused narration, drivable-instructions, and modality-manifest tests pass
+(354/354), and TypeScript build passes. A separate Vite SSR comparison loaded
+the two changed production modules from pinned baseline blobs (`f065f3295f`) and
+the candidate modules once each, fed both the same 63,268 parsed lessons, and
+compared complete bytes:
 33,317,035 manifest bytes and 86,555,859 rendered narration bytes were equal.
 Single-order timings were 10.933s baseline / 9.429s candidate for the manifest
 and 27.085s / 23.571s for narration; these are directional only because this is
@@ -23,6 +22,18 @@ fixture candidate was rejected: the full planner's assertions require complete
 canonical lessons and curriculum membership, so the existing inventory-only
 fixture changes the rendered summary and cannot preserve the assertion contract
 without copying the full corpus inputs.
+
+The cold full coverage run passed at the frozen implementation commit with
+Node v22.23.5 and Python 3.13.17. The task-local lesson and narration cache
+directories were absent before Vitest global setup. The command was
+`vitest run --coverage` with default and JSON reporters added to capture the
+result; assertions and the coverage threshold were unchanged. It passed 254/254
+test files, with 4,608 passed, 1 skipped, and zero failed. Line coverage was
+91.95% (11,549/12,560) against the unchanged 85% threshold. The in-process
+subprocess timer recorded 1,375.923 seconds; Vitest reported 1,373.89 seconds.
+The earlier cold control failed one modality hook at 1,356.933 seconds, so this
+is evidence of a complete local pass, not a wall-time speedup or a sub-ten-minute
+build. Hosted CI remains pending.
 
 ## Contract
 
@@ -53,8 +64,8 @@ counts, coverage thresholds, corpus contents, or assertions.
 - Modality derivation retains all 63,268 source lessons, and independently
   generated and committed manifests remain equal under the existing complete
   checks.
-- Focused raw-cue and modality tests pass; then the package's complete
-  coverage command passes with its existing 85% threshold and all test budgets.
+- Focused raw-cue and modality tests and the package's complete 254-file coverage
+  command pass with the existing 85% threshold and all test budgets.
 - Report phase timings and memory accurately. A focused pass or isolated profile
   is not evidence that the full-suite timeout has been fixed.
 
