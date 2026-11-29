@@ -51,7 +51,7 @@ for successor publication. [E229](https://github.com/adhithyan15/coding-adventur
 
 | Work | Disposition | Next step |
 |---|---|---|
-| E233 protected NAND checkpoint successor | [DB05e4c10c3g4 spec](DB05e4c10c3g4-go-ftl-publish-protected-successor.md). | Preflight one NAND capture and publish checkpoint fragments before the final authority. Return exact receipts and preserve physical effects after lost acknowledgement. Qualify both bank orientations, physical cuts, cold selection, unchanged blocks, refusals, both build recipes, dependency closure, native race, guided tests, named controls, and portable builds. |
+| E233 protected NAND checkpoint successor | Merged at `18f0578cd`. [PR #20376](https://github.com/adhithyan15/coding-adventures/pull/20376) | Qualifies publication from one NAND capture, exact receipts, and cold selection after lost acknowledgement. Use that authority to qualify displaced-bank reclamation. [Spec](DB05e4c10c3g4-go-ftl-publish-protected-successor.md) |
 | E234 displaced predecessor lead | Read-only qualification. | Qualify the exact displaced predecessor lead, generation, and prior wear from the selected committed successor. |
 | E235 physical completion | Follows E234. | Bind the qualified lead to the live device and apply exact erase outcomes. Qualify restart and remaining-block progression in separate slices. |
 | B+ exact frame-release retry and failed-load release audit (DB15c3c2b/DB15c3c2d) | Rebuild from tracked prerequisites. | Preserve exact retry identity and failed-load lease-release cases. Rerun the banked-reader history, named controls, dependency closure, native race and portable checks before admission. |
@@ -79,10 +79,9 @@ outputs:
    relying on it. Repeat for each port and for contract-affecting changes.
 
 The first media models are zero-runtime-dependency leaves. Audit the existing
-transistor and device candidates first; use their evidenced charge and
-threshold behavior to define a small, independently testable DB03 model.
-Start with the logical SLC page contract so higher layers have an executable
-media boundary.
+transistor and device candidates for their threshold and conduction behavior.
+Use those guarantees in the independently testable DB03 cell model. The
+logical SLC page contract gives higher layers an executable media boundary.
 
 | Audit queue | Candidates | Required admission evidence |
 |---|---|---|
@@ -287,8 +286,8 @@ separately.
 | TypeScript | [Merged (#20138)](https://github.com/adhithyan15/coding-adventures/pull/20138) | [Merged (#20200)](https://github.com/adhithyan15/coding-adventures/pull/20200) |
 | WebAssembly | Queued | Queued |
 
-**Next handoff:** Continue the current Go reference path for the next database
-contract, then qualify retained ports against its shared fixtures. Specify
-DB04's crash/fault vocabulary and audit DB-A01 and the precise DB-A02/DB-A04
-candidates needed for the first durable storage slice. Keep the simulators under the database
-test harness so device behavior can be replayed from a failing engine test.
+Continue the Go reference and qualify retained ports against its shared
+fixtures. Use the DB04 crash and fault vocabulary, and audit the precise
+DB-A02 and DB-A04 candidates needed for the next durable storage slice.
+Keep the simulators under the database test harness so a failing engine test
+can replay device behavior.
