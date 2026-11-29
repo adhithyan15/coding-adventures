@@ -233,7 +233,7 @@ Together they cover NoSlot plus all 256 byte IDs without a filtered or sampled
 | `run_no_slot_semantics` | NoSlot demotes the Running cell with Changed, or is Unchanged when none runs. | `run_no_slot_keeps_current`. |
 | `run_no_slot_direct_frame` | NoSlot preserves config and any cell other than the prior Running cell. | `run_no_slot_changes_nonrunning`. |
 | `run_slot_total_semantics` | All 256 IDs: same Running unchanged; Runnable promotes and demotes any prior Running; Free/Blocked invalid; 2..255 out-of-range. | `run_slot_leaves_old_current`: promote the target without demoting the prior Running cell. |
-| `run_slot_direct_frame` | Directly assert both cell values for every branch; config is always preserved. Errors and Unchanged preserve the whole state. | `run_slot_error_clears_current`. |
+| `run_slot_direct_frame` | Assert config preservation for every branch, and full-state preservation for errors and Unchanged. The paired total-semantics lemma directly asserts both cell values on every branch. | `run_slot_error_clears_current`. |
 | `closure_all_operations` | Init and every operation from every invariant state/input produce an invariant state. For run, check both `run(s, NoSlot)` and `run(s, Slot(t))` for every U8 binder value. | `create_makes_two_running`. |
 
 The listed mapping is the planned exact 18-lemma inventory and one planned
