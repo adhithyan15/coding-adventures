@@ -585,11 +585,15 @@ missed nested calls, so affected generated manifests and harnesses MUST be
 regenerated. A document declaring a model lemma is incomplete unless its manifest
 has exactly the corresponding `lemma` entry. The report consumer MUST reconcile
 every declared claim against the document-derived classification and exact
-expected entry identity: a lemma ID
-with a subject kind or operation, a subject ID with `kind: "lemma"`, a mismatched
-claim name, duplicate/extra lemma rows, or a missing row is an error. Presence of
-an ID alone is not sufficient. Lemma entries never satisfy a subject claim's
-suite requirements, and subject suite entries never satisfy a lemma requirement.
+expected entry identity. Each subject claim MUST have the three exact expected
+IDs `warrant/<module>/exhaustive/<claim>`,
+`warrant/<module>/property/<claim>`, and `warrant/<module>/fuzz/<claim>`; each
+entry's `kind`, `claim`, and primary `op` MUST match the document-derived value.
+A lemma ID with a subject kind or non-empty operation, a subject ID with
+`kind: "lemma"`, a mismatched claim name or operation, duplicate/extra lemma rows,
+or a missing row is an error. Presence of an ID alone is not sufficient. Lemma
+entries never satisfy a subject claim's suite requirements, and subject suite
+entries never satisfy a lemma requirement.
 
 The acceptance fixture set MUST include: a model-only universal claim with a model
 helper; closed `true` and `false` Boolean lemmas (one evaluated case each, with the
@@ -600,8 +604,8 @@ is not a call; and a model helper that attempts to call an operation (rejected b
 the checker). It MUST compare the generated lemma row's exact ID, kind, empty
 `op`, claim name and full case count, and the existing subject suite/control
 membership. Report fixtures MUST reject a missing lemma row, a lemma ID forged as
-a subject kind or operation, a subject row forged as a lemma, a mismatched claim
-name, an extra lemma row, and a passing subject entry substituted for a missing
+a subject kind or operation, a subject row forged as a lemma, a wrong subject
+operation, a mismatched claim name, an extra lemma row, and a passing subject entry substituted for a missing
 lemma. A passing old fixture without model lemmas MUST retain its manifest schema
 version and generated IDs; fixtures whose nested call scan changes control
 membership MUST demonstrate the required regeneration rather than pinning stale
