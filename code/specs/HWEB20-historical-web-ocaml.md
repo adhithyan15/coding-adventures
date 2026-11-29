@@ -11,8 +11,8 @@ requires a more specific rule.
 ## Public API
 
 The module exports `error_kind`, `error`, `node_kind`, `node`, `attribute`, the
-abstract `document`, the four profile functions, and total `node_at` and
-`attribute_at` lookups.
+abstract `document`, the four profile functions, total `node_at` and
+`attribute_at` lookups, and count/root observers.
 
 ```ocaml
 type error_kind =
@@ -45,6 +45,10 @@ val decode_http09_response : string -> (string, error) result
 val parse_html_tags1992 : string -> (document, error) result
 val node_at : document -> int -> node option
 val attribute_at : document -> int -> attribute option
+val node_count : document -> int
+val attribute_count : document -> int
+val root_count : document -> int
+val first_root : document -> int
 ```
 
 OCaml strings are sequences of bytes. The HTTP functions therefore treat each
@@ -67,15 +71,17 @@ the byte offset at the start of the first invalid UTF-8 sequence (including an
 invalid leading byte, continuation, overlong form, surrogate encoding, or
 out-of-range scalar). A valid NUL and every Unicode scalar through U+10FFFF are
 accepted. Once validated, preserve all scalar values and their UTF-8 byte
-sequences exactly except for the specified CRLF-to-LF conversion. HTML scanner
-positions are byte offsets into the original input; the error offset is
-currently observable for UTF-8 validation only.
+sequences exactly except for the specified CRLF-to-LF conversion. Internal
+scanner positions are byte offsets into the normalized input and are not
+observable. UTF-8 validation errors always refer to the original bytes.
 
 The document is an immutable flat arena. Node and attribute links and indexes
 are zero-based; absent links use -1. Roots form a sibling chain in source order.
 `node_at` and `attribute_at` return `None` for every negative or out-of-range
-index. Node and attribute records are immutable, and the abstract document
-does not expose its construction arrays or mutable parser state. A `None`
+index. The count observers report arena lengths and root count; `first_root`
+returns -1 for an empty document. Node and attribute records are immutable,
+and the abstract document does not expose its construction arrays or mutable
+parser state. A `None`
 attribute value means valueless; `Some ""` means explicitly empty. The parser
 returns a fully detached snapshot: no field retains an input path, mutable
 buffer, or parser state.
