@@ -8,6 +8,7 @@ environment:
   sdk: ^3.0.0
 
 dev_dependencies:
+  coverage: ^1.15.0
   coding_adventures_fuzz:
     path: ../fuzz
   coding_adventures_pbt:
