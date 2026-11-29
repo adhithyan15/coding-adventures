@@ -43,6 +43,12 @@ fn external_code_can_implement_the_trait() {
         tag1: true,
     };
     let state = Example::init(config);
-    assert_eq!(Example::create(state, 0), (Reply::InvalidTransition, (0, 0)));
-    assert_eq!(Example::run(state, RunTarget::NoSlot), (Reply::Unchanged, (0, 0)));
+    assert_eq!(
+        Example::create(state, 0),
+        (Reply::InvalidTransition, (0, 0))
+    );
+    assert_eq!(
+        Example::run(state, RunTarget::NoSlot),
+        (Reply::Unchanged, (0, 0))
+    );
 }
