@@ -2,8 +2,11 @@
 
 Authoritative queue for [VER33](../VER33-warrant-algorithm-definition-language.md), cut by the
 owner's decomposition rule: **every row is one PR of about 100 to 400 lines** that fits the
-existing architecture; a row that would be larger is split. Spec before code. Nothing starts
-before the owner approves VER33 and a second adversarial review has been answered. Rung names
+existing architecture; a row that would be larger is split. Spec before dependent code. The
+owner's 2026-11-29 chat authorizes implementation/PR/auto-merge work on the roadmap, including
+safe independent pure/scalar slices. This answers the general approval gate; it does not supply
+cryptographic signatures or waive release criteria, and an item with an explicit prerequisite
+remains blocked until that prerequisite is specified. Rung names
 A0 to A4 are VER33 section 1; `PIF-*`, `KRN-*`, `G-M*` are VER32 and VER11a ids; `CVM-*` are
 VER34 ids; `WX-*` are VER04 family ids. Buckets are VER31's `a|b|c`.
 
@@ -19,23 +22,62 @@ interface, subset registry, the one kernel-side grammar interpreter with each la
 data, export and whole-unit rules, build profiles; ADL-030) and **VER33b** (the ADL-WIR value
 encoding, `outcome`, `Refines`/`Equiv`, certificate format, trap identity; ADL-020).
 
+**Expanded end goal (coordinator scope, 2026-11-29):** Warrant should define algorithms,
+data structures, and eventually programs; generate idiomatic packages across all 18 repository
+language lanes; and attach checkable evidence for functional behavior, security properties
+including relevant CWE classes, and composable contracts. Preserve the existing test-generator
+path as the immediate usable rung while the model, source-link, proof, and generation rungs are
+built. This is the direction for the roadmap, not a claim that every lane or program feature is
+specified or implemented. “May stay at A0/A1” for dynamic lanes describes the current staged
+implementation limit, not completion of the all-18-lane end goal. Program state/effects and their
+proof relation remain future scope under ADL-061; compositional algorithm work depends on ADL-047
+and ADL-050/051 plus G-M3a/b.
+
+## Coordinator queue (2026-11-29)
+
+Statuses describe repository evidence on `origin/main` and the separately coordinated active
+slices. “Ready” means the item can be specified or started when its listed prerequisites hold;
+it does not mean its release evidence is signed. Existing row IDs remain authoritative; the one
+new security discovery has its own unique ID.
+
+| Priority / ID | Status | Next concrete outcome |
+|---|---|---|
+| P0 / PIF-TRUST-001 | **Active elsewhere; security blocker** | Fix the standalone `pif-check` report that labels a base `signed` merely because an unsigned `--signoff` file was supplied. Report `signoff-checked` for this state; keep signature authentication distinct and do not weaken validation. Add the regression coverage and make the report wording agree with the actual authenticated state. |
+| P1 / ADL-004a | **Active elsewhere, bounded slice** | Current branch slice is a new `adl-prelude` generator plus `Adl.ite`, kernel-checked with canonical generated output. It is not on this `main` base yet. Keep the existing ADL-004a remainder (integer/natural helpers, option/result helpers, fold-range and immediate lemmas) as separately bounded follow-ups; do not imply this slice completes ADL-004a. |
+| P1 / PIF-002b | **Active elsewhere; not a G-M1 blocker** | Add the `ProofSide` reader class and tests specified by VER32 5.3. It enables later PIF-003e proof-role wiring. |
+| P1 / ADL-020.1 | **Active elsewhere; first spec slice** | Write the typed `Matches(modelResult, terminalStatus)` relation, partial-encoding behavior, exact approved trap identity and quantification/terminal-status cases in the planned `VER33b-warrant-wir-abi-and-refinement.md`. It must be false for an unrepresentable successful result and for stuck, still-running, or fuel-exhausted execution; preserve assertion-site identity through WIR lowering. This addresses the dated S2-2 finding; it does not claim implementation or G-M2 evidence. |
+| P1 / ADL-020.2 | **Pending; after ADL-020.1** | Specify certificate encoding and binding to the exact instantiated goal/base, including same-base replay, cycle/foreign-base refusal, and transitive assumption footprints. The planned VER33b file is not yet present in this branch, so this row intentionally has no link to it. |
+| P1 / ADL-030 | **Ready; spec priority after ADL-020** | Write VER33a. Bind A3-source identity to canonical member paths and bytes, the export map, and build profiles/toolchain, all rooted at the same actual shipped-artifact tree. A digest of one source string alone is insufficient to establish whole-package identity. Specify the kernel interpreter, grammar-as-data boundary, whole-unit rules and refusal protocol. |
+| P1 / ADL-003a → 003b → 003c | **Blocked on ADL-004a** | Start K0 elaboration after the prelude APIs stabilize, then pattern compilation/derived definitions, then goals-list emission. These are the next implementation-ready slices after ADL-004a. |
+| P1 / ADL-032 → ADL-033 → ADL-035 | **Blocked on ADL-030/032** | Specify and implement the lane-independent whole-unit/export/build-profile framework, then the Rust subset and its source link. ADL-033 must explicitly resolve exact assertion-site identity; the present lowering loses the reason text. |
+| P1 / ADL-005a–c, ADL-008a/b → G-M1 | **Warrant model source merged; full proof pipeline not confirmed on inspected `main`** | ADL-002's model source and `realizes` entries are merged. The ADL prelude, elaborator/goals pipeline, and complete G-M1 proof chain are not on this base. The 2026-11-25 report of 89 checked goals and 1021/1021 vectors is a historical branch snapshot, not verified on `main`; do not infer that pipeline is merged or currently pending elsewhere. Implement missing prerequisites and gate conditions, then obtain any required owner signatures through their governing workflow. Fixture sign-off is not a cryptographic signature. |
+| P1 / ADL-L01-a–e; later lanes | **Blocked on ADL-030/031** | Establish the Rust calibration lane first, then choose subsequent lanes from measured cost. Keep each lane's semantics, grammar, semantics file, lifter and toolchain differential as separate PR-sized rows; expand toward all 18 languages only as those rows close. |
+
+**Merged groundwork:** ADL-001a (#20063, `161228f3d9`), ADL-002/002b (#20180,
+`dcd5b878df`), PIF prelude (#20078), PIF-check 3d (#20201), and KRN-002 slice 3a
+(#20008) are on `main`. ADL-002 is the Warrant source model; it is not the ADL elaborator or the
+G-M1 proof pipeline. There are no open ADL/PIF PRs at this snapshot; WX-F #19912 is adjacent work,
+not an ADL/PIF implementation. No owner signature or blocked release criterion is inferred from
+merged source or test-fixture evidence.
+
 ## M0. Spec and decisions
 
 | Priority / ID | Work | Prerequisite and acceptance |
 |---|---|---|
 | P1 / ADL-000 | VER33 round 1 revision merged; second adversarial review answered; owner answers to VER33 section 12 | review answered |
-| P1 / ADL-020 | **Write VER33b**: ADL-WIR encoding, total `outcome`, trap identity and `panic_messages`, `Refines` and `Equiv` with witnesses, certificate format; spec only | after ADL-000 |
-| P1 / ADL-030 | **Write VER33a**: lifter interface, subset registry, **decide the single kernel-side grammar interpreter** (finding 31), export map, whole-unit and opaque-item rules, build-profile rule, refusal protocol; spec only | after ADL-000 |
+| P1 / ADL-020.1 | **VER33b ABI/refinement slice**: ADL-WIR encoding, typed `Matches(modelResult, terminalStatus)`, partial encoding semantics, exact approved trap-site identity and `panic_messages`, `Refines`/`Equiv` with witnesses and source-domain quantification; spec only. Reject unrepresentable successful values, stuck/running/fuel-exhausted executions; do not accept merely similar traps. The current `warrant-ir` lowering erases the `assert!` reason to `assertion failed`; preserve identity in the specification and tests. Planned document `VER33b-warrant-wir-abi-and-refinement.md` is being drafted elsewhere and is not yet in this branch. | after ADL-000 |
+| P1 / ADL-020.2 | **VER33b certificate slice**: specify certificate encoding and binding to exact instantiated goals/base, same-base replay/rechecking, transitive assumption footprints, and refusal of cycles or foreign bases until specified. | after ADL-020.1 |
+| P1 / ADL-030 | **Write VER33a**: lifter interface, subset registry, **decide the single kernel-side grammar interpreter** (finding 31), export map, whole-unit and opaque-item rules, build-profile rule, refusal protocol. A3-source package identity must bind canonical member paths and bytes, export map, and build profiles/toolchain to the same actual shipped-artifact root; one source-string digest cannot establish whole-package identity. | after ADL-000 and ADL-020.1 review findings |
 
 ## M1. Profile and the gate models (A2 preparation; unblocks G-M1)
 
 | Priority / ID | Work | Prerequisite and acceptance |
 |---|---|---|
-| P1 / ADL-001a | Warrant **`profile algorithm` header and `realizes` binding-schema field**: tokens and grammar changes, drift tests, checker diagnostics, positive and negative corpus | after ADL-000 |
+| P1 / ADL-001a | Warrant **`profile algorithm` header and `realizes` binding-schema field**: tokens and grammar changes, drift tests, checker diagnostics, positive and negative corpus. **Merged #20063 (`161228f3d9`).** | after ADL-000 |
 | P2 / ADL-001b | **`measure` recursion and `Nat` peeling**: syntax and checker; the evaluator **refuses `measure` models** (VER33 4.1) | after ADL-001a, WX-R1 (VER04s) |
 | P2 / ADL-001c | **`fold` over `range` admitted in the profile** (totality rule) | after ADL-001a, WX-D2 (VER04k) |
-| P1 / ADL-002 | **`code/specs/logic-gates-model.warrant`**: the 11 gates over `Int`, `ref_g`, the 26 LG02 claims as model claims **under LG02's names, stated over `Bool`, plus separate `<name>_over_int` and `<name>_matches_ref` claims (naming decided 2026-11-24)**, guard `to_bit = None`, **`Pif.GateError` declared once in this model file, not in a prelude**, oracle-versus-LG02 guard; **G-M1 waits on this** | after ADL-001a |
-| P1 / ADL-002b | **`realizes` entries** for the 11 gate `op`s in the Rust binding file (embedding `int-by-value`, declared `panic_messages`) | after ADL-002 |
+| P1 / ADL-002 | **`code/specs/logic-gates-model.warrant`**: the 11 gates over `Int`, `ref_g`, the 26 LG02 claims as model claims **under LG02's names, stated over `Bool`, plus separate `<name>_over_int` and `<name>_matches_ref` claims (naming decided 2026-11-24)**, guard `to_bit = None`, **`Pif.GateError` declared once in this model file, not in a prelude**, oracle-versus-LG02 guard. **Merged #20180 (`dcd5b878df`).** | after ADL-001a |
+| P1 / ADL-002b | **`realizes` entries** for the 11 gate `op`s in the Rust binding file (embedding `int-by-value`, declared `panic_messages`). **Merged with #20180 (`dcd5b878df`).** | after ADL-002 |
 | P1 / ADL-004a | **ADL prelude layer `adl.core`** (**`Adl.ite.{u} alpha c t e`** with the result type explicit, **`Adl.Int.{beq, le, lt}`** (no `Int.ble`/`blt`), **`Adl.Nat.{beq, ble, blt}`**, `>`/`>=` as `lt`/`le` with swapped arguments, `Adl.foldRange`, **`Adl.Option.isSome`**, `Option`/`Pif.Result` helpers, `beq` combinators; `↔` is emitted as an `And` of both directions, the PIF prelude having no `Iff`) with the specification lemmas it can prove at once; **deferred to ADL-008a**: `Int` order against add, add commutative and associative, `sub a a = 0`, `Nat.sub` against add, `beq_spec` for `Option`, `Result`, `Prod`; generator, allow-list entry | after PIF-004, KRN-002 slice 3a |
 | P2 / ADL-004b | **Layer `adl.list`**, appended (never an edit of `adl.core`), with lemmas | after ADL-004a |
 
@@ -53,9 +95,9 @@ encoding, `outcome`, `Refines`/`Equiv`, certificate format, trap identity; ADL-0
 | P2 / ADL-005e | **Evaluator runs `measure` models under its meter for the differential only** (never for A0/A1 generation), so `elaboration-faithful` has vectors for them (VER33 4.1, 5.8) | after ADL-005a, ADL-001b |
 | P1 / ADL-008a | **Redesigned 2026-11-25 (derive, don't detect; VER33 5.10, Fable design review); implementation pending.** **Mandatory lemmas as gate conditions**: `beq_spec`, helper specification lemmas, exact-rejection goals (VER33 5.10), **including the lemmas ADL-004a deferred** (`Int` order against add, add commutative and associative, `sub a a = 0`, `Nat.sub` against add, `beq_spec` for `Option`, `Result`, `Prod`) | after ADL-003c, ADL-004a |
 | P1 / ADL-008b | **Redesigned 2026-11-25; implementation pending.** The witnesses are now `(Π Γ. False) → False` per claim with a binder, outcome witnesses per `Result` model, and a run witness (VER33 5.10). **Non-vacuity witnesses as gate conditions**: generator for the witness lines (domain witness, one per outcome, one concrete run) | after ADL-008a |
-| P1 / G-M1 | VER32's gate model proofs, with the ADL model file and goals list; signature conditions: ADL-005a to ADL-005c, ADL-008a and ADL-008b pass | after ADL-002, ADL-002b, ADL-003c, ADL-005c, ADL-008a, ADL-008b, VER32 PIF-006, PIF-020 **G-M1 status 2026-11-25: implemented, PRs pending (not on `main` yet).** The gate model file, the 89-line goals list and the claim file are produced. All 89 goals are kernel-checked with empty footprints, end to end through `pif-check`, **with a test-fixture sign-off, not a real signature**. The vectors are 1021/1021. Remaining: the owner's signatures (the `pif-signoff 1` file and `buckets-v1.json` revision 2; VER31 13.8), ADL-005b/c, the ADL-008a/b gate conditions, and the push queue (the implementation branches). After the ADL-008 redesign (VER33 5.10) the goals list is 120 lines: the added lines are the derived G1, G3 and G4 obligations. |
+| P1 / G-M1 | VER32's gate model proofs, with the ADL model file and goals list; signature conditions: ADL-005a to ADL-005c, ADL-008a and ADL-008b pass | after ADL-002, ADL-002b, ADL-003c, ADL-005c, ADL-008a, ADL-008b, VER32 PIF-006, PIF-020 **The Warrant model source is merged; full G-M1 proof pipeline is not confirmed on inspected `main`.** The historical 2026-11-25 note reported a kernel-checked run with test-fixture sign-off and 1021/1021 vectors, but that branch snapshot is not verified here. The ADL prelude, elaborator/goals pipeline and proof chain are not on this base. Do not label them merged or assume their current implementation status elsewhere. Any eventual fixture sign-off is not a cryptographic signature; required gate conditions and owner signatures remain release criteria. |
 | P2 / ADL-008d | **`rejects P with E` as a Warrant source construct** that elaborates to the single `<module>.contract.<f>.<n>` goal `P x ↔ f x = Err E`; until it lands the gate's exact-rejection check is a lint (VER33 5.10) | after ADL-008a, ADL-008b (the gate redesign) |
-| P2 / ADL-008e | **Totality as gate conditions**: `<f>.total` and `<f>.mono` for every `measure` model (VER33 5.5), moved out of 5.10's gate list by the redesign | after ADL-008a, ADL-008b |
+| P2 / ADL-008e | **Totality as gate conditions**: `<f>.total` and `<f>.mono` for every transitively used `measure` model in the instantiated proof dependency closure (VER33 5.5); bind the exact obligations and assumptions, refuse missing/cyclic dependencies. These were moved out of 5.10's gate list by the redesign | after ADL-008a, ADL-008b |
 
 ## M3. Registration, the gate and the package-claim rule
 
@@ -89,7 +131,7 @@ encoding, `outcome`, `Refines`/`Equiv`, certificate format, trap identity; ADL-0
 | P1 / ADL-022 | **`Refines`/`Equiv` goal templates with witnesses**; `Dom(h)` read from source parameter types | after ADL-021 |
 | P2 / ADL-023 | **Certificate format and checker glue** | after ADL-022 |
 | P1 / ADL-032 | **Lane-independent whole-unit, export-map and build-profile framework** (VER33a) | after ADL-030. **Note (ADL-001a security review):** the lifter confirms every `panic_messages` template against a literal panic message in the lane source (the long-term form of VER33 R5; the schema's anchor rule and denylist are only a backstop) |
-| P1 / ADL-033 | **Rust subset additions for `logic-gates`**: `&str` parameter, format-string `assert!`, `and_n(&[u8])` walled off or admitted; export map for the crate. **Note (ADL-001a security review):** the format-string `assert!` messages are the templates the binding lists; the lifter checks each against the literal in source | after ADL-032, VER25a |
+| P1 / ADL-033 | **Rust subset additions for `logic-gates`**: `&str` parameter, format-string `assert!`, `and_n(&[u8])` walled off or admitted; export map for the crate. **Note (ADL-001a security review):** the format-string `assert!` messages are the templates the binding lists; the lifter checks each against the literal in source. **Follow-up from 2026-11-29 review:** source-site identity must survive lowering as an exact approved trap site; current `lower.rs` collapses reasons, so this row depends on ADL-020's identity semantics and cannot claim the trap link until fixed. | after ADL-032, VER25a, ADL-020 |
 | P1 / G-M2 | VER32's Rust gates lifted at WIR level (A3-WIR); scope per VER32 Q2, **decided: option D** (all 11 gates, after G-M2-D); `Dom(h)` is `u8` from source | after G-M1, ADL-022, ADL-033, PIF-019 |
 
 ## M6. Generated code (A4)
@@ -122,7 +164,7 @@ encoding, `outcome`, `Refines`/`Equiv`, certificate format, trap identity; ADL-0
 | P2 / ADL-035 | **A3-source for Rust**: goal restated over the source text and the Rust semantics (VER25c) | after ADL-031, KRN-016 |
 | P3 / ADL-060a | **K1 elaboration** (split 2026-11-24 from ADL-060): `lits`, **native `Adl`/`Pif` fixed-width words**, `Vec`, bytes; layer `adl.fixed` appended; **no `Init`**; the word representation of VER32 PIF-019 | after KRN-002 slice 4, PIF-019, ADL-004b |
 | P3 / ADL-060b | **The `Init` tier** (named K2 in VER33 4.2), for the **Lean escape hatch only** (VER33 6.2): Lean's `Init` in the base chain (the model is re-elaborated and re-signed), or PIF-010's PIF-to-Lean import with a closure check; **no third bridge** between K1 words and `Init`'s `BitVec` on the main path | after PIF-009, ADL-060a |
-| P3 / ADL-061 (placeholder, not a leaf: to be split when scheduled) | Later profiles: floats (needs a kernel IEEE model), stateful objects (VER04m), opaque types (VER04n) | after VER04p FL1, VER04m S1 |
+| P3 / ADL-061 (placeholder, not a leaf: to be split when scheduled) | Later profiles: floats (needs a kernel IEEE model), stateful objects (VER04m), opaque types (VER04n). **Expanded end-goal follow-up, not current capability:** specify program state/effects, initial and reachable states, post-state, return relation, frames, and rollback; composable contract rules must state and preserve exact transitive assumptions. Decompose this with algorithm/data-structure support and CWE-linked checkable evidence only after the pure algorithm path and composition dependencies (ADL-047, ADL-050/051, G-M3a/b) are measured. | after VER04p FL1, VER04m S1 and the cited composition prerequisites |
 
 ### Per-lane rows (lifters and backends)
 
@@ -146,7 +188,7 @@ on ADL-031.
 | ADL-L06 | C# | WIR | **not** shared with Java |
 | ADL-L07 (P3 placeholder, not a leaf) | Swift, Dart | WIR | |
 | ADL-L08 (P3 placeholder, not a leaf) | C, C++ | WIR | undefined behaviour and memory |
-| ADL-L09 (P3 placeholder, not a leaf) | TypeScript, Python, Ruby, Lua, Perl, Elixir | WIR | dynamic lanes last; may stay at A0/A1 |
+| ADL-L09 (P3 placeholder, not a leaf) | TypeScript, Python, Ruby, Lua, Perl, Elixir | WIR | dynamic lanes are last; A0/A1 is an intermediate current limit, not the all-18-lane roadmap end state |
 
 **Backend rows (G-M4)**: for each lane, **three PRs**: (a) the style profile and its review;
 (b) the backend for the 11 gates; (c) the package with the LG02 corpus tests and the
