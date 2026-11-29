@@ -39,8 +39,8 @@ method SP target SP "HTTP/1.0" CRLF
 
 `SP` is the single byte `0x20`. `CRLF` is exactly `0x0d 0x0a`. No leading or
 trailing bytes, extra spaces, additional lines, headers, or body are accepted.
-The method is exactly one of uppercase `GET`, `HEAD`, or `POST`; method casing
-is significant.
+The method is exactly one of uppercase `GET`, `HEAD`, or `POST`. Method
+casing is significant.
 
 This parser follows the single-SP Request-Line generation grammar in RFC 1945
 section 5.1. Appendix B separately recommends tolerant operational servers
