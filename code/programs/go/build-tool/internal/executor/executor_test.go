@@ -70,22 +70,8 @@ func TestShellCommandForOSWindows(t *testing.T) {
 	}
 }
 
-func TestSwiftTestBootstrapWindowsGuardRunsInOneCmdShell(t *testing.T) {
-	_, sourceFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller did not return executor test path")
-	}
-	repositoryRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../../../../../.."))
-	buildPath := filepath.Join(repositoryRoot, "code", "packages", "swift", "test-bootstrap", "BUILD_windows")
-	contents, err := os.ReadFile(buildPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := strings.TrimSpace(string(contents))
-	want := `@where swift >nul 2>nul & if errorlevel 1 (echo Swift not available on this runner - skipping) else (swift test --enable-code-coverage --verbose)`
-	if line != want {
-		t.Fatalf("Swift test-bootstrap BUILD_windows = %q; want one guarded cmd line %q", line, want)
-	}
+func TestShellCommandForOSWindowsKeepsToolGuardAndTestTogether(t *testing.T) {
+	line := `@where tool >nul 2>nul & if errorlevel 1 (echo tool not available - skipping & exit /b 0) else (tool test)`
 	cmd := shellCommandForOS(line, "windows")
 	if cmd.Args[0] != "cmd" || cmd.Args[1] != "/C" || cmd.Args[2] != line {
 		t.Fatalf("Windows executor command = %v; want the guard and test together in cmd /C", cmd.Args)

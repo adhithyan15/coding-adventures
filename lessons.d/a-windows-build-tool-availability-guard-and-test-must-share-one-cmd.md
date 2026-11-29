@@ -11,8 +11,9 @@ line starts in a fresh shell. Put the availability check and test in one
 conditional command, for example:
 
 ```bat
-where tool >nul 2>nul & if errorlevel 1 (echo skipping) else (tool test)
+where tool >nul 2>nul & if errorlevel 1 (echo skipping & exit /b 0) else (tool test)
 ```
 
-When the tool exists, the test command's exit status then becomes the build
-line's status.
+The explicit `exit /b 0` clears a prior nonzero error level in the absent-tool
+branch; `echo` does not reliably do that. When the tool exists, the test
+command's exit status becomes the build line's status.
