@@ -61,7 +61,7 @@ class CNF:
         self.clause(equal)
         greater = self.var()
         self.clause(-greater)
-        for index in reversed(range(8)):
+        for index in reversed(range(len(bits))):
             bit = bits[index]
             if (constant >> index) & 1:
                 equal = self.and_gate(equal, bit)
@@ -114,6 +114,27 @@ def _source_bounds() -> tuple[int, int]:
     return bounds
 
 
+def _source_surrogate_bounds() -> tuple[int, int]:
+    """Authenticate the exact `findBad` range guard in the Haskell source."""
+    source = Path(__file__).resolve().parents[1] / "src/HistoricalWeb.hs"
+    text = source.read_text(encoding="utf-8")
+    match = re.search(
+        r"findBad\s*!i\s*\(c:cs\).*?let\s+n\s*=\s*ord\s+c,\s*"
+        r"n\s*>=\s*(0x[0-9a-fA-F]+)\s*&&\s*n\s*<=\s*(0x[0-9a-fA-F]+)\s*="
+        r"\s*Just\s+i",
+        text,
+        re.DOTALL,
+    )
+    if match is None:
+        raise SystemExit("Haskell Unicode guard drifted from authenticated source shape")
+    bounds = tuple(int(value, 16) for value in match.groups())
+    if bounds != (0xD800, 0xDFFF):
+        raise SystemExit(
+            f"Haskell Unicode guard bounds {bounds!r} differ from HWEB18's 0xd800..0xdfff"
+        )
+    return bounds
+
+
 def _miter(query: str, low: int, high: int) -> str:
     model = CNF()
     bits = [model.var() for _ in range(8)]
@@ -137,6 +158,59 @@ def _miter(query: str, low: int, high: int) -> str:
         )
     else:
         raise ValueError(f"unknown SAT query: {query}")
+    return model.dimacs()
+
+
+def _scalar_miter(query: str, low: int, high: int) -> str:
+    """Compare the source interval with a 21-bit Unicode high-prefix check."""
+    model = CNF()
+    bits = [model.var() for _ in range(21)]
+    # GHC Char ordinals range through U+10FFFF, including surrogate code
+    # points. Constraining the 21-bit value to this range models actual `ord`
+    # results while retaining real surrogate witnesses.
+    model.clause(model.le_constant(bits, 0x10FFFF))
+    source_reject = model.and_gate(
+        model.ge_constant(bits, low), model.le_constant(bits, high)
+    )
+    # U+D800..U+DFFF has five leading zero bits (20..16), then prefix 11011
+    # in bits 15..11. The remaining eleven bits are unconstrained.
+    prefix_terms = [-bits[index] for index in range(16, 21)]
+    prefix_terms.extend(
+        bits[index] if (0x1B >> (index - 11)) & 1 else -bits[index]
+        for index in range(11, 16)
+    )
+    prefix_reject = model.and_many(prefix_terms)
+
+    if query == "scalar_mismatch":
+        model.clause(-source_reject, -prefix_reject)
+        model.clause(source_reject, prefix_reject)
+    elif query == "legal_scalar":
+        # U+E000 is a valid scalar immediately above the surrogate block.
+        model.clause(-source_reject)
+        model.clause(
+            *(bit if (0xE000 >> index) & 1 else -bit for index, bit in enumerate(bits))
+        )
+    elif query == "surrogate_candidate":
+        # GHC Char can represent this surrogate code point via `chr`.
+        model.clause(source_reject)
+        model.clause(
+            *(bit if (0xD800 >> index) & 1 else -bit for index, bit in enumerate(bits))
+        )
+    elif query in {"lower_guard_expanded", "upper_guard_expanded"}:
+        changed_low = low - 1 if query == "lower_guard_expanded" else low
+        changed_high = high + 1 if query == "upper_guard_expanded" else high
+        changed_reject = model.and_gate(
+            model.ge_constant(bits, changed_low), model.le_constant(bits, changed_high)
+        )
+        value = low - 1 if query == "lower_guard_expanded" else high + 1
+        model.clause(changed_reject)
+        model.clause(
+            *(bit if (value >> index) & 1 else -bit for index, bit in enumerate(bits))
+        )
+        # The independent prefix predicate rejects neither adjacent scalar.
+        model.clause(-prefix_reject)
+    else:
+        raise ValueError(f"unknown scalar SAT query: {query}")
     return model.dimacs()
 
 
@@ -166,6 +240,30 @@ def main() -> None:
     print("source interval differs from the independent exact-value set: UNSAT")
     print(f"removing the lower guard admits {low - 1:#04x}: SAT")
     print(f"removing the upper guard admits {high + 1:#04x}: SAT")
+
+    scalar_low, scalar_high = _source_surrogate_bounds()
+    scalar_queries = (
+        "legal_scalar",
+        "surrogate_candidate",
+        "scalar_mismatch",
+        "lower_guard_expanded",
+        "upper_guard_expanded",
+    )
+    scalar_actual = tuple(
+        _solve(_scalar_miter(query, scalar_low, scalar_high))
+        for query in scalar_queries
+    )
+    scalar_expected = ("SAT", "SAT", "UNSAT", "SAT", "SAT")
+    if scalar_actual != scalar_expected:
+        raise SystemExit(
+            f"expected {scalar_expected}, got {scalar_actual} for Unicode bounds "
+            f"{scalar_low:#06x}..{scalar_high:#06x}"
+        )
+    print("valid scalar U+E000 is outside the source surrogate guard: SAT")
+    print("source surrogate guard rejects GHC Char U+D800: SAT")
+    print("source surrogate interval differs from the independent prefix: UNSAT")
+    print("expanding the lower guard rejects adjacent scalar U+D7FF: SAT")
+    print("expanding the upper guard rejects adjacent scalar U+E000: SAT")
 
 
 if __name__ == "__main__":
