@@ -10,13 +10,14 @@ const MaxDepth = 64
 const maxRequestID uint64 = 9_007_199_254_740_991
 
 var (
-	ErrDepth     = errors.New("queue depth is outside 1..64")
-	ErrState     = errors.New("queue state is uninitialized or malformed")
-	ErrRequestID = errors.New("request ID is outside the portable positive range")
-	ErrDuplicate = errors.New("request ID is already pending or active")
-	ErrFull      = errors.New("queue is at its configured depth")
-	ErrNoPending = errors.New("queue has no pending request")
-	ErrNotActive = errors.New("request ID is not active")
+	ErrDepth        = errors.New("queue depth is outside 1..64")
+	ErrState        = errors.New("queue state is uninitialized or malformed")
+	ErrRequestID    = errors.New("request ID is outside the portable positive range")
+	ErrDuplicate    = errors.New("request ID is already pending or active")
+	ErrFull         = errors.New("queue is at its configured depth")
+	ErrNoPending    = errors.New("queue has no pending request")
+	ErrPendingIndex = errors.New("pending request index is out of range")
+	ErrNotActive    = errors.New("request ID is not active")
 )
 
 // State is an immutable bounded queue value. Its fixed arrays make value copies
@@ -73,15 +74,24 @@ func Submit(state State, id uint64) (State, error) {
 
 // Dispatch activates the oldest pending ID and appends it to active order.
 func Dispatch(state State) (State, uint64, error) {
+	return DispatchAt(state, 0)
+}
+
+// DispatchAt activates the selected pending request and appends it to active
+// order, preserving the relative order of every unselected pending request.
+func DispatchAt(state State, index int) (State, uint64, error) {
 	if !validState(state) {
 		return state, 0, ErrState
 	}
 	if state.pendingCount == 0 {
 		return state, 0, ErrNoPending
 	}
+	if index < 0 || index >= int(state.pendingCount) {
+		return state, 0, ErrPendingIndex
+	}
 	next := state
-	id := state.pending[0]
-	copy(next.pending[:], state.pending[1:int(state.pendingCount)])
+	id := state.pending[index]
+	copy(next.pending[index:], state.pending[index+1:int(state.pendingCount)])
 	next.pendingCount--
 	next.pending[next.pendingCount] = 0
 	next.active[next.activeCount] = id
