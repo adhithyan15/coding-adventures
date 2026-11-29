@@ -498,3 +498,7 @@ normalized entity projection, command mapping, health, audit, and tests.
 ```bash
 bash BUILD
 ```
+
+The test command enables optimization only for this package's test profile. It
+keeps debug assertions and integer overflow checks enabled, and does not change
+the production or dependency-crate profiles.
