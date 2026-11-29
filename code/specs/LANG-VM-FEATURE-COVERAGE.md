@@ -459,8 +459,11 @@ Caching is eligible only when `JAVA_HOME` identifies a JDK whose `java` and
 `javac` are the same executables selected by `PATH`, the JDK identity remains
 stable during the test process, and `CLASSPATH`, `JDK_JAVAC_OPTIONS`,
 `JDK_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS`, and `_JAVA_OPTIONS` are absent. The
-cache compiler invocation uses an explicitly empty classpath, disables
-annotation processing, and fixes source encoding to UTF-8. If any profile
+cache compiler invocation uses the newly created empty output directory as its
+explicit classpath, disables annotation processing, and fixes source encoding
+to UTF-8. The toolchain is assumed fixed during each test process;
+canonical paths, release metadata, and executable size/modification-time
+snapshots are drift detectors, not cryptographic SDK attestation. If any profile
 check is ambiguous or unsupported, `run_jvm` uses its existing per-case
 `javac` path.
 
