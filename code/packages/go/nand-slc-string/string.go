@@ -78,8 +78,9 @@ func Sense(cells []nandslccell.Cell, selected int64, passMilliVolts int64) (Obse
 	return observation, nil
 }
 
-// conductsAtThreshold is shared by every unselected cell. Both inputs enter
-// as integer millivolts and convert to volts only at the existing NMOS API.
+// conductsAtThreshold is shared by every unselected cell. Sense converts the
+// gate to volts, and this helper converts the stored integer threshold before
+// calling the existing NMOS API.
 func conductsAtThreshold(gateVolts float64, thresholdMilliVolts int64) bool {
 	passTransistor := transistors.NewNMOS(&transistors.MOSFETParams{
 		Vth: float64(thresholdMilliVolts) / 1000.0,

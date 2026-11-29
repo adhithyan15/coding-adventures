@@ -62,7 +62,7 @@ def main() -> None:
             "TestPassThresholdEqualityConducts",
             "strict pass equality",
             b"return passTransistor.IsConducting(gateVolts)",
-            b"return gateVolts > float64(thresholdMilliVolts)/1000.0 && passTransistor != nil",
+            b"return passTransistor.IsConducting(gateVolts) && gateVolts != float64(thresholdMilliVolts)/1000.0",
             "HasPassBlock:true",
         ),
         (

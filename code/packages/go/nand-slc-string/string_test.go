@@ -284,3 +284,11 @@ func TestUnconfiguredCellAfterCutoffStillRefuses(t *testing.T) {
 		t.Fatalf("Sense after earlier cutoff=(%+v,%v), want zero and lower ErrUnconfigured", got, err)
 	}
 }
+
+func TestUnconfiguredSelectedCellReturnsLowerError(t *testing.T) {
+	cells := []nandslccell.Cell{fixtureCell(t, false), {}}
+	got, err := Sense(cells, 1, 5000)
+	if err != nandslccell.ErrUnconfigured || got != (Observation{}) {
+		t.Fatalf("selected zero cell returned (%+v,%v), want zero and lower ErrUnconfigured", got, err)
+	}
+}
