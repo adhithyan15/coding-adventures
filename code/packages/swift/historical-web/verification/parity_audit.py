@@ -41,34 +41,57 @@ def python_arena(source: str) -> dict[str, object]:
                 nodes[previous]["next_sibling_index"] = index
             previous = index
             if isinstance(item, str):
-                nodes.append({"kind": "text", "parent_index": parent,
-                              "first_child_index": -1, "next_sibling_index": -1,
-                              "tag": None, "text": item,
-                              "first_attribute_index": -1, "attribute_count": 0})
+                nodes.append(
+                    {
+                        "kind": "text",
+                        "parent_index": parent,
+                        "first_child_index": -1,
+                        "next_sibling_index": -1,
+                        "tag": None,
+                        "text": item,
+                        "first_attribute_index": -1,
+                        "attribute_count": 0,
+                    }
+                )
                 continue
             if not isinstance(item, Element):
                 raise TypeError(f"unexpected Python HWEB node: {type(item)!r}")
             first_attr = len(attributes) if item.attributes else -1
-            attributes.extend({"name": name, "value": value}
-                              for name, value in item.attributes.items())
-            nodes.append({"kind": "element", "parent_index": parent,
-                          "first_child_index": -1, "next_sibling_index": -1,
-                          "tag": item.tag, "text": None,
-                          "first_attribute_index": first_attr,
-                          "attribute_count": len(item.attributes)})
+            attributes.extend(
+                {"name": name, "value": value}
+                for name, value in item.attributes.items()
+            )
+            nodes.append(
+                {
+                    "kind": "element",
+                    "parent_index": parent,
+                    "first_child_index": -1,
+                    "next_sibling_index": -1,
+                    "tag": item.tag,
+                    "text": None,
+                    "first_attribute_index": first_attr,
+                    "attribute_count": len(item.attributes),
+                }
+            )
             nodes[index]["first_child_index"] = siblings(item.children, index)
         return first
 
     roots = parse_html_tags_1992(source)
     first_root = siblings(roots, -1)
-    return {"nodes": nodes, "attributes": attributes,
-            "root_count": len(roots), "first_root": first_root}
+    return {
+        "nodes": nodes,
+        "attributes": attributes,
+        "root_count": len(roots),
+        "first_root": first_root,
+    }
 
 
 def documents() -> list[str]:
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     result = [case["source"] for case in fixture["html-tags-1992"]]
-    result.append(bytes.fromhex(fixture["exchanges"][0]["response_hex"]).decode("ascii"))
+    result.append(
+        bytes.fromhex(fixture["exchanges"][0]["response_hex"]).decode("ascii")
+    )
     if len(result) != 14:
         raise SystemExit(f"expected 14 shared documents, found {len(result)}")
     return result
@@ -90,13 +113,45 @@ def generated() -> list[str]:
         "e\u0301|é",
         "é|e\u0301",
     ]
-    pieces = ["text", "é水😀", "&lt; &amp;lt; &#65; &quot;", "<P>", "<LI>",
-              "</LI>", "<UL>", "</UL>", "<MENU>", "</MENU>", "<DIR>",
-              "</DIR>", "<DL>", "<DT>", "<DD>", "</DL>", "<H1>", "</H1>",
-              "<A HREF=/x NAME='n' TYPE=t>", "<A HREF==x>", "</A>", "<XMP>",
-              "</XMP>", "<LISTING>", "</LISTING>", "<PLAINTEXT>",
-              "<!-- <P> -->", "<future x='>'>", "</unknown>", "<", "<1", "<?x?>",
-              "&lt;", "\r\n", "\x00", "e\u0301", "é"]
+    pieces = [
+        "text",
+        "é水😀",
+        "&lt; &amp;lt; &#65; &quot;",
+        "<P>",
+        "<LI>",
+        "</LI>",
+        "<UL>",
+        "</UL>",
+        "<MENU>",
+        "</MENU>",
+        "<DIR>",
+        "</DIR>",
+        "<DL>",
+        "<DT>",
+        "<DD>",
+        "</DL>",
+        "<H1>",
+        "</H1>",
+        "<A HREF=/x NAME='n' TYPE=t>",
+        "<A HREF==x>",
+        "</A>",
+        "<XMP>",
+        "</XMP>",
+        "<LISTING>",
+        "</LISTING>",
+        "<PLAINTEXT>",
+        "<!-- <P> -->",
+        "<future x='>'>",
+        "</unknown>",
+        "<",
+        "<1",
+        "<?x?>",
+        "&lt;",
+        "\r\n",
+        "\x00",
+        "e\u0301",
+        "é",
+    ]
     while len(result) < 5000:
         result.append("".join(rng.choice(pieces) for _ in range(rng.randint(1, 9))))
     return result
@@ -108,8 +163,14 @@ def wire_encode(source: str) -> str:
 
 def run(command: list[str], payload: str, label: str) -> list[str]:
     try:
-        result = subprocess.run(command, input=payload, text=True, capture_output=True,
-                                timeout=180, check=False)
+        result = subprocess.run(
+            command,
+            input=payload,
+            text=True,
+            capture_output=True,
+            timeout=180,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SystemExit(f"{label} failed or timed out: {error}") from error
     if result.returncode:
@@ -118,17 +179,25 @@ def run(command: list[str], payload: str, label: str) -> list[str]:
 
 
 def swiftc_path() -> str:
-    pinned = Path("/workspace/.coding-adventures-tools/swift-6.3.3/toolchain/usr/bin/swiftc")
-    compiler = os.environ.get("SWIFTC") or (str(pinned) if pinned.is_file() else shutil.which("swiftc"))
+    pinned = Path(
+        "/workspace/.coding-adventures-tools/swift-6.3.3/toolchain/usr/bin/swiftc"
+    )
+    compiler = os.environ.get("SWIFTC") or (
+        str(pinned) if pinned.is_file() else shutil.which("swiftc")
+    )
     if compiler is None:
-        raise SystemExit("Swift 6.3.3 is required (set SWIFTC to its swiftc executable)")
+        raise SystemExit(
+            "Swift 6.3.3 is required (set SWIFTC to its swiftc executable)"
+        )
     version = run([compiler, "--version"], "", "Swift version check")
     if not version or "Swift version 6.3.3" not in version[0]:
-        raise SystemExit(f"expected Swift 6.3.3, found {version[0] if version else 'no version'}")
+        raise SystemExit(
+            f"expected Swift 6.3.3, found {version[0] if version else 'no version'}"
+        )
     return compiler
 
 
-ADAPTER = r'''import Foundation
+ADAPTER = r"""import Foundation
 while let line = readLine() {
     var scalars = String.UnicodeScalarView()
     var index = line.startIndex
@@ -156,12 +225,16 @@ while let line = readLine() {
     let data = try! JSONSerialization.data(withJSONObject: output, options: [.sortedKeys])
     print(String(data: data, encoding: .utf8)!)
 }
-'''
+"""
 
 
 def main() -> None:
     sys.path.insert(0, str(PYTHON_SRC))
     compiler = swiftc_path()
+    optimization = os.environ.get("SWIFT_OPTIMIZATION", "optimized").lower()
+    if optimization not in {"normal", "optimized"}:
+        raise SystemExit("SWIFT_OPTIMIZATION must be 'normal' or 'optimized'")
+    compiler_flags = ["-O"] if optimization == "optimized" else []
     sources = sorted((PACKAGE / "Sources/HistoricalWeb").glob("*.swift"))
     if not sources:
         raise SystemExit("Swift HistoricalWeb source files were not found")
@@ -171,12 +244,24 @@ def main() -> None:
         adapter = temp / "main.swift"
         adapter.write_text(ADAPTER, encoding="utf-8")
         executable = temp / "hweb-parity-worker"
-        run([compiler, "-O", *map(str, sources), str(adapter), "-o", str(executable)],
-            "", "Swift compilation")
+        run(
+            [
+                compiler,
+                *compiler_flags,
+                *map(str, sources),
+                str(adapter),
+                "-o",
+                str(executable),
+            ],
+            "",
+            "Swift compilation",
+        )
         payload = "".join(wire_encode(case) + "\n" for case in cases)
         actual = run([str(executable)], payload, "Swift parity worker")
     if len(actual) != len(cases):
-        raise SystemExit(f"Swift worker returned {len(actual)} lines for {len(cases)} inputs")
+        raise SystemExit(
+            f"Swift worker returned {len(actual)} lines for {len(cases)} inputs"
+        )
     for index, (source, line) in enumerate(zip(cases, actual, strict=True)):
         expected = python_arena(source)
         try:
@@ -184,9 +269,14 @@ def main() -> None:
         except json.JSONDecodeError as error:
             raise SystemExit(f"invalid Swift JSON at case {index}: {error}") from error
         if decoded != expected:
-            raise SystemExit(f"HWEB00 parity mismatch at case {index}: {source!r}\n"
-                             f"expected={expected!r}\nactual={decoded!r}")
-    print(f"HWEB19 parity matched={len(cases)} seed=0x{SEED:08x}")
+            raise SystemExit(
+                f"HWEB00 parity mismatch at case {index}: {source!r}\n"
+                f"expected={expected!r}\nactual={decoded!r}"
+            )
+    print(
+        f"HWEB19 parity matched={len(cases)} seed=0x{SEED:08x} "
+        f"optimization={optimization}"
+    )
 
 
 if __name__ == "__main__":
