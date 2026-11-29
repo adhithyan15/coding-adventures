@@ -256,6 +256,32 @@ cleanup_compile_inputs() {
 trap cleanup_compile_inputs EXIT
 
 if [ "$MATERIALIZE_COMPILE_INPUTS" = 1 ]; then
+  # A basename found through TEXINPUTS can follow a symlink even with paranoid
+  # reads. This extra search root is outside the per-book sweep below, so guard
+  # it here as well. Fail closed on missing/unreadable roots and find errors;
+  # the documented local driver must not depend on CI's separate hygiene lint.
+  shared_root="$BOOKS/_shared"
+  if [ -L "$shared_root" ] || [ ! -d "$shared_root" ]; then
+    echo "CANNOT VERIFY: shared TeX root is missing or a symlink: $shared_root" >&2
+    exit 2
+  fi
+  resolved_shared="$(cd "$shared_root" 2>/dev/null && pwd -P)" || {
+    echo "CANNOT VERIFY: cannot resolve shared TeX root: $shared_root" >&2
+    exit 2
+  }
+  if [ "$resolved_shared" != "$shared_root" ]; then
+    echo "CANNOT VERIFY: shared TeX root resolves outside its expected directory: $shared_root" >&2
+    exit 2
+  fi
+  if ! shared_link="$(/usr/bin/find "$shared_root" -type l -print -quit)"; then
+    echo "CANNOT VERIFY: could not inspect shared TeX root: $shared_root" >&2
+    exit 2
+  fi
+  if [ -n "$shared_link" ]; then
+    echo "CANNOT VERIFY: shared TeX root contains a symlink: $shared_link" >&2
+    exit 2
+  fi
+
   command -v node >/dev/null 2>&1 || {
     echo "CANNOT VERIFY: node is required to derive generated book compile inputs." >&2
     exit 2
