@@ -25,7 +25,7 @@ newline. Recompute it with `sha256sum cases.json` or
 
 ## Contents
 
-- Four bounded operation histories with 16 requests and a full expected
+- Four bounded operation histories with 17 requests and a full expected
   composed snapshot, ordered effects, or error after every request.
 - Three invalid composite snapshots with internally shaped component data but
   broken timer-to-process association/replay consistency.
@@ -45,3 +45,10 @@ empty effects list. Component queue histories include only successful
 schedule/advance operations; profile history includes only successful
 profile requests. The schema allows malformed request objects so the negative
 cases can assert `E_INVALID_REQUEST` before PID or state lookup.
+
+The external `test-adapters/python/verify_machine.py` adapter reuses these same
+four histories to exercise the HOS04e reducer through the published HOS03
+Machine. It checks Machine ticks, event projection, opaque profile state,
+pending stimuli, and one Machine snapshot restore with a pending timer. Its
+two malformed outer Machine inputs and one injected unexpected transition
+failure are adapter controls, not additional canonical fixture cases.
