@@ -3570,6 +3570,24 @@ pub fn check_attack(attack: Option<&str>, fault: Option<&str>, ops: &[&str]) -> 
     Ok(())
 }
 
+//@if d021attack
+/// D021a faults must target an operation that registered that exact fault.
+pub fn check_d021_attack(attack: Option<&str>, fault: Option<&str>, pairs: &[(&str, &str)]) -> Result<(), String> {
+    let Some(fault) = fault else { return Ok(()); };
+    if !matches!(fault,
+        "tuple0-wrong-ctor" | "tuple1-wrong-ctor" | "tuple1-field-zero" | "tuple1-field-flip" |
+        "tuple1-bool-field-flip" | "tuple1-field-flip-last" | "record-change" |
+        "tuple1-record-change" | "drop-state-update") { return Ok(()); }
+    let Some(op) = attack else {
+        return Err(format!("WARRANT_EVIDENCE_FAULT={fault:?} requires WARRANT_EVIDENCE_ATTACK"));
+    };
+    if !pairs.contains(&(op, fault)) {
+        return Err(format!("WARRANT_EVIDENCE_ATTACK={op:?} does not bind fault `{fault}`"));
+    }
+    Ok(())
+}
+//@endif
+
 //@if boolfieldflip
 /// WX-FAULT2: an aimed bool-field attack must select an operation that opted
 /// into this fault, not merely any operation that exists in the harness.
@@ -3635,6 +3653,16 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
+    //@if d021attack
+    if let Err(msg) = check_d021_attack(
+        std::env::var("WARRANT_EVIDENCE_ATTACK").ok().as_deref(),
+        fault_var.as_deref(),
+        HARNESS_D021_ATTACKS,
+    ) {
+        eprintln!("{msg}");
+        return 2;
+    }
+    //@endif
 //@endif
 //@if boolfieldflip
     if let Err(msg) = check_bool_field_attack(

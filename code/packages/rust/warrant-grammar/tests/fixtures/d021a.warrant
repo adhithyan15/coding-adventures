@@ -1,25 +1,42 @@
 warrant d021a v1
-  variant State = Idle | Ready(value: I16, count: U16)
+  variant State = Idle | Ready(value: I16, spare: U16)
   record Cell(flag: Bool, first: I16, last: I16)
+  record NumericCell(value: U8, marker: Bool)
+  record EnumCell(mode: State, marker: Bool)
   model StateAlias = State
 
   op init() -> (Bool, Nat)
+  op init_cell() -> Cell
   op variant_step(s: StateAlias) -> (Bool, State)
+  op binary_step(a: State, b: State) -> (Bool, State)
   op parse(v: Bool) -> (State, Bool)
   op cell_step(c: Cell) -> (Bool, Cell)
   op record_step(c: Cell) -> Cell
+  op numeric_step(c: NumericCell) -> NumericCell
+  op enum_step(c: EnumCell) -> EnumCell
 
   labels variant_step:
     s public
   labels parse:
     v public
+  labels binary_step:
+    a public
+    b public
   labels cell_step:
     c public
   labels record_step:
     c public
+  labels numeric_step:
+    c public
+  labels enum_step:
+    c public
 
   example initializer_has_no_state_argument:
     init() == (true, 0)
+  example variant_step_successor:
+    variant_step(Idle) == (true, Ready(-32768i16, 0u16))
+  example direct_record_initializer:
+    init_cell() == Cell(false, -32768i16, 0i16)
 
-  claim variant_step_is_exact:
-    forall s: State. variant_step(s) == (true, s)
+  claim initializer_returns_true:
+    forall v: Bool. init() == (true, 0)

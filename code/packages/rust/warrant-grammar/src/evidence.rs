@@ -2493,11 +2493,20 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
 #[derive(Clone, Copy)]
 enum RecordChange { Bool, Numeric, Variant }
 
+fn supported_predecessor_payload(t: &Ty, depth: usize) -> bool {
+    if depth > 64 { return false; }
+    match t {
+        Ty::Bool | Ty::Fx(_) | Ty::FxEdge(_) => true,
+        Ty::Data { ctors, record: false, .. } if !ctors.is_empty() =>
+            ctors.iter().all(|(_, fields)| fields.iter().all(|field| supported_predecessor_payload(field, depth + 1))),
+        _ => false,
+    }
+}
+
 fn first_value_expr(t: &Ty, depth: usize) -> Option<String> {
     if depth > 64 { return None; }
     Some(match t {
         Ty::Bool => "V::Bool(false)".to_string(),
-        Ty::Nat | Ty::NatCount => "V::Int(0)".to_string(),
         Ty::Fx(f) | Ty::FxEdge(f) => format!("V::Fixed(F::{}, F::{}.min())", f.name(), f.name()),
         Ty::Data { name, ctors, record: false } if !ctors.is_empty() => {
             let (ctor, fields) = &ctors[0];
@@ -2510,7 +2519,7 @@ fn first_value_expr(t: &Ty, depth: usize) -> Option<String> {
 
 fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
     let Ty::Data { name, ctors, record: false } = t else { return None };
-    if ctors.len() < 2 { return None; }
+    if ctors.len() < 2 || !supported_predecessor_payload(t, 0) { return None; }
     ctors.iter().enumerate().map(|(i, (ctor, fields))| {
         let args = fields.iter().map(|f| first_value_expr(f, 0)).collect::<Option<Vec<_>>>()?;
         Some(format!("V::Con(\"{name}\", {i}, \"{ctor}\", vec![{}])", args.join(", ")))
@@ -4538,6 +4547,12 @@ fn generate_evidence_harness_with_tables_checked(
     }
     if D021_FAULTS.iter().any(|fault| used_faults.contains(*fault)) {
         features.insert("tuplefaults");
+        features.insert("d021attack");
+        let pairs: Vec<String> = op_faults.iter().flat_map(|(op, faults)| {
+            faults.iter().filter(|(fault, _)| D021_FAULTS.contains(&fault.as_str()))
+                .map(move |(fault, _)| format!("({op:?}, {fault:?})"))
+        }).collect();
+        let _ = writeln!(adapters, "const HARNESS_D021_ATTACKS: &[(&str, &str)] = &[{}];\n", pairs.join(", "));
         if used_faults.contains("tuple1-field-flip") {
             features.insert("fieldfliphelper");
         }
@@ -4808,7 +4823,7 @@ mod type_mentions_tests {
 
 #[cfg(test)]
 mod d021a_type_tests {
-    use super::drop_state_update_applies;
+    use super::{drop_state_update_applies, predecessor_values, record_change, Ty};
     use crate::checker::{CheckedOp, Type};
     fn op(arg: Type, state: Type) -> CheckedOp {
         CheckedOp { name: "step".into(), static_params: vec![], params: vec![("s".into(), arg)],
@@ -4823,5 +4838,12 @@ mod d021a_type_tests {
         assert!(!drop_state_update_applies(Some(&op(Type::Nat, Type::U8))));
         assert!(drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "Failure".into()), Type::Result(Box::new(Type::Bool), "Failure".into())))));
         assert!(!drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "FailureA".into()), Type::Result(Box::new(Type::Bool), "FailureB".into())))));
+    }
+
+    #[test]
+    fn a_single_constructor_variant_is_not_a_record_fault_target() {
+        let only = Ty::Data { name: "Only".into(), ctors: vec![("Only".into(), vec![Ty::Bool])], record: false };
+        assert!(predecessor_values(&only).is_none());
+        assert!(record_change(&only).is_none());
     }
 }

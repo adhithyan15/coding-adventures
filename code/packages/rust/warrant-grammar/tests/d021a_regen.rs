@@ -79,10 +79,11 @@ fn drop_state_update_rejects_same_layout_but_distinct_nominal_record() {
 fn predecessor_payloads_refuse_unsupported_aggregates_at_generation() {
     use coding_adventures_warrant_grammar::codegen::DiagnosticCode;
     let spec = SPEC.replace(
-        "Ready(value: I16, count: U16)",
-        "Ready(value: Bytes, count: U16)",
+        "Ready(value: I16, spare: U16)",
+        "Ready(value: Bytes, spare: U16)",
     );
-    let bindings = BINDINGS.replace("Ready(value:i16,count:u16)", "Ready(value:bytes,count:u16)");
+    let spec = spec.replace("Ready(-32768i16, 0u16)", "Ready(b\"00\", 0u16)");
+    let bindings = BINDINGS.replace("Ready(value:i16,spare:u16)", "Ready(value:bytes,spare:u16)");
     let error =
         generate_from(&spec, &bindings).expect_err("Bytes predecessor payload is unsupported");
     assert_eq!(error.code, DiagnosticCode::W0701);
@@ -90,4 +91,32 @@ fn predecessor_payloads_refuse_unsupported_aggregates_at_generation() {
         format!("{error:?}").contains("tuple1-wrong-ctor"),
         "{error:?}"
     );
+}
+
+#[test]
+fn predecessor_validation_checks_later_arms_of_nested_variants() {
+    use coding_adventures_warrant_grammar::codegen::DiagnosticCode;
+    let spec = SPEC.replace(
+        "variant State = Idle | Ready(value: I16, spare: U16)",
+        "variant Inner = Good | Bad(bytes: Bytes)\n  variant State = Idle | Ready(value: I16, spare: U16, nested: Inner)",
+    );
+    let spec = spec.replace("Ready(-32768i16, 0u16)", "Ready(-32768i16, 0u16, Good)");
+    let bindings = BINDINGS.replace(
+        "enum State path=d021a_subject::State ctors=Idle,Ready(value:i16,spare:u16)",
+        "enum Inner path=d021a_subject::Inner ctors=Good,Bad(bytes:bytes)\nenum State path=d021a_subject::State ctors=Idle,Ready(value:i16,spare:u16,nested:Inner)",
+    );
+    let error = generate_from(&spec, &bindings).expect_err("later nested payload is unsupported");
+    assert_eq!(error.code, DiagnosticCode::W0701);
+    assert!(format!("{error:?}").contains("tuple1-wrong-ctor"), "{error:?}");
+}
+
+#[test]
+fn predecessor_payloads_refuse_unbounded_nat_at_generation() {
+    use coding_adventures_warrant_grammar::codegen::DiagnosticCode;
+    let spec = SPEC.replace("Ready(value: I16, spare: U16)", "Ready(value: Nat, spare: U16)")
+        .replace("Ready(-32768i16, 0u16)", "Ready(0, 0u16)");
+    let bindings = BINDINGS.replace("Ready(value:i16,spare:u16)", "Ready(value:usize,spare:u16)");
+    let error = generate_from(&spec, &bindings).expect_err("Nat predecessor payload is outside the fixed-width subset");
+    assert_eq!(error.code, DiagnosticCode::W0701);
+    assert!(format!("{error:?}").contains("tuple1-wrong-ctor"), "{error:?}");
 }
