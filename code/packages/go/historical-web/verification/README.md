@@ -514,12 +514,11 @@ HWEB_GO=/path/to/pinned/go/bin/go GOTOOLCHAIN=local python3 -O verification/sat_
 
 The proof commit is `2a63ce7a`. It pins the parser at the source SHA above.
 The exact-source Go probe passed 787 checks. The SAT model passed nine
-byte-class queries and five boundary or mutant queries. Its 30 `q−1`, `q`,
-`q+1` by digit checks exhaustively compare the final-step overflow guard with
-exact bounded arithmetic across those selected values and digits. This gives
-finite assurance for the accumulation guard. Long leading-zero and overflow
-strings are separately exercised by native and independent parser runs. These
-checks do not establish arbitrary-length parser equivalence.
+byte-class queries and five boundary or mutant queries. For `q = floor(MaxInt64 / 10)`,
+its 30 `q−1`, `q`, and `q+1` by digit queries compare the final-step overflow
+guard with exact bounded arithmetic for every ASCII decimal digit. Long
+leading-zero and overflow strings are separately exercised by native and
+independent parser runs.
 
 The full pinned Go overlay and `go vet` passed across 16 packages. The
 fixture-only route selected both `go/historical-web` and
