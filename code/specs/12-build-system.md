@@ -755,14 +755,28 @@ platform filtering are covered by the Go tool's own tests. Implementations
 that do not offer the policy keep the original contract, in which every
 package-prefix path propagates; that is conservative, never wrong.
 
-### Hash-Based Fallback
+### Cache Hash Preparation
 
-When git diff is unavailable, the build system falls back to SHA256 hashing:
+The cache-based build path uses SHA256 hashing for package inputs and their
+dependencies:
 
-1. For each package, hash all source files (sorted by path for determinism).
-2. Compute a "deps hash" by collecting hashes of all transitive dependencies.
-3. Compare against a cache file (`.build-cache.json`).
-4. If the package hash or deps hash changed, rebuild.
+1. Seed hashing with the packages selected for execution. When the affected
+   set is known (non-null), seed only packages in both the execution list and
+   affected set. A known empty affected set therefore has no hash roots.
+2. Add the transitive provider closure of those roots from the complete
+   platform-specific dependency graph. This closure is not restricted by the
+   language or shard execution filter: an unchanged cross-language provider
+   still contributes to its consumer's dependency hash.
+3. Hash each selected package's source files (sorted by path for determinism).
+4. Compute a "deps hash" by collecting hashes of all transitive dependencies.
+5. Compare against a cache file (`.build-cache.json`).
+6. If the package hash or deps hash changed, rebuild.
+
+A nil affected set means selection is unavailable or the invocation is a
+forced/full build; in either case all execution packages seed hashing before
+cache comparison. Hash preparation never removes packages from the executor's
+package list or plan/report metadata. The executor records unaffected packages
+as skipped before reading their package or dependency hashes.
 
 ### Parallel Execution
 
