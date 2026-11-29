@@ -11,7 +11,12 @@
   SmallCapsFont={Latin Modern Roman Caps}
 ]
 \setsansfont{Latin Modern Sans}
-\setmonofont{Latin Modern Mono}
+% The base Mono family has no declared bold face. Its real companion faces
+% keep bold code labels bold instead of silently substituting regular type.
+\setmonofont{Latin Modern Mono}[
+  BoldFont={lmmonolt10-bold.otf},
+  BoldItalicFont={lmmonolt10-boldoblique.otf}
+]
 
 \usepackage[table]{xcolor}
 \usepackage{tcolorbox}

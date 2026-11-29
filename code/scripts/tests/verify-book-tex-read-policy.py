@@ -183,6 +183,7 @@ class BookReadPolicy(unittest.TestCase):
 \makeatletter
 \renewcommand\@pnumwidth{2.4em}
 \renewcommand\@tocrmarg{3.4em}
+\renewcommand\chaptermark[1]{\markboth{Chapter \thechapter}{}}
 \makeatother
 \begin{document}
 \tableofcontents

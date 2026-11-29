@@ -54,5 +54,17 @@
       \typeout{Books bidi compatibility: removed trailing table space.}%
     }{}%
   }{}%
+  % Give wrapped title lines a flexible outer edge instead of forcing every
+  % short line's words to fill the measure. This is finite stretch: the last
+  % line's existing infinite-order hfil still pins its page number to the edge.
+  % Preserve bidi's direction switch; ordinary book definitions use rightskip.
+  \patchcmd{\l@chapter}
+    {\if@RTL\leftskip\else\rightskip\fi\@pnumwidth}
+    {\if@RTL\leftskip\else\rightskip\fi\@pnumwidth plus 2em\relax}
+    {\typeout{Books contents layout: flexible title edge.}}{%
+      \patchcmd{\l@chapter}{\rightskip\@pnumwidth}
+        {\rightskip\@pnumwidth plus 2em\relax}
+        {\typeout{Books contents layout: flexible title edge.}}{}%
+    }%
 }
 \makeatother

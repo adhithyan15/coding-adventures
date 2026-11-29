@@ -7,3 +7,5 @@
 - Record the ordered security and general Books completion backlogs, specifications and the invocation compatibility lesson. All-book and hosted required checks remain part of acceptance.
 
 - Correct bidi's deferred chapter-number width reset and trailing table-ending space without replacing its RTL/footnote logic or muting warnings (#20410). Add a real production-driver bilingual contents/table regression; native PDF-stream isolation remains separately required by #20405.
+
+- Give wrapped chapter-contents titles finite outer-edge flexibility while retaining aligned page numbers, and select real bold/bold-oblique Latin Modern Mono companions in Spanish. Add the four observed long contents titles to the native fixture; all warning thresholds and baselines remain unchanged.
