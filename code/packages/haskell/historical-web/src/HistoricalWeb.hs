@@ -258,12 +258,12 @@ parseAttrs raw = attrsGo 0 [] []
            | otherwise = i
     scanName i | i<n && nameChar (at i) = scanName (i+1)
                | otherwise = i
-    goValue i
-      | i>=n = Nothing
+    goValue fallback i
+      | i>=n = Just (Nothing,fallback)
       | at i=='\'' || at i=='"' = let quote=at i; start=i+1; end=seekQuote quote start
-        in if end>=n then Nothing else Just (Just (decode (slice start end)),end+1)
+        in if end>=n then Just (Nothing,fallback) else Just (Just (decode (slice start end)),end+1)
       | otherwise = let end=scanValue i
-        in if end==i then Nothing else Just (Just (decode (slice i end)),end)
+        in if end==i then Just (Nothing,fallback) else Just (Just (decode (slice i end)),end)
     seekQuote quote i | i>=n || at i=='<' = n
                       | at i==quote = i
                       | otherwise = seekQuote quote (i+1)
@@ -275,7 +275,7 @@ parseAttrs raw = attrsGo 0 [] []
       in if j==i || j>=n || not (asciiLetter (at j)) then reverse acc else
          let k=scanName (j+1); name=forceString (map lowerAscii (slice j k)); probe=skip k
          in if probe<n && at probe=='=' then
-              case goValue (skip (probe+1)) of
+              case goValue k (skip (probe+1)) of
                 Nothing -> reverse acc
                 Just (value,end) -> emit name value end seen acc
             else emit name Nothing k seen acc

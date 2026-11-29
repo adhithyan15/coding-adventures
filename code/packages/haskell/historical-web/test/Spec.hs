@@ -21,6 +21,8 @@ main = do
   attrs <- expectRight (parseHtmlTags1992 "<a href name='' href=x>link</a>")
   check "valueless attribute" (attributeAt attrs 0) (Just (HtmlAttribute "href" Nothing))
   check "empty attribute" (attributeAt attrs 1) (Just (HtmlAttribute "name" (Just "")))
+  malformed <- expectRight (parseHtmlTags1992 "<a href=>broken</a>")
+  check "empty value after equals is valueless" (attributeAt malformed 0) (Just (HtmlAttribute "href" Nothing))
   check "negative index" (nodeAt d (-1)) Nothing
   check "surrogate offset" (parseHtmlTags1992 ['x','\xd800']) (Left (HistoricalWebError InvalidUnicode (Just 1)))
   raw <- expectRight (parseHtmlTags1992 "<!--gone--><xmp>&lt;<XMP>tail</xmp><")
