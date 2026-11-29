@@ -368,6 +368,16 @@ where
             "--replay-stream and --record-stream cannot be used together",
         ));
     }
+    if cfg.mode == PresentationMode::Window && scripted_flag {
+        return Err(CliError::ConflictingModes(
+            "--mode window cannot be combined with --scripted",
+        ));
+    }
+    if cfg.mode == PresentationMode::Window && cfg.replay_stream.is_some() {
+        return Err(CliError::ConflictingModes(
+            "--mode window cannot be combined with --replay-stream",
+        ));
+    }
 
     cfg.run_mode = if cfg.replay_stream.is_some() {
         RunMode::Replay

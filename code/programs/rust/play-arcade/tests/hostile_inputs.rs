@@ -216,6 +216,8 @@ fn cli_rejects_hostile_flags_bounds_and_conflicts() {
         vec!["--demo", "--scripted"],
         vec!["--demo", "--replay-stream", "foo.wcis"],
         vec!["--record-stream", "a.wcis", "--replay-stream", "b.wcis"],
+        vec!["--mode", "window", "--scripted"],
+        vec!["--mode", "window", "--replay-stream", "nonexistent.wcis"],
         vec!["--record-stream", ""],
     ];
 
@@ -256,6 +258,34 @@ fn host_rejects_event_flood_and_non_finite_pointer_coordinates() {
             .expect_err("non-finite/huge pointer coordinate rejected");
         assert!(matches!(err, ArcadeError::CadenceInput(_)));
     }
+
+    // Atomicity regression (#647): CloseRequested + PointerMoved(NaN) must NOT
+    // mutate quit_requested, scheduler, or normalizer before failing.
+    let before_summary = host.summary(RunMode::Demo, PresentationMode::Headless, None);
+    let mixed_hostile = [
+        WindowEvent::CloseRequested {
+            window_id: WindowId(1),
+        },
+        WindowEvent::PointerMoved {
+            window_id: WindowId(1),
+            x: f64::NAN,
+            y: 0.0,
+        },
+    ];
+    let err = host
+        .step_with_window_events(&mixed_hostile, 16_666_667, false, false)
+        .expect_err("mixed hostile batch must fail");
+    assert!(matches!(err, ArcadeError::CadenceInput(_)));
+    assert!(
+        !host.quit_requested(),
+        "quit_requested must stay false on failed step"
+    );
+    let after_summary = host.summary(RunMode::Demo, PresentationMode::Headless, None);
+    assert_eq!(before_summary, after_summary);
+
+    // Subsequent valid step at 0 ns must still succeed because scheduler was NOT anchored!
+    host.step_with_window_events(&[], 0, false, false)
+        .expect("scheduler remains unanchored after atomic rollback");
 }
 
 #[test]

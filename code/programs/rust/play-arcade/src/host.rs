@@ -121,6 +121,8 @@ pub enum ArcadeError {
     FramesOutOfRange(u32),
     /// `--mode window` requested on a headless/unsupported platform (e.g., Linux CI).
     UnsupportedWindowPlatform,
+    /// `--mode window` was combined with an incompatible run mode (`Scripted` or `Replay`).
+    UnsupportedWindowRunMode(RunMode),
     /// Filesystem or stdout I/O error (excluding `BrokenPipe`).
     Io(String),
 }
@@ -164,6 +166,13 @@ impl fmt::Display for ArcadeError {
                 write!(
                     f,
                     "--mode window is supported only on Windows and macOS hosts"
+                )
+            }
+            Self::UnsupportedWindowRunMode(mode) => {
+                write!(
+                    f,
+                    "--mode window does not support run mode '{}'",
+                    mode.slug()
                 )
             }
             Self::Io(msg) => write!(f, "I/O error: {msg}"),
@@ -429,6 +438,9 @@ impl ArcadeHost {
     }
 
     /// Step the host by one cadence frame using `window_core::WindowEvent`s.
+    ///
+    /// Atomic on `Err`: validates all events, cadence timestamp monotonicity,
+    /// input normalization, and optional stream entry before mutating host state.
     pub fn step_with_window_events(
         &mut self,
         events: &[WindowEvent],
@@ -440,62 +452,81 @@ impl ArcadeHost {
             return Err(ArcadeError::TooManyEventsInFrame);
         }
 
-        let cadence_out = self.scheduler.scheduler_step(now_ns)?;
-
+        let mut close_requested = false;
         let mut samples = Vec::with_capacity(events.len().min(MAX_EVENTS_PER_FRAME));
         for ev in events {
             if matches!(ev, WindowEvent::CloseRequested { .. }) {
-                self.quit_requested = true;
+                close_requested = true;
             }
             if let Some(sample) = window_event_to_raw_sample(ev, now_ns, 0)? {
                 samples.push(sample);
             }
         }
 
-        let input_frame = self
-            .normalizer
-            .normalizer_process_batch(self.frame_index, &samples)?;
+        let mut next_scheduler = self.scheduler;
+        let cadence_out = next_scheduler.scheduler_step(now_ns)?;
 
-        if (input_frame.held_buttons & (1_u64 << BTN_QUIT)) != 0 {
-            self.quit_requested = true;
-        }
+        let mut next_normalizer = self.normalizer.clone();
+        let input_frame = next_normalizer.normalizer_process_batch(self.frame_index, &samples)?;
 
-        if let Some(rec) = self.recorder.as_mut() {
-            if !rec.stream_recorder_is_full() {
-                let entry = InputStreamFrame::stream_frame_new(
+        let pending_entry = match self.recorder.as_ref() {
+            Some(rec) if !rec.stream_recorder_is_full() => {
+                Some(InputStreamFrame::stream_frame_new(
                     input_frame,
                     cadence_out.sim_ticks_to_run,
                     cadence_out.should_present,
                     cadence_out.spiral_clamped,
-                )?;
-                rec.stream_recorder_push(entry)?;
+                )?)
             }
-        }
+            _ => None,
+        };
+
+        let quit_from_input = (input_frame.held_buttons & (1_u64 << BTN_QUIT)) != 0;
 
         self.step_simulation_and_present(
             &input_frame,
             cadence_out.effective_delta_ns,
             demo_ai,
             render_ascii_flag,
-        )
+        )?;
+
+        self.scheduler = next_scheduler;
+        self.normalizer = next_normalizer;
+        if close_requested || quit_from_input {
+            self.quit_requested = true;
+        }
+        if let (Some(rec), Some(entry)) = (self.recorder.as_mut(), pending_entry) {
+            rec.stream_recorder_push(entry)?;
+        }
+
+        Ok(())
     }
 
     /// Step the host directly from a pre-normalized [`GameInputFrame`] (used by `WCIS` replay).
+    ///
+    /// Atomic on `Err`: validates cadence and simulation step before committing
+    /// scheduler or quit state.
     pub fn step_with_input_frame(
         &mut self,
         input_frame: &GameInputFrame,
         render_ascii_flag: bool,
     ) -> Result<(), ArcadeError> {
-        let cadence_out = self.scheduler.scheduler_step(input_frame.event_ns)?;
-        if (input_frame.held_buttons & (1_u64 << BTN_QUIT)) != 0 {
-            self.quit_requested = true;
-        }
+        let mut next_scheduler = self.scheduler;
+        let cadence_out = next_scheduler.scheduler_step(input_frame.event_ns)?;
+        let quit_from_input = (input_frame.held_buttons & (1_u64 << BTN_QUIT)) != 0;
+
         self.step_simulation_and_present(
             input_frame,
             cadence_out.effective_delta_ns,
             false,
             render_ascii_flag,
-        )
+        )?;
+
+        self.scheduler = next_scheduler;
+        if quit_from_input {
+            self.quit_requested = true;
+        }
+        Ok(())
     }
 
     fn step_simulation_and_present(
@@ -1254,6 +1285,9 @@ pub fn run_with_window_backend<B: WindowBackend, W: Write>(
 ) -> Result<RunSummary, ArcadeError> {
     if config.frames > MAX_DEMO_FRAMES {
         return Err(ArcadeError::FramesOutOfRange(config.frames));
+    }
+    if matches!(config.run_mode, RunMode::Scripted | RunMode::Replay) {
+        return Err(ArcadeError::UnsupportedWindowRunMode(config.run_mode));
     }
 
     let (w, h, _) = title_viewport_spec(config.title);
