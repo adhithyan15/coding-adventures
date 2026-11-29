@@ -476,6 +476,14 @@ artifact test compares both cached helper families with direct compilation,
 checks nested-class collection, retries after an initializer failure, and
 proves two per-case copies remain independent when one is mutated.
 
+The recorded Linux Temurin 21 comparison (2026-11-29) measured the same
+76-test exact selector group at 801.44 seconds before reuse and 368.04 seconds
+after reuse, a 54.08% reduction in the test harness's reported duration. The
+candidate's exact outer process wall was not captured, so do not describe this
+as a full workflow wall-time result. Its separate full-matrix run exercised
+5,214 proven cells and skipped 2,472 cells because clang, .NET/ilasm, and
+Erlang were absent on that host.
+
 Reproduce the dedicated capstones with:
 
 ```sh

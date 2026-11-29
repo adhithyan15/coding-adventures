@@ -923,6 +923,13 @@ into each program's private temporary directory. Every program still runs in a
 fresh JVM with its own classpath and stdin; custom Java option or classpath
 settings keep the original direct per-case compiler path.
 
+On the Linux Temurin 21 comparison recorded 2026-11-29, the same 76 exact
+`lang_matrix` tests reported 801.44 seconds before the cache and 368.04 seconds
+after it (54.08% less test time). This is one filtered-group measurement, not
+the full package or workflow wall time. The accompanying full-matrix run
+exercised 5,214 proven cells and skipped 2,472 because this host lacked clang,
+.NET/ilasm, and Erlang; it does not establish those optional backend cells.
+
 `tests/lang_matrix.rs`'s `feature_coverage_doc_counts_match_programs_source`
 (VM-061) pins `../../specs/LANG-VM-FEATURE-COVERAGE.md`'s per-frontend row
 and declared-cell counts against a live count over `PROGRAMS` for every
