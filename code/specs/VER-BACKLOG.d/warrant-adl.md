@@ -50,6 +50,21 @@ take `.3b.2` and `.4b` after their stated dependencies. PIF-007b remains depende
 pre-dispatch observer. A shorter certificate cannot stand in for eventual claims on their
 complete consuming bases.
 
+**Source census finding (2026-11-29; read-only):** the real `logic-gates-model.warrant` has 19
+model definitions, `GateError`, and 34 claims. `ref_not`, `ref_and`, `ref_or`, and `ref_xor` use
+exact Int `add`/`sub`/`mul` in addition to equality; preserve them as independent reference
+oracles. The first gate model therefore needs exact Int arithmetic and typed constructor,
+flat-pattern, and nested-match support ahead of otherwise-unused Nat ordering/`foldRange` work.
+The arithmetic slice still needs decomposition/specification; no helper theorem statements or
+implementation are assigned here. This reprioritization waives none of the outstanding
+ADL-004a prelude/G4 conditions for production acceptance.
+
+Two future test-only diagnostics are proposals, not assigned work or IDs: (1) census the whole
+real parsed/check_warrant AST for capabilities/dependencies with source locations; then (2) test
+the actual typed `to_bit` term vertically at -1/0/1/2 and mutate source literal 1 to 2. Neither
+creates a production model or certificate. Assign a spec/backlog leaf before implementation or
+keep the proposal in the warehouse.
+
 | Priority / ID | Status | Next concrete outcome |
 |---|---|---|
 | P0 / PIF-TRUST-001 | **Open PR #20398 (`0574c63cce`); validation jobs passed, final CI gate pending** | Fix the standalone `pif-check` report that labels a base `signed` merely because an unsigned `--signoff` file was supplied. Report `signoff-checked` for this state; keep signature authentication distinct and do not weaken validation. Add the regression coverage and make the report wording agree with the actual authenticated state. |
@@ -77,7 +92,7 @@ complete consuming bases.
 | P1 / ADL-020.1 | **Open PR #20403 (`0a1cbc5bccc1e9593a0cbdea815a887c79a45fd1`); validation jobs passed, final CI gate pending** | Corrects Astra's source-simulation blocker in the typed `Matches(modelResult, terminalStatus)` relation, partial-encoding behavior, exact approved trap identity and quantification/terminal-status cases. It must be false for unrepresentable success and stuck, running, or fuel-exhausted execution; preserve assertion-site identity through WIR lowering. The finding is not closed and this does not establish implementation/G-M2 evidence until reviewed and merged. |
 | P1 / ADL-020.2 | **Pending; after ADL-020.1** | Specify certificate encoding and binding to the exact instantiated goal/base, including same-base replay, cycle/foreign-base refusal, and transitive assumption footprints. The planned VER33b file is not yet present in this branch, so this row intentionally has no link to it. |
 | P1 / ADL-030 | **Ready; spec priority after ADL-020** | Write VER33a. Bind A3-source identity to canonical member paths and bytes, the export map, and build profiles/toolchain, all rooted at the same actual shipped-artifact tree. A digest of one source string alone is insufficient to establish whole-package identity. Specify the kernel interpreter, grammar-as-data boundary, whole-unit rules and refusal protocol. |
-| P1 / ADL-003a → 003b → 003c | **Blocked on ADL-004a** | Start K0 elaboration after the prelude APIs stabilize, then pattern compilation/derived definitions, then goals-list emission. These are the next implementation-ready slices after ADL-004a. |
+| P1 / ADL-003a → 003b → 003c | **Blocked on complete ADL-004a and ADL-001a; no waiver** | Start K0 elaboration only after full ADL-004a and ADL-001a, then pattern compilation/derived definitions, then goals-list emission. The read-only first-model census reorders supporting work but does not waive either prerequisite. |
 | P1 / ADL-032 → ADL-033 → ADL-035 | **Blocked on ADL-030/032** | Specify and implement the lane-independent whole-unit/export/build-profile framework, then the Rust subset and its source link. ADL-033 must explicitly resolve exact assertion-site identity; the present lowering loses the reason text. |
 | P1 / ADL-005a–c, ADL-008a/b → G-M1 | **Warrant model source merged; full proof pipeline not confirmed on inspected `main`** | ADL-002's model source and `realizes` entries are merged. The ADL prelude, elaborator/goals pipeline, and complete G-M1 proof chain are not on this base. The 2026-11-25 report of 89 checked goals and 1021/1021 vectors is a historical branch snapshot, not verified on `main`; do not infer that pipeline is merged or currently pending elsewhere. Implement missing prerequisites and gate conditions, then obtain any required owner signatures through their governing workflow. Fixture sign-off is not a cryptographic signature. |
 | P1 / ADL-L01-a–e; later lanes | **Blocked on ADL-030/031** | Establish the Rust calibration lane first, then choose subsequent lanes from measured cost. Keep each lane's semantics, grammar, semantics file, lifter and toolchain differential as separate PR-sized rows; expand toward all 18 languages only as those rows close. |
@@ -133,7 +148,7 @@ control and loader units without relaxing any existing rule.
 
 | Priority / ID | Work | Prerequisite and acceptance |
 |---|---|---|
-| P1 / ADL-003a | **Elaborator crate, non-recursive K0**: types, literals, `if`, flat `match`, calls; deterministic naming (`Pif.*`/`Adl.*`); model-file emission; printer round-trip hook (`tcb.pif.printer`); this is **PIF-017's first slice** | after ADL-004a, ADL-001a |
+| P1 / ADL-003a | **Elaborator crate, non-recursive K0**: types, literals, `if`, flat `match`, calls; deterministic naming (`Pif.*`/`Adl.*`); model-file emission; printer round-trip hook (`tcb.pif.printer`); this is **PIF-017's first slice** | after complete ADL-004a and ADL-001a |
 | P1 / ADL-003b | **Pattern compilation and derived definitions**: final `_` expansion, refusals of nested/tuple/literal patterns, derived `beq_T`, records via `T.rec` | after ADL-003a |
 | P1 / ADL-003c | **Goals-list emitter**: claims to goals, hypotheses, `Eq T` for a top-level `==`, claim ids in VER32's charset, the generated lines of 5.10 as stubs | after ADL-003b |
 | P1 / ADL-005a | **Independent value encoder** (a separate crate, sharing no code with the elaborator) and the **vector-to-`Eq`-theorem generator** | after ADL-003a |
