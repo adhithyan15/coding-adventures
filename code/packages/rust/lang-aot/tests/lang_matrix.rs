@@ -13321,6 +13321,233 @@ fn env_runtime_source(internal_name: &str) -> Option<(&'static str, &'static str
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct FixedJdkProfile {
+    home: std::path::PathBuf,
+    javac: std::path::PathBuf,
+    java_len: u64,
+    java_modified: std::time::SystemTime,
+    release: String,
+    javac_len: u64,
+    javac_modified: std::time::SystemTime,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct CachedJavaClassFile {
+    relative_path: std::path::PathBuf,
+    bytes: Vec<u8>,
+}
+
+static JVM_FIXED_JDK_PROFILE: std::sync::OnceLock<Option<FixedJdkProfile>> =
+    std::sync::OnceLock::new();
+static JVM_BF_RUNTIME_CLASSES: std::sync::OnceLock<Vec<CachedJavaClassFile>> =
+    std::sync::OnceLock::new();
+static JVM_BASIC_RUNTIME_CLASSES: std::sync::OnceLock<Vec<CachedJavaClassFile>> =
+    std::sync::OnceLock::new();
+
+#[cfg(test)]
+static JVM_CACHED_JAVAC_INVOCATIONS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static JVM_PROCESS_INVOCATIONS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+fn jdk_executable(home: &std::path::Path, name: &str) -> std::path::PathBuf {
+    #[cfg(windows)]
+    let name = format!("{name}.exe");
+    #[cfg(not(windows))]
+    let name = name.to_owned();
+    home.join("bin").join(name)
+}
+
+fn path_executable(name: &str) -> Option<std::path::PathBuf> {
+    let path_name = if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(&path_name)).find_map(|p| {
+        if p.is_file() { std::fs::canonicalize(p).ok() } else { None }
+    })
+}
+
+fn resolve_fixed_jdk_profile(check_version: bool) -> Option<FixedJdkProfile> {
+    if std::env::var("LANG_MATRIX_JVM_HELPER_CACHE").ok().as_deref()
+        != Some("fixed-temurin21")
+    {
+        return None;
+    }
+    // These variables can inject an alternate classpath, compiler flags, agents,
+    // or Java options. In that environment preserve the original direct javac path.
+    for name in [
+        "CLASSPATH",
+        "JDK_JAVAC_OPTIONS",
+        "JDK_JAVA_OPTIONS",
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
+    ] {
+        if std::env::var_os(name).is_some() {
+            return None;
+        }
+    }
+    let home = std::fs::canonicalize(std::env::var_os("JAVA_HOME")?).ok()?;
+    let javac = std::fs::canonicalize(jdk_executable(&home, "javac")).ok()?;
+    let java = std::fs::canonicalize(jdk_executable(&home, "java")).ok()?;
+    if path_executable("javac")?.as_path() != javac || path_executable("java")?.as_path() != java {
+        return None;
+    }
+    let release = std::fs::read_to_string(home.join("release")).ok()?;
+    if !release.lines().any(|line| line == "IMPLEMENTOR=\"Eclipse Adoptium\"")
+        || !release.lines().any(|line| line.starts_with("JAVA_VERSION=\"21."))
+    {
+        return None;
+    }
+    let metadata = std::fs::metadata(&javac).ok()?;
+    let java_metadata = std::fs::metadata(&java).ok()?;
+    let profile = FixedJdkProfile {
+        home,
+        javac,
+        java_len: java_metadata.len(),
+        java_modified: java_metadata.modified().ok()?,
+        release,
+        javac_len: metadata.len(),
+        javac_modified: metadata.modified().ok()?,
+    };
+    if check_version {
+        let version = Command::new(&profile.javac).arg("-version").output().ok()?;
+        let version_text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&version.stdout),
+            String::from_utf8_lossy(&version.stderr)
+        );
+        if !version.status.success() || !version_text.starts_with("javac 21.") {
+            return None;
+        }
+    }
+    Some(profile)
+}
+
+fn fixed_jdk_helper_cache_profile() -> Option<FixedJdkProfile> {
+    let initial = JVM_FIXED_JDK_PROFILE.get_or_init(|| resolve_fixed_jdk_profile(true));
+    let initial = initial.as_ref()?;
+    (resolve_fixed_jdk_profile(false).as_ref() == Some(initial)).then(|| initial.clone())
+}
+
+fn collect_java_class_files(
+    root: &std::path::Path,
+    primary: &str,
+) -> Result<Vec<CachedJavaClassFile>, String> {
+    fn visit(
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        out: &mut Vec<CachedJavaClassFile>,
+    ) -> Result<(), String> {
+        for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let ty = entry.file_type().map_err(|e| e.to_string())?;
+            if ty.is_dir() {
+                if path.strip_prefix(root).ok() != Some(std::path::Path::new("env")) {
+                    return Err(format!("unexpected javac output directory {}", path.display()));
+                }
+                visit(root, &path, out)?;
+            } else if ty.is_file() {
+                let relative_path = path.strip_prefix(root).map_err(|e| e.to_string())?.to_owned();
+                let name = relative_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if relative_path.extension().and_then(|e| e.to_str()) != Some("class")
+                    || relative_path.parent() != Some(std::path::Path::new("env"))
+                    || !name.ends_with(".class")
+                {
+                    return Err(format!("unexpected javac output {}", relative_path.display()));
+                }
+                out.push(CachedJavaClassFile {
+                    relative_path,
+                    bytes: std::fs::read(path).map_err(|e| e.to_string())?,
+                });
+            } else {
+                return Err(format!("unexpected javac output type at {}", path.display()));
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    visit(root, root, &mut files)?;
+    files.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+    let primary_path = std::path::Path::new("env").join(format!("{primary}.class"));
+    if !files.iter().any(|file| file.relative_path == primary_path) {
+        return Err(format!("javac omitted {}", primary_path.display()));
+    }
+    for file in &files {
+        let name = file.relative_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name != format!("{primary}.class")
+            && !(name.starts_with(&format!("{primary}$")) && name.ends_with(".class"))
+        {
+            return Err(format!("unexpected javac class {}", file.relative_path.display()));
+        }
+    }
+    Ok(files)
+}
+
+fn compile_cached_runtime(
+    profile: &FixedJdkProfile,
+    file: &str,
+    source: &str,
+    primary: &str,
+) -> Result<Vec<CachedJavaClassFile>, String> {
+    let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let src = scratch.path().join(file);
+    let out = scratch.path().join("classes");
+    std::fs::create_dir(&out).map_err(|e| e.to_string())?;
+    std::fs::write(&src, source).map_err(|e| e.to_string())?;
+    #[cfg(test)]
+    JVM_CACHED_JAVAC_INVOCATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let built = Command::new(&profile.javac)
+        .arg("-d")
+        .arg(&out)
+        .arg("-classpath")
+        .arg(&out)
+        .arg("-proc:none")
+        .arg("-encoding")
+        .arg("UTF-8")
+        .arg(&src)
+        .output()
+        .map_err(|e| format!("spawn javac: {e}"))?;
+    if !built.status.success() {
+        return Err(format!("javac failed: {}", String::from_utf8_lossy(&built.stderr)));
+    }
+    if resolve_fixed_jdk_profile(false).as_ref() != Some(profile) {
+        return Err("fixed JDK identity changed during helper compilation".into());
+    }
+    collect_java_class_files(&out, primary)
+}
+
+fn cached_runtime_classes(
+    profile: &FixedJdkProfile,
+    file: &str,
+    source: &str,
+    primary: &str,
+) -> Result<&'static [CachedJavaClassFile], String> {
+    let slot = match primary {
+        "BFRuntime" => &JVM_BF_RUNTIME_CLASSES,
+        "BasicRuntime" => &JVM_BASIC_RUNTIME_CLASSES,
+        _ => return Err(format!("unsupported cached runtime {primary}")),
+    };
+    let classes = cached_runtime_classes_in_slot(slot, profile, file, source, primary);
+    if fixed_jdk_helper_cache_profile().as_ref() != Some(profile) {
+        return Err("fixed JDK identity changed during test process".into());
+    }
+    Ok(classes)
+}
+
+fn cached_runtime_classes_in_slot<'a>(
+    slot: &'a std::sync::OnceLock<Vec<CachedJavaClassFile>>,
+    profile: &FixedJdkProfile,
+    file: &str,
+    source: &str,
+    primary: &str,
+) -> &'a [CachedJavaClassFile] {
+    slot.get_or_init(|| {
+        compile_cached_runtime(profile, file, source, primary)
+            .unwrap_or_else(|error| panic!("fixed Temurin helper compilation failed: {error}"))
+    })
+}
+
 /// JVM runner: source → `JvmClassFile` (`iir-to-jvm-class-file`) → real `java`, the
 /// W16 wrapper-launcher strategy generalized from McCarthy to **any** language.
 ///
@@ -13538,19 +13765,32 @@ fn run_jvm(p: &Prog) -> Option<RunResult> {
         };
         let src = dir.path().join(file);
         std::fs::write(&src, source).expect("jvm: write host runtime source");
-        let built = Command::new("javac")
-            .arg("-d")
-            .arg(dir.path())
-            .arg(&src)
-            .output()
-            .expect("jvm: spawn javac");
-        if !built.status.success() {
-            cell_failed(
-                "Jvm",
-                p,
-                &format!("javac of the host runtime class {file}"),
-                String::from_utf8_lossy(&built.stderr),
-            );
+        if let Some(profile) = fixed_jdk_helper_cache_profile() {
+            let primary = needed.rsplit('/').next().expect("env class has a simple name");
+            let classes = cached_runtime_classes(&profile, file, source, primary).unwrap_or_else(|e| {
+                cell_failed("Jvm", p, "loading fixed-toolchain host runtime", e)
+            });
+            for class in classes {
+                let destination = dir.path().join(&class.relative_path);
+                std::fs::create_dir_all(destination.parent().expect("class has parent"))
+                    .expect("jvm: create helper package directory");
+                std::fs::write(destination, &class.bytes).expect("jvm: copy helper class file");
+            }
+        } else {
+            let built = Command::new("javac")
+                .arg("-d")
+                .arg(dir.path())
+                .arg(&src)
+                .output()
+                .expect("jvm: spawn javac");
+            if !built.status.success() {
+                cell_failed(
+                    "Jvm",
+                    p,
+                    &format!("javac of the host runtime class {file}"),
+                    String::from_utf8_lossy(&built.stderr),
+                );
+            }
         }
     }
     // A Brainfuck `,` reads `env.BFRuntime.getchar()` → `System.in`, so pipe the
@@ -13561,6 +13801,8 @@ fn run_jvm(p: &Prog) -> Option<RunResult> {
     // byte-for-byte. `-XX:-UsePerfData` removes the file, hence the warning.
     let mut java = Command::new("java");
     java.arg("-XX:-UsePerfData").arg("-cp").arg(dir.path()).arg("Main");
+    #[cfg(test)]
+    JVM_PROCESS_INVOCATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let Some(out) = output_with_stdin(java, program_stdin(p)) else {
         cell_failed("Jvm", p, "running `java`", "could not spawn/collect");
     };
@@ -16043,6 +16285,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         "javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit",
         "javascript_reference_errors_trap_after_output_on_every_available_backend",
         "javascript_rows_run_their_corpus_case",
+        "jvm_runtime_helper_artifacts_match_and_remain_private",
     ];
     for name in EXACT_INTENTS {
         assert!(
@@ -16051,15 +16294,18 @@ fn build_filter_inventory_matches_intended_test_set() {
         );
         required.insert((*name).to_owned());
     }
-    assert_eq!(required.len(), 79, "reviewed CI selection intent changed");
+    assert_eq!(required.len(), 80, "reviewed CI selection intent changed");
 
     let build = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/BUILD"))
         .expect("read lang-aot BUILD");
     let groups: Vec<(Vec<String>, bool)> = build
         .lines()
-        .filter(|line| line.starts_with("cargo test -p lang-aot --test lang_matrix "))
+        .filter(|line| line.contains("cargo test -p lang-aot --test lang_matrix "))
         .map(|line| {
-            let words: Vec<&str> = line.split_whitespace().collect();
+            let command = line
+                .strip_prefix("LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 ")
+                .expect("every matrix command opts into the fixed JVM helper profile");
+            let words: Vec<&str> = command.split_whitespace().collect();
             let delimiter = words
                 .iter()
                 .position(|word| *word == "--")
@@ -16074,7 +16320,7 @@ fn build_filter_inventory_matches_intended_test_set() {
             (names, args.contains(&"--nocapture"))
         })
         .collect();
-    assert_eq!(groups.len(), 4, "expected four filtered matrix commands");
+    assert_eq!(groups.len(), 5, "expected five filtered matrix commands");
 
     let actual: Vec<String> = groups
         .iter()
@@ -16092,7 +16338,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         .cloned()
         .chain(std::iter::once(guard.to_owned()))
         .collect();
-    assert_eq!(actual_set.len(), 80, "required tests plus this guard");
+    assert_eq!(actual_set.len(), 81, "required tests plus this guard");
     assert_eq!(
         actual_set,
         expected_set.iter().map(String::as_str).collect(),
@@ -16117,6 +16363,198 @@ fn build_filter_inventory_matches_intended_test_set() {
     assert!(!groups[2].1, "single-cell test keeps captured output");
     assert_eq!(groups[3].0, ["matrix_every_proven_cell_agrees"]);
     assert!(groups[3].1, "full matrix keeps --nocapture");
+    assert_eq!(
+        groups[4].0,
+        ["jvm_runtime_helper_artifacts_match_and_remain_private"]
+    );
+    assert!(groups[4].1, "helper-cache verification keeps diagnostics visible");
+}
+
+#[test]
+fn jvm_runtime_helper_artifacts_match_and_remain_private() {
+    use std::sync::atomic::Ordering;
+    use std::sync::OnceLock;
+
+    if std::env::var("LANG_MATRIX_JVM_HELPER_CACHE").ok().as_deref()
+        != Some("fixed-temurin21")
+    {
+        eprintln!("fixed Temurin 21 helper-cache test not requested; legacy path remains active");
+        return;
+    }
+    // This exact test must start with cold process-global OnceLocks and counters,
+    // even when called alongside other matrix tests or after an earlier JVM run.
+    if std::env::var_os("LANG_MATRIX_JVM_HELPER_CACHE_TEST_CHILD").is_none() {
+        let child = Command::new(std::env::current_exe().expect("current test executable"))
+            .args([
+                "--exact",
+                "jvm_runtime_helper_artifacts_match_and_remain_private",
+                "--nocapture",
+            ])
+            .env("LANG_MATRIX_JVM_HELPER_CACHE_TEST_CHILD", "1")
+            .output()
+            .expect("spawn isolated helper artifact test process");
+        assert!(
+            child.status.success(),
+            "isolated helper artifact test failed:\n{}\n{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        let verified = "JVM_HELPER_CACHE_TEST_OUTCOME=verified cached_javac=2 fresh_java=4";
+        let verified_count = stdout.matches(verified).count();
+        let fallback_count = stdout.matches("JVM_HELPER_CACHE_TEST_OUTCOME=fallback").count();
+        assert_eq!(verified_count + fallback_count, 1, "isolated child must report one closed outcome: {stdout}");
+        let ci_requires_cache = std::env::var("CI")
+            .map(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"))
+            .unwrap_or(false);
+        assert!(!ci_requires_cache || verified_count == 1, "CI requires the fixed-profile cache: {stdout}");
+        println!("{}", if verified_count == 1 { verified } else { "JVM_HELPER_CACHE_TEST_OUTCOME=fallback" });
+        return;
+    }
+    let Some(profile) = fixed_jdk_helper_cache_profile() else {
+        let ci_requires_cache = std::env::var("CI")
+            .map(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"))
+            .unwrap_or(false);
+        assert!(!ci_requires_cache, "CI requires the declared fixed Temurin 21 helper-cache profile");
+        println!("JVM_HELPER_CACHE_TEST_OUTCOME=fallback");
+        return;
+    };
+    let temp = tempfile::tempdir().expect("create helper artifact test root");
+
+    let compare_helper = |file: &str, source: &str, primary: &str| {
+        let direct = temp.path().join(format!("direct-{primary}"));
+        std::fs::create_dir(&direct).unwrap();
+        let output = direct.join("classes");
+        std::fs::create_dir(&output).unwrap();
+        let src = direct.join(file);
+        std::fs::write(&src, source).unwrap();
+        let compiled = Command::new(&profile.javac)
+            .arg("-d")
+            .arg(&output)
+            .arg(&src)
+            .output()
+            .expect("spawn direct javac oracle");
+        assert!(compiled.status.success(), "direct javac: {}", String::from_utf8_lossy(&compiled.stderr));
+        let expected = collect_java_class_files(&output, primary).unwrap();
+        let cached = cached_runtime_classes(&profile, file, source, primary).unwrap();
+        assert_eq!(cached, expected, "cached bytes differ for {primary}");
+        cached.to_vec()
+    };
+
+    JVM_CACHED_JAVAC_INVOCATIONS.store(0, Ordering::SeqCst);
+    let bf_classes = compare_helper("BFRuntime.java", BF_RUNTIME_JAVA, "BFRuntime");
+    let basic_classes = compare_helper("BasicRuntime.java", BASIC_RUNTIME_JAVA, "BasicRuntime");
+    assert_eq!(JVM_CACHED_JAVAC_INVOCATIONS.load(Ordering::SeqCst), 2);
+    assert_eq!(cached_runtime_classes(&profile, "BFRuntime.java", BF_RUNTIME_JAVA, "BFRuntime").unwrap(), bf_classes);
+    assert_eq!(cached_runtime_classes(&profile, "BasicRuntime.java", BASIC_RUNTIME_JAVA, "BasicRuntime").unwrap(), basic_classes);
+    assert_eq!(JVM_CACHED_JAVAC_INVOCATIONS.load(Ordering::SeqCst), 2, "each helper family compiles once");
+
+    let nested_src = temp.path().join("NestedRuntime.java");
+    let nested_out = temp.path().join("nested-classes");
+    std::fs::create_dir(&nested_out).unwrap();
+    std::fs::write(
+        &nested_src,
+        "package env; public final class NestedRuntime { public static final class Inner {} }",
+    )
+    .unwrap();
+    let nested = Command::new(&profile.javac)
+        .arg("-d")
+        .arg(&nested_out)
+        .arg("-classpath")
+        .arg(&nested_out)
+        .arg("-proc:none")
+        .arg("-encoding")
+        .arg("UTF-8")
+        .arg(&nested_src)
+        .output()
+        .expect("spawn nested-class javac");
+    assert!(nested.status.success(), "nested javac: {}", String::from_utf8_lossy(&nested.stderr));
+    let nested_files = collect_java_class_files(&nested_out, "NestedRuntime").unwrap();
+    assert_eq!(nested_files.len(), 2);
+    assert!(nested_files.iter().any(|file| {
+        file.relative_path == std::path::Path::new("env/NestedRuntime$Inner.class")
+    }));
+
+    let first = tempfile::tempdir_in(temp.path()).unwrap();
+    let second = tempfile::tempdir_in(temp.path()).unwrap();
+    for class in &bf_classes {
+        for root in [first.path(), second.path()] {
+            let path = root.join(&class.relative_path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, &class.bytes).unwrap();
+        }
+    }
+    let first_class = first.path().join(&bf_classes[0].relative_path);
+    let second_class = second.path().join(&bf_classes[0].relative_path);
+    let original_second = std::fs::read(&second_class).unwrap();
+    std::fs::write(&first_class, b"mutated private copy").unwrap();
+    assert_eq!(std::fs::read(&second_class).unwrap(), original_second);
+    assert_eq!(original_second, bf_classes[0].bytes);
+
+    let basic_a = Prog {
+        lang: Language::DartmouthBasic, ext: "bas", src: "10 PRINT 42\n20 END\n",
+        expect: Expect::Stdout("42"), backends: &[Jvm], release: None, case: None,
+    };
+    let basic_b = Prog {
+        lang: Language::DartmouthBasic, ext: "bas", src: "10 PRINT 7\n20 END\n",
+        expect: Expect::Stdout("7"), backends: &[Jvm], release: None, case: None,
+    };
+    JVM_PROCESS_INVOCATIONS.store(0, Ordering::SeqCst);
+    assert!(matches!(run_jvm(&basic_a), Some(RunResult::Completed { stdout, .. }) if stdout == "42"));
+    assert!(matches!(run_jvm(&basic_b), Some(RunResult::Completed { stdout, .. }) if stdout == "7"));
+
+    let bf_a = Prog {
+        lang: Language::Brainfuck, ext: "bf", src: "+.", expect: Expect::Stdout("\x01"),
+        backends: &[Jvm], release: None, case: None,
+    };
+    let bf_b = Prog {
+        lang: Language::Brainfuck, ext: "bf", src: ".", expect: Expect::Stdout("\0"),
+        backends: &[Jvm], release: None, case: None,
+    };
+    assert!(matches!(run_jvm(&bf_a), Some(RunResult::Completed { stdout, .. }) if stdout == "\x01"));
+    assert!(matches!(run_jvm(&bf_b), Some(RunResult::Completed { stdout, .. }) if stdout == "\0"));
+    assert_eq!(JVM_PROCESS_INVOCATIONS.load(Ordering::SeqCst), 4, "each case starts a fresh JVM");
+    assert_eq!(JVM_CACHED_JAVAC_INVOCATIONS.load(Ordering::SeqCst), 2);
+
+    let missing_primary = temp.path().join("missing-primary");
+    std::fs::create_dir(&missing_primary).unwrap();
+    std::fs::create_dir(missing_primary.join("env")).unwrap();
+    assert!(collect_java_class_files(&missing_primary, "Missing").is_err());
+    let unexpected = temp.path().join("unexpected-output");
+    std::fs::create_dir(&unexpected).unwrap();
+    std::fs::create_dir(unexpected.join("env")).unwrap();
+    std::fs::write(unexpected.join("env/notes.txt"), b"unexpected").unwrap();
+    assert!(collect_java_class_files(&unexpected, "Unexpected").is_err());
+    #[cfg(unix)]
+    {
+        let linked = temp.path().join("linked-output");
+        std::fs::create_dir(&linked).unwrap();
+        std::fs::create_dir(linked.join("env")).unwrap();
+        std::os::unix::fs::symlink(&nested_src, linked.join("env/Linked.class")).unwrap();
+        assert!(collect_java_class_files(&linked, "Linked").is_err());
+    }
+
+    let retry = OnceLock::new();
+    let first_try = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        cached_runtime_classes_in_slot(
+            &retry,
+            &profile,
+            "RetryRuntime.java",
+            "package env; public final class RetryRuntime { INVALID JAVA }",
+            "RetryRuntime",
+        );
+    }));
+    assert!(first_try.is_err());
+    assert!(retry.get().is_none(), "failed compilation must not publish a cache entry");
+    let retried = cached_runtime_classes_in_slot(
+        &retry,
+        &profile,
+        "RetryRuntime.java",
+        "package env; public final class RetryRuntime {}",
+        "RetryRuntime",
+    );
+    assert_eq!(retried.len(), 1, "valid compilation retries after a failed attempt");
+    println!("JVM_HELPER_CACHE_TEST_OUTCOME=verified cached_javac=2 fresh_java=4");
 }
 
 #[test]

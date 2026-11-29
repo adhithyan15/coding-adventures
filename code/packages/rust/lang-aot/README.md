@@ -68,6 +68,7 @@ conservative.
 An exact `sign` result is also treated as a static factor around the one dynamic
 sign root. Two dynamic roots, path-dependent signs, and effectful selectors
 remain conservative.
+
 Checked exact-integer normalizers may provide the sign-rooted transform's
 nonnegative exponent when the complete right-associative exponent chain stays
 inside the established unroll cap. A zero result proves the power is exactly
@@ -914,6 +915,13 @@ a detected toolchain cannot silently skip. The unfiltered matrix and its
 single-cell diagnostics remain available. Full ALGOL matrix CI is tracked as
 VM-025 in `LANG-VM-NON-ALGOL-BACKLOG.md`. The Windows Rust-only CI leg retains
 its dedicated native smoke gate; this BUILD command runs on Linux/macOS CI.
+
+The `lang_matrix` BUILD shard declares the Java toolchain and enables a narrow
+Temurin 21 profile for its JVM host helpers. The harness compiles each of its two
+constant helper classes once per test process, then copies immutable class bytes
+into each program's private temporary directory. Every program still runs in a
+fresh JVM with its own classpath and stdin; custom Java option or classpath
+settings keep the original direct per-case compiler path.
 
 `tests/lang_matrix.rs`'s `feature_coverage_doc_counts_match_programs_source`
 (VM-061) pins `../../specs/LANG-VM-FEATURE-COVERAGE.md`'s per-frontend row
