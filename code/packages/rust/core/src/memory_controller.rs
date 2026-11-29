@@ -59,6 +59,36 @@ impl fmt::Display for MemoryImageError {
 
 impl std::error::Error for MemoryImageError {}
 
+/// Error returned by checked, aligned 32-bit word access.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MemoryWordAccessError {
+    /// Word addresses cannot be negative.
+    NegativeAddress { address: i64 },
+    /// Word accesses must begin on a four-byte boundary.
+    MisalignedAddress { address: i64 },
+    /// The complete four-byte word is not present in RAM.
+    OutOfBounds { address: i64, memory_size: usize },
+}
+
+impl fmt::Display for MemoryWordAccessError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NegativeAddress { address } => {
+                write!(f, "RAM word address {address} is negative")
+            }
+            Self::MisalignedAddress { address } => {
+                write!(f, "RAM word address {address} is not four-byte aligned")
+            }
+            Self::OutOfBounds {
+                address,
+                memory_size,
+            } => write!(f, "RAM word at {address} exceeds memory size {memory_size}"),
+        }
+    }
+}
+
+impl std::error::Error for MemoryWordAccessError {}
+
 /// An in-flight read request.
 #[derive(Debug, Clone)]
 struct MemoryRequest {
@@ -208,6 +238,58 @@ impl MemoryController {
         self.memory[addr + 1] = ((value >> 8) & 0xFF) as u8;
         self.memory[addr + 2] = ((value >> 16) & 0xFF) as u8;
         self.memory[addr + 3] = ((value >> 24) & 0xFF) as u8;
+    }
+
+    /// Reads a checked, four-byte-aligned 32-bit word from RAM.
+    ///
+    /// Unlike [`Self::read_word`], invalid addresses return a typed error.
+    /// The returned `i64` contains the unsigned 32-bit word value, matching
+    /// the existing accessor's return convention.
+    pub fn read_word_checked(&self, address: i64) -> Result<i64, MemoryWordAccessError> {
+        let addr = self.checked_word_address(address)?;
+        Ok(u32::from_le_bytes([
+            self.memory[addr],
+            self.memory[addr + 1],
+            self.memory[addr + 2],
+            self.memory[addr + 3],
+        ]) as i64)
+    }
+
+    /// Writes a checked, four-byte-aligned 32-bit word to RAM.
+    ///
+    /// The complete range is validated before the first byte is changed. The
+    /// value is truncated to its low 32 bits, matching [`Self::write_word`].
+    pub fn write_word_checked(
+        &mut self,
+        address: i64,
+        value: i64,
+    ) -> Result<(), MemoryWordAccessError> {
+        let addr = self.checked_word_address(address)?;
+        self.memory[addr..addr + 4].copy_from_slice(&(value as u32).to_le_bytes());
+        Ok(())
+    }
+
+    /// Validates a signed byte address and complete aligned word range.
+    fn checked_word_address(&self, address: i64) -> Result<usize, MemoryWordAccessError> {
+        if address < 0 {
+            return Err(MemoryWordAccessError::NegativeAddress { address });
+        }
+        if address % 4 != 0 {
+            return Err(MemoryWordAccessError::MisalignedAddress { address });
+        }
+
+        let memory_size = self.memory.len();
+        let addr = usize::try_from(address).map_err(|_| MemoryWordAccessError::OutOfBounds {
+            address,
+            memory_size,
+        })?;
+        if addr > memory_size || 4 > memory_size - addr {
+            return Err(MemoryWordAccessError::OutOfBounds {
+                address,
+                memory_size,
+            });
+        }
+        Ok(addr)
     }
 
     /// Copies program bytes into memory starting at the given address.
@@ -503,5 +585,93 @@ mod tests {
         observed[0] = 99;
         assert_eq!(mc.read_bytes(0, 4).unwrap(), [1, 2, 3, 4]);
         assert!(mc.read_bytes(3, 2).is_err());
+    }
+
+    #[test]
+    fn checked_word_access_is_little_endian_and_accepts_the_final_word() {
+        let mut mc = MemoryController::new(vec![0; 8], 1);
+        mc.write_word_checked(4, 0x1234_ABCD).unwrap();
+
+        assert_eq!(mc.read_bytes(4, 4).unwrap(), [0xCD, 0xAB, 0x34, 0x12]);
+        assert_eq!(mc.read_word_checked(4), Ok(0x1234_ABCD));
+        mc.write_word_checked(0, -1).unwrap();
+        assert_eq!(mc.read_bytes(0, 4).unwrap(), [0xFF; 4]);
+        assert_eq!(mc.read_word_checked(0), Ok(u32::MAX as i64));
+        assert_eq!(
+            mc.read_word_checked(8),
+            Err(MemoryWordAccessError::OutOfBounds {
+                address: 8,
+                memory_size: 8,
+            })
+        );
+    }
+
+    #[test]
+    fn checked_word_access_reports_negative_misaligned_and_out_of_bounds() {
+        let mc = MemoryController::new(vec![0xA5; 8], 1);
+        assert_eq!(
+            mc.read_word_checked(-4),
+            Err(MemoryWordAccessError::NegativeAddress { address: -4 })
+        );
+        assert_eq!(
+            mc.read_word_checked(1),
+            Err(MemoryWordAccessError::MisalignedAddress { address: 1 })
+        );
+        assert_eq!(
+            mc.read_word_checked(8),
+            Err(MemoryWordAccessError::OutOfBounds {
+                address: 8,
+                memory_size: 8,
+            })
+        );
+        assert_eq!(
+            mc.read_word_checked(i64::MAX - 3),
+            Err(MemoryWordAccessError::OutOfBounds {
+                address: i64::MAX - 3,
+                memory_size: 8,
+            })
+        );
+        assert_eq!(
+            mc.read_word_checked(i64::MIN),
+            Err(MemoryWordAccessError::NegativeAddress { address: i64::MIN })
+        );
+    }
+
+    #[test]
+    fn checked_word_write_rejects_every_invalid_address_atomically() {
+        let original = vec![0xA5; 8];
+        let mut mc = MemoryController::new(original.clone(), 1);
+
+        for address in -4..=12 {
+            if address >= 0 && address % 4 == 0 && address <= 4 {
+                continue;
+            }
+            assert!(mc.write_word_checked(address, 0x1234_5678).is_err());
+            assert_eq!(mc.read_bytes(0, 8).unwrap(), original, "address {address}");
+        }
+        assert!(mc.write_word_checked(i64::MAX - 3, 99).is_err());
+        assert_eq!(mc.read_bytes(0, 8).unwrap(), original);
+    }
+
+    #[test]
+    fn checked_word_read_matrix_matches_aligned_range_contract() {
+        let bytes: Vec<u8> = (0..16).collect();
+        let mc = MemoryController::new(bytes.clone(), 1);
+        for address in -4..=20 {
+            let valid = address >= 0 && address % 4 == 0 && address <= 12;
+            let got = mc.read_word_checked(address);
+            if valid {
+                let start = address as usize;
+                let expected = u32::from_le_bytes([
+                    bytes[start],
+                    bytes[start + 1],
+                    bytes[start + 2],
+                    bytes[start + 3],
+                ]) as i64;
+                assert_eq!(got, Ok(expected), "address {address}");
+            } else {
+                assert!(got.is_err(), "address {address}");
+            }
+        }
     }
 }

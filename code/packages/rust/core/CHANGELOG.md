@@ -4,6 +4,9 @@
 
 ### Added
 
+- `MemoryController::read_word_checked` and `write_word_checked` provide
+  typed, aligned, bounds-checked little-endian word access while leaving the
+  legacy word accessors unchanged.
 - Checked atomic byte-range RAM initialization and copied byte observation for
   `MemoryController` and individual `Core` instances. Existing loading and
   memory access APIs are unchanged.
