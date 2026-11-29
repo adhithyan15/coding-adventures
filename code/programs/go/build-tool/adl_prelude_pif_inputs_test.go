@@ -21,7 +21,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		if err != nil || !got["rust/adl-prelude"] {
 			t.Fatalf("%s: got %v, err %v; want ADL consumer", input, got, err)
 		}
-		if input == "code/specs/data/pif/adl-core.pif" && !reflect.DeepEqual(got, map[string]bool{"rust/adl-prelude": true}) {
+		if input != "code/specs/data/pif/prelude.pif" && !reflect.DeepEqual(got, map[string]bool{"rust/adl-prelude": true}) {
 			t.Fatalf("%s: got %v; want only ADL consumer", input, got)
 		}
 		if _, err := repositoryInputConsumersForChange([]string{input}, packages[2:], "all"); err == nil {
@@ -34,6 +34,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 	for _, lookalike := range []string{
 		"code/specs/data/pif/other.pif",
 		"code/specs/data/pif/adl-core.pif.bak",
+		"code/specs/data/pif/adl-nat.pif.bak",
 		"code/specs/data/pifx/adl-core.pif",
 		"docs/code/specs/data/pif/adl-core.pif",
 		`code\specs\data\pif\adl-core.pif`,
