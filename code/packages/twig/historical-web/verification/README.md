@@ -43,31 +43,57 @@ It calls the repository Go CDCL bridge in
 `code/packages/python/historical-web/verification/go_sat`. Set `HWEB_GO` to a
 Go executable when the default `go` on PATH is not the Go toolchain. The
 explicit integration test at
-`code/packages/rust/twig-vm/tests/hweb24_http09.rs` includes the committed Twig
-module, batches inputs at 64 cases to bound generated source and VM allocations,
-and compares tagged outputs with an independent Rust oracle using Twig's
+`code/packages/rust/historical-web-twig/tests/hweb24_http09.rs` includes the
+committed Twig module, batches inputs at 64 cases to bound generated source and
+VM allocations, and compares tagged outputs with an independent Rust oracle
+using Twig's
 structural equality. The VM returns only a scalar sentinel to the host, so the
 runner does not walk Twig heap lists. It enumerates all
 65,793 address byte sequences of lengths zero through two, parsing each under
 LF and CRLF and checking its encoder result, for 131,586 frames total. It also
 enumerates all 65,793 body sequences of lengths zero through two over all
 octets; the oracle accepts bytes through 0x7f and rejects higher values. Run
-the ignored exhaustive test from `code/packages/rust` with:
+the ordinary test from `code/packages/rust` with:
 
 ```sh
-CARGO_TARGET_DIR=/tmp/hweb24-twig-target cargo +1.100.0 test --locked -p twig-vm --test hweb24_http09 exhaustive_short_domains -- --ignored --exact
+cargo +1.100.0 test --locked -p historical-web-twig
 ```
 
-The final run passed: `exhaustive_short_domains` completed with 1 passed in
-361.98 s. The test is committed at `4b4d3bfa178fa9e03f221fb4167b20e41d569d28`
-with source SHA-256
+Run the ignored exhaustive test from the same workspace directory with:
+
+```sh
+cargo +1.100.0 test --locked -p historical-web-twig --test hweb24_http09 exhaustive_short_domains -- --ignored --exact
+```
+
+Two exhaustive native runs passed in the former `twig-vm` test target: one
+completed with 1 passed in 361.98 s and a measured rerun in 299.10 s. The test
+was first committed at `4b4d3bfa178fa9e03f221fb4167b20e41d569d28` and moved
+byte-for-byte into the dedicated host. Its source SHA-256 is
 `1ea69078abe60f6a6cd50736f7064ecde38bed0afc237abac66067fa6ec0d838`; its
 `include_str!` resolved the module at the exact committed runtime source above.
 
-A measured rerun of that same compiled test and source also passed with 1
-passed in 299.10 s. Python `resource.getrusage(RUSAGE_CHILDREN)` measured peak
-Linux child RSS at 214,824 KiB around the test executable. This is one observed
-run measurement, not a bound on memory use.
+Python `resource.getrusage(RUSAGE_CHILDREN)` measured peak Linux child RSS at
+214,824 KiB around the latter test executable. This is one observed run
+measurement, not a bound on memory use.
 
-The regular Twig VM suite remains separately runnable with
-`cargo test -p twig-vm`.
+## Targeted Miri evidence from the former location
+
+Before the test moved, one targeted Miri run exercised only
+`shared_hweb00_http_vectors_replay_through_twigvm` in the former
+`twig-vm/tests/hweb24_http09.rs` location. From `code/packages/rust`, the exact
+command was:
+
+```sh
+MIRIFLAGS=-Zmiri-ignore-leaks CARGO_INCREMENTAL=0 RUST_BACKTRACE=1 cargo +nightly-2026-11-10 miri test --locked -p twig-vm --test hweb24_http09 shared_hweb00_http_vectors_replay_through_twigvm -- --exact
+```
+
+It passed 1 test, filtered 3, in 4,238.22 s (about 71 minutes), with an
+existing integer-to-pointer warning. The test and Twig-source bytes match the
+SHA-256 values above. This records that targeted test only; it is not a result
+from the canonical `code/scripts/miri-twig-vm.sh` suite or a Miri run of the
+dedicated host package. The test moved because its measured shared-vector
+replay takes about 71 minutes under targeted Miri, and recurring interpreter
+checks should retain that scope outside the canonical `twig-vm` Miri run.
+
+The canonical TwigVM Miri script remains separately runnable with
+`bash code/scripts/miri-twig-vm.sh`; this receipt makes no result claim for it.

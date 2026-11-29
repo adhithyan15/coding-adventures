@@ -20,3 +20,22 @@ To evaluate the source through the Rust VM from a Rust package, load
 Twig source to `twig_vm::TwigVM::run`. For example, an address is represented
 as an integer list such as `(cons 47 (cons 120 nil))`; the returned value is
 the tagged integer list described above.
+
+## Verification host
+
+The test-only Rust package [`historical-web-twig`](../../rust/historical-web-twig/README.md)
+runs this same source through `TwigVM::run` and checks it against an independent
+byte oracle. From `code/packages/rust`, run the ordinary suite with:
+
+```sh
+cargo +1.100.0 test --locked -p historical-web-twig --test hweb24_http09
+```
+
+The larger short-domain sweep is opt-in:
+
+```sh
+cargo +1.100.0 test --locked -p historical-web-twig --test hweb24_http09 exhaustive_short_domains -- --ignored --exact
+```
+
+The [HWEB24 verification receipt](verification/README.md) records the bounded
+native sweeps and the targeted Miri evidence from the test's former location.

@@ -11,12 +11,12 @@ TwigVM. The module does not call a host parser or perform I/O.
 The dedicated Rust test host is the Cargo package `historical-web-twig` at
 `code/packages/rust/historical-web-twig`. It executes the same checked-in Twig
 module through `TwigVM::run`; it is a host for verification, not a second
-HTTP/0.9 implementation. Its HWEB24 integration assurance uses the exact Rust
-test source currently tracked at
-`code/packages/rust/twig-vm/tests/hweb24_http09.rs`, SHA-256
-`1ea69078abe60f6a6cd50736f7064ecde38bed0afc237abac66067fa6ec0d838`. The
-test's source input is the HWEB24 module named above, and its oracle is
-independent of the Twig implementation.
+HTTP/0.9 implementation. Its integration-test commands and bounded assurance
+receipt are documented in the host package README and the
+[HWEB24 verification receipt](../packages/twig/historical-web/verification/README.md).
+The host executes the source module named above and compares results with an
+independent oracle; its verification details can evolve without changing this
+profile contract.
 
 ## Public source API
 
