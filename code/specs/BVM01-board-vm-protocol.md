@@ -134,6 +134,14 @@ At most one request may be in flight on boards that do not advertise
 `transport.pipelining`. Hosts must assume no pipelining until the capability is
 reported.
 
+Host clients accept a command result only from a frame marked
+`FLAG_IS_RESPONSE`, and require the expected request id and message type. An
+error result must also carry `FLAG_IS_ERROR_RESPONSE`, use message type `ERROR`,
+and contain an `ErrorPayload.request_id` equal to both the outer frame id and
+the outstanding request id. A response whose transport-reported byte count is
+larger than the provided response buffer is rejected before slicing or frame
+decoding. Each failure is surfaced as a typed client error.
+
 ## Message Types
 
 | Type | Name | Direction | Payload |
@@ -295,6 +303,13 @@ open_handles: u8
 return_count: uleb128
 returns: Value[return_count]
 ```
+
+The declared return count is untrusted. Before allocating return-value storage,
+a host client checks that the count is representable as a host index and no
+greater than the remaining encoded report bytes, since each `Value` consumes at
+least its one-byte tag. A count that cannot fit in the payload or a fallible
+reservation failure returns a typed client error; the count alone must never
+cause an unbounded allocation.
 
 Status:
 
