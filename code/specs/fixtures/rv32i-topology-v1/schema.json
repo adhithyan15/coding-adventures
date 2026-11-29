@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rv32i-pipeline-topology-input-v1",
+  "title": "Bounded RV32I pipeline-topology input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "entry_pc",
+    "program_bytes_hex",
+    "register_count",
+    "initial_registers",
+    "ram_bytes",
+    "initial_ram_fill",
+    "max_cycles",
+    "topologies",
+    "expected_retired_pcs",
+    "expected_halt_pc",
+    "expected_registers",
+    "expected_memory_bytes_hex",
+    "expected_data_memory_requests"
+  ],
+  "properties": {
+    "schema": { "const": "rv32i-pipeline-topology-input-v1" },
+    "id": { "const": "register-only-four-vs-classic-five" },
+    "entry_pc": { "const": 0 },
+    "program_bytes_hex": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{8})+$",
+      "const": "930070001301b0007300000013000000130000001300000013000000"
+    },
+    "register_count": { "const": 32 },
+    "initial_registers": {
+      "type": "array",
+      "minItems": 32,
+      "maxItems": 32,
+      "items": { "const": 0 }
+    },
+    "ram_bytes": { "const": 64 },
+    "initial_ram_fill": { "const": 0 },
+    "max_cycles": { "const": 16 },
+    "topologies": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "execution_width",
+            "stages",
+            "expected_retirement_cycles",
+            "expected_total_cycles",
+            "expected_stall_cycles",
+            "expected_flush_cycles"
+          ],
+          "properties": {
+            "id": { "const": "register-only-four-stage" },
+            "execution_width": { "const": 1 },
+            "stages": {
+              "const": [
+                { "name": "IF", "category": "fetch" },
+                { "name": "ID", "category": "decode" },
+                { "name": "EX", "category": "execute" },
+                { "name": "WB", "category": "writeback" }
+              ]
+            },
+            "expected_retirement_cycles": { "const": [4, 5, 6] },
+            "expected_total_cycles": { "const": 6 },
+            "expected_stall_cycles": { "const": 0 },
+            "expected_flush_cycles": { "const": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "execution_width",
+            "stages",
+            "expected_retirement_cycles",
+            "expected_total_cycles",
+            "expected_stall_cycles",
+            "expected_flush_cycles"
+          ],
+          "properties": {
+            "id": { "const": "classic-five-stage" },
+            "execution_width": { "const": 1 },
+            "stages": {
+              "const": [
+                { "name": "IF", "category": "fetch" },
+                { "name": "ID", "category": "decode" },
+                { "name": "EX", "category": "execute" },
+                { "name": "MEM", "category": "memory" },
+                { "name": "WB", "category": "writeback" }
+              ]
+            },
+            "expected_retirement_cycles": { "const": [5, 6, 7] },
+            "expected_total_cycles": { "const": 7 },
+            "expected_stall_cycles": { "const": 0 },
+            "expected_flush_cycles": { "const": 0 }
+          }
+        }
+      ],
+      "items": false
+    },
+    "expected_retired_pcs": { "const": [0, 4, 8] },
+    "expected_halt_pc": { "const": 8 },
+    "expected_registers": {
+      "type": "array",
+      "minItems": 32,
+      "maxItems": 32,
+      "prefixItems": [
+        { "const": 0 },
+        { "const": 7 },
+        { "const": 11 }
+      ],
+      "items": { "const": 0 }
+    },
+    "expected_memory_bytes_hex": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{2}){64}$",
+      "const": "930070001301b0007300000013000000130000001300000013000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "expected_data_memory_requests": { "const": 0 }
+  }
+}
