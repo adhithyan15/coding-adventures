@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from "node:net";
 import { BoardVmError } from "./errors.js";
-import { requireInteger, requireObjectFields, requireString } from "./validation.js";
+import { isUint8Array, requireInteger, requireObjectFields, requireString } from "./validation.js";
 
 export interface ByteTransport {
   write(bytes: Uint8Array): Promise<void>;
@@ -17,13 +17,27 @@ export interface TcpTarget {
 
 export async function connectTcp(target: TcpTarget): Promise<ByteTransport> {
   const fields = requireObjectFields(target, ["host", "port"], "TCP target", ["host", "port", "connectTimeoutMs", "maxQueuedBytes"]);
+  if (typeof fields.host !== "string") throw new BoardVmError("InvalidField", "host must be a string");
+  if (fields.host.length === 0 || fields.host.length > 253) {
+    throw new BoardVmError("InvalidField", "host must be an explicit DNS name or IP address without whitespace or path syntax");
+  }
   const host = requireString(fields.host, "host");
-  if (host.length === 0 || host.length > 253 || /[\u0000-\u0020/\\]/u.test(host)) {
+  if (/[\u0000-\u0020/\\]/u.test(host)) {
     throw new BoardVmError("InvalidField", "host must be an explicit DNS name or IP address without whitespace or path syntax");
   }
   const port = requireInteger(fields.port, 1, 65535, "port");
-  const connectTimeoutMs = requireInteger(fields.connectTimeoutMs ?? 1500, 1, 60_000, "connectTimeoutMs");
-  const maxQueuedBytes = requireInteger(fields.maxQueuedBytes ?? 8192, 1, 1_048_576, "maxQueuedBytes");
+  const connectTimeoutMs = requireInteger(
+    fields.connectTimeoutMs === undefined ? 1500 : fields.connectTimeoutMs,
+    1,
+    60_000,
+    "connectTimeoutMs",
+  );
+  const maxQueuedBytes = requireInteger(
+    fields.maxQueuedBytes === undefined ? 8192 : fields.maxQueuedBytes,
+    1,
+    1_048_576,
+    "maxQueuedBytes",
+  );
 
   const socket = createConnection({ host, port });
   socket.setNoDelay(true);
@@ -77,7 +91,7 @@ class TcpSocketTransport implements ByteTransport {
 
   write(bytes: Uint8Array): Promise<void> {
     if (this.closed || this.ended || this.terminalError) return Promise.reject(this.unavailableError());
-    if (!(bytes instanceof Uint8Array)) return Promise.reject(new BoardVmError("InvalidField", "transport write expects Uint8Array"));
+    if (!isUint8Array(bytes)) return Promise.reject(new BoardVmError("InvalidField", "transport write expects Uint8Array"));
     return new Promise((resolve, reject) => {
       this.socket.write(bytes, (error?: Error | null) => {
         if (error) reject(new BoardVmError("TransportFailure", "TCP write failed", undefined, { cause: error }));

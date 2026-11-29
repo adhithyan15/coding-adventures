@@ -167,6 +167,37 @@ test("TCP session validates local session options before opening a connection", 
   }));
 });
 
+test("TCP option nulls and HELLO size failures are rejected before any dial", async () => {
+  let accepted = 0;
+  const server = createServer((socket) => {
+    accepted += 1;
+    socket.destroy();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = {
+    host: "127.0.0.1",
+    port: address.port,
+    hostName: "typescript-client",
+    hostNonce: 1,
+  };
+  try {
+    for (const option of ["requestTimeoutMs", "maxFramePayload", "connectTimeoutMs", "maxQueuedBytes"]) {
+      await expectCode("InvalidField", BoardVmSession.connectTcp({ ...base, [option]: null }));
+    }
+    await expectCode("PayloadTooLarge", BoardVmSession.connectTcp({ ...base, hostName: "é", maxFramePayload: 8 }));
+    await expectCode("PayloadTooLarge", BoardVmSession.connectTcp({
+      ...base,
+      hostName: "x".repeat(4090),
+    }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(accepted, 0);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("runtime option validation rejects inherited, accessor, and coerced values", async () => {
   const transport = fake();
   await expectCode("InvalidField", BoardVmSession.connect(transport, { ...options, hostNonce: "7" }));
@@ -177,6 +208,8 @@ test("runtime option validation rejects inherited, accessor, and coerced values"
   const accessor = { hostNonce: 1 };
   Object.defineProperty(accessor, "hostName", { get() { throw new Error("must not evaluate"); }, enumerable: true });
   await expectCode("InvalidField", BoardVmSession.connect(transport, accessor));
+  await expectCode("InvalidField", BoardVmSession.connect(transport, { ...options, requestTimeoutMs: null }));
+  await expectCode("InvalidField", BoardVmSession.connect(transport, { ...options, maxFramePayload: null }));
   assert.equal(transport.writes.length, 0);
 });
 
@@ -230,6 +263,18 @@ test("malformed PONG payload and unsolicited frame bytes close the session", asy
   });
   await t.test("empty transport chunk", async () => {
     const transport = fake((request) => request.messageType === MESSAGE_PING ? [new Uint8Array()] : [defaultReply(request)]);
+    const session = await BoardVmSession.connect(transport, options);
+    await expectCode("TransportFailure", session.ping(1));
+    assert.equal(transport.closed, true);
+  });
+  await t.test("unbranded typed-array proxy chunk", async () => {
+    const transport = fake((request) => {
+      if (request.messageType !== MESSAGE_PING) return [defaultReply(request)];
+      return [new Proxy(defaultReply(request), {})];
+    });
+    transport.push = function (bytes) {
+      this.queued.push(bytes);
+    };
     const session = await BoardVmSession.connect(transport, options);
     await expectCode("TransportFailure", session.ping(1));
     assert.equal(transport.closed, true);

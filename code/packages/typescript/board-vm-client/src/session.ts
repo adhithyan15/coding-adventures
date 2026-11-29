@@ -17,6 +17,7 @@ import {
   requireSessionFrameLimit,
   requireString,
   requireU32,
+  isUint8Array,
 } from "./validation.js";
 
 export const MESSAGE_HELLO = 0x01;
@@ -201,7 +202,7 @@ export class BoardVmSession {
     for (;;) {
       const chunk = await this.transport.read();
       if (chunk === null) throw new BoardVmError("InputTooShort", "transport reached EOF before a complete frame");
-      if (!(chunk instanceof Uint8Array) || chunk.length === 0) {
+      if (!isUint8Array(chunk) || chunk.length === 0) {
         throw new BoardVmError("TransportFailure", "transport returned an empty or invalid byte chunk");
       }
       if (chunk.length > encoded.length) throw new BoardVmError("PayloadTooLarge", "transport chunk exceeds maximum frame size");
@@ -251,10 +252,32 @@ function validateSessionOptions(options: SessionOptions): {
     "session options",
     ["hostName", "hostNonce", "requestTimeoutMs", "maxFramePayload"],
   );
+  const maxPayload = requireSessionFrameLimit(
+    fields.maxFramePayload === undefined ? DEFAULT_MAX_FRAME_PAYLOAD : fields.maxFramePayload,
+  );
+  if (typeof fields.hostName !== "string") throw new BoardVmError("InvalidField", "hostName must be a string");
+  if (fields.hostName.length > maxPayload - 7) {
+    throw new BoardVmError("PayloadTooLarge", "HELLO hostName cannot fit in maxFramePayload");
+  }
+  const hostName = requireString(fields.hostName, "hostName");
+  const hostNonce = requireU32(fields.hostNonce, "hostNonce");
+  // Preflight the complete typed payload, including its ULEB length prefix and
+  // fixed fields, before an explicit TCP target is ever opened.
+  encodeHello({
+    minVersion: PROTOCOL_VERSION,
+    maxVersion: PROTOCOL_VERSION,
+    hostName,
+    hostNonce,
+  }, maxPayload);
   return {
-    hostName: requireString(fields.hostName, "hostName"),
-    hostNonce: requireU32(fields.hostNonce, "hostNonce"),
-    timeoutMs: requireInteger(fields.requestTimeoutMs ?? 1000, 1, 60_000, "requestTimeoutMs"),
-    maxPayload: requireSessionFrameLimit(fields.maxFramePayload ?? DEFAULT_MAX_FRAME_PAYLOAD),
+    hostName,
+    hostNonce,
+    timeoutMs: requireInteger(
+      fields.requestTimeoutMs === undefined ? 1000 : fields.requestTimeoutMs,
+      1,
+      60_000,
+      "requestTimeoutMs",
+    ),
+    maxPayload,
   };
 }

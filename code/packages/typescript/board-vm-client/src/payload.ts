@@ -1,7 +1,7 @@
 import { BoardVmError } from "./errors.js";
 import { decodeUleb128, encodeUleb128 } from "./codec.js";
 import { DEFAULT_MAX_FRAME_PAYLOAD } from "./validation.js";
-import { requireByte, requireFrameLimit, requireObjectFields, requireString, requireU16, requireU32 } from "./validation.js";
+import { assertUint8Array, requireByte, requireFrameLimit, requireObjectFields, requireString, requireU16, requireU32 } from "./validation.js";
 
 const encoder = new TextEncoder();
 const fatalDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -116,8 +116,9 @@ export function decodePong(input: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAY
 }
 
 function encodeString(value: unknown, label: string, maxBytes: number): Uint8Array {
+  if (typeof value !== "string") throw new BoardVmError("InvalidField", `${label} must be a string`);
+  if (value.length > maxBytes) throw new BoardVmError("PayloadTooLarge", `${label} exceeds maxFramePayload`);
   const text = requireString(value, label);
-  if (text.length > maxBytes) throw new BoardVmError("PayloadTooLarge", `${label} exceeds maxFramePayload`);
   const bytes = encoder.encode(text);
   if (bytes.length > maxBytes) throw new BoardVmError("PayloadTooLarge", `${label} exceeds maxFramePayload`);
   return bytes;
@@ -150,7 +151,7 @@ class PayloadReader {
   private offset = 0;
 
   constructor(private readonly input: Uint8Array, maxPayload: number) {
-    if (!(input instanceof Uint8Array)) throw new BoardVmError("InvalidField", "payload must be a Uint8Array");
+    assertUint8Array(input, "payload");
     const max = requireFrameLimit(maxPayload);
     if (input.length > max) throw new BoardVmError("PayloadTooLarge", "payload exceeds maxFramePayload");
   }

@@ -39,7 +39,13 @@ export function maxCobsEncodedLength(inputLength: number): number {
   if (!Number.isSafeInteger(inputLength) || inputLength < 0) {
     throw new BoardVmError("InvalidField", "inputLength must be a nonnegative safe integer");
   }
-  return inputLength + Math.floor(inputLength / 254) + 1;
+  const maximum = inputLength === 0
+    ? 1
+    : inputLength + Math.floor((inputLength - 1) / 254) + 1;
+  if (!Number.isSafeInteger(maximum)) {
+    throw new BoardVmError("InvalidField", "encoded COBS length exceeds the safe integer range");
+  }
+  return maximum;
 }
 
 export function encodeUleb128(value: number): Uint8Array {
@@ -96,13 +102,14 @@ export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX
   requireInteger(maximum, 0, maxCobsEncodedLength(MAX_RAW_FRAME_BYTES), "maximum");
   if (input.length > MAX_RAW_FRAME_BYTES) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the maximum frame size");
   const bound = maxCobsEncodedLength(input.length);
-  if (bound > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
   const out = new Uint8Array(bound);
   let readIndex = 0;
   let writeIndex = 1;
   let codeIndex = 0;
   let code = 1;
+  let endedWithFullBlock = false;
   while (readIndex < input.length) {
+    endedWithFullBlock = false;
     const byte = input[readIndex]!;
     if (byte === 0) {
       out[codeIndex] = code;
@@ -120,11 +127,14 @@ export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX
         codeIndex = writeIndex;
         writeIndex += 1;
         code = 1;
+        endedWithFullBlock = true;
       }
     }
   }
-  out[codeIndex] = code;
-  return out.slice(0, writeIndex);
+  if (!endedWithFullBlock) out[codeIndex] = code;
+  const encodedLength = endedWithFullBlock ? writeIndex - 1 : writeIndex;
+  if (encodedLength > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
+  return out.slice(0, encodedLength);
 }
 
 export function cobsDecode(input: Uint8Array, maximum = MAX_RAW_FRAME_BYTES): Uint8Array {
@@ -182,21 +192,23 @@ export function encodeRawFrame(frame: Omit<Frame, "version">, maxPayload = DEFAU
 export function decodeRawFrame(input: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Frame {
   const limit = requireFrameLimit(maxPayload);
   assertUint8Array(input, "input");
-  if (input.length < 8) throw new BoardVmError("InputTooShort", "raw frame is shorter than its header and CRC");
-  if (input.length > 5 + 5 + limit + FRAME_CRC_BYTES) {
+  const raw = new Uint8Array(input.length);
+  Uint8Array.prototype.set.call(raw, input);
+  if (raw.length < 8) throw new BoardVmError("InputTooShort", "raw frame is shorter than its header and CRC");
+  if (raw.length > 5 + 5 + limit + FRAME_CRC_BYTES) {
     throw new BoardVmError("PayloadTooLarge", "raw frame exceeds maxFramePayload");
   }
-  const crcOffset = input.length - FRAME_CRC_BYTES;
-  const expectedCrc = readU16LE(input, crcOffset);
-  const actualCrc = crc16CcittFalse(input.subarray(0, crcOffset));
+  const crcOffset = raw.length - FRAME_CRC_BYTES;
+  const expectedCrc = readU16LE(raw, crcOffset);
+  const actualCrc = crc16CcittFalse(raw.subarray(0, crcOffset));
   if (expectedCrc !== actualCrc) throw new BoardVmError("BadCrc", "raw frame CRC does not match");
-  const version = input[0]!;
+  const version = raw[0]!;
   if (version !== PROTOCOL_VERSION) throw new BoardVmError("UnsupportedVersion", `unsupported protocol version ${version}`, version);
-  const flags = input[1]!;
+  const flags = raw[1]!;
   validateFlags(flags);
-  const messageType = input[2]!;
-  const requestId = readU16LE(input, 3);
-  const length = decodeUleb128(input.subarray(5, crcOffset), 0);
+  const messageType = raw[2]!;
+  const requestId = readU16LE(raw, 3);
+  const length = decodeUleb128(raw.subarray(5, crcOffset), 0);
   if (length.value > limit) {
     throw new BoardVmError("PayloadTooLarge", "declared payload exceeds maxFramePayload");
   }
@@ -209,7 +221,7 @@ export function decodeRawFrame(input: Uint8Array, maxPayload = DEFAULT_MAX_FRAME
     flags,
     messageType,
     requestId,
-    payload: input.slice(payloadOffset, crcOffset),
+    payload: raw.slice(payloadOffset, crcOffset),
   };
 }
 

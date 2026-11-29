@@ -24,6 +24,7 @@ import {
   encodeRawFrame,
   encodeWireFrame,
   encodeUleb128,
+  maxCobsEncodedLength,
 } from "../dist/index.js";
 
 const bytes = (hex) => Uint8Array.from(hex.match(/../g)?.map((part) => Number.parseInt(part, 16)) ?? []);
@@ -64,6 +65,36 @@ test("bounded ULEB decoder classifies every single-byte prefix and fixed boundar
   expectCode("InvalidField", () => decodeUleb128(bytes("01"), 2));
 });
 
+test("ULEB fifth byte accepts only the bounded u32 payload bits without continuation", () => {
+  const prefix = [0xff, 0xff, 0xff, 0xff];
+  for (let finalByte = 0; finalByte <= 0xff; finalByte += 1) {
+    const input = Uint8Array.from([...prefix, finalByte]);
+    if (finalByte <= 0x0f) {
+      const expected = prefix.reduce(
+        (value, byte, index) => value + BigInt(byte & 0x7f) * 128n ** BigInt(index),
+        BigInt(finalByte & 0x7f) * 128n ** 4n,
+      );
+      assert.deepEqual(decodeUleb128(input), { value: Number(expected), bytesRead: 5 });
+    } else {
+      expectCode("UlebOverflow", () => decodeUleb128(input));
+    }
+  }
+});
+
+test("COBS maximum length is itself a safe integer at its exact boundary", () => {
+  const safeMax = BigInt(Number.MAX_SAFE_INTEGER);
+  const encodedLength = (length) => length === 0n ? 1n : length + (length - 1n) / 254n + 1n;
+  let low = 0n;
+  let high = safeMax;
+  while (low < high) {
+    const middle = (low + high + 1n) >> 1n;
+    if (encodedLength(middle) <= safeMax) low = middle;
+    else high = middle - 1n;
+  }
+  assert.equal(maxCobsEncodedLength(Number(low)), Number(encodedLength(low)));
+  expectCode("InvalidField", () => maxCobsEncodedLength(Number(low + 1n)));
+});
+
 test("COBS covers empty, zero, nonzero, and embedded-zero independent vectors", () => {
   const cases = [
     ["", "01"],
@@ -86,6 +117,20 @@ test("COBS covers empty, zero, nonzero, and embedded-zero independent vectors", 
     const encoded = cobsEncode(input);
     assert.equal(encoded[0], length <= 253 ? length + 1 : 0xff);
     assert.deepEqual(cobsDecode(encoded), input);
+  }
+
+  const run = Uint8Array.from({ length: 508 }, (_, index) => (index % 254) + 1);
+  const casesAtFullBlock = [
+    [run.slice(0, 254), Uint8Array.from([0xff, ...run.slice(0, 254)])],
+    [run, Uint8Array.from([0xff, ...run.slice(0, 254), 0xff, ...run.slice(254)])],
+    [Uint8Array.from([0, ...run.slice(0, 254)]), Uint8Array.from([1, 0xff, ...run.slice(0, 254)])],
+    [Uint8Array.from([0, ...run]), Uint8Array.from([1, 0xff, ...run.slice(0, 254), 0xff, ...run.slice(254)])],
+  ];
+  for (const [input, expected] of casesAtFullBlock) {
+    assert.ok(maxCobsEncodedLength(input.length) >= expected.length);
+    assert.deepEqual(cobsEncode(input), expected);
+    assert.deepEqual(cobsEncode(input, expected.length), expected);
+    assert.deepEqual(cobsDecode(expected), input);
   }
 });
 
@@ -118,6 +163,15 @@ test("all strict wire truncations and raw truncations are rejected", () => {
   for (let length = 0; length < raw.length; length += 1) {
     expectCode(length < 8 ? "InputTooShort" : "BadCrc", () => decodeRawFrame(raw.slice(0, length)));
   }
+});
+
+test("raw decoding snapshots Buffer bytes before checking CRC and returning payload", () => {
+  const source = Buffer.from("01010134120a01010362766dcdab34121949", "hex");
+  const decoded = decodeRawFrame(source);
+  const originalPayload = decoded.payload.slice();
+  source.fill(0xff);
+  assert.deepEqual(decoded.payload, originalPayload);
+  assert.deepEqual(decoded.payload, bytes("01010362766dcdab3412"));
 });
 
 test("frame rejects invalid CRC, flags, version, and exact payload length", () => {
@@ -158,6 +212,16 @@ test("typed payload codecs preserve BOM and reject malformed UTF-8 and field coe
   expectCode("InputTooShort", () => decodeHello(Uint8Array.of(1)));
   expectCode("InputTooShort", () => decodeHello(Uint8Array.of(1, 1, 2, 65, 0)));
   expectCode("PayloadTooLarge", () => encodeHello({ minVersion: 1, maxVersion: 1, hostName: "ab", hostNonce: 0 }, 8));
+});
+
+test("revoked proxies and unbranded typed-array proxies become typed input errors", () => {
+  const arrayProxy = Proxy.revocable([], {});
+  arrayProxy.revoke();
+  expectCode("InvalidField", () => encodeHello(arrayProxy.proxy));
+
+  const bytesProxy = Proxy.revocable(Uint8Array.of(1, 2, 3), {});
+  bytesProxy.revoke();
+  expectCode("InvalidField", () => decodeRawFrame(bytesProxy.proxy));
 });
 
 test("the response flag value is exactly the BVM01 response bit", () => {

@@ -1,4 +1,5 @@
 import { BoardVmError } from "./errors.js";
+import { types as utilTypes } from "node:util";
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_U8 = 0xff;
@@ -55,7 +56,11 @@ export function requireString(value: unknown, label: string): string {
 }
 
 export function assertUint8Array(value: unknown, label: string): asserts value is Uint8Array {
-  if (!(value instanceof Uint8Array)) throw new BoardVmError("InvalidField", `${label} must be a Uint8Array`);
+  if (!isUint8Array(value)) throw new BoardVmError("InvalidField", `${label} must be a Uint8Array`);
+}
+
+export function isUint8Array(value: unknown): value is Uint8Array {
+  return utilTypes.isUint8Array(value);
 }
 
 export function requireObjectFields(
@@ -64,10 +69,11 @@ export function requireObjectFields(
   label: string,
   allowedFields: readonly string[] = requiredFields,
 ): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  if (value === null || typeof value !== "object") {
     throw new BoardVmError("InvalidField", `${label} must be a plain record`);
   }
   try {
+    if (Array.isArray(value)) throw new BoardVmError("InvalidField", `${label} must be a plain record`);
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) {
       throw new BoardVmError("InvalidField", `${label} must not inherit fields`);
