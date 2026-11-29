@@ -58,7 +58,7 @@ nodeAt :: HtmlDocument -> Int -> Maybe HtmlNode
 attributeAt :: HtmlDocument -> Int -> Maybe HtmlAttribute
 ```
 
-HTTP functions operate on strict `ByteString` octets. Encoding accepts a
+HTTP functions operate on strict `ByteString` octets. Returned byte strings are detached values and do not retain a slice of a caller's backing buffer. Encoding accepts a
 nonempty address of printable ASCII octets `0x21..0x7e` and emits exactly
 `GET SP address CRLF`. Parsing accepts exactly one `GET SP address` line
 terminated by LF or CRLF and returns its address verbatim. Response decoding
