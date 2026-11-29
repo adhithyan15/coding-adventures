@@ -327,6 +327,43 @@ func TestEraseInvalidCutIsLowerRefusalAfterQualification(t *testing.T) {
 	}
 }
 
+func TestEraseActiveEvacuationRefusalPrecedesInvalidCut(t *testing.T) {
+	f := makeFixture(t, ftlcheckpointlayout.BankB)
+	active, err := f.device.BeginEvacuation(0)
+	if err != nil {
+		t.Fatalf("begin evacuation on stale displaced lead: %v", err)
+	}
+	before := active.Snapshot()
+	beforeMedia, err := active.ObserveMedia()
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeProgress, beforeActive := active.EvacuationProgress()
+	if !beforeActive || beforeProgress.Block != 0 {
+		t.Fatalf("evacuation fence not active on target lead: %+v active=%t", beforeProgress, beforeActive)
+	}
+	qualification, err := ftlcheckpointdisplacedleadqualification.Qualify(active, f.metadata, f.ledger, f.profile, f.a, f.b)
+	if err != nil {
+		t.Fatalf("active target still qualifies before lower refusal: %v", err)
+	}
+	badCut := ftlnandrelocation.EraseCut{Kind: nandblockerasecuts.AfterPrefix, PrefixPages: int(ppb)}
+	latest, result, eraseErr := Erase(active, f.metadata, f.ledger, f.profile, f.a, f.b, badCut)
+	if eraseErr != ftlnandrelocation.ErrEvacuationActive {
+		t.Fatalf("active evacuation must precede invalid cut: %v", eraseErr)
+	}
+	if result != (Result{Qualification: qualification, Attempted: true}) {
+		t.Fatalf("active refusal result=%#v want retained qualification and attempted zero receipt", result)
+	}
+	gotMedia, err := latest.ObserveMedia()
+	if err != nil || !reflect.DeepEqual(latest.Snapshot(), before) || !reflect.DeepEqual(gotMedia, beforeMedia) {
+		t.Fatalf("active refusal changed media/map: err=%v", err)
+	}
+	gotProgress, gotActive := latest.EvacuationProgress()
+	if !gotActive || gotProgress != beforeProgress || !reflect.DeepEqual(active.Snapshot(), before) {
+		t.Fatalf("active refusal changed evacuation state: got=%+v active=%t want=%+v", gotProgress, gotActive, beforeProgress)
+	}
+}
+
 func TestEraseQualificationRefusalsAreAtomic(t *testing.T) {
 	t.Run("incomplete predecessor lead", func(t *testing.T) {
 		f := makeFixture(t, ftlcheckpointlayout.BankA)
