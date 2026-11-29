@@ -148,9 +148,11 @@ sample or narrow the oracle domain.
 The contract package owns compact model-level lemmas in `warrant/lemmas.part`;
 each lemma has its own admitted mutant, and `vos-link check-contract` evaluates
 the lemma and mutant over the full binder domain. Independent controls establish
-that `lowest` is below every free id (rather than comparing it only with itself),
-that `put` changes only the indexed bit (rather than relying on the same helper
-used by the abstract transitions), and that `Id(255)` is rejected explicitly.
+that the policy relation implies safety for `Empty` and every `Id` byte (using
+an explicit Boolean tag, not a sentinel), that `lowest` is below every free id
+(rather than comparing it only with itself), that `put` changes only the
+indexed bit (rather than relying on the same helper used by the abstract
+transitions), and that `Id(255)` is rejected explicitly.
 The configuration lemma ties
 `contract.vos`'s `B = 8` to the Warrant range predicate and is also tested by the
 tool-generated `B = 7` and `B = 9` configuration mutants.
@@ -169,10 +171,12 @@ control.
 
 These 64 claims are **implementation obligations**, not contract model lemmas.
 `vos-link check-contract` type-checks their part but does not evaluate them or
-report their case counts. The 16,777,216 total is binder-product arithmetic,
-not a measured run. C01a must run the generated evidence, verify each measured
-claim stays within budget, and report the counts. The compact contract lemmas
-and their mutants are evaluated by C01c; their measured counts alone appear in
+report their case counts. The any-tier part also binds abstraction over every
+built pool state and every oracle value (`alpha_build_with_oracle`, 65,536
+binder assignments). The 16,777,216 total is binder-product arithmetic, not a
+measured run. C01a must run the generated evidence, verify each measured claim
+stays within budget, and report the counts. The compact contract lemmas and
+their mutants are evaluated by C01c; their measured counts alone appear in
 `warrant/lemmas.table`.
 
 ---
