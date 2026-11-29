@@ -15,13 +15,13 @@ text child. This narrow list profile leaves HWEB00 and HWEB06 unchanged.
 
 ## Accepted source
 
-The input must be a Python `str`; another type raises `TypeError`. The complete
+The input must be a Python `str`. Another type raises `TypeError`. The complete
 source has CRLF replaced with LF before scanning. The scanner is iterative and
 linear. It recognizes only exact `<UL>`, `</UL>`, `<OL>`, `</OL>`, `<LI>`, and
 `</LI>` spellings, with ASCII case-insensitive tag letters. Whitespace,
 attributes, self-closing forms, comments, declarations, inline tags, and all
 other markup are unsupported. A malformed or unsupported string raises
-`ValueError`; parsing is atomic and returns no partial tree. Exception message
+`ValueError`. Parsing is atomic and returns no partial tree. Exception message
 wording is not part of the API.
 
 Exactly one root list is required. Its opening tag determines the matching
@@ -36,14 +36,14 @@ whitespace is accepted. Every item requires a start tag, and the content
 between item boundaries is text only. A raw `<` inside an item must begin one
 of the six recognized list tags or the call fails. No list nesting is
 accepted, even though the RFC DTD permits nested lists as block content. An
-item may be empty; the DTD requires one or more items in a list, while
+item may be empty. The DTD requires one or more items in a list, while
 `%flow` allows an item to contain no content.
 
 An item end tag may be omitted. An open `li` ends at an explicit `</LI>`, the
 next `<LI>`, or the matching root `</UL>`/`</OL>`. A list end tag is required
 and must match the root kind. A list end closes its current open item first.
 EOF while the root list is open is invalid, even when an item was explicitly
-closed. An explicit `</LI>` must match an open item; stray or repeated item
+closed. An explicit `</LI>` must match an open item. Stray or repeated item
 ends, an item outside the list, an empty list, and a mismatched list end are
 invalid.
 
@@ -56,12 +56,12 @@ Adjacent text is coalesced into its single child string.
 The archived lower-case `&lt;`, `&gt;`, and `&amp;` references decode once in
 item text, using HWEB00's shared decoder. Unknown and differently cased
 references remain literal. Decoded characters are text and are not parsed
-again as markup. Whole-source CRLF normalization is a teaching convention;
-this profile does not perform display-time whitespace processing.
+again as markup. Whole-source CRLF normalization is a teaching convention.
+This profile does not perform display-time whitespace processing.
 
 ## RFC 1866 context and deliberate limits
 
-RFC 1866 section 5.6.1 describes UL as a sequence of LI items; section 5.6.2
+RFC 1866 section 5.6.1 describes UL as a sequence of LI items. Section 5.6.2
 does the same for OL and illustrates list items without explicit `</LI>` tags.
 The section 9.1 DTD declares
 `<!ELEMENT (OL|UL) - - (LI)+>`: both list tags are required and each list has
@@ -79,7 +79,7 @@ sections 5.6.1–5.6.2 and 9.1.
 ## Historical comparisons
 
 For `<UL><LI>One<LI>Two</UL>`, HWEB26 and HWEB00 produce an unordered list
-with two items. HWEB26 requires the list end tag; HWEB00's recovery profile
+with two items. HWEB26 requires the list end tag. HWEB00's recovery profile
 closes open elements at EOF. For `<OL><LI>One<LI>Two</OL>`, HWEB26 preserves
 the ordered list. HWEB00 does not recognize `ol` and skips that tag while
 retaining its recognized `li` elements. HWEB06 is a P/H1-only slice and
@@ -108,5 +108,5 @@ closure, required and matching list ends, nonempty-list enforcement, one-root
 scope, and EOF behavior. Source-linked cases should compare exact trees for
 both UL and OL, empty items, whitespace ownership, CRLF, entity one-pass
 behavior, case folding, and atomic `TypeError`/`ValueError` outcomes. The
-existing HWEB00 parser and XML01 parser provide distinct comparison cases; they
-are not used as HWEB26 implementation delegates.
+existing HWEB00 parser and XML01 parser provide distinct comparison cases.
+They are not used as HWEB26 implementation delegates.
