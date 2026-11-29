@@ -406,12 +406,13 @@ tenth universal backend.
 [lang-aot/BUILD](../packages/rust/lang-aot/BUILD) explicitly includes the
 `conformance`, `macsyma_conformance`, `jit_mccarthy`, per-backend lambda/heap,
 and `cargo_archive_path` targets in its first cargo command. Its filtered
-`lang_matrix` inventory uses four additional invocations: 75 safe exact test
+`lang_matrix` inventory uses five additional invocations: 75 safe exact test
 names plus the inventory guard in one harness process, two MacroOct identity
-checks with `--nocapture`, then separate processes for the single-cell
-environment test and complete matrix sweep. The guard compares libtest's
-compiled inventory against the historical substring selectors and exact list.
-Together the commands run 79 behavioral tests plus the guard, without repeating
+checks with `--nocapture`, separate processes for the single-cell environment
+test and complete matrix sweep, and one JVM-helper artifact equivalence test.
+The guard compares libtest's compiled inventory against the historical
+substring selectors and exact list. Together the commands run the 79 existing
+behavioral tests, the guard, and the cache-equivalence test, without repeating
 the trap-kind test.
 
 The complete unfiltered `lang_matrix` target is excluded (VM-025). Frontend
@@ -436,15 +437,41 @@ toolchain flag). The declaration follows the exact pattern
 
 The `lang_matrix` target uses exact test names because the unfiltered target
 includes the known ALGOL exclusion. Keep its selection roster aligned with the
-test inventory: the roster executes 79 behavioral tests plus the inventory
-guard, including the full matrix sweep and the single-cell environment-variable
-test. Those two process-global tests run in separate test processes: the single-cell test
-writes `LANG_MATRIX_ONLY_CELL`, while the full sweep reads it and owns the
-optional report-all panic hook. MacroOct's identity checks retain
-`--nocapture` for their lowering diagnostics. When changing this roster, verify
-each exact name against `cargo test -p lang-aot --test lang_matrix -- --list`
-and check that selection still executes 79 tests; Rust treats an exact filter
-matching zero tests as a successful command.
+test inventory: the roster executes 79 existing behavioral tests, the
+inventory guard, and the cache-equivalence test. It includes the full matrix
+sweep and single-cell environment-variable test. Those two process-global
+tests run in separate test processes: the single-cell test writes
+`LANG_MATRIX_ONLY_CELL`, while the full sweep reads it and owns the optional
+report-all panic hook. MacroOct's identity checks retain `--nocapture` for
+their lowering diagnostics. When changing this roster, verify each exact name
+against `cargo test -p lang-aot --test lang_matrix -- --list` and check that
+the five groups execute 76, 2, 1, 1, and 1 tests respectively; Rust treats an
+exact filter matching zero tests as a successful command.
+
+#### JVM helper classes in the test harness
+
+`run_jvm` uses two closed Java source constants, `BFRuntime` and
+`BasicRuntime`. The `lang-aot/BUILD` runner opts into the cache only through
+`LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21` and declares
+`# needs-toolchain: java`, so the existing CI `needs_java` input provisions
+JDK 21 for this crate.
+Caching is eligible only when `JAVA_HOME` identifies a JDK whose `java` and
+`javac` are the same executables selected by `PATH`, the JDK identity remains
+stable during the test process, and `CLASSPATH`, `JDK_JAVAC_OPTIONS`,
+`JDK_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS`, and `_JAVA_OPTIONS` are absent. The
+cache compiler invocation uses an explicitly empty classpath, disables
+annotation processing, and fixes source encoding to UTF-8. If any profile
+check is ambiguous or unsupported, `run_jvm` uses its existing per-case
+`javac` path.
+
+Cache successful compiled class bytes and relative paths only. Include the
+primary class and all nested `$...class` files; copy those bytes into each
+existing fresh private case directory. `Main.class`, the fresh `java` process,
+stdin wiring, and runtime isolation remain per case. This reuses immutable
+build artifacts without sharing mutable Java runtime state. The selected
+artifact test compares both cached helper families with direct compilation,
+checks nested-class collection, retries after an initializer failure, and
+proves two per-case copies remain independent when one is mutated.
 
 Reproduce the dedicated capstones with:
 
