@@ -1014,7 +1014,10 @@ fn component(label: &str) -> Repo {
         "[package]\nname = \"vos-fixture-contract\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n",
     );
     r.write(&pkg_path("required_capabilities.json"), "{}\n");
-    r.write(&pkg_path("src/lib.rs"), "pub trait T {}\n");
+    r.write(
+        &pkg_path("src/lib.rs"),
+        "#![deny(clippy::arithmetic_side_effects)]\npub trait T {}\n",
+    );
     r.write("code/programs/go/build-tool/repository_inputs.go", ROWS_GO);
     let o = gen_build(&r.pkg(C), None).expect("a verdict");
     assert!(o.findings.is_empty(), "{}", show(&o));
@@ -1061,6 +1064,18 @@ fn a_generated_contract_crate_is_a_component() {
     );
     assert!(r.read(&pkg_path("BUILD")).ends_with("echo mine\n"));
     assert!(cc(&r).findings.is_empty());
+}
+
+#[test]
+fn cc13_applies_to_contract_crates_too() {
+    let r = component("cc13-contract");
+    assert!(cc(&r).findings.is_empty(), "{}", show(&cc(&r)));
+
+    r.write(
+        &pkg_path("src/lib.rs"),
+        "mod nested { #![deny(clippy::arithmetic_side_effects)] }\npub trait T {}\n",
+    );
+    only(&cc(&r), "CC13", "lacks the direct crate-root");
 }
 
 #[test]
