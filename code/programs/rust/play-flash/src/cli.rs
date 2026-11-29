@@ -703,6 +703,11 @@ fn validate_flag_combinations(cfg: &CliConfig) -> Result<(), CliError> {
                 "--demo cannot be combined with --scripted".to_string(),
             ));
         }
+        if cfg.record_stream.is_some() {
+            return Err(CliError::ConflictingModes(
+                "--demo cannot be combined with --record-stream".to_string(),
+            ));
+        }
         if cfg.replay_stream.is_some() {
             return Err(CliError::ConflictingModes(
                 "--demo cannot be combined with --replay-stream".to_string(),
@@ -720,6 +725,11 @@ fn validate_flag_combinations(cfg: &CliConfig) -> Result<(), CliError> {
                 "--mode window cannot be combined with --scripted".to_string(),
             ));
         }
+        if cfg.record_stream.is_some() {
+            return Err(CliError::ConflictingModes(
+                "--mode window cannot be combined with --record-stream".to_string(),
+            ));
+        }
         if cfg.replay_stream.is_some() {
             return Err(CliError::ConflictingModes(
                 "--mode window cannot be combined with --replay-stream".to_string(),
@@ -729,6 +739,11 @@ fn validate_flag_combinations(cfg: &CliConfig) -> Result<(), CliError> {
     if cfg.scripted.is_some() && cfg.replay_stream.is_some() {
         return Err(CliError::ConflictingModes(
             "--scripted cannot be combined with --replay-stream".to_string(),
+        ));
+    }
+    if cfg.frames_explicit && (cfg.scripted.is_some() || cfg.replay_stream.is_some()) {
+        return Err(CliError::ConflictingModes(
+            "--frames cannot be combined with --scripted or --replay-stream".to_string(),
         ));
     }
     Ok(())

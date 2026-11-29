@@ -483,15 +483,19 @@ impl FlashShellHost {
             return Err(ShellError::Cadence(CadenceInputError::StreamFull));
         }
 
-        // 3. Dispatch non-close events and step FlashPlayer.
+        // 3. Snapshot Stage before event dispatch and step FlashPlayer.
         //    Defer CloseRequested/Destroyed until after `player_step_with_clock` succeeds
-        //    so a failing step never leaks `player.close_requested = true`.
+        //    so a failing step never leaks `player.close_requested = true` or Stage mutations.
+        let saved_stage = self.player.player_stage().clone();
         for ev in events {
             if !matches!(
                 ev,
                 WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed { .. }
             ) {
-                let _ = self.player.player_dispatch_window_event(ev)?;
+                if let Err(err) = self.player.player_dispatch_window_event(ev) {
+                    *self.player.player_stage_mut() = saved_stage;
+                    return Err(err.into());
+                }
             }
         }
 
@@ -501,15 +505,22 @@ impl FlashShellHost {
             .round() as usize)
             .clamp(1, self.audio_scratch.len());
 
-        let player_tick = if self.audio_enabled {
+        let step_result = if self.audio_enabled {
             self.player.player_step_with_clock(
                 dt_ns,
                 &mut self.patch_scratch,
                 Some(&mut self.audio_scratch[..samples_per_frame]),
-            )?
+            )
         } else {
             self.player
-                .player_step_with_clock(dt_ns, &mut self.patch_scratch, None)?
+                .player_step_with_clock(dt_ns, &mut self.patch_scratch, None)
+        };
+        let player_tick = match step_result {
+            Ok(tick) => tick,
+            Err(err) => {
+                *self.player.player_stage_mut() = saved_stage;
+                return Err(err.into());
+            }
         };
 
         // 4. Commit all remaining state atomically.
@@ -1038,6 +1049,8 @@ fn run_playback<W: Write>(
             PATCH_SCRATCH_CAPACITY
         ];
         let mut audio_buf = vec![0_i16; AUDIO_RING_CAPACITY];
+        let mut audio_ring: Box<PcmRingBuffer<AUDIO_RING_CAPACITY>> =
+            Box::new(PcmRingBuffer::empty());
         let dt_ns = u64::from(config.fps).max(1);
         let step_ns = 1_000_000_000_u64 / dt_ns;
         let mut last_digest = None;
@@ -1051,8 +1064,20 @@ fn run_playback<W: Write>(
         )?;
 
         for step_idx in 1..=config.frames {
+            let fps = session.session_player().player_frame_rate_fps().max(1.0);
+            let samples_per_frame = ((session
+                .session_player()
+                .player_audio()
+                .engine_output_sample_rate_hz() as f64
+                / fps)
+                .round() as usize)
+                .clamp(1, audio_buf.len());
             let tick = if config.audio_meter {
-                session.session_pump_and_step(step_ns, &mut patch_buf, Some(&mut audio_buf))?
+                session.session_pump_and_step(
+                    step_ns,
+                    &mut patch_buf,
+                    Some(&mut audio_buf[..samples_per_frame]),
+                )?
             } else {
                 session.session_pump_and_step(step_ns, &mut patch_buf, None)?
             };
@@ -1080,6 +1105,26 @@ fn run_playback<W: Write>(
                     tick.patch_summary.removed
                 ),
             )?;
+            if config.audio_meter {
+                let rendered = tick.audio_samples_rendered.min(samples_per_frame);
+                let slice = &audio_buf[..rendered];
+                push_ring_overwrite(&mut audio_ring, slice)?;
+                let pcm_hex = compute_pcm_digest_hex(slice);
+                let meter = build_audio_meter(slice, pcm_hex);
+                write_flushed(
+                    writer,
+                    &format!(
+                        "  audio {} samples={} peak={:.3} rms={:.3} ring={}/{} pcm_sha256={}\n",
+                        meter.meter_bar,
+                        meter.sample_count,
+                        meter.peak_norm,
+                        meter.rms_norm,
+                        audio_ring.len(),
+                        audio_ring.capacity(),
+                        meter.pcm_digest_hex
+                    ),
+                )?;
+            }
             last_digest = Some(digest);
         }
 

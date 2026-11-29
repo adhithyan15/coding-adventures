@@ -505,14 +505,20 @@ impl LowerContext {
             None => raw_bounds,
         };
 
+        // Cull geometry wholly outside stage bounds [0, stage_w] x [0, stage_h].
+        if clipped.max_x < 0.0
+            || clipped.min_x > self.stage_w
+            || clipped.max_y < 0.0
+            || clipped.min_y > self.stage_h
+        {
+            return Ok(());
+        }
+
         // Clamp against stage viewport [0, stage_w] x [0, stage_h]
         let sx1 = clipped.min_x.clamp(0.0, self.stage_w);
         let sy1 = clipped.min_y.clamp(0.0, self.stage_h);
         let sx2 = clipped.max_x.clamp(0.0, self.stage_w);
         let sy2 = clipped.max_y.clamp(0.0, self.stage_h);
-        if sx2 <= sx1 && sy2 <= sy1 && (clipped.max_x < 0.0 || clipped.min_x > self.stage_w) {
-            return Ok(());
-        }
 
         let c_start = ((sx1 / self.stage_w) * self.cols as f64)
             .floor()

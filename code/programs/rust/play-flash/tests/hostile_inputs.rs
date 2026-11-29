@@ -83,6 +83,26 @@ fn conflicting_and_out_of_bounds_cli_flags_rejected_upfront() {
         parse_cli_args(["--mode", "window", "--replay-stream", "a.wcis"]),
         Err(CliError::ConflictingModes(_))
     ));
+    assert!(matches!(
+        parse_cli_args(["--mode", "window", "--record-stream", "a.wcis"]),
+        Err(CliError::ConflictingModes(_))
+    ));
+    assert!(matches!(
+        parse_cli_args(["--demo", "--record-stream", "a.wcis"]),
+        Err(CliError::ConflictingModes(_))
+    ));
+    assert!(matches!(
+        parse_cli_args(["--demo", "--movie", "shapes", "--record-stream", "a.wcis"]),
+        Err(CliError::ConflictingModes(_))
+    ));
+    assert!(matches!(
+        parse_cli_args(["--frames", "2", "--scripted", "step"]),
+        Err(CliError::ConflictingModes(_))
+    ));
+    assert!(matches!(
+        parse_cli_args(["--frames", "2", "--replay-stream", "a.wcis"]),
+        Err(CliError::ConflictingModes(_))
+    ));
 
     assert!(matches!(
         parse_cli_args(["--frames", "0"]),
@@ -221,6 +241,25 @@ fn lower_flash_scene_rejects_depth_over_64_and_non_finite_geometry() {
         lower_flash_scene_to_ascii_scene(&nan_scene, 80, 24),
         Err(RendererError::NonFiniteSceneGeometry)
     );
+
+    // Wholly off-stage shapes (above Y=0 or below Y=stage_h) must be culled cleanly
+    let mut offstage_scene = PaintScene::new(320.0, 240.0);
+    offstage_scene
+        .instructions
+        .push(PaintInstruction::Rect(PaintRect::filled(
+            10.0, -50.0, 20.0, 10.0, "#ffffff",
+        )));
+    offstage_scene
+        .instructions
+        .push(PaintInstruction::Rect(PaintRect::filled(
+            10.0, 300.0, 20.0, 10.0, "#ffffff",
+        )));
+    let lowered_offstage =
+        lower_flash_scene_to_ascii_scene(&offstage_scene, 80, 24).expect("offstage culls");
+    assert!(lowered_offstage
+        .instructions
+        .iter()
+        .all(|inst| !matches!(inst, PaintInstruction::Rect(_))));
 }
 
 #[test]
@@ -315,15 +354,27 @@ fn step_with_window_events_is_atomic_across_close_scheduler_recorder_and_player(
 
     let mut loop_host = FlashShellHost::from_swf_bytes(&loop_swf, 24, false).expect("loop host");
     let loop_dt = loop_host.nominal_dt_ns().expect("dt");
-    let close_then_loop = [WindowEvent::CloseRequested {
-        window_id: WindowId(1),
-    }];
+    let close_and_resize_then_loop = [
+        WindowEvent::Resized {
+            window_id: WindowId(1),
+            logical_size: LogicalSize::new(640.0, 480.0),
+            physical_size: PhysicalSize::new(640, 480),
+            scale_factor: 1.0,
+        },
+        WindowEvent::CloseRequested {
+            window_id: WindowId(1),
+        },
+    ];
     assert!(loop_host
-        .step_with_window_events(&close_then_loop, loop_dt)
+        .step_with_window_events(&close_and_resize_then_loop, loop_dt)
         .is_err());
     assert!(!loop_host.close_requested());
     assert!(!loop_host.player().player_close_requested());
     assert_eq!(loop_host.recorder().stream_recorder_len(), 0);
+    assert_eq!(
+        loop_host.player().player_stage().stage_dimensions(),
+        (200.0, 200.0)
+    );
 }
 
 #[test]

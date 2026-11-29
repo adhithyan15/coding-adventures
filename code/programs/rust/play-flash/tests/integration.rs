@@ -399,6 +399,26 @@ fn external_swf_audio_meter_and_window_mode_work() {
     let audio_text = String::from_utf8(audio_out).expect("utf8");
     assert!(audio_text.contains("audio ["));
     assert!(audio_text.contains("pcm_sha256="));
+
+    // --mode window --movie audio --audio-meter --frames 2 must emit audio meter + pcm_sha256
+    let win_audio_cfg = parse_cli_args([
+        "--mode",
+        "window",
+        "--movie",
+        "audio",
+        "--audio-meter",
+        "--frames",
+        "2",
+    ])
+    .expect("window audio meter cfg");
+    let mut win_audio_out = Vec::<u8>::new();
+    let win_audio_summary =
+        run_with_io(&win_audio_cfg, &mut input, &mut win_audio_out).expect("window audio ok");
+    assert_eq!(win_audio_summary.frames_stepped, 2);
+    let win_audio_text = String::from_utf8(win_audio_out).expect("utf8");
+    assert!(win_audio_text.contains("WINDOW SESSION"));
+    assert!(win_audio_text.contains("audio ["));
+    assert!(win_audio_text.contains("pcm_sha256="));
 }
 
 #[test]
