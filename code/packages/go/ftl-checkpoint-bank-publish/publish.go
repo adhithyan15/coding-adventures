@@ -43,6 +43,36 @@ func Publish(
 	if err != nil {
 		return Receipt{}, err
 	}
+	return publishPlan(area, bank, plan, read, program)
+}
+
+// PublishSuccessor preflights a complete target bank before programming a
+// version-two successor checkpoint and its guarded authority. The caller holds
+// exclusive media access for the whole operation.
+func PublishSuccessor(
+	area ftlmetadatacheckpointlayout.Layout,
+	bank ftlmetadatacheckpointlayout.Bank,
+	generation uint64,
+	snapshot ftlcheckpointrecord.Record,
+	suffixSlots int64,
+	predecessor ftlcheckpointbankpublicationplan.Predecessor,
+	read ftlcheckpointbankreader.ReadPage,
+	program ProgramPage,
+) (Receipt, error) {
+	plan, err := ftlcheckpointbankpublicationplan.ComposeSuccessor(area, bank, generation, snapshot, suffixSlots, predecessor)
+	if err != nil {
+		return Receipt{}, err
+	}
+	return publishPlan(area, bank, plan, read, program)
+}
+
+func publishPlan(
+	area ftlmetadatacheckpointlayout.Layout,
+	bank ftlmetadatacheckpointlayout.Bank,
+	plan ftlcheckpointbankpublicationplan.Plan,
+	read ftlcheckpointbankreader.ReadPage,
+	program ProgramPage,
+) (Receipt, error) {
 	if read == nil {
 		return Receipt{}, ErrNilReader
 	}
