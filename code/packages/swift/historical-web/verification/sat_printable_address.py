@@ -10,7 +10,6 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 
 LOW, HIGH = 0x21, 0x7E
@@ -175,7 +174,7 @@ def authenticate_scanner_span() -> None:
         )
 
 
-def scanner_miter(query: str, width: int = 32) -> str:
+def scanner_miter(query: str, width: int = 16) -> str:
     """Model signed indexes with a width+1 independent nonwrapping sum."""
     model = CNF()
     index, count, length = ([model.var() for _ in range(width)] for _ in range(3))
@@ -260,36 +259,9 @@ def miter(query: str, low: int, high: int) -> str:
 def solve(cnf: str, timeout_seconds: int = 90) -> str:
     root = Path(__file__).resolve().parents[5]
     bridge = root / "code/packages/python/historical-web/verification/go_sat"
-    go = os.environ.get("HWEB_GO", "go")
-    if len(cnf) <= 64 * 1024:
-        runner, cwd = [go, "run", "."], bridge
-    else:
-        # The shared bridge intentionally caps DIMACS at 64 KiB. For these
-        # bounded bit-vector miters, use a temporary wrapper around the exact
-        # same repo solver with only that transport ceiling raised.
-        with tempfile.TemporaryDirectory(prefix="hweb19-sat-large-") as temporary:
-            work = Path(temporary)
-            solver_module = root / "code/packages/go/sat-solver"
-            (work / "go.mod").write_text(
-                "module hweb19-sat-large\n\ngo 1.26\n\n"
-                "require github.com/adhithyan15/coding-adventures/code/packages/go/sat-solver v0.0.0\n\n"
-                f"replace github.com/adhithyan15/coding-adventures/code/packages/go/sat-solver => {solver_module}\n",
-                encoding="utf-8",
-            )
-            (work / "main.go").write_text(LARGE_BRIDGE, encoding="utf-8")
-            result = subprocess.run(
-                [go, "run", "."],
-                cwd=work,
-                input=cnf,
-                text=True,
-                capture_output=True,
-                check=True,
-                timeout=timeout_seconds,
-            )
-            return result.stdout.strip().upper()
     result = subprocess.run(
-        runner,
-        cwd=cwd,
+        [os.environ.get("HWEB_GO", "go"), "run", "."],
+        cwd=bridge,
         input=cnf,
         text=True,
         capture_output=True,
@@ -297,28 +269,6 @@ def solve(cnf: str, timeout_seconds: int = 90) -> str:
         timeout=timeout_seconds,
     )
     return result.stdout.strip().upper()
-
-
-LARGE_BRIDGE = r"""package main
-import (
-  "fmt"
-  "io"
-  "os"
-  satsolver "github.com/adhithyan15/coding-adventures/code/packages/go/sat-solver"
-)
-func main() {
-  const maxInput = 256 * 1024
-  data, err := io.ReadAll(io.LimitReader(os.Stdin, maxInput+1)); fatal(err)
-  if len(data) > maxInput { fatal(fmt.Errorf("DIMACS input exceeds %d-byte limit", maxInput)) }
-  formula, err := satsolver.ParseDimacs(string(data)); fatal(err)
-  solver, err := satsolver.NewSolver(); fatal(err)
-  for i := uint32(0); i < formula.NumVars; i++ { _, err = solver.NewVar(); fatal(err) }
-  for _, clause := range formula.Clauses { _, err = solver.AddClause(clause); fatal(err) }
-  result, err := solver.Solve(); fatal(err)
-  fmt.Println(result)
-}
-func fatal(err error) { if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) } }
-"""
 
 
 def main() -> None:

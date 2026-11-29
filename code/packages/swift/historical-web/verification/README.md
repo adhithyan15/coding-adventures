@@ -22,11 +22,14 @@ mismatch, and SAT controls for the nearest excluded byte on each side.
 It also authenticates the scanner's indexed `has` span guard. The Go SAT solver
 completes the signed 16-bit bounded miter, using a 17-bit independent sum, with
 SAT for a legal span, UNSAT for a mismatch, and SAT controls for removing the
-pattern-length and nonnegative-index guards. A 32-bit miter exceeded its
-per-query 45-second timeout on the UNSAT equivalence query; a 64-bit attempt
-exceeded its 90-second query budget. The bounded result is supplemented by the
-algebraic argument for the full signed 64-bit Swift `Int` domain: the source
-guard establishes `0 <= i <= source.count`, so subtraction cannot underflow;
+pattern-length and nonnegative-index guards. A 32-bit scratch miter exceeded
+its per-query 45-second timeout on the UNSAT equivalence query. A scratch
+64-bit miter exceeded the shared bridge's input ceiling; after increasing only
+the scratch transport limit, it exceeded the 90-second query budget. The
+delivered verifier uses only the shared repository Go SAT bridge. The bounded
+result is supplemented by the algebraic argument for the full signed 64-bit
+Swift `Int` domain: the source guard establishes `0 <= i <= source.count`, so
+subtraction cannot underflow;
 both `pattern.count` and the remainder are nonnegative, making
 `pattern.count <= source.count - i` equivalent over integers to
 `i + pattern.count <= source.count`. On every accepted span,
