@@ -13,12 +13,12 @@
 
 #![forbid(unsafe_code)]
 
-use arm7tdmi_simulator::Arm7TdmiSimulator;
+use arm7tdmi_simulator::{Arm7TdmiSimulator, InstructionSet};
 use sim_gba_ppu_dma::registers::*;
 use sim_gba_ppu_dma::{
     validate_dma_word_count, validate_framebuffer_bytes, validate_mmio_alignment,
-    validate_scanline_dot, validate_step_cycles, validate_video_mode, DmaController,
-    DmaStartTiming, GbaError, GbaHardware, GbaMemoryBus, GbaPpu, PixelContainer,
+    validate_scanline_dot, validate_step_cycles, validate_video_mode, Arm7ErrorOrGba,
+    DmaController, DmaStartTiming, GbaError, GbaHardware, GbaMemoryBus, GbaPpu, PixelContainer,
     CYCLES_PER_SCANLINE, DMA_MAX_WORDS_012, DMA_MAX_WORDS_3, FRAME_RGBA_BYTES, MAX_STEP_CYCLES,
     OAM_BASE, PRAM_BASE, TOTAL_SCANLINES, VRAM_BASE,
 };
@@ -127,21 +127,21 @@ fn cwe843_strict_alignment_across_mmio_memory_dma_and_bridge() {
     assert_eq!(
         ppu.write_pram_u16(1, 0x1234),
         Err(GbaError::UnalignedAccess {
-            address: 1,
+            address: PRAM_BASE + 1,
             width: 2
         })
     );
     assert_eq!(
         ppu.write_vram_u32(2, 0x1234_5678),
         Err(GbaError::UnalignedAccess {
-            address: 2,
+            address: VRAM_BASE + 2,
             width: 4
         })
     );
     assert_eq!(
         ppu.read_oam_u16(3),
         Err(GbaError::UnalignedAccess {
-            address: 3,
+            address: OAM_BASE + 3,
             width: 2
         })
     );
@@ -258,6 +258,94 @@ fn oob_buffers_containers_and_warrant_domain_rejections() {
     // Dispcnt mode 6/7 never panics during step_cycles; renders backdrop safely.
     ppu.write_mmio_u16(REG_DISPCNT, 7).unwrap();
     assert!(ppu.step_cycles(CYCLES_PER_SCANLINE).is_ok());
+}
+
+#[test]
+fn overflow_offsets_and_bridge_atomicity_regressions() {
+    let mut ppu = GbaPpu::new_ppu();
+
+    // High offsets that previously overflowed BASE + offset as u32 in debug builds.
+    for huge in [
+        0xFC00_0000_usize,
+        0xFA00_0000_usize,
+        0xFFFF_FFFE_usize,
+        usize::MAX,
+    ] {
+        assert!(matches!(
+            ppu.read_pram_u8(huge),
+            Err(GbaError::BusFault { .. })
+        ));
+        assert!(matches!(
+            ppu.write_pram_u8(huge, 0xAA),
+            Err(GbaError::BusFault { .. })
+        ));
+        assert!(matches!(
+            ppu.read_vram_u8(huge),
+            Err(GbaError::BusFault { .. })
+        ));
+        assert!(matches!(
+            ppu.write_vram_u8(huge, 0xBB),
+            Err(GbaError::BusFault { .. })
+        ));
+        assert!(ppu.read_pram_u16(huge).is_err());
+        assert!(ppu.write_pram_u16(huge, 0x1234).is_err());
+        assert!(ppu.read_vram_u16(huge).is_err());
+        assert!(ppu.write_vram_u16(huge, 0x1234).is_err());
+        assert!(ppu.read_oam_u16(huge).is_err());
+        assert!(ppu.write_oam_u16(huge, 0x1234).is_err());
+        assert!(ppu.read_pram_u32(huge).is_err());
+        assert!(ppu.write_pram_u32(huge, 0x1234_5678).is_err());
+        assert!(ppu.read_vram_u32(huge).is_err());
+        assert!(ppu.write_vram_u32(huge, 0x1234_5678).is_err());
+        assert!(ppu.read_oam_u32(huge).is_err());
+        assert!(ppu.write_oam_u32(huge, 0x1234_5678).is_err());
+    }
+    assert_eq!(
+        ppu.read_pram_u16(1023),
+        Err(GbaError::UnalignedAccess {
+            address: PRAM_BASE + 1023,
+            width: 2
+        })
+    );
+
+    // bridge_step_cpu_and_devices rejects invalid cycles upfront without mutating CPU PC.
+    let mut hw = GbaHardware::new();
+    let mut cpu = Arm7TdmiSimulator::new();
+    cpu.load(&[0x00, 0x00, 0xA0, 0xE1], 0x0100, InstructionSet::Arm)
+        .unwrap();
+    let pc_before = cpu.state().registers.pc;
+    let hw_snap = hw.clone();
+    assert_eq!(
+        hw.bridge_step_cpu_and_devices(&mut cpu, 0),
+        Err(Arm7ErrorOrGba::Gba(GbaError::InvalidStepCycles {
+            cycles: 0
+        }))
+    );
+    assert_eq!(cpu.state().registers.pc, pc_before);
+    assert_eq!(hw, hw_snap);
+
+    // Arming Immediate DMA via bridge_write_u16/u32 with unaligned SAD rolls back channel state.
+    hw.bridge_write_u32(&mut cpu, 0x0400_00B0, 0x0101).unwrap();
+    hw.bridge_write_u32(&mut cpu, 0x0400_00B4, PRAM_BASE)
+        .unwrap();
+    hw.bridge_write_u16(&mut cpu, 0x0400_00B8, 2).unwrap();
+    assert_eq!(
+        hw.bridge_write_u16(&mut cpu, 0x0400_00BA, (1 << 15) | (1 << 10)),
+        Err(GbaError::UnalignedAccess {
+            address: 0x0101,
+            width: 4
+        })
+    );
+    assert!(!hw.dma.channels[0].enabled());
+
+    assert_eq!(
+        hw.bridge_write_u32(&mut cpu, 0x0400_00B8, (((1 << 15) | (1 << 10)) << 16) | 2),
+        Err(GbaError::UnalignedAccess {
+            address: 0x0101,
+            width: 4
+        })
+    );
+    assert!(!hw.dma.channels[0].enabled());
 }
 
 #[test]

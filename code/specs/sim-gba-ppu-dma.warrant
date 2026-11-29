@@ -127,6 +127,8 @@ warrant sim_gba_ppu_dma v1
     validate_scanline_dot(227, 1231) == Ok(true)
   example scanline_oob:
     validate_scanline_dot(228, 0) == Err(GbaError.InvalidScanline)
+  example dot_oob:
+    validate_scanline_dot(0, 1232) == Err(GbaError.InvalidDot)
   example dma0_zero_is_16384:
     validate_dma_word_count(0, 0) == Ok(16384)
   example dma3_zero_is_65536:
@@ -141,7 +143,7 @@ warrant sim_gba_ppu_dma v1
   claim validate_video_mode_agrees:
     forall m: Nat. validate_video_mode(m) == (if valid_video_mode(m) then Ok(true) else Err(GbaError.InvalidVideoMode))
   claim validate_scanline_dot_agrees:
-    forall v: Nat, d: Nat. validate_scanline_dot(v, d) == (if valid_scanline_dot(v, d) then Ok(true) else Err(GbaError.InvalidScanline))
+    forall v: Nat, d: Nat. validate_scanline_dot(v, d) == (if v >= 228 then Err(GbaError.InvalidScanline) else (if d >= 1232 then Err(GbaError.InvalidDot) else Ok(true)))
   claim validate_dma_word_count_agrees:
     forall ch: Nat, n: Nat. (ch <= 2 and n == 0 and validate_dma_word_count(ch, n) == Ok(16384)) or (ch == 3 and n == 0 and validate_dma_word_count(ch, n) == Ok(65536)) or (not valid_dma_word_count_args(ch, n) and (validate_dma_word_count(ch, n) == Err(GbaError.InvalidDmaChannel) or validate_dma_word_count(ch, n) == Err(GbaError.InvalidDmaWordCount))) or (valid_dma_word_count_args(ch, n) and n >= 1 and validate_dma_word_count(ch, n) == Ok(n))
   claim validate_framebuffer_bytes_agrees:

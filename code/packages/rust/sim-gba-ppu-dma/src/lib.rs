@@ -63,13 +63,14 @@ pub use ppu::{GbaPpu, PpuStepResult};
 pub use registers::{BgControl, PpuRegisters};
 pub use sprite_oam::{AffineParams, SpriteShape, SpriteSize};
 pub use types::{
-    check_alignment, expand_5bit_to_8bit, rgb555_to_rgba8, rgba8_to_rgb555, sign_extend_28,
-    BlendEffect, DmaAddrControl, DmaStartTiming, GbaError, VideoModeKind, CYCLES_PER_FRAME,
-    CYCLES_PER_SCANLINE, DMA_CHANNELS, DMA_MAX_WORDS_012, DMA_MAX_WORDS_3, FRAME_PIXELS,
-    FRAME_RGBA_BYTES, HBLANK_CYCLES, HDRAW_CYCLES, IRQ_DMA0, IRQ_DMA1, IRQ_DMA2, IRQ_DMA3,
-    IRQ_HBLANK, IRQ_VBLANK, IRQ_VCOUNT, LCD_HEIGHT, LCD_WIDTH, MAX_STEP_CYCLES, MMIO_BASE,
-    MMIO_END, OAM_AFFINE_COUNT, OAM_BASE, OAM_SIZE, OAM_SPRITE_COUNT, PRAM_BASE, PRAM_SIZE, REG_IE,
-    REG_IF, REG_IME, TOTAL_SCANLINES, VISIBLE_SCANLINES, VRAM_BASE, VRAM_SIZE,
+    check_alignment, check_offset_alignment, expand_5bit_to_8bit, rgb555_to_rgba8, rgba8_to_rgb555,
+    saturating_bus_addr, sign_extend_28, BlendEffect, DmaAddrControl, DmaStartTiming, GbaError,
+    VideoModeKind, CYCLES_PER_FRAME, CYCLES_PER_SCANLINE, DMA_CHANNELS, DMA_MAX_WORDS_012,
+    DMA_MAX_WORDS_3, FRAME_PIXELS, FRAME_RGBA_BYTES, HBLANK_CYCLES, HDRAW_CYCLES, IRQ_DMA0,
+    IRQ_DMA1, IRQ_DMA2, IRQ_DMA3, IRQ_HBLANK, IRQ_VBLANK, IRQ_VCOUNT, LCD_HEIGHT, LCD_WIDTH,
+    MAX_STEP_CYCLES, MMIO_BASE, MMIO_END, OAM_AFFINE_COUNT, OAM_BASE, OAM_SIZE, OAM_SPRITE_COUNT,
+    PRAM_BASE, PRAM_SIZE, REG_IE, REG_IF, REG_IME, TOTAL_SCANLINES, VISIBLE_SCANLINES, VRAM_BASE,
+    VRAM_SIZE,
 };
 
 // ---------------------------------------------------------------------------

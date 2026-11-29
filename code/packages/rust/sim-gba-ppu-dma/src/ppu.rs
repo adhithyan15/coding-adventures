@@ -13,11 +13,11 @@ use sprite_oam::{AffineParams, SpriteShape, SpriteSize};
 
 use crate::registers::{BgControl, PpuRegisters};
 use crate::types::{
-    check_alignment, read_le_u16, read_le_u32, rgb555_to_rgba8, write_le_u16, write_le_u32,
-    BlendEffect, GbaError, VideoModeKind, CYCLES_PER_SCANLINE, FRAME_PIXELS, FRAME_RGBA_BYTES,
-    HDRAW_CYCLES, IRQ_HBLANK, IRQ_VBLANK, IRQ_VCOUNT, LCD_HEIGHT, LCD_WIDTH, MAX_STEP_CYCLES,
-    OAM_AFFINE_COUNT, OAM_SIZE, OAM_SPRITE_COUNT, PRAM_SIZE, TOTAL_SCANLINES, VISIBLE_SCANLINES,
-    VRAM_SIZE,
+    check_offset_alignment, read_le_u16, read_le_u32, rgb555_to_rgba8, saturating_bus_addr,
+    write_le_u16, write_le_u32, BlendEffect, GbaError, VideoModeKind, CYCLES_PER_SCANLINE,
+    FRAME_PIXELS, FRAME_RGBA_BYTES, HDRAW_CYCLES, IRQ_HBLANK, IRQ_VBLANK, IRQ_VCOUNT, LCD_HEIGHT,
+    LCD_WIDTH, MAX_STEP_CYCLES, OAM_AFFINE_COUNT, OAM_BASE, OAM_SIZE, OAM_SPRITE_COUNT, PRAM_BASE,
+    PRAM_SIZE, TOTAL_SCANLINES, VISIBLE_SCANLINES, VRAM_BASE, VRAM_SIZE,
 };
 
 const OPAQUE_BIT: u16 = 0x8000;
@@ -193,16 +193,19 @@ impl GbaPpu {
 
     /// Reads an 8-bit value from PRAM (`offset < 1024`).
     pub fn read_pram_u8(&self, offset: usize) -> Result<u8, GbaError> {
-        self.pram.get(offset).copied().ok_or(GbaError::BusFault {
-            address: crate::types::PRAM_BASE + offset as u32,
-        })
+        self.pram
+            .get(offset)
+            .copied()
+            .ok_or_else(|| GbaError::BusFault {
+                address: saturating_bus_addr(PRAM_BASE, offset),
+            })
     }
 
     /// Writes an 8-bit value to PRAM following GBA halfword-duplication semantics.
     pub fn write_pram_u8(&mut self, offset: usize, value: u8) -> Result<(), GbaError> {
         if offset >= PRAM_SIZE {
             return Err(GbaError::BusFault {
-                address: crate::types::PRAM_BASE + offset as u32,
+                address: saturating_bus_addr(PRAM_BASE, offset),
             });
         }
         let even = offset & !1;
@@ -213,48 +216,39 @@ impl GbaPpu {
 
     /// Reads an aligned 16-bit value from PRAM (`offset < 1024`).
     pub fn read_pram_u16(&self, offset: usize) -> Result<u16, GbaError> {
-        check_alignment(offset as u32, 2)?;
-        read_le_u16(&self.pram, offset).map_err(|_| GbaError::BusFault {
-            address: crate::types::PRAM_BASE + offset as u32,
-        })
+        read_region_u16(&self.pram, PRAM_BASE, offset)
     }
 
     /// Writes an aligned 16-bit value to PRAM (`offset < 1024`).
     pub fn write_pram_u16(&mut self, offset: usize, value: u16) -> Result<(), GbaError> {
-        check_alignment(offset as u32, 2)?;
-        write_le_u16(&mut self.pram, offset, value).map_err(|_| GbaError::BusFault {
-            address: crate::types::PRAM_BASE + offset as u32,
-        })
+        write_region_u16(&mut self.pram, PRAM_BASE, offset, value)
     }
 
     /// Reads an aligned 32-bit value from PRAM (`offset < 1024`).
     pub fn read_pram_u32(&self, offset: usize) -> Result<u32, GbaError> {
-        check_alignment(offset as u32, 4)?;
-        read_le_u32(&self.pram, offset).map_err(|_| GbaError::BusFault {
-            address: crate::types::PRAM_BASE + offset as u32,
-        })
+        read_region_u32(&self.pram, PRAM_BASE, offset)
     }
 
     /// Writes an aligned 32-bit value to PRAM (`offset < 1024`).
     pub fn write_pram_u32(&mut self, offset: usize, value: u32) -> Result<(), GbaError> {
-        check_alignment(offset as u32, 4)?;
-        write_le_u32(&mut self.pram, offset, value).map_err(|_| GbaError::BusFault {
-            address: crate::types::PRAM_BASE + offset as u32,
-        })
+        write_region_u32(&mut self.pram, PRAM_BASE, offset, value)
     }
 
     /// Reads an 8-bit value from VRAM (`offset < 96 KiB`).
     pub fn read_vram_u8(&self, offset: usize) -> Result<u8, GbaError> {
-        self.vram.get(offset).copied().ok_or(GbaError::BusFault {
-            address: crate::types::VRAM_BASE + offset as u32,
-        })
+        self.vram
+            .get(offset)
+            .copied()
+            .ok_or_else(|| GbaError::BusFault {
+                address: saturating_bus_addr(VRAM_BASE, offset),
+            })
     }
 
     /// Writes an 8-bit value to VRAM (BG/bitmap halfword duplication; OBJ VRAM ignores 8-bit writes).
     pub fn write_vram_u8(&mut self, offset: usize, value: u8) -> Result<(), GbaError> {
         if offset >= VRAM_SIZE {
             return Err(GbaError::BusFault {
-                address: crate::types::VRAM_BASE + offset as u32,
+                address: saturating_bus_addr(VRAM_BASE, offset),
             });
         }
         let obj_boundary = if self.regs.video_mode_bits() >= 3 {
@@ -272,66 +266,42 @@ impl GbaPpu {
 
     /// Reads an aligned 16-bit value from VRAM (`offset < 96 KiB`).
     pub fn read_vram_u16(&self, offset: usize) -> Result<u16, GbaError> {
-        check_alignment(offset as u32, 2)?;
-        read_le_u16(&self.vram, offset).map_err(|_| GbaError::BusFault {
-            address: crate::types::VRAM_BASE + offset as u32,
-        })
+        read_region_u16(&self.vram, VRAM_BASE, offset)
     }
 
     /// Writes an aligned 16-bit value to VRAM (`offset < 96 KiB`).
     pub fn write_vram_u16(&mut self, offset: usize, value: u16) -> Result<(), GbaError> {
-        check_alignment(offset as u32, 2)?;
-        write_le_u16(&mut self.vram, offset, value).map_err(|_| GbaError::BusFault {
-            address: crate::types::VRAM_BASE + offset as u32,
-        })
+        write_region_u16(&mut self.vram, VRAM_BASE, offset, value)
     }
 
     /// Reads an aligned 32-bit value from VRAM (`offset < 96 KiB`).
     pub fn read_vram_u32(&self, offset: usize) -> Result<u32, GbaError> {
-        check_alignment(offset as u32, 4)?;
-        read_le_u32(&self.vram, offset).map_err(|_| GbaError::BusFault {
-            address: crate::types::VRAM_BASE + offset as u32,
-        })
+        read_region_u32(&self.vram, VRAM_BASE, offset)
     }
 
     /// Writes an aligned 32-bit value to VRAM (`offset < 96 KiB`).
     pub fn write_vram_u32(&mut self, offset: usize, value: u32) -> Result<(), GbaError> {
-        check_alignment(offset as u32, 4)?;
-        write_le_u32(&mut self.vram, offset, value).map_err(|_| GbaError::BusFault {
-            address: crate::types::VRAM_BASE + offset as u32,
-        })
+        write_region_u32(&mut self.vram, VRAM_BASE, offset, value)
     }
 
     /// Reads an aligned 16-bit value from OAM (`offset < 1024`).
     pub fn read_oam_u16(&self, offset: usize) -> Result<u16, GbaError> {
-        check_alignment(offset as u32, 2)?;
-        read_le_u16(&self.oam, offset).map_err(|_| GbaError::BusFault {
-            address: crate::types::OAM_BASE + offset as u32,
-        })
+        read_region_u16(&self.oam, OAM_BASE, offset)
     }
 
     /// Writes an aligned 16-bit value to OAM (`offset < 1024`).
     pub fn write_oam_u16(&mut self, offset: usize, value: u16) -> Result<(), GbaError> {
-        check_alignment(offset as u32, 2)?;
-        write_le_u16(&mut self.oam, offset, value).map_err(|_| GbaError::BusFault {
-            address: crate::types::OAM_BASE + offset as u32,
-        })
+        write_region_u16(&mut self.oam, OAM_BASE, offset, value)
     }
 
     /// Reads an aligned 32-bit value from OAM (`offset < 1024`).
     pub fn read_oam_u32(&self, offset: usize) -> Result<u32, GbaError> {
-        check_alignment(offset as u32, 4)?;
-        read_le_u32(&self.oam, offset).map_err(|_| GbaError::BusFault {
-            address: crate::types::OAM_BASE + offset as u32,
-        })
+        read_region_u32(&self.oam, OAM_BASE, offset)
     }
 
     /// Writes an aligned 32-bit value to OAM (`offset < 1024`).
     pub fn write_oam_u32(&mut self, offset: usize, value: u32) -> Result<(), GbaError> {
-        check_alignment(offset as u32, 4)?;
-        write_le_u32(&mut self.oam, offset, value).map_err(|_| GbaError::BusFault {
-            address: crate::types::OAM_BASE + offset as u32,
-        })
+        write_region_u32(&mut self.oam, OAM_BASE, offset, value)
     }
 
     /// Reads an aligned 16-bit PPU MMIO register (`0x0400_0000`–`0x0400_005E`).
@@ -1074,6 +1044,38 @@ impl GbaPpu {
             self.framebuffer[row_start + x] = final_color;
         }
     }
+}
+
+#[inline]
+fn read_region_u16(mem: &[u8], base: u32, offset: usize) -> Result<u16, GbaError> {
+    check_offset_alignment(base, offset, 2)?;
+    read_le_u16(mem, offset).map_err(|_| GbaError::BusFault {
+        address: saturating_bus_addr(base, offset),
+    })
+}
+
+#[inline]
+fn write_region_u16(mem: &mut [u8], base: u32, offset: usize, value: u16) -> Result<(), GbaError> {
+    check_offset_alignment(base, offset, 2)?;
+    write_le_u16(mem, offset, value).map_err(|_| GbaError::BusFault {
+        address: saturating_bus_addr(base, offset),
+    })
+}
+
+#[inline]
+fn read_region_u32(mem: &[u8], base: u32, offset: usize) -> Result<u32, GbaError> {
+    check_offset_alignment(base, offset, 4)?;
+    read_le_u32(mem, offset).map_err(|_| GbaError::BusFault {
+        address: saturating_bus_addr(base, offset),
+    })
+}
+
+#[inline]
+fn write_region_u32(mem: &mut [u8], base: u32, offset: usize, value: u32) -> Result<(), GbaError> {
+    check_offset_alignment(base, offset, 4)?;
+    write_le_u32(mem, offset, value).map_err(|_| GbaError::BusFault {
+        address: saturating_bus_addr(base, offset),
+    })
 }
 
 #[inline]

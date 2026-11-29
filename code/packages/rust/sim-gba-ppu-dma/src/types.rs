@@ -389,6 +389,16 @@ pub const fn sign_extend_28(raw: u32) -> i32 {
     }
 }
 
+/// Converts `base + offset` into a saturated 32-bit bus address without overflow/wrapping.
+#[inline]
+pub const fn saturating_bus_addr(base: u32, offset: usize) -> u32 {
+    if offset > (u32::MAX as usize) {
+        u32::MAX
+    } else {
+        base.saturating_add(offset as u32)
+    }
+}
+
 /// Checks strict `CWE-843` alignment for 1/2/4-byte accesses.
 #[inline]
 pub const fn check_alignment(address: u32, width: usize) -> Result<(), GbaError> {
@@ -400,16 +410,39 @@ pub const fn check_alignment(address: u32, width: usize) -> Result<(), GbaError>
     }
 }
 
+/// Checks strict `CWE-843` alignment for a `usize` offset relative to `base`,
+/// saturating the fault address on overflow.
+#[inline]
+pub const fn check_offset_alignment(
+    base: u32,
+    offset: usize,
+    width: usize,
+) -> Result<(), GbaError> {
+    let ok = match width {
+        1 => true,
+        2 => (offset & 1) == 0,
+        4 => (offset & 3) == 0,
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(GbaError::UnalignedAccess {
+            address: saturating_bus_addr(base, offset),
+            width,
+        })
+    }
+}
+
 /// Reads a little-endian `u16` from `mem` at aligned `offset`.
 #[inline]
 pub fn read_le_u16(mem: &[u8], offset: usize) -> Result<u16, GbaError> {
-    let b0 = *mem.get(offset).ok_or(GbaError::BusFault {
-        address: offset as u32,
-    })?;
-    let b1 = *mem.get(offset + 1).ok_or(GbaError::BusFault {
-        address: (offset + 1) as u32,
-    })?;
-    Ok(u16::from_le_bytes([b0, b1]))
+    if offset.checked_add(2).is_none_or(|end| end > mem.len()) {
+        return Err(GbaError::BusFault {
+            address: saturating_bus_addr(0, offset),
+        });
+    }
+    Ok(u16::from_le_bytes([mem[offset], mem[offset + 1]]))
 }
 
 /// Writes a little-endian `u16` into `mem` at `offset`.
@@ -417,7 +450,7 @@ pub fn read_le_u16(mem: &[u8], offset: usize) -> Result<u16, GbaError> {
 pub fn write_le_u16(mem: &mut [u8], offset: usize, value: u16) -> Result<(), GbaError> {
     if offset.checked_add(2).is_none_or(|end| end > mem.len()) {
         return Err(GbaError::BusFault {
-            address: offset as u32,
+            address: saturating_bus_addr(0, offset),
         });
     }
     let bytes = value.to_le_bytes();
@@ -431,7 +464,7 @@ pub fn write_le_u16(mem: &mut [u8], offset: usize, value: u16) -> Result<(), Gba
 pub fn read_le_u32(mem: &[u8], offset: usize) -> Result<u32, GbaError> {
     if offset.checked_add(4).is_none_or(|end| end > mem.len()) {
         return Err(GbaError::BusFault {
-            address: offset as u32,
+            address: saturating_bus_addr(0, offset),
         });
     }
     Ok(u32::from_le_bytes([
@@ -447,7 +480,7 @@ pub fn read_le_u32(mem: &[u8], offset: usize) -> Result<u32, GbaError> {
 pub fn write_le_u32(mem: &mut [u8], offset: usize, value: u32) -> Result<(), GbaError> {
     if offset.checked_add(4).is_none_or(|end| end > mem.len()) {
         return Err(GbaError::BusFault {
-            address: offset as u32,
+            address: saturating_bus_addr(0, offset),
         });
     }
     let bytes = value.to_le_bytes();

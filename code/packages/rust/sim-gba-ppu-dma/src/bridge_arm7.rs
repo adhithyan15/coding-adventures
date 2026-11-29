@@ -181,15 +181,26 @@ impl GbaHardware {
             return self.ppu.write_mmio_u16(addr, value);
         }
         if (DMA_MMIO_BASE..=DMA_MMIO_END).contains(&addr) {
-            self.dma.write_u16(addr, value)?;
+            let saved_dma = self.dma.clone();
+            if let Err(err) = self.dma.write_u16(addr, value) {
+                self.dma = saved_dma;
+                return Err(err);
+            }
             let mut bus = Arm7DeviceBus {
                 ppu: &mut self.ppu,
                 irqs: &mut self.irqs,
                 cpu,
             };
-            let summary = self.dma.run_pending_immediate(&mut bus)?;
-            self.irqs.raise(summary.irq_flags);
-            return Ok(());
+            match self.dma.run_pending_immediate(&mut bus) {
+                Ok(summary) => {
+                    self.irqs.raise(summary.irq_flags);
+                    return Ok(());
+                }
+                Err(err) => {
+                    self.dma = saved_dma;
+                    return Err(err);
+                }
+            }
         }
         if (REG_IE..=0x0400_020A).contains(&addr) {
             return self.irqs.write_u16(addr, value);
@@ -223,15 +234,26 @@ impl GbaHardware {
     ) -> Result<(), GbaError> {
         check_alignment(addr, 4)?;
         if (DMA_MMIO_BASE..=DMA_MMIO_END).contains(&addr) {
-            self.dma.write_u32(addr, value)?;
+            let saved_dma = self.dma.clone();
+            if let Err(err) = self.dma.write_u32(addr, value) {
+                self.dma = saved_dma;
+                return Err(err);
+            }
             let mut bus = Arm7DeviceBus {
                 ppu: &mut self.ppu,
                 irqs: &mut self.irqs,
                 cpu,
             };
-            let summary = self.dma.run_pending_immediate(&mut bus)?;
-            self.irqs.raise(summary.irq_flags);
-            return Ok(());
+            match self.dma.run_pending_immediate(&mut bus) {
+                Ok(summary) => {
+                    self.irqs.raise(summary.irq_flags);
+                    return Ok(());
+                }
+                Err(err) => {
+                    self.dma = saved_dma;
+                    return Err(err);
+                }
+            }
         }
         self.bridge_write_u16(cpu, addr, (value & 0xFFFF) as u16)?;
         self.bridge_write_u16(cpu, addr + 2, (value >> 16) as u16)?;
@@ -330,6 +352,7 @@ impl GbaHardware {
         cpu: &mut Arm7TdmiSimulator,
         cycles_per_instr: u32,
     ) -> Result<BridgeStepSummary, Arm7ErrorOrGba> {
+        crate::validate_step_cycles(cycles_per_instr).map_err(Arm7ErrorOrGba::Gba)?;
         let _ = self
             .bridge_vector_irq_if_pending(cpu)
             .map_err(Arm7ErrorOrGba::Gba)?;
