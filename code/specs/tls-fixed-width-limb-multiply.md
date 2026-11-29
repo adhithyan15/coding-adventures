@@ -89,7 +89,9 @@ does not establish either operation specified here.
 ## Evidence and implementation boundaries
 
 The follow-up evidence child should use an independent arbitrary-precision
-integer oracle and pinned expected values. At 4 bits, it can exhaustively
+integer oracle and an independently expressed multiply checker/reference,
+such as shift-and-add or schoolbook multiplication, with pinned expected
+values. At 4 bits, it can exhaustively
 enumerate 256 wide products and 65,536 multiply-accumulate input tuples. At 8
 bits, wide multiplication has 65,536 exhaustive input pairs; exhaustive
 multiply-accumulate would require `2^32` input tuples, so that operation must
@@ -100,7 +102,21 @@ deterministic samples per operation, record seeds and counts, and label them
 as samples. Keep negative controls targeted: swap the observed low/high
 limbs, omit the addend, and truncate a multi-bit incoming carry to one bit
 while pinned expected values remain unchanged. These targets do not imply
-that evidence already exists.
+that evidence already exists. The corpus should record exact generated counts
+and input/output digests. Values above `2^53 - 1` must use a lossless portable
+representation, such as decimal or hexadecimal strings with canonical
+parsing; JSON numbers consumed by binary64-only implementations are not
+lossless. For invalid-input controls, test each labeled argument separately
+(both multiplicands, addend, and carry-in), using an out-of-domain value when
+the input representation can express it. Keep these oracle controls distinct
+from the F03e3 candidate replay controls.
+
+F03e4 is deferred feasibility work after F03e3: compare two independently
+expressed models and measure tractable certificate domains or structural
+decompositions before selecting any model-proof scope. It must state source/WIR
+linkage and timing boundaries. It does not gate finite candidate evidence in
+F03e3 or planning for F04, and it makes no promise that an exhaustive wide
+miter is feasible.
 
 A later Rust implementation child should add only the two specified
 single-limb public operations to the existing limb package, validate all
