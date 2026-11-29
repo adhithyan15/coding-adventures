@@ -77,6 +77,17 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | [VER31](VER31-tiered-release-standard.md) | Tiered release standard (LV-007, replaces VER27 P13's hold on publishing): tiers computed from the generated report, never typed; three assumption buckets (accepted platform baseline, statement, own gaps) in `code/assumptions/buckets-v1.json`; claim ladder `tested` → `bounded(N)`/`exhaustive` → `checked` → `proved` → `proved, baseline discharged`; `Tested` floor checks F1–F12; higher-tier conditions H1–H4; hardware-key-signed tags, the `release` environment, OIDC and provenance |
 | [Delivery backlog](VER-BACKLOG.md) | Current bounded work, prerequisites and deferred ownership |
 
+## Verified OS program
+
+| Spec | Current boundary |
+|---|---|
+| [VOS00](VOS00-verified-os-program.md) | Umbrella architecture, component rules, profiles, and evidence bar |
+| [VOS01](VOS01-component-contract-model.md) | Component contracts, shape, tiers, and X1–X3 evidence |
+| [VOS04](VOS04-component-catalogue.md) | Component catalogue, profile matrix, and per-component evidence template |
+| [VOS10](VOS10-scheduler-contract.md) | Scheduler contract and its policy and safety obligations |
+| [VOS20](VOS20-thread-lifecycle-profile.md) | Accepted T = 2 reduced model and feasibility decision; kernel, implementation, spine, and shipped configuration remain incomplete |
+| [VOS backlog](VOS-BACKLOG.md) | VOS delivery order and discovered work |
+
 ## Spec Template
 
 Each spec follows this structure:
