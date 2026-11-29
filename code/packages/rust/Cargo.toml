@@ -438,6 +438,7 @@ members = [
     "adjudication-rulebook",
     "loss-functions",
     "markov-chain",
+    "midi-core",
     "note-frequency",
     "oscillator",
     "pcm-audio",
