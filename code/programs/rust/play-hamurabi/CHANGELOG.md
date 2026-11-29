@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to `play-hamurabi` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - Unreleased
+
+### Added
+- Initial playable terminal CLI binary (`src/main.rs`) and pure testable
+  parser/game-loop library (`src/lib.rs`) driving `code/packages/rust/hamurabi`.
+- Support for `--seed <N>`, `--demo`, `--scripted`, and `--help`, plus
+  interactive year-by-year prompts with single-line 3-tuple or 3-prompt order
+  entry and graceful `quit`/`EOF` handling.
+- Bounded `BufRead` line reader (`MAX_INPUT_LINE_BYTES = 4096`) and strict
+  integer/order validation with zero `unsafe`, zero `.unwrap()`, zero
+  `.expect()`, and zero `panic!` in `src/`.
+- Integration test suite (`tests/integration.rs`) and hostile-input parser/CLI
+  test suite (`tests/hostile_inputs.rs`).
