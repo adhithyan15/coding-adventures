@@ -57,6 +57,9 @@ const (
 
 // html2ShellTransition is the finite structural relation used by the scanner.
 func html2ShellTransition(state html2ShellState, event html2ShellEvent) (html2ShellState, HTML2DocumentShellErrorKind, bool) {
+	if state > html2ShellClosed {
+		return state, HTML2DocumentShellInvalidTransition, false
+	}
 	switch event {
 	case html2ShellEOF:
 		switch state {
