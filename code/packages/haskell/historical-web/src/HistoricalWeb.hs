@@ -121,7 +121,7 @@ forceArray forceOne values = foldl' (\() value -> forceOne value) () (elems valu
 
 forceOptionalString :: Maybe String -> ()
 forceOptionalString Nothing = ()
-forceOptionalString (Just value) = forceString value `seq` ()
+forceOptionalString (Just value) = value `seq` ()
 
 forceNode :: HtmlNode -> ()
 forceNode (HtmlNode kind parentValue firstChild nextSibling tag txt firstAttribute count) =
@@ -130,7 +130,7 @@ forceNode (HtmlNode kind parentValue firstChild nextSibling tag txt firstAttribu
   firstAttribute `seq` count `seq` ()
 
 forceAttribute :: HtmlAttribute -> ()
-forceAttribute (HtmlAttribute name value) = forceString name `seq` forceOptionalString value
+forceAttribute (HtmlAttribute name value) = name `seq` forceOptionalString value
 toListSeq :: Seq a -> [a]
 toListSeq = foldr (:) []
 ch :: P -> Int -> Char
@@ -257,7 +257,7 @@ parseTag p start = do
   let n=arrayLen (src p); closing=has p start "</"; ns=start+(if closing then 2 else 1)
   if ns>=n || not (asciiLetter (ch p ns)) then Nothing else do
     let ne=advance nameChar p (ns+1)
-        nm=forceString (map lowerAscii (sub p ns ne))
+        !nm=forceString (map lowerAscii (sub p ns ne))
     if ne<n && ch p ne=='>' then Just (closing,nm,"",ne+1)
     else if ne>=n || not (space (ch p ne)) then Nothing
     else do
