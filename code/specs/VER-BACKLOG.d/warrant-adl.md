@@ -35,17 +35,21 @@ and ADL-050/051 plus G-M3a/b.
 
 ## Coordinator queue (2026-11-29)
 
-Statuses describe repository evidence on `origin/main` and the separately coordinated active
-slices. “Ready” means the item can be specified or started when its listed prerequisites hold;
-it does not mean its release evidence is signed. Existing row IDs remain authoritative; the one
-new security discovery has its own unique ID.
+Statuses distinguish work merged to `main`, open PRs, local warehouse branches and pending CI.
+“Ready” means the item can be started when its listed prerequisites hold; it does not mean its
+release evidence is signed. Existing row IDs remain authoritative; PIF-003e's `.1` and `.2` are
+bounded child slices of that existing item, not new evidence or rung semantics.
 
 | Priority / ID | Status | Next concrete outcome |
 |---|---|---|
-| P0 / PIF-TRUST-001 | **Active elsewhere; security blocker** | Fix the standalone `pif-check` report that labels a base `signed` merely because an unsigned `--signoff` file was supplied. Report `signoff-checked` for this state; keep signature authentication distinct and do not weaken validation. Add the regression coverage and make the report wording agree with the actual authenticated state. |
-| P1 / ADL-004a | **Active elsewhere, bounded slice** | Current branch slice is a new `adl-prelude` generator plus `Adl.ite`, kernel-checked with canonical generated output. It is not on this `main` base yet. Keep the existing ADL-004a remainder (integer/natural helpers, option/result helpers, fold-range and immediate lemmas) as separately bounded follow-ups; do not imply this slice completes ADL-004a. |
-| P1 / PIF-002b | **Active elsewhere; not a G-M1 blocker** | Add the `ProofSide` reader class and tests specified by VER32 5.3. It enables later PIF-003e proof-role wiring. |
-| P1 / ADL-020.1 | **Active elsewhere; first spec slice** | Write the typed `Matches(modelResult, terminalStatus)` relation, partial-encoding behavior, exact approved trap identity and quantification/terminal-status cases in the planned `VER33b-warrant-wir-abi-and-refinement.md`. It must be false for an unrepresentable successful result and for stuck, still-running, or fuel-exhausted execution; preserve assertion-site identity through WIR lowering. This addresses the dated S2-2 finding; it does not claim implementation or G-M2 evidence. |
+| P0 / PIF-TRUST-001 | **Open PR #20398; pending CI** | Fix the standalone `pif-check` report that labels a base `signed` merely because an unsigned `--signoff` file was supplied. Report `signoff-checked` for this state; keep signature authentication distinct and do not weaken validation. Add the regression coverage and make the report wording agree with the actual authenticated state. |
+| P1 / ADL-004a | **Local active slice; not merged** | Current branch slice is a new `adl-prelude` generator plus `Adl.ite`, kernel-checked with canonical generated output. ADL-004a.1 also needs an exact-two-file Rust consumer for committed `prelude.pif` plus `adl-core.pif`, positive/negative repository-input routing tests, and reviewed-file printer round-trip coverage: existing repository-input routing includes `pif-grammar` but not these data fixtures. Keep the ADL-004a remainder (integer/natural helpers, option/result helpers, fold-range and immediate lemmas) as separately bounded follow-ups; do not imply this slice completes ADL-004a. |
+| P1 / PIF-002b | **Open PR #20402; pending CI** | Branch head `3c0090ed3b` adds the `ProofSide` reader class and tests specified by VER32 5.3. Reader unit tests, formatting, and clippy pass. A broad workspace build is blocked by missing system Cairo; that is an environment limitation, not a kernel failure. This is not a G-M1 blocker; it is a prerequisite for PIF-003e. |
+| P1 / PIF-INPUT-001 | **New bounded repository-input follow-up; not implemented** | Register the existing Rust PIF prelude consumer's committed external prelude fixture with repository-input routing and add focused positive/negative routing tests. Audit/register `pif-check` or other reader consumers only when they actually include the fixture. This prevents fixture-only tests from being invisible to input selection; it changes no PIF semantics or evidence rung. |
+| P1 / PIF-003e.1 | **Ready after PIF-002b; priority after trust label and ADL core helper** | Add proof-role/order control parsing and sign-off/allow-list refusal, and preserve the effective suffix of proof-side files. The executable loader must continue to explicitly refuse proof chains until all safety wiring in PIF-003e.2 is ready; this slice does not enable proof-chain execution. |
+| P1 / PIF-003e.2 | **Ready after PIF-003e.1; loader remains fail-closed until this lands atomically** | Add loader integration, base/full environment digests, and actual-claim R-GOL-4 checks for both `ProofSide` and `Claim`, including when `--goals` is absent; add report/CLI tests. Remove the proof-chain refusal guard only in the same change that wires every listed invariant. |
+| P1 / PIF-007 | **Pending; differential harness absent** | Existing reader unit-boundary tests are present, but the independent grammar-driven file-class differential harness specified by VER32 11/PIF-007 is not. Implement and run that harness before claiming differential evidence; do not count the current unit tests as PIF-007. |
+| P1 / ADL-020.1 | **Active draft head `0a1cbc`; independent security review pending** | This head is correcting Astra's source-simulation blocker in the typed `Matches(modelResult, terminalStatus)` relation, partial-encoding behavior, exact approved trap identity and quantification/terminal-status cases. It must be false for unrepresentable success and stuck, running, or fuel-exhausted execution; preserve assertion-site identity through WIR lowering. This does not close S2-2 or establish implementation/G-M2 evidence until review is complete and the spec is merged. |
 | P1 / ADL-020.2 | **Pending; after ADL-020.1** | Specify certificate encoding and binding to the exact instantiated goal/base, including same-base replay, cycle/foreign-base refusal, and transitive assumption footprints. The planned VER33b file is not yet present in this branch, so this row intentionally has no link to it. |
 | P1 / ADL-030 | **Ready; spec priority after ADL-020** | Write VER33a. Bind A3-source identity to canonical member paths and bytes, the export map, and build profiles/toolchain, all rooted at the same actual shipped-artifact tree. A digest of one source string alone is insufficient to establish whole-package identity. Specify the kernel interpreter, grammar-as-data boundary, whole-unit rules and refusal protocol. |
 | P1 / ADL-003a → 003b → 003c | **Blocked on ADL-004a** | Start K0 elaboration after the prelude APIs stabilize, then pattern compilation/derived definitions, then goals-list emission. These are the next implementation-ready slices after ADL-004a. |
@@ -53,12 +57,18 @@ new security discovery has its own unique ID.
 | P1 / ADL-005a–c, ADL-008a/b → G-M1 | **Warrant model source merged; full proof pipeline not confirmed on inspected `main`** | ADL-002's model source and `realizes` entries are merged. The ADL prelude, elaborator/goals pipeline, and complete G-M1 proof chain are not on this base. The 2026-11-25 report of 89 checked goals and 1021/1021 vectors is a historical branch snapshot, not verified on `main`; do not infer that pipeline is merged or currently pending elsewhere. Implement missing prerequisites and gate conditions, then obtain any required owner signatures through their governing workflow. Fixture sign-off is not a cryptographic signature. |
 | P1 / ADL-L01-a–e; later lanes | **Blocked on ADL-030/031** | Establish the Rust calibration lane first, then choose subsequent lanes from measured cost. Keep each lane's semantics, grammar, semantics file, lifter and toolchain differential as separate PR-sized rows; expand toward all 18 languages only as those rows close. |
 
-**Merged groundwork:** ADL-001a (#20063, `161228f3d9`), ADL-002/002b (#20180,
+**Open documentation PR:** this queue's preceding commit is PR #20399, pending CI. **Merged
+groundwork:** ADL-001a (#20063, `161228f3d9`), ADL-002/002b (#20180,
 `dcd5b878df`), PIF prelude (#20078), PIF-check 3d (#20201), and KRN-002 slice 3a
 (#20008) are on `main`. ADL-002 is the Warrant source model; it is not the ADL elaborator or the
-G-M1 proof pipeline. There are no open ADL/PIF PRs at this snapshot; WX-F #19912 is adjacent work,
-not an ADL/PIF implementation. No owner signature or blocked release criterion is inferred from
-merged source or test-fixture evidence.
+G-M1 proof pipeline. Open PRs at this snapshot: #20398 (trust label), #20399 (this backlog), and
+#20402 (ProofSide reader); WX-F #19912 is adjacent work, not an ADL/PIF implementation. No owner
+signature or blocked release criterion is inferred from merged source or test-fixture evidence.
+The PIF-003e split is a safe sequencing choice: the
+control/refusal slice can land while the executable remains explicitly closed; enabling loading
+before all digest, claim-guard, report and CLI checks exist would leave a partially wired trust
+boundary. Together the slices fit the current estimated 350–700-line change into reviewable
+control and loader units without relaxing any existing rule.
 
 ## M0. Spec and decisions
 
