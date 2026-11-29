@@ -22,8 +22,7 @@ line, with no bytes afterward:
 
 The final CRLF is required and terminates the block. The empty block is
 exactly `b"\r\n"` and returns `()`. An empty byte string is incomplete and
-raises `ValueError`. A nonempty block contains zero or more complete field
-lines before the final empty line. Each field line is parsed by the HWEB29
+raises `ValueError`. Each field line is parsed by the HWEB29
 `parse_http10_header_field_line` contract, including its exact token and
 opaque-value octet rules.
 
@@ -64,7 +63,7 @@ semantics, access sockets or files, or provide a command-line interface. See
 [RFC 1945](https://www.rfc-editor.org/rfc/rfc1945), sections 4.1 and 4.2.
 
 HWEB29 is the parser for each individual field line. HWEB23 parses one
-HTTP/1.0 status line. HWEB30 composes field-line parsing into a bounded block
+HTTP/1.0 status line. HWEB30 composes field-line parsing into one exact block
 without changing either earlier profile.
 
 ## Verification goals
