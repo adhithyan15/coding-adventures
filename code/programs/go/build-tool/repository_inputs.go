@@ -1175,6 +1175,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:    vosPublishGlobs,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
+	vosImplementationRow("vos-pool-bitmap"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
