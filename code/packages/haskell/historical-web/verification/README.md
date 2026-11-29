@@ -15,8 +15,8 @@ pinned Go executable when it is not on `PATH`.
 Expected results are SAT for existence of a legal octet, UNSAT for a
 classification mismatch, and SAT when either endpoint guard is removed at the
 adjacent excluded octet. For Unicode, the interval and prefix predicates have
-no mismatch in the bounded ordinal domain; U+E000 remains accepted, `chr
-0xd800` is rejected by the source guard, and widening either endpoint rejects
-U+D7FF or U+E000. These claims cover only the encoder's
-address-byte classifier and the surrogate guard's bounded ordinal arithmetic.
+no mismatch in the bounded ordinal domain; U+E000 remains accepted, `chr 0xd800`
+is rejected by the source guard, and widening either endpoint rejects U+D7FF or
+U+E000. These claims cover only the encoder's address-byte classifier and the
+surrogate guard's bounded ordinal arithmetic.
 They do not prove request framing, request parsing, or the package as a whole.
