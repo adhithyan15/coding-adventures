@@ -64,6 +64,7 @@ package main
 import (
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -712,6 +713,16 @@ var (
 	}
 )
 
+const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
+
+var historicalWebPythonInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+	historicalWebHTTP10RequestLinePath,
+	historicalWebHTTP10StatusLinePath,
+	historicalWebHTML2ListsPath,
+}
+
 var repositoryInputConsumers = []repositoryInputConsumer{
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -885,9 +896,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, HTTP/1.0 request-line, and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph and list, and HTTP/1.0 request-line and status-line vectors",
 		matches:  isHistoricalWebPythonInput,
-		paths:    []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath},
+		paths:    historicalWebPythonInputPaths,
 	},
 	{
 		name:     "go/historical-web",
@@ -2457,7 +2468,7 @@ func isFuzzConformanceScript(changed string) bool {
 }
 
 func isHistoricalWebPythonInput(changed string) bool {
-	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath || changed == historicalWebHTTP10RequestLinePath || changed == historicalWebHTTP10StatusLinePath
+	return slices.Contains(historicalWebPythonInputPaths, changed)
 }
 
 func isHistoricalWebGoInput(changed string) bool {
@@ -2644,7 +2655,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
-		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath}
+		return append([]string(nil), historicalWebPythonInputPaths...)
 	case "go/historical-web":
 		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
 	case "rust/historical-web":
