@@ -9,10 +9,31 @@ import (
 
 const SlotSize = 53
 
+// Binding contains the current authority and optional predecessor evidence.
+// Version-one pages have zero predecessor fields.
+type Binding struct {
+	Authority             ftlcheckpointbankauthority.Record
+	PredecessorGeneration uint64
+	PredecessorLeadErases uint64
+}
+
 // EncodeSlot returns one authority frame followed by its terminal commit marker.
 func EncodeSlot(record ftlcheckpointbankauthority.Record) ([SlotSize]byte, error) {
 	var slot [SlotSize]byte
 	frame, err := ftlcheckpointbankauthority.Encode(record)
+	if err != nil {
+		return slot, err
+	}
+	copy(slot[:ftlcheckpointbankauthority.FrameSize], frame)
+	slot[ftlcheckpointbankauthority.FrameSize] = 0
+	return slot, nil
+}
+
+// EncodeSuccessorSlot stores one version-two FTCA frame followed by the same
+// terminal commit marker used by version one. Refusals return a zero slot.
+func EncodeSuccessorSlot(value ftlcheckpointbankauthority.Successor) ([SlotSize]byte, error) {
+	var slot [SlotSize]byte
+	frame, err := ftlcheckpointbankauthority.EncodeSuccessor(value)
 	if err != nil {
 		return slot, err
 	}
@@ -45,4 +66,34 @@ func Inspect(page nandpageprogramcuts.PageState) (ftlcheckpointbankauthority.Rec
 		return zero, 0, err
 	}
 	return record, state, nil
+}
+
+// InspectVersioned checks the physical envelope before selecting the v1 or
+// v2 codec. Refusals return zero Binding and state; noncommitted pages preserve
+// their exact envelope state without decoding payload bytes.
+func InspectVersioned(page nandpageprogramcuts.PageState) (Binding, ftlmappingrecordpage.SlotState, error) {
+	var zero Binding
+	frame, state, err := ftlmappingrecordpage.InspectEnvelope(page)
+	if err != nil {
+		return zero, 0, err
+	}
+	if state != ftlmappingrecordpage.Committed {
+		return zero, state, nil
+	}
+	if frame[4] == 2 {
+		successor, err := ftlcheckpointbankauthority.DecodeSuccessor(frame[:])
+		if err != nil {
+			return zero, 0, err
+		}
+		return Binding{
+			Authority:             successor.Authority,
+			PredecessorGeneration: successor.PredecessorGeneration,
+			PredecessorLeadErases: successor.PredecessorLeadErases,
+		}, state, nil
+	}
+	record, err := ftlcheckpointbankauthority.Decode(frame[:])
+	if err != nil {
+		return zero, 0, err
+	}
+	return Binding{Authority: record}, state, nil
 }

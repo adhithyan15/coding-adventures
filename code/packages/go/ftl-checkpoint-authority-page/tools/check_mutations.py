@@ -54,6 +54,26 @@ def main() -> None:
         SOURCE.write_bytes(mutated)
         run("authority-decoder-bypass-mutant", "TestAuthorityDecoderCleanControl", "committed authority must decode", False)
         SOURCE.write_bytes(original)
+
+        run("clean-spent-successor-control", "TestSuccessorSpentPageDoesNotDecodeControl", "spent successor payload must not be decoded", True)
+        old = b"if state != ftlmappingrecordpage.Committed {\n\t\treturn zero, state, nil\n\t}\n\tif frame[4] == 2 {"
+        new = b"if false && state != ftlmappingrecordpage.Committed {\n\t\treturn zero, state, nil\n\t}\n\tif frame[4] == 2 {"
+        mutated = original.replace(old, new, 1)
+        if mutated == original:
+            raise SystemExit("spent-successor-gate mutation anchor not found")
+        SOURCE.write_bytes(mutated)
+        run("decode-spent-successor-mutant", "TestSuccessorSpentPageDoesNotDecodeControl", "spent successor payload must not be decoded", False)
+        SOURCE.write_bytes(original)
+
+        run("clean-successor-version-routing-control", "TestSuccessorVersionRoutingControl", "successor authority must decode", True)
+        old = b"if frame[4] == 2 {"
+        new = b"if false && frame[4] == 2 {"
+        mutated = original.replace(old, new, 1)
+        if mutated == original:
+            raise SystemExit("successor-version-dispatch mutation anchor not found")
+        SOURCE.write_bytes(mutated)
+        run("route-v2-to-v1-mutant", "TestSuccessorVersionRoutingControl", "successor authority must decode", False)
+        SOURCE.write_bytes(original)
     finally:
         SOURCE.write_bytes(original)
     if hashlib.sha256(SOURCE.read_bytes()).hexdigest() != digest:
