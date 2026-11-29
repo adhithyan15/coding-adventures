@@ -161,7 +161,11 @@ apply them.
 **R1. Three kinds of text belong to the contract package.**
 
 1. The **contract block**: abstract state M, abstract operations, `inv`, the tier
-   relations and the `pre_` models (VOS01 section 2). It holds **models only**.
+   relations and the `pre_` models (VOS01 section 2). It holds **models only** and
+   must type-check using only declarations in that block. Configuration helpers
+   synthesized by `check-contract` are available to `lemmas.part`, not to this
+   shared block, which `gen-doc` embeds without a configuration preamble. This
+   self-contained check does not type-check the operation-bound tier claims.
 2. One **obligations block** per tier: `safety`, `policy`, `canonical` and `any`.
    Each is a list of whole `claim` declarations, as the contract author wrote
    them.
