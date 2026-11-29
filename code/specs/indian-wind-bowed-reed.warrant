@@ -1,0 +1,202 @@
+-- IND03 -- Indian Wind, Bowed, and Free-Reed Physical Instrument Models
+--
+-- Warrant specification for rust/indian-wind-bowed-reed (VER04c / IND03).
+-- Compatible with both warrant-compiler (`parseWarrant` / `executeWarrantModule`)
+-- and `warrant-grammar`.
+-- Covers bounded resource limits (CWE-400), finite/positive validation (CWE-20),
+-- zero-divisor guards (CWE-369), passive pole/bridge stability (|p| < 1, |k| < 1),
+-- FTZ subnormal canonicalization, and zero-regex / zero-recursion guarantees
+-- (CWE-1333 / CWE-674).
+
+warrant indian_wind_bowed_reed
+  error WindBowedReedError = NON_FINITE | SUBNORMAL_INPUT | OUT_OF_RANGE | ZERO_DIVISION | LIMIT_EXCEEDED
+
+  model valid_sample_rate(rate_hz: Int) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_taraf(count: Int) -> Bool = count >= 0 and count <= 36
+  model valid_voices(count: Int) -> Bool = count >= 1 and count <= 32
+  model valid_block(samples: Int) -> Bool = samples >= 0 and samples <= 4096
+  model valid_formants(count: Int) -> Bool = count >= 0 and count <= 16
+  model valid_pole_bps(pole_bps: Int) -> Bool = pole_bps > 0 - 10000 and pole_bps < 10000
+  model valid_bridge_bps(k_bps: Int) -> Bool = k_bps > 0 - 10000 and k_bps < 10000
+  model clamp_hz(hz: Int, max_hz: Int) -> Int = if hz < 20 then 20 else (if hz > max_hz then max_hz else hz)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, WindBowedReedError>
+  op validate_taraf_count(count: Int) -> Result<Int, WindBowedReedError>
+  op validate_voice_count(count: Int) -> Result<Int, WindBowedReedError>
+  op validate_block_samples(samples: Int) -> Result<Int, WindBowedReedError>
+  op validate_formant_count(count: Int) -> Result<Int, WindBowedReedError>
+  op validate_pole_radius_bps(pole_bps: Int) -> Result<Int, WindBowedReedError>
+  op validate_bridge_coupling_bps(k_bps: Int) -> Result<Int, WindBowedReedError>
+  op clamp_derived_freq_hz(freq_hz: Int, sample_rate_hz: Int) -> Result<Int, WindBowedReedError>
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_taraf_count:
+    count public
+  labels validate_voice_count:
+    count public
+  labels validate_block_samples:
+    samples public
+  labels validate_formant_count:
+    count public
+  labels validate_pole_radius_bps:
+    pole_bps public
+  labels validate_bridge_coupling_bps:
+    k_bps public
+  labels clamp_derived_freq_hz:
+    freq_hz public
+    sample_rate_hz public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with WindBowedReedError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_taraf_count.count:
+    hostile
+    rejects count > 36 with WindBowedReedError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_voice_count.count:
+    hostile
+    rejects count > 32 with WindBowedReedError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_block_samples.samples:
+    hostile
+    rejects samples > 4096 with WindBowedReedError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_formant_count.count:
+    hostile
+    rejects count > 16 with WindBowedReedError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_pole_radius_bps.pole_bps:
+    hostile
+    rejects pole_bps <= 0 - 10000 or pole_bps >= 10000 with WindBowedReedError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_bridge_coupling_bps.k_bps:
+    hostile
+    rejects k_bps <= 0 - 10000 or k_bps >= 10000 with WindBowedReedError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input clamp_derived_freq_hz.freq_hz:
+    hostile
+    ensures no_panic, terminates
+  input clamp_derived_freq_hz.sample_rate_hz:
+    hostile
+    rejects sample_rate_hz == 0 with WindBowedReedError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_taraf_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_voice_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_samples:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_formant_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_pole_radius_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bridge_coupling_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_derived_freq_hz:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example sr_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example sr_zero_rejected:
+    validate_sample_rate(0) == Err(WindBowedReedError.ZERO_DIVISION)
+  example sr_below_8000_rejected:
+    validate_sample_rate(7999) == Err(WindBowedReedError.OUT_OF_RANGE)
+  example sr_above_384000_rejected:
+    validate_sample_rate(384001) == Err(WindBowedReedError.OUT_OF_RANGE)
+  example taraf_36_ok:
+    validate_taraf_count(36) == Ok(36)
+  example taraf_37_rejected:
+    validate_taraf_count(37) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  example taraf_negative_rejected:
+    validate_taraf_count(0 - 1) == Err(WindBowedReedError.OUT_OF_RANGE)
+  example voices_32_ok:
+    validate_voice_count(32) == Ok(32)
+  example voices_33_rejected:
+    validate_voice_count(33) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  example block_4096_ok:
+    validate_block_samples(4096) == Ok(4096)
+  example block_4097_rejected:
+    validate_block_samples(4097) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  example formants_16_ok:
+    validate_formant_count(16) == Ok(16)
+  example formants_17_rejected:
+    validate_formant_count(17) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  example pole_unit_rejected:
+    validate_pole_radius_bps(10000) == Err(WindBowedReedError.OUT_OF_RANGE)
+  example bridge_unit_rejected:
+    validate_bridge_coupling_bps(10000) == Err(WindBowedReedError.OUT_OF_RANGE)
+  example bridge_neg_unit_rejected:
+    validate_bridge_coupling_bps(0 - 10000) == Err(WindBowedReedError.OUT_OF_RANGE)
+  example clamp_freq_8000_sr:
+    clamp_derived_freq_hz(5000, 8000) == Ok(3600)
+  example clamp_freq_low:
+    clamp_derived_freq_hz(5, 48000) == Ok(20)
+  example ftz_below_threshold:
+    flush_subnormal_abs(4, 10) == 0
+
+  claim sr_valid_window_ok:
+    forall r: U8. validate_sample_rate(8000 + r) == Ok(8000 + r)
+  claim sr_out_of_range_rejected:
+    forall r: Int | r != 0 and not valid_sample_rate(r). validate_sample_rate(r) == Err(WindBowedReedError.OUT_OF_RANGE)
+  claim taraf_over_36_rejected:
+    forall c: Nat | c > 36. validate_taraf_count(c) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  claim voices_over_32_rejected:
+    forall v: Nat | v > 32. validate_voice_count(v) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  claim block_over_4096_rejected:
+    forall n: Nat | n > 4096. validate_block_samples(n) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  claim formants_over_16_rejected:
+    forall f: Nat | f > 16. validate_formant_count(f) == Err(WindBowedReedError.LIMIT_EXCEEDED)
+  claim pole_always_passive:
+    forall p: Int | p >= 10000 or p <= 0 - 10000. validate_pole_radius_bps(p) == Err(WindBowedReedError.OUT_OF_RANGE)
+  claim bridge_always_passive:
+    forall k: Int | k >= 10000 or k <= 0 - 10000. validate_bridge_coupling_bps(k) == Err(WindBowedReedError.OUT_OF_RANGE)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0
