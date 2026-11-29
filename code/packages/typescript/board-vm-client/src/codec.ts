@@ -7,11 +7,13 @@ import {
   PROTOCOL_VERSION,
   RAW_HEADER_MAX_BYTES,
   assertUint8Array,
+  copyUint8Array,
   requireByte,
   requireFrameLimit,
   requireInteger,
   requireObjectFields,
   requireU16,
+  uint8ArrayLength,
 } from "./validation.js";
 
 export const FLAG_RESPONSE_REQUIRED = 0x01;
@@ -100,17 +102,21 @@ export function crc16CcittFalse(input: Uint8Array): number {
 export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX_RAW_FRAME_BYTES)): Uint8Array {
   assertUint8Array(input, "input");
   requireInteger(maximum, 0, maxCobsEncodedLength(MAX_RAW_FRAME_BYTES), "maximum");
-  if (input.length > MAX_RAW_FRAME_BYTES) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the maximum frame size");
-  const bound = maxCobsEncodedLength(input.length);
-  const out = new Uint8Array(bound);
+  const inputLength = uint8ArrayLength(input);
+  if (inputLength > MAX_RAW_FRAME_BYTES) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the maximum frame size");
+  if (inputLength + 1 > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
+  const snapshot = copyUint8Array(input, inputLength);
+  const exactLength = cobsEncodedLength(snapshot);
+  if (exactLength > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
+  const out = new Uint8Array(exactLength);
   let readIndex = 0;
   let writeIndex = 1;
   let codeIndex = 0;
   let code = 1;
   let endedWithFullBlock = false;
-  while (readIndex < input.length) {
+  while (readIndex < inputLength) {
     endedWithFullBlock = false;
-    const byte = input[readIndex]!;
+    const byte = snapshot[readIndex]!;
     if (byte === 0) {
       out[codeIndex] = code;
       codeIndex = writeIndex;
@@ -135,6 +141,25 @@ export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX
   const encodedLength = endedWithFullBlock ? writeIndex - 1 : writeIndex;
   if (encodedLength > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
   return out.slice(0, encodedLength);
+}
+
+function cobsEncodedLength(input: Uint8Array): number {
+  let length = 1;
+  let nonzeroRun = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    if (input[index] === 0) {
+      length += 1;
+      nonzeroRun = 0;
+    } else {
+      length += 1;
+      nonzeroRun += 1;
+      if (nonzeroRun === 254 && index + 1 < input.length) {
+        length += 1;
+        nonzeroRun = 0;
+      }
+    }
+  }
+  return length;
 }
 
 export function cobsDecode(input: Uint8Array, maximum = MAX_RAW_FRAME_BYTES): Uint8Array {
@@ -192,12 +217,12 @@ export function encodeRawFrame(frame: Omit<Frame, "version">, maxPayload = DEFAU
 export function decodeRawFrame(input: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Frame {
   const limit = requireFrameLimit(maxPayload);
   assertUint8Array(input, "input");
-  const raw = new Uint8Array(input.length);
-  Uint8Array.prototype.set.call(raw, input);
-  if (raw.length < 8) throw new BoardVmError("InputTooShort", "raw frame is shorter than its header and CRC");
-  if (raw.length > 5 + 5 + limit + FRAME_CRC_BYTES) {
+  const inputLength = uint8ArrayLength(input);
+  if (inputLength < 8) throw new BoardVmError("InputTooShort", "raw frame is shorter than its header and CRC");
+  if (inputLength > 5 + 5 + limit + FRAME_CRC_BYTES) {
     throw new BoardVmError("PayloadTooLarge", "raw frame exceeds maxFramePayload");
   }
+  const raw = copyUint8Array(input, inputLength);
   const crcOffset = raw.length - FRAME_CRC_BYTES;
   const expectedCrc = readU16LE(raw, crcOffset);
   const actualCrc = crc16CcittFalse(raw.subarray(0, crcOffset));

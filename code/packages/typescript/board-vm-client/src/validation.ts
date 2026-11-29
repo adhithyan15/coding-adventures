@@ -1,6 +1,11 @@
 import { BoardVmError } from "./errors.js";
 import { types as utilTypes } from "node:util";
 
+const typedArrayLengthGetter = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  "length",
+)?.get;
+
 export const PROTOCOL_VERSION = 1;
 export const MAX_U8 = 0xff;
 export const MAX_U16 = 0xffff;
@@ -61,6 +66,18 @@ export function assertUint8Array(value: unknown, label: string): asserts value i
 
 export function isUint8Array(value: unknown): value is Uint8Array {
   return utilTypes.isUint8Array(value);
+}
+
+export function uint8ArrayLength(value: Uint8Array): number {
+  if (!typedArrayLengthGetter) throw new BoardVmError("InvalidField", "Uint8Array length intrinsic is unavailable");
+  return typedArrayLengthGetter.call(value) as number;
+}
+
+export function copyUint8Array(value: Uint8Array, length = uint8ArrayLength(value)): Uint8Array {
+  const copy = new Uint8Array(length);
+  const boundedView = Uint8Array.prototype.subarray.call(value, 0, length) as Uint8Array;
+  Uint8Array.prototype.set.call(copy, boundedView);
+  return copy;
 }
 
 export function requireObjectFields(

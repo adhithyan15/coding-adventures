@@ -174,6 +174,14 @@ test("raw decoding snapshots Buffer bytes before checking CRC and returning payl
   assert.deepEqual(decoded.payload, bytes("01010362766dcdab3412"));
 });
 
+test("over-limit raw and COBS inputs are rejected before private-copy allocation", () => {
+  const oversizedRaw = new Uint8Array(20);
+  assert.equal(countUint8ArrayAllocations(() => expectCode("PayloadTooLarge", () => decodeRawFrame(oversizedRaw, 1))), 0);
+
+  const input = Uint8Array.of(1, 2, 3);
+  assert.equal(countUint8ArrayAllocations(() => expectCode("PayloadTooLarge", () => cobsEncode(input, 1))), 0);
+});
+
 test("frame rejects invalid CRC, flags, version, and exact payload length", () => {
   const validRaw = bytes("01010134120a01010362766dcdab34121949");
   const corrupt = validRaw.slice();
@@ -198,6 +206,23 @@ function putCrc(frame) {
   const crc = crc16CcittFalse(frame.subarray(0, frame.length - 2));
   frame[frame.length - 2] = crc & 0xff;
   frame[frame.length - 1] = crc >>> 8;
+}
+
+function countUint8ArrayAllocations(action) {
+  const OriginalUint8Array = globalThis.Uint8Array;
+  let allocations = 0;
+  globalThis.Uint8Array = new Proxy(OriginalUint8Array, {
+    construct(target, args) {
+      allocations += 1;
+      return Reflect.construct(target, args, target);
+    },
+  });
+  try {
+    action();
+    return allocations;
+  } finally {
+    globalThis.Uint8Array = OriginalUint8Array;
+  }
 }
 
 test("typed payload codecs preserve BOM and reject malformed UTF-8 and field coercion", () => {

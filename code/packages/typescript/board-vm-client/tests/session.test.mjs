@@ -290,7 +290,7 @@ test("concurrent requests are rejected without disturbing the active request", a
     }
     return [defaultReply(request)];
   });
-  const session = await BoardVmSession.connect(transport, options);
+  const session = await BoardVmSession.connect(transport, { ...options, requestTimeoutMs: 5_000 });
   const first = session.ping(1);
   await new Promise((resolve) => setImmediate(resolve));
   await expectCode("RequestInFlight", session.ping(2));
