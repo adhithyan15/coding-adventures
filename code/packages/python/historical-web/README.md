@@ -36,7 +36,7 @@ assert parse_http10_request_line(line_bytes) == Http10RequestLine(
 status_wire = b"HTTP/1.0 200 OK\r\n"
 assert parse_http10_status_line(status_wire) == Http10StatusLine(200, b"OK")
 assert encode_http10_status_line(200, b"OK") == status_wire
-assert decode_http09_response(status_wire) == "HTTP/1.0 200 OK\r\n"
+assert decode_http09_response(b"HTTP/1.0 200 OK\r\n") == "HTTP/1.0 200 OK\r\n"
 
 # In a network client these bytes would be read until the server closes TCP.
 response = b"<TITLE>Early Web</TITLE><UL><LI>HTTP<LI>HTML</UL>"
@@ -75,6 +75,7 @@ in `cmd.exe` on Windows. Future ports can replay the same
 
 The BUILD check also runs the bounded VER05c/VER06d assurance suite: independent
 wire acceptance/output models, generated omitted-`LI` semantics, and an
-instrumented 2,048-iteration campaign over all public exports. Its contract,
+instrumented 2,048-iteration campaign over the HWEB00 public exports. Its
+contract,
 explicit limits, and evidence boundary are recorded in
 [HWEB01](../../../specs/HWEB01-historical-web-assurance.md).

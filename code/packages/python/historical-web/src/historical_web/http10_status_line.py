@@ -9,10 +9,17 @@ _STATUS_LINE_END = b"\r\n"
 _STATUS_OFFSET = len(_STATUS_PREFIX)
 
 
-def _check_status_code(status_code: object) -> None:
-    """Check the exact Python type before the intentionally narrow code range."""
+def _check_status_code_type(status_code: object) -> None:
     if type(status_code) is not int:
         raise TypeError("status_code must be an exact built-in int")
+
+
+def _check_reason_type(reason: object) -> None:
+    if type(reason) is not bytes:
+        raise TypeError("reason must be an exact built-in bytes value")
+
+
+def _check_status_code_range(status_code: int) -> None:
     if not 100 <= status_code <= 599:
         raise ValueError("status_code must be in the range 100 through 599")
 
@@ -22,9 +29,7 @@ def _valid_reason_octet(octet: int) -> bool:
     return octet == 0x09 or (0x20 <= octet <= 0xFF and octet != 0x7F)
 
 
-def _check_reason(reason: object) -> None:
-    if type(reason) is not bytes:
-        raise TypeError("reason must be an exact built-in bytes value")
+def _check_reason_bytes(reason: bytes) -> None:
     if any(not _valid_reason_octet(octet) for octet in reason):
         raise ValueError(
             "reason may contain only HT or non-control bytes other than DEL"
@@ -39,8 +44,11 @@ class Http10StatusLine:
     reason: bytes
 
     def __post_init__(self) -> None:
-        _check_status_code(self.status_code)
-        _check_reason(self.reason)
+        # Type errors have precedence over value-domain errors for both fields.
+        _check_status_code_type(self.status_code)
+        _check_reason_type(self.reason)
+        _check_status_code_range(self.status_code)
+        _check_reason_bytes(self.reason)
 
 
 def parse_http10_status_line(wire: bytes) -> Http10StatusLine:
