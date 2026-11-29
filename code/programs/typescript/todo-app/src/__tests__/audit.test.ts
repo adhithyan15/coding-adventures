@@ -12,7 +12,7 @@
  * you should immediately know WHAT is broken without reading other tests.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "./test-utils.js";
 import {
   getDeviceId,
   nextClockTick,
