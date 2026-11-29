@@ -62,6 +62,34 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("HTTP/1.0 request-line selection = %v, err %v; want Python only", selected, err)
 	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 status-line selection = %v, err %v; want Python only", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("Python-only status-line selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "go"); err != nil || len(selected) != 0 {
+		t.Fatalf("Go status-line selection = %v, err %v; want none", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Python status-line consumer must fail closed")
+	}
+
+	for _, changed := range []string{
+		historicalWebHTTP10StatusLinePath + ".bak",
+		"code/specs/fixtures/historical-web-http10-status-line-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-status-line-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-status-line-v1\vectors.json`,
+	} {
+		if isHistoricalWebPythonInput(changed) {
+			t.Errorf("Python predicate accepted status-line lookalike %q", changed)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || len(selected) != 0 {
+			t.Errorf("status-line lookalike %q selected %v, err %v; want none", changed, selected, err)
+		}
+	}
 
 	for _, changed := range []string{
 		historicalWebVectorsPath + ".bak",
@@ -79,8 +107,8 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		}
 	}
 
-	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath}
-	wantKilnInputs := []string{historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebVectorsPath}
+	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath}
+	wantKilnInputs := []string{historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
 	if got := repositoryInputsForPackage("python/historical-web"); !reflect.DeepEqual(got, wantInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", got, wantInputs)
 	}
@@ -114,12 +142,19 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if err := os.WriteFile(http10Vector, []byte("initial HTTP/1.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	statusLineVector := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10StatusLinePath))
+	if err := os.MkdirAll(filepath.Dir(statusLineVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statusLineVector, []byte("initial HTTP/1.0 status line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "python/historical-web", Language: "python", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(http10Vector, []byte("changed HTTP/1.0\n"), 0o644); err != nil {
+	if err := os.WriteFile(statusLineVector, []byte("changed HTTP/1.0 status line\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
@@ -127,7 +162,7 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		t.Fatal(err)
 	}
 	if before == after {
-		t.Fatal("editing vectors.json did not change the package hash")
+		t.Fatal("editing HTTP/1.0 status-line vectors.json did not change the package hash")
 	}
 
 	checkout := toolchainFixtureRepoRoot(t)
