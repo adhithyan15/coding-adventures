@@ -99,8 +99,13 @@ retention, matched end-tag stack behavior, and `xmp`, `listing`, and
 `plaintext` raw-text behavior follow HWEB00. HWEB00 is the normative source for
 all underspecified recovery details.
 
-The scanner and tree builder must use iterative state, bounded linear passes,
-and an immutable flat result. They must not recursively freeze or traverse
-input-derived trees, concatenate output strings repeatedly, or rescan all open
-frames for each input token. The library performs no I/O, URL resolution,
-network access, DTD processing, external entity access, or rendering.
+The scanner traverses characters in a bounded number of passes, and each open
+element is pushed and popped once; nearest-open scope indexes avoid scanning
+all open frames for each token. Arena appends and parent-link updates use
+`Data.Sequence` and `IntMap`, so structural construction is worst-case
+O(n log n) in the number of nodes. Scanner and close operations use tail
+recursion compiled by the pinned GHC toolchain; constant stack use across
+compilers is not promised. The implementation does not recursively freeze or
+traverse the input-derived tree, or concatenate output strings repeatedly.
+The library performs no I/O, URL resolution, network access, DTD processing,
+external entity access, or rendering.
