@@ -170,10 +170,13 @@ is first in the conjuncts so a later operation fault has a claim-specific
 control.
 
 These 64 claims are **implementation obligations**, not contract model lemmas.
-`vos-link check-contract` type-checks their part but does not evaluate them or
-report their case counts. The any-tier part also binds abstraction over every
-built pool state and every oracle value (`alpha_build_with_oracle`, 65,536
-binder assignments). The 16,777,216 total is binder-product arithmetic, not a
+C01c separately parsed and type-checked all four obligation parts in
+declaration-only canonical or any contexts. `vos-link check-contract` admits
+the parts but evaluates only the contract model lemmas and their mutants; it
+does not type-check or evaluate implementation obligations and does not report
+their case counts. The any-tier part also binds abstraction over every built
+pool state and every oracle value (`alpha_build_with_oracle`, 65,536 binder
+assignments). The 16,777,216 total is binder-product arithmetic, not a
 measured run. C01a must run the generated evidence, verify each measured claim
 stays within budget, and report the counts. The compact contract lemmas and
 their mutants are evaluated by C01c; their measured counts alone appear in
