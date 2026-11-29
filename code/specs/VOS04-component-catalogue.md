@@ -882,6 +882,23 @@ completes the BUILD half of VOS-D099 and closes VOS-D088. The header carries
 `# needs-toolchain: python`. Anything after the marker is the author's: it is run,
 and it can satisfy no requirement, because the requirement is the canonical region.
 
+**Exact-target acceptance (VOS-D165).** A generated VOS sabotage line also passes
+`--expect-failure-id <id>` to `warrant_negctl.py` before `--`. `<id>` is the exact
+registered TAP ID produced by the parsed Warrant document and sabotage-plan entry
+(the harness ID, not a guessed Rust module name). The existing
+`WARRANT_EVIDENCE_FILTER=/<tier>/<name>` remains a substring-based case reducer;
+it is not the acceptance target. In this mode the checker parses the TAP point
+description separately from TODO/SKIP directives, requires exactly one point with
+description byte-equal to `<id>`, and requires that point to be `not ok` without
+TODO or SKIP. A failed sibling, including one from another module or a longer
+prefix match, does not satisfy the target. The existing generic mode remains
+available when the option is omitted; generated VOS BUILD lines must include the
+option and `check-component` requires canonical BUILD equality on Unix and Windows.
+Malformed or repeated target options and invalid target IDs fail before the child
+command starts. A valid but absent or wrong-module target fails the control after
+the command runs. The rest of the existing pass rules (exit status, single plan,
+no bailout and complete in-order point sequence) still apply.
+
 **The sabotage plan** `warrant/sabotage.plan`: one entry per line,
 `<tier>/<name> <fault> [attack=<op>]`, `#` comments. `<tier>` is `exhaustive` (the
 name must be a claim of the document) or `example` (an example of the document);
