@@ -439,6 +439,7 @@ members = [
     "adjudication-rulebook",
     "loss-functions",
     "markov-chain",
+    "daw-timeline",
     "midi-core",
     "note-frequency",
     "oscillator",
