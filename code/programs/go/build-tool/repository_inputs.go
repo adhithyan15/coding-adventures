@@ -64,6 +64,7 @@ package main
 import (
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -374,6 +375,7 @@ var (
 	historicalWebHTML2ParagraphsPath   = "code/specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json"
 	historicalWebHTTP10RequestLinePath = "code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json"
 	historicalWebHTTP10StatusLinePath  = "code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json"
+	historicalWebTwigHTTP09SourcePath  = "code/packages/twig/historical-web/http09.tw"
 	pbtConformanceScriptPath           = "code/scripts/pbt_conformance.py"
 	fuzzConformanceScriptPath          = "code/scripts/fuzz_conformance.py"
 	tls13HkdfLabelCasesPath            = "code/packages/rust/tls13-hkdf-label/tests/fixtures/cases.json"
@@ -554,6 +556,7 @@ var (
 	// these files must re-run it (that is the gate of VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
+		"code/specs/daw-timeline.warrant",
 		"code/specs/gf256.warrant",
 		"code/specs/wasm-leb128.warrant",
 		"code/specs/logic-gates.warrant",
@@ -606,6 +609,12 @@ var (
 			spec:     "code/specs/indian-music-theory.warrant",
 			fixture:  "code/specs/fixtures/indian-music-theory-warrant-v2",
 			bindings: "code/packages/rust/indian-music-theory/evidence.bindings",
+		},
+		{
+			module:   "daw-timeline",
+			spec:     "code/specs/daw-timeline.warrant",
+			fixture:  "code/specs/fixtures/daw-timeline-warrant-v2",
+			bindings: "code/packages/rust/daw-timeline/evidence.bindings",
 		},
 		{
 			// LG02 section 5 (LGE-S1c): the cross-lane basic-gates corpus has NO bindings: Rust's
@@ -703,6 +712,16 @@ var (
 		"code/scripts/tfv.py",
 	}
 )
+
+const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
+
+var historicalWebPythonInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+	historicalWebHTTP10RequestLinePath,
+	historicalWebHTTP10StatusLinePath,
+	historicalWebHTML2ListsPath,
+}
 
 var repositoryInputConsumers = []repositoryInputConsumer{
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
@@ -877,9 +896,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, HTTP/1.0 request-line, and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph and list, and HTTP/1.0 request-line and status-line vectors",
 		matches:  isHistoricalWebPythonInput,
-		paths:    []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath},
+		paths:    historicalWebPythonInputPaths,
 	},
 	{
 		name:     "go/historical-web",
@@ -894,6 +913,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the shared HWEB-00 historical web vectors",
 		matches:  isHistoricalWebVectors,
 		paths:    []string{historicalWebVectorsPath},
+	},
+	{
+		name:     "rust/historical-web-twig",
+		language: "rust",
+		inputs:   "the Twig HWEB-00 HTTP/0.9 source and shared historical web vectors",
+		matches:  isHistoricalWebTwigHTTP09Input,
+		paths:    []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath},
 	},
 	{
 		name:     "typescript/historical-web",
@@ -1175,6 +1201,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
 	warrantEvidenceRow("ct-compare"),
+	warrantEvidenceRow("daw-timeline"),
 	warrantEvidenceRow("gf256"),
 	warrantEvidenceRow("hash-functions"),
 	warrantEvidenceRow("indian-music-theory"),
@@ -2428,6 +2455,10 @@ func isHistoricalWebVectors(changed string) bool {
 	return changed == historicalWebVectorsPath
 }
 
+func isHistoricalWebTwigHTTP09Input(changed string) bool {
+	return changed == historicalWebTwigHTTP09SourcePath || changed == historicalWebVectorsPath
+}
+
 func isPbtConformanceScript(changed string) bool {
 	return changed == pbtConformanceScriptPath
 }
@@ -2437,7 +2468,7 @@ func isFuzzConformanceScript(changed string) bool {
 }
 
 func isHistoricalWebPythonInput(changed string) bool {
-	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath || changed == historicalWebHTTP10RequestLinePath || changed == historicalWebHTTP10StatusLinePath
+	return slices.Contains(historicalWebPythonInputPaths, changed)
 }
 
 func isHistoricalWebGoInput(changed string) bool {
@@ -2624,11 +2655,13 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
-		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath}
+		return append([]string(nil), historicalWebPythonInputPaths...)
 	case "go/historical-web":
 		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
 	case "rust/historical-web":
 		return []string{historicalWebVectorsPath}
+	case "rust/historical-web-twig":
+		return []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath}
 	case "typescript/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "ruby/historical_web":

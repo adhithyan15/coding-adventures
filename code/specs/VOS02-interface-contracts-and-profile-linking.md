@@ -832,6 +832,21 @@ compute anything, so what it forwards is what the production code returns. It
 does not prove the image's *fields* are the abstraction the claims need; `alpha`
 and the `canonical` block do that.
 
+**Configuration getters (VOS-D156).** A crate-root export named
+`vos_ghost_cfg_<key>` is reserved, for any lowercase ASCII key, and is never a
+free-form evidence body. It is nullary and nongeneric, has one explicit return
+type, and returns exactly a spelled associated constant projection
+`<Concrete as Interface>::KEY`: either directly as `u8`, `u16`, `u32`, `u64`
+or `usize`, or inside a same-crate, single-field ghost record `Ret { v: ... }`
+whose declared `v` field and return type are both `Ret`. `KEY` is the uppercase
+spelling of `<key>`. This is deliberately a lexical guarantee: the checker
+does not resolve whether `Concrete` and `Interface` identify the intended
+configuration trait or implementation. Rust typechecking checks access, while
+the configuration pin remains owned by the existing manifest/evidence path.
+An inspected crate-root `pub use` must preserve a reserved getter's exact
+source name; an alias cannot turn a non-getter into a getter or change its key.
+See VOS03 section 4 SH17 for the full accepted grammar and rejected forms.
+
 ### 4.7 The `realises=` key
 
 A binding-level key used by the reach pass (AM2, section 9.1): each `op` line of the

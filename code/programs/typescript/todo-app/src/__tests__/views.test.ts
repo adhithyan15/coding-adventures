@@ -20,7 +20,7 @@
  *   this week = 2026-03-09 (Mon) through 2026-03-15 (Sun)
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "./test-utils.js";
 import {
   applyTaskFilter,
   resolveDateRange,
