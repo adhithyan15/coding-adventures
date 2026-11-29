@@ -616,6 +616,18 @@ func TestHTML2StrictBoundariesAndOriginalByteOffsets(t *testing.T) {
 	}
 }
 
+func TestHTML2TypedErrorStringIncludesOriginalByteOffset(t *testing.T) {
+	source := "<P>é\r\n< P>x</P>"
+	_, err := historicalweb.ParseHTML2Paragraphs1995(source)
+	var typed *historicalweb.HTML2ParagraphsError
+	if !errors.As(err, &typed) {
+		t.Fatalf("expected typed parse error, got %T %v", err, err)
+	}
+	if got, want := typed.Error(), "unsupported markup at byte 7"; got != want {
+		t.Fatalf("typed error string %q, want %q", got, want)
+	}
+}
+
 func TestHTML2PreservesArbitraryBytesAndDecodesEntitiesOnce(t *testing.T) {
 	content := []byte{'<', 'P', '>', 'a', '\xff', '\x80', '\r', '\n', '&', 'a', 'm', 'p', ';', 'l', 't', ';', ' ', '&', 'l', 't', ';', 'P', '&', 'g', 't', ';', ' ', '&', 'u', 'n', 'k', 'n', 'o', 'w', 'n', ';', '<', '/', 'P', '>'}
 	source := string(content)
