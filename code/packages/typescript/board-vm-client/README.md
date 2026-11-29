@@ -31,6 +31,9 @@ request, validates IDs/types/directions and field ranges, and closes the
 transport after timeout, EOF, malformed response, or transport failure.
 Standalone codecs accept a caller-selected bound through the BVM01 u16 payload
 limit, including the shared corpus's 16,384-byte ULEB boundary vectors.
+Frame, payload, and COBS decode paths snapshot byte inputs at their validated
+size. Views backed by a growable `SharedArrayBuffer` are rejected; fixed-size
+shared views are accepted.
 
 ## Validation
 

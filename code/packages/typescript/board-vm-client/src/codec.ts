@@ -165,27 +165,29 @@ function cobsEncodedLength(input: Uint8Array): number {
 export function cobsDecode(input: Uint8Array, maximum = MAX_RAW_FRAME_BYTES): Uint8Array {
   assertUint8Array(input, "input");
   requireInteger(maximum, 0, MAX_RAW_FRAME_BYTES, "maximum");
-  if (input.length === 0) throw new BoardVmError("InputTooShort", "empty COBS frame");
-  if (input.length > maxCobsEncodedLength(maximum)) {
+  const inputLength = uint8ArrayLength(input);
+  if (inputLength === 0) throw new BoardVmError("InputTooShort", "empty COBS frame");
+  if (inputLength > maxCobsEncodedLength(maximum)) {
     throw new BoardVmError("PayloadTooLarge", "COBS frame exceeds the configured bound");
   }
-  const out = new Uint8Array(Math.min(maximum, input.length));
+  const encoded = copyUint8Array(input, inputLength);
+  const out = new Uint8Array(Math.min(maximum, inputLength));
   let readIndex = 0;
   let writeIndex = 0;
-  while (readIndex < input.length) {
-    const code = input[readIndex]!;
+  while (readIndex < inputLength) {
+    const code = encoded[readIndex]!;
     if (code === 0) throw new BoardVmError("InvalidCobs", "COBS code byte cannot be zero");
     readIndex += 1;
     const blockLength = code - 1;
-    if (readIndex + blockLength > input.length) {
+    if (readIndex + blockLength > inputLength) {
       throw new BoardVmError("InvalidCobs", "COBS block extends beyond the encoded frame");
     }
     if (writeIndex + blockLength > maximum) {
       throw new BoardVmError("PayloadTooLarge", "decoded COBS frame exceeds the configured bound");
     }
-    for (let i = 0; i < blockLength; i += 1) out[writeIndex++] = input[readIndex + i]!;
+    for (let i = 0; i < blockLength; i += 1) out[writeIndex++] = encoded[readIndex + i]!;
     readIndex += blockLength;
-    if (code !== 0xff && readIndex < input.length) {
+    if (code !== 0xff && readIndex < inputLength) {
       if (writeIndex >= maximum) throw new BoardVmError("PayloadTooLarge", "decoded COBS frame exceeds the configured bound");
       out[writeIndex++] = 0;
     }
@@ -201,15 +203,17 @@ export function encodeRawFrame(frame: Omit<Frame, "version">, maxPayload = DEFAU
   const messageType = requireByte(fields.messageType, "messageType");
   const requestId = requireU16(fields.requestId, "requestId");
   assertUint8Array(fields.payload, "payload");
-  if (fields.payload.byteLength > limit) throw new BoardVmError("PayloadTooLarge", "payload exceeds maxFramePayload");
-  const length = encodeUleb128(fields.payload.byteLength);
-  const raw = new Uint8Array(5 + length.length + fields.payload.byteLength + FRAME_CRC_BYTES);
+  const payloadLength = uint8ArrayLength(fields.payload);
+  if (payloadLength > limit) throw new BoardVmError("PayloadTooLarge", "payload exceeds maxFramePayload");
+  const payload = copyUint8Array(fields.payload, payloadLength);
+  const length = encodeUleb128(payloadLength);
+  const raw = new Uint8Array(5 + length.length + payloadLength + FRAME_CRC_BYTES);
   raw[0] = PROTOCOL_VERSION;
   raw[1] = flags;
   raw[2] = messageType;
   writeU16LE(raw, 3, requestId);
   raw.set(length, 5);
-  raw.set(fields.payload, 5 + length.length);
+  raw.set(payload, 5 + length.length);
   writeU16LE(raw, raw.length - FRAME_CRC_BYTES, crc16CcittFalse(raw.subarray(0, raw.length - FRAME_CRC_BYTES)));
   return raw;
 }
@@ -254,8 +258,10 @@ export function encodeWireFrame(rawFrame: Uint8Array, maxPayload = DEFAULT_MAX_F
   const limit = requireFrameLimit(maxPayload);
   const rawLimit = 5 + 5 + limit + FRAME_CRC_BYTES;
   assertUint8Array(rawFrame, "rawFrame");
-  if (rawFrame.length > rawLimit) throw new BoardVmError("PayloadTooLarge", "raw frame exceeds maxFramePayload");
-  const encoded = cobsEncode(rawFrame, maxCobsEncodedLength(rawLimit));
+  const rawLength = uint8ArrayLength(rawFrame);
+  if (rawLength > rawLimit) throw new BoardVmError("PayloadTooLarge", "raw frame exceeds maxFramePayload");
+  const rawSnapshot = copyUint8Array(rawFrame, rawLength);
+  const encoded = cobsEncode(rawSnapshot, maxCobsEncodedLength(rawLimit));
   const wire = new Uint8Array(encoded.length + 1);
   wire.set(encoded);
   wire[wire.length - 1] = 0;
@@ -267,10 +273,12 @@ export function decodeWireFrame(wireFrame: Uint8Array, maxPayload = DEFAULT_MAX_
   const rawLimit = 5 + 5 + limit + FRAME_CRC_BYTES;
   const wireLimit = maxCobsEncodedLength(rawLimit) + 1;
   assertUint8Array(wireFrame, "wireFrame");
-  if (wireFrame.length === 0) throw new BoardVmError("InputTooShort", "empty wire frame");
-  if (wireFrame.length > wireLimit) throw new BoardVmError("PayloadTooLarge", "wire frame exceeds maxFramePayload");
-  if (wireFrame[wireFrame.length - 1] !== 0) throw new BoardVmError("MissingTerminator", "wire frame lacks terminator");
-  return cobsDecode(wireFrame.subarray(0, wireFrame.length - 1), rawLimit);
+  const wireLength = uint8ArrayLength(wireFrame);
+  if (wireLength === 0) throw new BoardVmError("InputTooShort", "empty wire frame");
+  if (wireLength > wireLimit) throw new BoardVmError("PayloadTooLarge", "wire frame exceeds maxFramePayload");
+  const snapshot = copyUint8Array(wireFrame, wireLength);
+  if (snapshot[wireLength - 1] !== 0) throw new BoardVmError("MissingTerminator", "wire frame lacks terminator");
+  return cobsDecode(snapshot.subarray(0, wireLength - 1), rawLimit);
 }
 
 export function encodeFrame(frame: Omit<Frame, "version">, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Uint8Array {

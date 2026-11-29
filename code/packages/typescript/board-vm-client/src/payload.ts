@@ -1,7 +1,7 @@
 import { BoardVmError } from "./errors.js";
 import { decodeUleb128, encodeUleb128 } from "./codec.js";
 import { DEFAULT_MAX_FRAME_PAYLOAD } from "./validation.js";
-import { assertUint8Array, requireByte, requireFrameLimit, requireObjectFields, requireString, requireU16, requireU32 } from "./validation.js";
+import { assertUint8Array, copyUint8Array, requireByte, requireFrameLimit, requireObjectFields, requireString, requireU16, requireU32, uint8ArrayLength } from "./validation.js";
 
 const encoder = new TextEncoder();
 const fatalDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -149,11 +149,14 @@ function writeU32LE(out: Uint8Array, offset: number, value: number): void {
 
 class PayloadReader {
   private offset = 0;
+  private readonly input: Uint8Array;
 
-  constructor(private readonly input: Uint8Array, maxPayload: number) {
+  constructor(input: Uint8Array, maxPayload: number) {
     assertUint8Array(input, "payload");
     const max = requireFrameLimit(maxPayload);
-    if (input.length > max) throw new BoardVmError("PayloadTooLarge", "payload exceeds maxFramePayload");
+    const inputLength = uint8ArrayLength(input);
+    if (inputLength > max) throw new BoardVmError("PayloadTooLarge", "payload exceeds maxFramePayload");
+    this.input = copyUint8Array(input, inputLength);
   }
 
   u8(): number {

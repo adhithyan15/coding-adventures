@@ -249,6 +249,24 @@ test("revoked proxies and unbranded typed-array proxies become typed input error
   expectCode("InvalidField", () => decodeRawFrame(bytesProxy.proxy));
 });
 
+test("growable shared backing is rejected before byte parsing or encoding", { skip: typeof SharedArrayBuffer === "undefined" || typeof SharedArrayBuffer.prototype.grow !== "function" }, () => {
+  const growable = new SharedArrayBuffer(4, { maxByteLength: 8 });
+  const growableView = new Uint8Array(growable);
+  expectCode("InvalidField", () => decodeRawFrame(growableView));
+  expectCode("InvalidField", () => cobsEncode(growableView));
+  expectCode("InvalidField", () => decodePing(growableView));
+  expectCode("InvalidField", () => encodeRawFrame({
+    flags: 0,
+    messageType: 1,
+    requestId: 1,
+    payload: growableView,
+  }));
+
+  const fixed = new SharedArrayBuffer(4);
+  new Uint8Array(fixed).set([0, 0, 0, 0]);
+  assert.deepEqual(decodePing(new Uint8Array(fixed)), { nonce: 0 });
+});
+
 test("the response flag value is exactly the BVM01 response bit", () => {
   assert.equal(FLAG_IS_RESPONSE, 2);
 });

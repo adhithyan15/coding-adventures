@@ -5,6 +5,13 @@ const typedArrayLengthGetter = Object.getOwnPropertyDescriptor(
   Object.getPrototypeOf(Uint8Array.prototype),
   "length",
 )?.get;
+const typedArrayBufferGetter = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  "buffer",
+)?.get;
+const sharedArrayBufferGrowableGetter = typeof SharedArrayBuffer === "undefined"
+  ? undefined
+  : Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "growable")?.get;
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_U8 = 0xff;
@@ -61,11 +68,16 @@ export function requireString(value: unknown, label: string): string {
 }
 
 export function assertUint8Array(value: unknown, label: string): asserts value is Uint8Array {
-  if (!isUint8Array(value)) throw new BoardVmError("InvalidField", `${label} must be a Uint8Array`);
+  if (!isUint8Array(value)) {
+    throw new BoardVmError("InvalidField", `${label} must be a fixed-size Uint8Array, Buffer, or fixed-size shared view`);
+  }
 }
 
 export function isUint8Array(value: unknown): value is Uint8Array {
-  return utilTypes.isUint8Array(value);
+  if (!utilTypes.isUint8Array(value)) return false;
+  if (!typedArrayBufferGetter || !sharedArrayBufferGrowableGetter) return true;
+  const backing = typedArrayBufferGetter.call(value) as ArrayBufferLike;
+  return !utilTypes.isSharedArrayBuffer(backing) || sharedArrayBufferGrowableGetter.call(backing) !== true;
 }
 
 export function uint8ArrayLength(value: Uint8Array): number {
@@ -74,6 +86,11 @@ export function uint8ArrayLength(value: Uint8Array): number {
 }
 
 export function copyUint8Array(value: Uint8Array, length = uint8ArrayLength(value)): Uint8Array {
+  assertUint8Array(value, "input");
+  const actualLength = uint8ArrayLength(value);
+  if (!Number.isSafeInteger(length) || length < 0 || length > actualLength) {
+    throw new BoardVmError("InvalidField", "copy length is outside the input view");
+  }
   const copy = new Uint8Array(length);
   const boundedView = Uint8Array.prototype.subarray.call(value, 0, length) as Uint8Array;
   Uint8Array.prototype.set.call(copy, boundedView);
