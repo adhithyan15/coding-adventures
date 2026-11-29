@@ -20,24 +20,29 @@ import (
 	rv "github.com/adhithyan15/coding-adventures/code/packages/go/riscv-simulator"
 )
 
-const canonicalFixtureSHA256 = "80f233e4703540e48992281f9bcac86223317c954763f50eb4cfb2e336c3515c"
+const canonicalFixtureSHA256 = "b7505044a95610ebbd0f07482b9e4bb267f0c14f0bcf65a840963102cb3e6b22"
 
 type fixture struct {
-	Schema                  string     `json:"schema"`
-	ID                      string     `json:"id"`
-	EntryPC                 int        `json:"entry_pc"`
-	ProgramBytesHex         string     `json:"program_bytes_hex"`
-	RegisterCount           int        `json:"register_count"`
-	InitialRegisters        []uint32   `json:"initial_registers"`
-	RAMBytes                int        `json:"ram_bytes"`
-	InitialRAMFill          uint8      `json:"initial_ram_fill"`
-	MaxCycles               int        `json:"max_cycles"`
-	Topologies              []topology `json:"topologies"`
-	ExpectedRetiredPCs      []int      `json:"expected_retired_pcs"`
-	ExpectedHaltPC          int        `json:"expected_halt_pc"`
-	ExpectedRegisters       []uint32   `json:"expected_registers"`
-	ExpectedMemoryBytesHex  string     `json:"expected_memory_bytes_hex"`
-	ExpectedDataMemRequests int        `json:"expected_data_memory_requests"`
+	Schema                  string             `json:"schema"`
+	ID                      string             `json:"id"`
+	EntryPC                 int                `json:"entry_pc"`
+	ProgramBytesHex         string             `json:"program_bytes_hex"`
+	RegisterCount           int                `json:"register_count"`
+	InitialRegisters        []uint32           `json:"initial_registers"`
+	RAMBytes                int                `json:"ram_bytes"`
+	InitialRAMFill          uint8              `json:"initial_ram_fill"`
+	MaxCycles               int                `json:"max_cycles"`
+	CoreConfiguration       *coreConfiguration `json:"core_configuration"`
+	Topologies              []topology         `json:"topologies"`
+	ExpectedRetiredPCs      []int              `json:"expected_retired_pcs"`
+	ExpectedHaltPC          int                `json:"expected_halt_pc"`
+	ExpectedRegisters       []uint32           `json:"expected_registers"`
+	ExpectedMemoryBytesHex  string             `json:"expected_memory_bytes_hex"`
+	ExpectedDataMemRequests int                `json:"expected_data_memory_requests"`
+}
+
+type coreConfiguration struct {
+	HazardDetection bool `json:"hazard_detection"`
 }
 
 type topology struct {
@@ -129,6 +134,7 @@ func replay(root string) error {
 
 func runTopology(in fixture, topology topology, program []byte, oracleRegisters []uint32, oracleRAM []byte) error {
 	config := core.SimpleConfig()
+	config.HazardDetection = in.CoreConfiguration.HazardDetection
 	stages := make([]cpupipeline.PipelineStage, len(topology.Stages))
 	for i, stage := range topology.Stages {
 		category, ok := map[string]cpupipeline.StageCategory{
@@ -213,7 +219,8 @@ func validateFixture(in fixture, program, expectedRAM []byte) error {
 	if in.Schema != "rv32i-pipeline-topology-input-v1" || in.ID != "register-only-four-vs-classic-five" ||
 		in.EntryPC != 0 || in.RegisterCount != 32 || len(in.InitialRegisters) != 32 ||
 		len(in.ExpectedRegisters) != in.RegisterCount || in.RAMBytes != 64 ||
-		in.InitialRAMFill != 0 || in.MaxCycles <= 0 || in.ExpectedDataMemRequests != 0 {
+		in.InitialRAMFill != 0 || in.MaxCycles <= 0 || in.ExpectedDataMemRequests != 0 ||
+		in.CoreConfiguration == nil || in.CoreConfiguration.HazardDetection {
 		return fmt.Errorf("unsupported or invalid fixture metadata")
 	}
 	if len(program) == 0 || len(program)%4 != 0 || len(program) > in.RAMBytes || len(expectedRAM) != in.RAMBytes {

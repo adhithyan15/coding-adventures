@@ -14,6 +14,7 @@
     "ram_bytes",
     "initial_ram_fill",
     "max_cycles",
+    "core_configuration",
     "topologies",
     "expected_retired_pcs",
     "expected_halt_pc",
@@ -40,6 +41,12 @@
     "ram_bytes": { "const": 64 },
     "initial_ram_fill": { "const": 0 },
     "max_cycles": { "const": 16 },
+    "core_configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hazard_detection"],
+      "properties": { "hazard_detection": { "const": false } }
+    },
     "topologies": {
       "type": "array",
       "minItems": 2,

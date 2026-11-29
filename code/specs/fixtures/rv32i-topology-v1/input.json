@@ -41,6 +41,9 @@
   "ram_bytes": 64,
   "initial_ram_fill": 0,
   "max_cycles": 16,
+  "core_configuration": {
+    "hazard_detection": false
+  },
   "topologies": [
     {
       "id": "register-only-four-stage",

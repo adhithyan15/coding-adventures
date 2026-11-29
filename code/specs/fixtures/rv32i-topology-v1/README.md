@@ -14,11 +14,15 @@ state and topology-specific cycle counts are part of the input contract; the
 sequential architectural result should also be checked with each language's
 native RV32I simulator.
 
-The Go fixture-side adapter at `test-adapters/go/main.go` runs both layouts
-through the native configurable Core and compares them with the sequential
-RV32I simulator. It checks retired PCs, retirement cycles, register state, and
-the complete final RAM image. The adapter pins this canonical input by SHA-256,
-checks that no executed token requests data memory, and verifies zero L1D reads
-and writes. This is native topology evidence; no Go cycle trace is a
-cross-language oracle. The fixture does not exercise data memory, hazards,
-branches, precise faults, store retirement, or variable D-MEM latency.
+Both native adapters must apply `core_configuration.hazard_detection: false`.
+This topology-only mode isolates stage fill and retirement timing; this guest
+has no register dependencies or branch, and hazard-unit behavior is outside
+this comparison. The Rust Core default classic-oriented structural detector
+can claim the ALU for instructions in both ID and EX and report a conflict
+between these independent operations, adding a stall. That default behavior is
+tracked as a separate follow-up; this fixture does not characterize it.
+
+This is input and expected-state evidence only, and no Go trace is a
+cross-language oracle. The fixture does not exercise data memory, hazard
+behavior, branches, precise faults, store retirement, or variable D-MEM
+latency.
