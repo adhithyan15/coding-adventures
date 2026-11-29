@@ -7,7 +7,7 @@
 //
 // ============================================================================
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   chacha20Encrypt,
   poly1305Mac,
