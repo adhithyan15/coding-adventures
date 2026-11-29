@@ -14842,6 +14842,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tls-limb-arithmetic"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "serde_json",
+]
+
+[[package]]
 name = "tls-platform"
 version = "0.1.0"
 dependencies = [

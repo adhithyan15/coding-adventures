@@ -1,0 +1,12 @@
+[package]
+name = "tls-limb-arithmetic"
+version = "0.1.0"
+edition = "2021"
+description = "Checked fixed-width unsigned limb add-with-carry and subtract-with-borrow"
+license = "MIT"
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+serde_json = "1.0"
