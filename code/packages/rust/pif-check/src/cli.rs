@@ -13,9 +13,9 @@
 //!   `--unsafe-no-allow` was not. The gate fails closed: a base chain that nobody vetted is
 //!   not an environment to check a proof in.
 //!
-//! The report's top-level `"base_trust"` says how the base was vetted: `"signed"` (a sign-off
-//! fixed it), `"allow-listed"` (every base file is on the allow-list) or `"unvetted"` (only with
-//! `--unsafe-no-allow`).
+//! The report's top-level `"base_trust"` says how the base was vetted: `"signoff-checked"` (the
+//! sign-off comparisons passed, without detached-signature authentication), `"allow-listed"
+//! (every base file is on the allow-list) or `"unvetted"` (only with `--unsafe-no-allow`).
 //!
 //! Nothing is written anywhere and nothing is fetched from a network: the only inputs are the
 //! files named on the command line and the store directory.
@@ -144,7 +144,9 @@ pub fn read_text(what: &'static str, path: &str) -> Result<String, CheckError> {
 /// How the base chain was vetted.
 fn base_trust(a: &Args) -> Result<&'static str, CheckError> {
     if a.signoff.is_some() {
-        Ok("signed")
+        // This CLI checks the sign-off's bindings but does not authenticate a
+        // detached signature. Reserve "signed" for a future authenticated gate.
+        Ok("signoff-checked")
     } else if a.allow.is_some() {
         Ok("allow-listed")
     } else if a.unsafe_no_allow {

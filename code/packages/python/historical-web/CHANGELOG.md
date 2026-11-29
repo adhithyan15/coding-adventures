@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Add the separately versioned `html2-lists-1995` text-only UL/OL profile,
+  preserving required list closure and optional LI end tags from RFC 1866.
+
 ## 0.4.0
 
 - Add the strict HTTP/1.0 status-line profile with byte-preserving reason
