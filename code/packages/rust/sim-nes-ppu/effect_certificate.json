@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/sim-nes-ppu",
-  "source_digest": "da74d919eb5436b48fc894de0189b6cc99e8725184f8df2abb656dff410a4190",
+  "source_digest": "7112b00f45878424cea4f2a9b8dbe7013c6e9a135f923cccdd317eddfc44b2a3",
   "manifest_digest": "72d2f83724223fa711f6e617c7a22686915666ec0ca6ce43111168a5a0d91d3c",
   "declared_effects": [],
   "entry_points": [
