@@ -48,3 +48,58 @@ a source-level proof.
 Run from this package directory with `cargo test -p
 coding_adventures_historical_web`. No external network, filesystem, process,
 or modern browser behavior is part of the crate contract.
+
+## HWEB41 HTML 2.0 paragraph slice
+
+The parser source SHA-256 is
+`9ca0537edda3e69e6750833248e396e2395ed50fcce1bd74b01cf5ba3070c3d3`.
+Pinned Rust 1.100.0 offline `BUILD` passed at commit
+`83a251c2a8de870dabae42e1cfb5ea0effc57c7f` with 17 integration tests. Strict
+all-target Clippy and rustfmt passed. LLVM coverage measured 98.23% regions,
+99.03% lines, and 100% functions for the module.
+
+Run the package build from this directory with the pinned Rust toolchain:
+
+```sh
+bash -e BUILD
+```
+
+The shared HWEB06 fixture replays nine positive and 12 negative vectors. The
+bounded checks include 11,111 token histories, Unicode text, CRLF normalization,
+one-pass entity decoding, atomic rejection, 30,000 flat paragraphs, and one MiB
+of text. Two 512-case VER05 properties ran. The repository fuzz engine also
+ran two 2,048-mutation campaigns with observed transition and byte-class edges.
+
+An independent pinned Rust/HWEB06 Python/oracle comparison checked 13,640
+inputs, with 1,434 accepted. It included 20,000 paragraphs and a 280,007-byte
+paragraph. Accepted results matched exact arena shape and refusals matched
+error kind.
+
+The source-pinned proof passed in normal and optimized Python modes. Run from
+the package directory with the pinned Go CDCL bridge available:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_html2_paragraphs_1995_rust.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_html2_paragraphs_1995_rust.py
+```
+
+Proof commit `c64c891d8c6b6b85966384a11fc6a9dba8f158f6` pins the parser source
+above and the HWEB06 fixture. Its exact-source Rust public API replay passed 37
+focused checks covering arena structure and selected UTF-8, CRLF/entity,
+truncated-tag, and panic-safety cases. The abstract three-state, five-event
+model covers all 15 state/event pairs, five weakened controls, and six symbolic
+queries. It models structural transitions only; the byte-level component and
+text behavior is exercised by the public source probes and separate native
+corpora.
+
+The coordinator's 2026-11-10 nightly AddressSanitizer run passed all eight new
+HWEB41 native tests. An isolated Miri scratch crate using the exact parser and
+canonical fixture passed all nine positive and 12 negative vectors. The normal
+package Miri harness reaches an upstream bootstrap stdout `fcntl` call that
+Miri does not support, so the Miri result is limited to that isolated public
+API replay.
+
+Fixture-routing results are pending. The shared vectors are
+[`historical-web-html2-paragraphs-v1`](../../../specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json).
+The profile contract is [HWEB41](../../../specs/HWEB41-html2-paragraphs-rust.md),
+which narrows HWEB06 to text-only P/H1 elements in the flat arena.
