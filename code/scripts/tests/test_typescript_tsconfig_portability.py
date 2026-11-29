@@ -477,7 +477,10 @@ console.log(prose, nested);
         # +1: riscv-core-adapter is a bounded shared-config RV32I package.
         # +1: historical-web is the HWEB04 TypeScript profile package with
         # standalone TypeScript configuration and a pinned package lockfile.
-        self.assertEqual(summary.total_projects, 524)
+        # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
+        # daw-eq-dynamics, and daw-time-fx (PAR-W15-C DAW01-DAW06 standalone
+        # packages with pinned lockfiles and isolated dist output).
+        self.assertEqual(summary.total_projects, 530)
         self.assertEqual(summary.shared_projects, 306)
         self.assertEqual(summary.inherited_root_dir, 137)
         self.assertEqual(summary.inherited_out_dir, 140)
@@ -517,8 +520,11 @@ console.log(prose, nested);
         # +3: wave, analog-waveform, and discrete-waveform are isolated
         # standalone emitters (PHY-W8-E).
         # +1: historical-web has an isolated TypeScript output configuration.
-        self.assertEqual(summary.standalone_emit_projects, 184)
-        self.assertEqual(summary.isolated_standalone_projects, 184)
+        # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
+        # daw-eq-dynamics, and daw-time-fx are isolated standalone emitters
+        # (PAR-W15-C).
+        self.assertEqual(summary.standalone_emit_projects, 190)
+        self.assertEqual(summary.isolated_standalone_projects, 190)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -687,7 +693,10 @@ console.log(prose, nested);
         # +1: os-architecture-simulator locks its standalone TypeScript compiler.
         # +1: historical-web locks its standalone compiler and local test harness.
         # +1: riscv-core-adapter locks its shared compiler and test toolchain.
-        self.assertEqual(summary.locked_compilers, 537)
+        # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
+        # daw-eq-dynamics, and daw-time-fx lock their standalone compilers
+        # and test-bootstrap graphs (PAR-W15-C).
+        self.assertEqual(summary.locked_compilers, 543)
 
 
 if __name__ == "__main__":
