@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add the separate HTML 2.0 paragraph and H1 text profile with typed errors and
+  original-byte offsets.
+
 ## 0.1.0
 
 - Add the Go HTTP/0.9 codec and archived 1992 HTML Tags tree builder.
