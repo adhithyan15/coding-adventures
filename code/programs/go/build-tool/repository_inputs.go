@@ -192,6 +192,9 @@ var (
 	goRiscvDmemReadyPackagePaths    = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
 	goRiscvDmemReadyFixturePaths    = goRiscvDmemReadyPackagePaths
 	rustRiscvDmemReadyPaths         = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
+	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
+	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
+	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -755,6 +758,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the Go D-MEM input, oracle, trace, and external replay adapter",
 		matches: isGoRiscvDmemReadyFixtureInput,
 		paths:   goRiscvDmemReadyFixturePaths,
+	},
+	// D07: the Go topology adapter reads only the canonical input; the package
+	// BUILD invokes this fixture-side adapter directly from its package root.
+	{
+		name: "go/riscv-simulator", language: "go",
+		inputs:  "the canonical RV32I topology input and Go fixture adapter",
+		matches: isGoRiscvTopologyFixtureInput,
+		paths:   goRiscvTopologyFixturePaths,
 	},
 	// HOS03d: the native Go semantic simulator replays both canonical OS
 	// profiles through its external fixture verifier.
@@ -2524,6 +2535,15 @@ func isGoGMNAABatchMonitorFixtureInput(changed string) bool {
 	return changed == gmnaaBatchFixturePath || changed == gmnaaGoReplayPath
 }
 
+func isGoRiscvTopologyFixtureInput(changed string) bool {
+	for _, path := range goRiscvTopologyFixturePaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
@@ -2533,7 +2553,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
-		return append(inputs, goRiscvDmemReadyPackagePaths...)
+		inputs = append(inputs, goRiscvDmemReadyPackagePaths...)
+		return append(inputs, goRiscvTopologyFixturePaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
