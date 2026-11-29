@@ -1,0 +1,227 @@
+-- IND04 -- Indian Percussion Physical Synthesis & Deterministic Bol/Tala Engine
+--
+-- Warrant specification for rust/indian-percussion (VER04c / IND04).
+-- Compatible with both warrant-compiler (`parseWarrant` / `executeWarrantModule`)
+-- and `warrant-grammar`.
+-- Covers bounded resource limits (CWE-400), finite/positive validation (CWE-20),
+-- zero-divisor guards (CWE-369), passive modal pole stability (|p| < 1),
+-- FTZ subnormal canonicalization, and zero-regex / zero-recursion guarantees
+-- (CWE-1333 / CWE-674).
+
+warrant indian_percussion
+  error PercussionError = NON_FINITE | SUBNORMAL_INPUT | OUT_OF_RANGE | ZERO_DIVISION | LIMIT_EXCEEDED | SYNTAX_ERROR
+
+  model valid_sample_rate(rate_hz: Int) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_tempo_bpm(bpm: Int) -> Bool = bpm >= 20 and bpm <= 400
+  model valid_modes(count: Int) -> Bool = count >= 1 and count <= 32
+  model valid_block(samples: Int) -> Bool = samples >= 0 and samples <= 4096
+  model valid_bol_bytes(bytes: Int) -> Bool = bytes >= 0 and bytes <= 16384
+  model valid_bol_tokens(tokens: Int) -> Bool = tokens >= 0 and tokens <= 2048
+  model valid_subdiv(subdiv: Int) -> Bool = subdiv >= 1 and subdiv <= 16
+  model valid_pole_bps(pole_bps: Int) -> Bool = pole_bps > 0 - 10000 and pole_bps < 10000
+  model clamp_hz(hz: Int, max_hz: Int) -> Int = if hz < 20 then 20 else (if hz > max_hz then max_hz else hz)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, PercussionError>
+  op validate_tempo_bpm(bpm: Int) -> Result<Int, PercussionError>
+  op validate_mode_count(count: Int) -> Result<Int, PercussionError>
+  op validate_block_samples(samples: Int) -> Result<Int, PercussionError>
+  op validate_bol_bytes(bytes: Int) -> Result<Int, PercussionError>
+  op validate_bol_tokens(tokens: Int) -> Result<Int, PercussionError>
+  op validate_subdiv(subdiv: Int) -> Result<Int, PercussionError>
+  op validate_pole_radius_bps(pole_bps: Int) -> Result<Int, PercussionError>
+  op clamp_derived_freq_hz(freq_hz: Int, sample_rate_hz: Int) -> Result<Int, PercussionError>
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_tempo_bpm:
+    bpm public
+  labels validate_mode_count:
+    count public
+  labels validate_block_samples:
+    samples public
+  labels validate_bol_bytes:
+    bytes public
+  labels validate_bol_tokens:
+    tokens public
+  labels validate_subdiv:
+    subdiv public
+  labels validate_pole_radius_bps:
+    pole_bps public
+  labels clamp_derived_freq_hz:
+    freq_hz public
+    sample_rate_hz public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with PercussionError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_tempo_bpm.bpm:
+    hostile
+    rejects bpm == 0 with PercussionError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_mode_count.count:
+    hostile
+    rejects count > 32 with PercussionError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_block_samples.samples:
+    hostile
+    rejects samples > 4096 with PercussionError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_bol_bytes.bytes:
+    hostile
+    rejects bytes > 16384 with PercussionError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_bol_tokens.tokens:
+    hostile
+    rejects tokens > 2048 with PercussionError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_subdiv.subdiv:
+    hostile
+    rejects subdiv == 0 with PercussionError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_pole_radius_bps.pole_bps:
+    hostile
+    rejects pole_bps <= 0 - 10000 or pole_bps >= 10000 with PercussionError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input clamp_derived_freq_hz.freq_hz:
+    hostile
+    ensures no_panic, terminates
+  input clamp_derived_freq_hz.sample_rate_hz:
+    hostile
+    rejects sample_rate_hz == 0 with PercussionError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_tempo_bpm:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_mode_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_samples:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bol_bytes:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bol_tokens:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_subdiv:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_pole_radius_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_derived_freq_hz:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example sr_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example sr_zero_rejected:
+    validate_sample_rate(0) == Err(PercussionError.ZERO_DIVISION)
+  example sr_below_8000_rejected:
+    validate_sample_rate(7999) == Err(PercussionError.OUT_OF_RANGE)
+  example sr_above_384000_rejected:
+    validate_sample_rate(384001) == Err(PercussionError.OUT_OF_RANGE)
+  example tempo_120_ok:
+    validate_tempo_bpm(120) == Ok(120)
+  example tempo_zero_rejected:
+    validate_tempo_bpm(0) == Err(PercussionError.ZERO_DIVISION)
+  example tempo_below_20_rejected:
+    validate_tempo_bpm(19) == Err(PercussionError.OUT_OF_RANGE)
+  example tempo_above_400_rejected:
+    validate_tempo_bpm(401) == Err(PercussionError.OUT_OF_RANGE)
+  example modes_32_ok:
+    validate_mode_count(32) == Ok(32)
+  example modes_33_rejected:
+    validate_mode_count(33) == Err(PercussionError.LIMIT_EXCEEDED)
+  example block_4096_ok:
+    validate_block_samples(4096) == Ok(4096)
+  example block_4097_rejected:
+    validate_block_samples(4097) == Err(PercussionError.LIMIT_EXCEEDED)
+  example bol_bytes_16384_ok:
+    validate_bol_bytes(16384) == Ok(16384)
+  example bol_bytes_16385_rejected:
+    validate_bol_bytes(16385) == Err(PercussionError.LIMIT_EXCEEDED)
+  example bol_tokens_2048_ok:
+    validate_bol_tokens(2048) == Ok(2048)
+  example bol_tokens_2049_rejected:
+    validate_bol_tokens(2049) == Err(PercussionError.LIMIT_EXCEEDED)
+  example subdiv_16_ok:
+    validate_subdiv(16) == Ok(16)
+  example subdiv_zero_rejected:
+    validate_subdiv(0) == Err(PercussionError.ZERO_DIVISION)
+  example subdiv_17_rejected:
+    validate_subdiv(17) == Err(PercussionError.LIMIT_EXCEEDED)
+  example pole_unit_rejected:
+    validate_pole_radius_bps(10000) == Err(PercussionError.OUT_OF_RANGE)
+  example pole_neg_unit_rejected:
+    validate_pole_radius_bps(0 - 10000) == Err(PercussionError.OUT_OF_RANGE)
+  example clamp_freq_8000_sr:
+    clamp_derived_freq_hz(5000, 8000) == Ok(3600)
+  example clamp_freq_low:
+    clamp_derived_freq_hz(5, 48000) == Ok(20)
+  example ftz_below_threshold:
+    flush_subnormal_abs(4, 10) == 0
+
+  claim sr_valid_window_ok:
+    forall r: U8. validate_sample_rate(8000 + r) == Ok(8000 + r)
+  claim sr_out_of_range_rejected:
+    forall r: Int | r != 0 and not valid_sample_rate(r). validate_sample_rate(r) == Err(PercussionError.OUT_OF_RANGE)
+  claim tempo_valid_window_ok:
+    forall b: U8. validate_tempo_bpm(20 + b) == Ok(20 + b)
+  claim modes_over_32_rejected:
+    forall m: Nat | m > 32. validate_mode_count(m) == Err(PercussionError.LIMIT_EXCEEDED)
+  claim block_over_4096_rejected:
+    forall n: Nat | n > 4096. validate_block_samples(n) == Err(PercussionError.LIMIT_EXCEEDED)
+  claim bol_bytes_over_16384_rejected:
+    forall b: Nat | b > 16384. validate_bol_bytes(b) == Err(PercussionError.LIMIT_EXCEEDED)
+  claim bol_tokens_over_2048_rejected:
+    forall t: Nat | t > 2048. validate_bol_tokens(t) == Err(PercussionError.LIMIT_EXCEEDED)
+  claim subdiv_over_16_rejected:
+    forall s: Nat | s > 16. validate_subdiv(s) == Err(PercussionError.LIMIT_EXCEEDED)
+  claim pole_always_passive:
+    forall p: Int | p >= 10000 or p <= 0 - 10000. validate_pole_radius_bps(p) == Err(PercussionError.OUT_OF_RANGE)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0
