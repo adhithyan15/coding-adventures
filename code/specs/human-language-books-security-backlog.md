@@ -75,3 +75,5 @@ record its PR, merge commit, final-source checks and any precise remaining work.
 - BS01 warning prerequisite #20410: original main reproduces deferred bidi chapter-width reset and a trailing table space. Keep baselines unchanged; the real regression fixture is RED before correction, with full-book acceptance required after the shared compatibility fix.
 
 - Final native warning scan: four loose chapter-contents lines across Spanish/Malayalam/Persian and Spanish bold-mono fallback remain acceptance blockers. Repair real edge spacing and font selection under #20410; retain zero-warning baselines and rerun the affected shared layout across all23.
+
+- Full23 final rerun compiled every track, but #20410 remains open: the ordinary-book contents patch partially matched existing ragged-right glue in Japanese/Marwadi/Punjabi (419/223/266 underfull lines). Preserve those definitions, add actual-definition native coverage, and repeat corpus acceptance before closure.
