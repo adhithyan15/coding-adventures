@@ -8,7 +8,10 @@ can use the same instruction decoder as host-side tests and tools.
 Module `code_len` and `const_len` fields are decoded as `u32` ULEB128 values,
 then checked for representability as the target's `usize` before range
 arithmetic or slicing. An unrepresentable length returns
-`ModuleError::LengthOutOfBounds` without truncation.
+`ModuleError::LengthOutOfBounds` without truncation. The fifth ULEB byte may
+only contain payload bits 0 through 3 and must not continue; other fifth-byte
+values return `ModuleError::TruncatedUleb` before they can wrap into a shorter
+length.
 
 `collect_required_capabilities` scans decoded calls into a caller-provided slice
 without allocation. Host frontends and eject tooling can use it to attach a
