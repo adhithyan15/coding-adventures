@@ -2,11 +2,14 @@
 
 ## Status
 
-This profile proposes a bounded test-profile experiment for the
-`regex-engine` workspace package. It is not evidence of a speedup: the
-optimized profile must be measured before adoption. If the measured change is
-not worthwhile or it increases resource pressure, retain Cargo's default test
-profile.
+Implemented and locally validated for the `regex-engine` workspace package.
+On Rust 1.100.0, a four-core quota, and `RUST_TEST_THREADS=4`, the default
+profile control took 1769.188s total (13.24s test-profile compilation). A
+temporary `--config` candidate took 320.440s (27.05s compilation); the full run
+with the committed manifest took 287.822s (1.96s warm profile setup). All 28
+unit tests and eight cross-check tests passed, with every reported corpus count
+preserved. Hosted CI validation is pending; these local results do not establish
+hosted CI timing.
 
 ## Goal
 
