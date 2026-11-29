@@ -364,3 +364,45 @@ contract and shared vectors are
 [`HWEB35`](../../../../specs/HWEB35-http10-header-field-line-go.md) and
 [`historical-web-http10-header-field-line-v1`](../../../../specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json).
 The profile follows RFC 1945 §§2.2 and 4.2.
+
+## HWEB36 HTTP/1.0 header block
+
+The native receipt is for commit `73636a15`. The parser source SHA-256 is
+`8220fe7e95fa6d5c95450ee7847027f0bcb0659eae3da49125167556a680d499`. Pinned
+Go `BUILD`, race tests, and `go vet` passed. Package coverage was 97.1%, with
+100% coverage of the HWEB36 parser. Windows amd64 cross-compilation passed.
+This was not a native Windows run.
+
+Run the package checks with `bash -e BUILD` from the package directory and the
+pinned Go toolchain on `PATH`.
+
+The suite replays 12 positive and 24 negative canonical rows. Finite checks
+include 37,449 marker histories, all 256 value octets, 512 terminator edits,
+65,536 two-byte endings, 15 truncations, and 512 raw plus 512 constructive
+properties. Stress coverage includes 20,000 ordered fields and ownership
+checks. The two HWEB36 coverage-guided fuzz targets each ran 2,500 iterations.
+The reproducible Go/Python/oracle parity runner compared 71,021 cases. An
+independent comparison checked 185,349 inputs, with 4,260 accepted, and a
+20,000-field repeated-name case.
+
+The source-pinned proof passed in normal and optimized Python modes. Run from
+the package directory with the pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_header_block.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_header_block.py
+```
+
+The runner pins HWEB36, HWEB35, and HWEB34 source hashes. Its exact Go API
+probe passed 283 checks. The bounded structural model passed 10 fixed and
+symbolic queries over four abstract event slots, with weakened controls. Three
+additional queries checked the `MaxInt` cursor-addition guard. This is finite
+structural and arithmetic evidence, not a proof of arbitrary-length parser
+equivalence.
+
+The full pinned Go overlay and `go vet` passed. The exact fixture-only shared
+route selected Python and Go on Linux, macOS, and Windows. HWEB36 consumes
+HWEB35 field lines, retains order and duplicates, and accepts only the complete
+block ending at its one empty CRLF line. It does not interpret fields or parse
+a body. See [HWEB36](../../../../specs/HWEB36-http10-header-block-go.md) and
+[the HWEB30 canonical byte vectors](../../../../specs/fixtures/historical-web-http10-header-block-v1/vectors.json).

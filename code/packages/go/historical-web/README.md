@@ -400,3 +400,59 @@ for token and field-value octets. Its canonical shared vectors are
 [historical-web-http10-header-field-line-v1](../../../specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json),
 which are also used by the Python reference [HWEB29](../../../specs/HWEB29-http10-header-field-line.md).
 HWEB34 provides the shared byte predicate. HWEB35 parses one field line only.
+
+## HTTP/1.0 header block
+
+`ParseHTTP10HeaderBlock` implements HWEB36's complete HTTP/1.0 header-block
+slice. The input contains zero or more HWEB35 field lines followed by exactly
+one empty CRLF line. The final CRLF must be the end of the input. The result
+preserves order, duplicate names, name case, and raw value bytes. Empty input,
+an extra blank line, or any body or other byte after the terminator is invalid.
+Errors return a nil slice, so callers never receive a partial field list.
+The exact empty block `\r\n` returns a non-nil empty slice.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	wire := []byte("Host:one\r\nhOST:two\r\n\r\n")
+	fields, err := historicalweb.ParseHTTP10HeaderBlock(wire)
+	if err != nil || len(fields) != 2 || fields[0].Name != "Host" || fields[1].Name != "hOST" || fields[0].Value != "one" || fields[1].Value != "two" {
+		panic("field order, duplicate names, or spelling changed")
+	}
+	empty, err := historicalweb.ParseHTTP10HeaderBlock([]byte("\r\n"))
+	if err != nil || empty == nil || len(empty) != 0 {
+		panic("expected a non-nil empty field slice")
+	}
+	if _, err := historicalweb.ParseHTTP10HeaderBlock([]byte("Host:one\r\n\r\nbody")); !errors.Is(err, historicalweb.ErrInvalidHTTP10HeaderBlock) {
+		panic("expected bytes after the terminator to be rejected")
+	}
+	fmt.Printf("%s=%s, %s=%s; empty nonnil=%t\n", fields[0].Name, fields[0].Value, fields[1].Name, fields[1].Value, empty != nil)
+}
+```
+
+Save as `/tmp/hweb36-example.go` and run from this package directory with
+`GOTOOLCHAIN=local go run /tmp/hweb36-example.go`. Expected output:
+
+```text
+Host=one, hOST=two; empty nonnil=true
+```
+
+HWEB36 delegates each nonempty line to HWEB35 and does not normalize or
+combine fields. It does not interpret field names, apply HTTP semantics,
+determine message framing, or parse a body. Its canonical fixtures are the
+HWEB30 byte vectors
+[`historical-web-http10-header-block-v1`](../../../specs/fixtures/historical-web-http10-header-block-v1/vectors.json).
+For example, `case-and-order-preserved` uses `486f73743a610d0a686f53543a620d0a0d0a`
+as the complete wire, with field name and value bytes represented by
+`name_hex` and `value_hex`. The contract is
+[`HWEB36`](../../../specs/HWEB36-http10-header-block-go.md), based on
+[RFC 1945 §§4.1–4.2](https://www.rfc-editor.org/rfc/rfc1945). HWEB36 parses
+the field block and its blank-line terminator only.
