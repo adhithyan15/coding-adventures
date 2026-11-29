@@ -1,0 +1,31 @@
+# Warrant binding manifest (VER04 section 6, VER04j section 4.6) for
+# code/specs/midi-core.warrant.
+#
+# Each Warrant operation binds to a real public export of `midi_core`
+# (`src/lib.rs`), mapping every `MidiError` variant to its corresponding
+# Warrant `MidiError` case via `errors=`.
+#
+# proofs_not_live=frontend-refuses-lib: the Rust-subset WIR front end refuses
+# `src/lib.rs` (attributes, `pub mod` submodules, `f64`, `String`, `Vec`,
+# traits), so every `steps-bound` obligation is recorded `not-live` (VER04h
+# section 9, check 18).
+package midi_core
+revision 0.1.0
+spec code/specs/midi-core.warrant
+output code/packages/rust/midi-core/tests/generated/warrant_evidence.rs
+seed 0x4d49_4449_434f_5245
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct VlqDecoded path=midi_core::VlqDecoded fields=value:u32,consumed:u8
+struct Millicents path=midi_core::Millicents fields=cents_x1000:i64
+struct SampleCount path=midi_core::SampleCount fields=samples:u64
+struct MicrosCount path=midi_core::MicrosCount fields=micros:u64
+
+op decode_vlq_checked export=decode_vlq_checked errors=midi_core::MidiError/InvalidHeader=INVALID_HEADER,InvalidTrackHeader=INVALID_TRACK_HEADER,UnexpectedEof=UNEXPECTED_EOF,VlqTooLong=VLQ_TOO_LONG,VlqOverflow=VLQ_OVERFLOW,MissingStatusByte=MISSING_STATUS_BYTE,InvalidStatusByte=INVALID_STATUS_BYTE,InvalidDataByte=INVALID_DATA_BYTE,LimitExceeded=LIMIT_EXCEEDED,InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,TrackLengthMismatch=TRACK_LENGTH_MISMATCH faults=field-flip,field-flip-last,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op encode_vlq export=encode_vlq errors=midi_core::MidiError/InvalidHeader=INVALID_HEADER,InvalidTrackHeader=INVALID_TRACK_HEADER,UnexpectedEof=UNEXPECTED_EOF,VlqTooLong=VLQ_TOO_LONG,VlqOverflow=VLQ_OVERFLOW,MissingStatusByte=MISSING_STATUS_BYTE,InvalidStatusByte=INVALID_STATUS_BYTE,InvalidDataByte=INVALID_DATA_BYTE,LimitExceeded=LIMIT_EXCEEDED,InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,TrackLengthMismatch=TRACK_LENGTH_MISMATCH faults=flip-result-bit,drop-last-result-byte,missing-error proofs_not_live=frontend-refuses-lib
+op mpe_pitch_bend_cents_x1000 export=mpe_pitch_bend_millicents errors=midi_core::MidiError/InvalidHeader=INVALID_HEADER,InvalidTrackHeader=INVALID_TRACK_HEADER,UnexpectedEof=UNEXPECTED_EOF,VlqTooLong=VLQ_TOO_LONG,VlqOverflow=VLQ_OVERFLOW,MissingStatusByte=MISSING_STATUS_BYTE,InvalidStatusByte=INVALID_STATUS_BYTE,InvalidDataByte=INVALID_DATA_BYTE,LimitExceeded=LIMIT_EXCEEDED,InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,TrackLengthMismatch=TRACK_LENGTH_MISMATCH faults=field-flip,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op ticks_to_samples_checked export=ticks_to_sample_count errors=midi_core::MidiError/InvalidHeader=INVALID_HEADER,InvalidTrackHeader=INVALID_TRACK_HEADER,UnexpectedEof=UNEXPECTED_EOF,VlqTooLong=VLQ_TOO_LONG,VlqOverflow=VLQ_OVERFLOW,MissingStatusByte=MISSING_STATUS_BYTE,InvalidStatusByte=INVALID_STATUS_BYTE,InvalidDataByte=INVALID_DATA_BYTE,LimitExceeded=LIMIT_EXCEEDED,InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,TrackLengthMismatch=TRACK_LENGTH_MISMATCH faults=field-flip,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op ticks_to_micros_checked export=ticks_to_micros_count errors=midi_core::MidiError/InvalidHeader=INVALID_HEADER,InvalidTrackHeader=INVALID_TRACK_HEADER,UnexpectedEof=UNEXPECTED_EOF,VlqTooLong=VLQ_TOO_LONG,VlqOverflow=VLQ_OVERFLOW,MissingStatusByte=MISSING_STATUS_BYTE,InvalidStatusByte=INVALID_STATUS_BYTE,InvalidDataByte=INVALID_DATA_BYTE,LimitExceeded=LIMIT_EXCEEDED,InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,TrackLengthMismatch=TRACK_LENGTH_MISMATCH faults=field-flip,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib

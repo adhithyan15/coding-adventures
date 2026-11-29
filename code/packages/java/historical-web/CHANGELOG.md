@@ -1,0 +1,12 @@
+# Changelog — Historical Web (Java)
+
+## [0.1.0] — 2026-11-28
+
+### Added
+
+- Java 21 HTTP/0.9 request encoding/parsing and ASCII response decoding.
+- HTML Tags 1992 scanner with UTF-16 validation, CRLF normalization, archived
+  entity decoding, implied ends, raw text, and deterministic malformed-markup
+  recovery.
+- Immutable indexed HTML arena with typed profile exceptions and offsets.
+- Documentation comparing the archive with XML and current WHATWG parsing.

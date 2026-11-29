@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-page-reuse-boundary",
+  "capabilities": [],
+  "justification": "The package validates caller-owned scalar records and performs no device, filesystem, or network access."
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-scheduled-workers",
+  "capabilities": [],
+  "justification": "The package uses in-process Go goroutines and local pure scheduler modules without external authority or operating-system access."
+}

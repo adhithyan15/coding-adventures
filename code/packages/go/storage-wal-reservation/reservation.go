@@ -15,27 +15,38 @@ const MaxLogPages int64 = 1_024
 
 var ErrLogCapacity = errors.New("WAL reservation exceeds page capacity")
 
-// Capture opens a checked pager, reads the entire bounded reservation in page
-// order, and classifies its captured WAL prefix without writing or flushing.
-func Capture(device blockdevicecontract.Device, layout storagepagelayout.Layout) (storagepageio.Pager, storagewalscan.Scan, error) {
+// CapturePages opens a checked pager and reads every page in the bounded WAL
+// reservation exactly once, in physical order. It returns owned raw pages and
+// does not classify their contents or mutate the device.
+func CapturePages(device blockdevicecontract.Device, layout storagepagelayout.Layout) (storagepageio.Pager, [][]byte, error) {
 	pager, err := storagepageio.Open(device, layout)
 	if err != nil {
-		return storagepageio.Pager{}, storagewalscan.Scan{}, err
+		return storagepageio.Pager{}, nil, err
 	}
 	if layout.PageCount > MaxLogPages {
-		return storagepageio.Pager{}, storagewalscan.Scan{}, ErrLogCapacity
+		return storagepageio.Pager{}, nil, ErrLogCapacity
 	}
 	pageBytes := layout.BlocksPerPage * layout.Geometry.BytesPerBlock
 	if pageBytes < storagewalpageslot.MinPageBytes || pageBytes > storagewalpageslot.MaxPageBytes {
-		return storagepageio.Pager{}, storagewalscan.Scan{}, storagewalpageslot.ErrPageSize
+		return storagepageio.Pager{}, nil, storagewalpageslot.ErrPageSize
 	}
 
 	pages := make([][]byte, int(layout.PageCount))
 	for page := int64(0); page < layout.PageCount; page++ {
 		pages[int(page)], err = pager.ReadPage(page)
 		if err != nil {
-			return storagepageio.Pager{}, storagewalscan.Scan{}, err
+			return storagepageio.Pager{}, nil, err
 		}
+	}
+	return pager, pages, nil
+}
+
+// Capture opens a checked pager, reads the entire bounded reservation in page
+// order, and classifies its captured WAL prefix without writing or flushing.
+func Capture(device blockdevicecontract.Device, layout storagepagelayout.Layout) (storagepageio.Pager, storagewalscan.Scan, error) {
+	pager, pages, err := CapturePages(device, layout)
+	if err != nil {
+		return storagepageio.Pager{}, storagewalscan.Scan{}, err
 	}
 	scan, err := storagewalscan.ScanPages(pages)
 	if err != nil {

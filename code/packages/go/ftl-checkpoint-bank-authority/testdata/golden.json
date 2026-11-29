@@ -1,0 +1,40 @@
+{
+  "vectors": [
+    {
+      "name": "bank-zero-empty-sequence",
+      "bank": 0,
+      "generation_hex": "0000000000000001",
+      "mixed_sequence_hex": "0000000000000000",
+      "checkpoint_length_hex": "00000010",
+      "checkpoint_checksum_hex": "00000000",
+      "frame_hex": "465443410100000001000000000000000000000000000000100000000000000000000000000000000000000000000000475b6b28"
+    },
+    {
+      "name": "bank-one-max-generation",
+      "bank": 1,
+      "generation_hex": "ffffffffffffffff",
+      "mixed_sequence_hex": "ffffffffffffffff",
+      "checkpoint_length_hex": "000004c4",
+      "checkpoint_checksum_hex": "89abcdef",
+      "frame_hex": "4654434101010000ffffffffffffffffffffffffffffffffc4040000efcdab890000000000000000000000000000000027d09fe2"
+    },
+    {
+      "name": "bank-zero-large-sequence-min-width",
+      "bank": 0,
+      "generation_hex": "0102030405060708",
+      "mixed_sequence_hex": "fedcba9876543210",
+      "checkpoint_length_hex": "00000010",
+      "checkpoint_checksum_hex": "00000000",
+      "frame_hex": "465443410100000008070605040302011032547698badcfe100000000000000000000000000000000000000000000000538c8321"
+    },
+    {
+      "name": "bank-one-max-width",
+      "bank": 1,
+      "generation_hex": "8000000000000001",
+      "mixed_sequence_hex": "0123456789abcdef",
+      "checkpoint_length_hex": "000004c4",
+      "checkpoint_checksum_hex": "10203040",
+      "frame_hex": "46544341010100000100000000000080efcdab8967452301c40400004030201000000000000000000000000000000000e4d5f3bc"
+    }
+  ]
+}

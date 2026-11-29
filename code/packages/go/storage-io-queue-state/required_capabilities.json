@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-io-queue-state",
+  "capabilities": [],
+  "justification": "The queue state is a pure in-memory value model and performs no media or host I/O."
+}

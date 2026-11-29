@@ -1,0 +1,5 @@
+@echo off
+set "PYTHONPATH=src" && python -m unittest discover -s tests -v
+if errorlevel 1 exit /b 1
+set "PYTHONPATH=src" && python ..\..\..\specs\fixtures\os-architecture-v1\test-adapters\python\verify_profiles.py
+if errorlevel 1 exit /b 1

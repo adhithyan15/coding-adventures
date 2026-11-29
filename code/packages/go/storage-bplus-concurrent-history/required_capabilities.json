@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-concurrent-history",
+  "capabilities": [],
+  "justification": "The verification fixture uses local storage packages, in-process goroutines, channels, and contexts only."
+}

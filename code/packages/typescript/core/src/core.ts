@@ -61,7 +61,7 @@ function createBranchPredictor(typ: string, size: number): BranchPredictor {
     case "one_bit":
       return new OneBitPredictor(size);
     case "two_bit":
-      return new TwoBitPredictor(size, TwoBitState.WeaklyNotTaken);
+      return new TwoBitPredictor(size, TwoBitState.WEAKLY_NOT_TAKEN);
     default:
       return new AlwaysNotTakenPredictor();
   }
@@ -161,7 +161,11 @@ export class Core {
     };
 
     const decodeCb = (raw: number, token: PipelineToken): PipelineToken => {
-      return core._decoder.decode(raw, token);
+      const decoded = core._decoder.decode(raw, token);
+      if (core._decoder.forwardingMode === "operand-indexed-v1") {
+        decoded.forwardingMode = "operand-indexed-v1";
+      }
+      return decoded;
     };
 
     const executeCb = (token: PipelineToken): PipelineToken => {
@@ -227,6 +231,7 @@ export class Core {
 
   private hazardCallback(stages: (PipelineToken | null)[]): HazardResponse {
     const numStages = stages.length;
+    const typedForwarding = this._decoder.forwardingMode === "operand-indexed-v1";
     let pipelineCfg = this._config.pipeline;
     if (pipelineCfg.stages.length === 0) {
       pipelineCfg = classic5Stage();
@@ -237,6 +242,8 @@ export class Core {
     let idTok: PipelineToken | null = null;
     let exTok: PipelineToken | null = null;
     let memTok: PipelineToken | null = null;
+    let idStageIndex = -1;
+    let firstExecuteIndex = -1;
 
     for (let i = 0; i < pipelineCfg.stages.length && i < numStages; i++) {
       const tok = stages[i];
@@ -245,9 +252,18 @@ export class Core {
           if (ifTok === null) ifTok = tok;
           break;
         case StageCategory.Decode:
-          idTok = tok; // Use the LAST decode stage.
+          // Use the last occupied Decode stage, so the reported target index
+          // names the same token supplied to the hazard unit.
+          if (!typedForwarding) {
+            idTok = tok; // Preserve the legacy last-Decode selection.
+            idStageIndex = i;
+          } else if (tok !== null && !tok.isBubble) {
+            idTok = tok;
+            idStageIndex = i;
+          }
           break;
         case StageCategory.Execute:
+          if (firstExecuteIndex < 0) firstExecuteIndex = i;
           if (exTok === null) exTok = tok;
           break;
         case StageCategory.Memory:
@@ -256,10 +272,12 @@ export class Core {
       }
     }
 
-    const ifSlot = tokenToSlot(ifTok);
-    const idSlot = tokenToSlot(idTok);
-    const exSlot = tokenToSlot(exTok);
-    const memSlot = tokenToSlot(memTok);
+    const zeroRegister = this._regFile.getConfig().zeroRegister;
+    const registerWidth = this._regFile.width();
+    const ifSlot = tokenToSlot(ifTok, StageCategory.Fetch, zeroRegister, typedForwarding, registerWidth);
+    const idSlot = tokenToSlot(idTok, StageCategory.Decode, zeroRegister, typedForwarding, registerWidth);
+    const exSlot = tokenToSlot(exTok, StageCategory.Execute, zeroRegister, typedForwarding, registerWidth);
+    const memSlot = tokenToSlot(memTok, StageCategory.Memory, zeroRegister, typedForwarding, registerWidth);
 
     const result = this._hazardUnit.check(ifSlot, idSlot, exSlot, memSlot);
 
@@ -272,10 +290,17 @@ export class Core {
       redirectPC: 0,
     };
 
+    if (this._decoder.forwardingMode === "operand-indexed-v1" && idStageIndex >= 0) {
+      response.forwardedOperandsStageIndex = idStageIndex;
+      response.forwardedOperands = [];
+    }
+
     switch (result.action) {
       case HazDetAction.STALL:
         response.action = PipelineHazardAction.Stall;
         response.stallStages = result.stallCycles;
+        if (typedForwarding && firstExecuteIndex >= 0) response.stallInsertionStageIndex = firstExecuteIndex;
+        response.forwardedOperands = undefined;
         this._stallCount++;
         break;
 
@@ -290,6 +315,7 @@ export class Core {
           }
         }
         this._flushCount++;
+        response.forwardedOperands = undefined;
         break;
 
       case HazDetAction.FORWARD_FROM_EX:
@@ -298,6 +324,9 @@ export class Core {
           response.forwardValue = result.forwardedValue;
         }
         response.forwardSource = result.forwardedFrom;
+        if (result.forwardedOperands !== undefined) {
+          response.forwardedOperands = result.forwardedOperands.map((item) => ({ ...item }));
+        }
         this._forwardCount++;
         break;
 
@@ -307,6 +336,9 @@ export class Core {
           response.forwardValue = result.forwardedValue;
         }
         response.forwardSource = result.forwardedFrom;
+        if (result.forwardedOperands !== undefined) {
+          response.forwardedOperands = result.forwardedOperands.map((item) => ({ ...item }));
+        }
         this._forwardCount++;
         break;
     }
@@ -437,7 +469,13 @@ function buildCacheHierarchy(config: CoreConfig, memLatency: number): CacheHiera
   return new CacheHierarchy({ l1i, l1d, l2, mainMemoryLatency: memLatency });
 }
 
-function tokenToSlot(tok: PipelineToken | null): PipelineSlot {
+function tokenToSlot(
+  tok: PipelineToken | null,
+  stage: StageCategory,
+  zeroRegister: boolean,
+  typedForwarding: boolean,
+  registerWidth: number,
+): PipelineSlot {
   if (tok === null || tok.isBubble) {
     return new PipelineSlot({ valid: false });
   }
@@ -445,12 +483,19 @@ function tokenToSlot(tok: PipelineToken | null): PipelineSlot {
   const sourceRegs: number[] = [];
   if (tok.rs1 >= 0) sourceRegs.push(tok.rs1);
   if (tok.rs2 >= 0) sourceRegs.push(tok.rs2);
+  const sourceOperands = [] as { operand: "rs1" | "rs2"; register: number }[];
+  if (tok.rs1 >= 0) sourceOperands.push({ operand: "rs1", register: tok.rs1 });
+  if (tok.rs2 >= 0) sourceOperands.push({ operand: "rs2", register: tok.rs2 });
 
   let destReg: number | null = null;
   let destValue: number | null = null;
   if (tok.rd >= 0 && tok.regWrite) {
     destReg = tok.rd;
-    if (tok.aluResult !== 0 || tok.writeData !== 0) {
+    if (typedForwarding) {
+      if (stage === StageCategory.Execute || stage === StageCategory.Memory) {
+        destValue = normalizeRegisterValue(tok.writeData, registerWidth);
+      }
+    } else if (tok.aluResult !== 0 || tok.writeData !== 0) {
       destValue = tok.writeData !== 0 ? tok.writeData : tok.aluResult;
     }
   }
@@ -459,6 +504,8 @@ function tokenToSlot(tok: PipelineToken | null): PipelineSlot {
     valid: true,
     pc: tok.pc,
     sourceRegs,
+    sourceOperands: typedForwarding ? sourceOperands : undefined,
+    zeroRegister,
     destReg,
     destValue,
     isBranch: tok.isBranch,
@@ -466,6 +513,22 @@ function tokenToSlot(tok: PipelineToken | null): PipelineSlot {
     branchPredictedTaken: false,
     memRead: tok.memRead,
     memWrite: tok.memWrite,
-    usesAlu: true,
+    // In the typed single-issue path, ID is a consumer queued for next
+    // cycle, not a second current-cycle user of the EX functional unit.
+    usesAlu: !(typedForwarding && stage === StageCategory.Decode),
   });
+}
+
+function normalizeRegisterValue(value: number, width: number): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error("typed forwarding requires an integer register result");
+  }
+  const mask = width >= 53
+    ? Number.MAX_SAFE_INTEGER
+    : width >= 32
+      ? Math.pow(2, width) - 1
+      : (1 << width) - 1;
+  // Keep the Core's forwarding value identical to RegisterFile.write's
+  // current numeric normalization before that value reaches consumers.
+  return value & mask;
 }

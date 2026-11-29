@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Added an RFC 9846 §7.1 versioned finite corpus, an independent Python
+  standard-library byte oracle, and Rust public-API replay with field-specific
+  output mutation controls.
 - Added allocation-free `hkdf_expand_label_fixed` composition over the
   repository-owned SHA-256/SHA-384 HKDF boundary, with exact RFC 8448 coverage
   and atomic public-failure behavior.

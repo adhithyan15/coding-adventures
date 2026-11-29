@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-schedule-state",
+  "capabilities": [],
+  "justification": "The pure schedule state model uses only Go values and the standard library."
+}
