@@ -1,4 +1,7 @@
 {
-  "package": "vos-thread-contract",
-  "capabilities": []
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/vos-thread-contract",
+  "capabilities": [],
+  "justification": "Pure computation: this contract crate contains only trait and enum declarations plus Warrant text. It does not access the filesystem, network, processes, or environment."
 }
