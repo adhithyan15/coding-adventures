@@ -64,10 +64,13 @@ RV32 instruction proof or a compiled-code proof.
 
 The `ghost` feature contains an `Image` with exactly the production state's
 field and type, an `AbsW` record representing the eight free-set Booleans, and a
-`CfgB` record. `alpha` maps each mask bit to the matching free-id Boolean;
-`build` is the inverse bitmap construction. `init`, the allocation and free
-output/image projections, and `alpha` are bound to wrappers that forward once
-to the production trait by UFCS. The configuration wrapper returns
+`CfgB` record. `alpha_w` reads the ghost image mask into the interim `AbsW`
+word; the Warrant model function `dec` maps that word's bits to the eight
+abstract free-id Booleans. `build` is the inverse bitmap construction. `init`
+and the allocation and free output/image projections are bound to wrappers
+that forward once to the production trait by UFCS. `alpha_w` is the
+evidence-owned image projection and does not invent an interface method. The
+configuration wrapper returns
 `<BitmapPool as Pool>::B`, pinned at 8 in `contract.vos` and by an implementation
 example.
 
