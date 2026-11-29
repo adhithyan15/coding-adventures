@@ -43,10 +43,11 @@ Priority is currently (1) security and CI repairs before enabling proof loading,
 ADL core/helper work, and (3) independent differential-harness preparation. Direct kernel-reader
 proof tests can proceed while integration validation waits, but no warehouse result implies
 that a release gate or proof-chain guard is cleared on `main`.
-Next dispatch order: finish checks/landing for current security and readiness PRs; `.3b.1` and
-`.3b.2` have passed root/Astra/security review on the short Nat base; `.4b.1` is the next math
-leaf after reviewed `.4a` and `.3b.2`, while `.4b.2` carries the extended-base Claim/evidence
-work. ADL-020.2 remains unpublished after draft-review amendments were requested.
+Next dispatch order: finish checks/landing for current security and readiness PRs; `.4b.1` is the
+active math leaf after reviewed `.4a` and `.3b.2`; `.5a` is the next independent specification
+leaf for the exact arithmetic mapping, before any arithmetic code. `.4b.2` carries the
+extended-base Claim/evidence work. ADL-020.2 remains unpublished after draft-review amendments
+were requested.
 PIF-007a remains a narrow local preparation subset, not a differential result; PIF-007b still
 requires the original full pre-dispatch observer gate. A shorter certificate cannot stand in for
 eventual claims on their complete consuming bases.
@@ -56,9 +57,38 @@ model definitions, `GateError`, and 34 claims. `ref_not`, `ref_and`, `ref_or`, a
 exact Int `add`/`sub`/`mul` in addition to equality; preserve them as independent reference
 oracles. The first gate model therefore needs exact Int arithmetic and typed constructor,
 flat-pattern, and nested-match support ahead of otherwise-unused Nat ordering/`foldRange` work.
-The arithmetic slice still needs decomposition/specification; no helper theorem statements or
-implementation are assigned here. This reprioritization waives none of the outstanding
+VER04/04d semantics return `Int` for every Nat/Int `+`, `-`, `*`, and unary `-` combination,
+including Nat/Nat operands; widen each Nat operand with `Int.ofNat`. The signed-difference route
+avoids Nat ordering or truncation prerequisites. ADL-004a.5a records this mapping and its exact
+equations before code; `.5b`–`.5d` are separately bounded implementation slices below. Preserve
+the source `ref_*` formulas unchanged. This reprioritization waives none of the outstanding
 ADL-004a prelude/G4 conditions for production acceptance.
+
+The `.5a` spec must make these constructor equations explicit (write `+` for the pinned
+`Pif.Nat.add`, whose recursion is on its second argument):
+
+```text
+D 0 0 = Int.ofNat 0                 D (Nat.succ m) 0 = Int.ofNat (Nat.succ m)
+D 0 (Nat.succ n) = Int.negSucc n    D (Nat.succ m) (Nat.succ n) = D m n
+Int.neg (Int.ofNat 0) = Int.ofNat 0
+Int.neg (Int.ofNat (Nat.succ n)) = Int.negSucc n
+Int.neg (Int.negSucc n) = Int.ofNat (Nat.succ n)
+Int.add (Int.ofNat m) (Int.ofNat n) = Int.ofNat (Pif.Nat.add m n)
+Int.add (Int.ofNat m) (Int.negSucc n) = D m (Nat.succ n)
+Int.add (Int.negSucc m) (Int.ofNat n) = D n (Nat.succ m)
+Int.add (Int.negSucc m) (Int.negSucc n) = Int.negSucc (Pif.Nat.add m (Nat.succ n))
+Int.sub x y = Int.add x (Int.neg y)
+Nat.mulN m 0 = 0
+Nat.mulN m (Nat.succ n) = Pif.Nat.add m (Nat.mulN m n)
+Int.mul (Int.ofNat m) (Int.ofNat n) = Int.ofNat (Nat.mulN m n)
+Int.mul (Int.ofNat m) (Int.negSucc n) = Int.negOfNat (Nat.mulN m (Nat.succ n))
+Int.mul (Int.negSucc m) (Int.ofNat n) = Int.negOfNat (Nat.mulN (Nat.succ m) n)
+Int.mul (Int.negSucc m) (Int.negSucc n) = Int.ofNat (Nat.mulN (Nat.succ m) (Nat.succ n))
+```
+
+`Int.negOfNat` must canonicalize zero to `Int.ofNat 0`. Every source-level Nat operand is
+explicitly widened by `Int.ofNat` before the corresponding Int operation; these equations do not
+change the source oracle definitions or prove ADL-008a algebraic laws.
 
 Two future test-only diagnostics are proposals, not assigned work or IDs: (1) census the whole
 real parsed/check_warrant AST for capabilities/dependencies with source locations; then (2) test
@@ -80,6 +110,10 @@ keep the proposal in the warehouse.
 | P1 / ADL-004a.4b | **Split into .4b.1 and .4b.2; G4, full ADL-004a and G-M1 remain open** | The proof-only Int reflection work and the canonical paired-Claim/evidence work are separate bounded slices. The latter must use the complete extended base and cannot reuse the short Nat-base fixture as evidence. |
 | P1 / ADL-004a.4b.1 | **Next code leaf; after reviewed `.4a` (`ae653…`) and `.3b.2` (`9e8d…`)** | In an unsigned `ProofSide` after the exact base, prove Int constructor congruence, self-equality, soundness and completeness. This is proof-only: emit no Claim/CTE and make no G4, ADL-004a or G-M1 completion claim. |
 | P1 / ADL-004a.4b.2 | **After `.4b.1`; spec/CI and exact extended-base evidence remain** | Emit the canonical paired Int reflection Claim, bind it to an independently expected CTE/digest and complete base/evidence, and recheck the required Nat goal on the extended Int base. Regenerate proofs/imports for the full prefix; no shorter certificate silently satisfies the longer base. G4, full ADL-004a and G-M1 remain open until all their conditions pass. |
+| P1 / ADL-004a.5a | **Next independent spec leaf; no arithmetic code before it lands** | Specify the VER04/04d mapping: all Nat/Int `+`, `-`, `*`, and unary `-` return `Adl.Int`, including Nat/Nat; explicitly widen every Nat operand with `Int.ofNat`. Define signed difference `D = Adl.Int.subNatNat : Nat → Nat → Int` with four constructor equations; `Int.neg` with three; `Int.add` with four using `Pif.Nat.add` recursing on its second argument and `D`; `Int.sub = Int.add` with negation; and internal Nat multiplication with two equations plus four signed multiplication cases using `Int.negOfNat` for zero. Record a finite L1 layout with full-prefix imports: `[prelude, core, Nat, Int]`, then the single additive file, then the single multiplicative file. Preserve old bytes and exact role pins; a sign-off admits only its exact prefix. This is no permanent one-helper-per-file rule. Exhaustive equations and independently kernel-checked universal types can satisfy ADL-004a definitions/immediate lemmas; they do not discharge the algebraic laws deferred to ADL-008a. |
+| P1 / ADL-004a.5b | **After `.5a`; code-only bounded preparation** | Implement `D`, `Int.neg`, and internal Nat multiplication with in-memory/kernel checks only. Do not publish a stable partial file. This preparation does not alter source `ref_*` formulas or establish algebraic laws. |
+| P1 / ADL-004a.5c | **After `.5b`; freeze only when complete** | Finish `Int.add` and `Int.sub`, with constructor equations and independent kernel-checked universal types, then freeze one `adl-int-additive.pif` after the immutable Int prefix with exact full imports. No separate standing files per helper. |
+| P1 / ADL-004a.5d | **After `.5c`; split preparation if it exceeds one PR-sized slice** | Complete the internal Nat multiplication preparation if needed, then finish exact signed `Int.mul` equations and universal types; freeze one `adl-int-multiplicative.pif` after the additive file with full-prefix imports. This supplies definitions/immediate lemmas only; the ADL-008a algebraic laws stay open. |
 | P1 / PIF-002b | **Open PR #20402 (`3c0090ed3b`); metadata, book and macOS checks pending** | Adds the `ProofSide` reader class and VER32 5.3 tests. Reader unit tests, formatting and clippy pass. This is not a G-M1 blocker; it is a prerequisite for PIF-003e. |
 | P0 / PIF-LIMIT-001 | **Implemented and root/security reviewed in local commit `d858a607`; not merged** | Reader/kernel budgets reset per file or declaration while the environment and expression store persist across files, and there is no chain-wide byte/work cap. Sixty-three proof/claim files under the 65-file chain limit could carry about 4 GiB of unsigned wire input; this is a reasoned raw-input bound, not a measured memory peak. The local implementation adds a gate-owned cumulative raw-byte quota for `Proof` plus `Claim` files, defaulting to the former single-claim 64 MiB limit. Charge bytes before PIF decoding (and before I/O where feasible); exclude the signed base. This is gate policy, not PIF wire validity. Exact/reduced combined boundaries, including Claim, are covered; certificates cannot increase the quota. Keep proof loading disabled on `main` until the complete loader integration and required review/CI land. |
 | P1 / PIF-LIMIT-002 | **Resource study remains open; no cap/containment claim** | Split measurement from policy. The bounded `PIF-LIMIT-002a` observations are implemented locally; cumulative-tick and worker/process policy remain unresolved under `PIF-LIMIT-002b`. The former single-claim amplification analysis predates proof-side files and does not cover the new chain multiplier. |
