@@ -331,6 +331,11 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		if err := os.MkdirAll(packages[i].Path, 0o755); err != nil {
 			t.Fatal(err)
 		}
+		if packages[i].Name == "go/historical-web" {
+			if err := os.WriteFile(filepath.Join(packages[i].Path, "BUILD_windows"), []byte("echo windows build\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	twigVMRoot := filepath.Join(kilnRoot, "code", "packages", "rust", "twig-vm")
 	twigHostRoot := filepath.Join(kilnRoot, "code", "packages", "rust", "historical-web-twig")
