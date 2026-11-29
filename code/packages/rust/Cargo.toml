@@ -1577,4 +1577,5 @@ members = [
   "synth-physical-granular",
   "synth-subtractive",
   "sim-nes-ppu",
+  "sim-nes-apu-mappers",
 ]

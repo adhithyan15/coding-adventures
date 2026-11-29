@@ -1,0 +1,37 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/sim-nes-apu-mappers",
+  "source_digest": "e66adcb0a5b200ed9b9637126067b098b36d43ad81d911ba40fe2ac95efefb92",
+  "manifest_digest": "2d6062b70d235731bb9d6875f9216916be877785df188e16911bd8f69765a4e1",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_apu_step_budget",
+      "signature": "pub const fn validate_apu_step_budget(cycles: u32) -> Result<bool, NesApuMapperError>",
+      "effects": []
+    },
+    {
+      "name": "validate_sample_rate",
+      "signature": "pub const fn validate_sample_rate(rate_hz: u32) -> Result<bool, NesApuMapperError>",
+      "effects": []
+    },
+    {
+      "name": "validate_ines_header_counts",
+      "signature": "pub const fn validate_ines_header_counts( prg_banks_16k: u8, chr_banks_8k: u8, mapper_id: u16, ) -> Result<bool, NesApuMapperError>",
+      "effects": []
+    },
+    {
+      "name": "advance_dmc_address",
+      "signature": "pub const fn advance_dmc_address(addr: u16) -> Result<u16, NesApuMapperError>",
+      "effects": []
+    },
+    {
+      "name": "step_frame_counter_mode",
+      "signature": "pub const fn step_frame_counter_mode( step: u8, five_step_mode: bool, ) -> Result<u8, NesApuMapperError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
