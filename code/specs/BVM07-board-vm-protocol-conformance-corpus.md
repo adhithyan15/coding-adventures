@@ -62,6 +62,12 @@ hello=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<min-vers
 ping=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<nonce-u32-decimal>
 ```
 
+For the `raw` operation only, an accepted value may append
+`;canonical=<raw-hex-or->`. This records the production encoder's canonical
+bytes when the accepted decoder input has a different spelling, such as a
+non-minimal but bounded ULEB128 length. The separator is a literal semicolon;
+the payload fields before it retain their comma-separated grammar.
+
 Payload operations use `round_trip` for accepted input. A consumer decodes the
 payload using the named BVM01 operation, checks its semantic fields, re-encodes
 the typed value, and requires byte-for-byte equality with `input_hex`. The
@@ -74,8 +80,9 @@ Error categories are language-neutral snake-case names matching the protocol
 layer that returned them: `input_too_short`, `missing_terminator`, `invalid_cobs`,
 `truncated_uleb`, `uleb_overflow`, `payload_length_mismatch`, `bad_crc`,
 `unsupported_version:<u8>`, `reserved_flags:<u8>`, `invalid_utf8`, and
-`trailing_bytes`. Numeric suffixes carry the rejected version or reserved flag
-bits. Each language adapter maps these categories to its native error shape
+`trailing_bytes`, `unsupported_value:<u8>`, and `invalid_bool:<u8>`. Numeric
+suffixes carry the rejected version, reserved flag bits, enum tag, or boolean
+value. Each language adapter maps these categories to its native error shape
 without changing the vector identifier or bytes.
 
 Integers are unsigned decimal with no sign or leading zeroes, except the
@@ -96,6 +103,8 @@ The fixture must include:
   message type at the frame codec boundary. Device dispatch support is a
   separate layer and must not be inferred from this vector.
 - Valid payload-length ULEB boundaries at 0, 127, 128, 16,383, and 16,384.
+- A compatibility vector for bounded non-minimal ULEB128 length `80 00`, with
+  the accepted decoded frame and canonical re-encoded raw bytes recorded.
 - Every strict prefix of each valid wire frame, with the exact error category
   from the selected API stage (`input_too_short` for empty wire input;
   otherwise `missing_terminator` when the zero delimiter is absent).
@@ -117,6 +126,9 @@ The fixture must include:
 The corpus records existing BVM01/Rust behavior. It does not add canonicality
 rules that BVM01 does not require (such as rejecting accepted non-minimal ULEB
 spellings) and does not invent message-tag rejection in the raw frame codec.
+`BVM01` specifies ULEB128 encoding but does not explicitly say whether a decoder
+must reject non-minimal representations; this vector pins observed compatibility
+behavior until that normative question is resolved.
 When prose and the implementation disagree, stop and resolve the protocol
 decision in BVM01 before changing the oracle or the implementation.
 
@@ -139,16 +151,18 @@ consumer while avoiding a broad CI rule.
 ## Bounded Validation
 
 This slice is deterministic, not fuzzing. It exhausts all truncation boundaries
-of its valid HELLO/PING vectors, the listed ULEB width boundaries, and the finite
-one-frame parser error cases in the table. Rust tests also verify exact input
-and output bytes and the semantic fields. Fuzz harnesses, arbitrary random
-inputs, bytecode vectors, other message payloads, and per-language SDK consumers
-are future slices. No proof or universal claim is made beyond these enumerated
+of its valid HELLO/PING wire and raw frames, the listed ULEB width boundaries,
+and the finite payload error cases in the table. Rust tests also verify exact
+input and output bytes and decoded values. It does not yet exercise non-empty
+CAPS_REPORT capability arrays or RUN_REPORT return arrays. Fuzz harnesses,
+arbitrary random inputs, bytecode vectors, and per-language SDK consumers are
+future slices. No proof or universal claim is made beyond these enumerated
 cases.
 
 ## Later Slices
 
-1. Add capabilities, upload, run, error, and response payload vectors.
+1. Add non-empty CAPS_REPORT and RUN_REPORT arrays, remaining message payloads,
+   and related state/event cases.
 2. Add BVM02 bytecode modules and invalid module cases.
 3. Add Rust/Python/TypeScript/Go/Ruby/Lua and then remaining-lane consumers in
    separate language-sized PRs, each with a fixture-only build-selection test.
