@@ -40,6 +40,8 @@ FILES = (
     "reopen_recovery_test.go",
     "durable_write.go",
     "durable_write_test.go",
+    "checkpoint_program.go",
+    "checkpoint_program_test.go",
 )
 DEPENDENCIES = (
     "ftl-allocation-retirement",
@@ -499,6 +501,22 @@ MUTATIONS = (
         "last := prepared.Window.Accepted[len(prepared.Window.Accepted)-1].Slot",
         "last := ftlmetadatarecordslot.Observation{}\n\tfor index := len(prepared.Window.Accepted) - 1; index >= 0; index-- {\n\t\tcandidate := prepared.Window.Accepted[index].Slot\n\t\tif candidate.Family == ftlmetadatarecordslot.Mapping {\n\t\t\tlast = candidate\n\t\t\tbreak\n\t\t}\n\t}",
     ),
+    (
+        "skip-checkpoint-reserved-owner-fence",
+        "TestCleanProgramCheckpointSlotUsesOwnerFenceControl",
+        "checkpoint program accepted live reserved metadata owner",
+        "checkpoint_program.go",
+        "if err := qualifyMetadataSlot(device, layout, ledger, profile, block, page); err != nil {\n\t\treturn device, ftlnandrelocation.UnownedProgramReceipt{}, err\n\t}",
+        "if false {\n\t\treturn device, ftlnandrelocation.UnownedProgramReceipt{}, ftlmetadatalayout.ErrUnconfigured\n\t}",
+    ),
+    (
+        "ignore-checkpoint-protected-read-error",
+        "TestCleanProgramCheckpointSlotChecksProtectedReadControl",
+        "protected read must precede checkpoint marker",
+        "checkpoint_program.go",
+        "if err := profile.CheckRead(int(block), int(page)); err != nil {\n\t\treturn device, ftlnandrelocation.UnownedProgramReceipt{}, err\n\t}",
+        "if false {\n\t\treturn device, ftlnandrelocation.UnownedProgramReceipt{}, nandinservicereadfaults.ErrBlockUnavailable\n\t}",
+    ),
 )
 
 
@@ -536,6 +554,14 @@ def run(go: str, directory: Path, test: str | None = None) -> subprocess.Complet
 
 def main() -> int:
     go = os.environ.get("GO", "go")
+    selected = os.environ.get("MUTATION_FILTER")
+    mutations = MUTATIONS
+    if selected:
+        names = set(selected.split(","))
+        unknown = names - {mutation[0] for mutation in MUTATIONS}
+        if unknown:
+            raise RuntimeError(f"unknown mutation names: {', '.join(sorted(unknown))}")
+        mutations = tuple(mutation for mutation in MUTATIONS if mutation[0] in names)
     with tempfile.TemporaryDirectory(prefix="ftl-metadata-device-mutations-") as temporary:
         root = Path(temporary)
         clean = materialize(root / "clean")
@@ -544,7 +570,7 @@ def main() -> int:
             raise RuntimeError("clean control failed:\n" + baseline.stdout + baseline.stderr)
         print("clean control passed")
         shutil.rmtree(clean)
-        for mutation in MUTATIONS:
+        for mutation in mutations:
             if len(mutation) == 5:
                 name, test, witness, old, new = mutation
                 relative_file = "device.go"

@@ -119,6 +119,13 @@ an `AfterMedia` write is committed even without acknowledgement. The intent's
 recorded erase generation remains distinct from the physical generation in the
 block observation.
 
+`ProgramCheckpointSlot` accepts one already-encoded 53-byte checkpoint
+fragment or authority. After the shared reservation/owner guard and selected
+page read check, it requires the terminal marker to classify as committed;
+invalid markers retain their page-codec error and a spent payload returns
+`ErrCheckpointPayloadSpent`. The exact payload and cut are forwarded to the
+unowned-page program transition.
+
 `ObserveMetadataRecord` applies the same installed-slot guard as the mapping
 observer, captures the selected block from the supplied immutable device, and
 uses the mixed record reader. A committed FTLM page returns the same mapping

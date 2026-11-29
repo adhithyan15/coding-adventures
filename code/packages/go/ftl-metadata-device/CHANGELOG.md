@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `ProgramCheckpointSlot` to write one guarded 53-byte checkpoint payload.
 - Publish one durable logical NAND write through a data-page program, mapping
   record append, and exact-media reopen.
 - Reopen a settled page map with its matching raw capture, retain metadata and
