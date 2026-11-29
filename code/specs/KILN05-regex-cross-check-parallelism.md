@@ -27,25 +27,35 @@ minimum checked-count assertion unchanged while measuring a package-scoped
 Do not use the release profile or change the integration-test layout in this
 experiment.
 
-## Profile
+## Scoped profile
 
-Use Cargo's named-package test-profile overrides for `regex-engine` and the
-resolved reference-regex development dependency closure present in this
-workspace: `regex`, `regex-automata`, `regex-syntax`, `aho-corasick`, and
-`memchr`. Set `opt-level = 2`, `debug-assertions = true`, and
-`overflow-checks = true` for each package. Do not use a wildcard package
-override. The same named third-party overrides can affect other workspace test
-targets that use these crates; document that scope when choosing the final
-manifest settings.
+Pass Cargo's named-package test-profile settings as `--config` arguments to the
+`regex-engine` BUILD command only. Apply `opt-level=2`,
+`debug-assertions=true`, and `overflow-checks=true` to `regex-engine` and its
+resolved reference-regex development dependency closure in this workspace:
+`regex`, `regex-automata`, `regex-syntax`, `aho-corasick`, and `memchr`. Do not
+use a wildcard package override. These command-line settings affect this one
+package test invocation; do not add them to the shared Rust workspace manifest
+or broaden their effect to other workspace tests.
 
-The existing `cargo test -p regex-engine` command and six integration-test
-binaries remain unchanged. Do not change the production dependency graph,
-random seeds, test corpus sizes, or asserted semantics.
+The 18 arguments use the form
+`--config profile.test.package.<crate>.<setting>=<value>` and appear before
+Cargo's `--` separator. All keys and values are plain ASCII without shell
+quoting, so the same BUILD command can run under POSIX shells and Windows
+`cmd`. Cargo 1.100.0 accepts these overrides. Keep `--locked`, the selected
+package, `-- --nocapture`, and all six integration-test binaries unchanged.
+Do not change the production dependency graph, random seeds, test corpus sizes,
+or asserted semantics.
+
+The workspace root `Cargo.toml` must remain unchanged by this optimization:
+its diff selector and per-package cache keys do not include an unregistered
+workspace-root manifest for `regex-engine`. An invocation-local BUILD change
+is selected with the package and participates in its package hash.
 
 ## Measurement and acceptance
 
-1. Use a temporary Cargo `--config` override to measure the candidate before
-   changing the workspace manifest.
+1. Use the exact 18 Cargo `--config` arguments in the `regex-engine` BUILD
+   command; verify Cargo applies the requested profile to the six named crates.
 2. On the same Rust toolchain, local CPU quota, and target directory, run the
    exact full `regex-engine` test command sequentially against baseline and
    candidate, each with `RUST_TEST_THREADS=4`. Record compile and test time
