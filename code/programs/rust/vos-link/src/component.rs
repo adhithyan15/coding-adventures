@@ -319,7 +319,13 @@ pub fn check_component(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Outc
 fn arithmetic_lint_rule(cx: &mut Ctx) -> Result<(), NoVerdict> {
     let src_dir = cx.layout.impl_dir.join("src");
     match fs::symlink_metadata(&src_dir) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            cx.find(
+                "CC13",
+                "src/lib.rs is missing; every component needs a direct root arithmetic lint (VOS-D032)",
+            );
+            return Ok(());
+        }
         Err(e) => return Err(NoVerdict::new(format!("{}: {e}", q(&src_dir)))),
         Ok(m) if m.file_type().is_symlink() => {
             return Err(NoVerdict::new(format!("{}: is a symlink", q(&src_dir))))

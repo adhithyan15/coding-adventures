@@ -1519,7 +1519,10 @@ fn m2_a_manifest_of_other_source_is_refused() {
     );
     let r = good("m2-nosrc", PROD, "production", false);
     std::fs::remove_dir_all(r.path(&p(PROD, "src"))).unwrap();
-    only(&run(&r, PROD), "CC08", "manifest: cannot digest src/");
+    let o = run(&r, PROD);
+    assert_eq!(o.findings.len(), 2, "{}", show(&o));
+    has(&o, "CC08", "manifest: cannot digest src/");
+    has(&o, "CC13", "src/lib.rs is missing");
     let r = good("m2-absent", PROD, "production", false);
     let path = p(PROD, "evidence/test-manifest.json");
     let m = r
@@ -2642,6 +2645,14 @@ fn cc13_requires_src_lib_rs_even_when_other_rust_sources_exist() {
     let r = good("cc13-no-lib", PROD, "production", false);
     std::fs::remove_file(r.path(&p(PROD, "src/lib.rs"))).unwrap();
     r.write(&p(PROD, "src/other.rs"), "pub fn x() {}\n");
+    put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+    only(&run(&r, PROD), "CC13", "direct crate-root");
+}
+
+#[test]
+fn cc13_refuses_an_empty_src_tree_without_a_root_source() {
+    let r = good("cc13-empty-src", PROD, "production", false);
+    std::fs::remove_file(r.path(&p(PROD, "src/lib.rs"))).unwrap();
     put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
     only(&run(&r, PROD), "CC13", "direct crate-root");
 }
