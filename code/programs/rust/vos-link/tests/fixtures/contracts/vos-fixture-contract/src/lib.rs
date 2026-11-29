@@ -1,6 +1,7 @@
 //! The Rust half of the toy contract's types (CK10 compares it with `warrant/contract.part`).
 #![no_std]
 #![forbid(unsafe_code)]
+#![deny(clippy::arithmetic_side_effects)]
 
 /// A two-flag state, the Warrant `record Pair`.
 pub struct Pair {
