@@ -41,8 +41,9 @@ surrogate range (1,112,064 scalars), both as an isolated text document and as
 one complete PLAINTEXT stream. Malformed continuations, overlong encodings,
 truncated sequences, surrogate encodings, out-of-range values, and bad
 interior bytes report their exact lead-byte offset. All 65,792 one- and
-two-byte inputs are checked against OTP's independent UTF-8 decoder, including
-the returned failure position.
+two-byte inputs are checked by a direct call to the same pinned OTP UTF-8
+decoder used by the runtime, checking the public error translation and byte
+offset.
 
 ## VER05, VER06, and Python parity
 
@@ -57,8 +58,13 @@ Elixir public parser on all 14 shared HTML/exchange documents and 5,000
 fixed-seed generated grammar documents. The reproduced run used seed
 `340280642`, Python 3.12.14, and corpus SHA-256
 `be5515dfa75d7461e7a28c4f0cd4f7a23931b7b025d3490f9ebac8f3d63eb67a`;
-all 5,014 trees matched. The adapter is optional because the Python reference
-package is not a Mix dependency.
+all 5,014 trees matched. The adapter starts the pinned `elixir` executable and
+loads the runtime module directly, so it does not depend on Mix's selected
+build environment or the test-only bootstrap application. Both an unset
+`MIX_BUILD_PATH` and an alternate
+`MIX_BUILD_PATH=/tmp/historical-web-parity-alt-build` run produced the same
+parity result. The adapter is optional because the Python reference package is
+not a Mix dependency.
 
 ## Coverage and build fronts
 

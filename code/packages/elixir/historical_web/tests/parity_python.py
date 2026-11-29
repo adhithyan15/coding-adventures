@@ -105,7 +105,12 @@ def main() -> int:
     sources = shared + generated
     blob = "\n".join(source.encode("utf-8").hex() for source in sources) + "\n"
     completed = subprocess.run(
-        ["mix", "run", "--no-compile", "tests/parity_adapter.exs"],
+        [
+            "elixir",
+            "-r",
+            "lib/coding_adventures/historical_web.ex",
+            "tests/parity_adapter.exs",
+        ],
         cwd=package,
         input=blob.encode("ascii"),
         capture_output=True,
