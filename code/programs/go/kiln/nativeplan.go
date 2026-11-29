@@ -346,7 +346,8 @@ func (p nativePlanner) expand(pkg string, ast *parser.ASTNode) (NativePlan, erro
 	plan := NativePlan{Schema: 1, Status: "unresolved-structural", Package: pkg, Target: targetName, Inputs: inputs, Outputs: outputs, Tools: tools}
 	plan.Phases = append(plan.Phases, NativePlanPhase{Name: "build", DependsOn: []string{}, Inputs: inputs, Outputs: outputs, Steps: nonNilSteps(buildSteps)})
 	if seenPhase["test"] {
-		plan.Phases = append(plan.Phases, NativePlanPhase{Name: "test", DependsOn: []string{targetName + ":build"}, Inputs: testInputs, Outputs: []string{}, Steps: nonNilSteps(phases["test"])})
+		testPhaseInputs := uniqueSorted(append(append([]string{}, inputs...), testInputs...))
+		plan.Phases = append(plan.Phases, NativePlanPhase{Name: "test", DependsOn: []string{targetName + ":build"}, Inputs: testPhaseInputs, Outputs: []string{}, Steps: nonNilSteps(phases["test"])})
 	}
 	return plan, nil
 }

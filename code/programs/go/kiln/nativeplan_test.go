@@ -28,6 +28,7 @@ func makeNativePackage(t *testing.T, build string) string {
 	write("demo/BUILD", build)
 	write("demo/main.go", "package main\n")
 	write("demo/testdata.txt", "test data\n")
+	write("demo/tests/test.go", "package tests\n")
 	write("demo/.build/cache", "ignored\n")
 	write("demo/child/BUILD", "kiln 1\nchild:\n")
 	write("demo/child/secret.go", "package child\n")
@@ -74,6 +75,9 @@ app:
 	if !reflect.DeepEqual(plan.Phases[1].DependsOn, []string{"app:build"}) {
 		t.Fatalf("test dependency = %#v", plan.Phases[1].DependsOn)
 	}
+	if !reflect.DeepEqual(plan.Phases[1].Inputs, []string{"main.go", "testdata.txt", "tests/test.go"}) {
+		t.Fatalf("test phase inputs = %#v", plan.Phases[1].Inputs)
+	}
 	if !reflect.DeepEqual(plan.Phases[0].Outputs, []string{"bin/app"}) || plan.Phases[1].Outputs == nil || len(plan.Phases[1].Outputs) != 0 {
 		t.Fatalf("phase outputs = %#v / %#v", plan.Phases[0].Outputs, plan.Phases[1].Outputs)
 	}
@@ -99,7 +103,7 @@ func TestNativePlanDefaultAndExplicitEmptyInputs(t *testing.T) {
 		name, fields string
 		want         []string
 	}{
-		{"default", "", []string{"BUILD", "lib/sibling.go", "main.go", "testdata.txt"}},
+		{"default", "", []string{"BUILD", "lib/sibling.go", "main.go", "testdata.txt", "tests/test.go"}},
 		{"empty", "  inputs: ()\n", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
