@@ -102,9 +102,12 @@ npm run build
 
 ## Testing
 
+Tests use `@coding-adventures/test-bootstrap` and Node's built-in test runner
+(`node --import=./test/setup.mjs --test`):
+
 ```bash
 npm run test           # run tests once
-npm run test:coverage  # with coverage report
+npm run test:coverage  # with coverage report (80% line threshold)
 ```
 
 Target: 95%+ on `sm2.ts` and `queue.ts`, 80%+ overall.

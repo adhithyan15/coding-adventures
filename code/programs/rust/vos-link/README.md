@@ -52,6 +52,7 @@ Since VOS-040c a contract whose `vos.toml` says `sat = "model"` gets one more ge
 well-formed, current `warrant/lemmas.sat` with one row per lemma per width and at least one counted obligation (files only: the lane
 depends on this crate, so it cannot be called from here, and the BUILD line does the solving), and the absent key is clean.
 An implementation that makes any SAT claim fails `CC12` (`sat` key, `warrant/lemmas.sat`, or a BUILD line naming the lane).
+Every component kind must carry a direct root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`; `CC13` rejects comment, `cfg_attr` and nested-module spoofs, as well as scoped lint-level overrides.
 
 ## Bounds against ceilings, contract-crate closure and the publish sweep (VOS-039b-2b, VOS-D112)
 
