@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/sim-gameboy-apu-mbc",
-  "source_digest": "a7995e927e2b89d71879cde4aa108b5d22b435349b32860d1759beb78dacd666",
+  "source_digest": "0449c8298170cedf55b3a19db46ebcffbf9ce338257c402b23b99aeb5d9f1063",
   "manifest_digest": "53274bb1410e552b1cbc6a97df4204637cddd9927a5e7c009710d8e35ecd6ca7",
   "declared_effects": [],
   "entry_points": [

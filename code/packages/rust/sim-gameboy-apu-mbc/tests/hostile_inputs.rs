@@ -136,6 +136,23 @@ fn hostile_sample_rates_stereo_buffers_and_apu_power_off() {
     // OOB APU & Timer registers
     assert!(apu.read_register(0xFF0F).is_err());
     assert!(apu.write_register(0xFF40, 0).is_err());
+
+    // predict_stereo_frames must never overflow/panic even on u64::MAX at 192 kHz (CWE-190)
+    let apu_192k = GameBoyApu::new(192_000).unwrap();
+    let expected_threshold = ((96_076_792_050_571u128 * 192_000u128) / 4_194_304u128) as usize;
+    assert_eq!(
+        apu_192k.predict_stereo_frames(96_076_792_050_571),
+        expected_threshold
+    );
+    let expected_max = {
+        let raw = (u128::from(u64::MAX) * 192_000u128) / 4_194_304u128;
+        if raw > usize::MAX as u128 {
+            usize::MAX
+        } else {
+            raw as usize
+        }
+    };
+    assert_eq!(apu_192k.predict_stereo_frames(u64::MAX), expected_max);
 }
 
 #[test]

@@ -908,9 +908,16 @@ impl GameBoyApu {
     }
 
     /// Predict the exact number of stereo L/R frames that stepping `cycles` T-cycles
-    /// from the current decimation phase will produce.
+    /// from the current decimation phase will produce (overflow-safe `u128` arithmetic
+    /// saturating at `usize::MAX`).
     pub const fn predict_stereo_frames(&self, cycles: u64) -> usize {
-        ((self.sample_phase + cycles * (self.sample_rate_hz as u64)) / (DMG_CPU_HZ as u64)) as usize
+        let num = (self.sample_phase as u128) + (cycles as u128) * (self.sample_rate_hz as u128);
+        let frames = num / (DMG_CPU_HZ as u128);
+        if frames > usize::MAX as u128 {
+            usize::MAX
+        } else {
+            frames as usize
+        }
     }
 
     /// Step the APU by `cycles` T-cycles (`<= MAX_STEP_CYCLES`), buffering decimated
