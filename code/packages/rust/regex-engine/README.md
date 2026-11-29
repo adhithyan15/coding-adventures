@@ -116,10 +116,16 @@ and **84k+** replaced-output comparisons — all exact.
 cargo test -p regex-engine
 ```
 
-The Rust workspace gives `regex-engine`'s test profile and its `regex` oracle
-dependency closure `opt-level = 2`, while keeping debug assertions and overflow
-checks enabled. This leaves release settings unchanged. The named third-party
-overrides also apply to other workspace test targets that use those crates.
-On a local four-core runner with Rust 1.100.0, the complete test command took
-5m20s with the profile, compared with 29m29s using Cargo's default unoptimized
-test profile; both runs passed the same tests and checked counts.
+The package `BUILD` command passes invocation-local Cargo `--config`
+test-profile overrides to `regex-engine` and its five named reference-regex
+dependencies: `regex`, `regex-automata`, `regex-syntax`, `aho-corasick`, and
+`memchr`. Each gets `opt-level=2`, with debug assertions and overflow checks
+still enabled. Other Cargo test commands keep their normal workspace profile.
+
+On a local four-core runner with Rust 1.100.0 and `RUST_TEST_THREADS=4`, the
+default-profile control took 1769.188s. A temporary command-line profile run
+took 320.440s. The exact package BUILD command also passed; Cargo reported
+22.48s to compile and 295.96s across its test binaries, an approximate 318.44s
+phase total because shell wall time was not captured. All runs passed the same
+28 unit and eight cross-check tests with unchanged corpus counts. These local
+results do not establish hosted CI timing or guarantee a sub-ten-minute CI run.

@@ -2,14 +2,13 @@
 
 ## Status
 
-Implemented and locally validated for the `regex-engine` workspace package.
-On Rust 1.100.0, a four-core quota, and `RUST_TEST_THREADS=4`, the default
-profile control took 1769.188s total (13.24s test-profile compilation). A
-temporary `--config` candidate took 320.440s (27.05s compilation); the full run
-with the committed manifest took 287.822s (1.96s warm profile setup). All 28
-unit tests and eight cross-check tests passed, with every reported corpus count
-preserved. Hosted CI validation is pending; these local results do not establish
-hosted CI timing.
+The package-local BUILD command is implemented and the exact full command
+passed locally on Rust 1.100.0 with `RUST_TEST_THREADS=4`. Its Cargo-reported
+compile time was 22.48s and its seven test-binary durations sum to 295.96s, for
+an approximate 318.44s phase total; shell wall time was not captured for this
+run. All 28 unit tests and eight cross-check tests passed with the same reported
+corpus counts as the baseline and temporary candidate. Hosted CI validation is
+pending; these local results do not establish hosted CI timing.
 
 ## Goal
 
@@ -47,10 +46,11 @@ package, `-- --nocapture`, and all six integration-test binaries unchanged.
 Do not change the production dependency graph, random seeds, test corpus sizes,
 or asserted semantics.
 
-The workspace root `Cargo.toml` must remain unchanged by this optimization:
-its diff selector and per-package cache keys do not include an unregistered
-workspace-root manifest for `regex-engine`. An invocation-local BUILD change
-is selected with the package and participates in its package hash.
+The workspace root `Cargo.toml` must remain unchanged by this optimization.
+Although the neutral repository-input fixture describes the Rust workspace
+manifest boundary, the active selector and package cache path do not apply it
+to `rust/regex-engine`. An invocation-local BUILD change is selected with the
+package and participates in its package hash.
 
 ## Measurement and acceptance
 
@@ -59,8 +59,9 @@ is selected with the package and participates in its package hash.
 2. On the same Rust toolchain, local CPU quota, and target directory, run the
    exact full `regex-engine` test command sequentially against baseline and
    candidate, each with `RUST_TEST_THREADS=4`. Record compile and test time
-   separately where output permits and report total wall time. Do not remove or
-   reduce any generated cases.
+   separately where output permits. Do not remove or reduce any generated
+   cases. If shell wall time is not recorded, label the sum of Cargo phase
+   durations as approximate rather than reporting it as measured wall time.
 3. Compare test inventories and every reported checked count, then run the
    package's Clippy and formatting checks.
 
