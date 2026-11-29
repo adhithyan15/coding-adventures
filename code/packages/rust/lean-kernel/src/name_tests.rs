@@ -73,3 +73,17 @@ fn hashing_a_name_is_constant_time() {
         t.elapsed()
     );
 }
+
+#[cfg(feature = "pif-test-observer")]
+#[test]
+fn matches_parts_compares_components_without_conflating_numbers_and_strings() {
+    let prefix = Name::from_dotted("_uniq");
+    let numeric = Name::num(&prefix, 3);
+    let textual = Name::str(&prefix, "3");
+    let numeric_parts = [NamePart::Str("_uniq".into()), NamePart::Num(3)];
+    let text_parts = [NamePart::Str("_uniq".into()), NamePart::Str("3".into())];
+    assert!(numeric.matches_parts(&numeric_parts));
+    assert!(!numeric.matches_parts(&text_parts));
+    assert!(textual.matches_parts(&text_parts));
+    assert!(!textual.matches_parts(&numeric_parts));
+}

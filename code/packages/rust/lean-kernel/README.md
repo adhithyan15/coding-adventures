@@ -246,7 +246,9 @@ The default-off `pif-test-observer` feature exposes a read-only callback at the
 reader's real pre-dispatch calls for direct seam contract tests. The callback
 receives borrowed declaration or inductive arguments and the expression store;
 it has no gate inputs and cannot change the reader's verdict. This is diagnostic
-test support only, not a grammar differential or PIF-007 evidence.
+test support only, not a grammar differential or PIF-007 evidence. Its direct
+matcher has a small explicit fixture schema; other observed shapes are reported
+as inconclusive instead of being partially recorded.
 
 Level normalisation is tested semantically: levels are evaluated over a grid of parameter
 assignments to check that `normalize` never changes the value, `is_equiv` never equates
