@@ -691,10 +691,12 @@ section 10.1 and VOS04 5.6): the evidence fault that corrupts it, `field-flip-la
 (VER04j 4.8), reaches only that field. Coverage is itself falsifiable (a sabotaged `-any` must be rejected); that
 needs tuple-component faults and a matching contract/CC11 migration, which are
 split between D021a and D021b (section 9.3). D021a's generator support alone
-does not alter these obligations or populate current adopter plans. Until
-D021b lands, the coverage claims have no negative control and the report prints
-`controls: none (WX-SV item 2)`, not a label the controls would earn (VOS01
-section 7, item 19).
+does not alter these obligations or populate current adopter plans. The
+`controls: none (WX-SV item 2)` note applies only to the prospective natural
+tuple coverage path until D021b wires the migrated obligations and CC11 rule.
+Existing projection controls and their evidence remain valid, including the
+current pool-any's 87 and bitmap's 22 registered external controls; D021a does
+not remove or downgrade them (VOS01 section 7, item 19).
 
 ### 3.4 What a profile may do with the kinds
 
@@ -765,30 +767,35 @@ which is implemented with WX-G.
 ### 4.4 The interim vocabulary
 
 The spike found that today's generator cannot attach a negative control to the
-natural form of the toy (section 13.3). Until D021a generator support and the
-D021b contract-text migration both land, the ghost face of a **tuple-returning**
-operation exposes it as a projection pair. The abstraction and configuration
-are returned as one-field records of integers:
+natural form of the toy (section 13.3). Existing adopters use a projection pair
+until D021b migrates their obligations. D021a lets a new contract use a natural
+tuple step after the generator supports its required fault shapes. The
+abstraction can use a natural record result when it meets `record-change`'s type
+guard. The configuration carrier remains until WX-SV item 4 adds manifest
+configuration support:
 
-| Natural form (target, after D021b) | Interim form (today) | Why |
+| Natural form | Interim form (current adopters) | Owner and reason |
 |---|---|---|
-| `op insert(s: Impl, p: U8) -> (Upd, Impl)` | `insert_out(s, p) -> Upd` and `insert_img(s, p) -> Impl` | no fault applies to a tuple whose second component is not an integer |
-| `op alpha(s: Impl) -> M` | `alpha_w(s: Impl) -> AbsW`, `model dec(x: AbsW) -> M` | no fault applies to a record of `Bool`s; `field-zero` needs an integer field |
-| `op cfg_n() -> Nat` | `op cfg_n() -> CfgN`, `record CfgN(v: U8)` | no fault applies to a nullary scalar |
+| `op insert(s: Impl, p: U8) -> (Upd, Impl)` | `insert_out(s, p) -> Upd` and `insert_img(s, p) -> Impl` | D021a adds generator faults for the supported tuple; existing adopters switch only in D021b after D005, when their obligation text and digests are regenerated |
+| `op alpha(s: Impl) -> M` | `alpha_w(s: Impl) -> AbsW`, `model dec(x: AbsW) -> M` | D021a permits a new natural result when `M` meets `record-change`'s type guard; existing adopters migrate only in D021b |
+| `op cfg_n() -> Nat` | `op cfg_n() -> CfgN`, `record CfgN(v: U8)` | WX-SV item 4 owns configuration manifest support; neither D021a nor D021b removes this carrier |
 
 The fault vocabulary of the generator is closed and each fault reaches one place (VER04j 4.8):
 `field-zero` and `field-flip` the FIRST numeric field of a record result and `field-flip-last` (VOS-039c) the LAST,
 which for an `-any` image `Impl(mask, choice)` is the oracle register; an operation that returns an `Impl` from an
 `Impl` lists `field-flip-last` so the claims that it keeps the oracle (VOS10 9.3) have a fault that can fail them.
 
-The interim names remain part of the vocabulary of R3 until D021b. D021a adds
+Existing adopters keep the projection vocabulary until D021b. D021a adds
 opt-in generator faults and an isolated compiled fixture for the natural
 two-component return form, but does not change any contract text or make
-existing adopters' controls complete. After D005, D021b changes the obligation
-text (one claim per operation instead of an `_out` claim and an `_img` claim),
-changes digests, and regenerates every affected implementation once on the final
-contract and lemma bytes. That is the planned **contract-text change event**
-(VOS00 section 8); no adopter digest is updated in D021a.
+existing adopters' controls complete. New contracts may use the natural typed
+forms only when the selected fault shapes and other required tools support them.
+After D005, D021b changes the obligation text (one claim per operation instead
+of an `_out` claim and an `_img` claim), changes digests, and regenerates every
+affected implementation once on the final contract and lemma bytes. That is the
+planned **contract-text change event** (VOS00 section 8); the separate
+configuration carrier remains until WX-SV item 4, and no adopter digest is
+updated in D021a.
 
 The `canonical` block uses a second spike finding. A negative control attaches to
 a claim by its **subject operation**, the first operation found by a shallow,
@@ -1383,7 +1390,7 @@ by-value step of VOS01 section 1.1, which has no `inout`.
 | # | Item | Priority | Why VOS needs it |
 |---|---|---|---|
 | 1 | The E11 `codec` line (`build=fn:...`, `observe=...`) for **by-value argument and result positions**, with E15's two codec obligations (`codec-roundtrip`, `rebuild-equivalence`) required for the H3 rung once it exists | P2 | removes the ghost face's wrappers; the state may stay private |
-| 2 | **D021a generator support:** VER04j 4.8's closed, opt-in fault matrix for exact `(Out, State)` returns: component-0/1 predecessor-constructor controls; component-1 `field-zero`, `field-flip`, Boolean flip, and last-numeric flip; `drop-state-update` restoring the original argument-0 state; and non-inert `record-change` / `tuple1-record-change` for a direct Boolean, numeric, or enum field. Require exact operation/fault attack membership, a positive claim/example that calls it, D165 full TAP-ID acceptance, Unix/Windows selector output, and one isolated compiled natural-step fixture. No contract obligation rewrite or adopter migration in this slice. **D021b**, after D005, replaces the interim projection obligations with one tuple-step claim per operation and regenerates all adopters on final digests; it remains a contract-text change event | P1 | the negative controls of refinement and of `-any` coverage; without them no by-value step has any control (section 13.3) |
+| 2 | **D021a generator support:** VER04j 4.8's closed, opt-in fault matrix for exact `(Out, State)` returns: component-0/1 predecessor-constructor controls; component-1 `field-zero`, `field-flip`, Boolean flip, and last-numeric flip; `drop-state-update` restoring the original argument-0 value only when both positions have equal full resolved Warrant types; and non-inert `record-change` / `tuple1-record-change` for a direct Boolean, numeric, or enum field. This fault equality is not a semantic `State` annotation. Require exact operation/fault attack membership, positive claims and examples that call the attacked operation, D165 full TAP-ID acceptance, Unix/Windows selector output, and one isolated compiled natural-step fixture with a signed predecessor payload. No contract obligation rewrite or adopter migration in this slice. **D021b**, after D005, replaces the interim projection obligations with one tuple-step claim per operation and regenerates all adopters on final digests; it remains a contract-text change event | P1 | the negative controls of refinement and of `-any` coverage; without them no by-value step has any control (section 13.3) |
 | 3 | VER04m E8 `closure:` and `init:` lines for `state=none` steps, and the `lemma` kind (E18, V9) | P2 | covers VOS-D005: VOS00's X1 needs closure and init evidenced for by-value components |
 | 4 | A manifest `config` object, fed by a `config=<NAME>` key on nullary ops and printed in labels | P2 | VOS00 section 9.3's printing rule; removes the `CfgN` carrier of section 4.4 |
 
@@ -1660,6 +1667,12 @@ theorem ready-in-set  trace
   rests on vos-sleepq-any (kind any): soundness 1/1, coverage 2/2 (controls: none, WX-SV item 2)
   transferred, single-trace
 ```
+
+The `controls: none` in this concrete report is scoped to that crate's
+unimplemented natural-tuple coverage path. It does not describe all `-any`
+components or withdraw controls already registered for the interim projection
+vocabulary; for example, the current pool-any and bitmap manifests retain their
+87 and 22 external-control registrations respectively.
 
 **The derived transfer row (R8).** `transferred, single-trace` is printed, never
 scored: it states that the theorem was evidenced over `-any` and holds for every

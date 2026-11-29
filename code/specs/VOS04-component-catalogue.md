@@ -943,8 +943,10 @@ corrupts, and CC11 below requires it of every state-producing operation of an
 `drop-state-update`, `record-change`, and `tuple1-record-change` also require
 `attack=<op>` so the external run faults exactly one operation. That exact
 operation must list the same fault in `evidence.bindings`, and the named positive
-claim or example must call it. `attack=` is rejected for all other faults. No
-entry repeats. **Completeness:** every bound operation/fault pair for `field-flip`
+claim or example must directly call it. The generator walks parsed claim and
+example expressions, without following calls in `model` bodies (VOS-D108).
+`attack=` is rejected for all other faults. No entry repeats. **Completeness:**
+every bound operation/fault pair for `field-flip`
 or a D021a targeted fault has an entry naming that operation, and every other
 bound fault has an entry; and **every claim whose text calls a bound operation appears in at
 least one entry** (found by walking the claim's parsed expression, `vos_manifest::warrant::claim_calls`; calls through a `model` body are not followed, VOS-D108; the

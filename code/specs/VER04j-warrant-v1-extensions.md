@@ -652,9 +652,10 @@ to an earlier constructor with minimal fields, then field-wise; `Option` toward
 | `tuple1-field-flip-last` | component 1 of a plain two-component tuple result whose component is a record with at least two direct numeric fields | the lowest bit of the last direct numeric field is flipped |
 | `record-change` | direct single-constructor record result | the first eligible direct Boolean, numeric, or multi-constructor variant field is changed |
 | `tuple1-record-change` | component 1 of a plain two-component tuple result whose component is a single-constructor record | the first eligible direct Boolean, numeric, or multi-constructor variant field is changed |
-| `drop-state-update` | plain two-component tuple result with a nominally matching state argument | component 1 is replaced by the original Warrant value of argument 0 |
+| `drop-state-update` | plain two-component tuple result whose component 1 and argument 0 have equal full resolved Warrant types | component 1 is replaced by the original Warrant value of argument 0 |
 
-The last is the principal LEB128 bug class: right value, wrong bytes consumed.
+The existing `off-by-one-consumed` fault is the principal LEB128 bug class:
+right value, wrong bytes consumed.
 
 **WX-SV item 2, slice D021a: by-value tuple faults.** The names above are a
 closed, opt-in extension. They are plain fault names in `faults=`; there is no
@@ -678,19 +679,27 @@ or containers. A one-constructor `variant` is never treated as a `record`.
 
 For a predecessor variant's payload, code generation admits only `Bool`,
 fixed-width integers, and declared variants whose constructor fields recursively
-have those same types. It constructs one typed minimum value per field (false,
-zero, or the first constructor recursively) with the existing 64-level type
-expansion bound; it does not enumerate a domain. `Bytes`, lists, tuples, records, `Option`,
-`Result`, unbounded integers, and unsupported aggregate payloads are rejected
-at generation with W0701. This keeps the constructor mutation bounded and
-prevents a generated runtime panic from serving as a successful control.
+have those same types. It validates every constructor arm and all of its fields
+before emitting the fault, because a predecessor may select any arm at runtime.
+It constructs one typed first value per field (`false`, unsigned zero, the
+signed minimum for a signed fixed-width integer, or the first constructor
+recursively) with the existing 64-level type expansion bound; it does not
+enumerate a domain. `Bytes`, lists, tuples, records, `Option`, `Result`,
+unbounded integers, and unsupported aggregate payloads are rejected at
+generation with W0701. This keeps the constructor mutation bounded and prevents
+a generated runtime panic from serving as a successful control.
 
 The tuple faults apply only to an exact plain return type `(Out, State)`: no
 `Result` or `Option` wrapper and no nested tuple path. `drop-state-update`
-requires one or more operation arguments, with the nominal resolved type of
-argument 0 exactly equal to component 1; it leaves component 0 and every other
-result value unchanged and installs the original Warrant argument value as the
-successor. It does not apply to a zero-argument initializer. An operation with
+requires one or more operation arguments, with argument 0 and component 1
+having equal full resolved Warrant types. Aliases resolve before comparison;
+ADT names and `Result` error names remain nominal, so structurally identical
+but differently named records do not match. This equality may be a primitive
+type or a declared aggregate; it defines only this fault's applicability and
+does not assert a semantic `State` annotation (D005). The fault leaves component
+0 and every other result value unchanged and installs the original Warrant
+argument value as the successor. It does not apply to a zero-argument
+initializer. An operation with
 one state argument, such as `alloc(s) -> (Out, State)`, is supported: “unary”
 here describes the operation's one state argument, not a `State -> State`
 return shape. No separate `State -> State` fault is added in this slice.
@@ -700,8 +709,10 @@ listed by a binding. The generated adapter executes the real export once; the
 fault transform runs after the export and outside its observer window. A
 negative-control plan entry for these faults names its exact operation with
 `attack=<op>`. `attack=` is valid only when that operation lists the same fault,
-and the selected positive claim or example must call that operation. Every
-bound operation/fault pair needs a matching attack entry. The generated
+and the selected positive claim or example must directly call that operation.
+The generator walks parsed claim and example expressions for this check, but does
+not follow calls into `model` bodies (VOS-D108). Every bound
+operation/fault pair needs a matching attack entry. The generated
 `WARRANT_EVIDENCE_ATTACK` selector affects only that operation, so another
 operation using the same fault remains honest. VOS BUILD generation must pass
 both the selector and D165's exact positive claim/example TAP ID on Unix and
@@ -712,9 +723,18 @@ The supported fault matrix is deliberately one level deep: tuple component 0
 supports only `tuple0-wrong-ctor`; component 1 supports the listed state,
 record, and predecessor faults. No arbitrary tuple path, nested wrapper, or
 fault composition is inferred. This slice supplies generator support and an
-isolated compiled fixture only. It does not adapt `check-component`'s CC11 rule
-to recognize tuple successors or migrate any adopter's contract obligations;
-those remain in D021b, after D005, so contract and lemma digests change once.
+isolated compiled fixture with signed and unsigned predecessor payloads, enum
+wrap-around, alias acceptance, a same-layout/different-name record rejection,
+a single-constructor variant-versus-record refusal, and an exact primitive-type
+match that asserts no semantic state annotation. The fixture exercises an exact
+natural step, a one-state-argument operation returning `(Out, State)`, and a
+zero-argument initializer. It checks that `drop-state-update` preserves `Out`
+and restores the original argument on a state-changing input, while the other
+operation listing the same fault stays honest; `record-change` changes false,
+numeric zero, and the first `Cell`-like enum constructor. It does not
+adapt `check-component`'s CC11 rule to recognize tuple successors or migrate
+any adopter's contract obligations; those remain in D021b, after D005, so
+contract and lemma digests change once.
 
 **`field-flip` (WX-SV2).** `field-zero` is *inert* on a record whose first numeric
 field is already `0`: the faulted result equals the real one, so no claim can
