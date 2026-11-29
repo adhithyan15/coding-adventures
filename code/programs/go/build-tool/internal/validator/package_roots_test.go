@@ -404,6 +404,13 @@ func TestClosestPackageBuildIndexMatchesHistoricalScanAndSort(t *testing.T) {
 				{Path: "code/packages/python/gamma-extra/BUILD", State: "runnable"},
 			},
 		},
+		{
+			name:     "ancestor keys are byte exact",
+			rootPath: "code/packages/python/gamma",
+			builds: []OrphanPackageBuildFile{
+				{Path: "code/packages/Python/BUILD", State: "runnable"},
+			},
+		},
 	}
 
 	for _, testCase := range cases {
