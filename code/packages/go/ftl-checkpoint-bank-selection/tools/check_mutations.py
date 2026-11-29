@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "selection.go"
@@ -33,7 +33,7 @@ CASES = [
 def run(pattern: str, marker: str, expected: bool) -> None:
     result = subprocess.run(
         [GO, "test", "-v", "-count=1", "-run", f"^{pattern}$", "./..."],
-        cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        check=False, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         env={**os.environ, "GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=1"},
     )
     passed = result.returncode == 0 and f"--- PASS: {pattern}" in result.stdout
