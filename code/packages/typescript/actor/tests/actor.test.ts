@@ -10,9 +10,10 @@
  * 4. **Integration** (tests 50-58): Multi-actor scenarios, pipelines, persistence
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import assert from "node:assert/strict";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { tmpdir } from "os";
-import { mkdirSync, writeFileSync, existsSync } from "fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
 import {
   Message,
@@ -263,7 +264,7 @@ describe("Message", () => {
     const bytes = msg.toBytes();
     // Tamper with version byte to simulate a future version
     bytes[4] = 99;
-    expect(() => Message.fromBytes(bytes)).toThrow(VersionError);
+    assert.throws(() => Message.fromBytes(bytes), VersionError);
   });
 
   // Test 18: Corrupt magic rejection
@@ -272,7 +273,7 @@ describe("Message", () => {
     const bytes = msg.toBytes();
     // Corrupt the magic bytes
     bytes[0] = 0x00;
-    expect(() => Message.fromBytes(bytes)).toThrow(InvalidFormatError);
+    assert.throws(() => Message.fromBytes(bytes), InvalidFormatError);
   });
 
   // Test 19: fromDataView reads one message and returns bytes consumed
@@ -434,7 +435,6 @@ describe("Channel", () => {
     expect(existsSync(filePath)).toBe(true);
 
     // Read raw bytes and verify first 4 bytes are "ACTM"
-    const { readFileSync } = require("fs");
     const raw = new Uint8Array(readFileSync(filePath));
     expect(raw[0]).toBe(0x41); // A
     expect(raw[1]).toBe(0x43); // C
@@ -515,7 +515,6 @@ describe("Channel", () => {
     ch.persist(dir);
 
     // Read the file, append a partial message (just the magic + a few bytes)
-    const { readFileSync, writeFileSync } = require("fs");
     const filePath = join(dir, "truncate-test.log");
     const original = new Uint8Array(readFileSync(filePath));
     const partial = new Uint8Array(original.length + 10);
@@ -639,7 +638,7 @@ describe("Actor", () => {
             {
               actorId: newId,
               initialState: null,
-              behavior: (_s: null, _m: Message) => ({ newState: null }),
+              behavior: (_s: unknown, _m: Message) => ({ newState: null }),
             },
           ],
         };
@@ -751,11 +750,13 @@ describe("Actor", () => {
     system.createActor("unique", null, (_s: null, _m: Message) => ({
       newState: null,
     }));
-    expect(() =>
-      system.createActor("unique", null, (_s: null, _m: Message) => ({
-        newState: null,
-      })),
-    ).toThrow(DuplicateActorError);
+    assert.throws(
+      () =>
+        system.createActor("unique", null, (_s: null, _m: Message) => ({
+          newState: null,
+        })),
+      DuplicateActorError,
+    );
   });
 });
 

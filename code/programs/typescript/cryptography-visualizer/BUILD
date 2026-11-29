@@ -8,6 +8,8 @@ cd ../../../packages/typescript/parser && npm ci
 cd ../../../packages/typescript/lattice-parser && npm ci
 cd ../../../packages/typescript/lattice-ast-to-css && npm ci
 cd ../../../packages/typescript/lattice-transpiler && npm ci
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/atbash-cipher && npm ci
 cd ../../../packages/typescript/caesar-cipher && npm ci
 cd ../../../programs/typescript/cryptography-visualizer && npm ci
