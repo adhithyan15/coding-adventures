@@ -113,7 +113,7 @@ class AssertScript(unittest.TestCase):
         files = sorted(kiln.glob("sandbox*_linux_amd64_test.go"))
         self.assertTrue(files)
         source = "\n".join(f.read_text(encoding="utf-8") for f in files)
-        declared = set(re.findall(r"^func (TestSandbox\w+)\(", source, re.M))
+        declared = set(re.findall(r"^func (TestSandbox\w+)\(", source, re.MULTILINE))
         self.assertEqual(declared, set(mod.REQUIRED))
 
 
@@ -526,63 +526,43 @@ class CiWiring(unittest.TestCase):
         self.assertIn("needs: detect", caller)
         self.assertIn("if: needs.detect.outputs.run_kiln_sandbox == 'true'", caller)
         self.assertIn(
-            "\n".join(
-                (
-                    "strategy:",
-                    "      fail-fast: false",
-                    "      matrix:",
-                    "        os: [ubuntu-24.04, ubuntu-26.04]",
-                )
-            ),
+            "strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            "        os: [ubuntu-24.04, ubuntu-26.04]",
             caller,
         )
         self.assertIn("uses: ./.github/workflows/kiln-sandbox.yml", caller)
         self.assertIn("os: ${{ matrix.os }}", caller)
         self.assertIn(
-            "\n".join(
-                (
-                    "sparse_checkout: |",
-                    "        /*",
-                    "        !/code/learning/human-languages/",
-                    "        /code/learning/human-languages/_fonts/",
-                )
-            ),
+            "sparse_checkout: |\n"
+            "        /*\n"
+            "        !/code/learning/human-languages/\n"
+            "        /code/learning/human-languages/_fonts/",
             caller,
         )
         self.assertIn("full_build: ${{ inputs.full_build }}", caller)
         self.assertIn("  workflow_call:", reusable)
         self.assertIn(
-            "\n".join(
-                (
-                    "      os:",
-                    "        description: GitHub-hosted Linux runner for this matrix leg.",
-                    "        required: true",
-                    "        type: string",
-                )
-            ),
+            "      os:\n"
+            "        description: GitHub-hosted Linux runner for this matrix leg.\n"
+            "        required: true\n"
+            "        type: string",
             reusable,
         )
         self.assertIn(
-            "\n".join(
-                (
-                    "      sparse_checkout:",
-                    "        description: Sparse checkout patterns required by the Kiln sandbox job.",
-                    "        required: true",
-                    "        type: string",
-                )
-            ),
+            "      sparse_checkout:\n"
+            "        description: Sparse checkout patterns required by the Kiln sandbox job.\n"
+            "        required: true\n"
+            "        type: string",
             reusable,
         )
         self.assertIn(
-            "\n".join(
-                (
-                    "      full_build:",
-                    "        description: Preserve workflow_dispatch stress behavior for a forced full build.",
-                    "        required: false",
-                    "        type: boolean",
-                    "        default: false",
-                )
-            ),
+            "      full_build:\n"
+            "        description: Preserve workflow_dispatch stress behavior for a forced full build.\n"
+            "        required: false\n"
+            "        type: boolean\n"
+            "        default: false",
             reusable,
         )
         self.assertIn("permissions:\n      contents: read", caller)
@@ -709,7 +689,7 @@ class CiWiring(unittest.TestCase):
     def test_repeat_step_neutralises_and_warns(self) -> None:
         body = self.job().split("      - name: Repeat the restart and signal real-strace tests\n", 1)[1].split("\n      - name:", 1)[0]
         # Behavioural: run the exact filter text from the step on hostile lines.
-        filters = re.findall(r"\| (tr -d '\\r' \| sed 's/\^/\| /')$", body, re.M)
+        filters = re.findall(r"\| (tr -d '\\r' \| sed 's/\^/\| /')$", body, re.MULTILINE)
         self.assertEqual(len(filters), 2, filters)
         hostile = "::error::x\n  ::error::x\n\t::add-mask::y\nx\r::error::z\n"
         for command in filters:

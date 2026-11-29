@@ -236,4 +236,3 @@ jobs:
         shell: bash
         run: |
           python3 "$GITHUB_WORKSPACE/code/programs/go/kiln/ci/assert_sandbox_tests.py" "$RUNNER_TEMP/kiln-sandbox.json"
-
