@@ -11,6 +11,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1]
 GO = os.environ.get("GO", "go")
 DEPENDENCIES = (
+	"ftl-erase-role-evidence",
 	"ftl-erase-victim",
 	"ftl-evacuation-plan",
 	"ftl-mapping-record",
