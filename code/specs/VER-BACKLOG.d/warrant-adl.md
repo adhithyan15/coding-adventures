@@ -45,7 +45,7 @@ proof tests can proceed while integration validation waits, but no warehouse res
 that a release gate or proof-chain guard is cleared on `main`.
 Next dispatch order: finish checks/landing for current security and readiness PRs; `.3b.1` has
 passed root/Astra/security review and `.3b.2` is active; `.4a` code is green while documentation
-and freeze finish. ADL-020.2 is now dependency-ready and the next independent ABI spec task.
+and freeze finish. ADL-020.2 is active with the ABI agent after the spec-only .1 landing.
 PIF-007a remains a narrow local preparation subset, not a differential result; PIF-007b still
 requires the original full pre-dispatch observer gate. A shorter certificate cannot stand in for
 eventual claims on their complete consuming bases.
@@ -90,23 +90,28 @@ keep the proposal in the warehouse.
 | P1 / PIF-007a | **Spec-first narrow subset `0534c4`; corrected oracle head `ad114` passed root/Astra/security; local prep only; 29-test rerun finishing** | The accepted preparation subset is limited to `nstr`, predefined `level 0`, `esort 0`/`econst []`, and empty-parameter axiom/def/theorem/opaque calls. Imports, other terms/levels, and goals are unsupported except for explicit ProofSide refusal. The earlier oracle `180c2ad` failed on parent-name indexing, wire-order/backreferences, expression index 0, class-name timing, Claim shape, canonical escapes, and unsupported inductive coverage; those review findings and profile-label issues are corrected in `ad114`. Enumerate remaining original PIF-007 coverage before expanding; this subset is not differential evidence or correctness evidence. |
 | P1 / PIF-007b | **Original differential gate remains open; actual pre-dispatch observer and full coverage required** | Implement an observer for actual attempted kernel calls before dispatch, then compare the independent grammar semantic layer's call sequence and resulting environment against the reader across the entire specified original corpus, grammar-generated/mutated cases and file classes. Current final environments and `ReadReport` boundaries cannot prove call sequence. The narrow 007a prep subset and reader unit tests are not correctness evidence. |
 | P1 / ADL-020.1 | **Merged PR #20403 exact head `0a1cbc5bccc1e9593a0cbdea815a887c79a45fd1`; merge `80637d8771b3dbc918bd4b8941fcf39a0cb2592e` verified on `main`; all required checks green** | Adds the typed `Matches(modelResult, terminalStatus)` refinement relation, partial-encoding behavior, exact approved trap identity and quantification/terminal-status cases. It is a spec landing only: do not mark full ADL-020 or G-M2 implemented. |
-| P1 / ADL-020.2 | **Dependency-ready; next independent Luna ABI specification item after ADL-020.1** | Specify certificate invariants and encoding bound to exact instantiated goals/base, same-base replay/rechecking, transitive assumption footprints, and refusal of cycles or foreign bases until specified. Keep within the existing 100–400-line review target; split invariant and encoding leaves only if the estimate exceeds 400 lines. This does not claim implementation or close ADL-020/G-M2. |
+| P1 / ADL-020.2 | **Active with ABI agent; dependency-ready after ADL-020.1** | Specify certificate invariants and encoding bound to exact instantiated goals/base, same-base replay/rechecking, transitive assumption footprints, and refusal of cycles or foreign bases until specified. Keep within the existing 100–400-line review target; split invariant and encoding leaves only if the estimate exceeds 400 lines. This does not claim implementation or close ADL-020/G-M2. |
 | P1 / ADL-030 | **Ready; spec priority after ADL-020** | Write VER33a. Bind A3-source identity to canonical member paths and bytes, the export map, and build profiles/toolchain, all rooted at the same actual shipped-artifact tree. A digest of one source string alone is insufficient to establish whole-package identity. Specify the kernel interpreter, grammar-as-data boundary, whole-unit rules and refusal protocol. |
 | P1 / ADL-003a → 003b → 003c | **Blocked on complete ADL-004a and ADL-001a; no waiver** | Start K0 elaboration only after full ADL-004a and ADL-001a, then pattern compilation/derived definitions, then goals-list emission. The read-only first-model census reorders supporting work but does not waive either prerequisite. |
 | P1 / ADL-032 → ADL-033 → ADL-035 | **Blocked on ADL-030/032** | Specify and implement the lane-independent whole-unit/export/build-profile framework, then the Rust subset and its source link. ADL-033 must explicitly resolve exact assertion-site identity; the present lowering loses the reason text. |
 | P1 / ADL-005a–c, ADL-008a/b → G-M1 | **Warrant model source merged; full proof pipeline not confirmed on inspected `main`** | ADL-002's model source and `realizes` entries are merged. The ADL prelude, elaborator/goals pipeline, and complete G-M1 proof chain are not on this base. The 2026-11-25 report of 89 checked goals and 1021/1021 vectors is a historical branch snapshot, not verified on `main`; do not infer that pipeline is merged or currently pending elsewhere. Implement missing prerequisites and gate conditions, then obtain any required owner signatures through their governing workflow. Fixture sign-off is not a cryptographic signature. |
 | P1 / ADL-L01-a–e; later lanes | **Blocked on ADL-030/031** | Establish the Rust calibration lane first, then choose subsequent lanes from measured cost. Keep each lane's semantics, grammar, semantics file, lifter and toolchain differential as separate PR-sized rows; expand toward all 18 languages only as those rows close. |
 
+**Merged receipt:** PR #20399 carried backlog head `1264a0366e2215182b72b7c22fcc3ff30c9c9d86`
+and was merged by `8f771d2ac779c2968cfabdea2fed24089cec6757` at 19:08 UTC. Its main shard matched
+the pre-merge PR shard byte-for-byte; this receipts branch preserves the later coordinator
+updates. The local receipts branch has merged current `origin/main` `6e3b9ce80199d0823ec7cf2d9424b1a2377de287`.
+
 **Open PR snapshot:** #20403 is no longer open: PR head `0a1cbc5bccc1e9593a0cbdea815a887c79a45fd1`
 was verified merged through commit `80637d8771b3dbc918bd4b8941fcf39a0cb2592e` on `main` after
-all required checks passed. Remaining tracked PRs are #20398 trust label (`0574c63cce`), #20399
-backlog (`1264a0366e`), #20402 ProofSide (`3c0090ed3b`), #20406 ADL-004a, and #20409 PIF-INPUT-001
-(`bfd53378`). #20398 and #20399 validation jobs passed but final CI gates remain pending; #20402
-human-book and CI gates, #20409 Ubuntu, and the new #20406 workflow for exact head
-`9c03d03dfb50e25084a34308f1761fe03a52d43b` are pending. The guarded squash auto-merge and
-verification applied to #20403 only; no other merge is recorded. The previous local integration
-`9b292e71d14bdfb2d360210b244564e47435f7a1` was based on `main` `98dfd045` and predates this
-merge. The exact-head watcher arms auto-merge only after terminal status of all required gates.
+all required checks passed. PR #20399 is also merged as above. Remaining tracked PRs are #20398
+trust label (`0574c63cce`), #20402 ProofSide (`3c0090ed3b`), #20406 ADL-004a, and #20409 PIF-INPUT-001
+(`bfd53378`); their current PR heads were checked against remote refs. #20398 validation jobs
+passed but final CI gates remain pending; #20402 human-book and CI gates, #20409 Ubuntu, and the
+new #20406 workflow for exact head `9c03d03dfb50e25084a34308f1761fe03a52d43b` are pending. The
+guarded squash auto-merge and verification applied to #20403 only. The previous local integration
+`9b292e71d14bdfb2d360210b244564e47435f7a1` was based on `main` `98dfd045` and predates these
+merges. The exact-head watcher arms auto-merge only after terminal status of all required gates.
 This is cumulative validation only, not a `main` result. **Merged
 groundwork:** ADL-001a (#20063, `161228f3d9`), ADL-002/002b (#20180,
 `dcd5b878df`), PIF prelude (#20078), PIF-check 3d (#20201), and KRN-002 slice 3a
@@ -126,7 +131,7 @@ control and loader units without relaxing any existing rule.
 |---|---|---|
 | P1 / ADL-000 | VER33 round 1 revision merged; second adversarial review answered; owner answers to VER33 section 12 | review answered |
 | P1 / ADL-020.1 | **VER33b ABI/refinement slice, merged PR #20403**: ADL-WIR encoding, typed `Matches(modelResult, terminalStatus)`, partial encoding semantics, exact approved trap-site identity and `panic_messages`, `Refines`/`Equiv` with witnesses and source-domain quantification; spec only. Reject unrepresentable successful values, stuck/running/fuel-exhausted executions; do not accept merely similar traps. The current `warrant-ir` lowering erases the `assert!` reason to `assertion failed`; preserve identity in the specification and tests. Exact PR head `0a1cbc5bccc1e9593a0cbdea815a887c79a45fd1`, verified merge `80637d8771b3dbc918bd4b8941fcf39a0cb2592e` on `main`; all required checks passed. This does not implement full ADL-020 or G-M2. | after ADL-000 |
-| P1 / ADL-020.2 | **Next independent Luna ABI specification item**: specify certificate invariants and encoding/binding to exact instantiated goals/base, same-base replay/rechecking, transitive assumption footprints, and refusal of cycles or foreign bases until specified. Keep within 100–400 lines; split invariant and encoding leaves only if the estimate exceeds 400 lines. | after ADL-020.1 |
+| P1 / ADL-020.2 | **Active ABI specification task**: specify certificate invariants and encoding/binding to exact instantiated goals/base, same-base replay/rechecking, transitive assumption footprints, and refusal of cycles or foreign bases until specified. Keep within 100–400 lines; split invariant and encoding leaves only if the estimate exceeds 400 lines. | after merged ADL-020.1 |
 | P1 / ADL-030 | **Write VER33a**: lifter interface, subset registry, **decide the single kernel-side grammar interpreter** (finding 31), export map, whole-unit and opaque-item rules, build-profile rule, refusal protocol. A3-source package identity must bind canonical member paths and bytes, export map, and build profiles/toolchain to the same actual shipped-artifact root; one source-string digest cannot establish whole-package identity. | after ADL-000 and ADL-020.1 review findings |
 
 ## M1. Profile and the gate models (A2 preparation; unblocks G-M1)
