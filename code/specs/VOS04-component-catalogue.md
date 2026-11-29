@@ -920,15 +920,16 @@ TODO or SKIP. A failed sibling, including one from another module or a longer
 prefix match, does not satisfy the target. The existing generic mode remains
 available when the option is omitted; generated VOS BUILD lines must include the
 option and `check-component` requires canonical BUILD equality on Unix and Windows.
-The generated ID form is `warrant/<module>/negctl/<tier>/<operation>/<fault>`;
-`<tier>` is `exhaustive` or `example`, module and operation tokens use ASCII
-letters, digits, `_` or `-`, and fault tokens use ASCII lowercase letters, digits
-or `-`. IDs are 1 to 255 ASCII bytes total, with no whitespace, control bytes,
-`#`, empty token, or additional `/`; the checker rejects malformed or repeated
-target options before the child command starts. A valid but absent or wrong-module
-target fails the control after the command runs. The rest of the existing pass
-rules (exit status, single plan, no bailout and complete in-order point sequence)
-still apply.
+The generated positive-ID form is `warrant/<module>/<tier>/<claim-or-example-name>`;
+`<tier>` is `exhaustive` or `example`, and module/name tokens use ASCII letters,
+digits, `_` or `-`. Do not target the harness's internal
+`warrant/<module>/negctl/...` rows: external fault runs may filter those rows out,
+and their failure does not show that the named claim or example detected the fault.
+IDs are 1 to 255 ASCII bytes total, with no whitespace, control bytes, `#`, empty
+token, or additional `/`; the checker rejects malformed or repeated target options
+before the child command starts. A valid but absent or wrong-module target fails the
+control after the command runs. The rest of the existing pass rules (exit status,
+single plan, no bailout and complete in-order point sequence) still apply.
 
 **The sabotage plan** `warrant/sabotage.plan`: one entry per line,
 `<tier>/<name> <fault> [attack=<op>]`, `#` comments. `<tier>` is `exhaustive` (the
