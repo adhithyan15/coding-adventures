@@ -1,0 +1,4 @@
+(library
+ (name coding_adventures_historical_web)
+ (public_name coding-adventures-historical-web)
+ (wrapped false))
