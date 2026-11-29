@@ -334,9 +334,13 @@ go run . --root "$(git rev-parse --show-toplevel)" --dry-run --diff-base 8deb7ef
 This remains local candidate validation, with no timing or source-proof claim.
 Post-merge replay at `27828d26db4e1d7547643c28299c957619e77922`: the same
 `bash BUILD` completed both Python oracle checks, Rust tests, Clippy, rustdoc,
-and Linux LLVM Tarpaulin (79/79 lines, 100%). The Go build-tool dry-run and
-Go tests could not run in this environment: `/usr/bin/go` reports
-`Go: Unknown option: test` for `go test ./...`, so it is not a Go toolchain.
+and Linux LLVM Tarpaulin (79/79 lines, 100%). Using the installed Go 1.26.1
+toolchain, the targeted historical-vector and TLS-routing tests passed, and
+the build-tool dry-run selected `rust/tls-limb-arithmetic` (2 changed / 14
+affected; orphan checks passed). Both the focused historical-vector/TLS-route
+tests and full `go test ./...` passed on Linux; the root package took 69.037s
+and all internal packages passed. No Windows rerun is claimed here. The
+default `/usr/bin/go` is an unrelated wrapper and is not used for these runs.
 
 F03e3 local CI failure receipt: PR #20394's exact reviewed head
 `bfc18cc5b86d19a06724e7eb89a2c1c049ecca8a` had Windows workflow run
