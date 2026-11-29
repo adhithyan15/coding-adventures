@@ -13,7 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for `--seed <N>`, `--demo`, `--scripted`, and `--help`, plus
   interactive year-by-year prompts with single-line 3-tuple or 3-prompt order
   entry and graceful `quit`/`EOF` handling.
-- Bounded `BufRead` line reader (`MAX_INPUT_LINE_BYTES = 4096`) and strict
+- Bounded `BufRead` line reader (`MAX_INPUT_LINE_BYTES = 4096`,
+  `MAX_LINE_DRAIN_BYTES = 1_048_576`), bounded consecutive invalid-input
+  retries (`MAX_INVALID_ATTEMPTS = 1_024`), `std::env::args_os()` non-UTF-8
+  CLI handling, `BrokenPipe`-safe stdout/stderr writes, and strict
   integer/order validation with zero `unsafe`, zero `.unwrap()`, zero
   `.expect()`, and zero `panic!` in `src/`.
 - Integration test suite (`tests/integration.rs`) and hostile-input parser/CLI

@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+use std::ffi::OsString;
 use std::fmt;
 use std::io::{BufRead, Write};
 
@@ -38,6 +39,16 @@ pub const DEFAULT_SEED: u64 = 1968;
 /// Bounding line length prevents unbounded heap growth when an adversarial
 /// caller pipes megabytes of non-newline data.
 pub const MAX_INPUT_LINE_BYTES: usize = 4096;
+
+/// Maximum bytes drained past [`MAX_INPUT_LINE_BYTES`] while searching for `\n` (1 MiB).
+///
+/// Prevents infinite draining on continuous non-newline streams (such as `/dev/zero`).
+pub const MAX_LINE_DRAIN_BYTES: usize = 1_048_576;
+
+/// Maximum consecutive invalid attempts allowed per interactive prompt.
+///
+/// Prevents infinite retry loops when piped malformed lines continuously.
+pub const MAX_INVALID_ATTEMPTS: usize = 1_024;
 
 /// Execution mode selected via CLI flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +94,8 @@ pub enum CliError {
     InvalidSeed(String),
     /// Multiple incompatible run modes (`--demo` and `--scripted`) were combined.
     ConflictingModes,
+    /// An OS command-line argument was not valid UTF-8.
+    InvalidUtf8Argument,
 }
 
 impl fmt::Display for CliError {
@@ -100,6 +113,9 @@ impl fmt::Display for CliError {
             }
             Self::ConflictingModes => {
                 write!(f, "--demo and --scripted cannot be used together")
+            }
+            Self::InvalidUtf8Argument => {
+                write!(f, "command-line argument contains invalid UTF-8")
             }
         }
     }
@@ -128,6 +144,22 @@ pub fn help_text() -> &'static str {
          3. Acres to plant with grain (1 citizen tends 10 acres; 1 bushel seeds 2 acres)\n\
        At the first prompt, enter either a single integer or all three values\n\
        separated by spaces (e.g. '0 2000 1000'). Type 'quit' or 'q' to abdicate.\n"
+}
+
+/// Parses OS command-line arguments (excluding `argv[0]`) without panicking on
+/// non-Unicode argument strings.
+pub fn parse_cli_args_os<I>(args: I) -> Result<CliConfig, CliError>
+where
+    I: IntoIterator<Item = OsString>,
+{
+    let mut utf8_args = Vec::new();
+    for raw in args {
+        let s = raw
+            .into_string()
+            .map_err(|_| CliError::InvalidUtf8Argument)?;
+        utf8_args.push(s);
+    }
+    parse_cli_args(utf8_args)
 }
 
 /// Parses command-line arguments (excluding `argv[0]`) into a [`CliConfig`].
@@ -206,6 +238,8 @@ pub enum InputError {
     IoReadFailed,
     /// Input line exceeded [`MAX_INPUT_LINE_BYTES`].
     LineTooLong,
+    /// Input exceeded [`MAX_LINE_DRAIN_BYTES`] without a newline terminator.
+    StreamFlood,
     /// Input bytes were not valid UTF-8.
     InvalidUtf8,
     /// Input line was empty or whitespace-only.
@@ -227,6 +261,10 @@ impl fmt::Display for InputError {
             Self::LineTooLong => write!(
                 f,
                 "input line exceeds maximum allowed length of {MAX_INPUT_LINE_BYTES} bytes"
+            ),
+            Self::StreamFlood => write!(
+                f,
+                "input stream exceeded {MAX_LINE_DRAIN_BYTES} bytes without a newline"
             ),
             Self::InvalidUtf8 => write!(f, "input line contains invalid UTF-8"),
             Self::EmptyInput => write!(f, "please enter a number (or 'quit' to abdicate)"),
@@ -265,8 +303,9 @@ pub enum FirstPromptCommand {
 /// Reads a single `\n`-terminated line up to `max_bytes` without unbounded allocation.
 ///
 /// Returns `Ok(None)` when at EOF with zero bytes read. If a line exceeds
-/// `max_bytes`, the remaining bytes through the next `\n` (or EOF) are drained
-/// and discarded before returning `Err(InputError::LineTooLong)`.
+/// `max_bytes`, up to [`MAX_LINE_DRAIN_BYTES`] bytes are drained searching for `\n`
+/// before returning `Err(InputError::LineTooLong)`; continuous non-newline floods
+/// past [`MAX_LINE_DRAIN_BYTES`] abort immediately with `Err(InputError::StreamFlood)`.
 pub fn read_line_bounded<R: BufRead>(
     reader: &mut R,
     max_bytes: usize,
@@ -274,6 +313,7 @@ pub fn read_line_bounded<R: BufRead>(
     let mut bytes = Vec::new();
     let mut too_long = false;
     let mut saw_any = false;
+    let mut total_seen: usize = 0;
 
     loop {
         let chunk = reader.fill_buf().map_err(|_| InputError::IoReadFailed)?;
@@ -296,6 +336,7 @@ pub fn read_line_bounded<R: BufRead>(
         }
 
         let len = chunk.len();
+        total_seen = total_seen.saturating_add(len);
         if !too_long {
             if bytes.len().saturating_add(len) > max_bytes {
                 too_long = true;
@@ -304,6 +345,9 @@ pub fn read_line_bounded<R: BufRead>(
             }
         }
         reader.consume(len);
+        if too_long && total_seen > MAX_LINE_DRAIN_BYTES {
+            return Err(InputError::StreamFlood);
+        }
     }
 
     if !saw_any {
@@ -430,6 +474,13 @@ pub enum PlayError {
         /// Year in which EOF interrupted the turn.
         year: u8,
     },
+    /// Exceeded [`MAX_INVALID_ATTEMPTS`] consecutive invalid inputs at a prompt.
+    TooManyInvalidAttempts {
+        /// Maximum consecutive invalid inputs permitted.
+        limit: usize,
+    },
+    /// Downstream `stdout` pipe was closed (`ErrorKind::BrokenPipe`).
+    BrokenPipe,
     /// Writing to `stdout` failed.
     IoWriteFailed,
 }
@@ -442,6 +493,10 @@ impl fmt::Display for PlayError {
             Self::UnexpectedEofMidTurn { year } => {
                 write!(f, "unexpected end of input mid-turn in year {year}")
             }
+            Self::TooManyInvalidAttempts { limit } => {
+                write!(f, "too many consecutive invalid inputs (limit: {limit})")
+            }
+            Self::BrokenPipe => write!(f, "output pipe closed"),
             Self::IoWriteFailed => write!(f, "failed writing to output stream"),
         }
     }
@@ -518,16 +573,31 @@ pub fn demo_steward_order(state: &HamurabiState) -> TurnOrder {
 }
 
 fn write_flushed<W: Write>(writer: &mut W, text: &str) -> Result<(), PlayError> {
-    writer
-        .write_all(text.as_bytes())
-        .map_err(|_| PlayError::IoWriteFailed)?;
-    writer.flush().map_err(|_| PlayError::IoWriteFailed)
+    let map_write_err = |err: std::io::Error| {
+        if err.kind() == std::io::ErrorKind::BrokenPipe {
+            PlayError::BrokenPipe
+        } else {
+            PlayError::IoWriteFailed
+        }
+    };
+    writer.write_all(text.as_bytes()).map_err(map_write_err)?;
+    writer.flush().map_err(map_write_err)
 }
 
 enum PromptTurnOutcome {
     Order(TurnOrder),
     Quit,
     Eof,
+}
+
+fn record_invalid_attempt(attempts: &mut usize) -> Result<(), PlayError> {
+    *attempts = attempts.saturating_add(1);
+    if *attempts >= MAX_INVALID_ATTEMPTS {
+        return Err(PlayError::TooManyInvalidAttempts {
+            limit: MAX_INVALID_ATTEMPTS,
+        });
+    }
+    Ok(())
 }
 
 fn prompt_for_u32<R: BufRead, W: Write>(
@@ -537,6 +607,7 @@ fn prompt_for_u32<R: BufRead, W: Write>(
     interactive: bool,
     year: u8,
 ) -> Result<Option<PlayerInput<u32>>, PlayError> {
+    let mut attempts = 0usize;
     loop {
         if interactive {
             write_flushed(writer, prompt)?;
@@ -558,6 +629,7 @@ fn prompt_for_u32<R: BufRead, W: Write>(
                     };
                     if interactive {
                         write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                        record_invalid_attempt(&mut attempts)?;
                         continue;
                     }
                     return Err(PlayError::Input(err));
@@ -567,15 +639,20 @@ fn prompt_for_u32<R: BufRead, W: Write>(
                     Err(err) => {
                         if interactive {
                             write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                            record_invalid_attempt(&mut attempts)?;
                             continue;
                         }
                         return Err(PlayError::Input(err));
                     }
                 }
             }
+            Err(InputError::StreamFlood) => {
+                return Err(PlayError::Input(InputError::StreamFlood));
+            }
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayError::Input(err));
@@ -590,6 +667,7 @@ fn prompt_turn_order<R: BufRead, W: Write>(
     state: &HamurabiState,
     interactive: bool,
 ) -> Result<PromptTurnOutcome, PlayError> {
+    let mut attempts = 0usize;
     loop {
         if interactive {
             write_flushed(
@@ -601,9 +679,13 @@ fn prompt_turn_order<R: BufRead, W: Write>(
         let first_line = match read_line_bounded(reader, MAX_INPUT_LINE_BYTES) {
             Ok(None) => return Ok(PromptTurnOutcome::Eof),
             Ok(Some(line)) => line,
+            Err(InputError::StreamFlood) => {
+                return Err(PlayError::Input(InputError::StreamFlood));
+            }
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayError::Input(err));
@@ -645,6 +727,7 @@ fn prompt_turn_order<R: BufRead, W: Write>(
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayError::Input(err));
@@ -656,6 +739,7 @@ fn prompt_turn_order<R: BufRead, W: Write>(
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Hamurabi, think again! {err}.\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayError::Simulation(err));

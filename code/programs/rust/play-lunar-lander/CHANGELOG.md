@@ -16,7 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for `--seed <N>`, `--demo`, `--auto-land`, `--scripted`, and
   `--help`, plus deterministic fixed-point closed-loop guidance achieving a
   `LandingOutcome::Perfect` touchdown in `--demo`/`--auto-land`.
-- Bounded `BufRead` line reader (`MAX_INPUT_LINE_BYTES = 4096`) and strict
+- Bounded `BufRead` line reader (`MAX_INPUT_LINE_BYTES = 4096`,
+  `MAX_LINE_DRAIN_BYTES = 1_048_576`), bounded consecutive invalid-input
+  retries (`MAX_INVALID_ATTEMPTS = 1_024`), `std::env::args_os()` non-UTF-8
+  CLI handling, `BrokenPipe`-safe stdout/stderr writes, and strict
   command validation with zero `unsafe`, zero `.unwrap()`, zero `.expect()`,
   and zero `panic!` in `src/`.
 - Integration test suite (`tests/integration.rs`) and hostile-input CLI/parser

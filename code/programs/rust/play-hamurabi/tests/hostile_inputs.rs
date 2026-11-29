@@ -2,13 +2,14 @@
 
 #![forbid(unsafe_code)]
 
-use std::io::{Cursor, Write};
+use std::ffi::OsString;
+use std::io::{self, BufReader, Cursor, Write};
 use std::process::{Command, Stdio};
 
 use play_hamurabi::{
-    parse_cli_args, parse_first_prompt_line, parse_signed_i32_token, parse_unsigned_u32_token,
-    read_line_bounded, run_session, CliConfig, CliError, InputError, PlayError, RunMode,
-    SessionOutcome, MAX_INPUT_LINE_BYTES,
+    parse_cli_args, parse_cli_args_os, parse_first_prompt_line, parse_signed_i32_token,
+    parse_unsigned_u32_token, read_line_bounded, run_session, CliConfig, CliError, InputError,
+    PlayError, RunMode, SessionOutcome, MAX_INPUT_LINE_BYTES, MAX_INVALID_ATTEMPTS,
 };
 
 #[test]
@@ -204,4 +205,93 @@ fn binary_handles_hostile_flags_and_piped_garbage_cleanly() {
     }
     let res = child.wait_with_output().expect("wait");
     assert!(!res.status.success());
+}
+
+#[cfg(windows)]
+fn non_utf8_os_arg() -> OsString {
+    use std::os::windows::ffi::OsStringExt;
+    OsString::from_wide(&[0x002D, 0x002D, 0xD800])
+}
+
+#[cfg(unix)]
+fn non_utf8_os_arg() -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    OsString::from_vec(vec![b'-', b'-', 0xff])
+}
+
+#[test]
+fn non_unicode_argv_rejected_without_panic() {
+    let bad_arg = non_utf8_os_arg();
+    assert_eq!(
+        parse_cli_args_os([bad_arg.clone()]),
+        Err(CliError::InvalidUtf8Argument)
+    );
+
+    let bin = env!("CARGO_BIN_EXE_play-hamurabi");
+    let out = Command::new(bin)
+        .arg(bad_arg)
+        .output()
+        .expect("spawn with non-unicode arg");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("panicked"));
+    assert!(stderr.contains("invalid UTF-8"));
+}
+
+#[test]
+fn continuous_non_newline_flood_and_infinite_invalid_lines_bounded() {
+    // Infinite 'A' stream without newlines must abort cleanly past MAX_LINE_DRAIN_BYTES.
+    let mut flood_reader = BufReader::new(io::repeat(b'A'));
+    assert_eq!(
+        read_line_bounded(&mut flood_reader, MAX_INPUT_LINE_BYTES),
+        Err(InputError::StreamFlood)
+    );
+
+    let mut session_flood = BufReader::new(io::repeat(b'A'));
+    let mut out = Vec::new();
+    let cfg = CliConfig {
+        seed: 2,
+        mode: RunMode::Interactive,
+    };
+    assert_eq!(
+        run_session(&cfg, &mut session_flood, &mut out),
+        Err(PlayError::Input(InputError::StreamFlood))
+    );
+
+    // Continuous malformed lines must hit MAX_INVALID_ATTEMPTS instead of looping forever.
+    let invalid_stream = "bad\n".repeat(MAX_INVALID_ATTEMPTS + 10);
+    let mut invalid_reader = Cursor::new(invalid_stream.as_bytes());
+    let mut out2 = Vec::new();
+    assert_eq!(
+        run_session(&cfg, &mut invalid_reader, &mut out2),
+        Err(PlayError::TooManyInvalidAttempts {
+            limit: MAX_INVALID_ATTEMPTS,
+        })
+    );
+}
+
+struct BrokenPipeWriter;
+
+impl Write for BrokenPipeWriter {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed pipe"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn broken_pipe_returns_clean_error_without_panic() {
+    let cfg = CliConfig {
+        seed: 2,
+        mode: RunMode::Demo,
+    };
+    let mut reader = Cursor::new(Vec::<u8>::new());
+    let mut writer = BrokenPipeWriter;
+    assert_eq!(
+        run_session(&cfg, &mut reader, &mut writer),
+        Err(PlayError::BrokenPipe)
+    );
 }

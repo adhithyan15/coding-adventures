@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+use std::ffi::OsString;
 use std::fmt;
 use std::io::{BufRead, Write};
 
@@ -39,6 +40,12 @@ pub const DEFAULT_SEED: u64 = 1969;
 
 /// Maximum bytes accepted on any single line from `stdin` (4 KiB).
 pub const MAX_INPUT_LINE_BYTES: usize = 4096;
+
+/// Maximum bytes drained past [`MAX_INPUT_LINE_BYTES`] while searching for `\n` (1 MiB).
+pub const MAX_LINE_DRAIN_BYTES: usize = 1_048_576;
+
+/// Maximum consecutive invalid attempts allowed per interactive prompt.
+pub const MAX_INVALID_ATTEMPTS: usize = 1_024;
 
 /// Execution mode selected via CLI flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +91,8 @@ pub enum CliError {
     InvalidSeed(String),
     /// Conflicting run modes (e.g. `--demo` and `--scripted`) were combined.
     ConflictingModes,
+    /// An OS command-line argument was not valid UTF-8.
+    InvalidUtf8Argument,
 }
 
 impl fmt::Display for CliError {
@@ -104,6 +113,9 @@ impl fmt::Display for CliError {
                     f,
                     "--demo/--auto-land and --scripted cannot be used together"
                 )
+            }
+            Self::InvalidUtf8Argument => {
+                write!(f, "command-line argument contains invalid UTF-8")
             }
         }
     }
@@ -131,6 +143,22 @@ pub fn help_text() -> &'static str {
          <burn_rate> <duration>   Burn rate 0..=200 lb/s for 1..=10 seconds\n\
          <burn_rate>              Burn rate 0..=200 lb/s (prompts for duration)\n\
          quit / q / exit          Abort mission and exit cleanly\n"
+}
+
+/// Parses OS command-line arguments (excluding `argv[0]`) without panicking on
+/// non-Unicode argument strings.
+pub fn parse_cli_args_os<I>(args: I) -> Result<CliConfig, CliError>
+where
+    I: IntoIterator<Item = OsString>,
+{
+    let mut utf8_args = Vec::new();
+    for raw in args {
+        let s = raw
+            .into_string()
+            .map_err(|_| CliError::InvalidUtf8Argument)?;
+        utf8_args.push(s);
+    }
+    parse_cli_args(utf8_args)
 }
 
 /// Parses command-line arguments (excluding `argv[0]`) into a [`CliConfig`].
@@ -209,6 +237,8 @@ pub enum InputError {
     IoReadFailed,
     /// Input line exceeded [`MAX_INPUT_LINE_BYTES`].
     LineTooLong,
+    /// Input exceeded [`MAX_LINE_DRAIN_BYTES`] without a newline terminator.
+    StreamFlood,
     /// Input bytes were not valid UTF-8.
     InvalidUtf8,
     /// Input line was empty or whitespace-only.
@@ -230,6 +260,10 @@ impl fmt::Display for InputError {
             Self::LineTooLong => write!(
                 f,
                 "input line exceeds maximum allowed length of {MAX_INPUT_LINE_BYTES} bytes"
+            ),
+            Self::StreamFlood => write!(
+                f,
+                "input stream exceeded {MAX_LINE_DRAIN_BYTES} bytes without a newline"
             ),
             Self::InvalidUtf8 => write!(f, "input line contains invalid UTF-8"),
             Self::EmptyInput => {
@@ -268,6 +302,11 @@ pub enum BurnPromptCommand {
 }
 
 /// Reads a single `\n`-terminated line up to `max_bytes` without unbounded allocation.
+///
+/// Returns `Ok(None)` when at EOF with zero bytes read. If a line exceeds
+/// `max_bytes`, up to [`MAX_LINE_DRAIN_BYTES`] bytes are drained searching for `\n`
+/// before returning `Err(InputError::LineTooLong)`; continuous non-newline floods
+/// past [`MAX_LINE_DRAIN_BYTES`] abort immediately with `Err(InputError::StreamFlood)`.
 pub fn read_line_bounded<R: BufRead>(
     reader: &mut R,
     max_bytes: usize,
@@ -275,6 +314,7 @@ pub fn read_line_bounded<R: BufRead>(
     let mut bytes = Vec::new();
     let mut too_long = false;
     let mut saw_any = false;
+    let mut total_seen: usize = 0;
 
     loop {
         let chunk = reader.fill_buf().map_err(|_| InputError::IoReadFailed)?;
@@ -297,6 +337,7 @@ pub fn read_line_bounded<R: BufRead>(
         }
 
         let len = chunk.len();
+        total_seen = total_seen.saturating_add(len);
         if !too_long {
             if bytes.len().saturating_add(len) > max_bytes {
                 too_long = true;
@@ -305,6 +346,9 @@ pub fn read_line_bounded<R: BufRead>(
             }
         }
         reader.consume(len);
+        if too_long && total_seen > MAX_LINE_DRAIN_BYTES {
+            return Err(InputError::StreamFlood);
+        }
     }
 
     if !saw_any {
@@ -394,6 +438,13 @@ pub enum PlayLanderError {
         /// Mission elapsed time when EOF occurred.
         time_seconds: u32,
     },
+    /// Exceeded [`MAX_INVALID_ATTEMPTS`] consecutive invalid inputs at a prompt.
+    TooManyInvalidAttempts {
+        /// Maximum consecutive invalid inputs permitted.
+        limit: usize,
+    },
+    /// Downstream `stdout` pipe was closed (`ErrorKind::BrokenPipe`).
+    BrokenPipe,
     /// Writing to `stdout` failed.
     IoWriteFailed,
 }
@@ -407,6 +458,10 @@ impl fmt::Display for PlayLanderError {
             Self::UnexpectedEofMidTurn { time_seconds } => {
                 write!(f, "unexpected end of input mid-turn at T+{time_seconds}s")
             }
+            Self::TooManyInvalidAttempts { limit } => {
+                write!(f, "too many consecutive invalid inputs (limit: {limit})")
+            }
+            Self::BrokenPipe => write!(f, "output pipe closed"),
             Self::IoWriteFailed => write!(f, "failed writing to output stream"),
         }
     }
@@ -582,10 +637,25 @@ pub fn auto_land_command(state: &LanderState) -> BurnCommand {
 }
 
 fn write_flushed<W: Write>(writer: &mut W, text: &str) -> Result<(), PlayLanderError> {
-    writer
-        .write_all(text.as_bytes())
-        .map_err(|_| PlayLanderError::IoWriteFailed)?;
-    writer.flush().map_err(|_| PlayLanderError::IoWriteFailed)
+    let map_write_err = |err: std::io::Error| {
+        if err.kind() == std::io::ErrorKind::BrokenPipe {
+            PlayLanderError::BrokenPipe
+        } else {
+            PlayLanderError::IoWriteFailed
+        }
+    };
+    writer.write_all(text.as_bytes()).map_err(map_write_err)?;
+    writer.flush().map_err(map_write_err)
+}
+
+fn record_invalid_attempt(attempts: &mut usize) -> Result<(), PlayLanderError> {
+    *attempts = attempts.saturating_add(1);
+    if *attempts >= MAX_INVALID_ATTEMPTS {
+        return Err(PlayLanderError::TooManyInvalidAttempts {
+            limit: MAX_INVALID_ATTEMPTS,
+        });
+    }
+    Ok(())
 }
 
 enum PromptTurnOutcome {
@@ -600,6 +670,7 @@ fn prompt_duration<R: BufRead, W: Write>(
     interactive: bool,
     time_seconds: u32,
 ) -> Result<Option<PilotInput<u32>>, PlayLanderError> {
+    let mut attempts = 0usize;
     loop {
         if interactive {
             write_flushed(
@@ -624,6 +695,7 @@ fn prompt_duration<R: BufRead, W: Write>(
                     };
                     if interactive {
                         write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                        record_invalid_attempt(&mut attempts)?;
                         continue;
                     }
                     return Err(PlayLanderError::Input(err));
@@ -633,15 +705,20 @@ fn prompt_duration<R: BufRead, W: Write>(
                     Err(err) => {
                         if interactive {
                             write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                            record_invalid_attempt(&mut attempts)?;
                             continue;
                         }
                         return Err(PlayLanderError::Input(err));
                     }
                 }
             }
+            Err(InputError::StreamFlood) => {
+                return Err(PlayLanderError::Input(InputError::StreamFlood));
+            }
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayLanderError::Input(err));
@@ -656,6 +733,7 @@ fn prompt_burn_command<R: BufRead, W: Write>(
     state: &LanderState,
     interactive: bool,
 ) -> Result<PromptTurnOutcome, PlayLanderError> {
+    let mut attempts = 0usize;
     loop {
         if interactive {
             write_flushed(
@@ -667,9 +745,13 @@ fn prompt_burn_command<R: BufRead, W: Write>(
         let first_line = match read_line_bounded(reader, MAX_INPUT_LINE_BYTES) {
             Ok(None) => return Ok(PromptTurnOutcome::Eof),
             Ok(Some(line)) => line,
+            Err(InputError::StreamFlood) => {
+                return Err(PlayLanderError::Input(InputError::StreamFlood));
+            }
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayLanderError::Input(err));
@@ -688,6 +770,7 @@ fn prompt_burn_command<R: BufRead, W: Write>(
                             "Invalid command: burn rate must be <= {MAX_BURN_RATE_LBS_S} lb/s.\n"
                         ),
                     )?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 let duration_seconds =
@@ -704,6 +787,7 @@ fn prompt_burn_command<R: BufRead, W: Write>(
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Invalid input: {err}\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayLanderError::Input(err));
@@ -715,6 +799,7 @@ fn prompt_burn_command<R: BufRead, W: Write>(
             Err(err) => {
                 if interactive {
                     write_flushed(writer, &format!("Command rejected: {err}.\n"))?;
+                    record_invalid_attempt(&mut attempts)?;
                     continue;
                 }
                 return Err(PlayLanderError::Simulation(err));

@@ -3,23 +3,38 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-use std::io;
+use std::io::{self, ErrorKind, Write};
 use std::process::ExitCode;
 
-use play_lunar_lander::{help_text, parse_cli_args, run_session, RunMode};
+use play_lunar_lander::{help_text, parse_cli_args_os, run_session, PlayLanderError, RunMode};
+
+fn write_stdout_ignore_broken_pipe(text: &str) -> ExitCode {
+    let stdout = io::stdout();
+    let mut handle = stdout.lock();
+    match handle
+        .write_all(text.as_bytes())
+        .and_then(|()| handle.flush())
+    {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) if err.kind() == ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        Err(err) => {
+            let _ = writeln!(io::stderr().lock(), "error: failed writing stdout: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
 fn main() -> ExitCode {
-    let config = match parse_cli_args(std::env::args().skip(1)) {
+    let config = match parse_cli_args_os(std::env::args_os().skip(1)) {
         Ok(cfg) => cfg,
         Err(err) => {
-            eprintln!("error: {err}\n\n{}", help_text());
+            let _ = writeln!(io::stderr().lock(), "error: {err}\n\n{}", help_text());
             return ExitCode::from(2);
         }
     };
 
     if config.mode == RunMode::Help {
-        print!("{}", help_text());
-        return ExitCode::SUCCESS;
+        return write_stdout_ignore_broken_pipe(help_text());
     }
 
     let stdin = io::stdin();
@@ -28,9 +43,9 @@ fn main() -> ExitCode {
     let mut writer = stdout.lock();
 
     match run_session(&config, &mut reader, &mut writer) {
-        Ok(_) => ExitCode::SUCCESS,
+        Ok(_) | Err(PlayLanderError::BrokenPipe) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("error: {err}");
+            let _ = writeln!(io::stderr().lock(), "error: {err}");
             ExitCode::FAILURE
         }
     }
