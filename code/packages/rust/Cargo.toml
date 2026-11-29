@@ -46,6 +46,7 @@ members = [
     "audio-device-coreaudio",
     "audio-device-sink",
     "audio-mixer-realtime",
+    "daw-time-fx",
     "arcade-sfx",
     "sim-discrete-audio-timer",
     "actor",
