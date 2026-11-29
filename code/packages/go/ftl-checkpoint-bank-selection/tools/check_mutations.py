@@ -17,8 +17,8 @@ CASES = [
         "older-generation",
         "TestCleanOlderGenerationControl",
         "higher unsigned generation must be selected",
-        "return newer, nil",
-        "return older, nil",
+        "newerIndex = 0",
+        "newerIndex = 1",
     ),
     (
         "bank-read-error",
@@ -26,6 +26,27 @@ CASES = [
         "bank B read failure was not preserved",
         "b, hasB, err := ftlcheckpointbankreader.Read(layout, ftlmetadatacheckpointlayout.BankB, read)\n\tif err != nil {\n\t\treturn zero, err\n\t}",
         "b, hasB, err := ftlcheckpointbankreader.Read(layout, ftlmetadatacheckpointlayout.BankB, read)\n\tif err != nil {\n\t\treturn a, nil\n\t}",
+    ),
+    (
+        "lead-erase-wear",
+        "TestSelectVersionedRejectsMismatchedLeadEraseCount",
+        "wrong erase count refusal",
+        "return err == nil && actual.IncompleteErase && actual.CompletedErases == expected",
+        "return err == nil && actual.IncompleteErase",
+    ),
+    (
+        "v1-not-successor",
+        "TestSelectVersionedRejectsV1AsEraseSuccessor",
+        "v1 must not authorize predecessor erase",
+        "if !b.found || !hasPredecessor(b.candidate) {",
+        "if !b.found {",
+    ),
+    (
+        "leading-read-only",
+        "TestSelectVersionedDefersOnlyExactLeadingIncompleteRefusal",
+        "later incomplete refusal was deferred",
+        "return attempt.err == ftlmetadataslotreader.ErrIncompleteErase &&\n\t\tattempt.readFirst && attempt.firstErr == ftlmetadataslotreader.ErrIncompleteErase",
+        "return attempt.err == ftlmetadataslotreader.ErrIncompleteErase",
     ),
 ]
 
