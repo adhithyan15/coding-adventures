@@ -61,9 +61,42 @@ func TestDartHistoricalWebVectorsSelectionAndKilnInputsAreExact(t *testing.T) {
 		if !reflect.DeepEqual(web.Deps[goos], []string{"dart/fuzz", "dart/pbt"}) {
 			t.Fatalf("%s Dart graph dependencies = %v; want the two test-only native packages", goos, web.Deps[goos])
 		}
+		pbt := kilnPackageByName(t, graph, "dart/pbt")
+		if !reflect.DeepEqual(pbt.RepoInputs, []string{dartPbtV1CasesPath}) || len(pbt.RepoInputGlobs) != 0 || pbt.RepoInputsUnknown {
+			t.Fatalf("%s Dart pbt Kiln inputs = %v, globs = %v, unknown = %v", goos, pbt.RepoInputs, pbt.RepoInputGlobs, pbt.RepoInputsUnknown)
+		}
+		fuzz := kilnPackageByName(t, graph, "dart/fuzz")
+		if !reflect.DeepEqual(fuzz.RepoInputs, []string{dartFuzzV1CasesPath}) || len(fuzz.RepoInputGlobs) != 0 || fuzz.RepoInputsUnknown {
+			t.Fatalf("%s Dart fuzz Kiln inputs = %v, globs = %v, unknown = %v", goos, fuzz.RepoInputs, fuzz.RepoInputGlobs, fuzz.RepoInputsUnknown)
+		}
 	}
 	if got := repositoryInputsForPackage("dart/historical-web"); !reflect.DeepEqual(got, []string{historicalWebVectorsPath}) {
 		t.Fatalf("Dart fallback hash inputs = %v; want HWEB00 only", got)
+	}
+	if got := repositoryInputsForPackage("dart/pbt"); !reflect.DeepEqual(got, []string{dartPbtV1CasesPath}) {
+		t.Fatalf("Dart pbt fallback hash inputs = %v; want only its JSON cases", got)
+	}
+	if got := repositoryInputsForPackage("dart/fuzz"); !reflect.DeepEqual(got, []string{dartFuzzV1CasesPath}) {
+		t.Fatalf("Dart fuzz fallback hash inputs = %v; want only its JSON cases", got)
+	}
+	if got, err := repositoryInputConsumersForChange([]string{dartPbtV1CasesPath}, packages, "dart"); err != nil || !reflect.DeepEqual(got, map[string]bool{"dart/pbt": true}) {
+		t.Fatalf("Dart pbt JSON selection = %v, err %v", got, err)
+	}
+	if got, err := repositoryInputConsumersForChange([]string{dartFuzzV1CasesPath}, packages, "dart"); err != nil || !reflect.DeepEqual(got, map[string]bool{"dart/fuzz": true}) {
+		t.Fatalf("Dart fuzz JSON selection = %v, err %v", got, err)
+	}
+	for _, changed := range []string{
+		dartPbtV1CasesPath + ".bak",
+		"code/specs/fixtures/pbt-v1/cases.tfv",
+		"code/specs/fixtures/pbt-v10/cases.json",
+		dartFuzzV1CasesPath + ".bak",
+		"code/specs/fixtures/fuzz-v1/cases.tfv",
+		"code/specs/fixtures/fuzz-v10/cases.json",
+	} {
+		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "dart")
+		if err != nil || len(selected) != 0 {
+			t.Errorf("Dart corpus lookalike %q selected %v, err %v; want none", changed, selected, err)
+		}
 	}
 	for _, changed := range []string{historicalWebVectorsPath + ".bak", "code/specs/fixtures/historical-web-v2/vectors.json", historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath} {
 		if isHistoricalWebVectors(changed) {
