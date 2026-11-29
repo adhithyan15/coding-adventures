@@ -648,7 +648,7 @@ explanation:
 | 3 | Capability | `ca-capability-analyzer --dir .` | An empty `required_capabilities.json` |
 | 4 | Document | `vos-link check-doc .` | The committed `.warrant` equals the regenerated one |
 | 5 | Harness drift | `gen_evidence --check <crate>` | The generated test harness equals the regenerated one |
-| 6 | X1 exhaustive | the generated suite | Kind `full`; case counts read from the manifest. **None ran = fail**: an empty manifest, or a claim with zero cases, fails |
+| 6 | X1 exhaustive | the generated suite | Kind `full`; case counts read from the manifest. The generated full evidence test uses the command-scoped test-profile override in section 5.6 (VOS-D163); default test assertions and overflow checks stay enabled. **None ran = fail**: an empty manifest, or a claim with zero cases, fails |
 | 7 | Property | 4096 random cases per claim | Catches the width the reduced X1 cannot reach. **None ran = fail**: the case count is read from the output and zero, or fewer than 4096 for any claim, fails |
 | 8 | Fuzz | 5000 iterations; parsers add a VER06 target with a stated **seed corpus** (one valid input per format, one input per `Reject` class, and every one of them truncated at each byte boundary) and **length bounds** (exhaustive up to the X1 string length, fuzz up to the EMU00 section 8.2 image limit) | Crashes and invariant violations on arbitrary bytes. **None ran = fail**: zero iterations, or a parser without its target, fails |
 | 9 | Sabotage | `WARRANT_EVIDENCE_FAULT=...` for **every operation times every tier**, expecting **not ok** | Proves the claims can fail. **None ran = fail**: the number of controls run must equal operations times tiers (less the exceptions the manifest names, VOS-D065), so a skipped pair fails |
@@ -663,6 +663,21 @@ suites because it re-runs them with a deliberately broken implementation and
 each have a **"none ran = fail"** condition because a suite that is silently
 skipped reports green, and `check-component` (VOS-039) **fails on a missing
 line** as well as on a failing one.
+
+**Evidence test execution profile (VOS-D163).** Only the full positive
+`warrant_evidence` command, every filtered external sabotage command, and the
+`warrant_evidence` command generated inside `warrant/check_evidence.sh` use
+`cargo test --config profile.test.opt-level=3`. Apply the same setting in
+`BUILD` and `BUILD_windows`. It changes only the test profile's optimization
+level for that Cargo invocation: Cargo's default test-profile
+`debug-assertions` and `overflow-checks` remain enabled. The unit, behavior,
+feature behavior, doc, shape, capability, document, harness-drift and coverage
+commands keep their current profiles. Do not use `--release`, edit a package's
+Cargo profile, disable assertions or overflow checking, raise timeouts, or
+weaken evidence inputs. Generator tests pin the profile on each positive,
+filtered-sabotage and tolerance command in both templates, and a bounded Rust
+test run under this override checks that debug assertions and checked overflow
+behavior remain active.
 
 **PR-A, the `-any`** (`VOS-Cnna`): the same file set with kind `any`: the `any`
 block (soundness, and coverage with witnesses, VOS01 section 3.3), **no
@@ -853,12 +868,13 @@ exactly one command; the crate name, features and floor are substituted.
  4  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-doc .
  5  cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check C
 6-8  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .
-     WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p C --features F --test warrant_evidence
+     WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence
+       (BUILD_windows: `set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence`)
        (when `excused-controls` is declared: `sh warrant/check_evidence.sh`; BUILD_windows: `bash ...`)
  9  one line per plan entry:
        WARRANT_EVIDENCE_FAULT=<fault> [WARRANT_EVIDENCE_ATTACK=<op>] WARRANT_EVIDENCE_FILTER=/<tier>/<name> \
-         python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p C --features F --test warrant_evidence
-       (BUILD_windows: `set X=..&& ... python ../../../scripts/warrant_negctl.py -- ...`)
+         python3 ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence
+       (BUILD_windows: `set X=..&& ... python ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence`)
  G  if [ "$(uname)" = "Linux" ]; then cargo tarpaulin -p C --features F --lib --test behaviour --ignore-tests --engine llvm --include-files 'C/src/*' --fail-under <floor> --skip-clean; fi
        (BUILD only: tarpaulin is a Linux gate; `if ...; fi` rather than `&&` so the line exits 0 elsewhere)
  +  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .
