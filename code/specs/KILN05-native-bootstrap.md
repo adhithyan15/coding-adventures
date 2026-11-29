@@ -64,7 +64,9 @@ uses its package-relative files, including its own BUILD file and excluding
 means no source inputs. Explicit
 patterns are expanded through `Source.Files`, are package-relative, and may
 not include a nested package. `test-inputs` are resolved the same way and
-appear only on the test phase. `outputs` are declared literal output paths.
+appear only on the test phase; a `test-inputs` field without a `test` phase is
+rejected. `outputs` are declared literal paths and are attached to the build
+phase.
 Resolved paths are sorted and deduplicated; targets and phases have stable
 ordering, while step and argv ordering remain source ordering.
 
