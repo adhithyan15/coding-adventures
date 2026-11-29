@@ -115,3 +115,11 @@ and **84k+** replaced-output comparisons — all exact.
 ```
 cargo test -p regex-engine
 ```
+
+The Rust workspace gives `regex-engine`'s test profile and its `regex` oracle
+dependency closure `opt-level = 2`, while keeping debug assertions and overflow
+checks enabled. This leaves release settings unchanged. The named third-party
+overrides also apply to other workspace test targets that use those crates.
+On a local four-core runner with Rust 1.100.0, the complete test command took
+5m20s with the profile, compared with 29m29s using Cargo's default unoptimized
+test profile; both runs passed the same tests and checked counts.

@@ -1576,3 +1576,40 @@ members = [
   "synth-subtractive",
   "sim-nes-ppu",
 ]
+
+# The regex-engine cross-check suite runs a large generated pattern/input
+# corpus against both regex engines. In a local four-core measurement, the
+# default unoptimized test profile took 29m29s; opt-level 2 brought the same
+# full suite under six minutes. Keep debug assertions and overflow checks enabled,
+# and scope the overrides to this engine plus the exact reference-regex
+# dependency closure. Named third-party overrides also apply to other workspace
+# tests that use these crates; do not widen this to a wildcard override.
+[profile.test.package.regex-engine]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
+[profile.test.package.regex]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
+[profile.test.package.regex-automata]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
+[profile.test.package.regex-syntax]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
+[profile.test.package.aho-corasick]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
+[profile.test.package.memchr]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
