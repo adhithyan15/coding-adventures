@@ -14,8 +14,10 @@ and manually dispatched stress runs execute.
 - The caller invokes `.github/workflows/kiln-sandbox.yml` as a local reusable
   workflow. The reusable workflow declares `workflow_call` inputs for the
   selected runner OS and the sparse-checkout pattern. The caller passes both
-  explicitly. The callee owns the job's runner, 30-minute timeout, read-only
-  contents permission, and checkout and test steps.
+  explicitly and forwards the dispatch `full_build` boolean so scheduled and
+  forced-manual stress conditions keep their original behavior. The callee owns
+  the job's runner, 30-minute timeout, read-only contents permission, and
+  checkout and test steps.
 - The reusable workflow preserves the existing pinned actions, checkout
   options, test commands and environment, output assertion, and sandbox
   assertion-script coverage byte-for-byte in behavior. Stress steps moved by
