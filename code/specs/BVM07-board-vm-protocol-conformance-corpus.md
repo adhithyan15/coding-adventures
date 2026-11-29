@@ -1,0 +1,128 @@
+# BVM07 - Board VM Protocol Conformance Corpus, Slice 1
+
+## Purpose
+
+Board VM host SDKs must exchange the same bytes and agree on which malformed
+inputs are rejected. The Rust protocol crate currently keeps its golden vectors
+in Rust source, so another language cannot consume them without treating Rust as
+the oracle. This spec defines an external, language-neutral corpus whose bytes
+are derived by a small independent reference implementation.
+
+This first slice covers BVM01 frame and payload behavior needed to establish the
+cross-language boundary: CRC-16/CCITT-FALSE, COBS, ULEB128 payload lengths,
+`HELLO`, `PING`, and bounded invalid input cases. Bytecode and the remaining
+message payloads are follow-up corpus slices, not omissions from the eventual
+all-language goal.
+
+## Canonical Location and Ownership
+
+The canonical fixture lives at:
+
+```
+code/fixtures/board-vm/protocol/v1/frames.tsv
+code/fixtures/board-vm/protocol/v1/reference.py
+```
+
+This location follows BVM04's language-neutral `code/fixtures/board-vm/protocol/`
+layout. The corpus belongs to BVM01, not to one SDK package. Its reference
+implementation uses only Python's standard library and computes CRC, ULEB128,
+COBS, and frame bytes itself. It must not invoke the Rust crate or rewrite
+expected bytes from a Rust-produced result.
+
+`reference.py --check` regenerates the expected text in memory and compares it
+byte-for-byte with `frames.tsv`. It also checks the published CRC standard
+vector `CRC-16/CCITT-FALSE("123456789") = 0x29B1`.
+
+## TSV Schema
+
+The UTF-8 file uses LF line endings and has no BOM. Its first line is exactly
+`# bvm-protocol-corpus-v1`; its second line is exactly:
+
+```
+id	operation	input_hex	expected
+```
+
+The separators above are literal tab characters. Each subsequent
+non-comment row has exactly four tab-separated fields and no quoting or escape
+syntax:
+
+| Field | Rule |
+|---|---|
+| `id` | Stable ASCII identifier matching `[A-Z][A-Z0-9_-]*`, unique in the file. |
+| `operation` | One of `crc16`, `frame`, `hello`, or `ping`. This names the decode boundary being tested. |
+| `input_hex` | Lowercase, even-length hexadecimal bytes. `-` means the empty byte sequence. |
+| `expected` | `crc16=<4 lowercase hex digits>`, `error=<ProtocolError variant>`, or an operation-specific accepted value below. |
+
+Accepted values are:
+
+```
+frame=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->
+hello=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<min-version>,<max-version>,<host-name-hex-or->,<nonce-u32-decimal>
+ping=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<nonce-u32-decimal>
+```
+
+Integers are unsigned decimal with no sign or leading zeroes, except the
+protocol version is prefixed by literal `v`. Message payload strings are
+compared as their UTF-8 bytes and represented as lowercase hexadecimal; this
+keeps the TSV unambiguous for empty strings, delimiters, and non-ASCII text.
+Rows with an `error=` expectation call exactly the named operation: for example,
+wire truncation is tested by `frame`, while invalid UTF-8 inside a valid HELLO
+frame is tested by `hello` and expects `InvalidUtf8`.
+
+## Required Slice 1 Vectors
+
+The fixture must include:
+
+- The published CRC-16 check string and its expected `0x29B1` result.
+- Valid HELLO and PING frames with complete decoded fields and exact wire bytes.
+- A frame-layer vendor extension tag in `0x80..0xFF`, which remains an opaque
+  message type at the frame codec boundary. Device dispatch support is a
+  separate layer and must not be inferred from this vector.
+- Valid payload-length ULEB boundaries at 0, 127, 128, 16,383, and 16,384.
+- Every strict prefix of each valid wire frame, with the exact error from the
+  selected API stage (`InputTooShort` for empty wire input; otherwise
+  `MissingTerminator` when the zero delimiter is absent).
+- Unsupported protocol version, reserved flags, truncated and overflowing
+  ULEB, declared/actual payload-length mismatch, CRC mismatch, zero COBS code,
+  truncated COBS block, and invalid UTF-8 in a HELLO name.
+- At least one payload decode truncation in HELLO and one invalid PING payload
+  length, each tested at the payload decoder boundary.
+
+The corpus records existing BVM01/Rust behavior. It does not add canonicality
+rules that BVM01 does not require (such as rejecting accepted non-minimal ULEB
+spellings) and does not invent message-tag rejection in the raw frame codec.
+When prose and the implementation disagree, stop and resolve the protocol
+decision in BVM01 before changing the oracle or the implementation.
+
+## Consumer and Source Routing
+
+The Rust `board-vm-protocol` integration test reads `frames.tsv` directly and
+calls the production codec and payload decoders. For accepted rows it checks
+decoded fields, independently constructs the typed payload and frame, and
+requires Rust encoding to equal the corpus bytes. For rejected rows it requires
+the exact `ProtocolError` variant. A source mutation of either the corpus or a
+tested production operation must fail this consumer.
+
+The Rust package `BUILD` runs both `reference.py --check` and its Cargo tests.
+The Go build-tool repository-input registry includes only the two corpus paths
+as inputs to `rust/board-vm-protocol`. A build-tool test proves that changing
+either external input selects this package without selecting unrelated Rust
+dependents. This keeps fixture-only edits from silently skipping the actual
+consumer while avoiding a broad CI rule.
+
+## Bounded Validation
+
+This slice is deterministic, not fuzzing. It exhausts all truncation boundaries
+of its valid HELLO/PING vectors, the listed ULEB width boundaries, and the finite
+one-frame parser error cases in the table. Rust tests also verify exact input
+and output bytes and the semantic fields. Fuzz harnesses, arbitrary random
+inputs, bytecode vectors, other message payloads, and per-language SDK consumers
+are future slices. No proof or universal claim is made beyond these enumerated
+cases.
+
+## Later Slices
+
+1. Add capabilities, upload, run, error, and response payload vectors.
+2. Add BVM02 bytecode modules and invalid module cases.
+3. Add Rust/Python/TypeScript/Go/Ruby/Lua and then remaining-lane consumers in
+   separate language-sized PRs, each with a fixture-only build-selection test.
