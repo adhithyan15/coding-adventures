@@ -40,6 +40,20 @@ CASES = [
         "\t\tif observation.Family == ftlmetadatarecordslot.Mapping {\n\t\t\tmappings = append(mappings, observation.Mapping)",
         "\t\tif observation.Family == ftlmetadatarecordslot.Mapping {\n\t\t\tsuffixIntents = nil\n\t\t\tmappings = append(mappings, observation.Mapping)",
     ),
+    (
+        "scan-predecessor-suffix",
+        "TestCleanVersionedMountDoesNotScanPredecessorControl",
+        "predecessor bank was scanned",
+        "bank := ftlcheckpointlayout.Bank(candidate.Authority.Bank)",
+        "bank := ftlcheckpointlayout.Bank(candidate.Authority.Bank ^ 1)",
+    ),
+    (
+        "return-partial-versioned-mount",
+        "TestCleanVersionedMountNoPartialOnSuffixFaultControl",
+        "suffix fault =",
+        "if err != nil {\n\t\treturn zero, err\n\t}\n\treturn VersionedState{",
+        "if err != nil {\n\t\treturn VersionedState{PredecessorGeneration: candidate.PredecessorGeneration, PredecessorLeadErases: candidate.PredecessorLeadErases}, err\n\t}\n\treturn VersionedState{",
+    ),
 ]
 
 

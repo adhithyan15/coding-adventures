@@ -28,6 +28,15 @@ type State struct {
 	HasNext                     bool
 }
 
+// VersionedState is a mounted checkpoint plus the predecessor authority
+// captured by a version-two checkpoint. Version-one mounts leave those fields
+// zero.
+type VersionedState struct {
+	State
+	PredecessorGeneration uint64
+	PredecessorLeadErases uint64
+}
+
 // Mount selects one durable checkpoint and replays only its suffix. Refusals
 // preserve the exact lower error and return the zero State.
 func Mount(plan ftlcheckpointlayout.Layout, read ftlcheckpointbankreader.ReadPage) (State, error) {
@@ -36,7 +45,33 @@ func Mount(plan ftlcheckpointlayout.Layout, read ftlcheckpointbankreader.ReadPag
 	if err != nil {
 		return zero, err
 	}
+	return mountCandidate(plan, candidate, read)
+}
+
+// MountVersioned selects and mounts a versioned checkpoint, then replays its
+// suffix exactly as Mount does. Predecessor evidence is returned only after
+// the selected suffix has been fully admitted and replayed.
+func MountVersioned(plan ftlcheckpointlayout.Layout, read ftlcheckpointbankreader.ReadPage, observe ftlcheckpointbankselection.ObserveLeadErase) (VersionedState, error) {
+	var zero VersionedState
+	candidate, err := ftlcheckpointbankselection.SelectVersioned(plan, read, observe)
+	if err != nil {
+		return zero, err
+	}
+	state, err := mountCandidate(plan, candidate.Candidate, read)
+	if err != nil {
+		return zero, err
+	}
+	return VersionedState{
+		State:                 state,
+		PredecessorGeneration: candidate.PredecessorGeneration,
+		PredecessorLeadErases: candidate.PredecessorLeadErases,
+	}, nil
+}
+
+func mountCandidate(plan ftlcheckpointlayout.Layout, candidate ftlcheckpointbankreader.Candidate, read ftlcheckpointbankreader.ReadPage) (State, error) {
+	var zero State
 	cursor := ftlmetadatareplayorder.Cursor{}
+	var err error
 	if candidate.Checkpoint.HasLast {
 		cursor, err = ftlmetadatareplayorder.RestoreCheckpoint(candidate.Checkpoint.Last)
 		if err != nil {
