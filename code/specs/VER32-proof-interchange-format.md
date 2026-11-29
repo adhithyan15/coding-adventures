@@ -1214,14 +1214,15 @@ inductive block is one event. Constructors and recursors derived by the kernel
 are not separate reader-call events; their declarations are checked when the
 successful final environment is compared.
 
-Expressions are compared by their full typed structure, including binder
-information and universe names or levels present in the typed arguments,
-walking the borrowed store as needed. Expression indices are local to a store
-and are not evidence of structural equality across the reader and grammar-driven
-parser. The hook must not clone a declaration, block, or expression store. Its
+Expressions are compared by the full typed structure represented in the
+borrowed store, including ordered universe names or levels. Do not compare
+wire-only binder metadata (such as names or styles) that expression interning
+normalizes or erases. Expression indices are local to a store and are not
+evidence of structural equality across the reader and grammar-driven parser.
+The hook must not clone a declaration, block, or expression store. Its
 callback performs no allocation; the harness supplies a preallocated sink with
 explicit bounds on event count and structural payload examined or retained.
-Reaching either bound is an observer resource overflow and makes the case
+Exceeding either bound is an observer resource overflow and makes the case
 inconclusive; it is a test failure, never a truncated-prefix match. Exactly
 filling the event and payload budgets is allowed; the next event or payload
 unit beyond either bound overflows and is not silently discarded.
