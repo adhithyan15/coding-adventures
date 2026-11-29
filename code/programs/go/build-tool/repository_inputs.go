@@ -1135,6 +1135,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("logic-gates"),
 	logicGatesBasicRow(),
 	warrantEvidenceRow("lzw"),
+	warrantEvidenceRow("midi-core"),
 	warrantEvidenceRow("note-frequency"),
 	warrantEvidenceRow("pcm-audio"),
 	warrantEvidenceRow("sha1"),

@@ -1,0 +1,131 @@
+{
+  "max_len": 0,
+  "module": "midi_core",
+  "proofs": [
+    {
+      "certificates": [],
+      "function": "decode_vlq_checked",
+      "id": "warrant/midi_core/proof/decode_vlq_checked/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "decode_vlq_checked",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "decode_vlq_checked",
+      "id": "warrant/midi_core/proof/decode_vlq_checked/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "decode_vlq_checked",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "encode_vlq",
+      "id": "warrant/midi_core/proof/encode_vlq/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "encode_vlq",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "encode_vlq",
+      "id": "warrant/midi_core/proof/encode_vlq/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "encode_vlq",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "mpe_pitch_bend_cents_x1000",
+      "id": "warrant/midi_core/proof/mpe_pitch_bend_cents_x1000/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "mpe_pitch_bend_cents_x1000",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "mpe_pitch_bend_cents_x1000",
+      "id": "warrant/midi_core/proof/mpe_pitch_bend_cents_x1000/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "mpe_pitch_bend_cents_x1000",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "ticks_to_micros_checked",
+      "id": "warrant/midi_core/proof/ticks_to_micros_checked/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "ticks_to_micros_checked",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "ticks_to_micros_checked",
+      "id": "warrant/midi_core/proof/ticks_to_micros_checked/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "ticks_to_micros_checked",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "ticks_to_samples_checked",
+      "id": "warrant/midi_core/proof/ticks_to_samples_checked/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "ticks_to_samples_checked",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "ticks_to_samples_checked",
+      "id": "warrant/midi_core/proof/ticks_to_samples_checked/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "ticks_to_samples_checked",
+      "runs": 0,
+      "verdict": "not-live"
+    }
+  ],
+  "schema": "warrant-proof-evidence-v1",
+  "source": "code/packages/rust/midi-core/src/lib.rs",
+  "source_sha256": "ad370806cfd2529324cfc1e64d6639e29932f95a586c02a7a3fe76ef303f4a57",
+  "spec": "code/specs/midi-core.warrant",
+  "spec_sha256": "aafdc89529639167a0c8b5f6d3dfbfa95cac8bc922cffe048799324210572f5b"
+}
