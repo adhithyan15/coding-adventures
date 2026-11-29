@@ -876,7 +876,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    []string{historicalWebVectorsPath},
 	},
 	{
-		name:     "rust/twig-vm",
+		name:     "rust/historical-web-twig",
 		language: "rust",
 		inputs:   "the Twig HWEB-00 HTTP/0.9 source and shared historical web vectors",
 		matches:  isHistoricalWebTwigHTTP09Input,
@@ -2603,7 +2603,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
 	case "rust/historical-web":
 		return []string{historicalWebVectorsPath}
-	case "rust/twig-vm":
+	case "rust/historical-web-twig":
 		return []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath}
 	case "typescript/historical-web":
 		return []string{historicalWebVectorsPath}
