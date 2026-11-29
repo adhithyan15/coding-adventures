@@ -20,5 +20,7 @@ cd ../../../packages/typescript/paint-instructions && npm ci --quiet
 cd ../../../packages/typescript/paint-vm && npm ci --quiet
 cd ../../../packages/typescript/paint-vm-canvas && npm ci --quiet
 cd ../../../packages/typescript/ui-components && npm ci --quiet
+cd ../../../packages/typescript/test-bootstrap && npm ci --quiet && npm run build
 npm ci --quiet
-npx vitest run
+npm run build
+npm test

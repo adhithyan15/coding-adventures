@@ -2,8 +2,10 @@
  * EntryEditor.test.tsx — Component tests for the split-pane editor.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach } from "../__tests__/test-utils.js";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+
+afterEach(cleanup);
 import { initI18n } from "@coding-adventures/ui-components";
 import en from "../i18n/locales/en.json";
 import { store } from "../state.js";
