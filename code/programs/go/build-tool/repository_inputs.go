@@ -382,6 +382,8 @@ var (
 	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
 	tlsLimbArithmeticCasesPath         = "code/specs/data/tls-fixed-width-limb-arithmetic/cases.json"
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
+	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
+	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -733,12 +735,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTls13HkdfLabelInput,
 		paths:   []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath},
 	},
-	// F03c's Rust candidate replays the independent F03b arithmetic corpus.
+	// F03c and F03e3's Rust candidate replays the independent add/sub and
+	// multiplication corpora through the same public limb package.
 	{
 		name: "rust/tls-limb-arithmetic", language: "rust",
-		inputs:  "the pinned TLS limb arithmetic cases and independent Python oracle",
+		inputs:  "the pinned TLS limb arithmetic and multiplication cases and independent Python oracles",
 		matches: isTlsLimbArithmeticInput,
-		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath},
+		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -2480,7 +2483,8 @@ func isTls13HkdfLabelInput(changed string) bool {
 }
 
 func isTlsLimbArithmeticInput(changed string) bool {
-	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath
+	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath ||
+		changed == tlsLimbMultiplyCasesPath || changed == tlsLimbMultiplyOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2651,7 +2655,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	switch packageName {
 	case "rust/tls-limb-arithmetic":
-		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
+		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":

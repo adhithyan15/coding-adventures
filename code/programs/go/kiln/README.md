@@ -532,8 +532,10 @@ when it exits (it is PID 1) the kernel kills everything left behind.
 - The pure parts (configuration, mount plan, BPF program, privilege-drop
   sequence) are tested on every OS. The end-to-end tests are Linux-only and
   skip when namespaces are unavailable.
-- CI: the required `kiln-sandbox` job runs `KILN_REQUIRE_SANDBOX=1 go test -run
-  Sandbox` (a skip is a failure) including a run under the real `strace`.
+- CI: the required `kiln-sandbox` job runs one `-count=1` full Sandbox suite
+  on every affected PR (a skip is a failure), including real `strace`, the
+  grammar cross-check and G1 throughput gate. Repeated probe, restart, signal
+  and dying-thread stress runs remain enabled on scheduled and manual full builds.
 - Exit status: the step's; 125 when the sandbox could not be built; 127 when the
   step's command was not found.
 
