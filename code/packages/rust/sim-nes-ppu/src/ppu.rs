@@ -1379,8 +1379,7 @@ impl Ppu2C02 {
 
         if show_sp && (x >= 8 || show_sp_left) {
             let count = (self.sprite_count_current_line as usize).min(8);
-            for idx in 0..count {
-                let sp = self.active_sprites[idx];
+            for &sp in &self.active_sprites[..count] {
                 let sx = sp.x as usize;
                 if x >= sx && x < sx + 8 {
                     let col = x - sx;
