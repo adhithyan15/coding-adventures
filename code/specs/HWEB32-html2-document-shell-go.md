@@ -7,6 +7,13 @@ func ParseHTML2DocumentShell1995(source string) ([]Node, error)
 
 type HTML2DocumentShellErrorKind string
 
+const (
+    HTML2DocumentShellUnsupportedMarkup HTML2DocumentShellErrorKind = "unsupported markup"
+    HTML2DocumentShellTextOutsideContent HTML2DocumentShellErrorKind = "text outside TITLE or BODY"
+    HTML2DocumentShellInvalidTransition HTML2DocumentShellErrorKind = "invalid shell transition"
+    HTML2DocumentShellUnclosedTitle HTML2DocumentShellErrorKind = "TITLE is required and must close explicitly"
+)
+
 type HTML2DocumentShellError struct {
     Kind   HTML2DocumentShellErrorKind
     Offset int
@@ -69,8 +76,8 @@ between the title end and an explicit BODY tag, explicit HEAD end, inferred
 body text, or completed shell. Non-separator text outside title/body content
 is invalid. A missing or unclosed TITLE is invalid. CRLF becomes LF in title
 and body text, lone CR remains CR, and lowercase `&lt;`, `&gt;`, and `&amp;`
-decode exactly once through the shared HWEB00 text appender. Unknown entities
-remain literal.
+decode exactly once through HWEB22's `html2AppendText` helper, which applies
+the archived HWEB00 entity meanings. Unknown entities remain literal.
 
 ## Errors
 
