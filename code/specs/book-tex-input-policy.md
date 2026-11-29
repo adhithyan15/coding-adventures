@@ -76,3 +76,5 @@ missing tool, package, font or transport as unverified rather than passing.
 Only after real refusal controls and all-book compatibility pass may the PR
 describe #12753 as fixed. Hosted required checks must validate its final head
 before merge; rerun/review after source changes or conflict resolution.
+
+Full-corpus warning acceptance exposed a pre-existing bidi adaptation interaction on the local native toolchain. The bounded prerequisite is specified in `book-bidi-layout-compatibility.md`; it must preserve the unchanged warning baseline and the read controls.
