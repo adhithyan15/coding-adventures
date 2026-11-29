@@ -1,0 +1,1 @@
+  model put(m: Pool, id: U8, value: Bool) -> Pool = Pool(value, value, value, value, value, value, value, value)

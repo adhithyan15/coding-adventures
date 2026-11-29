@@ -254,6 +254,36 @@ func TestVosContractRowSelectsTheVosTools(t *testing.T) {
 	}
 }
 
+// VOS-C01c: the pool contract has the same out-of-Cargo VOS tool edges as the
+// scheduler contract, so a tool change reruns its generated contract checks.
+func TestVosPoolContractRowSelectsTheVosTools(t *testing.T) {
+	var row *repositoryInputConsumer
+	for i := range repositoryInputConsumers {
+		if repositoryInputConsumers[i].name == "rust/vos-pool-contract" {
+			row = &repositoryInputConsumers[i]
+		}
+	}
+	if row == nil || row.language != "rust" || len(row.paths) == 0 {
+		t.Fatalf("no usable repository input row for rust/vos-pool-contract: %+v", row)
+	}
+	for path, want := range map[string]bool{
+		"code/programs/rust/vos-link/src/contract_check.rs": true,
+		"code/packages/rust/vos-manifest/src/warrant.rs":    true,
+		"code/packages/rust/vos-shape-check/src/a.rs":       true,
+		"code/packages/rust/warrant-grammar/src/a.rs":       true,
+		"code/programs/rust/vos-model-sat/src/lane.rs":       true,
+		"code/packages/rust/bit-blaster/src/aig.rs":          true,
+		"code/packages/rust/cdcl-sat/src/lib.rs":             true,
+		"code/packages/rust/drat-check/src/lib.rs":            true,
+		"code/specs/vos-pool-contract.warrant":                false,
+		"code/packages/rust/vos-manifest-x/src/a.rs":          false,
+	} {
+		if got := row.matches(path); got != want {
+			t.Errorf("rust/vos-pool-contract matches(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
 // VOS-040c: the SAT paths select ONLY the contract row.  Every implementation row and the
 // vos-probe-ready fixture row must ignore a solver edit, or each one would be re-run for it.
 func TestVosContractSatPathsSelectNoImplementationRow(t *testing.T) {
@@ -265,7 +295,7 @@ func TestVosContractSatPathsSelectNoImplementationRow(t *testing.T) {
 	}
 	checked := 0
 	for _, row := range repositoryInputConsumers {
-		if !strings.HasPrefix(row.name, "rust/vos-") || row.name == "rust/vos-sched-contract" {
+		if !strings.HasPrefix(row.name, "rust/vos-") || row.name == "rust/vos-sched-contract" || row.name == "rust/vos-pool-contract" {
 			continue
 		}
 		if strings.HasPrefix(row.name, "rust/vos-capacity-probe") || row.name == "rust/vos-link" {
