@@ -13,12 +13,12 @@ import (
 )
 
 var (
-	bareOpenatUnknownResume = regexp.MustCompile(`^([0-9]+) +<\.\.\. openat resumed>\) = \?$`)
+	bareOpenatUnknownResume = regexp.MustCompile(`^([0-9]+) +<\.\.\. openat resumed>\)( +)= \?$`)
 	bareGetdentsUnknown     = regexp.MustCompile(`^([0-9]+) +getdents64\(.*\) = \? <unavailable>$`)
-	traceSpawnResult        = regexp.MustCompile(`^([0-9]+) +(clone3?|fork|vfork)\(.*\) = ([0-9]+)(?: /\* ([0-9]+) in strace's PID NS \*/)?$`)
+	traceSpawnResult        = regexp.MustCompile(`^([0-9]+) +(clone3?|fork|vfork)\(.*\) += ([0-9]+)(?: /\* ([0-9]+) in strace's PID NS \*/)?$`)
 	traceSpawnStart         = regexp.MustCompile(`^([0-9]+) +(clone3?|fork|vfork)\(.* <unfinished \.\.\.>$`)
 	traceSpawnResume        = regexp.MustCompile(`^([0-9]+) +<\.\.\. (clone3?|fork|vfork) resumed>(.*)$`)
-	traceSpawnResumeResult  = regexp.MustCompile(`(?:\)|, [0-9]+\)) = ([0-9]+)(?: /\* ([0-9]+) in strace's PID NS \*/)?$`)
+	traceSpawnResumeResult  = regexp.MustCompile(`(?:\)|, [0-9]+\)) += ([0-9]+)(?: /\* ([0-9]+) in strace's PID NS \*/)?$`)
 	traceTerminalPrefix     = regexp.MustCompile(`^[0-9]+ +\+\+\+ `)
 )
 
@@ -362,16 +362,23 @@ func traceResultClass(text string) string {
 }
 
 // safeRefusalLineShape reports only enum classes and byte counts for the raw
-// refused line. It is used when a trimmed event summary does not explain why
-// the closed shape regexp did not match; trace arguments are never included.
+// refused line. It explains why a closed shape did or did not match without
+// printing any trace arguments.
 func safeRefusalLineShape(line []byte) string {
-	trimmed := strings.TrimSpace(string(line))
 	leading := len(line) - len(bytes.TrimLeft(line, " \t\r"))
 	trailing := len(line) - len(bytes.TrimRight(line, " \t\r"))
 	shape := "not-resume"
 	tailPrefixBytes := 0
-	normalizedBareOpenat := bareOpenatUnknownResume.MatchString(trimmed)
-	if pidEnd := bytes.IndexByte(line, ' '); pidEnd > 0 {
+	alignmentSpaceBytes := 0
+	acceptedBareOpenat := bareOpenatUnknownResume.FindSubmatch(line)
+	normalizedBareOpenat := acceptedBareOpenat != nil
+	if normalizedBareOpenat {
+		alignmentSpaceBytes = len(acceptedBareOpenat[2])
+		shape = "bare-close-plain-unknown"
+		if alignmentSpaceBytes > 1 {
+			shape = "bare-close-aligned-unknown"
+		}
+	} else if pidEnd := bytes.IndexByte(line, ' '); pidEnd > 0 {
 		rest := strings.TrimSpace(string(line[pidEnd+1:]))
 		if strings.HasPrefix(rest, "<... ") {
 			if resumeEnd := strings.Index(rest, " resumed>"); resumeEnd >= 0 {
@@ -400,8 +407,8 @@ func safeRefusalLineShape(line []byte) string {
 			}
 		}
 	}
-	return fmt.Sprintf("refusal_raw_line_bytes=%d leading_whitespace_bytes=%d trailing_whitespace_bytes=%d resume_tail_shape=%s resume_tail_prefix_bytes=%d normalized_bare_openat_unknown=%t",
-		len(line), leading, trailing, shape, tailPrefixBytes, normalizedBareOpenat)
+	return fmt.Sprintf("refusal_raw_line_bytes=%d leading_whitespace_bytes=%d trailing_whitespace_bytes=%d resume_tail_shape=%s resume_tail_prefix_bytes=%d result_alignment_space_bytes=%d normalized_bare_openat_unknown=%t",
+		len(line), leading, trailing, shape, tailPrefixBytes, alignmentSpaceBytes, normalizedBareOpenat)
 }
 
 var (
@@ -570,6 +577,7 @@ func TestLaterBareOpenatExitRequiresExactRefusalAndPID(t *testing.T) {
 		wantLine int
 	}{
 		{name: "later same-pid parsed exit", raw: valid, reason: "unparsable-line", line: 1, wantLine: 2},
+		{name: "column-aligned bare unknown result", raw: fmt.Sprintf("%d <... openat resumed>)            = ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "result", line: 1, wantLine: 2},
 		{name: "later same-pid parsed signal exit", raw: validKilled, reason: "unresumed-call", line: 1, wantLine: 2},
 		{name: "old pid generation does not count", raw: validAfterReuse, reason: "unresumed-call", line: 3, wantLine: 4},
 		{name: "different pid exit", raw: fmt.Sprintf("%d <... openat resumed>) = ?\n%d +++ exited with 0 +++\n", pid, otherPID), reason: "unresumed-call", line: 1},
@@ -580,6 +588,8 @@ func TestLaterBareOpenatExitRequiresExactRefusalAndPID(t *testing.T) {
 		{name: "other syscall", raw: fmt.Sprintf("%d <... read resumed>) = ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "unresumed-call", line: 1},
 		{name: "arbitrary unknown syscall", raw: fmt.Sprintf("%d <... mystery resumed>) = ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "unparsable-line", line: 1},
 		{name: "trailing text", raw: fmt.Sprintf("%d <... openat resumed>) = ? unexpected\n%d +++ exited with 0 +++\n", pid, pid), reason: "unresumed-call", line: 1},
+		{name: "tab before aligned result", raw: fmt.Sprintf("%d <... openat resumed>)\t= ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "result", line: 1},
+		{name: "argument tail before aligned result", raw: fmt.Sprintf("%d <... openat resumed> AT_FDCWD, \"x\") = ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "unparsable-line", line: 1},
 		{name: "wrong refusal reason", raw: valid, reason: "size", line: 1},
 		{name: "out of range refusal line", raw: valid, reason: "unresumed-call", line: 0},
 		{name: "unrelated unknown shape", raw: fmt.Sprintf("%d <... openat resumed>) = -1 (errno 999)\n%d +++ exited with 0 +++\n", pid, pid), reason: "result", line: 1},
@@ -619,6 +629,9 @@ func TestTraceSpawnPIDHonorsNamespaceTranslation(t *testing.T) {
 	if got := spawnedTracePID([]byte("101 fork() = 202")); got != 202 {
 		t.Fatalf("spawnedTracePID() = %d, want 202", got)
 	}
+	if got := spawnedTracePID([]byte("101 fork()            = 202")); got != 202 {
+		t.Fatalf("spawnedTracePID(padded) = %d, want 202", got)
+	}
 	clone3 := "101 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x1, parent_tid=0x1, exit_signal=0, stack=0x2, stack_size=0xffff80, tls=0x3} => {parent_tid=[2 /* 202 in strace's PID NS */]}, 88) = 2 /* 202 in strace's PID NS */"
 	if got := spawnedTracePID([]byte(clone3)); got != 202 {
 		t.Fatalf("spawnedTracePID(clone3) = %d, want translated host pid 202", got)
@@ -649,6 +662,10 @@ func TestLaterBareOpenatExitRejectsReusedPIDFromResumedSpawn(t *testing.T) {
 		{name: "clone resumed reuses pid", start: cloneStart, end: "101 <... clone resumed>) = 202", want: true},
 		{name: "clone3 resumed reuses pid", start: clone3Start, end: "101 <... clone3 resumed> => {parent_tid=[202]}, 88) = 202", want: true},
 		{name: "fork resumed reuses pid", start: "101 fork( <unfinished ...>", end: "101 <... fork resumed>) = 202", want: true},
+		{name: "fork padded full result reuses pid", end: "101 fork()            = 202", want: true},
+		{name: "clone padded full result reuses pid", end: "101 clone(child_stack=NULL, flags=SIGCHLD)            = 202", want: true},
+		{name: "fork padded resumed result reuses pid", start: "101 fork( <unfinished ...>", end: "101 <... fork resumed>)            = 202", want: true},
+		{name: "clone padded resumed result reuses pid", start: "101 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>", end: "101 <... clone resumed>)            = 202", want: true},
 		{name: "vfork resumed reuses pid", start: "101 vfork( <unfinished ...>", end: "101 <... vfork resumed>) = 202", want: true},
 		{name: "resumed child is another pid", start: "101 fork( <unfinished ...>", end: "101 <... fork resumed>) = 303"},
 		{name: "resumed parent mismatch", start: "102 fork( <unfinished ...>", end: "101 <... fork resumed>) = 202"},
@@ -761,10 +778,21 @@ func TestSafeRefusalLineShapeClassifiesWhitespaceAndArgumentTail(t *testing.T) {
 	for _, want := range []string{
 		"trailing_whitespace_bytes=3",
 		"resume_tail_shape=bare-close-plain-unknown",
-		"normalized_bare_openat_unknown=true",
+		"normalized_bare_openat_unknown=false",
 	} {
 		if !strings.Contains(whitespace, want) {
 			t.Fatalf("whitespace-only shape omitted %q: %s", want, whitespace)
+		}
+	}
+	aligned := safeRefusalLineShape([]byte("39955  <... openat resumed>)            = ?"))
+	for _, want := range []string{
+		"refusal_raw_line_bytes=43",
+		"resume_tail_shape=bare-close-aligned-unknown",
+		"result_alignment_space_bytes=12",
+		"normalized_bare_openat_unknown=true",
+	} {
+		if !strings.Contains(aligned, want) {
+			t.Fatalf("aligned shape omitted %q: %s", want, aligned)
 		}
 	}
 	argument := safeRefusalLineShape([]byte(`202 <... openat resumed> AT_FDCWD, "private-path") = ?`))
@@ -776,6 +804,28 @@ func TestSafeRefusalLineShapeClassifiesWhitespaceAndArgumentTail(t *testing.T) {
 	unavailable := safeRefusalLineShape([]byte("202 <... openat resumed>) = ? <unavailable>"))
 	if !strings.Contains(unavailable, "resume_tail_shape=unavailable-tag") {
 		t.Fatalf("unavailable result was not distinguished: %s", unavailable)
+	}
+}
+
+func TestColumnAlignedBareOpenatUnknownStillFailsClosedInProductionReader(t *testing.T) {
+	const pid = 202
+	raw := []byte(fmt.Sprintf(
+		"%d openat(AT_FDCWD, \"/tmp/pkg/BUILD\", O_RDONLY <unfinished ...>\n%d <... openat resumed>)            = ?\n%d +++ exited with 0 +++\n",
+		pid, pid, pid,
+	))
+	_, err, mismatch, allowed := trace.ParseCrossChecked(bytes.NewReader(raw), "/", trace.Options{})
+	if mismatch != nil {
+		t.Fatalf("readers disagreed on padded refusal: %v", mismatch)
+	}
+	if allowed != 0 {
+		t.Fatalf("padded refusal produced %d allowed reader divergences", allowed)
+	}
+	refusal, ok := err.(*trace.Error)
+	if !ok || refusal.Reason != "result" || refusal.Line != 2 {
+		t.Fatalf("production reader error = %#v, want result refusal at line 2", err)
+	}
+	if got := laterBareOpenatExit(raw, refusal); got != 3 {
+		t.Fatalf("test-only same-generation oracle = %d, want parsed terminal line 3", got)
 	}
 }
 
