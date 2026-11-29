@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/gba-hardware-bridge",
-  "source_digest": "857031bf902bb8b0b7c878c73586cf6fff5c24ffbba3ecb8210da216fba00195",
+  "source_digest": "240cdd4a6e6be1ca3fb71379e6852c2f34ce027eeeb88bc57b97d9d324167a1a",
   "manifest_digest": "de81c57f91e25dd4e90c512e7547fea82124884b4f6083bcaef099a21cca796b",
   "declared_effects": [],
   "entry_points": [

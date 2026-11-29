@@ -1207,7 +1207,8 @@ impl GbaHardwareBridge {
     /// [`GbaBridgeError::UnalignedAccess`] if `offset & 1 != 0` or `bytes.len() & 1 != 0`;
     /// [`GbaBridgeError::InvalidPramAddress`] if `offset + bytes.len() > PRAM_SIZE`.
     pub fn write_pram_slice(&mut self, offset: usize, bytes: &[u8]) -> Result<(), GbaBridgeError> {
-        let addr = PRAM_BASE.saturating_add(offset as u32);
+        let off_u32 = u32::try_from(offset).unwrap_or(u32::MAX);
+        let addr = PRAM_BASE.saturating_add(off_u32);
         if offset & 1 != 0 || bytes.len() & 1 != 0 {
             return Err(GbaBridgeError::UnalignedAccess { addr, width: 2 });
         }
@@ -1228,7 +1229,8 @@ impl GbaHardwareBridge {
     /// [`GbaBridgeError::UnalignedAccess`] if `offset & 1 != 0` or `bytes.len() & 1 != 0`;
     /// [`GbaBridgeError::InvalidVramAddress`] if `offset + bytes.len() > VRAM_SIZE`.
     pub fn write_vram_slice(&mut self, offset: usize, bytes: &[u8]) -> Result<(), GbaBridgeError> {
-        let addr = VRAM_BASE.saturating_add(offset as u32);
+        let off_u32 = u32::try_from(offset).unwrap_or(u32::MAX);
+        let addr = VRAM_BASE.saturating_add(off_u32);
         if offset & 1 != 0 || bytes.len() & 1 != 0 {
             return Err(GbaBridgeError::UnalignedAccess { addr, width: 2 });
         }
@@ -1249,7 +1251,8 @@ impl GbaHardwareBridge {
     /// [`GbaBridgeError::UnalignedAccess`] if `offset & 1 != 0` or `bytes.len() & 1 != 0`;
     /// [`GbaBridgeError::InvalidOamAddress`] if `offset + bytes.len() > OAM_SIZE`.
     pub fn write_oam_slice(&mut self, offset: usize, bytes: &[u8]) -> Result<(), GbaBridgeError> {
-        let addr = OAM_BASE.saturating_add(offset as u32);
+        let off_u32 = u32::try_from(offset).unwrap_or(u32::MAX);
+        let addr = OAM_BASE.saturating_add(off_u32);
         if offset & 1 != 0 || bytes.len() & 1 != 0 {
             return Err(GbaBridgeError::UnalignedAccess { addr, width: 2 });
         }
@@ -1789,6 +1792,50 @@ impl GbaHardwareBridge {
                 Self::apply_brightness_channel(backdrop[2], self.blend.effect, self.blend.evy);
         }
 
+        // Pre-validate all enabled BG layers and tilesets before mutating `dst.data`.
+        if self.dispcnt.bg_mode <= 2 {
+            let view = Viewport {
+                width: GBA_WIDTH,
+                height: GBA_HEIGHT,
+            };
+            for bg in 0..MAX_BG_LAYERS {
+                if !self.dispcnt.is_bg_enabled(bg as u8) {
+                    continue;
+                }
+                let layer = self.build_bg_layer(bg)?;
+                let _ = cull_layer(&layer, view, Camera::default())
+                    .map_err(|_| GbaBridgeError::PipelineError)?;
+                let count = if self.bg_cnt[bg].is_8bpp {
+                    let buf_base = bg * BG_8BPP_STRIDE;
+                    let c = self.bg_tile_counts_8bpp[bg].max(1);
+                    let data_len = (c as usize) * 64;
+                    let slice = self
+                        .bg_tiles_8bpp
+                        .get(buf_base..buf_base + data_len)
+                        .ok_or(GbaBridgeError::PipelineError)?;
+                    let _ = Tileset::attach_tiles(BitDepth::Bpp8, slice, 8, 8, c)
+                        .map_err(|_| GbaBridgeError::PipelineError)?;
+                    c
+                } else {
+                    let buf_base = bg * BG_4BPP_STRIDE;
+                    let c = self.bg_tile_counts_4bpp[bg].max(1);
+                    let data_len = (c as usize) * 32;
+                    let slice = self
+                        .bg_tiles_4bpp
+                        .get(buf_base..buf_base + data_len)
+                        .ok_or(GbaBridgeError::PipelineError)?;
+                    let _ = Tileset::attach_tiles(BitDepth::Bpp4, slice, 8, 8, c)
+                        .map_err(|_| GbaBridgeError::PipelineError)?;
+                    c
+                };
+                for cell in layer.layer_cells() {
+                    if !cell.is_blank() && u32::from(cell.tile_id) >= count {
+                        return Err(GbaBridgeError::PipelineError);
+                    }
+                }
+            }
+        }
+
         for px_idx in 0..((GBA_WIDTH as usize) * (GBA_HEIGHT as usize)) {
             let off = px_idx * 4;
             dst.data[off..off + 4].copy_from_slice(&backdrop);
@@ -1957,6 +2004,42 @@ impl GbaHardwareBridge {
             width: GBA_WIDTH,
             height: GBA_HEIGHT,
         };
+        // Pass 1: count required tiles and sprites before mutating either output buffer.
+        let mut required_tiles = 0usize;
+        if self.dispcnt.bg_mode <= 2 {
+            for bg in 0..MAX_BG_LAYERS {
+                if !self.dispcnt.is_bg_enabled(bg as u8) {
+                    continue;
+                }
+                let layer = self.build_bg_layer(bg)?;
+                let rect = cull_layer(&layer, view, Camera::default())
+                    .map_err(|_| GbaBridgeError::PipelineError)?;
+                let count = tilemap2d::count_visible_cells(&layer, &rect)
+                    .map_err(|_| GbaBridgeError::PipelineError)?;
+                required_tiles = required_tiles
+                    .checked_add(count)
+                    .ok_or(GbaBridgeError::PipelineError)?;
+            }
+        }
+        if required_tiles > out_tiles.len() {
+            return Err(GbaBridgeError::BufferTooSmall {
+                required: required_tiles,
+                actual: out_tiles.len(),
+            });
+        }
+        let required_sprites = if self.dispcnt.obj_enable {
+            self.oam_table.visible_count()
+        } else {
+            0
+        };
+        if required_sprites > out_sprites.len() {
+            return Err(GbaBridgeError::BufferTooSmall {
+                required: required_sprites,
+                actual: out_sprites.len(),
+            });
+        }
+
+        // Pass 2: write lowered tiles and sprites atomically.
         let mut total_tiles = 0usize;
         if self.dispcnt.bg_mode <= 2 {
             for bg in 0..MAX_BG_LAYERS {

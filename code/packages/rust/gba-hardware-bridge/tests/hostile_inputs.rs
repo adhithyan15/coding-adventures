@@ -11,7 +11,7 @@ use gba_hardware_bridge::{
     new_bridge, validate_bg_index, validate_blend_coeff, validate_gba_steps, validate_mmio_offset,
     validate_oam_slot, Arm7TdmiSimulator, GbaBridgeError, PixelContainer, SpriteQuad,
     TileBatchCell, GBA_HEIGHT, GBA_WIDTH, MAX_BRIDGE_STEPS, MMIO_BASE, MMIO_SIZE, OAM_BASE,
-    OAM_SIZE, PRAM_BASE, PRAM_SIZE, REG_DISPCNT, VRAM_BASE, VRAM_SIZE,
+    OAM_SIZE, PRAM_BASE, PRAM_SIZE, REG_BG0CNT, REG_BG1CNT, REG_DISPCNT, VRAM_BASE, VRAM_SIZE,
 };
 
 struct SplitMix64(u64);
@@ -308,6 +308,70 @@ fn oob_addresses_buffers_step_caps_and_atomic_rollback() {
     let mut empty_tiles = [];
     let mut empty_sprites = [];
     let _ = bridge.lower_frame_cells_into(&mut empty_tiles, &mut empty_sprites);
+}
+
+#[test]
+fn atomic_pipeline_errors_leave_destination_and_slices_untouched() {
+    let mut bridge = new_bridge();
+    // Configure Mode 0, BG0 + BG1 + OBJ enabled.
+    assert!(bridge.mmio_write16(MMIO_BASE + REG_DISPCNT, 0x1300).is_ok());
+    // BG0: 4bpp, screen_base=8 (0x4000); BG1: 4bpp, screen_base=9 (0x4800).
+    assert!(bridge.mmio_write16(MMIO_BASE + REG_BG0CNT, 0x0800).is_ok());
+    assert!(bridge.mmio_write16(MMIO_BASE + REG_BG1CNT, 0x0900).is_ok());
+    assert!(bridge.vram_write16(VRAM_BASE + 0x4000, 50).is_ok());
+    assert!(bridge.vram_write16(VRAM_BASE + 0x4800, 1).is_ok());
+    bridge.hide_all_oam_slots();
+    assert!(bridge.oam_write16(OAM_BASE, 8).is_ok());
+    assert!(bridge.sync_to_pipeline().is_ok());
+
+    // Flip BG0 to 8bpp without re-syncing (bg_tile_counts_8bpp[0] == 1, cell tile_id == 51).
+    assert!(bridge.mmio_write16(MMIO_BASE + REG_BG0CNT, 0x0880).is_ok());
+    let mut dst = PixelContainer::new(GBA_WIDTH, GBA_HEIGHT);
+    dst.data.fill(0x5A);
+    assert_eq!(
+        bridge.render_frame_into(&mut dst),
+        Err(GbaBridgeError::PipelineError)
+    );
+    assert!(
+        dst.data.iter().all(|&b| b == 0x5A),
+        "render_frame_into must leave dst untouched on PipelineError"
+    );
+
+    // Restore valid 4bpp BG0 and test lower_frame_cells_into atomicity on BufferTooSmall.
+    assert!(bridge.mmio_write16(MMIO_BASE + REG_BG0CNT, 0x0800).is_ok());
+    let sentinel_tile = TileBatchCell::new(0xBEEF, 0xCAFE, 999);
+    let mut one_tile = [sentinel_tile];
+    let mut one_sprite = [SpriteQuad::new(777, 1.0, 2.0, 8.0, 8.0)];
+    // BG0 + BG1 require 2 tiles total, so one_tile fails before writing BG0.
+    assert_eq!(
+        bridge.lower_frame_cells_into(&mut one_tile, &mut one_sprite),
+        Err(GbaBridgeError::BufferTooSmall {
+            required: 2,
+            actual: 1,
+        })
+    );
+    assert_eq!(one_tile[0], sentinel_tile);
+
+    // Two tiles fit, but empty sprite buffer fails before writing out_tiles.
+    let mut two_tiles = [sentinel_tile; 2];
+    let mut no_sprites = [];
+    assert_eq!(
+        bridge.lower_frame_cells_into(&mut two_tiles, &mut no_sprites),
+        Err(GbaBridgeError::BufferTooSmall {
+            required: 1,
+            actual: 0,
+        })
+    );
+    assert_eq!(two_tiles, [sentinel_tile; 2]);
+
+    // Large usize slice offset does not truncate to PRAM_BASE (0x0500_0000).
+    if usize::BITS >= 64 {
+        let huge_off = 1usize << 32;
+        assert_eq!(
+            bridge.write_pram_slice(huge_off, &[0, 0]),
+            Err(GbaBridgeError::InvalidPramAddress { addr: u32::MAX })
+        );
+    }
 }
 
 #[test]

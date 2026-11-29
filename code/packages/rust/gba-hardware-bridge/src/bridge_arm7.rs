@@ -250,7 +250,10 @@ pub fn arm7_bus_read16(
     if addr & 1 != 0 {
         return Err(GbaBridgeError::UnalignedAccess { addr, width: 2 });
     }
-    if (addr as usize) + 2 <= MEMORY_SIZE {
+    if addr
+        .checked_add(2)
+        .is_some_and(|e| (e as usize) <= MEMORY_SIZE)
+    {
         let idx = addr as usize;
         let mem = &cpu.state().memory;
         let lo = mem
@@ -281,7 +284,10 @@ pub fn arm7_bus_write16(
     if addr & 1 != 0 {
         return Err(GbaBridgeError::UnalignedAccess { addr, width: 2 });
     }
-    if (addr as usize) + 2 <= MEMORY_SIZE {
+    if addr
+        .checked_add(2)
+        .is_some_and(|e| (e as usize) <= MEMORY_SIZE)
+    {
         return cpu
             .write_memory(addr, &val.to_le_bytes())
             .map_err(GbaBridgeError::Arm7Execution);
@@ -303,7 +309,10 @@ pub fn arm7_bus_read32(
     if addr & 3 != 0 {
         return Err(GbaBridgeError::UnalignedAccess { addr, width: 4 });
     }
-    if (addr as usize) + 4 <= MEMORY_SIZE {
+    if addr
+        .checked_add(4)
+        .is_some_and(|e| (e as usize) <= MEMORY_SIZE)
+    {
         let idx = addr as usize;
         let mem = &cpu.state().memory;
         let b0 = mem
@@ -342,7 +351,10 @@ pub fn arm7_bus_write32(
     if addr & 3 != 0 {
         return Err(GbaBridgeError::UnalignedAccess { addr, width: 4 });
     }
-    if (addr as usize) + 4 <= MEMORY_SIZE {
+    if addr
+        .checked_add(4)
+        .is_some_and(|e| (e as usize) <= MEMORY_SIZE)
+    {
         return cpu
             .write_memory(addr, &val.to_le_bytes())
             .map_err(GbaBridgeError::Arm7Execution);
