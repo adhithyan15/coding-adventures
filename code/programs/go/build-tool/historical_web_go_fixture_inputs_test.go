@@ -58,6 +58,18 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
 		t.Fatalf("Go-only HTML 2.0 paragraphs selection = %v, err %v", selected, err)
 	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true, "python/historical-web": true}) {
+		t.Fatalf("HTML 2.0 document-shell selection = %v, err %v; want Go and Python", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTML 2.0 document-shell selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages[:1], "all"); err == nil {
+		t.Fatal("missing Python document-shell consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go document-shell consumer must fail closed")
+	}
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Go HWEB-06 consumer must fail closed")
 	}
@@ -126,6 +138,11 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		"code/specs/fixtures/historical-web-html2-paragraphs-v1/README.md",
 		"code/specs/fixtures/historical-web-html2-paragraphs-v2/vectors.json",
 		historicalWebHTTP10RequestLinePath,
+		historicalWebHTML2DocumentShellPath + ".bak",
+		"code/specs/fixtures/historical-web-html2-document-shell-v1/README.md",
+		"code/specs/fixtures/historical-web-html2-document-shell-v2/vectors.json",
+		"code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-html2-document-shell-v1\vectors.json`,
 		`code\specs\fixtures\historical-web-html2-paragraphs-v1\vectors.json`,
 	} {
 		if isHistoricalWebGoInput(changed) {
@@ -154,14 +171,14 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 
 	inputs := repositoryInputsForPackage("go/historical-web")
-	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTML2ListsPath}
+	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTML2ListsPath, historicalWebHTML2DocumentShellPath}
 	if !reflect.DeepEqual(inputs, wantGoInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", inputs, wantGoInputs)
 	}
-	mutableInputs := repositoryInputsForPackage("go/historical-web")
-	mutableInputs[0] = "mutated"
+	mutableGoInputs := repositoryInputsForPackage("go/historical-web")
+	mutableGoInputs[0] = "mutated"
 	if got := repositoryInputsForPackage("go/historical-web"); !reflect.DeepEqual(got, wantGoInputs) {
-		t.Fatalf("mutating returned fallback inputs changed the registered paths: %v", got)
+		t.Fatalf("mutating returned Go fallback inputs changed the registered paths: %v", got)
 	}
 	rustInputs := repositoryInputsForPackage("rust/historical-web")
 	if !reflect.DeepEqual(rustInputs, []string{historicalWebVectorsPath}) {
@@ -236,6 +253,13 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if err := os.WriteFile(lists, []byte("initial HTML 2.0 lists\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	documentShell := filepath.Join(root, filepath.FromSlash(historicalWebHTML2DocumentShellPath))
+	if err := os.MkdirAll(filepath.Dir(documentShell), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(documentShell, []byte("initial document shell\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "go/historical-web", Language: "go", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
@@ -282,6 +306,20 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if beforeLists == afterLists {
 		t.Fatal("editing HWEB-27 vectors.json did not change the Go package hash")
 	}
+	beforeDocumentShell, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(documentShell, []byte("changed document shell\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterDocumentShell, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeDocumentShell == afterDocumentShell {
+		t.Fatal("editing HWEB-28 vectors.json did not change the Go package hash")
+	}
 
 	// Build a single synthetic checkout root in t.TempDir() so every package
 	// path shares the same drive and root as repoRoot on Windows CI (where the
@@ -313,12 +351,15 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		}
 		wantNodeInputs := []string{historicalWebVectorsPath}
 		if node.Name == "go/historical-web" {
-			wantNodeInputs = []string{historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
+			wantNodeInputs = []string{historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
 		}
 		if !reflect.DeepEqual(node.RepoInputs, wantNodeInputs) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
 			t.Fatalf("Kiln inputs for %s = %v, globs = %v, unknown = %v; want %v", node.Name, node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantNodeInputs)
 		}
 		if node.Name == "go/historical-web" {
+			if node.BuildFiles["windows"] == nil || *node.BuildFiles["windows"] != "BUILD_windows" {
+				t.Fatalf("Go historical-web Windows build file = %v; want BUILD_windows", node.BuildFiles["windows"])
+			}
 			foundGo = true
 		} else if node.Name == "rust/historical-web" {
 			foundRust = true
