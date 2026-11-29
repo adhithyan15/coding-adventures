@@ -63,6 +63,13 @@ the current offset overflows, or its range extends past the supplied module,
 the parser returns `ModuleError::LengthOutOfBounds`. It must reject the
 unrepresentable value before slicing, allocating, or reading a later field.
 
+A `u32` ULEB128 value occupies at most five bytes. In byte five, only payload
+bits 0 through 3 may be set and the continuation bit must be clear. Any other
+fifth byte is an incomplete or unrepresentable `u32` encoding and returns
+`ModuleError::TruncatedUleb`; the decoder must reject it before shifting or
+folding the byte into a `u32`. Nonminimal encodings that still represent a
+`u32` remain accepted for compatibility.
+
 Length-error precedence follows the serialized order: validate the fixed
 header, decode and convert `code_len`, check the code range, decode and convert
 `const_len`, check the constant-pool range, then reject trailing bytes. A
@@ -427,6 +434,9 @@ pub fn validate(module: &Module, caps: &CapabilitySet) -> Result<(), ValidateErr
 - Reject module code and constant-pool lengths that cannot be represented by
   the target index type without truncation, and preserve the length/error
   precedence above.
+- Reject every fifth-byte ULEB value outside `0x00..=0x0f` as
+  `ModuleError::TruncatedUleb`, without folding overflowing bits into the
+  decoded length.
 - Validate stack effects for straight-line programs.
 - Validate stack effects across conditional branches.
 - Execute blink bytecode on a fake board and assert ordered GPIO operations.
