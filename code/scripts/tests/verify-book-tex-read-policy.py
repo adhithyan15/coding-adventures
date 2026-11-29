@@ -154,6 +154,61 @@ class BookReadPolicy(unittest.TestCase):
         self.assertNotIn(SENTINEL, observed, "the production PDF disclosed the sentinel")
         self.assertIn(REFUSED, (restricted / "book.log").read_text())
 
+    def test_bidi_contents_and_table_layout(self) -> None:
+        """Effective package hooks must retain the real book's warning budget."""
+
+        books = self.root / "bidi" / "books"
+        book = books / "sample" / "book"
+        book.mkdir(parents=True)
+        # Only the reviewed shared preamble and font DATA enter this static
+        # fixture; no authored chapter or executable materializer is imported.
+        source = ROOT / "code/learning/human-languages"
+        shutil.copy2(source / "_shared/visual.tex", book / "visual.tex")
+        shutil.copy2(
+            source / "_fonts/NotoNaskhArabic-Static.ttf",
+            book / "NotoNaskhArabic-Static.ttf",
+        )
+        (book / "book.tex").write_text(
+            r"""\documentclass[11pt,twoside]{book}
+\usepackage{fontspec}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\input{visual.tex}
+\usepackage{polyglossia}
+\setdefaultlanguage{english}
+\setotherlanguage{arabic}
+\newfontfamily\arabicfont[Path=./,Script=Arabic]{NotoNaskhArabic-Static.ttf}
+\begin{document}
+\tableofcontents
+\setcounter{chapter}{99}
+\chapter{BOOKSLAYOUTONE}
+\noindent
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule One & Two \\
+\midrule Hello & \textarabic{سلام} \\
+\bottomrule
+\end{tabularx}
+
+\setcounter{chapter}{999}
+\chapter{BOOKSLAYOUTTWO}
+\end{document}
+""",
+            encoding="utf-8",
+        )
+        manifest = self.root / "bidi-manifest.txt"
+        self.run_command(
+            ["bash", str(DRIVER), "--strict", f"--book-root={books}", f"--manifest={manifest}"],
+            ROOT,
+        )
+        self.assertEqual(manifest.read_text().splitlines(), [str(book.resolve())])
+        observed = self.pdf_text(book)
+        self.assertIn("BOOKSLAYOUTONE", observed)
+        self.assertIn("BOOKSLAYOUTTWO", observed)
+        self.assertRegex(observed, r"[\u0600-\u06ff]")
+        log = (book / "book.log").read_text(errors="replace")
+        for warning in ("Overfull ", "Underfull ", "Missing character:"):
+            self.assertFalse(warning in log, log[-6000:])
+
     def test_absolute_runner_path(self) -> None:
         self.assert_read_is_refused("absolute")
 
