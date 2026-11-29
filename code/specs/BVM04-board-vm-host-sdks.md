@@ -1,5 +1,10 @@
 # BVM04 - Board VM Host SDKs
 
+The first TypeScript host-client implementation is split into reviewable
+protocol/session slice [BVM04a](BVM04a-typescript-board-vm-client-03a.md) and
+deferred program/facade slice [BVM04b](BVM04b-typescript-board-vm-client-03b.md).
+03a does not provide upload, execution, or a complete hardware SDK.
+
 ## Overview
 
 Board VM is useful only if it feels natural from many programming languages.
