@@ -103,8 +103,20 @@ def record(case_id: str, operation: str, input_bytes: bytes, expected: str) -> s
     return f"{case_id}\t{operation}\t{hex_bytes(input_bytes)}\t{expected}\n"
 
 
-def payload_vector(case_id: str, operation: str, payload: bytes, error: str | None = None) -> str:
-    expected = f"error={error}" if error is not None else "round_trip"
+def payload_vector(
+    case_id: str,
+    operation: str,
+    payload: bytes,
+    error: str | None = None,
+    semantic: str | None = None,
+) -> str:
+    if error is not None:
+        expected = f"error={error}"
+    else:
+        if semantic is None:
+            raise ValueError(f"{case_id} has no independent semantic expectation")
+        output_operation = "error_payload" if operation == "error" else operation
+        expected = f"{output_operation}={semantic}"
     return record(case_id, operation, payload, expected)
 
 
@@ -377,7 +389,7 @@ def corpus_text() -> str:
     # from this Python serializer, not the Rust consumer under test.
     hello_ack = b"\x01" + text_field("luna-board") + text_field("bvm-runtime") + u32(0x1234ABCD) + u32(0x01020304) + u16(1024)
     lines.extend((
-        payload_vector("HELLO_ACK_V1", "hello_ack", hello_ack),
+        payload_vector("HELLO_ACK_V1", "hello_ack", hello_ack, semantic="1,6c756e612d626f617264,62766d2d72756e74696d65,305441741,16909060,1024"),
         payload_vector("HELLO_ACK_TRUNCATED", "hello_ack", hello_ack[:-1], "input_too_short"),
         payload_vector("HELLO_ACK_INVALID_UTF8", "hello_ack", b"\x01\x01\xff", "invalid_utf8"),
         payload_vector("HELLO_ACK_TRAILING", "hello_ack", hello_ack + b"\x00", "trailing_bytes"),
@@ -385,7 +397,7 @@ def corpus_text() -> str:
 
     capability = u16(0x7001) + b"\x01" + u16(0x0003) + text_field("program.ram_exec")
     lines.extend((
-        payload_vector("CAPABILITY_V1", "capability", capability),
+        payload_vector("CAPABILITY_V1", "capability", capability, semantic="28673,1,3,70726f6772616d2e72616d5f65786563"),
         payload_vector("CAPABILITY_TRUNCATED", "capability", capability[:-1], "input_too_short"),
         payload_vector("CAPABILITY_INVALID_UTF8", "capability", u16(0x7001) + b"\x01" + u16(3) + b"\x01\xff", "invalid_utf8"),
         payload_vector("CAPABILITY_TRAILING", "capability", capability + b"\x00", "trailing_bytes"),
@@ -393,7 +405,7 @@ def corpus_text() -> str:
 
     caps_header = text_field("board-x") + text_field("runtime-y") + u32(0x10000) + b"\x20\x10\x01\x00"
     lines.extend((
-        payload_vector("CAPS_HEADER_V1", "caps_header", caps_header),
+        payload_vector("CAPS_HEADER_V1", "caps_header", caps_header, semantic="626f6172642d78,72756e74696d652d79,65536,32,16,1,0"),
         payload_vector("CAPS_HEADER_TRUNCATED", "caps_header", caps_header[:-1], "truncated_uleb"),
         payload_vector("CAPS_HEADER_INVALID_BOOL", "caps_header", caps_header[:-2] + b"\x02\x00", "invalid_bool:2"),
         payload_vector("CAPS_HEADER_INVALID_UTF8", "caps_header", b"\x01\xff", "invalid_utf8"),
@@ -401,7 +413,7 @@ def corpus_text() -> str:
 
     program_begin = u16(7) + b"\x01" + u32(4096) + u32(0xDEADBEEF)
     lines.extend((
-        payload_vector("PROGRAM_BEGIN_V1", "program_begin", program_begin),
+        payload_vector("PROGRAM_BEGIN_V1", "program_begin", program_begin, semantic="7,1,4096,3735928559"),
         payload_vector("PROGRAM_BEGIN_TRUNCATED", "program_begin", program_begin[:-1], "input_too_short"),
         payload_vector("PROGRAM_BEGIN_UNSUPPORTED_FORMAT", "program_begin", u16(7) + b"\x02" + u32(4096) + u32(0), "unsupported_value:2"),
         payload_vector("PROGRAM_BEGIN_TRAILING", "program_begin", program_begin + b"\x00", "trailing_bytes"),
@@ -409,7 +421,7 @@ def corpus_text() -> str:
 
     program_chunk = u16(7) + u32(128) + byte_array(b"\x00\x01\x02\xFE")
     lines.extend((
-        payload_vector("PROGRAM_CHUNK_V1", "program_chunk", program_chunk),
+        payload_vector("PROGRAM_CHUNK_V1", "program_chunk", program_chunk, semantic="7,128,000102fe"),
         payload_vector("PROGRAM_CHUNK_TRUNCATED", "program_chunk", program_chunk[:-1], "input_too_short"),
         payload_vector("PROGRAM_CHUNK_TRUNCATED_LENGTH", "program_chunk", u16(7) + u32(128) + b"\x80", "truncated_uleb"),
         payload_vector("PROGRAM_CHUNK_TRAILING", "program_chunk", program_chunk + b"\x00", "trailing_bytes"),
@@ -417,14 +429,14 @@ def corpus_text() -> str:
 
     program_end = u16(7)
     lines.extend((
-        payload_vector("PROGRAM_END_V1", "program_end", program_end),
+        payload_vector("PROGRAM_END_V1", "program_end", program_end, semantic="7"),
         payload_vector("PROGRAM_END_TRUNCATED", "program_end", b"\x07", "input_too_short"),
         payload_vector("PROGRAM_END_TRAILING", "program_end", program_end + b"\x00", "trailing_bytes"),
     ))
 
     run_request = u16(7) + b"\x05" + u32(1000) + u32(250)
     lines.extend((
-        payload_vector("RUN_REQUEST_V1", "run_request", run_request),
+        payload_vector("RUN_REQUEST_V1", "run_request", run_request, semantic="7,5,1000,250"),
         payload_vector("RUN_REQUEST_TRUNCATED", "run_request", run_request[:-1], "input_too_short"),
         payload_vector("RUN_REQUEST_RESERVED_FLAGS", "run_request", u16(7) + b"\x08" + u32(1000) + u32(250), "reserved_flags:8"),
         payload_vector("RUN_REQUEST_TRAILING", "run_request", run_request + b"\x00", "trailing_bytes"),
@@ -432,14 +444,14 @@ def corpus_text() -> str:
 
     run_report_header = u16(7) + b"\x03" + u32(995) + u32(249) + b"\x02\x01\x00"
     lines.extend((
-        payload_vector("RUN_REPORT_HEADER_V1", "run_report_header", run_report_header),
+        payload_vector("RUN_REPORT_HEADER_V1", "run_report_header", run_report_header, semantic="7,3,995,249,2,1,0"),
         payload_vector("RUN_REPORT_HEADER_TRUNCATED", "run_report_header", run_report_header[:-1], "truncated_uleb"),
         payload_vector("RUN_REPORT_HEADER_UNSUPPORTED_STATUS", "run_report_header", u16(7) + b"\x05" + u32(0) + u32(0) + b"\x00\x00\x00", "unsupported_value:5"),
     ))
 
     store_program = u16(7) + b"\x02\x02"
     lines.extend((
-        payload_vector("STORE_PROGRAM_V1", "store_program", store_program),
+        payload_vector("STORE_PROGRAM_V1", "store_program", store_program, semantic="7,2,2"),
         payload_vector("STORE_PROGRAM_TRUNCATED", "store_program", store_program[:-1], "input_too_short"),
         payload_vector("STORE_PROGRAM_INVALID_POLICY", "store_program", u16(7) + b"\x02\x03", "unsupported_value:3"),
         payload_vector("STORE_PROGRAM_TRAILING", "store_program", store_program + b"\x00", "trailing_bytes"),
@@ -447,7 +459,7 @@ def corpus_text() -> str:
 
     error_payload = u16(4) + u16(12) + u16(7) + u32(0xFFFF_FFFF) + text_field("bad opcode")
     lines.extend((
-        payload_vector("ERROR_PAYLOAD_V1", "error", error_payload),
+        payload_vector("ERROR_PAYLOAD_V1", "error", error_payload, semantic="4,12,7,4294967295,626164206f70636f6465"),
         payload_vector("ERROR_PAYLOAD_TRUNCATED", "error", error_payload[:-1], "input_too_short"),
         payload_vector("ERROR_PAYLOAD_INVALID_UTF8", "error", u16(4) + u16(12) + u16(7) + u32(1) + b"\x01\xff", "invalid_utf8"),
         payload_vector("ERROR_PAYLOAD_TRAILING", "error", error_payload + b"\x00", "trailing_bytes"),
@@ -455,19 +467,25 @@ def corpus_text() -> str:
 
     pong_payload = u32(0xA1B2C3D4)
     lines.extend((
-        payload_vector("PONG_V1", "pong", pong_payload),
+        payload_vector("PONG_V1", "pong", pong_payload, semantic="2712847316"),
         payload_vector("PONG_TRUNCATED", "pong", pong_payload[:-1], "input_too_short"),
         payload_vector("PONG_TRAILING", "pong", pong_payload + b"\x00", "trailing_bytes"),
     ))
 
     values = (
-        ("UNIT", b"\x00"), ("BOOL_FALSE", b"\x01\x00"), ("BOOL_TRUE", b"\x01\x01"),
-        ("U8", b"\x02\xff"), ("U16", b"\x03\x34\x12"), ("U32", b"\x04\x78\x56\x34\x12"),
-        ("I16", b"\x05\x00\x80"), ("HANDLE", b"\x06\x34\x12"),
-        ("BYTES", b"\x07" + byte_array(b"\x00\xff")), ("STRING", b"\x08" + text_field("µ")),
+        ("UNIT", b"\x00", "unit"),
+        ("BOOL_FALSE", b"\x01\x00", "bool,0"),
+        ("BOOL_TRUE", b"\x01\x01", "bool,1"),
+        ("U8", b"\x02\xff", "u8,255"),
+        ("U16", b"\x03\x34\x12", "u16,4660"),
+        ("U32", b"\x04\x78\x56\x34\x12", "u32,305419896"),
+        ("I16", b"\x05\x00\x80", "i16,-32768"),
+        ("HANDLE", b"\x06\x34\x12", "handle,4660"),
+        ("BYTES", b"\x07" + byte_array(b"\x00\xff"), "bytes,00ff"),
+        ("STRING", b"\x08" + text_field("µ"), "string,c2b5"),
     )
-    for suffix, value_bytes in values:
-        lines.append(payload_vector(f"VALUE_{suffix}", "value", value_bytes))
+    for suffix, value_bytes, semantic in values:
+        lines.append(payload_vector(f"VALUE_{suffix}", "value", value_bytes, semantic=semantic))
     lines.extend((
         payload_vector("VALUE_UNSUPPORTED_TAG", "value", b"\x09", "unsupported_value:9"),
         payload_vector("VALUE_INVALID_BOOL", "value", b"\x01\x02", "invalid_bool:2"),

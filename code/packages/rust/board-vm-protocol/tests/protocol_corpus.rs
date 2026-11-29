@@ -6,8 +6,10 @@ use board_vm_protocol::{
     encode_capability_descriptor, encode_caps_report, encode_error_payload, encode_frame,
     encode_hello, encode_hello_ack, encode_ping, encode_pong, encode_program_begin,
     encode_program_chunk, encode_program_end, encode_run_report_header, encode_run_request,
-    encode_store_program, encode_stream_frame, encode_value, Frame, Hello, MessageType, Ping,
-    ProtocolError,
+    encode_store_program, encode_stream_frame, encode_value, CapabilityDescriptor,
+    CapsReportHeader, ErrorPayload, Frame, Hello, HelloAck, MessageType, Ping, Pong, ProgramBegin,
+    ProgramChunk, ProgramEnd, ProgramFormat, ProtocolError, RunReportHeader, RunRequest, RunStatus,
+    StoreProgram, Value,
 };
 use std::collections::HashSet;
 use std::vec;
@@ -120,13 +122,49 @@ fn parse_decimal(value: &str) -> u32 {
     value.parse().expect("u32 decimal field")
 }
 
+fn parse_u8(value: &str) -> u8 {
+    u8::try_from(parse_decimal(value)).expect("u8 semantic field")
+}
+
+fn parse_u16(value: &str) -> u16 {
+    u16::try_from(parse_decimal(value)).expect("u16 semantic field")
+}
+
+fn parse_bool(value: &str) -> bool {
+    match value {
+        "0" => false,
+        "1" => true,
+        _ => panic!("expected 0 or 1 boolean field, got {value}"),
+    }
+}
+
+fn parse_signed_i16(value: &str) -> i16 {
+    let parsed: i16 = value.parse().expect("i16 decimal field");
+    assert_eq!(
+        parsed.to_string(),
+        value,
+        "noncanonical signed integer: {value}"
+    );
+    parsed
+}
+
+fn decode_utf8_hex(encoded: &str) -> String {
+    String::from_utf8(decode_hex(encoded)).expect("expected UTF-8 semantic field")
+}
+
 fn parse_expected<'a>(case: &'a Case<'_>, operation: &str, expected_fields: usize) -> Vec<&'a str> {
     let prefix = format!("{operation}=");
     let expected = case
         .expected
         .strip_prefix(&prefix)
         .unwrap_or_else(|| panic!("{}: expected {prefix}..., got {}", case.id, case.expected));
-    let fields: Vec<_> = expected.split(';').next().unwrap().split(',').collect();
+    let (fields_text, suffix) = expected.split_once(';').unwrap_or((expected, ""));
+    assert!(
+        suffix.is_empty() || operation == "raw",
+        "{}: unexpected accepted-value suffix",
+        case.id
+    );
+    let fields: Vec<_> = fields_text.split(',').collect();
     assert_eq!(
         fields.len(),
         expected_fields,
@@ -172,28 +210,35 @@ fn check_error(actual: Result<(), ProtocolError>, case: &Case<'_>) {
     }
 }
 
-fn check_payload_bytes(case: &Case<'_>, encoded: &[u8], input: &[u8]) {
-    assert_eq!(
-        case.expected, "round_trip",
-        "{}: accepted payload expectation",
-        case.id
+fn check_payload_bytes(case: &Case<'_>, operation: &str, encoded: &[u8], input: &[u8]) {
+    assert!(
+        case.expected.starts_with(&format!("{operation}=")),
+        "{}: wrong semantic expectation for {operation}: {}",
+        case.id,
+        case.expected
     );
     assert_eq!(encoded, input, "{}: independent payload bytes", case.id);
 }
 
-macro_rules! payload_round_trip {
-    ($case:expr, $input:expr, $decode:path, $encode:ident) => {{
-        let value = match $decode($input) {
+macro_rules! payload_semantic_match {
+    ($case:expr, $input:expr, $operation:literal, $decode:path, $encode:ident, $expected:expr) => {{
+        let decoded = match $decode($input) {
             Ok(value) => value,
             Err(error) => {
                 check_error(Err(error), $case);
                 continue;
             }
         };
+        let expected = $expected;
+        assert_eq!(
+            decoded, expected,
+            "{}: independent semantic fields",
+            $case.id
+        );
         let mut encoded = vec![0; $input.len() + 16];
-        let length = $encode(&value, &mut encoded)
+        let length = $encode(&expected, &mut encoded)
             .unwrap_or_else(|error| panic!("{}: payload encode: {error:?}", $case.id));
-        check_payload_bytes($case, &encoded[..length], $input);
+        check_payload_bytes($case, $operation, &encoded[..length], $input);
     }};
 }
 
@@ -260,36 +305,85 @@ fn consumes_language_neutral_protocol_vectors() {
         }
 
         let mut raw = vec![0; input.len() + 16];
+        if case.expected.starts_with("error=") {
+            let actual = match case.operation {
+                "raw" => decode_frame(&input).map(|_| ()),
+                "frame" => decode_stream_frame(&input, &mut raw).map(|_| ()),
+                "hello" => decode_stream_frame(&input, &mut raw)
+                    .and_then(|frame| decode_hello(frame.payload).map(|_| ())),
+                "ping" => decode_stream_frame(&input, &mut raw)
+                    .and_then(|frame| decode_ping(frame.payload).map(|_| ())),
+                "hello_ack" => decode_hello_ack(&input).map(|_| ()),
+                "capability" => decode_capability_descriptor(&input).map(|_| ()),
+                "caps_header" => decode_caps_report_header(&input).map(|_| ()),
+                "program_begin" => decode_program_begin(&input).map(|_| ()),
+                "program_chunk" => decode_program_chunk(&input).map(|_| ()),
+                "program_end" => decode_program_end(&input).map(|_| ()),
+                "run_request" => decode_run_request(&input).map(|_| ()),
+                "run_report_header" => decode_run_report_header(&input).map(|_| ()),
+                "store_program" => decode_store_program(&input).map(|_| ()),
+                "error" => decode_error_payload(&input).map(|_| ()),
+                "pong" => decode_pong(&input).map(|_| ()),
+                "value" => decode_value(&input).map(|_| ()),
+                operation => panic!("{}: unsupported error operation {operation}", case.id),
+            };
+            check_error(actual, case);
+            continue;
+        }
         match case.operation {
-            "hello_ack" => payload_round_trip!(case, &input, decode_hello_ack, encode_hello_ack),
-            "capability" => payload_round_trip!(
-                case,
-                &input,
-                decode_capability_descriptor,
-                encode_capability_descriptor
-            ),
-            "program_begin" => {
-                payload_round_trip!(case, &input, decode_program_begin, encode_program_begin)
+            "hello_ack" => {
+                let fields = parse_expected(case, "hello_ack", 6);
+                let board_name = decode_utf8_hex(fields[1]);
+                let runtime_name = decode_utf8_hex(fields[2]);
+                let expected = HelloAck {
+                    selected_version: parse_u8(fields[0]),
+                    board_name: &board_name,
+                    runtime_name: &runtime_name,
+                    host_nonce: parse_decimal(fields[3]),
+                    board_nonce: parse_decimal(fields[4]),
+                    max_frame_payload: parse_u16(fields[5]),
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "hello_ack",
+                    decode_hello_ack,
+                    encode_hello_ack,
+                    expected
+                );
             }
-            "program_chunk" => {
-                payload_round_trip!(case, &input, decode_program_chunk, encode_program_chunk)
+            "capability" => {
+                let fields = parse_expected(case, "capability", 4);
+                let name = decode_utf8_hex(fields[3]);
+                let expected = CapabilityDescriptor {
+                    id: parse_u16(fields[0]),
+                    version: parse_u8(fields[1]),
+                    flags: parse_u16(fields[2]),
+                    name: &name,
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "capability",
+                    decode_capability_descriptor,
+                    encode_capability_descriptor,
+                    expected
+                );
             }
-            "program_end" => {
-                payload_round_trip!(case, &input, decode_program_end, encode_program_end)
-            }
-            "run_request" => {
-                payload_round_trip!(case, &input, decode_run_request, encode_run_request)
-            }
-            "store_program" => {
-                payload_round_trip!(case, &input, decode_store_program, encode_store_program)
-            }
-            "error" => {
-                payload_round_trip!(case, &input, decode_error_payload, encode_error_payload)
-            }
-            "pong" => payload_round_trip!(case, &input, decode_pong, encode_pong),
-            "value" => payload_round_trip!(case, &input, decode_value, encode_value),
             "caps_header" => {
-                let (header, remaining) = match decode_caps_report_header(&input) {
+                let fields = parse_expected(case, "caps_header", 7);
+                let board_id = decode_utf8_hex(fields[0]);
+                let runtime_id = decode_utf8_hex(fields[1]);
+                let expected = CapsReportHeader {
+                    board_id: &board_id,
+                    runtime_id: &runtime_id,
+                    max_program_bytes: parse_decimal(fields[2]),
+                    max_stack_values: parse_u8(fields[3]),
+                    max_handles: parse_u8(fields[4]),
+                    supports_store_program: parse_bool(fields[5]),
+                    capability_count: parse_decimal(fields[6]),
+                };
+                let (decoded, remaining) = match decode_caps_report_header(&input) {
                     Ok(decoded) => decoded,
                     Err(error) => {
                         check_error(Err(error), case);
@@ -297,17 +391,171 @@ fn consumes_language_neutral_protocol_vectors() {
                     }
                 };
                 assert_eq!(
+                    decoded, expected,
+                    "{}: independent CAPS header fields",
+                    case.id
+                );
+                assert_eq!(
                     remaining.remaining_len(),
                     0,
                     "{}: capabilities remaining",
                     case.id
                 );
                 let mut encoded = vec![0; input.len() + 16];
-                let length = encode_caps_report(&header, &[], &mut encoded)
+                let length = encode_caps_report(&expected, &[], &mut encoded)
                     .unwrap_or_else(|error| panic!("{}: CAPS report encode: {error:?}", case.id));
-                check_payload_bytes(case, &encoded[..length], &input);
+                check_payload_bytes(case, "caps_header", &encoded[..length], &input);
+            }
+            "program_begin" => {
+                let fields = parse_expected(case, "program_begin", 4);
+                let expected = ProgramBegin {
+                    program_id: parse_u16(fields[0]),
+                    format: ProgramFormat::from_u8(parse_u8(fields[1])).expect("expected format"),
+                    total_len: parse_decimal(fields[2]),
+                    program_crc32: parse_decimal(fields[3]),
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "program_begin",
+                    decode_program_begin,
+                    encode_program_begin,
+                    expected
+                );
+            }
+            "program_chunk" => {
+                let fields = parse_expected(case, "program_chunk", 3);
+                let bytes = decode_hex(fields[2]);
+                let expected = ProgramChunk {
+                    program_id: parse_u16(fields[0]),
+                    offset: parse_decimal(fields[1]),
+                    bytes: &bytes,
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "program_chunk",
+                    decode_program_chunk,
+                    encode_program_chunk,
+                    expected
+                );
+            }
+            "program_end" => {
+                let fields = parse_expected(case, "program_end", 1);
+                let expected = ProgramEnd {
+                    program_id: parse_u16(fields[0]),
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "program_end",
+                    decode_program_end,
+                    encode_program_end,
+                    expected
+                );
+            }
+            "run_request" => {
+                let fields = parse_expected(case, "run_request", 4);
+                let expected = RunRequest {
+                    program_id: parse_u16(fields[0]),
+                    flags: parse_u8(fields[1]),
+                    instruction_budget: parse_decimal(fields[2]),
+                    time_budget_ms: parse_decimal(fields[3]),
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "run_request",
+                    decode_run_request,
+                    encode_run_request,
+                    expected
+                );
+            }
+            "store_program" => {
+                let fields = parse_expected(case, "store_program", 3);
+                let expected = StoreProgram {
+                    program_id: parse_u16(fields[0]),
+                    slot: parse_u8(fields[1]),
+                    boot_policy: parse_u8(fields[2]),
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "store_program",
+                    decode_store_program,
+                    encode_store_program,
+                    expected
+                );
+            }
+            "error" => {
+                let fields = parse_expected(case, "error_payload", 5);
+                let message = decode_utf8_hex(fields[4]);
+                let expected = ErrorPayload {
+                    code: parse_u16(fields[0]),
+                    request_id: parse_u16(fields[1]),
+                    program_id: parse_u16(fields[2]),
+                    bytecode_offset: parse_decimal(fields[3]),
+                    message: &message,
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "error_payload",
+                    decode_error_payload,
+                    encode_error_payload,
+                    expected
+                );
+            }
+            "pong" => {
+                let fields = parse_expected(case, "pong", 1);
+                let expected = Pong {
+                    nonce: parse_decimal(fields[0]),
+                };
+                payload_semantic_match!(case, &input, "pong", decode_pong, encode_pong, expected);
+            }
+            "value" => {
+                let expected = match parse_expected(
+                    case,
+                    "value",
+                    if case.expected == "value=unit" { 1 } else { 2 },
+                )
+                .as_slice()
+                {
+                    ["unit"] => Value::Unit,
+                    ["bool", value] => Value::Bool(match *value {
+                        "0" => false,
+                        "1" => true,
+                        _ => panic!("invalid expected bool: {value}"),
+                    }),
+                    ["u8", value] => Value::U8(parse_u8(value)),
+                    ["u16", value] => Value::U16(parse_u16(value)),
+                    ["u32", value] => Value::U32(parse_decimal(value)),
+                    ["i16", value] => Value::I16(parse_signed_i16(value)),
+                    ["handle", value] => Value::Handle(parse_u16(value)),
+                    ["bytes", value] => Value::Bytes(&decode_hex(value)),
+                    ["string", value] => Value::String(&decode_utf8_hex(value)),
+                    _ => panic!("{}: malformed Value semantic expectation", case.id),
+                };
+                payload_semantic_match!(
+                    case,
+                    &input,
+                    "value",
+                    decode_value,
+                    encode_value,
+                    expected
+                );
             }
             "run_report_header" => {
+                let fields = parse_expected(case, "run_report_header", 7);
+                let expected = RunReportHeader {
+                    program_id: parse_u16(fields[0]),
+                    status: RunStatus::from_u8(parse_u8(fields[1])).expect("expected run status"),
+                    instructions_executed: parse_decimal(fields[2]),
+                    elapsed_ms: parse_decimal(fields[3]),
+                    stack_depth: parse_u8(fields[4]),
+                    open_handles: parse_u8(fields[5]),
+                    return_count: parse_decimal(fields[6]),
+                };
                 let (header, remaining) = match decode_run_report_header(&input) {
                     Ok(decoded) => decoded,
                     Err(error) => {
@@ -316,15 +564,20 @@ fn consumes_language_neutral_protocol_vectors() {
                     }
                 };
                 assert_eq!(
+                    header, expected,
+                    "{}: independent RUN report header fields",
+                    case.id
+                );
+                assert_eq!(
                     remaining.remaining_len(),
                     0,
                     "{}: returns remaining",
                     case.id
                 );
                 let mut encoded = vec![0; input.len() + 16];
-                let length = encode_run_report_header(&header, &mut encoded)
+                let length = encode_run_report_header(&expected, &mut encoded)
                     .unwrap_or_else(|error| panic!("{}: RUN report encode: {error:?}", case.id));
-                check_payload_bytes(case, &encoded[..length], &input);
+                check_payload_bytes(case, "run_report_header", &encoded[..length], &input);
             }
             "raw" => match decode_frame(&input) {
                 Ok(frame) => {
