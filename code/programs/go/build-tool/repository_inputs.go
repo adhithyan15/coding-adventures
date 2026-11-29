@@ -122,6 +122,8 @@ var (
 		"code/scripts/tfv.py",
 	}
 	ctCompareCorpusPaths              = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
+	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
+	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
 	historicalUnixFixturePath         = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath          = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath     = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -706,6 +708,14 @@ var (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// BVM09: the protocol integration test reads the canonical vectors, and the
+	// package BUILD checks the independent standard-library reference oracle.
+	{
+		name: "rust/board-vm-protocol", language: "rust",
+		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
+		matches: isBoardVMProtocolCorpusInput,
+		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
 	// Kiln export, and the legacy package cache key.
@@ -2501,6 +2511,10 @@ func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
 
+func isBoardVMProtocolCorpusInput(changed string) bool {
+	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
+}
+
 func isRustRiscvDmemReadyInput(changed string) bool {
 	for _, path := range rustRiscvDmemReadyPaths {
 		if changed == path {
@@ -2631,6 +2645,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/board-vm-protocol":
+		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
 	case "python/tls13-hkdf-label":
