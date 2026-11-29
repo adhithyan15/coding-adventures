@@ -188,22 +188,20 @@ export shell_escape
 openout_any=p
 export openout_any
 
-# NOT set here, and the omission is deliberate rather than an oversight:
+# Pin the read side too. `\openin` / `\read` do not need shell escape: under
+# TeX Live's default `a`, a chapter can typeset any readable runner file into
+# the uploaded PDF. Paranoid `p` refuses absolute, parent-traversal and dotfile
+# reads while retaining the configured local/package search paths.
 #
-#   openin_any   TeX Live ships `a` (any file). The READ side is a real
-#                exposure — the projected root derives from repository content
-#                and its chapters are repository content, so `\openin`/`\read`
-#                can pull an arbitrary readable file into
-#                the typeset PDF without needing `\write18` at all. `p` would
-#                close it, but `p` is also known to interfere with kpathsea
-#                package lookup, and MiKTeX ignores the variable outright (see
-#                the note above), so it cannot be verified on the authoring box
-#                — only by a full 23-book TeX Live run. Shipping an unverified
-#                `openin_any=p` would redden every book on a guess.
-#                Tracked separately; the mitigation in the meantime is upstream,
-#                by not handing the build a token to read: the workflow checks
-#                out with `persist-credentials: false` and publishes only from
-#                `main`.
+# The native policy suite observes both a permissive sentinel disclosure and
+# this real driver's refusal, even when the caller exports `openin_any=a`.
+# TeX may refuse a read and still exit zero, so the suite inspects PDF content
+# and the explicit EOF/refusal outcome rather than assuming an error status.
+# CI also compiles every real book, including isolated generated inputs, under
+# this setting. MiKTeX does not implement this kpathsea environment boundary;
+# this is a TeX Live control, not a cross-distribution filesystem sandbox.
+openin_any=p
+export openin_any
 
 FAILED=0
 COMPILED=0
@@ -297,10 +295,14 @@ compile_book() {
       echo "missing real compile input: $modality_input" >&2
       return 1
     fi
-    # The leading entry is track-specific; the trailing empty entry preserves
-    # kpathsea's standard search path. Any inherited TEXINPUTS remains after the
-    # isolated directory rather than being silently discarded.
+    # The leading entry is track-specific. Shared preambles request only a
+    # basename under paranoid reads, so expose the exact shared TeX directory
+    # rather than granting parent traversal or recursively searching the repo.
+    # The trailing empty entry preserves kpathsea's standard search path. Any
+    # inherited TEXINPUTS remains after the explicit roots rather than being
+    # silently discarded.
     local tex_input_dir="$COMPILE_INPUT_ROOT/$track/book"
+    local shared_input_dir="$BOOKS/_shared"
     local tex_input_separator=":"
     case "$(uname -s 2>/dev/null)" in
       MINGW*|MSYS*)
@@ -308,11 +310,12 @@ compile_book() {
         # semicolons, not colons, between search roots. Convert only the value
         # passed to TeX; the shell keeps using the POSIX path for its guards.
         tex_input_dir="$(cygpath -w "$tex_input_dir")" || return 1
+        shared_input_dir="$(cygpath -w "$shared_input_dir")" || return 1
         tex_input_separator=";"
         ;;
     esac
     ( cd "$book_dir" && \
-      TEXINPUTS="$tex_input_dir$tex_input_separator${TEXINPUTS:-}" \
+      TEXINPUTS="$tex_input_dir$tex_input_separator$shared_input_dir$tex_input_separator${TEXINPUTS:-}" \
       latexmk -norc -r "$RC" -xelatex \
         -interaction=nonstopmode -halt-on-error book.tex )
     return
