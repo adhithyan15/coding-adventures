@@ -39,9 +39,10 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		{Name: "perl/test-bootstrap", Language: "perl"},
 		{Name: "lua/historical_web", Language: "lua"},
 		{Name: "lua/test_bootstrap", Language: "lua"},
+		{Name: "elixir/historical_web", Language: "elixir"},
 	}
 	selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "all")
-	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true, "python/historical-web": true, "rust/historical-web": true, "typescript/historical-web": true, "ruby/historical_web": true, "c/historical-web": true, "cpp/historical-web": true, "csharp/historical-web": true, "fsharp/historical-web": true, "java/historical-web": true, "kotlin/historical-web": true, "perl/historical-web": true, "lua/historical_web": true}) {
+	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true, "python/historical-web": true, "rust/historical-web": true, "typescript/historical-web": true, "ruby/historical_web": true, "c/historical-web": true, "cpp/historical-web": true, "csharp/historical-web": true, "fsharp/historical-web": true, "java/historical-web": true, "kotlin/historical-web": true, "perl/historical-web": true, "lua/historical_web": true, "elixir/historical_web": true}) {
 		t.Fatalf("all-language vector selection = %v, err %v; want all historical-web packages", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
@@ -207,13 +208,14 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	packages[24].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/test-bootstrap"))
 	packages[25].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/historical_web"))
 	packages[26].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/test_bootstrap"))
+	packages[27].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/elixir/historical_web"))
 	graph, err := buildKilnLegacyGraph(packages, checkout)
 	if err != nil {
 		t.Fatalf("build Kiln graph: %v", err)
 	}
-	foundGo, foundRust, foundTypeScript, foundRuby, foundC, foundCPP, foundCSharp, foundFSharp, foundJava, foundKotlin, foundPerl, foundLua := false, false, false, false, false, false, false, false, false, false, false, false
+	foundGo, foundRust, foundTypeScript, foundRuby, foundC, foundCPP, foundCSharp, foundFSharp, foundJava, foundKotlin, foundPerl, foundLua, foundElixir := false, false, false, false, false, false, false, false, false, false, false, false, false
 	for _, node := range graph.Packages {
-		if node.Name != "go/historical-web" && node.Name != "rust/historical-web" && node.Name != "typescript/historical-web" && node.Name != "ruby/historical_web" && node.Name != "c/historical-web" && node.Name != "cpp/historical-web" && node.Name != "csharp/historical-web" && node.Name != "fsharp/historical-web" && node.Name != "java/historical-web" && node.Name != "kotlin/historical-web" && node.Name != "perl/historical-web" && node.Name != "lua/historical_web" {
+		if node.Name != "go/historical-web" && node.Name != "rust/historical-web" && node.Name != "typescript/historical-web" && node.Name != "ruby/historical_web" && node.Name != "c/historical-web" && node.Name != "cpp/historical-web" && node.Name != "csharp/historical-web" && node.Name != "fsharp/historical-web" && node.Name != "java/historical-web" && node.Name != "kotlin/historical-web" && node.Name != "perl/historical-web" && node.Name != "lua/historical_web" && node.Name != "elixir/historical_web" {
 			continue
 		}
 		if !reflect.DeepEqual(node.RepoInputs, []string{historicalWebVectorsPath}) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
@@ -241,11 +243,13 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 			foundKotlin = true
 		} else if node.Name == "perl/historical-web" {
 			foundPerl = true
-		} else {
+		} else if node.Name == "lua/historical_web" {
 			foundLua = true
+		} else {
+			foundElixir = true
 		}
 	}
-	if !foundGo || !foundRust || !foundTypeScript || !foundRuby || !foundC || !foundCPP || !foundCSharp || !foundFSharp || !foundJava || !foundKotlin || !foundPerl || !foundLua {
-		t.Fatalf("Kiln graph missing historical-web nodes: Go=%v Rust=%v TypeScript=%v Ruby=%v C=%v C++=%v C#=%v F#=%v Java=%v Kotlin=%v Perl=%v Lua=%v", foundGo, foundRust, foundTypeScript, foundRuby, foundC, foundCPP, foundCSharp, foundFSharp, foundJava, foundKotlin, foundPerl, foundLua)
+	if !foundGo || !foundRust || !foundTypeScript || !foundRuby || !foundC || !foundCPP || !foundCSharp || !foundFSharp || !foundJava || !foundKotlin || !foundPerl || !foundLua || !foundElixir {
+		t.Fatalf("Kiln graph missing historical-web nodes: Go=%v Rust=%v TypeScript=%v Ruby=%v C=%v C++=%v C#=%v F#=%v Java=%v Kotlin=%v Perl=%v Lua=%v Elixir=%v", foundGo, foundRust, foundTypeScript, foundRuby, foundC, foundCPP, foundCSharp, foundFSharp, foundJava, foundKotlin, foundPerl, foundLua, foundElixir)
 	}
 }
