@@ -65,8 +65,7 @@ impl Default for ByteBuffer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ByteBufferError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Value {
     #[default]
     Unit,
@@ -78,7 +77,6 @@ pub enum Value {
     Handle(Handle),
     Bytes(ByteBuffer),
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Handle {
