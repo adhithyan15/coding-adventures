@@ -80,3 +80,35 @@ HWEB_GO=/path/to/pinned/go/bin/go \
   /path/to/pinned/python/bin/python3.13 \
   code/packages/python/historical-web/verification/sat_http10_request_line.py
 ```
+
+## HWEB23 HTTP/1.0 status-line SAT and finite probe
+
+`sat_http10_status_line.py` bit-blasts the exact `HTTP/1.0 SP 3DIGIT SP
+reason CRLF` skeleton for reason lengths zero through three. It constrains the
+status to ASCII digits with a first digit from 1 through 5 (the profile's
+100–599 range), and reason octets to HT or `0x20..0xff` except DEL. The model
+checks valid empty and extension phrases, rejects NUL/LF/CR/DEL and code 600,
+and requires SAT witnesses after weakening the digit, class-range, or
+reason-octet guard. These are byte-language queries, not an unbounded proof of
+the Python source.
+
+The same script checks that the current module bytes match committed `HEAD`,
+then calls the public parser, encoder, and value constructor over all 1,000
+three-digit code spellings and all 256 one-byte reason values. Six composed
+phrase witnesses check preservation of empty, whitespace, HT, and high-byte
+phrases and rejection of embedded CR/LF. The package's native assurance suite
+separately owns the exhaustive 65,793 reason sequences of lengths zero through
+two.
+
+Run from the repository root with Python 3 and Go on `PATH`; set `HWEB_GO` to
+select a pinned Go executable:
+
+```sh
+GOTOOLCHAIN=local python3 \
+  code/packages/python/historical-web/verification/sat_http10_status_line.py
+```
+
+The run passed the bounded SAT queries and public finite replay: 1,000 code
+spellings, 256 reason octets, and six composed witnesses. The replay is finite
+source-linked conformance evidence; it does not establish behavior for every
+possible multi-byte reason phrase or prove equivalence to RFC 1945 in general.

@@ -27,8 +27,9 @@ validation guidance is [VER27](VER27-layered-validation-roadmap.md) and
    implementation; Go implements the same profile in [HWEB22](HWEB22-html2-paragraphs-go.md).
    [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866)
 4. **May 1996 — HTTP/1.0, RFC 1945.** RFC 1945 is an Informational RFC that
-   records HTTP/1.0 already in use. HWEB08 is a Python-only request-line
-   profile for one request line; headers and message bodies are later stages.
+   records HTTP/1.0 already in use. HWEB08 specifies a Python request-line
+   profile, and HWEB23 adds a Python status-line profile. Both consume one
+   exact line; headers and message bodies remain future profiles.
    [RFC 1945](https://www.rfc-editor.org/rfc/rfc1945)
 
 SGML is the framework for defining markup languages. The 1992 HTML archive and
@@ -104,8 +105,9 @@ Run the crate tests from the repository root with
 
 The shared HWEB00 corpus is
 [`historical-web-v1/vectors.json`](fixtures/historical-web-v1/vectors.json).
-The request-line and HTML 2.0 additions have separate corpora:
-[`historical-web-http10-request-line-v1/vectors.json`](fixtures/historical-web-http10-request-line-v1/vectors.json)
+The request-line, status-line, and HTML 2.0 additions have separate corpora:
+[`historical-web-http10-request-line-v1/vectors.json`](fixtures/historical-web-http10-request-line-v1/vectors.json),
+[`historical-web-http10-status-line-v1/vectors.json`](fixtures/historical-web-http10-status-line-v1/vectors.json)
 and [`historical-web-html2-paragraphs-v1/vectors.json`](fixtures/historical-web-html2-paragraphs-v1/vectors.json).
 Each HWEB00 port below has its own implementation and replays the shared
 vectors.
@@ -139,11 +141,14 @@ contracts are [HWEB06](HWEB06-html2-paragraph-slice.md) and
 [HWEB22](HWEB22-html2-paragraphs-go.md). HWEB06 accepts simple `P` and `H1`
 tags with text content and the optional paragraph end tag.
 
-HWEB08 remains Python-only: its implementation is
+HWEB08 and HWEB23 are Python-only HTTP/1.0 slices. The HWEB08 implementation is
 [`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py),
-with contract [HWEB08](HWEB08-http10-request-line.md). It accepts a closed
-method and ASCII path subset on one exact HTTP/1.0 request line. The
-18-language matrix above covers HWEB00.
+with contract [HWEB08](HWEB08-http10-request-line.md); it accepts a closed
+method and ASCII path subset on one exact HTTP/1.0 request line. HWEB23 parses
+one exact HTTP/1.0 status line using
+[`http10_status_line.py`](../packages/python/historical-web/src/historical_web/http10_status_line.py),
+with contract [HWEB23](HWEB23-http10-status-line.md). The 18-language matrix
+above covers HWEB00.
 
 ## Other host targets and bounded next steps
 
@@ -165,6 +170,7 @@ parser target is planned. The existing [`html-parser`](../packages/rust/html-par
 implements Venture's modern browser rules.
 
 Next historical changes stay in small, versioned profiles: extend the HTML
-track with individually scoped RFC 1866/SGML rules, and specify HTTP/1.0 status
-lines, headers, and body framing in separate steps. Host feasibility findings
-above come from bounded scratch runs and guide the next implementation step.
+track with individually scoped RFC 1866/SGML rules, and add HTTP/1.0 headers
+and body framing in separate steps after the HWEB23 status-line slice. Host
+feasibility findings above come from bounded scratch runs and guide the next
+implementation step.

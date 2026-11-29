@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Add the strict HTTP/1.0 status-line profile with byte-preserving reason
+  phrases and typed immutable results.
+
 ## 0.3.0
 
 - Add the versioned HTTP/1.0 request-line subset with exact framing, three
