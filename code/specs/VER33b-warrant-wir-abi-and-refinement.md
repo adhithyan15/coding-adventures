@@ -150,6 +150,18 @@ entry. Neither link may narrow, filter, downcast, wrap, or silently select repre
 inputs. A host `u16` or `int` embedded into model `U8` fails at 256 unless the checked
 source signature is narrower; the binding's Warrant type shrinks neither domain.
 
+ADL-020.2 report v1 specializes this obligation to one fixed profile `q`. The signed,
+closed model binding `B` and selected WIR interpretation must identify `q`; `run` is
+regenerated from the exact signed WIR semantics in the `adl` role. If a profile selects a
+distinct interpretation, that exact selection is bound by `B` and the expected goal; the
+report row itself never selects alternate semantics. The verifier regenerates the
+profile-specialized `Refines` goal and requires the checked theorem type to equal it. The
+report's sole `subject-profile` field echoes that `q`, but does not create
+the specialization. If `B` is only a generic multi-profile binding, or the regenerated
+goal and checked type do not bind `q`, v1 refuses; each profile needs its own signed and
+checked goal. The profile restriction does not shrink the parameter domain in the formula
+above.
+
 `∃ n` makes execution step-bounded per input, while requiring an actual matching terminal
 status. It is not a fuel-exhaustion success case: if `run n` remains `running`, the
 conjunct is false. `stuck`, undefined behavior, and unrelated traps never witness the
@@ -277,8 +289,8 @@ The certificate's binding tuple is:
  signed ordered base (role, digest) sequence and base-environment digest,
  sign-off digest and the exact unambiguous principal authenticated against current
  allowed_signers and detached signature,
- exact model, ABI descriptor term, WIR program, FnId entry, mode and complete nonempty
- quantified profile set,
+ exact model, ABI descriptor term, WIR program, FnId entry, mode and one fixed quantified
+ profile,
  exact ordered proof-side and claim-file digests and full environment digest,
  kernel, reader and rules identities,
  verifier-derived transitive declaration and assumption footprint)
@@ -301,26 +313,28 @@ declarations happen to parse in that role.
 
 Until VER32's open Q9 changes the role map, this report follows its current rule: the WIR
 semantics file has role `adl`, and the program-by-value constant is in the single `model`
-file. The report adds no `wir` or `program` role. The WIR identity is the exact binding CTE
-of the value of that model constant, paired with its exact name encoding and the model
-file's signed digest; it is not a separately invented WIR-file role or an opaque digest
-provided by the producer.
+file. Generic ADL-WIR vocabulary remains in the signed ADL layer. The concrete ABI binding
+`B` is a closed, checked PIF `def` in the signed `model` file, after the model types and
+definitions it uses; its value has no free variables and refers only to earlier checked
+names. It adds no `wir` or `program` role. This permits `B` to mention model-specific types
+without making generic ADL vocabulary depend on a later model file.
 
-The ABI binding `B` is the value of the exact checked PIF `def` declaration in the signed
-`adl` ABI-encoding file, as selected by the gate's binding rules and used to regenerate
-the expected obligation. Its identity is `(adl role, signed file digest, declaration name
-encoding, complete binding CTE of the value, binding CTE of the declared type)`. The v1
-report carries the name, exact value CTE bytes, and type CTE digest; the file digest and
-PIF check bind the complete declaration. If the signed input is not this single checked
-term, or selection is ambiguous, no v1 report is emitted. A short name, display printer
-output, producer-supplied hash, or reconstructed descriptor is never an identity.
+The identity of concrete `B` is `(model role, signed model-file digest, declaration name
+encoding, complete binding CTE of its value, binding CTE of its declared type)`. The v1
+report carries the name, exact value CTE bytes, and type CTE digest; the signed file digest
+and PIF check bind the complete declaration. `B` contains no digest of the model file that
+contains it, so there is no self-reference; the gate derives the file digest after loading
+and checking the signed base. The selected concrete declaration must be unique and follow
+all declarations used by its type and value. A short name, display printer output,
+producer-supplied hash, or reconstructed descriptor is never an identity.
 
 The selected entry is VER25's `FnId`: a canonical natural index into the exact checked
-`Program.functions` array. The verifier checks the index is in range and derives the
-selected function's signature from that array element. An exported source name may map to
-this index only through the independently checked export map; a PIF declaration name does
-not select the WIR entry. The complete program value CTE binds the `Program.functions`
-contents, and the signature CTE is recomputed from the selected function.
+`Program.functions` array. The verifier checks the index is in range and inspects that
+function's actual ordered parameter types and result type against `B` and the regenerated
+goal. An exported source name may map to this index only through the independently checked
+export map; a PIF declaration name does not select the WIR entry. The complete program
+value CTE binds `Program.functions`; `FnId` plus that program identity selects the actual
+signature, so v1 adds no separate signature digest.
 
 The `mode` is part of the regenerated goal, not an option chosen by the certificate
 producer. `wir-refinement` means exactly the §5 WIR-level theorem for a bound `(P,e,m,B)`.
@@ -330,12 +344,11 @@ bytes require a separately reviewed v2. A WIR theorem is never promoted to sourc
 equivalence by changing a field.
 
 PIF's `profile "…"` header remains a producer label (VER32 §8.1); it has no authority over
-the source-language profile, the target profile set, or `Src.*` identity. The report's
-`subject-profile` rows are regenerated from the exact signed descriptor and the theorem's
-quantified domain. They must be nonempty and cover every profile for which this descriptor
-claims support; the verifier derives eligibility and cannot accept a profile the ABI or
-WIR semantics does not implement. A different producer label cannot repair a mismatch in
-those inputs.
+the single target profile or any `Src.*` identity. Each v1 report covers exactly one fixed profile:
+`B`, its interpretation, and the regenerated goal must all be specialized to the single
+`subject-profile` row. The verifier derives eligibility and refuses an unsupported profile.
+A different producer label cannot repair a mismatch. Other profiles require their own
+separately regenerated and checked goal/report; a row list never claims coverage of a set.
 
 ## 11. Canonical verifier-derived report encoding
 
@@ -364,24 +377,23 @@ kernel <crate> <semver> <40-lower-hex-commit>
 reader <crate> <semver> <40-lower-hex-commit>
 model <name-encoding-hex> sha256:<64-lower-hex-type-cte>
 abi <name-encoding-hex> <binding-cte-hex> sha256:<64-lower-hex-type-cte>
-entry-fnid <canonical-nat> sha256:<64-lower-hex-signature-cte>
+entry-fnid <canonical-nat>
 wir-program <name-encoding-hex> sha256:<64-lower-hex-value-cte>
 subject-profile-count <canonical-nat>
 subject-profile <profile-id>
 support-count <canonical-nat>
 support <claim-id> <support-kind> sha256:<64-lower-hex-goal-cte> sha256:<64-lower-hex-type-cte>
 dependency-count <canonical-nat>
-dependency <claim-id> <role> sha256:<64-lower-hex-file> <kind> <name-encoding-hex> sha256:<64-lower-hex-type> <axiom-class-or-dash> <bucket-or-dash>
-derived-count <canonical-nat>
-derived <claim-id> <role> sha256:<64-lower-hex-file> <owner-name-encoding-hex> <family-index> <derived-kind> <name-encoding-hex> sha256:<64-lower-hex-type> <rhs-cte-digest-or-dash>
+dependency <claim-id> <loaded-file-index> <role> sha256:<64-lower-hex-file> <kind> <name-encoding-hex> sha256:<64-lower-hex-type> <axiom-class-or-dash> <bucket-or-dash>
 end
 ```
 
 The shown field order is normative. In v1, `mode` is exactly `wir-refinement` and
 `proof-role` is exactly `proof` or `claim`; there is no source-subject field. `role` is a
-VER32 §3.9 role; `kind` is exactly one of the seven checked PIF record-kind tokens `axiom`,
-`def`, `theorem`, `opaque`, `inductive`, `quot`, or `prim` (`goal` is not a declaration
-kind). `support-kind` is exactly `witness`, `total`, or `mono`; it names an independently
+VER32 §3.9 role; `kind` is exactly one of the seven checked environment kinds `axiom`,
+`definition`, `theorem`, `opaque`, `inductive`, `constructor`, or `recursor` (`prim` is a
+role annotation on an existing name, `quot` is an operation, and neither is a kind).
+`support-kind` is exactly `witness`, `total`, or `mono`; it names an independently
 regenerated prerequisite goal, never an assertion supplied by the producer.
 `name-encoding-hex` is lowercase hex of the
 exact VER32 §3.6 `name` nonterminal bytes. `binding-cte-hex` is a complete binding CTE
@@ -391,23 +403,37 @@ hex digits; commit ids have exactly 40 lowercase hex digits. A `canonical-nat` i
 nonzero decimal without a leading zero.
 
 For `abi`, `binding-cte-hex` is the complete binding CTE of `B`'s value, and its digest
-field is the type CTE digest for the same signed declaration. `entry-fnid` is a zero-based
-index into `Program.functions`; it is not a declaration name. The associated signature
-digest is recomputed from that selected function in the checked program.
+field is the type CTE digest for the same signed model declaration. `entry-fnid` is a
+zero-based index into `Program.functions`; it is not a declaration name. The verifier
+checks that function's actual ordered parameter types and result type directly against `B`
+and the regenerated goal; v1 contains no separate signature field.
 
 All other unquoted scalar tokens are single ASCII tokens with no whitespace or escaping.
 `crate` is the exact Cargo package identifier recorded by the running checker, and
 `semver` is its exact canonical SemVer version (including prerelease/build components when
 present); the report writer never normalizes either value.
 `claim-id` uses VER32 §4.2 rule R-GOL-3; `profile-id` uses VER32's `FIDENT` grammar and
-must be a member of the descriptor's signed profile set. `axiom-class` is the exact VER13
-assumption id, or `kernel.logic.consistent` for a pinned kernel-logic axiom; `bucket` is
-exactly `a`, `b`, or `c` as in VER31. Both are `-` for non-axioms. `derived-kind` is one
-of `constructor`, `recursor`, `casesOn`, `below`, `brecOn`, `projection`, or `ruleRhs`, as
-applicable to the checked environment. `family-index` is a zero-based canonical natural;
-`rhs-cte-digest-or-dash` is the SHA-256 of the binding CTE of the exact rule RHS for
-`ruleRhs`, and `-` for other derived kinds. These source grammars
-are reused byte-for-byte, so a future change to one requires a separately reviewed report
+is one fixed profile for this report. `loaded-file-index` is the zero-based index in the
+complete `Loaded.files` order, including signed base, E7 proof-side files, and claim file.
+For a kernel-derived constructor or recursor, it is the index of the owning inductive
+declaration's containing file in `Loaded.files`.
+`axiom-class` is the exact VER13 assumption id, or `kernel.logic.consistent` for a pinned
+kernel-logic axiom; `bucket` is exactly `a`, `b`, or `c` as in VER31. Both are `-` for
+non-axioms.
+The `Loaded.files` sequence is ordered exactly as VER32 E1, E7 and E8 load the chain. The
+dependency rows use that complete index for deterministic ordering; they are not sorted by
+signed-base position alone. The seven kind tokens name checked environment entries:
+`definition` includes ordinary definitions such as `casesOn`, `below`, and `brecOn`;
+constructors and recursors are kernel-derived entries. A `quot` record is an operation,
+not a kind; its resulting checked environment entries use their actual kinds. `Proj` is
+an expression form, and `RecRule` is a computation-rule record embedded in a recursor, not
+a named declaration.
+Dependency traversal follows a `Proj` through its operand and owning structure, and follows
+a `RecRule` through its constructor, `num_fields`, RHS, and legal inductive family owner.
+`prim` metadata annotates an existing name and does not create a dependency kind. These
+rules reuse the checked environment's exact kinds and do not invent report-only
+declarations. A future change to
+these mappings requires a separately reviewed report
 version if it changes accepted report bytes. `authenticated-principal-bytes-hex` is the
 lowercase hex of the exact sole nonempty principal output line returned by the current
 VER31 §13.1 `ssh-keygen -Y find-principals`/verify workflow using the current trusted
@@ -427,26 +453,26 @@ authenticate a sign-off.
 There is exactly one of each scalar field shown, in the displayed order, and no unknown
 field. Each counted sequence has exactly its stated number of rows and is non-duplicated
 under its governing key. Subject-profile ids are nonempty and unique, sorted bytewise, and
-come from the signed semantics that define the quantified profile domain. The count MUST
-be positive, and the rows MUST equal the complete supported profile set; empty or partial
-sets refuse. They are not copied from PIF producer labels. Support rows are sorted by
-support kind, then claim id. Dependency and derived rows are grouped with the root claim
-first, followed by support rows in that order; within each claim they sort by signed-chain
-position, then decoded VER32 name-encoding bytes (derived rows additionally sort by family
-index and derived kind). No declaration can appear twice within a claim's footprint.
+come from `B` and the regenerated goal. The count MUST equal one; empty or multiple rows
+refuse. This v1 report covers exactly that one profile, not the descriptor's profile set.
+Other profiles require their own signed, regenerated, and checked goals and reports. The
+profile is not copied from a PIF producer label. Support rows are sorted by
+support kind, then claim id. Dependency rows are grouped with the root claim
+first, followed by support rows in that order; within each claim they sort by
+`Loaded.files` index, then decoded VER32 name-encoding bytes. No declaration can appear
+twice within a claim's footprint.
 
 For `wir-refinement`, `wir-program` names the program-by-value constant in the signed
 `model` file and carries the SHA-256 of the exact binding CTE of its value. The checked
 value is the WIR program; the signed base also binds the WIR semantics under the current
-`adl` role. `entry-fnid` is the selected numeric index in that exact program, and the
-signature digest is derived from `Program.functions[FnId]`. Source-equivalence is not
+`adl` role. `entry-fnid` is the selected numeric index in that exact program. Source-equivalence is not
 representable in v1; ADL-030 must define whole-artifact identity before a separately
 reviewed v2 can add it.
 
 Report v1 has its own gate-owned resource policy, distinct from PIF wire validity: any
 encoder or decoder caps total report wire bytes (including hex expansion) at 64 MiB;
-before hex conversion, each binding CTE field is capped at 1 MiB; and all `support`,
-`dependency`, and `derived` rows together are capped at 1,000,000. The verifier checks CTE
+before hex conversion, each binding CTE field is capped at 1 MiB; and all `support` and
+`dependency` rows together are capped at 1,000,000. The verifier checks CTE
 sizes and decoder wire size before allocating expanded fields, stages the complete report
 under these aggregate byte and row caps, then atomically publishes it only after all
 checks succeed. Exhaustion refuses report
@@ -477,9 +503,9 @@ reported as verified.
 | `authenticated-principal-bytes-hex` | Run `ssh-keygen -Y find-principals` and `-Y verify -n coding-adventures-statement` against the current VER31-trusted allowed_signers file and detached signature; require exactly one nonempty output line | No match, multiple lines, malformed output, stale allow-list, or failed signature; a prior report's principal is never authority |
 | `proof`, `environment` | Hash each exact E7 proof/claim byte sequence; check imports and fold the full environment after the base | Changed or missing proof bytes, claim not last, claim imports differ, or full fold mismatch |
 | `rules`, `check-profile`, `kernel`, `reader` | Run all PIF checks and ADL goal-binding/refinement checks with the exact signed rules digest and sign-off `profile adl|plain`; record the runtime identities that actually checked the proof | Unavailable, withdrawn, mismatched or unrecorded identity; `plain` is not permission to skip ADL checks; a producer-supplied identity is never sufficient |
-| `model`, `abi`, `entry-fnid`, `wir-program`, `subject-profile` | Resolve the exact signed terms; select the in-range `FnId` in `Program.functions`; derive its signature; regenerate the typed `Matches`/`Refines` obligation over the complete nonempty profile set | Same name with another type or role, another program-value CTE or signed file, out-of-range `FnId`, different selected signature, omitted target profile, producer-label substitution, or domain shrink |
+| `model`, `abi`, `entry-fnid`, `wir-program`, `subject-profile` | Resolve the exact signed terms; select the in-range `FnId` in `Program.functions`; inspect its actual ordered parameter types and result type; regenerate the typed `Matches`/`Refines` obligation for the one fixed profile | Same name with another type or role, another program-value CTE or signed file, out-of-range `FnId`, reordered/mismatched parameter or result types, producer-label substitution, or domain shrink |
 | `support` | Independently regenerate each required witness/`.total`/`.mono` goal from the exact model, sign-off goal set and current measure policy; check each theorem's own type and dependency closure | Missing, extra, duplicate or wrong-kind support goal; helper name without its signed goal and checked theorem; inferred support from root theorem footprint |
-| `dependency`, `derived` | Recompute each root/support theorem's own transitive closure from its type and proof value, including self, over the full loaded chain; include owning inductive blocks and reached kernel-derived members | Missing, extra, duplicate or unresolvable dependency; omitted generated constructor/recursor/projection/rule RHS; broken family grouping; footprint digest without actual rows; unregistered or missing assumption |
+| `dependency` | Recompute each root/support theorem's own transitive closure from its type and proof value, including self, over the full loaded chain; include owning inductive blocks and reached kernel-derived members | Missing, extra, duplicate or unresolvable dependency; omitted constructor/recursor or owning family; skipped projection/rule RHS dependency; broken family grouping; footprint digest without actual rows; unregistered or missing assumption |
 
 The `dependency` rows retain each actual proof footprint, not just a summary hash. Derive
 the closure separately for the root claim and for every support goal, from each checked
@@ -490,16 +516,17 @@ claim, role, file digest, checked kind, name, and type. For every axiom, `axiom-
 `bucket` are the gate's current registry/catalogue result; neither is inferred from a
 prior report. Non-axioms carry `-` in both fields.
 
-When closure reaches a kernel-derived constructor, recursor, `casesOn`, `below`, `brecOn`,
-projection, or rule RHS, it includes the owning-file inductive block and emits `derived`
-rows for the entire legally checked family group, including the reached derived member.
-`owner-name` and zero-based `family-index` identify each type within that exact checked
-block; `derived-kind`, name, and type come from the kernel environment, while a `ruleRhs`
-row also binds its exact RHS CTE digest (other derived kinds use `-` there). The verifier
-checks the complete legal family group and its declaration order under VER32 §3.3; a
-producer cannot split a mutual group or invent a derived member. This footprint rule
-traverses references to generated members but does not treat legal kernel inductive
-recursion as a composition cycle.
+When closure reaches a kernel-derived constructor or recursor, it includes that checked
+environment entry and its owning-file inductive block. `casesOn`, `below`, and `brecOn`
+are ordinary definitions and appear as `definition`. `Proj` is an expression traversed by
+the proof-footprint walk, not a report row; it traverses its operand and adds its owning
+structure's inductive block and family. `RecRule{ctor,num_fields,rhs}` is a computation-rule
+record embedded in a recursor, not a named declaration; the footprint walk adds the
+constructor, traverses the RHS, and adds the owning inductive block. The verifier
+validates the complete legal family group and its declaration order under VER32 §3.3;
+family members are dependencies in their own right with kind `inductive`, `constructor`,
+or `recursor`. It never creates `casesOn`/projection/rule-RHS pseudo-declarations, splits
+a mutual group, or treats legal inductive recursion as a composition cycle.
 
 The gate MUST compare every root and support closure with all emitted rows; it cannot
 accept an empty or shorter producer list. The axiom footprint is the subset of each
@@ -537,7 +564,7 @@ but that reference cannot discharge any target theorem or dependency.
 When two checked claims use the same base, their proofs can be composed only if each
 target goal appears in its own authenticated sign-off and each reused proof is checked
 again as a theorem under that target's exact instantiation. A proof from one claim does
-not inherit the other claim's `model`, ABI, WIR program, entry, profile set or mode. A
+not inherit the other claim's `model`, ABI, WIR program, entry, fixed profile or mode. A
 proof-side helper may be reused only as an E7 declaration reloaded and checked under the
 same role sequence; the goal theorem and its goal record remain in the final claim file.
 
@@ -555,7 +582,7 @@ goal's dependency rows with its checked axiom class and VER31 bucket.
 
 A certificate from a different base is not a seal that can be substituted into the
 current proof. Any changed base digest, role, ordering, ABI descriptor, model declaration,
-WIR digest, entry/signature, semantics profile set, or expected theorem type requires a
+WIR digest, entry/FnId, fixed profile, or expected theorem type requires a
 fresh replay and a fresh certificate projection. If only the sign-off's goal set differs
 while the base vector is identical, the target goal still needs its own valid signature
 and aggregate entry; no previous `verified` flag transfers. No prior report or cross-run
@@ -598,8 +625,9 @@ goals and evidence; the report cannot promote one.
 | Claim PIF proves the regenerated `Refines_B(P,e,m)` CTE; authenticated sign-off binds that exact goal and ordered base; the model constant's value CTE, `adl` semantics, descriptor, entry and rules match; dependency closure is complete | Emit `wir-refinement` report after actual kernel recheck; label it WIR-level only |
 | Same theorem name but different instantiated entry, model type, ABI descriptor or mode | Refuse: the exact theorem type or bound declaration identity differs |
 | PIF header producer label says `native`, while the signed descriptor and theorem quantify `rocq` | Use the signed descriptor's semantics; the label changes no identity or authority |
-| `entry` names a PIF declaration, but the checked program's `FnId` is index 2 in `Program.functions` | Resolve the signed export map to index 2, check it is in range, and derive the signature from that exact function; a declaration name alone is refused |
-| Signed ABI descriptor or WIR program has no supported target profiles, or the report lists only one of a larger supported set | Refuse: profile set is empty or incomplete; neither producer labels nor a narrowed report set may change eligibility |
+| `entry-fnid` is 2 and checked `Program.functions[2]` has ordered parameters `(U8, Bool)` and result `U8` matching the specialized `B` and goal | Accept only for this exact program, numeric index, ordered types, and fixed profile; a PIF declaration name does not select the function |
+| One goal/report is presented as covering multiple profiles, or its single profile disagrees with `B` or the regenerated goal | Refuse the multi-profile claim or mismatch; issue separate signed, regenerated goals and reports for each profile |
+| The v1 report has an empty `subject-profile` | Refuse: the v1 report requires exactly one supported fixed profile |
 | Correct base fold but one `base model` file is labelled `library`, or role rows are reordered | Refuse: the authenticated sign-off role vector differs, even if the fold is equal |
 | `pif:sha256` points to a replaced claim file, or `environment` covers a different E7 proof chain | Refuse after byte-hash or full-environment recomputation |
 | A certificate record contains an unknown field, duplicate `mode`, unknown version, uppercase digest or extra trailing bytes | Refuse; do not ignore, normalize or partially parse it |
@@ -607,7 +635,7 @@ goals and evidence; the report cannot promote one.
 | Reused helper proof has the same name but another signed base, role, type or dependency closure | Refuse substitution; reload and kernel-check under the exact target base |
 | Two otherwise valid certificate records depend on each other through helper theorems | Refuse the cycle before composition |
 | A v1 record requests `source-equivalence`, or a consumer treats a WIR report as a source report | Refuse the unknown v1 mode/version; never fall back or convert WIR evidence into source evidence |
-| A reached constructor/recursor belongs to a legal mutual inductive block, but the report splits its owner group or omits the derived member | Refuse: report must bind the owning checked block, complete legal family grouping and reached derived entries |
+| A reached constructor/recursor belongs to a legal mutual inductive block, but the dependency closure omits the owner/group or changes its family order | Refuse: the checked closure retains the owning block and valid family grouping; there is no separate derived-declaration table |
 | PIF is valid but CTE conversion exceeds 1 MiB, the staged report exceeds 64 MiB, or row count exceeds 1,000,000 | Refuse report projection atomically; preserve the independent PIF validity result and emit no partial report |
 | Principal lookup now returns two allowed principals, the signer was revoked, or the current allow-list differs from a cached result | Refuse after current authentication; prior principal/report/cache data is not authority |
 | A `plain` sign-off profile is used to skip ADL goal checks, or `.total`/`.mono` is inferred from the root theorem closure | Refuse; all ADL checks and independent support-goal checks still apply |
