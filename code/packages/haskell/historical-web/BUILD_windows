@@ -1,2 +1,4 @@
-REM # build-tool: deps =
+REM # build-tool: deps = haskell/test-bootstrap
 cabal test all
+if errorlevel 1 exit /b %errorlevel%
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-coverage.ps1

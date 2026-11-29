@@ -3,12 +3,14 @@ module Main (main) where
 import Data.Array (elems)
 import qualified Data.ByteString as B
 import HistoricalWeb
+import Assurance (runAssurance)
 
 check :: (Eq a, Show a) => String -> a -> a -> IO ()
 check label actual expected = if actual == expected then pure () else error (label ++ ": got " ++ show actual ++ ", expected " ++ show expected)
 
 main :: IO ()
 main = do
+  runAssurance
   let address = B.pack [47,120]
   check "request encoder" (encodeHttp09Request address) (Right (B.pack [71,69,84,32,47,120,13,10]))
   check "request parser" (parseHttp09Request (B.pack [71,69,84,32,47,120,10])) (Right address)
