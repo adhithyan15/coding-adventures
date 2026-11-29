@@ -10,6 +10,29 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 )
 
+func historicalWebGraphFixtureTempDir(t *testing.T, checkout string) string {
+	t.Helper()
+
+	// Keep ordinary hosts' temporary files outside the source tree. Windows
+	// runners can put TempDir and the checkout on different volumes, where
+	// filepath.Rel cannot describe the synthetic package path.
+	tempDir := t.TempDir()
+	if _, err := filepath.Rel(checkout, tempDir); err == nil {
+		return tempDir
+	}
+
+	root, err := os.MkdirTemp(checkout, ".historical-web-graph-fixture-")
+	if err != nil {
+		t.Fatalf("create same-volume historical-web fixture: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Errorf("remove temporary historical-web fixture: %v", err)
+		}
+	})
+	return root
+}
+
 func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "python/historical-web", Language: "python"},
@@ -168,15 +191,7 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	}
 
 	checkout := toolchainFixtureRepoRoot(t)
-	twigVMRoot, err := os.MkdirTemp(checkout, ".historical-web-fixture-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(twigVMRoot); err != nil {
-			t.Errorf("remove temporary historical-web fixture: %v", err)
-		}
-	})
+	twigVMRoot := historicalWebGraphFixtureTempDir(t, checkout)
 	packages[0].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/python/historical-web"))
 	packages[1].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/go/historical-web"))
 	packages[2].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/historical-web"))

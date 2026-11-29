@@ -9,8 +9,8 @@ The historical-web graph tests passed on Linux but failed on Windows because
 and graph root were on `D:`. `filepath.Rel` correctly returns an error across
 volumes, so the graph builder rejected those fixture paths.
 
-When a test passes synthetic package paths to a graph rooted at the repository,
-create those temporary packages with `os.MkdirTemp(repoRoot, ...)` and remove
-them with `t.Cleanup`. Keep the containment and relative-path checks intact;
-make the fixture share the root's volume instead of weakening production path
-validation.
+Create the ordinary temporary directory first and keep it when
+`filepath.Rel(repoRoot, tempDir)` succeeds. Only on a cross-volume error, create
+a temporary directory under `repoRoot` with `os.MkdirTemp` and remove it with
+`t.Cleanup`. This keeps source-tree files out of ordinary Linux/macOS test runs
+and keeps production path validation strict.

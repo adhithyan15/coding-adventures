@@ -274,15 +274,7 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	// Use a minimal synthetic Cargo pair here. The dedicated host test covers
 	// the real workspace dependency graph; this test checks the broad fixture
 	// selection without expanding the graph to every Rust dependency.
-	twigRoot, err := os.MkdirTemp(checkout, ".historical-web-go-fixture-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(twigRoot); err != nil {
-			t.Errorf("remove temporary historical-web Go fixture: %v", err)
-		}
-	})
+	twigRoot := historicalWebGraphFixtureTempDir(t, checkout)
 	twigVMRoot := filepath.Join(twigRoot, "rust", "twig-vm")
 	twigHostRoot := filepath.Join(twigRoot, "rust", "historical-web-twig")
 	for _, dir := range []string{twigVMRoot, twigHostRoot} {
