@@ -12,8 +12,10 @@ one `head` with one `title`, followed by one `body`. All four elements have
 empty attributes mappings. The title and body contain either no child or one
 string child. A non-`str` argument raises `TypeError`. A malformed or
 unsupported document raises `ValueError`. The actual Python type is checked
-before any string operation. Parsing is atomic, so an error exposes no partial
-tree. Exception message text is not part of the API.
+before any string operation with `issubclass(type(source), str)`, accepting
+`str` subclasses without consulting an overridden `__class__` attribute.
+Parsing is atomic, so an error exposes no partial tree. Exception message
+text is not part of the API.
 
 ## Shell tags and omission rules
 
@@ -25,12 +27,13 @@ Malformed tag candidates are also rejected. The scanner is iterative and
 linear. A decoded `<` in text remains text and is never tokenized again.
 
 At most one document shell is accepted. An explicit HTML start, when present,
-must be first. An explicit HEAD start, when present, must follow HTML and
-precede TITLE. Exactly one explicit TITLE start and end are required. HTML and
+must be first. An explicit HEAD start, when present, must precede TITLE. It
+may follow an explicit HTML start or an inferred HTML container. Exactly one
+explicit TITLE start and end are required. HTML and
 HEAD starts may be omitted, in which case their containers are inferred. An
 explicit HEAD end is accepted after the required title closes even when its
 start was omitted. HEAD ends implicitly when BODY starts or body content
-begins.
+begins. An explicit BODY start therefore also implies the omitted HEAD end.
 
 BODY may start explicitly after the title closes and the head has ended. Its
 start may be omitted, in which case body content is inferred from the first
@@ -40,7 +43,14 @@ start was omitted, an explicit BODY end still closes the inferred body.
 HTML's end tag is optional. A written `</HTML>` is accepted after the required
 title even when `<HTML>` was omitted. It closes an open explicit or inferred
 body, or the inferred empty body. Neither BODY nor HTML can reopen after its
-end. After `</HTML>`, only ASCII separator whitespace and EOF are accepted.
+end. After `</BODY>`, only ASCII separator whitespace, an optional `</HTML>`,
+and EOF are accepted. After `</HTML>`, only ASCII separator whitespace and
+EOF are accepted.
+
+EOF is accepted only after one complete TITLE. It ends any remaining inferred
+or explicit shell containers. Thus a document may end after its title, after
+an explicit HEAD end, after inferred or explicit body text, or after an
+explicit BODY end. An unclosed TITLE is always invalid.
 
 The required title must occur exactly once and before any body. `</TITLE>` is
 required. A second title, body start before title completion, head start after
@@ -82,9 +92,9 @@ describes BODY as the document text flow. The section 9.1 DTD declares
 `<!ELEMENT TITLE - - (#PCDATA)* -(META|LINK)>`, and
 `<!ELEMENT BODY O O %body.content>`.
 In SGML tag minimization notation, `O` makes a tag optional and `-` makes it
-required. HWEB28 demonstrates only this shell-level omission behavior and the
-required explicit title tags. It is a teaching subset, not a general HTML or
-SGML parser. It does not parse Doctype declarations, HEAD metadata, body
+required. HWEB28 demonstrates shell-level tag omission and the required
+explicit title tags. Its accepted syntax is limited to these shell tags and
+title/body text. It does not parse Doctype declarations, HEAD metadata, body
 markup, attributes, URLs, rendering, networking, or filesystem data. See
 [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866), sections 5.1–5.3 and 9.1.
 
