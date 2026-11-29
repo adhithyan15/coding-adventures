@@ -202,8 +202,7 @@ def _valid_expected_id(value: str) -> bool:
 def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | None]:
     """Separate a TAP description from an optional trailing TODO/SKIP directive."""
     tail = point.group(3).strip()
-    if tail.startswith("- "):
-        tail = tail[2:]
+    tail = tail.removeprefix("- ")
     directive = _TARGET_DIRECTIVE.search(tail)
     if directive is None:
         return tail, None
