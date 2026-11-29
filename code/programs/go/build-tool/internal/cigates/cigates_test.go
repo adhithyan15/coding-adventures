@@ -546,7 +546,7 @@ func TestKilnReusableWorkflowSelectsOnlyKilnSandbox(t *testing.T) {
 	reg := loadRealRegistry(t)
 	changed := ".github/workflows/kiln-sandbox.yml"
 	got := mustEvaluate(t, reg, map[string]bool{}, []string{changed}, false)
-	for _, id := range jobGates(reg) {
+	for _, id := range SortedGateIDs(reg) {
 		want := id == "kiln-sandbox"
 		if got[id] != want {
 			t.Errorf("gate %q selected for %s = %t, want %t", id, changed, got[id], want)

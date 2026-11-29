@@ -1287,7 +1287,7 @@ jobs:
         /*
         !/code/learning/human-languages/
         /code/learning/human-languages/_fonts/
-      full_build: ${{ inputs.full_build }}
+      full_build: ${{ inputs.full_build == true }}
 
   d18f-message-conformance:
     name: D18F message conformance

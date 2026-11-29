@@ -541,7 +541,7 @@ class CiWiring(unittest.TestCase):
             "        /code/learning/human-languages/_fonts/",
             caller,
         )
-        self.assertIn("full_build: ${{ inputs.full_build }}", caller)
+        self.assertIn("full_build: ${{ inputs.full_build == true }}", caller)
         self.assertIn("  workflow_call:", reusable)
         self.assertIn(
             "      os:\n"
@@ -621,6 +621,34 @@ class CiWiring(unittest.TestCase):
         self.assertIn("STRACE_LISTEN_RETRIES", body)
         self.assertIn("::notice::", body)
         self.assertNotIn("tail -n 200", body)
+
+    def test_stress_schedule_and_manual_full_build_truth_table(self) -> None:
+        stress_condition = (
+            "if: always() && (github.event_name == 'schedule' || "
+            "(github.event_name == 'workflow_dispatch' && inputs.full_build))"
+        )
+        for name in (
+            "Repeat the probe-exercising sandbox tests (flake class)",
+            "Repeat the restart and signal real-strace tests",
+        ):
+            step = self.job().split(f"      - name: {name}\n", 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn(stress_condition, step, name)
+
+        # These rows spell out the pinned condition's behavior at the event
+        # boundary: schedules always repeat, dispatch follows its boolean input,
+        # and PR/push runs remain single-pass.
+        for event, full_build, expected in (
+            ("schedule", False, True),
+            ("workflow_dispatch", True, True),
+            ("workflow_dispatch", False, False),
+            ("pull_request", True, False),
+            ("push", True, False),
+        ):
+            with self.subTest(event=event, full_build=full_build):
+                actual = event == "schedule" or (
+                    event == "workflow_dispatch" and full_build is True
+                )
+                self.assertEqual(actual, expected)
 
     def test_repeat_stress_is_full_build_only_and_singlepass_stays_required(self) -> None:
         job = self.job()
