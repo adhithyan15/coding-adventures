@@ -1566,4 +1566,5 @@ members = [
   "cockpit-hud-paint",
   "game-flight-sim",
   "pif-grammar",
+  "daw-envelope-lfo",
 ]
