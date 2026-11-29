@@ -46,10 +46,10 @@
   claim put_changes_only_the_named_bit:
     forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8, value: Bool. (
       put(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id, value) ==
-        pool_of(set_at(b0, id, 0u8, value), set_at(b1, id, 1u8, value),
-                set_at(b2, id, 2u8, value), set_at(b3, id, 3u8, value),
-                set_at(b4, id, 4u8, value), set_at(b5, id, 5u8, value),
-                set_at(b6, id, 6u8, value), set_at(b7, id, 7u8, value)))
+        pool_of(if id == 0u8 then value else b0, if id == 1u8 then value else b1,
+                if id == 2u8 then value else b2, if id == 3u8 then value else b3,
+                if id == 4u8 then value else b4, if id == 5u8 then value else b5,
+                if id == 6u8 then value else b6, if id == 7u8 then value else b7))
   claim alloc_rejects_id_255:
     forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
       not valid_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), Id(255u8)))
