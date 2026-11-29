@@ -5,3 +5,8 @@ FTLC fragment once, derives the exact reservation, reads and validates the
 matching authority page, and then reassembles the remaining fragments. It binds
 the FTLC trailer checksum and mixed-record cursor rank before returning an owned
 candidate. It never examines the other bank or writes media.
+
+`Read` preserves the version-one authority contract. `ReadVersioned` uses the
+same physical read order and checkpoint checks while exposing checked
+predecessor generation and leading-block erase evidence from version-two
+authority pages.

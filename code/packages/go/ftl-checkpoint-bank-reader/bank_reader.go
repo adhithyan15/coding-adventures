@@ -33,10 +33,30 @@ type Candidate struct {
 	Checkpoint ftlmetadatacheckpointrecord.Record
 }
 
+// VersionedCandidate adds checked predecessor-bank evidence to a complete
+// checkpoint candidate. The embedded candidate remains the exact version-one
+// result exposed by Read.
+type VersionedCandidate struct {
+	Candidate
+	PredecessorGeneration uint64
+	PredecessorLeadErases uint64
+}
+
 // Read validates and reads only the requested bank. It returns no candidate
 // for erased or spent leading fragments or authority pages.
 func Read(layout ftlmetadatacheckpointlayout.Layout, bank ftlmetadatacheckpointlayout.Bank, read ReadPage) (Candidate, bool, error) {
-	var zero Candidate
+	versioned, found, err := readCandidate(layout, bank, read, false)
+	return versioned.Candidate, found, err
+}
+
+// ReadVersioned reads and validates one complete checkpoint bank, including
+// predecessor evidence when its committed authority uses version two.
+func ReadVersioned(layout ftlmetadatacheckpointlayout.Layout, bank ftlmetadatacheckpointlayout.Bank, read ReadPage) (VersionedCandidate, bool, error) {
+	return readCandidate(layout, bank, read, true)
+}
+
+func readCandidate(layout ftlmetadatacheckpointlayout.Layout, bank ftlmetadatacheckpointlayout.Bank, read ReadPage, versioned bool) (VersionedCandidate, bool, error) {
+	var zero VersionedCandidate
 	minimum := int64(ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize)
 	initial, err := layout.Reserve(bank, minimum, 0)
 	if err != nil {
@@ -71,13 +91,20 @@ func Read(layout ftlmetadatacheckpointlayout.Layout, bank ftlmetadatacheckpointl
 	if err != nil {
 		return zero, false, err
 	}
-	authority, authorityState, err := ftlcheckpointauthoritypage.Inspect(page)
+	var binding ftlcheckpointauthoritypage.Binding
+	var authorityState ftlmappingrecordpage.SlotState
+	if versioned {
+		binding, authorityState, err = ftlcheckpointauthoritypage.InspectVersioned(page)
+	} else {
+		binding.Authority, authorityState, err = ftlcheckpointauthoritypage.Inspect(page)
+	}
 	if err != nil {
 		return zero, false, err
 	}
 	if authorityState != ftlmappingrecordpage.Committed {
 		return zero, false, nil
 	}
+	authority := binding.Authority
 	if authority.Bank != uint8(bank) {
 		return zero, false, ErrBankMismatch
 	}
@@ -123,5 +150,9 @@ func Read(layout ftlmetadatacheckpointlayout.Layout, bank ftlmetadatacheckpointl
 	if sequence != authority.MixedSequence {
 		return zero, false, ErrMixedSequenceMismatch
 	}
-	return Candidate{Authority: authority, Checkpoint: checkpoint}, true, nil
+	return VersionedCandidate{
+		Candidate:             Candidate{Authority: authority, Checkpoint: checkpoint},
+		PredecessorGeneration: binding.PredecessorGeneration,
+		PredecessorLeadErases: binding.PredecessorLeadErases,
+	}, true, nil
 }
