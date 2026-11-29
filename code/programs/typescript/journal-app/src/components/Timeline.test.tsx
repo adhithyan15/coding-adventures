@@ -2,8 +2,10 @@
  * Timeline.test.tsx — Component tests for the Timeline screen.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach } from "../__tests__/test-utils.js";
+import { render, screen, cleanup } from "@testing-library/react";
+
+afterEach(cleanup);
 import { initI18n } from "@coding-adventures/ui-components";
 import en from "../i18n/locales/en.json";
 import { store } from "../state.js";

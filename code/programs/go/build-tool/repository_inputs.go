@@ -64,6 +64,7 @@ package main
 import (
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -381,6 +382,8 @@ var (
 	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
 	tlsLimbArithmeticCasesPath         = "code/specs/data/tls-fixed-width-limb-arithmetic/cases.json"
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
+	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
+	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -555,6 +558,7 @@ var (
 	// these files must re-run it (that is the gate of VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
+		"code/specs/daw-timeline.warrant",
 		"code/specs/gf256.warrant",
 		"code/specs/wasm-leb128.warrant",
 		"code/specs/logic-gates.warrant",
@@ -607,6 +611,12 @@ var (
 			spec:     "code/specs/indian-music-theory.warrant",
 			fixture:  "code/specs/fixtures/indian-music-theory-warrant-v2",
 			bindings: "code/packages/rust/indian-music-theory/evidence.bindings",
+		},
+		{
+			module:   "daw-timeline",
+			spec:     "code/specs/daw-timeline.warrant",
+			fixture:  "code/specs/fixtures/daw-timeline-warrant-v2",
+			bindings: "code/packages/rust/daw-timeline/evidence.bindings",
 		},
 		{
 			// LG02 section 5 (LGE-S1c): the cross-lane basic-gates corpus has NO bindings: Rust's
@@ -705,6 +715,16 @@ var (
 	}
 )
 
+const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
+
+var historicalWebPythonInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+	historicalWebHTTP10RequestLinePath,
+	historicalWebHTTP10StatusLinePath,
+	historicalWebHTML2ListsPath,
+}
+
 var repositoryInputConsumers = []repositoryInputConsumer{
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -715,12 +735,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTls13HkdfLabelInput,
 		paths:   []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath},
 	},
-	// F03c's Rust candidate replays the independent F03b arithmetic corpus.
+	// F03c and F03e3's Rust candidate replays the independent add/sub and
+	// multiplication corpora through the same public limb package.
 	{
 		name: "rust/tls-limb-arithmetic", language: "rust",
-		inputs:  "the pinned TLS limb arithmetic cases and independent Python oracle",
+		inputs:  "the pinned TLS limb arithmetic and multiplication cases and independent Python oracles",
 		matches: isTlsLimbArithmeticInput,
-		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath},
+		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -878,9 +899,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, HTTP/1.0 request-line, and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph and list, and HTTP/1.0 request-line and status-line vectors",
 		matches:  isHistoricalWebPythonInput,
-		paths:    []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath},
+		paths:    historicalWebPythonInputPaths,
 	},
 	{
 		name:     "go/historical-web",
@@ -1183,6 +1204,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
 	warrantEvidenceRow("ct-compare"),
+	warrantEvidenceRow("daw-timeline"),
 	warrantEvidenceRow("gf256"),
 	warrantEvidenceRow("hash-functions"),
 	warrantEvidenceRow("indian-music-theory"),
@@ -2449,7 +2471,7 @@ func isFuzzConformanceScript(changed string) bool {
 }
 
 func isHistoricalWebPythonInput(changed string) bool {
-	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath || changed == historicalWebHTTP10RequestLinePath || changed == historicalWebHTTP10StatusLinePath
+	return slices.Contains(historicalWebPythonInputPaths, changed)
 }
 
 func isHistoricalWebGoInput(changed string) bool {
@@ -2461,7 +2483,8 @@ func isTls13HkdfLabelInput(changed string) bool {
 }
 
 func isTlsLimbArithmeticInput(changed string) bool {
-	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath
+	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath ||
+		changed == tlsLimbMultiplyCasesPath || changed == tlsLimbMultiplyOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2632,11 +2655,11 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	switch packageName {
 	case "rust/tls-limb-arithmetic":
-		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
+		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
-		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath}
+		return append([]string(nil), historicalWebPythonInputPaths...)
 	case "go/historical-web":
 		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
 	case "rust/historical-web":
