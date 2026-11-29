@@ -29,9 +29,15 @@
     },
     {
       "category": "ui",
-      "action": "present",
+      "action": "write",
       "target": "native platform window host via window-core/window-win32/window-appkit",
       "justification": "Optionally creates a platform presentation host window when --mode window is selected on Windows or macOS."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Polls keyboard and pointer events from the platform host window when --mode window is selected on Windows or macOS."
     }
   ],
   "justification": "Playable Shell 2 host executable integrating deterministic Era 1 and Era 2 game cores with bounded CLI, WCIS stream I/O, ASCII rendering, RGBA software framebuffer, and optional native window presentation."
