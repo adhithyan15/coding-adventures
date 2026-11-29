@@ -150,20 +150,24 @@ lemma and mutant over the full binder domain. The configuration lemma ties
 tool-generated `B = 7` and `B = 9` configuration mutants.
 
 The X1 domain includes all 256 abstract states and every `u8` free argument,
-including `255`. Any-tier oracle preservation is partitioned into 64 claims:
-claim `k` covers all 256 masks, all 256 byte-valued choices, and free ids
-`4k..4k+3`. Each claim therefore has 262,144 cases; the 64 claims collectively
-cover 16,777,216 distinct `(mask, choice, id)` triples. The offset is expanded
-in the claim body from two Boolean binders, so the binder domain remains
-unrefined and the generated case count is auditable. No claim exceeds the
-400,000-case per-claim budget. The generated `warrant/lemmas.table` is the
-authority for measured lemma and mutant counts; this specification does not
-substitute an estimate for that run.
+including `255`. The any-tier free operation's oracle-preservation obligations
+are partitioned into 64 claims. Claim `k` binds all 256 masks, all 256 free-id
+values, and one of four oracle values `4k..4k+3`, expanded from two Boolean
+binders. Each claim therefore has 262,144 cases; the 64 claims collectively
+cover 16,777,216 distinct `(mask, id, choice)` triples. The binder domain is
+unrefined, and no claim exceeds the 400,000-case per-claim budget. Each claim
+states that the free operation preserves the raw oracle, agrees with the
+abstract free result, and returns the abstract successor. The operation image
+is first in the conjuncts so a later operation fault has a claim-specific
+control.
 
-The case split is full coverage, not sampling. Claims state oracle
-preservation, abstract result agreement, and abstract successor agreement.
-The corresponding operation is the subject of each preservation claim so a
-mutant of the image operation must kill its own claim.
+These 64 claims are **implementation obligations**, not contract model lemmas.
+`vos-link check-contract` type-checks their part but does not evaluate them or
+report their case counts. The 16,777,216 total is binder-product arithmetic,
+not a measured run. C01a must run the generated evidence, verify each measured
+claim stays within budget, and report the counts. The compact contract lemmas
+and their mutants are evaluated by C01c; their measured counts alone appear in
+`warrant/lemmas.table`.
 
 ---
 
