@@ -34,10 +34,12 @@ MUTATIONS = (
         "TestEncodeSlotMatchesPortableFrames",
         "completed page differs from EncodeSlot",
         "return nandpageprogramcuts.Apply(pageSize, before, payload[:], cut)",
-        "if cut.Kind == nandpageprogramcuts.Complete {\n"
-        "\t\tpayload[ftlmappingrecord.FrameSize] = 0xff\n"
-        "\t}\n"
-        "\treturn nandpageprogramcuts.Apply(pageSize, before, payload[:], cut)",
+        (
+            "if cut.Kind == nandpageprogramcuts.Complete {\n"
+            "\t\tpayload[ftlmappingrecord.FrameSize] = 0xff\n"
+            "\t}\n"
+            "\treturn nandpageprogramcuts.Apply(pageSize, before, payload[:], cut)"
+        ),
     ),
     (
         "write-marker-on-strict-prefix",

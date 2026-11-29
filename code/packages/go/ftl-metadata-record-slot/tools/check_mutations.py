@@ -24,9 +24,11 @@ MUTATIONS = (
         "dispatch-before-terminal-commit",
         "TestProgramCutsBothRecordFamilies",
         "dispatch requires committed terminal",
-        "if state != ftlmappingrecordpage.Committed {\n"
-        "\t\treturn observation, nil\n"
-        "\t}\n",
+        (
+            "if state != ftlmappingrecordpage.Committed {\n"
+            "\t\treturn observation, nil\n"
+            "\t}\n"
+        ),
         "",
         "metadata_record_slot.go",
     ),
