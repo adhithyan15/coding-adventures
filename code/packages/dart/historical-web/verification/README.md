@@ -1,14 +1,18 @@
 # Dart UTF-16 scanner range proof
 
-Run from the repository root with the repository-pinned Python, Ruff, and Go
-tools, or override each executable for another environment:
+Run from the repository root with Python 3, Ruff, and Go available on `PATH`:
 
 ```sh
-HWEB_GO=/path/to/go/bin/go \
-  /path/to/python3 code/packages/dart/historical-web/verification/sat_utf16_advance.py
-HWEB_GO=/path/to/go/bin/go \
-  /path/to/python3 -O code/packages/dart/historical-web/verification/sat_utf16_advance.py
-/path/to/ruff check code/packages/dart/historical-web/verification/sat_utf16_advance.py
+python3 code/packages/dart/historical-web/verification/sat_utf16_advance.py
+python3 -O code/packages/dart/historical-web/verification/sat_utf16_advance.py
+ruff check code/packages/dart/historical-web/verification/sat_utf16_advance.py
+```
+
+The script invokes `go` from `PATH` by default. Set `HWEB_GO` to select a
+specific Go executable; this example resolves the `go` currently on `PATH`:
+
+```sh
+HWEB_GO="$(command -v go)" python3 code/packages/dart/historical-web/verification/sat_utf16_advance.py
 ```
 
 The model is anchored to the code-unit loop in
