@@ -528,3 +528,57 @@ overrides. See
 [canonical request-head vectors](../../../../specs/fixtures/historical-web-http10-request-head-v1/vectors.json)
 for the exact composition boundary. The parser requires the first CRLF to end
 the request line and the final blank-line CRLF to end the entire input.
+
+## HWEB42 HTML 2.0 decimal references
+
+The parser source SHA-256 is
+`99387b56984242fc675d7daef9508bced3dd9404b884fa0c22d482bb4e5c3f6e`. An
+independent exact-source comparison checked 26,537 wire strings in normal and
+optimized Python modes, with 9,595 accepted. It also exercised a 250,000-digit
+leading-zero/overflow case and 50,000 repeated references.
+
+A paired behavior check against XML01 confirmed the grammar distinction:
+HWEB42 decodes `&#60;`, accepts `&#65 suffix` without a semicolon, leaves
+`&#x1F680;` literal, and rejects `&#128640;` as outside its document set.
+XML01 decodes decimal and hexadecimal rocket references, and rejects the
+missing-semicolon `&#65 suffix` form.
+
+The native receipt is for commit `49ca18e023068b4fbb35554678ccc17305c01fa2`.
+The package suite passed 178 tests with 99.28% overall coverage. HWEB42 had
+41/41 statement and 20/20 branch coverage. Ruff and capability checks were
+clean.
+
+The shared fixture replays 16 positive, 14 `ValueError`, six type-error, and
+three metadata/XML comparison rows. Other finite checks include 512
+position-and-delimiter cases, 128 ASCII follower cases, and a 100,000-digit
+zero/overflow input. Two generated VER05 properties ran 512 cases each, and
+two coverage-guided fuzz campaigns each ran 2,048 iterations.
+
+The source-pinned proof passed in normal and optimized Python modes. Run from
+the package directory with pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_html2_decimal_references_1995.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_html2_decimal_references_1995.py
+```
+
+Proof commit `68f26eb4b5541f0ea5ad6cf9f9d579b0b9af9057` pins the parser source
+SHA above. Its public API replay passed 47 focused checks. The bounded model
+passed seven byte-class queries, five delimiter queries, seven assigned-
+position queries, six numeric queries, and three one-pass output-stage
+queries. The numeric miter checks every 8-bit accumulator value against every
+4-bit decimal digit using exact bounded arithmetic across all 2,560 pairs. The
+one-pass model is an abstract output-stage trace that checks emitted output is
+not scanned again. These source-linked finite checks address the selected
+character classes, numeric step, and no-rescan behavior.
+
+An isolated installed wheel decoded optional-semicolon, one-pass, literal named
+and hexadecimal, and CRLF examples. It rejected unused positions, overflow, and
+ambiguous missing-semicolon forms. The check also confirmed HWEB06 continues
+to preserve its existing literal numeric-reference text behavior. The
+coordinator repeated HWEB42, HWEB40, and HWEB28 `BUILD` and proof checks.
+
+Fixture-routing receipts are pending. The contract is
+[HWEB42](../../../../specs/HWEB42-html2-decimal-references-1995.md) and the
+canonical vectors are
+[historical-web-html2-decimal-references-v1](../../../../specs/fixtures/historical-web-html2-decimal-references-v1/vectors.json).
