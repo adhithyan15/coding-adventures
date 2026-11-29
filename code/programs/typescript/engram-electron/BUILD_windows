@@ -19,6 +19,8 @@ npm ci --quiet --prefix ../../../packages/typescript/paint-instructions
 npm ci --quiet --prefix ../../../packages/typescript/paint-vm
 npm ci --quiet --prefix ../../../packages/typescript/paint-vm-canvas
 npm ci --quiet --prefix ../../../packages/typescript/ui-components
+npm ci --quiet --prefix ../../../packages/typescript/test-bootstrap
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 npm ci --quiet --prefix ../engram-app
 npm run build --prefix ../engram-app
 npm ci --quiet
