@@ -371,6 +371,7 @@ var (
 	historicalWebHTML2ParagraphsPath   = "code/specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json"
 	historicalWebHTTP10RequestLinePath = "code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json"
 	historicalWebHTTP10StatusLinePath  = "code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json"
+	historicalWebTwigHTTP09SourcePath  = "code/packages/twig/historical-web/http09.tw"
 	pbtConformanceScriptPath           = "code/scripts/pbt_conformance.py"
 	fuzzConformanceScriptPath          = "code/scripts/fuzz_conformance.py"
 	tls13HkdfLabelCasesPath            = "code/packages/rust/tls13-hkdf-label/tests/fixtures/cases.json"
@@ -857,6 +858,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the shared HWEB-00 historical web vectors",
 		matches:  isHistoricalWebVectors,
 		paths:    []string{historicalWebVectorsPath},
+	},
+	{
+		name:     "rust/twig-vm",
+		language: "rust",
+		inputs:   "the Twig HWEB-00 HTTP/0.9 source and shared historical web vectors",
+		matches:  isHistoricalWebTwigHTTP09Input,
+		paths:    []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath},
 	},
 	{
 		name:     "typescript/historical-web",
@@ -2389,6 +2397,10 @@ func isHistoricalWebVectors(changed string) bool {
 	return changed == historicalWebVectorsPath
 }
 
+func isHistoricalWebTwigHTTP09Input(changed string) bool {
+	return changed == historicalWebTwigHTTP09SourcePath || changed == historicalWebVectorsPath
+}
+
 func isPbtConformanceScript(changed string) bool {
 	return changed == pbtConformanceScriptPath
 }
@@ -2567,6 +2579,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
 	case "rust/historical-web":
 		return []string{historicalWebVectorsPath}
+	case "rust/twig-vm":
+		return []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath}
 	case "typescript/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "ruby/historical_web":
