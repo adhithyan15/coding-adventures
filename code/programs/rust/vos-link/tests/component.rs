@@ -309,7 +309,7 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
         "cargo run -q -p coding_adventures_ca_capability_analyzer -- --dir .\n",
         "Cargo.toml -- check-doc .\n",
         "--example gen_evidence -- --check vos-fix-comp\n",
-        "\nrm -f evidence/test-manifest.json\n",
+        "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
         "WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
         "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
         "WARRANT_EVIDENCE_FILTER=/example/e1 python3 ",
@@ -334,8 +334,8 @@ fn the_windows_build_has_set_lines_python_and_no_coverage_gate() {
     let r = good("gb-win", PROD, "production", false);
     let w = r.read(&p(PROD, "BUILD_windows"));
     assert!(!w.contains("tarpaulin"));
-    // The stale manifest is removed first; `if exist` makes it safe and idempotent under cmd.
-    assert!(w.contains("\nif exist evidence\\test-manifest.json del /f /q evidence\\test-manifest.json\nset WARRANT_EVIDENCE_OUT"));
+    // Both generated variants use the same fixed-target, link-checked cleanup command.
+    assert!(w.contains("\ncargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\nset WARRANT_EVIDENCE_OUT"));
     assert!(w.contains("\nset WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n"));
     assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c1&& python ../../../scripts/warrant_negctl.py -- cargo test"));
     assert!(!w.contains("python3"));
@@ -1535,11 +1535,11 @@ fn m2_a_manifest_of_other_source_is_refused() {
 fn m2_a_manifest_that_was_not_rewritten_is_a_missing_file() {
     let r = good("m2-gone", PROD, "production", false);
     let b = r.read(&p(PROD, "BUILD"));
-    let rm = b
-        .find("\nrm -f evidence/test-manifest.json\n")
-        .expect("rm line");
+    let clear = b
+        .find("cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n")
+        .expect("fixed-target clear command");
     let run_at = b.find("\nWARRANT_EVIDENCE_OUT=").expect("run line");
-    assert!(rm < run_at, "the delete must come first");
+    assert!(clear < run_at, "the clear command must come first");
     // What the BUILD leaves behind when the run writes nothing:
     std::fs::remove_file(r.path(&p(PROD, "evidence/test-manifest.json"))).unwrap();
     only(
@@ -1549,15 +1549,72 @@ fn m2_a_manifest_that_was_not_rewritten_is_a_missing_file() {
     );
     // And the delete cannot be dropped from BUILD: that is a different region.
     let r = good("m2-norm", PROD, "production", false);
-    r.edit(&p(PROD, "BUILD"), "rm -f evidence/test-manifest.json\n", "");
+    r.edit(
+        &p(PROD, "BUILD"),
+        "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
+        "",
+    );
     only(&run(&r, PROD), "CC03", CC03);
     let r = good("m2-norm-w", PROD, "production", false);
     r.edit(
         &p(PROD, "BUILD_windows"),
-        "if exist evidence\\test-manifest.json del /f /q evidence\\test-manifest.json\n",
+        "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
         "",
     );
     only(&run(&r, PROD), "CC03", CC03);
+}
+
+#[cfg(unix)]
+#[test]
+fn m2_cc08_rejects_a_manifest_reached_through_a_symlinked_parent() {
+    let r = good("m2-parent-link", PROD, "production", false);
+    let manifest = r.read(&p(PROD, "evidence/test-manifest.json"));
+    let outside = r.path("outside-evidence");
+    std::fs::create_dir_all(&outside).unwrap();
+    let external_manifest = outside.join("test-manifest.json");
+    std::fs::write(&external_manifest, &manifest).unwrap();
+    let evidence = r.path(&p(PROD, "evidence"));
+    std::fs::remove_dir_all(&evidence).unwrap();
+    std::os::unix::fs::symlink(&outside, &evidence).unwrap();
+
+    has(&run(&r, PROD), "CC08", "manifest: unsafe path");
+    assert_eq!(
+        std::fs::read_to_string(external_manifest).unwrap(),
+        manifest
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn m2_cc08_rejects_a_manifest_reached_through_a_junction_parent() {
+    use std::process::Command;
+
+    let r = good("m2-parent-junction", PROD, "production", false);
+    let manifest = r.read(&p(PROD, "evidence/test-manifest.json"));
+    let outside = r.path("outside-evidence");
+    std::fs::create_dir_all(&outside).unwrap();
+    let external_manifest = outside.join("test-manifest.json");
+    std::fs::write(&external_manifest, &manifest).unwrap();
+    let evidence = r.path(&p(PROD, "evidence"));
+    std::fs::remove_dir_all(&evidence).unwrap();
+    let command = format!(
+        "mklink /J \"{}\" \"{}\"",
+        evidence.display(),
+        outside.display()
+    );
+    let status = Command::new("cmd").args(["/C", &command]).status().unwrap();
+    assert!(
+        status.success(),
+        "mklink /J failed for {}",
+        evidence.display()
+    );
+
+    has(&run(&r, PROD), "CC08", "manifest: unsafe path");
+    assert_eq!(
+        std::fs::read_to_string(&external_manifest).unwrap(),
+        manifest
+    );
+    std::fs::remove_dir(&evidence).unwrap();
 }
 
 /// M3: every claim that calls a bound operation needs an entry.
