@@ -301,9 +301,19 @@ Boards without background execution can run only foreground programs and return
 
 ## Instruction Budget
 
-Every run has an instruction budget. The runtime decrements it after each
-decoded instruction. If the budget reaches zero, foreground execution returns
-`BudgetExceeded`.
+Every run has an instruction budget. Each invocation of a slice starts with an
+independent remaining-budget counter; the counter is decremented after each
+decoded instruction and is never derived from the cumulative cursor total. This
+keeps a caller-seeded or long-lived cursor from changing the amount of work
+allowed in the current slice. A zero budget executes no instructions. When the
+remaining budget reaches zero while code remains, the slice returns
+`BudgetExceeded` and can be resumed with a new slice budget.
+
+`RunCursor.instructions_executed` and the corresponding report field are
+cumulative diagnostic counts. They saturate at `u32::MAX` rather than wrapping
+or panicking; saturation does not replenish or reduce the independent current
+slice budget. Thus every slice executes at most its requested number of decoded
+instructions, including when the cumulative count is already `u32::MAX`.
 
 Stored programs that are intended to run forever must either:
 
