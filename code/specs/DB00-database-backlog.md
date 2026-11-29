@@ -93,6 +93,12 @@ media boundary.
 | DB-A05 | File format readers/writers, mini-SQLite, lexer/parser/planner/optimizer/VM, CSV and spreadsheet backends | Separate frontend acceptance from execution semantics. Audit byte/file interop, DDL/DML, types, transactions, indexes and errors per port against an independent oracle and exact feature inventory. |
 | DB-A06 | Schedulers, threading, atomics, channels, test harnesses and evidence tooling | Match memory and progress contracts, exercise adverse schedules, verify mutants fail, and check that the evidence runner executes the real public implementation. |
 
+DB-A01 found a threshold boundary to resolve before DB03a. The Go NMOS
+conduction predicate and its equality test use `Vgs >= Vth`. The transistor
+spec describes `Vgs > Vth`. Qualify equality against an independent voltage
+oracle and reconcile the documented rule before relying on it.
+[Transistor spec](11-transistors.md)
+
 ### Evidence infrastructure queue
 
 | Item | Priority trigger | Acceptance |
@@ -109,6 +115,7 @@ media boundary.
 | DB01 SLC NAND media | Leaf | Read, program and erase with byte-exact vectors. Check erased bytes, program restrictions, address and payload refusals, per-block wear and isolation. First Python implementation. [Spec](DB01-nand-flash.md) |
 | DB02 HDD media | Leaf | Deterministic sector I/O with seek, rotation and transfer costs. Verify head and phase across accesses, random versus sequential traces, geometry and refusal behavior. First Python implementation. [Spec](DB02-hdd-simulator.md) |
 | DB03 Flash cell and NAND array | DB-A01, DB01 interface | Use DB-A01 evidence to model threshold sensing and charge states, then word lines, bit lines and strings. Validate that the abstraction yields the SLC media contract under stated assumptions. Add multilevel thresholds, program disturb, retention and ECC as separate slices. |
+| DB03a Single SLC cell | DB-A01, DB01 | Model two stored-charge states with separated threshold bands in millivolts. Check program, read, erase, and threshold equality. Pack eight modeled cells for all 256 byte patterns and compare with DB01, including the consumed-program marker after a write of `0xff`. |
 | DB04 Media fault injection | DB01, DB02 | Named crash cuts, torn writes, unreadable sectors, bad NAND blocks and deterministic fault schedules. Pin stable data, error precedence and allowed outcomes at each cut. |
 | DB05 Flash translation layer | DB01, DB04 | Separate page mapping, invalidation, free-block tracking, overprovisioning, garbage collection, wear leveling and crash-safe mapping checkpoints. Show exact host/physical writes on small traces and measure steady-state write amplification. |
 | DB06 Block and durability interface | DB02, DB04, DB05 | Common logical block interface with alignment, physical and logical sector sizes, discard, flush, order and atomic-write claims. Exercise volatile caches, reordering and power loss. Run identical client traces over HDD, FTL and a memory model. |
