@@ -735,6 +735,7 @@ const rv32iTopologyTypeScriptAdapterPath = "code/specs/fixtures/rv32i-topology-v
 const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
 const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json"
 const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json"
+const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -744,6 +745,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTML2ListsPath,
 	historicalWebHTML2DocumentShellPath,
 	historicalWebHTTP10HeaderFieldLinePath,
+	historicalWebHTTP10HeaderBlockPath,
 }
 
 var historicalWebGoInputPaths = []string{
@@ -944,7 +946,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, header-field, and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, and header-block vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
