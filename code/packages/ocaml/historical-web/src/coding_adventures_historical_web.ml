@@ -90,35 +90,13 @@ let decode_http09_response body =
    malformed sequence. This also rejects overlong forms and UTF-16 surrogates. *)
 let invalid_utf8_offset s =
   let n = String.length s in
-  let byte i = Char.code s.[i] in
-  let continuation b = b land 0xc0 = 0x80 in
   let rec loop i =
     if i = n then None
     else
-      let a = byte i in
-      let width, second_min, second_max =
-        if a <= 0x7f then (1, 0x80, 0xbf)
-        else if a >= 0xc2 && a <= 0xdf then (2, 0x80, 0xbf)
-        else if a = 0xe0 then (3, 0xa0, 0xbf)
-        else if a >= 0xe1 && a <= 0xec then (3, 0x80, 0xbf)
-        else if a = 0xed then (3, 0x80, 0x9f)
-        else if a >= 0xee && a <= 0xef then (3, 0x80, 0xbf)
-        else if a = 0xf0 then (4, 0x90, 0xbf)
-        else if a >= 0xf1 && a <= 0xf3 then (4, 0x80, 0xbf)
-        else if a = 0xf4 then (4, 0x80, 0x8f)
-        else (0, 0, 0)
-      in
-      if width = 0 then Some i
-      else if width = 1 then loop (i + 1)
-      else if i + width > n then Some i
-      else if byte (i + 1) < second_min || byte (i + 1) > second_max then Some i
-      else
-        let rec rest j =
-          if j = width then loop (i + width)
-          else if continuation (byte (i + j)) then rest (j + 1)
-          else Some i
-        in
-        rest 2
+      let decoded = String.get_utf_8_uchar s i in
+      if Uchar.utf_decode_is_valid decoded then
+        loop (i + Uchar.utf_decode_length decoded)
+      else Some i
   in
   loop 0
 
@@ -136,13 +114,32 @@ let decode_entities s =
   let out = Buffer.create n in
   let rec loop i =
     if i >= n then Buffer.contents out
-    else if i + 4 <= n && String.sub s i 4 = "&lt;" then (
+    else if
+      s.[i] = '&'
+      && i + 4 <= n
+      && s.[i + 1] = 'l'
+      && s.[i + 2] = 't'
+      && s.[i + 3] = ';'
+    then (
       Buffer.add_char out '<';
       loop (i + 4))
-    else if i + 4 <= n && String.sub s i 4 = "&gt;" then (
+    else if
+      s.[i] = '&'
+      && i + 4 <= n
+      && s.[i + 1] = 'g'
+      && s.[i + 2] = 't'
+      && s.[i + 3] = ';'
+    then (
       Buffer.add_char out '>';
       loop (i + 4))
-    else if i + 5 <= n && String.sub s i 5 = "&amp;" then (
+    else if
+      s.[i] = '&'
+      && i + 5 <= n
+      && s.[i + 1] = 'a'
+      && s.[i + 2] = 'm'
+      && s.[i + 3] = 'p'
+      && s.[i + 4] = ';'
+    then (
       Buffer.add_char out '&';
       loop (i + 5))
     else (
@@ -207,9 +204,14 @@ let slice b a z =
   if z <= a then "" else String.sub b.source a (min b.length z - a)
 
 let has_at b i s =
-  i >= 0
-  && i + String.length s <= b.length
-  && String.sub b.source i (String.length s) = s
+  let pattern_length = String.length s in
+  if i < 0 || pattern_length > b.length - i then false
+  else
+    let j = ref 0 in
+    while !j < pattern_length && b.source.[i + !j] = s.[!j] do
+      incr j
+    done;
+    !j = pattern_length
 
 let parent b = match b.stack with [] -> -1 | f :: _ -> f.index
 
@@ -473,22 +475,33 @@ let known_tags =
   ]
 
 let raw_scan b name position =
-  let needle = "</" ^ name ^ ">" in
+  let name_length = String.length name in
+  let needle_length = name_length + 3 in
+  let matches i =
+    if
+      i + needle_length > b.length
+      || b.source.[i] <> '<'
+      || b.source.[i + 1] <> '/'
+    then false
+    else
+      let j = ref 0 in
+      while !j < name_length && lower_ascii b.source.[i + 2 + !j] = name.[!j] do
+        incr j
+      done;
+      !j = name_length && b.source.[i + 2 + name_length] = '>'
+  in
   let i = ref position in
-  while
-    !i + String.length needle <= b.length
-    && String.lowercase_ascii (slice b !i (!i + String.length needle)) <> needle
-  do
+  while !i + needle_length <= b.length && not (matches !i) do
     incr i
   done;
-  if !i + String.length needle > b.length then (
+  if !i + needle_length > b.length then (
     add_text b (slice b position b.length);
     b.length)
   else (
     add_text b (slice b position !i);
     flush b;
     close_to b (b.stack_depth - 1);
-    !i + String.length needle)
+    !i + needle_length)
 
 let parse_html_valid input =
   let n = String.length input
@@ -522,8 +535,7 @@ let parse_html_valid input =
     }
   in
   let position = ref 0 in
-  let continue = ref true in
-  while !position < b.length && !continue do
+  while !position < b.length do
     let next = ref !position in
     while !next < b.length && b.source.[!next] <> '<' do
       incr next
@@ -574,8 +586,7 @@ let parse_html_valid input =
                   ignore (add_element b token.name attrs);
                   if token.name = "plaintext" then (
                     add_text b (slice b !position b.length);
-                    position := b.length;
-                    continue := false)
+                    position := b.length)
                   else if token.name = "xmp" || token.name = "listing" then
                     position := raw_scan b token.name !position;
                   ())
