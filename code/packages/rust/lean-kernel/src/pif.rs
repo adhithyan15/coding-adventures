@@ -60,6 +60,7 @@ use crate::expr::{Binder, BinderInfo, Expr, ExprStore};
 use crate::inductive::{ConstructorDecl, InductiveDecl, InductiveTypeDecl};
 use crate::level::Level;
 use crate::name::{Name, NamePart};
+use crate::pif_observer::KernelAttempt;
 use std::collections::{HashMap, HashSet};
 
 use PifError as E;
@@ -369,15 +370,18 @@ fn kind_of(k: &DeclKind) -> Kind {
 // The reader proper.
 // ---------------------------------------------------------------------------------------
 
+fn ignore_observer(_: &ExprStore, _: KernelAttempt<'_>) {}
+
 /// The state of one read. `names` maps an index to (name, component count, in the ASCII
 /// class) with entry 0 the anonymous name; `levels` has entry 0 = `zero`; `exprs` holds
 /// (node, depth) for index `i + 1`.
 #[rustfmt::skip]
-struct Rd<'a> {
+struct Rd<'a, O> {
     g: &'a GateInputs<'a>, lim: PifLimits, rest: &'a [u8], env: Environment,
     names: Vec<(Name, u32, bool, usize)>, levels: Vec<Level>, exprs: Vec<(Expr, u32)>,
     lines: usize, ndecls: usize, profile: (String, String),
     decls: Vec<Accepted>, goals: Vec<Goal>, local: HashMap<Name, Kind>, claim_ids: HashSet<String>,
+    observer: O,
 }
 
 /// Read one PIF file into `env`.
@@ -387,11 +391,17 @@ struct Rd<'a> {
 /// environment is returned (all or nothing, see the module documentation).
 #[rustfmt::skip]
 pub fn read(env: Environment, bytes: &[u8], gate: &GateInputs) -> Result<ReadReport, PifError> {
+    read_with(env, bytes, gate, ignore_observer)
+}
+
+#[rustfmt::skip]
+pub(crate) fn read_with<O>(env: Environment, bytes: &[u8], gate: &GateInputs, observer: O) -> Result<ReadReport, PifError>
+where O: for<'b> FnMut(&'b ExprStore, KernelAttempt<'b>) {
     let mut r = Rd {
         g: gate, lim: gate.limits, rest: bytes, env, names: vec![(Name::anonymous(), 0, true, 0)],
         levels: vec![Level::zero()], exprs: vec![], lines: 0, ndecls: 0,
         profile: Default::default(), decls: vec![], goals: vec![], local: HashMap::new(),
-        claim_ids: HashSet::new(),
+        claim_ids: HashSet::new(), observer,
     };
     prescan(bytes, &gate.limits)?;
     r.header()?;
@@ -399,7 +409,7 @@ pub fn read(env: Environment, bytes: &[u8], gate: &GateInputs) -> Result<ReadRep
     Ok(ReadReport { env: r.env, profile: r.profile, decls: r.decls, goals: r.goals })
 }
 
-impl<'a> Rd<'a> {
+impl<'a, O: for<'b> FnMut(&'b ExprStore, KernelAttempt<'b>)> Rd<'a, O> {
     /// The next line as (keyword, fields). `None` at end of input; a last line with no LF is
     /// a lexical error (the grammar requires NEWLINE after every line).
     fn raw(&mut self) -> R<Option<(&'a [u8], F<'a>)>> {
@@ -658,6 +668,7 @@ impl<'a> Rd<'a> {
                 f.done()?;
                 self.count_decl()?;
                 let n = d.name.clone();
+                (self.observer)(&self.env.store, KernelAttempt::Declaration(&d));
                 self.env.add_declaration(d)?;
                 self.accept(&n)?;
             }
@@ -795,7 +806,9 @@ impl<'a> Rd<'a> {
         names.push(rec);
         self.count_decl()?;
         #[rustfmt::skip]
-        self.env.add_inductive(InductiveDecl { level_params, num_params: np as usize, types })?;
+        let block = InductiveDecl { level_params, num_params: np as usize, types };
+        (self.observer)(&self.env.store, KernelAttempt::Inductive(&block));
+        self.env.add_inductive(block)?;
         names.iter().try_for_each(|n| self.accept(n))
     }
 
