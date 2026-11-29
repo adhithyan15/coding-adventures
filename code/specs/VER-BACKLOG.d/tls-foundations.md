@@ -332,6 +332,11 @@ go run . --root "$(git rev-parse --show-toplevel)" --dry-run --diff-base 8deb7ef
 ```
 
 This remains local candidate validation, with no timing or source-proof claim.
+Post-merge replay at `27828d26db4e1d7547643c28299c957619e77922`: the same
+`bash BUILD` completed both Python oracle checks, Rust tests, Clippy, rustdoc,
+and Linux LLVM Tarpaulin (79/79 lines, 100%). The Go build-tool dry-run and
+Go tests could not run in this environment: `/usr/bin/go` reports
+`Go: Unknown option: test` for `go test ./...`, so it is not a Go toolchain.
 
 F03e3 local CI failure receipt: PR #20394's exact reviewed head
 `bfc18cc5b86d19a06724e7eb89a2c1c049ecca8a` had Windows workflow run
@@ -340,11 +345,14 @@ tests `TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact` and
 `TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact`. The checkout
 was on `D:` while `t.TempDir()` was on `C:`, so `filepath.Rel` returned its
 cross-drive error. The TLS candidate was not reported failing by this job.
-The upstream prerequisite is open PR #20408 at exact head
-`49e43b72c0414169cfe276af4363210f556249e4`, which keeps those test roots
-together; its CI is pending and it is not recorded here as merged or green.
-This is a local backlog receipt only: it makes no production/test change and
-does not establish TLS behavior. See lesson
+The prerequisite fix from PR #20408, exact reviewed head
+`49e43b72c0414169cfe276af4363210f556249e4`, merged to fetched `origin/main` as
+`ddfe25553e4b597cdf44668d99d626dc29197ae6`. Its CI gate `46287975373` / job
+`141452747256` and Books gate `46287975341` / job `141431986389` passed. The
+F03e3 branch merged that main at `27828d26db4e1d7547643c28299c957619e77922`;
+its own Windows rerun remains pending CI after publication. This is a local
+backlog receipt only: it makes no production/test change and does not
+establish TLS behavior. See lesson
 [`Keep Go filepath.Rel test roots on the same Windows drive`](../../lessons.d/keep-go-filepath-rel-test-roots-on-the-same-windows-drive.md).
 
 Portability follow-up, after the Rust replay: F03b's 64-bit JSON operands
