@@ -1575,6 +1575,7 @@ members = [
   "game-flight-sim",
   "pif-grammar",
   "daw-envelope-lfo",
+    "indian-percussion",
   "synth-physical-granular",
   "synth-subtractive",
   "sim-nes-ppu",
