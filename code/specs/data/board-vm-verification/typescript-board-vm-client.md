@@ -1,6 +1,6 @@
 # TypeScript Board VM client — verification profile
 
-Review-only package map using the BVM10 row format; BVM10 is pending coordinated integration. It records current surfaces and evidence locations, not outcomes, exclusions, proof status, tier, or coverage claims. Fuzzing is deferred. The package is the BVM04a 03a protocol/session slice; upload/run SDK scope remains in BVM04b.
+Review-only package map using the BVM10 row format tracked in PR #20421; that template is an integration dependency and is not materialized in this worktree. It records current surfaces and evidence locations, not outcomes, exclusions, proof status, tier, or coverage claims. Fuzzing is deferred. The package is the BVM04a 03a protocol/session slice; upload/run SDK scope remains in BVM04b.
 
 Production scope: `code/packages/typescript/board-vm-client/src/*.ts`; runtime dependency-free Node ESM. The explicit TCP adapter targets caller-supplied host/port and is plain TCP, intended for trusted networks. Build/tests read the shared BVM09 fixture and Python oracle. Validation command for package evidence: `cd code/packages/typescript/board-vm-client && npm run test:coverage` (coverage is emitted-source scoped).
 
