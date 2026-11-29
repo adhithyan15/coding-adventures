@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/sim-nes-ppu",
+  "source_digest": "e560dbb60c83efdede632f770bc60daeb16dff70afe3c5c87827a8928116e701",
+  "manifest_digest": "72d2f83724223fa711f6e617c7a22686915666ec0ca6ce43111168a5a0d91d3c",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
