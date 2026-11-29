@@ -14,6 +14,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "code" / "programs" / "go" / "kiln" / "ci" / "assert_sandbox_tests.py"
 CI = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+KILN_WORKFLOW = REPO / ".github" / "workflows" / "kiln-sandbox.yml"
 
 spec = importlib.util.spec_from_file_location("assert_kiln_sandbox_tests", SCRIPT)
 mod = importlib.util.module_from_spec(spec)
@@ -474,16 +475,28 @@ class CrossCheckOfChildTraces(unittest.TestCase):
 
 
 class CiWiring(unittest.TestCase):
+    def caller(self, workflow: str = CI) -> str:
+        return workflow.split("\n  kiln-sandbox:\n", 1)[1].split("\n  d18f-message-conformance:\n", 1)[0]
+
+    def resolve_callee(self, workflow: str = CI) -> str:
+        caller = self.caller(workflow)
+        uses = re.findall(r"^    uses: (.+)$", caller, re.MULTILINE)
+        if uses != ["./.github/workflows/kiln-sandbox.yml"]:
+            raise ValueError(f"Kiln must call its one in-repository reusable workflow, got {uses!r}")
+        return KILN_WORKFLOW.read_text(encoding="utf-8")
+
     def job(self) -> str:
-        return CI.split("\n  kiln-sandbox:\n", 1)[1].split("\n  d18f-message-conformance:\n", 1)[0]
+        callee = self.resolve_callee()
+        return callee.split("\n  sandbox:\n", 1)[1]
 
     def test_job_requires_the_sandbox_and_asserts_the_stream(self) -> None:
         body = self.job()
-        # D27: both images, never ubuntu-latest, one job id so ci-gate's
-        # needs['kiln-sandbox'].result aggregates the legs.
-        self.assertIn("runs-on: ${{ matrix.os }}", body)
-        self.assertIn("os: [ubuntu-24.04, ubuntu-26.04]", body)
-        self.assertIn("fail-fast: false", body)
+        caller = self.caller()
+        # D27: caller matrix still selects both images; the called job has one
+        # runner per matrix leg and ci-gate still aggregates the same job id.
+        self.assertIn("runs-on: ${{ inputs.os }}", body)
+        self.assertIn("os: [ubuntu-24.04, ubuntu-26.04]", caller)
+        self.assertIn("fail-fast: false", caller)
         self.assertNotIn("ubuntu-latest", body)
         self.assertIn("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", body)
         self.assertNotRegex(body, r"if:.*apparmor")
@@ -507,6 +520,89 @@ class CiWiring(unittest.TestCase):
         self.assertNotIn("continue-on-error", body)
         self.assertIn("persist-credentials: false", body)
 
+    def test_caller_and_reusable_workflow_contract_is_explicit(self) -> None:
+        caller = self.caller()
+        reusable = self.resolve_callee()
+        self.assertIn("needs: detect", caller)
+        self.assertIn("if: needs.detect.outputs.run_kiln_sandbox == 'true'", caller)
+        self.assertIn(
+            "\n".join(
+                (
+                    "strategy:",
+                    "      fail-fast: false",
+                    "      matrix:",
+                    "        os: [ubuntu-24.04, ubuntu-26.04]",
+                )
+            ),
+            caller,
+        )
+        self.assertIn("uses: ./.github/workflows/kiln-sandbox.yml", caller)
+        self.assertIn("os: ${{ matrix.os }}", caller)
+        self.assertIn(
+            "\n".join(
+                (
+                    "sparse_checkout: |",
+                    "        /*",
+                    "        !/code/learning/human-languages/",
+                    "        /code/learning/human-languages/_fonts/",
+                )
+            ),
+            caller,
+        )
+        self.assertIn("full_build: ${{ inputs.full_build }}", caller)
+        self.assertIn("  workflow_call:", reusable)
+        self.assertIn(
+            "\n".join(
+                (
+                    "      os:",
+                    "        description: GitHub-hosted Linux runner for this matrix leg.",
+                    "        required: true",
+                    "        type: string",
+                )
+            ),
+            reusable,
+        )
+        self.assertIn(
+            "\n".join(
+                (
+                    "      sparse_checkout:",
+                    "        description: Sparse checkout patterns required by the Kiln sandbox job.",
+                    "        required: true",
+                    "        type: string",
+                )
+            ),
+            reusable,
+        )
+        self.assertIn(
+            "\n".join(
+                (
+                    "      full_build:",
+                    "        description: Preserve workflow_dispatch stress behavior for a forced full build.",
+                    "        required: false",
+                    "        type: boolean",
+                    "        default: false",
+                )
+            ),
+            reusable,
+        )
+        self.assertIn("permissions:\n      contents: read", caller)
+        self.assertIn("timeout-minutes: 30", reusable)
+        self.assertIn("sparse-checkout: ${{ inputs.sparse_checkout }}", reusable)
+        self.assertIn("needs['kiln-sandbox'].result", CI)
+        self.assertIn("KILN_SANDBOX_RESULT: ${{ needs['kiln-sandbox'].result }}", CI)
+
+    def test_wrong_or_missing_reusable_reference_fails_closed(self) -> None:
+        for replacement in (
+            "    uses: owner/repo/.github/workflows/kiln-sandbox.yml@main",
+            "    runs-on: ubuntu-latest",
+        ):
+            with self.subTest(replacement=replacement):
+                start = CI.index("  kiln-sandbox:\n")
+                end = CI.index("  d18f-message-conformance:\n", start)
+                bad_ci = CI[:start] + "  kiln-sandbox:\n" + replacement + "\n" + CI[end:]
+                with self.assertRaises(ValueError):
+                    self.resolve_callee(bad_ci)
+
     def test_this_test_file_is_run_by_the_kiln_sandbox_job(self) -> None:
         # D34: nothing discovered this file before; the job that uses the script
         # now runs its tests (they need no sandbox, only python3).
@@ -515,7 +611,7 @@ class CiWiring(unittest.TestCase):
     def test_scheduled_and_dispatched_full_builds_force_every_gate(self) -> None:
         # The job's `if:` is the registry flag; detect makes every flag true on a
         # forced full build (schedule, workflow_dispatch, ci-full-build label).
-        self.assertIn("if: needs.detect.outputs.run_kiln_sandbox == 'true'", self.job())
+        self.assertIn("if: needs.detect.outputs.run_kiln_sandbox == 'true'", self.caller())
         self.assertIn('if [ "$EVENT_NAME" = "schedule" ] || [ "$MANUAL_FULL_BUILD" = "true" ]; then', CI)
         self.assertIn("force_flag=(-force)", CI)
         self.assertIn("schedule:", CI.split("jobs:", 1)[0])

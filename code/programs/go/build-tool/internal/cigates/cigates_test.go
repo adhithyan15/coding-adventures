@@ -542,6 +542,25 @@ func TestPathGlobFiresWithoutAnyAffectedPackage(t *testing.T) {
 	}
 }
 
+func TestKilnReusableWorkflowSelectsOnlyKilnSandbox(t *testing.T) {
+	reg := loadRealRegistry(t)
+	changed := ".github/workflows/kiln-sandbox.yml"
+	got := mustEvaluate(t, reg, map[string]bool{}, []string{changed}, false)
+	for _, id := range jobGates(reg) {
+		want := id == "kiln-sandbox"
+		if got[id] != want {
+			t.Errorf("gate %q selected for %s = %t, want %t", id, changed, got[id], want)
+		}
+	}
+
+	nearMiss := mustEvaluate(t, reg, map[string]bool{}, []string{".github/workflows/kiln-sandbox-copy.yml"}, false)
+	for id, selected := range nearMiss {
+		if selected {
+			t.Errorf("gate %q selected for an undeclared near-miss workflow path", id)
+		}
+	}
+}
+
 func TestExactPathMatchFires(t *testing.T) {
 	got := mustEvaluate(t, testRegistry(), map[string]bool{}, []string{"code/scripts/beta.py"}, false)
 	if !got["beta-job"] {
