@@ -13,7 +13,7 @@ class Http10ResponseHead:
 
 The parser accepts only an exact built-in `bytes` object. It returns one
 validated HWEB23 status line and the ordered HWEB30 header tuple. Type
-mismatches raise `TypeError`; malformed heads raise `ValueError`. A failure
+mismatches raise `TypeError`. Malformed heads raise `ValueError`. A failure
 does not expose a partial status or header tuple.
 
 Direct construction of `Http10ResponseHead` accepts only an exact
