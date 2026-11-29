@@ -44,13 +44,15 @@ The abstract state is the set of free identifiers. At the X1 shape it is eight
 Booleans, equivalently an eight-bit mask:
 
 ```text
-M = Free(p0, p1, p2, p3, p4, p5, p6, p7)   p_i : Bool
+M = Pool(p0, p1, p2, p3, p4, p5, p6, p7)   p_i : Bool
 mem(m, i) = p_i when i is in 0..7, otherwise false
-empty() = Free(false, false, false, false, false, false, false, false)
-full()  = Free(true, true, true, true, true, true, true, true)
+empty() = Pool(false, false, false, false, false, false, false, false)
+full()  = Pool(true, true, true, true, true, true, true, true)
 inv(M)  = true
 init()  = full()
 ```
+
+`Free` is the operation-result enum, not the abstract-state constructor.
 
 There are 256 abstract states. `init` makes all eight ids free. A successful
 allocation removes exactly one free id. Returning an allocated id makes it
@@ -143,9 +145,13 @@ sample or narrow the oracle domain.
 
 ## 4. Model lemmas and bounded evaluation
 
-The contract package owns model-level lemmas in `warrant/lemmas.part`; each
-lemma has its own admitted mutant, and `vos-link check-contract` evaluates the
-lemma and mutant over the full binder domain. The configuration lemma ties
+The contract package owns compact model-level lemmas in `warrant/lemmas.part`;
+each lemma has its own admitted mutant, and `vos-link check-contract` evaluates
+the lemma and mutant over the full binder domain. Independent controls establish
+that `lowest` is below every free id (rather than comparing it only with itself),
+that `put` changes only the indexed bit (rather than relying on the same helper
+used by the abstract transitions), and that `Id(255)` is rejected explicitly.
+The configuration lemma ties
 `contract.vos`'s `B = 8` to the Warrant range predicate and is also tested by the
 tool-generated `B = 7` and `B = 9` configuration mutants.
 
