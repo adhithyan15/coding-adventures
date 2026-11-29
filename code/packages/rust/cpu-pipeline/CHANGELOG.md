@@ -9,6 +9,9 @@ All notable changes to the `cpu-pipeline` crate will be documented in this file.
 - An opt-in operand-indexed bypass callback and per-step applied-value
   accessor. The new sidecar path preserves `PipelineToken`, `HazardResponse`,
   snapshots, and legacy scalar forwarding behavior.
+- An opt-in checked fault-selection drain sidecar with pre-mutation identity
+  and caller-ID validation, marked-token MEM suppression, and WB completion.
+  The existing `step` entry point and public token/snapshot layouts are intact.
 
 ## [0.1.0] - 2026-03-19
 

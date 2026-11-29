@@ -7,6 +7,9 @@
 - Test-only integration evidence that the shared D05
   `addi`/`sw`/`lw`/`beq`/exact-ECALL fixture runs on the reusable five-stage
   Core with actual snapshots, forwarding, retirement PCs, registers, and RAM.
+- Test-only real-Core evidence for opt-in precise invalid-load selection,
+  older store preservation, younger register/store suppression, wrapped
+  RV32 address checks, and comparison against the sequential valid prefix.
 
 - Added the normative `Rv32ISimulator` machine boundary with exact 64 KiB
   state, five M-mode CSRs, checked origin-aware loading and restore/direct

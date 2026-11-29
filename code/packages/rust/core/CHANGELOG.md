@@ -12,6 +12,9 @@
   memory access APIs are unchanged.
 - `Core::new_with_operand_forwarding` and the default-compatible decoder hook
   for per-source EX/MEM values; `Core::new` keeps the existing scalar path.
+- Opt-in `Core::enable_precise_load_faults` preflights checked word loads at
+  EX, drains older work, and exposes the terminal `LoadFaultOutcome`; default
+  Core execution and store timing remain unchanged.
 
 ### Fixed
 
