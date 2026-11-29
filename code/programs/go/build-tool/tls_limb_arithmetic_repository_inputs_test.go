@@ -10,7 +10,7 @@ import (
 func TestTlsLimbArithmeticInputsSelectRustReplay(t *testing.T) {
 	packages := []discovery.Package{{Name: "rust/tls-limb-arithmetic", Language: "rust"}}
 	want := map[string]bool{"rust/tls-limb-arithmetic": true}
-	for _, input := range []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath} {
+	for _, input := range []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath} {
 		for _, language := range []string{"all", "rust", "python"} {
 			got, err := repositoryInputConsumersForChange([]string{input}, packages, language)
 			selected := map[string]bool{}
@@ -23,7 +23,7 @@ func TestTlsLimbArithmeticInputsSelectRustReplay(t *testing.T) {
 		}
 	}
 	inputs := repositoryInputsForPackage("rust/tls-limb-arithmetic")
-	if !reflect.DeepEqual(inputs, []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}) {
+	if !reflect.DeepEqual(inputs, []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}) {
 		t.Fatalf("fallback cache inputs %v", inputs)
 	}
 	for _, lookalike := range []string{

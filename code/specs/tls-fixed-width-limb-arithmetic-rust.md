@@ -70,17 +70,17 @@ produces a result below `B`. The signed identity is
 `a - b - borrow_in = limb - borrow_out * B`.
 
 An implementation may use a different operation sequence only if it preserves
-these bounds and exact outputs. No wider multiplication or multiply-accumulate
-is part of this API.
+these bounds and exact outputs. Wider multiplication and multiply-accumulate
+are specified separately in TLS-F03e3 below.
 
 ## Independent candidate replay
 
 The canonical source oracle and compact fixture are
 [`code/specs/data/tls-fixed-width-limb-arithmetic/`](data/tls-fixed-width-limb-arithmetic/README.md).
-The package build runs that standard-library Python oracle check, then Rust
-integration tests call the actual public exports over the same deterministic
-domains. The Rust tests stream rows in the oracle's documented decimal format
-and compare the candidate-output SHA-256 with the pinned F03b receipts:
+The package build runs the corresponding standard-library Python oracle
+check, then Rust integration tests call the actual public exports over the
+same deterministic domains. The F03c tests stream rows in the oracle's documented decimal format
+and compare candidate output SHA-256 values with the pinned F03b receipts:
 
 - all 512 add and 512 subtract cases at 4 bits;
 - all 131,072 add and 131,072 subtract cases at 8 bits;
@@ -88,7 +88,7 @@ and compare the candidate-output SHA-256 with the pinned F03b receipts:
   bits;
 - every pinned edge vector and little-endian multi-limb reconstruction case.
 
-The test receipt uses the local repository SHA-256 package. The Python oracle
+The F03c test receipt uses the local repository SHA-256 package. The Python oracle
 and its independent bit-serial model remain the expected-result source; the
 Rust integration test does not replace or regenerate those expected hashes.
 This evidence proves only the listed Rust API domains and vectors. Candidate
@@ -101,6 +101,12 @@ test pins a maximum-`u64` boundary operand. A future JavaScript or other
 binary64-backed JSON lane must use lossless decimal strings/hex or a lossless
 integer parser and keep a boundary control; that portability work follows this
 Rust candidate replay and is not part of this package.
+
+The F03e3 extension also runs the standard-library F03e2 multiply oracle from
+the package build. Its Rust integration tests replay all eight exact
+operation/width input and output streams, then compare their count and digest
+with the independent fixture receipts. The implementation-specific receipt
+and mutation scope is described in the TLS-F03e3 section below.
 
 ## Timing and security boundary
 
@@ -117,11 +123,10 @@ are separate from that review.
 ## Separate deferred work
 
 Source-to-model proof or a kernel-checked refinement is a separate future
-verification child after this candidate. Fixed-width wide multiplication and
-multiply-accumulate need a separate contract that states exact intermediate
-ranges before field arithmetic depends on them. Neither is smuggled into this
-add/sub package. Prime-field arithmetic, modular reduction, curves, and TLS
-composition remain outside scope.
+verification child after this candidate. The separate multiplication contract
+does not define field arithmetic or authorize its use in a field implementation.
+Prime-field arithmetic, modular reduction, curves, and TLS composition remain
+outside scope.
 
 ## TLS-F03e3 single-limb multiplication API
 
@@ -153,7 +158,7 @@ MAC-specific error maps invalid `a` and `b` to the corresponding existing
 operand variants in its own error enum.
 
 The implementation may use `u128`: the exact product maximum is
-`(B-1)^2), and the MAC maximum `(B-1)^2+2(B-1)=B^2-1). At width 64
+`(B-1)^2`, and the MAC maximum is `(B-1)^2+2(B-1)=B^2-1`. At width 64
 these fit through `2^128-1`, the maximum `u128`. The results must satisfy
 the mathematical low/high reconstruction equations and output range bounds.
 MAC carry-in and carry-out are full limbs, not bits. Existing add/sub
