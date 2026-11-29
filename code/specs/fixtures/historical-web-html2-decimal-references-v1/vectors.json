@@ -1,0 +1,186 @@
+{
+  "format": "historical-web-html2-decimal-references-v1",
+  "profile": "html2-decimal-references-1995",
+  "positive": [
+    {
+      "id": "less-than-with-semicolon",
+      "source": "left &#60; right",
+      "expected": "left < right"
+    },
+    {
+      "id": "ascii-letter-with-semicolon",
+      "source": "&#65;",
+      "expected": "A"
+    },
+    {
+      "id": "ascii-letter-at-eof-without-semicolon",
+      "source": "&#65",
+      "expected": "A"
+    },
+    {
+      "id": "omitted-semicolon-before-space",
+      "source": "&#65 next",
+      "expected": "A next"
+    },
+    {
+      "id": "omitted-semicolon-before-slash",
+      "source": "&#65/path",
+      "expected": "A/path"
+    },
+    {
+      "id": "semicolon-consumes-before-name-character",
+      "source": "&#65;X",
+      "expected": "AX"
+    },
+    {
+      "id": "maximum-assigned-position",
+      "source": "&#255;",
+      "expected": "\u00ff"
+    },
+    {
+      "id": "tab-assigned-position",
+      "source": "&#9;",
+      "expected": "\t"
+    },
+    {
+      "id": "nonbreaking-space-assigned-position",
+      "source": "&#160;",
+      "expected": "\u00a0"
+    },
+    {
+      "id": "leading-zeroes",
+      "source": "&#00065;",
+      "expected": "A"
+    },
+    {
+      "id": "one-pass-decoded-ampersand",
+      "source": "&#38;#60;",
+      "expected": "&#60;"
+    },
+    {
+      "id": "named-and-hex-text-stays-literal",
+      "source": "&amp; &lt; &#x41;",
+      "expected": "&amp; &lt; &#x41;"
+    },
+    {
+      "id": "raw-markup-crlf-and-reference",
+      "source": "<P>&#60;\r\n&#62;</P>",
+      "expected": "<P><\r\n></P>"
+    },
+    {
+      "id": "bare-ampersands-and-no-digit-prefix",
+      "source": "& &# &#word;",
+      "expected": "& &# &#word;"
+    },
+    {
+      "id": "ascii-follower-punctuation",
+      "source": "&#65!",
+      "expected": "A!"
+    },
+    {
+      "id": "nonascii-follower",
+      "source": "&#65\u00e9",
+      "expected": "A\u00e9"
+    }
+  ],
+  "negative": [
+    {
+      "id": "ambiguous-alpha-follower",
+      "source": "&#65x",
+      "error": "ValueError"
+    },
+    {
+      "id": "ambiguous-dot-follower",
+      "source": "&#65.",
+      "error": "ValueError"
+    },
+    {
+      "id": "ambiguous-hyphen-follower",
+      "source": "&#65-",
+      "error": "ValueError"
+    },
+    {
+      "id": "nul-unused-position",
+      "source": "&#0;",
+      "error": "ValueError"
+    },
+    {
+      "id": "vertical-tab-unused-position",
+      "source": "&#11;",
+      "error": "ValueError"
+    },
+    {
+      "id": "form-feed-unused-position",
+      "source": "&#12;",
+      "error": "ValueError"
+    },
+    {
+      "id": "delete-unused-position",
+      "source": "&#127;",
+      "error": "ValueError"
+    },
+    {
+      "id": "c1-control-unused-position",
+      "source": "&#159;",
+      "error": "ValueError"
+    },
+    {
+      "id": "above-document-set",
+      "source": "&#256;",
+      "error": "ValueError"
+    },
+    {
+      "id": "above-unicode-maximum",
+      "source": "&#1114111;",
+      "error": "ValueError"
+    },
+    {
+      "id": "numeric-overflow-at-eof",
+      "source": "&#999999999999999999999999999999999999999999999999999999999999999999",
+      "error": "ValueError"
+    },
+    {
+      "id": "numeric-overflow-with-semicolon",
+      "source": "&#999999999999999999999999999999999999999999999999999999999999999999;",
+      "error": "ValueError"
+    },
+    {
+      "id": "out-of-range-without-semicolon",
+      "source": "&#256",
+      "error": "ValueError"
+    },
+    {
+      "id": "recognized-reference-ambiguous-before-text",
+      "source": "prefix &#65suffix",
+      "error": "ValueError"
+    }
+  ],
+  "type_errors": [
+    null,
+    true,
+    1,
+    "&#65;",
+    [],
+    {}
+  ],
+  "xml_comparison": [
+    {
+      "id": "xml-requires-semicolon",
+      "source": "&#65",
+      "html_expected": "A",
+      "xml_behavior": "not well formed: semicolon is required"
+    },
+    {
+      "id": "xml-hex-reference-is-separate",
+      "source": "&#x41;",
+      "html_expected": "&#x41;",
+      "xml_behavior": "decodes hexadecimal reference to A"
+    },
+    {
+      "id": "xml-unicode-domain-is-separate",
+      "source": "&#256;",
+      "html_error": "ValueError",
+      "xml_behavior": "decodes decimal Unicode reference to U+0100"
+    }
+  ]
+}
