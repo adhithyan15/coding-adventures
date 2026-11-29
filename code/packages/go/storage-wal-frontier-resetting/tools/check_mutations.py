@@ -1,34 +1,30 @@
 #!/usr/bin/env python3
 """Check dirty-log and four-copy completion requirements with clean controls."""
-from pathlib import Path
 import hashlib
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 package = Path(__file__).resolve().parents[1]
+go = os.environ.get("GO") or "go"
 env = os.environ.copy()
 env.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOMAXPROCS": "2", "GOFLAGS": "-p=1", "GOPROXY": "off"})
-env.setdefault("GOCACHE", "/workspace/scratch/db-shared-go-compiler-cache.KMKqYD")
-env.setdefault("TMPDIR", "/tmp")
-env.setdefault("GOTMPDIR", "/tmp")
 
 with tempfile.TemporaryDirectory(prefix="db12d6c9a-mutants-") as scratch:
     scratch_root = Path(scratch)
     root = scratch_root / package.name
     shutil.copytree(package, root, ignore=shutil.ignore_patterns("*.test", "*.out", "__pycache__"))
-    mod = json.loads(subprocess.check_output(["go", "mod", "edit", "-json"], cwd=root, env=env, text=True))
+    mod = json.loads(subprocess.check_output([go, "mod", "edit", "-json"], cwd=package, env=env, text=True))
+    replacements = [go, "mod", "edit"]
     for replace in mod.get("Replace", []):
         old = replace["Old"]["Path"]
-        if old == mod["Module"]["Path"]:
-            continue
-        name = replace["New"]["Path"].removeprefix("../")
-        target = package.parent / name
-        link = scratch_root / name
-        if not link.exists() and not link.is_symlink():
-            link.symlink_to(target, target_is_directory=True)
+        target = replace["New"].get("Path")
+        if target:
+            replacements.append(f"-replace={old}={(package / target).resolve()}")
+    subprocess.run(replacements, cwd=root, env=env, check=True)
 
     source = root / "resetting.go"
     original = source.read_text()
@@ -36,8 +32,9 @@ with tempfile.TemporaryDirectory(prefix="db12d6c9a-mutants-") as scratch:
 
     def run(test: str, should_pass: bool) -> None:
         result = subprocess.run(
-            ["go", "test", "-count=1", "-p=1", "-parallel=1", "-run", f"^{test}$", "-v", "."],
-            cwd=root, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            [go, "test", "-count=1", "-p=1", "-parallel=1", "-run", f"^{test}$", "-v", "."],
+            cwd=root, env=env, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, check=False,
         )
         marker = ("--- PASS: " if should_pass else "--- FAIL: ") + test
         if (result.returncode != 0 if should_pass else result.returncode == 0) or marker not in result.stdout:
