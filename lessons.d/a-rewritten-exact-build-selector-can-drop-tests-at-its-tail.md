@@ -19,5 +19,3 @@ line byte-stable when adding another command.
 current names and compare the full resulting BUILD union with the compiled
 `--list` inventory. Review both the tail and the total/group counts; a passing
 Cargo invocation alone does not establish that every intended test ran.
-
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.

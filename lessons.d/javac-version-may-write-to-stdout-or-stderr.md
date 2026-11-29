@@ -17,5 +17,3 @@ validate cache behavior.
 **Do differently.** Do not infer which output stream a JDK utility uses from a
 different distribution or release. Validate the stream behavior of the pinned
 toolchain and count the compiler invocations in the fast-path smoke test.
-
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
