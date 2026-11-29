@@ -14,6 +14,7 @@ import (
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cigates"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 )
 
 func TestEmitBuildPlanCeilingFailureWritesNoPlanOrGateOutputs(t *testing.T) {
@@ -76,6 +77,100 @@ func TestEmitBuildPlanCeilingFailureWritesNoPlanOrGateOutputs(t *testing.T) {
 	}
 	if string(got) != sentinel {
 		t.Fatalf("GITHUB_OUTPUT changed on ceiling failure: %q", got)
+	}
+}
+
+func TestPRShardWorkerRequiresPlanAndIndex(t *testing.T) {
+	originalArgs, originalFlags := os.Args, flag.CommandLine
+	t.Cleanup(func() {
+		os.Args = originalArgs
+		flag.CommandLine = originalFlags
+	})
+
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "missing plan flag", args: []string{"-pr-shard-worker"}},
+		{name: "missing shard index", args: []string{"-pr-shard-worker", "-plan-file", "missing-plan.json"}},
+		{name: "missing plan file", args: []string{"-pr-shard-worker", "-plan-file", "missing-plan.json", "-shard-index", "0"}},
+		{name: "filtered language", args: []string{"-pr-shard-worker", "-plan-file", "plan.json", "-shard-index", "0", "-language", "ruby"}},
+		{name: "dry run", args: []string{"-pr-shard-worker", "-plan-file", "plan.json", "-shard-index", "0", "-dry-run"}},
+		{name: "force", args: []string{"-pr-shard-worker", "-plan-file", "plan.json", "-shard-index", "0", "-force"}},
+		{name: "emit plan", args: []string{"-pr-shard-worker", "-plan-file", "plan.json", "-shard-index", "0", "-emit-plan", "out.json"}},
+		{name: "detect languages", args: []string{"-pr-shard-worker", "-plan-file", "plan.json", "-shard-index", "0", "-detect-languages"}},
+		{name: "emit kiln graph", args: []string{"-pr-shard-worker", "-plan-file", "plan.json", "-shard-index", "0", "-emit-kiln-graph", "graph.json"}},
+		{name: "emit kiln steps", args: []string{"-pr-shard-worker", "-plan-file", "plan.json", "-shard-index", "0", "-emit-kiln-graph", "graph.json", "-emit-kiln-steps", "steps.json"}},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			flag.CommandLine = flag.NewFlagSet("build-tool-test", flag.ContinueOnError)
+			flag.CommandLine.SetOutput(io.Discard)
+			os.Args = append([]string{"build-tool", "-root", "."}, tt.args...)
+			if code := runWithPackageHasher(func(discovery.Package) (string, error) { return "", nil }); code == 0 {
+				t.Fatal("malformed PR shard invocation succeeded")
+			}
+		})
+	}
+}
+
+func TestPRShardWorkerExecutesOnlyItsClosedShard(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"go/shared", "go/owned", "go/other"} {
+		pkgPath := filepath.Join(root, "code", "packages", filepath.FromSlash(name))
+		if err := os.MkdirAll(pkgPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		marker := filepath.Join(root, strings.ReplaceAll(name, "/", "-")+".built")
+		build := "#!/bin/sh\ntouch " + marker + "\n"
+		if err := os.WriteFile(filepath.Join(pkgPath, "BUILD"), []byte(build), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bp := plan.BuildPlan{
+		SchemaVersion: 1,
+		Packages: []plan.PackageEntry{
+			{Name: "go/shared", Language: "go", RelPath: "code/packages/go/shared"},
+			{Name: "go/owned", Language: "go", RelPath: "code/packages/go/owned"},
+			{Name: "go/other", Language: "go", RelPath: "code/packages/go/other"},
+		},
+		AffectedPackages:   []string{"go/shared", "go/owned", "go/other"},
+		DependencyEdges:    [][2]string{{"go/shared", "go/owned"}},
+		PRShardingSelected: true,
+		PRShards: []plan.ShardEntry{
+			{Index: 0, AssignedPackages: []string{"go/shared", "go/owned"}, PackageNames: []string{"go/shared", "go/owned"}},
+			{Index: 1, AssignedPackages: []string{"go/other"}, PackageNames: []string{"go/other"}},
+		},
+	}
+	if err := plan.ValidatePRShardPlan(&bp); err != nil {
+		t.Fatalf("test plan invalid: %v", err)
+	}
+	planPath := filepath.Join(root, "plan.json")
+	data, err := json.Marshal(bp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(planPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	originalArgs, originalFlags := os.Args, flag.CommandLine
+	t.Cleanup(func() { os.Args, flag.CommandLine = originalArgs, originalFlags })
+	flag.CommandLine = flag.NewFlagSet("build-tool-test", flag.ContinueOnError)
+	flag.CommandLine.SetOutput(io.Discard)
+	os.Args = []string{"build-tool", "-root", root, "-plan-file", planPath, "-shard-index", "0", "-pr-shard-worker", "-validate-build-files=false", "-cache-file", filepath.Join(root, "cache.json")}
+	if code := runWithPackageHasher(func(discovery.Package) (string, error) { return "test-hash", nil }); code != 0 {
+		t.Fatalf("PR shard worker exit code = %d", code)
+	}
+	for _, name := range []string{"go/shared", "go/owned"} {
+		marker := filepath.Join(root, strings.ReplaceAll(name, "/", "-")+".built")
+		if _, err := os.Stat(marker); err != nil {
+			t.Errorf("expected %s to run: %v", name, err)
+		}
+	}
+	otherMarker := filepath.Join(root, "go-other.built")
+	if _, err := os.Stat(otherMarker); !os.IsNotExist(err) {
+		t.Errorf("other shard package ran (stat error %v)", err)
 	}
 }
 
