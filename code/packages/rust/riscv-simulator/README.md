@@ -86,6 +86,13 @@ bypasses, and compares final registers and RAM with the separate checked
 the library exposes no arbitrary-program pipeline runner.
 
 This is evidence for that subset and fixture only. It does not claim full
-RV32I pipeline support, Go cycle parity, runtime fetch/data fault checking,
-code-modification safety, precise faults, store-at-retirement, MMIO, or OS
-boot. Stores are committed by the existing Core in MEM.
+RV32I pipeline support, Go cycle parity, fetch-fault checking,
+code-modification safety, MMIO, or OS boot. In the default Core path, stores
+are committed in MEM.
+
+An additional opt-in Core mode, `enable_precise_memory_accesses()`, checks
+word `lw`/`sw` addresses before MEM, defers valid stores to WB, emits one
+receipt per WB commit, and forwards a pending older same-address store to a
+younger load. The older `enable_precise_load_faults()` mode and default Core
+semantics remain unchanged. This bounded mode is not a general fault or trap
+implementation and adds no D-MEM latency.

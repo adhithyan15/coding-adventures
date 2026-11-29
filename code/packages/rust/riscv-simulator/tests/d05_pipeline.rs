@@ -333,3 +333,342 @@ fn precise_older_ecall_wins_over_younger_pending_lw_fault() {
     assert_eq!(result.retired_pcs, [0]);
     assert_eq!(result.registers[3], 0);
 }
+
+#[test]
+fn precise_store_forwards_to_adjacent_load_then_commits_once_at_wb() {
+    use adapter::run_d05_precise_memory;
+    use riscv_simulator::encoding::{assemble, encode_ecall, encode_lw, encode_sw};
+
+    let program = assemble(&[encode_sw(1, 10, 0), encode_lw(2, 10, 0), encode_ecall()]);
+    let result = run_d05_precise_memory(
+        &program,
+        256,
+        &[D05InitialWord {
+            address: 128,
+            value: 7,
+        }],
+        &[(1, 55), (10, 128)],
+        100,
+    )
+    .unwrap();
+
+    assert_eq!(result.fault, None);
+    assert_eq!(result.retired_pcs, [0, 4, 8]);
+    assert_eq!(result.registers[2], 55);
+    assert_eq!(
+        u32::from_le_bytes(result.memory[128..132].try_into().unwrap()),
+        55
+    );
+    assert_eq!(result.store_receipts.len(), 1);
+    assert_eq!(result.l1d_write_observations, 1);
+    let receipt = &result.store_receipts[0];
+    assert_eq!(receipt.pc, 0);
+    assert_eq!(receipt.raw_instruction, encode_sw(1, 10, 0));
+    assert_eq!(receipt.address, 128);
+    assert_eq!(receipt.value, 55);
+    assert_eq!(receipt.fetch_cycle, 1);
+    assert_eq!(result.total_cycles, result.cycles.len());
+    let commit_cycle = result
+        .cycles
+        .iter()
+        .find(|cycle| cycle.snapshot.cycle == receipt.commit_cycle)
+        .unwrap();
+    assert_eq!(commit_cycle.snapshot.stages["WB"].pc, 0);
+    assert_eq!(commit_cycle.snapshot.stages["MEM"].pc, 4);
+    assert_eq!(commit_cycle.snapshot.stages["MEM"].mem_data as u32, 55);
+
+    let mut oracle = Rv32ISimulator::new();
+    oracle.load_checked(&program).unwrap();
+    oracle.write_register(1, 55).unwrap();
+    oracle.write_register(10, 128).unwrap();
+    oracle.write_byte(128, 7).unwrap();
+    oracle.run_checked(10).unwrap();
+    let expected = oracle.get_state();
+    assert_eq!(result.registers, expected.registers);
+    assert_eq!(result.memory, expected.memory[..256]);
+}
+
+#[test]
+fn precise_store_faults_are_atomic_and_wrong_path_stores_are_discarded() {
+    use adapter::run_d05_precise_memory;
+    use riscv_simulator::encoding::{assemble, encode_addi, encode_beq, encode_ecall, encode_sw};
+    use sim_core::{PreciseMemoryAccess, PreciseMemoryFaultCause};
+
+    let store = encode_sw(1, 10, 0);
+    let program = assemble(&[store, encode_ecall()]);
+    for (address, cause) in [
+        (254, PreciseMemoryFaultCause::Misaligned),
+        (
+            256,
+            PreciseMemoryFaultCause::OutOfBounds { memory_size: 256 },
+        ),
+    ] {
+        let result = run_d05_precise_memory(
+            &program,
+            256,
+            &[D05InitialWord {
+                address: 128,
+                value: 0xdead_beef,
+            }],
+            &[(1, 55), (10, address)],
+            100,
+        )
+        .unwrap();
+        assert!(result.retired_pcs.is_empty());
+        assert!(result.store_receipts.is_empty());
+        assert_eq!(result.l1d_write_observations, 0);
+        assert_eq!(
+            u32::from_le_bytes(result.memory[128..132].try_into().unwrap()),
+            0xdead_beef
+        );
+        assert_eq!(
+            result.fault,
+            Some(sim_core::PreciseMemoryFaultOutcome {
+                pc: 0,
+                raw_instruction: store,
+                access: PreciseMemoryAccess::Store,
+                address,
+                width: 4,
+                cause,
+            })
+        );
+    }
+
+    let wrong_path = assemble(&[
+        encode_beq(0, 0, 12),
+        store,
+        encode_addi(4, 0, 99),
+        encode_addi(5, 0, 7),
+        encode_ecall(),
+    ]);
+    let result = run_d05_precise_memory(&wrong_path, 256, &[], &[(1, 55), (10, 256)], 100).unwrap();
+    assert_eq!(result.fault, None);
+    assert!(result.store_receipts.is_empty());
+    assert_eq!(result.l1d_write_observations, 0);
+    assert_eq!(result.retired_pcs, [0, 12, 16]);
+    assert_eq!(result.registers[4], 0);
+    assert_eq!(result.registers[5], 7);
+
+    let mut oracle = Rv32ISimulator::new();
+    oracle.load_checked(&wrong_path).unwrap();
+    oracle.write_register(1, 55).unwrap();
+    oracle.write_register(10, 256).unwrap();
+    let expected = oracle.run_checked(10).unwrap().final_state;
+    assert_eq!(result.registers, expected.registers);
+    assert_eq!(result.memory, expected.memory[..256]);
+
+    let valid_wrong_path = run_d05_precise_memory(
+        &wrong_path,
+        256,
+        &[D05InitialWord {
+            address: 128,
+            value: 0xdead_beef,
+        }],
+        &[(1, 55), (10, 128)],
+        100,
+    )
+    .unwrap();
+    assert!(valid_wrong_path.fault.is_none());
+    assert!(valid_wrong_path.store_receipts.is_empty());
+    assert_eq!(valid_wrong_path.l1d_write_observations, 0);
+    assert_eq!(
+        u32::from_le_bytes(valid_wrong_path.memory[128..132].try_into().unwrap()),
+        0xdead_beef
+    );
+    let mut oracle = Rv32ISimulator::new();
+    oracle.load_checked(&wrong_path).unwrap();
+    oracle.write_register(1, 55).unwrap();
+    oracle.write_register(10, 128).unwrap();
+    oracle.write_byte(128, 0xef).unwrap();
+    oracle.write_byte(129, 0xbe).unwrap();
+    oracle.write_byte(130, 0xad).unwrap();
+    oracle.write_byte(131, 0xde).unwrap();
+    let expected = oracle.run_checked(10).unwrap().final_state;
+    assert_eq!(valid_wrong_path.registers, expected.registers);
+    assert_eq!(valid_wrong_path.memory, expected.memory[..256]);
+
+    let halt_before_invalid_store = assemble(&[encode_ecall(), store, encode_ecall()]);
+    let halted = run_d05_precise_memory(
+        &halt_before_invalid_store,
+        256,
+        &[D05InitialWord {
+            address: 128,
+            value: 0xdead_beef,
+        }],
+        &[(1, 55), (10, 256)],
+        100,
+    )
+    .unwrap();
+    assert!(
+        halted.fault.is_none(),
+        "older ECALL wins over younger store fault"
+    );
+    assert_eq!(halted.retired_pcs, [0]);
+    assert!(halted.store_receipts.is_empty());
+    assert_eq!(
+        u32::from_le_bytes(halted.memory[128..132].try_into().unwrap()),
+        0xdead_beef
+    );
+}
+
+#[test]
+fn precise_store_receipts_preserve_older_commit_before_load_fault() {
+    use adapter::run_d05_precise_memory;
+    use riscv_simulator::encoding::{assemble, encode_addi, encode_ecall, encode_lw, encode_sw};
+    use sim_core::{PreciseMemoryAccess, PreciseMemoryFaultCause};
+
+    let store = encode_sw(1, 6, 0);
+    let load = encode_lw(3, 2, 0);
+    let younger_store = encode_sw(1, 6, 4);
+    let program = assemble(&[
+        encode_addi(1, 0, 42),
+        store,
+        load,
+        younger_store,
+        encode_ecall(),
+    ]);
+    let result = run_d05_precise_memory(
+        &program,
+        256,
+        &[D05InitialWord {
+            address: 132,
+            value: 0xdead_beef,
+        }],
+        &[(2, 256), (3, 7), (6, 128)],
+        100,
+    )
+    .unwrap();
+
+    assert_eq!(result.retired_pcs, [0, 4]);
+    assert_eq!(
+        result.fault.as_ref().unwrap().access,
+        PreciseMemoryAccess::Load
+    );
+    assert_eq!(
+        result.fault.as_ref().unwrap().cause,
+        PreciseMemoryFaultCause::OutOfBounds { memory_size: 256 }
+    );
+    assert_eq!(result.store_receipts.len(), 1);
+    assert_eq!(result.l1d_write_observations, 1);
+    assert_eq!(result.store_receipts[0].pc, 4);
+    assert_eq!(result.store_receipts[0].address, 128);
+    assert_eq!(result.store_receipts[0].value, 42);
+    assert_eq!(
+        u32::from_le_bytes(result.memory[128..132].try_into().unwrap()),
+        42
+    );
+    assert_eq!(
+        u32::from_le_bytes(result.memory[132..136].try_into().unwrap()),
+        0xdead_beef
+    );
+    assert_eq!(result.registers[3], 7);
+
+    let mut oracle = Rv32ISimulator::new();
+    oracle.load_checked(&program).unwrap();
+    oracle.write_register(1, 42).unwrap();
+    oracle.write_register(2, 256).unwrap();
+    oracle.write_register(3, 7).unwrap();
+    oracle.write_register(6, 128).unwrap();
+    oracle.write_byte(132, 0xef).unwrap();
+    oracle.write_byte(133, 0xbe).unwrap();
+    oracle.write_byte(134, 0xad).unwrap();
+    oracle.write_byte(135, 0xde).unwrap();
+    oracle.step_checked().unwrap();
+    oracle.step_checked().unwrap();
+    let expected = oracle.get_state();
+    assert_eq!(result.registers, expected.registers);
+    assert_eq!(result.memory, expected.memory[..256]);
+}
+
+#[test]
+fn precise_store_receipts_are_ordered_and_addresses_wrap_before_bounds_checks() {
+    use adapter::run_d05_precise_memory;
+    use riscv_simulator::encoding::{assemble, encode_ecall, encode_lw, encode_sw};
+
+    let repeated_store = assemble(&[
+        encode_sw(1, 10, 0),
+        encode_sw(2, 10, 0),
+        encode_lw(3, 10, 0),
+        encode_ecall(),
+    ]);
+    let repeated = run_d05_precise_memory(
+        &repeated_store,
+        256,
+        &[D05InitialWord {
+            address: 128,
+            value: 7,
+        }],
+        &[(1, 41), (2, 55), (10, 128)],
+        100,
+    )
+    .unwrap();
+    assert_eq!(repeated.registers[3], 55);
+    assert_eq!(repeated.store_receipts.len(), 2);
+    assert_eq!(repeated.l1d_write_observations, 2);
+    assert_eq!(
+        repeated
+            .store_receipts
+            .iter()
+            .map(|receipt| receipt.value)
+            .collect::<Vec<_>>(),
+        [41, 55]
+    );
+    assert!(repeated.store_receipts[0].commit_cycle < repeated.store_receipts[1].commit_cycle);
+    assert_eq!(
+        u32::from_le_bytes(repeated.memory[128..132].try_into().unwrap()),
+        55
+    );
+
+    let mut oracle = Rv32ISimulator::new();
+    oracle.load_checked(&repeated_store).unwrap();
+    oracle.write_register(1, 41).unwrap();
+    oracle.write_register(2, 55).unwrap();
+    oracle.write_register(10, 128).unwrap();
+    oracle.write_byte(128, 7).unwrap();
+    let expected = oracle.run_checked(10).unwrap().final_state;
+    assert_eq!(repeated.registers, expected.registers);
+    assert_eq!(repeated.memory, expected.memory[..256]);
+
+    let final_word_program = assemble(&[encode_sw(1, 10, 0), encode_ecall()]);
+    let final_word = run_d05_precise_memory(
+        &final_word_program,
+        256,
+        &[],
+        &[(1, 0x1234_5678), (10, 252)],
+        100,
+    )
+    .unwrap();
+    assert_eq!(final_word.store_receipts[0].address, 252);
+    assert_eq!(final_word.l1d_write_observations, 1);
+    assert_eq!(
+        u32::from_le_bytes(final_word.memory[252..256].try_into().unwrap()),
+        0x1234_5678
+    );
+
+    let wrapped_program = assemble(&[
+        encode_sw(1, 10, 129), // 0xffff_ffff + 129 wraps to byte 128.
+        encode_lw(2, 11, 0),
+        encode_ecall(),
+    ]);
+    let wrapped = run_d05_precise_memory(
+        &wrapped_program,
+        256,
+        &[],
+        &[(1, 0xa1b2_c3d4), (10, u32::MAX), (11, 128)],
+        100,
+    )
+    .unwrap();
+    assert_eq!(wrapped.fault, None);
+    assert_eq!(wrapped.store_receipts[0].address, 128);
+    assert_eq!(wrapped.l1d_write_observations, 1);
+    assert_eq!(wrapped.registers[2], 0xa1b2_c3d4);
+
+    let mut oracle = Rv32ISimulator::new();
+    oracle.load_checked(&wrapped_program).unwrap();
+    oracle.write_register(1, 0xa1b2_c3d4).unwrap();
+    oracle.write_register(10, u32::MAX).unwrap();
+    oracle.write_register(11, 128).unwrap();
+    let expected = oracle.run_checked(10).unwrap().final_state;
+    assert_eq!(wrapped.registers, expected.registers);
+    assert_eq!(wrapped.memory, expected.memory[..256]);
+}

@@ -8,7 +8,7 @@
 use cpu_pipeline::{ForwardedOperand, OperandSlot, PipelineSnapshot, PipelineToken};
 use sim_core::{
     simple_config, Core, ISADecoder, LoadFaultOutcome, MemoryImageError, MemorySegment,
-    RegisterFile, RegisterFileConfig,
+    PreciseMemoryFaultOutcome, RegisterFile, RegisterFileConfig, StoreCommitReceipt,
 };
 
 use riscv_simulator::decode;
@@ -130,6 +130,118 @@ pub struct D05PreciseRunResult {
     pub memory: Vec<u8>,
     pub fault: Option<LoadFaultOutcome>,
     pub total_cycles: usize,
+}
+
+/// Result from the opt-in precise word-load/store effect path.
+#[derive(Debug, Clone)]
+pub struct D05PreciseMemoryRunResult {
+    pub cycles: Vec<D05CycleObservation>,
+    pub retired_pcs: Vec<u32>,
+    pub registers: [u32; 32],
+    pub memory: Vec<u8>,
+    pub fault: Option<PreciseMemoryFaultOutcome>,
+    pub store_receipts: Vec<StoreCommitReceipt>,
+    pub l1d_write_observations: u64,
+    pub total_cycles: usize,
+}
+
+/// Runs bounded D05 RV32I through precise word-memory mode.
+pub fn run_d05_precise_memory(
+    program: &[u8],
+    ram_bytes: usize,
+    initial_words: &[D05InitialWord],
+    initial_registers: &[(usize, u32)],
+    max_cycles: usize,
+) -> Result<D05PreciseMemoryRunResult, D05PipelineError> {
+    validate_program(program)?;
+    if ram_bytes == 0 || program.len() > ram_bytes {
+        return Err(D05PipelineError::InvalidRamSize {
+            ram_bytes,
+            program_bytes: program.len(),
+        });
+    }
+
+    let mut config = simple_config();
+    config.memory_size = ram_bytes;
+    config.register_file = Some(RegisterFileConfig {
+        count: 32,
+        width: 32,
+        zero_register: true,
+    });
+    let mut core = Core::new_with_operand_forwarding(config, Box::new(D05RiscVDecoder))
+        .map_err(D05PipelineError::CoreConstruction)?;
+    core.enable_precise_memory_accesses()
+        .map_err(D05PipelineError::CoreConstruction)?;
+    core.load_program(program, 0);
+
+    let word_bytes: Vec<_> = initial_words
+        .iter()
+        .map(|word| word.value.to_le_bytes())
+        .collect();
+    let segments: Vec<_> = initial_words
+        .iter()
+        .zip(&word_bytes)
+        .map(|(word, bytes)| MemorySegment {
+            address: word.address,
+            bytes,
+        })
+        .collect();
+    core.initialize_memory_segments(&segments)?;
+    for &(register, value) in initial_registers {
+        core.write_register(register as i64, value as i64);
+    }
+
+    let mut cycles = Vec::new();
+    let mut retired_pcs = Vec::new();
+    for _ in 0..max_cycles {
+        let snapshot = core.step_precise_checked().map_err(|error| {
+            D05PipelineError::CoreConstruction(format!("precise fault selection failed: {error:?}"))
+        })?;
+        if core.precise_memory_fault_outcome().is_none() {
+            if let Some(writeback) = snapshot.stages.get("WB") {
+                if !writeback.is_bubble {
+                    retired_pcs.push(writeback.pc as u32);
+                }
+            }
+        }
+        cycles.push(D05CycleObservation {
+            snapshot,
+            forwarded_operands: core.pipeline().last_forwarded_operands().to_vec(),
+        });
+        let fault = core.precise_memory_fault_outcome();
+        if fault.is_some() || core.is_halted() {
+            let mut registers = [0; 32];
+            for (index, register) in registers.iter_mut().enumerate() {
+                *register = core.read_register(index as i64) as u32;
+            }
+            let memory = core.read_memory_bytes(0, ram_bytes)?;
+            let terminal_cycle = core.cycle();
+            let store_receipts = core.store_commit_receipts();
+            let l1d_write_observations = core
+                .stats()
+                .cache_stats
+                .get("L1D")
+                .map_or(0, |stats| stats.writes);
+            core.step_precise_checked().map_err(|error| {
+                D05PipelineError::CoreConstruction(format!(
+                    "terminal precise step failed: {error:?}"
+                ))
+            })?;
+            assert_eq!(core.cycle(), terminal_cycle, "terminal step is stable");
+            assert_eq!(core.store_commit_receipts(), store_receipts);
+            return Ok(D05PreciseMemoryRunResult {
+                cycles,
+                retired_pcs,
+                registers,
+                memory,
+                fault,
+                store_receipts,
+                l1d_write_observations,
+                total_cycles: core.cycle() as usize,
+            });
+        }
+    }
+    Err(D05PipelineError::CycleLimitExceeded { max_cycles })
 }
 
 /// Runs the same real-Core D05 adapter until a load fault or normal ECALL halt.
