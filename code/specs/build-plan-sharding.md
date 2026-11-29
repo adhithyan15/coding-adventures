@@ -186,8 +186,9 @@ emits `pr_shards` only if all of these hold:
    ladder, and the candidate has non-empty Linux work on every emitted shard.
 3. The largest candidate shard estimates strictly below 80% of the one-shard
    baseline.
-4. The total number of package occurrences across shard closures is at most
-   130% of the union of those closures.
+4. The sum of the candidate shards' weighted serial seconds is at most 130%
+   of the one-shard baseline. The package-occurrence ratio is also capped at
+   130% as a secondary guard against excessive duplication of cheap packages.
 
 Any unknown input, invalid partition, or candidate that misses a threshold
 keeps the existing single Linux job. The matrix is built from the persisted
