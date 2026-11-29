@@ -20,9 +20,9 @@ and ADL-060b, G-M2; each says so in its own row). **K1 now means native words an
 **Named follow-up specifications:** **VER33a** remains planned for ADL-030 (lifters,
 interface, subset registry, kernel-side grammar interpreter with each lane's grammar as data,
 export and whole-unit rules, build profiles). **VER33b** now exists as a draft: §§1–9 specify
-the ADL-020.1 WIR ABI/refinement contract; §§10–15 are the ADL-020.2 verifier-derived
-certificate binding and report encoding, pending review. Neither section is implementation
-or release evidence.
+the ADL-020.1 WIR ABI/refinement contract; §§10–15 are the ADL-020.2 WIR-only v1 report
+binding and encoding, pending review. Source identity needs ADL-030 and a reviewed future
+report version. Neither section is implementation or release evidence.
 
 **Expanded end goal (coordinator scope, 2026-11-29):** Warrant should define algorithms,
 data structures, and eventually programs; generate idiomatic packages across all 18 repository
@@ -48,7 +48,7 @@ new security discovery has its own unique ID.
 | P1 / ADL-004a | **Active elsewhere, bounded slice** | Current branch slice is a new `adl-prelude` generator plus `Adl.ite`, kernel-checked with canonical generated output. It is not on this `main` base yet. Keep the existing ADL-004a remainder (integer/natural helpers, option/result helpers, fold-range and immediate lemmas) as separately bounded follow-ups; do not imply this slice completes ADL-004a. |
 | P1 / PIF-002b | **Active elsewhere; not a G-M1 blocker** | Add the `ProofSide` reader class and tests specified by VER32 5.3. It enables later PIF-003e proof-role wiring. |
 | P1 / ADL-020.1 | **Merged spec-only in VER33b §§1–9** | Defines typed `Matches(modelResult, terminalStatus)`, partial encoding, approved trap identity and refinement quantification. It is not implementation or G-M2 evidence; the lowering still erases assertion reasons. |
-| P1 / ADL-020.2 | **Draft in VER33b §§10–15; pending review** | Specify the verifier-derived certificate binding to the exact instantiated goal/base, reuse VER32's PIF and sign-off formats, same-base kernel replay, cycle/foreign-base refusal, and full transitive dependency/assumption footprints. No new signer, trust root, release rung, or implementation is implied. |
+| P1 / ADL-020.2 | **Draft in VER33b §§10–15; pending review** | Specify the verifier-derived WIR v1 report binding to the exact instantiated goal/base, reuse VER32's PIF and sign-off formats, FnId/ABI-term binding, same-base kernel replay, cycle/foreign-base refusal, full checked-environment footprints, and bounded atomic report encoding. Source identity needs ADL-030 and a reviewed later version. No new signer, trust root, release rung, or implementation is implied. |
 | P1 / ADL-030 | **Ready; spec priority after ADL-020** | Write VER33a. Bind A3-source identity to canonical member paths and bytes, the export map, and build profiles/toolchain, all rooted at the same actual shipped-artifact tree. A digest of one source string alone is insufficient to establish whole-package identity. Specify the kernel interpreter, grammar-as-data boundary, whole-unit rules and refusal protocol. |
 | P1 / ADL-003a → 003b → 003c | **Blocked on ADL-004a** | Start K0 elaboration after the prelude APIs stabilize, then pattern compilation/derived definitions, then goals-list emission. These are the next implementation-ready slices after ADL-004a. |
 | P1 / ADL-032 → ADL-033 → ADL-035 | **Blocked on ADL-030/032** | Specify and implement the lane-independent whole-unit/export/build-profile framework, then the Rust subset and its source link. ADL-033 must explicitly resolve exact assertion-site identity; the present lowering loses the reason text. |
@@ -68,7 +68,7 @@ merged source or test-fixture evidence.
 |---|---|---|
 | P1 / ADL-000 | VER33 round 1 revision merged; second adversarial review answered; owner answers to VER33 section 12 | review answered |
 | P1 / ADL-020.1 | **VER33b ABI/refinement slice merged, spec only**: ADL-WIR encoding, typed `Matches(modelResult, terminalStatus)`, partial encoding semantics, exact approved trap-site identity and `panic_messages`, `Refines`/`Equiv` with witnesses and source-domain quantification. Reject unrepresentable successful values, stuck/running/fuel-exhausted executions; do not accept merely similar traps. The current `warrant-ir` lowering erases the `assert!` reason to `assertion failed`; no implementation or G-M2 evidence is claimed. | after ADL-000 |
-| P1 / ADL-020.2 | **VER33b certificate slice drafted, pending review**: verifier-derived report encoding and exact goal/type/base/roles/entry/mode/program binding, same-base replay/rechecking, transitive dependency/assumption footprints, and refusal of cycles or foreign bases. Reuses VER32 and VER31; does not add a signer, trust root, rung or implementation. Source mode remains blocked on ADL-030's artifact identity. | after ADL-020.1 |
+| P1 / ADL-020.2 | **VER33b WIR v1 report slice drafted, pending review**: verifier-derived report encoding and exact goal/type/base/roles/FnId/mode/program binding, same-base replay/rechecking, transitive dependency/assumption footprints, and refusal of cycles or foreign bases. Reuses VER32 and VER31; does not add a signer, trust root, rung or implementation. Source identity needs ADL-030 and a reviewed later version. | after ADL-020.1 |
 | P1 / ADL-030 | **Write VER33a**: lifter interface, subset registry, **decide the single kernel-side grammar interpreter** (finding 31), export map, whole-unit and opaque-item rules, build-profile rule, refusal protocol. A3-source package identity must bind canonical member paths and bytes, export map, and build profiles/toolchain to the same actual shipped-artifact root; one source-string digest cannot establish whole-package identity. | after ADL-000 and ADL-020.1 review findings |
 
 ## M1. Profile and the gate models (A2 preparation; unblocks G-M1)
