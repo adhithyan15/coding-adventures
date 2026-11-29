@@ -206,11 +206,11 @@ warrant indian_percussion
     flush_subnormal_abs(4, 10) == 0
 
   claim sr_valid_window_ok:
-    forall r: U8. validate_sample_rate(8000 + r) == Ok(8000 + r)
+    forall r: Nat | r <= 255. validate_sample_rate(8000 + r) == Ok(8000 + r)
   claim sr_out_of_range_rejected:
     forall r: Int | r != 0 and not valid_sample_rate(r). validate_sample_rate(r) == Err(PercussionError.OUT_OF_RANGE)
   claim tempo_valid_window_ok:
-    forall b: U8. validate_tempo_bpm(20 + b) == Ok(20 + b)
+    forall b: Nat | b <= 255. validate_tempo_bpm(20 + b) == Ok(20 + b)
   claim modes_over_32_rejected:
     forall m: Nat | m > 32. validate_mode_count(m) == Err(PercussionError.LIMIT_EXCEEDED)
   claim block_over_4096_rejected:
