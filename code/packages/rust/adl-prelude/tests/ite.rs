@@ -121,6 +121,80 @@ fn nat_layer_is_reviewed_and_exports_the_definition_and_four_equations() {
 }
 
 #[test]
+fn nat_equation_theorems_bind_the_four_independently_built_constructor_types() {
+    let prelude_digest = sha256_hex(PIF_PRELUDE.as_bytes());
+    let core_digest = sha256_hex(ADL_CORE.as_bytes());
+    let nat_digest = sha256_hex(ADL_NAT.as_bytes());
+    let mut writer = Writer::new("native", "adl-nat-equation-types 0.1")
+        .expect("valid test profile")
+        .ascii_names_only();
+    writer.import(&prelude_digest).unwrap();
+    writer.import(&core_digest).unwrap();
+    writer.import(&nat_digest).unwrap();
+
+    // These statements are built in a separate test writer from the serialized fixture and
+    // the production generator. The imported theorem constants serve as proof terms, so the
+    // kernel accepts each check only when its independently constructed binding type matches.
+    let nat = constant(&mut writer, "Nat", &[]);
+    let bool_type = constant(&mut writer, "Bool", &[]);
+    let zero = constant(&mut writer, "Nat.zero", &[]);
+    let succ = constant(&mut writer, "Nat.succ", &[]);
+    let true_value = constant(&mut writer, "Bool.true", &[]);
+    let false_value = constant(&mut writer, "Bool.false", &[]);
+    let beq = constant(&mut writer, "Adl.Nat.beq", &[]);
+
+    let beq_zero_zero = writer.app_many(beq, &[zero, zero]);
+    let zero_zero = bool_equality_type(&mut writer, bool_type, beq_zero_zero, true_value);
+    let proof = constant(&mut writer, "Adl.Nat.beq_zero_zero", &[]);
+    let theorem = writer.name("Checks.beq_zero_zero_type").unwrap();
+    writer.theorem(theorem, &[], zero_zero, proof).unwrap();
+
+    let n = writer.var(0);
+    let succ_n = writer.app(succ, n);
+    let beq_zero_succ = writer.app_many(beq, &[zero, succ_n]);
+    let body = bool_equality_type(&mut writer, bool_type, beq_zero_succ, false_value);
+    let binder = writer.name("n").unwrap();
+    let zero_succ = writer.pi(BinderInfo::Default, binder, nat, body);
+    let proof = constant(&mut writer, "Adl.Nat.beq_zero_succ", &[]);
+    let theorem = writer.name("Checks.beq_zero_succ_type").unwrap();
+    writer.theorem(theorem, &[], zero_succ, proof).unwrap();
+
+    let n = writer.var(0);
+    let succ_n = writer.app(succ, n);
+    let beq_succ_zero = writer.app_many(beq, &[succ_n, zero]);
+    let body = bool_equality_type(&mut writer, bool_type, beq_succ_zero, false_value);
+    let binder = writer.name("n").unwrap();
+    let succ_zero = writer.pi(BinderInfo::Default, binder, nat, body);
+    let proof = constant(&mut writer, "Adl.Nat.beq_succ_zero", &[]);
+    let theorem = writer.name("Checks.beq_succ_zero_type").unwrap();
+    writer.theorem(theorem, &[], succ_zero, proof).unwrap();
+
+    let m = writer.var(1);
+    let n = writer.var(0);
+    let succ_m = writer.app(succ, m);
+    let succ_n = writer.app(succ, n);
+    let both_succ = writer.app_many(beq, &[succ_m, succ_n]);
+    let beq_m_n = writer.app_many(beq, &[m, n]);
+    let body = bool_equality_type(&mut writer, bool_type, both_succ, beq_m_n);
+    let n_binder = writer.name("n").unwrap();
+    let both_succ = writer.pi(BinderInfo::Default, n_binder, nat, body);
+    let m_binder = writer.name("m").unwrap();
+    let both_succ = writer.pi(BinderInfo::Default, m_binder, nat, both_succ);
+    let proof = constant(&mut writer, "Adl.Nat.beq_succ_succ", &[]);
+    let theorem = writer.name("Checks.beq_succ_succ_type").unwrap();
+    writer.theorem(theorem, &[], both_succ, proof).unwrap();
+
+    let gate = GateInputs {
+        class: FileClass::ProofSide,
+        expected_imports: vec![prelude_digest, core_digest, nat_digest],
+        ..GateInputs::default()
+    };
+    let report = read(read_adl_nat().env, writer.to_text().as_bytes(), &gate)
+        .expect("the four imported equation proofs inhabit their independently built types");
+    assert!(report.goals.is_empty());
+}
+
+#[test]
 fn kernel_rejects_a_false_universal_nat_equation_without_an_axiom() {
     let prelude_digest = sha256_hex(PIF_PRELUDE.as_bytes());
     let core_digest = sha256_hex(ADL_CORE.as_bytes());
@@ -199,6 +273,17 @@ fn kernel_accepts_the_declared_nat_beq_signature() {
 fn constant(writer: &mut Writer, dotted: &str, levels: &[Level]) -> pif_writer::Expr {
     let name = writer.name(dotted).unwrap();
     writer.constant(name, levels)
+}
+
+fn bool_equality_type(
+    writer: &mut Writer,
+    bool_type: pif_writer::Expr,
+    left: pif_writer::Expr,
+    right: pif_writer::Expr,
+) -> pif_writer::Expr {
+    let level = writer.level_succ(Level::ZERO);
+    let eq = constant(writer, "Eq", &[level]);
+    writer.app_many(eq, &[bool_type, left, right])
 }
 
 #[test]
