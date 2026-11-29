@@ -16,9 +16,9 @@ use sim_gba_audio_timer::{
     validate_audio_mmio_alignment, validate_audio_sample_rate, validate_audio_step_cycles,
     validate_fifo_refill_needed, validate_soundbias_level, validate_timer_prescaler,
     Arm7AudioError, DirectSoundFifo, GbaApu, GbaAudioError, GbaAudioTimerSystem, GbaError,
-    GbaTimers, CYCLES_PER_SCANLINE, FIFO_CAPACITY_BYTES, MAX_SAMPLE_RATE_HZ, MAX_STEP_CYCLES,
-    MIN_SAMPLE_RATE_HZ, REG_FIFO_A, REG_FIFO_B, REG_SOUNDBIAS, REG_SOUNDCNT_H, REG_SOUNDCNT_X,
-    REG_TM0CNT_L, REG_TM3CNT_H, REG_WAVE_RAM_BASE, SOUNDBIAS_MAX,
+    GbaTimers, PcmRingBuffer, CYCLES_PER_SCANLINE, FIFO_CAPACITY_BYTES, MAX_SAMPLE_RATE_HZ,
+    MAX_STEP_CYCLES, MIN_SAMPLE_RATE_HZ, REG_FIFO_A, REG_FIFO_B, REG_SOUNDBIAS, REG_SOUNDCNT_H,
+    REG_SOUNDCNT_X, REG_TM0CNT_L, REG_TM3CNT_H, REG_WAVE_RAM_BASE, SOUNDBIAS_MAX,
 };
 
 struct SplitMix64(u64);
@@ -364,4 +364,66 @@ fn seeded_2000_case_hostile_fuzz_campaign() {
             }
         }
     }
+}
+
+#[test]
+fn pub_field_mutation_and_high_rate_ring_buffer_regressions() {
+    // 1. CWE-125: Mutating pub sample_index / playing_bank on DmgWaveChannel must never OOB panic.
+    let mut apu = GbaApu::default_32khz();
+    apu.dmg.ch3.enabled = true;
+    apu.dmg.ch3.dac_enabled = true;
+    apu.dmg.ch3.volume_code = 1;
+    apu.dmg.ch3.sample_index = 255;
+    apu.dmg.ch3.playing_bank = 255;
+    apu.dmg.ch3.wave_ram.fill(0xA5);
+    let _ = apu.dmg.ch3.sample_signed();
+
+    // 2. CWE-369: Mutating pub sample_rate_hz = 0 must not div-by-zero panic in step_single_event,
+    //    and bridge_step_cpu_and_devices must reject invalid sample_rate_hz before stepping CPU.
+    let mut timers = GbaTimers::new();
+    let mut stereo = [0_i16; 64];
+    apu.sample_rate_hz = 0;
+    let ev = apu.step_single_event(&mut timers, 512, &mut stereo, 0);
+    assert!(ev.cycles_consumed >= 1);
+
+    let mut sys = GbaAudioTimerSystem::default_32khz();
+    let mut cpu = Arm7TdmiSimulator::new();
+    cpu.load(&[0x00, 0x00, 0xA0, 0xE1], 0x0100, InstructionSet::Arm)
+        .unwrap();
+    let pc_before = cpu.state().registers.pc;
+    sys.apu.sample_rate_hz = 0;
+    assert_eq!(
+        sys.bridge_step_cpu_and_devices(&mut cpu, CYCLES_PER_SCANLINE, &mut stereo),
+        Err(Arm7AudioError::Audio(GbaAudioError::InvalidSampleRate {
+            rate: 0
+        }))
+    );
+    assert_eq!(cpu.state().registers.pc, pc_before);
+
+    // 3. CWE-190: Mutating pub sweep_shift >= 16 on DmgPulseChannel must not shift-overflow panic.
+    let mut sweep_apu = GbaApu::default_32khz();
+    let mut sweep_timers = GbaTimers::new();
+    sweep_apu.master_enabled = true;
+    sweep_apu.dmg.ch1.enabled = true;
+    sweep_apu.dmg.ch1.dac_enabled = true;
+    sweep_apu.dmg.ch1.sweep_enabled = true;
+    sweep_apu.dmg.ch1.sweep_period = 1;
+    sweep_apu.dmg.ch1.sweep_shift = 16;
+    sweep_apu.dmg.ch1.sweep_shadow = 1024;
+    let mut out = [0_i16; 1024];
+    assert!(sweep_apu
+        .step_and_decimate_into(&mut sweep_timers, 131_072, &mut out)
+        .is_ok());
+
+    // 4. High sample rate (192_000 Hz) in push_stereo_to_ring_buffers must not drop frames.
+    let mut hi_apu = GbaApu::new(MAX_SAMPLE_RATE_HZ).unwrap();
+    let mut hi_timers = GbaTimers::new();
+    let mut left_ring = PcmRingBuffer::<512>::empty();
+    let mut right_ring = PcmRingBuffer::<512>::empty();
+    let sum = hi_apu
+        .push_stereo_to_ring_buffers(&mut hi_timers, 16_384, &mut left_ring, &mut right_ring)
+        .unwrap();
+    assert_eq!(sum.stereo_frames_written, 187);
+    assert_eq!(left_ring.len(), 187);
+    assert_eq!(right_ring.len(), 187);
 }

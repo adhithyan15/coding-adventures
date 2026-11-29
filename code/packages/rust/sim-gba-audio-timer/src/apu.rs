@@ -409,7 +409,10 @@ impl GbaApu {
 
         let mut frame_emitted = false;
         let clock = u64::from(GBA_CLOCK_HZ);
-        let rate = u64::from(self.sample_rate_hz);
+        let rate = u64::from(
+            self.sample_rate_hz
+                .clamp(MIN_SAMPLE_RATE_HZ, MAX_SAMPLE_RATE_HZ),
+        );
         self.sample_phase_accum += u64::from(step) * rate;
         if self.sample_phase_accum >= clock {
             self.sample_phase_accum -= clock;
@@ -554,7 +557,7 @@ impl GbaApu {
         let mut total = AudioStepSummary::default();
         let mut remaining = cycles;
         while remaining > 0 {
-            let chunk = remaining.min(16_384);
+            let chunk = remaining.min(4_096);
             let sub = self.step_and_decimate_into(timers, chunk, &mut scratch)?;
             total.timers.accumulate(sub.timers);
             total.dma1_refill_requests = total
@@ -634,7 +637,10 @@ impl GbaApu {
 
     fn cycles_until_next_sample(&self) -> u32 {
         let clock = u64::from(GBA_CLOCK_HZ);
-        let rate = u64::from(self.sample_rate_hz);
+        let rate = u64::from(
+            self.sample_rate_hz
+                .clamp(MIN_SAMPLE_RATE_HZ, MAX_SAMPLE_RATE_HZ),
+        );
         let deficit = clock.saturating_sub(self.sample_phase_accum);
         let cycles = deficit.div_ceil(rate);
         cycles.clamp(1, u64::from(u32::MAX)) as u32

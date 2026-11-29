@@ -426,6 +426,11 @@ impl GbaAudioTimerSystem {
                 cycles: cycles_per_instr,
             }));
         }
+        if !(MIN_SAMPLE_RATE_HZ..=MAX_SAMPLE_RATE_HZ).contains(&self.apu.sample_rate_hz) {
+            return Err(Arm7AudioError::Audio(GbaAudioError::InvalidSampleRate {
+                rate: self.apu.sample_rate_hz,
+            }));
+        }
         if !out_stereo.len().is_multiple_of(2) {
             return Err(Arm7AudioError::Audio(GbaAudioError::InvalidOutputBuffer {
                 element_count: out_stereo.len(),

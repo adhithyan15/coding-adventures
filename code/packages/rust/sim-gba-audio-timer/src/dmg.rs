@@ -120,7 +120,7 @@ impl DmgPulseChannel {
     }
 
     fn calc_sweep_freq(&mut self) -> u16 {
-        let delta = self.sweep_shadow >> self.sweep_shift;
+        let delta = self.sweep_shadow >> (self.sweep_shift & 7);
         if self.sweep_negate {
             self.sweep_negate_used = true;
             self.sweep_shadow.saturating_sub(delta)
@@ -143,7 +143,7 @@ impl DmgPulseChannel {
                 let new_freq = self.calc_sweep_freq();
                 if new_freq > 2047 {
                     self.enabled = false;
-                } else if self.sweep_shift != 0 {
+                } else if (self.sweep_shift & 7) != 0 {
                     self.sweep_shadow = new_freq;
                     self.frequency = new_freq;
                     if self.calc_sweep_freq() > 2047 {
@@ -315,8 +315,9 @@ impl DmgWaveChannel {
             return 0;
         }
         let bank_off = ((self.playing_bank & 1) as usize) * 16;
-        let byte = self.wave_ram[bank_off + ((self.sample_index as usize) >> 1)];
-        let nibble = if (self.sample_index & 1) == 0 {
+        let idx = (self.sample_index & 0x1F) as usize;
+        let byte = self.wave_ram[bank_off + (idx >> 1)];
+        let nibble = if (idx & 1) == 0 {
             (byte >> 4) & 0x0F
         } else {
             byte & 0x0F
@@ -400,10 +401,11 @@ impl DmgNoiseChannel {
         if self.shift_clock >= 14 {
             return None;
         }
-        let base = if self.divisor_code == 0 {
+        let div = self.divisor_code & 7;
+        let base = if div == 0 {
             32_u32
         } else {
-            64_u32 * (self.divisor_code as u32)
+            64_u32 * (div as u32)
         };
         Some(base << self.shift_clock)
     }
