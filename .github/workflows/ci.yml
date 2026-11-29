@@ -5048,7 +5048,11 @@ jobs:
             sudo cpanm --quiet --notest Test2::V0 Devel::Cover@1.52
           elif [ "$RUNNER_OS" = "macOS" ]; then
             brew install cpanminus
-            cpanm --quiet --notest Test2::V0 Devel::Cover@1.52
+            cpanm --local-lib="$HOME/perl5" --quiet --notest Test2::V0 Devel::Cover@1.52
+            printf '%s\n' "$HOME/perl5/bin" >> "$GITHUB_PATH"
+            printf 'PERL5LIB=%s%s\n' "$HOME/perl5/lib/perl5" "${PERL5LIB:+:$PERL5LIB}" >> "$GITHUB_ENV"
+            PATH="$HOME/perl5/bin:$PATH" command -v cover
+            PERL5LIB="$HOME/perl5/lib/perl5${PERL5LIB:+:$PERL5LIB}" perl -MDevel::Cover -e 'die "wrong version: $Devel::Cover::VERSION" unless $Devel::Cover::VERSION eq "1.52"'
           fi
 
       - name: Set up Haskell
@@ -5306,6 +5310,22 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: build-plan
+
+      # code/scripts is a repository-wide input, not a package path, so BUILD
+      # selection never runs the warrant-grammar consumer on Windows. Its
+      # Windows BUILD owns this direct negctl unit suite; run it here when the
+      # same consumer appears in the detected plan.
+      - name: Test Warrant negative-control wrapper on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $plan = Get-Content build-plan.json -Raw | ConvertFrom-Json
+          $runTest = ('${{ needs.detect.outputs.full_build }}' -eq 'true') -or (@($plan.affected_packages) -contains 'rust/warrant-grammar')
+          if ($runTest) {
+            python -m unittest discover -s code/scripts/tests -p 'test_warrant_negctl.py'
+          } else {
+            Write-Host 'Skipping Warrant negctl tests; rust/warrant-grammar is not affected.'
+          }
 
       # ── Build the build tool ──────────────────────────────────
       - name: Compile build tool

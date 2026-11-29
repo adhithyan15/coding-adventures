@@ -87,17 +87,21 @@ type WritebackFunc func(token *PipelineToken)
 //	FLUSH:            Emergency stop -- discard speculative instructions
 //	FORWARD_FROM_EX:  Shortcut -- grab value from EX stage output
 //	FORWARD_FROM_MEM: Shortcut -- grab value from MEM stage output
+//	MEMORY_WAIT:      Hold through MEM while a request becomes ready
 //
-// Priority: FLUSH > STALL > FORWARD > NONE
+// Priority is selected by the hazard callback; memory waits and precise
+// faults are additive actions with their own stage-transition rules.
 // (If multiple hazards are detected, the most severe one wins.)
 type HazardAction int
 
 const (
-	HazardNone          HazardAction = iota // No hazard -- proceed normally
-	HazardForwardFromEX                     // Forward value from EX stage
-	HazardForwardFromMEM                    // Forward value from MEM stage
-	HazardStall                             // Stall the pipeline (insert bubble)
-	HazardFlush                             // Flush speculative stages
+	HazardNone           HazardAction = iota // No hazard -- proceed normally
+	HazardForwardFromEX                      // Forward value from EX stage
+	HazardForwardFromMEM                     // Forward value from MEM stage
+	HazardStall                              // Stall the pipeline (insert bubble)
+	HazardFlush                              // Flush speculative stages
+	HazardPreciseFault                       // Squash younger tokens and drain an EX fault to WB
+	HazardMemoryWait                         // Hold through MEM while a request becomes ready
 )
 
 // String returns a human-readable name for the hazard action.
@@ -115,6 +119,10 @@ func (a HazardAction) String() string {
 				return rf.Generate(true, false, "STALL")
 			case HazardFlush:
 				return rf.Generate(true, false, "FLUSH")
+			case HazardPreciseFault:
+				return rf.Generate(true, false, "PRECISE_FAULT")
+			case HazardMemoryWait:
+				return rf.Generate(true, false, "MEMORY_WAIT")
 			default:
 				return rf.Generate(true, false, "UNKNOWN")
 			}
@@ -136,7 +144,19 @@ type HazardResponse struct {
 	// ForwardSource is the stage that provided the forwarded value.
 	ForwardSource string
 
-	// StallStages is the number of stages to stall (typically 1).
+	// ForwardedOperands carries zero or more source-tagged values for an ISA
+	// adapter. The pipeline copies these onto the selected decode token while
+	// retaining the legacy scalar fields and action behavior.
+	ForwardedOperands []ForwardedOperand
+
+	// ForwardedOperandsStageIndex selects the decode stage that owns the token
+	// resolved by the hazard callback. If nil, typed records use the first
+	// decode stage for compatibility with callbacks that only know the legacy
+	// pipeline convention.
+	ForwardedOperandsStageIndex *int
+
+	// StallStages is the stage index at which to insert the stall bubble.
+	// Zero selects the first execute stage (or the historical fallback).
 	StallStages int
 
 	// FlushCount is the number of stages to flush on a misprediction.
@@ -145,6 +165,15 @@ type HazardResponse struct {
 	// RedirectPC is the correct PC to fetch from after a flush.
 	// Only meaningful when Action == HazardFlush.
 	RedirectPC int
+
+	// PreciseFaultStageIndex identifies the execute-stage token carrying the
+	// selected fault. That token and older work advance without a new fetch.
+	PreciseFaultStageIndex int
+
+	// MemoryWaitStageIndex identifies the MEM token whose pending request
+	// requires IF/ID/EX/MEM hold while the already-retired WB slot is cleared.
+	// It is used only when Action == HazardMemoryWait.
+	MemoryWaitStageIndex int
 }
 
 // HazardFunc checks for hazards given the current pipeline stage contents.
@@ -254,6 +283,10 @@ type Pipeline struct {
 
 	// predictFn predicts the next PC. If nil, defaults to PC + 4.
 	predictFn PredictFunc
+
+	// fetchStopped becomes true after a precise fault is selected. The faulting
+	// token and older stages drain to WB without admitting younger instructions.
+	fetchStopped bool
 }
 
 // NewPipeline creates a new pipeline with the given configuration and callbacks.
@@ -405,6 +438,21 @@ func (p *Pipeline) stepInternal() PipelineSnapshot {
 		copy(stagesCopy, p.stages)
 		hazard = p.hazardFn(stagesCopy)
 	}
+	if hazard.Action == HazardPreciseFault {
+		faultStage := hazard.PreciseFaultStageIndex
+		if faultStage < 0 || faultStage >= numStages-1 || p.config.Stages[faultStage].Category != StageExecute || p.stages[faultStage] == nil || p.stages[faultStage].PreciseFault == nil {
+			// An invalid fault selection cannot safely be treated as a stall:
+			// retaining WB would invoke its callback a second time. Stop before
+			// any stage callback or commit runs for this malformed transition.
+			panic("cpu-pipeline: precise fault action must identify a faulted execute-stage token")
+		}
+	}
+	if hazard.Action == HazardMemoryWait {
+		memoryStage := hazard.MemoryWaitStageIndex
+		if memoryStage < 0 || memoryStage >= numStages-1 || p.config.Stages[memoryStage].Category != StageMemory || memoryStage+1 != numStages-1 || p.stages[memoryStage] == nil || p.stages[memoryStage].IsBubble {
+			panic("cpu-pipeline: memory wait action must identify a non-bubble MEM token immediately before WB")
+		}
+	}
 
 	// --- Phase 2: Compute next state ---
 	//
@@ -522,6 +570,14 @@ func (p *Pipeline) stepInternal() PipelineSnapshot {
 
 		stalled = true
 		p.stats.StallCycles++
+		// A decode token held across the cycle must not retain a typed value
+		// selected for an earlier producer state. It will be resolved again
+		// after the producer advances.
+		for i, stage := range p.config.Stages {
+			if stage.Category == StageDecode && i < numStages && p.stages[i] != nil {
+				p.stages[i].ForwardedOperands = nil
+			}
+		}
 
 		// Find the stall insertion point.
 		stallPoint := hazard.StallStages
@@ -556,6 +612,36 @@ func (p *Pipeline) stepInternal() PipelineSnapshot {
 
 		// PC does NOT advance during a stall.
 
+	case HazardMemoryWait:
+		// The MEM request remains attached to its token. Hold every younger
+		// stage and MEM itself; the old WB token was retired at the end of its
+		// entry cycle and must be cleared rather than invoked again.
+		stalled = true
+		p.stats.StallCycles++
+		memoryStage := hazard.MemoryWaitStageIndex
+		for i := 0; i <= memoryStage; i++ {
+			nextStages[i] = p.stages[i]
+		}
+		for i := memoryStage + 1; i < numStages; i++ {
+			nextStages[i] = NewBubble()
+			nextStages[i].StageEntered[p.config.Stages[i].Name] = p.cycle
+		}
+		// PC does NOT advance during a memory wait.
+
+	case HazardPreciseFault:
+		faultStage := hazard.PreciseFaultStageIndex
+		p.fetchStopped = true
+		// Everything before the faulting EX token is younger and is discarded.
+		for i := 0; i < faultStage; i++ {
+			nextStages[i] = NewBubble()
+			nextStages[i].StageEntered[p.config.Stages[i].Name] = p.cycle
+		}
+		// The selected fault and older tokens advance. The old WB token already
+		// committed on its entry cycle and leaves as in normal advancement.
+		for i := faultStage; i < numStages-1; i++ {
+			nextStages[i+1] = p.stages[i]
+		}
+
 	default:
 		// NONE or FORWARD: Normal advancement.
 		//
@@ -574,11 +660,24 @@ func (p *Pipeline) stepInternal() PipelineSnapshot {
 
 		// Handle forwarding if needed.
 		if hazard.Action == HazardForwardFromEX || hazard.Action == HazardForwardFromMEM {
+			firstDecode := -1
 			for i, s := range p.config.Stages {
 				if s.Category == StageDecode && p.stages[i] != nil && !p.stages[i].IsBubble {
+					if firstDecode < 0 {
+						firstDecode = i
+					}
 					p.stages[i].ALUResult = hazard.ForwardValue
 					p.stages[i].ForwardedFrom = hazard.ForwardSource
 					break
+				}
+			}
+			if len(hazard.ForwardedOperands) > 0 {
+				target := firstDecode
+				if hazard.ForwardedOperandsStageIndex != nil {
+					target = *hazard.ForwardedOperandsStageIndex
+				}
+				if target >= 0 && target < numStages && p.config.Stages[target].Category == StageDecode && p.stages[target] != nil && !p.stages[target].IsBubble {
+					p.stages[target].ForwardedOperands = append([]ForwardedOperand(nil), hazard.ForwardedOperands...)
 				}
 			}
 		}
@@ -589,8 +688,10 @@ func (p *Pipeline) stepInternal() PipelineSnapshot {
 		}
 
 		// Fetch new instruction into IF stage.
-		tok := p.fetchNewInstruction()
-		nextStages[0] = tok
+		if !p.fetchStopped {
+			tok := p.fetchNewInstruction()
+			nextStages[0] = tok
+		}
 	}
 
 	// --- Phase 3: Commit the new state ---
@@ -649,7 +750,12 @@ func (p *Pipeline) stepInternal() PipelineSnapshot {
 	lastTok := p.stages[numStages-1]
 	if lastTok != nil && !lastTok.IsBubble {
 		p.writebackFn(lastTok)
-		p.stats.InstructionsCompleted++
+		if lastTok.PreciseFault == nil {
+			p.stats.InstructionsCompleted++
+		}
+		if lastTok.PreciseFault != nil {
+			p.halted = true
+		}
 		if lastTok.IsHalt {
 			p.halted = true
 		}

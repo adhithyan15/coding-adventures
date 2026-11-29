@@ -39,3 +39,4 @@ export {
   PipelineSlot,
 } from "./types.js";
 export type { HazardResultFields, PipelineSlotFields } from "./types.js";
+export type { ForwardedOperand, ForwardingStageName, SourceOperandName, SourceOperandRef } from "./types.js";

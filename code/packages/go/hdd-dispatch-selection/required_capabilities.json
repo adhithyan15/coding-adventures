@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/hdd-dispatch-selection",
+  "capabilities": [],
+  "justification": "The selector compares local geometry and timing values without performing media or host I/O."
+}

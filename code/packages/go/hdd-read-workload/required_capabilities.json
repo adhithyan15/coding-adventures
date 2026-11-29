@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/hdd-read-workload",
+  "capabilities": [],
+  "justification": "The workload composes pure queue, policy, and in-memory timed-media packages."
+}

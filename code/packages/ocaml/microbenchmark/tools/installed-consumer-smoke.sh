@@ -3,7 +3,7 @@ set -eu
 
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
-opam install . --yes --with-test --with-dev-setup
+opam install . --working-dir --no-checksums --yes --with-test --with-dev-setup
 
 cat >"$temporary/dune-project" <<'EOF'
 (lang dune 3.16)

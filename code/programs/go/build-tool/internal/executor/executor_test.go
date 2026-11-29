@@ -70,6 +70,14 @@ func TestShellCommandForOSWindows(t *testing.T) {
 	}
 }
 
+func TestShellCommandForOSWindowsKeepsToolGuardAndTestTogether(t *testing.T) {
+	line := `@where tool >nul 2>nul & if errorlevel 1 (echo tool not available - skipping & exit /b 0) else (tool test)`
+	cmd := shellCommandForOS(line, "windows")
+	if cmd.Args[0] != "cmd" || cmd.Args[1] != "/C" || cmd.Args[2] != line {
+		t.Fatalf("Windows executor command = %v; want the guard and test together in cmd /C", cmd.Args)
+	}
+}
+
 // TestShellCommandPreservesEmbeddedQuotesOnWindows is a regression test for
 // a real bug: Go's os/exec re-escapes embedded double quotes when building
 // the native Windows command line from Args, as if each Args element were a

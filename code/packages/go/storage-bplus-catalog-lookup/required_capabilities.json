@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-catalog-lookup",
+  "capabilities": [],
+  "justification": "Catalog lookup reads fixed pages through the block-device interface and performs no writes or flushes."
+}

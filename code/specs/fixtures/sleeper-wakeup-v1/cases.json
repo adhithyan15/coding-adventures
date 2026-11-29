@@ -1,0 +1,2202 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "kind": "new-public-reconstruction",
+    "note": "New HOS04e v1 examples independently derived from the published HOS04a contract and reviewed HOS04d v2 queue contract; earlier local-only HOS04e fixture bytes were unavailable and are not claimed."
+  },
+  "cases": [
+    {
+      "id": "same-deadline-wake-order",
+      "initial": {
+        "processTable": {
+          "version": 1,
+          "config": {
+            "capacity": 4,
+            "pidLimit": 8
+          },
+          "nextPid": 4,
+          "records": [
+            {
+              "pid": 1,
+              "parentPid": null,
+              "state": "ready",
+              "exitResult": null
+            },
+            {
+              "pid": 2,
+              "parentPid": null,
+              "state": "running",
+              "exitResult": null
+            },
+            {
+              "pid": 3,
+              "parentPid": null,
+              "state": "blocked",
+              "exitResult": null
+            }
+          ]
+        },
+        "timerQueue": {
+          "version": 1,
+          "capacity": 3,
+          "now": 0,
+          "nextTimerId": 1,
+          "timers": [],
+          "history": []
+        }
+      },
+      "operations": [
+        {
+          "kind": "process.sleep",
+          "pid": 1,
+          "delay": 4
+        },
+        {
+          "kind": "process.sleep",
+          "pid": 2,
+          "delay": 4
+        },
+        {
+          "kind": "clock.advance",
+          "to": 4
+        },
+        {
+          "kind": "clock.advance",
+          "to": 5
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effects": [
+            {
+              "kind": "process.blocked",
+              "pid": 1,
+              "from": "ready"
+            },
+            {
+              "kind": "timer.scheduled",
+              "timerId": 1,
+              "deadline": 4,
+              "pid": 1
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 0,
+                "nextTimerId": 2,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 4
+              }
+            ]
+          }
+        },
+        {
+          "effects": [
+            {
+              "kind": "process.blocked",
+              "pid": 2,
+              "from": "running"
+            },
+            {
+              "kind": "timer.scheduled",
+              "timerId": 2,
+              "deadline": 4,
+              "pid": 2
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 0,
+                "nextTimerId": 3,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "timerId": 2,
+                    "deadline": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 2
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "kind": "schedule",
+                    "delay": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 2
+                    }
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 4
+              },
+              {
+                "kind": "process.sleep",
+                "pid": 2,
+                "delay": 4
+              }
+            ]
+          }
+        },
+        {
+          "effects": [
+            {
+              "kind": "clock.advanced",
+              "from": 0,
+              "to": 4
+            },
+            {
+              "kind": "process.woken",
+              "pid": 1,
+              "timerId": 1,
+              "deadline": 4
+            },
+            {
+              "kind": "process.woken",
+              "pid": 2,
+              "timerId": 2,
+              "deadline": 4
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 4,
+                "nextTimerId": 3,
+                "timers": [],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "kind": "schedule",
+                    "delay": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 2
+                    }
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 4
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 4
+              },
+              {
+                "kind": "process.sleep",
+                "pid": 2,
+                "delay": 4
+              },
+              {
+                "kind": "clock.advance",
+                "to": 4
+              }
+            ]
+          }
+        },
+        {
+          "effects": [
+            {
+              "kind": "clock.advanced",
+              "from": 4,
+              "to": 5
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 4,
+                  "pidLimit": 8
+                },
+                "nextPid": 4,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 3,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 3,
+                "now": 5,
+                "nextTimerId": 3,
+                "timers": [],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "kind": "schedule",
+                    "delay": 4,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 2
+                    }
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 4
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 5
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 4
+              },
+              {
+                "kind": "process.sleep",
+                "pid": 2,
+                "delay": 4
+              },
+              {
+                "kind": "clock.advance",
+                "to": 4
+              },
+              {
+                "kind": "clock.advance",
+                "to": 5
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "id": "capacity-rejection-rolls-back-process",
+      "initial": {
+        "processTable": {
+          "version": 1,
+          "config": {
+            "capacity": 3,
+            "pidLimit": 8
+          },
+          "nextPid": 3,
+          "records": [
+            {
+              "pid": 1,
+              "parentPid": null,
+              "state": "ready",
+              "exitResult": null
+            },
+            {
+              "pid": 2,
+              "parentPid": null,
+              "state": "running",
+              "exitResult": null
+            }
+          ]
+        },
+        "timerQueue": {
+          "version": 1,
+          "capacity": 1,
+          "now": 0,
+          "nextTimerId": 1,
+          "timers": [],
+          "history": []
+        }
+      },
+      "operations": [
+        {
+          "kind": "process.sleep",
+          "pid": 1,
+          "delay": 3
+        },
+        {
+          "kind": "process.sleep",
+          "pid": 2,
+          "delay": 2
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effects": [
+            {
+              "kind": "process.blocked",
+              "pid": 1,
+              "from": "ready"
+            },
+            {
+              "kind": "timer.scheduled",
+              "timerId": 1,
+              "deadline": 3,
+              "pid": 1
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 1,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 1,
+                "now": 0,
+                "nextTimerId": 2,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 3
+              }
+            ]
+          }
+        },
+        {
+          "effects": [],
+          "error": "E_CAPACITY_EXHAUSTED",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 1,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "running",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 1,
+                "now": 0,
+                "nextTimerId": 2,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 3
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "explicit-time-restore-continuation",
+      "initial": {
+        "processTable": {
+          "version": 1,
+          "config": {
+            "capacity": 3,
+            "pidLimit": 8
+          },
+          "nextPid": 3,
+          "records": [
+            {
+              "pid": 1,
+              "parentPid": null,
+              "state": "ready",
+              "exitResult": null
+            },
+            {
+              "pid": 2,
+              "parentPid": null,
+              "state": "blocked",
+              "exitResult": null
+            }
+          ]
+        },
+        "timerQueue": {
+          "version": 1,
+          "capacity": 2,
+          "now": 0,
+          "nextTimerId": 1,
+          "timers": [],
+          "history": []
+        }
+      },
+      "operations": [
+        {
+          "kind": "process.sleep",
+          "pid": 1,
+          "delay": 3
+        },
+        {
+          "kind": "clock.advance",
+          "to": 0
+        },
+        {
+          "kind": "clock.advance",
+          "to": 2
+        },
+        {
+          "kind": "clock.advance",
+          "to": 1
+        },
+        {
+          "kind": "clock.advance",
+          "to": 3
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effects": [
+            {
+              "kind": "process.blocked",
+              "pid": 1,
+              "from": "ready"
+            },
+            {
+              "kind": "timer.scheduled",
+              "timerId": 1,
+              "deadline": 3,
+              "pid": 1
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 2,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 3
+              }
+            ]
+          }
+        },
+        {
+          "effects": [
+            {
+              "kind": "clock.advanced",
+              "from": 0,
+              "to": 0
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 2,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 0
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 3
+              },
+              {
+                "kind": "clock.advance",
+                "to": 0
+              }
+            ]
+          }
+        },
+        {
+          "effects": [
+            {
+              "kind": "clock.advanced",
+              "from": 0,
+              "to": 2
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 2,
+                "nextTimerId": 2,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 0
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 2
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 3
+              },
+              {
+                "kind": "clock.advance",
+                "to": 0
+              },
+              {
+                "kind": "clock.advance",
+                "to": 2
+              }
+            ]
+          }
+        },
+        {
+          "effects": [],
+          "error": "E_TIME_REVERSED",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 2,
+                "nextTimerId": 2,
+                "timers": [
+                  {
+                    "timerId": 1,
+                    "deadline": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  }
+                ],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 0
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 2
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 3
+              },
+              {
+                "kind": "clock.advance",
+                "to": 0
+              },
+              {
+                "kind": "clock.advance",
+                "to": 2
+              }
+            ]
+          }
+        },
+        {
+          "effects": [
+            {
+              "kind": "clock.advanced",
+              "from": 2,
+              "to": 3
+            },
+            {
+              "kind": "process.woken",
+              "pid": 1,
+              "timerId": 1,
+              "deadline": 3
+            }
+          ],
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 3,
+                  "pidLimit": 8
+                },
+                "nextPid": 3,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "ready",
+                    "exitResult": null
+                  },
+                  {
+                    "pid": 2,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 3,
+                "nextTimerId": 2,
+                "timers": [],
+                "history": [
+                  {
+                    "kind": "schedule",
+                    "delay": 3,
+                    "payload": {
+                      "kind": "process.sleep",
+                      "pid": 1
+                    }
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 0
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 2
+                  },
+                  {
+                    "kind": "advance",
+                    "to": 3
+                  }
+                ]
+              }
+            },
+            "history": [
+              {
+                "kind": "process.sleep",
+                "pid": 1,
+                "delay": 3
+              },
+              {
+                "kind": "clock.advance",
+                "to": 0
+              },
+              {
+                "kind": "clock.advance",
+                "to": 2
+              },
+              {
+                "kind": "clock.advance",
+                "to": 3
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "validation-and-sleep-eligibility",
+      "initial": {
+        "processTable": {
+          "version": 1,
+          "config": {
+            "capacity": 2,
+            "pidLimit": 8
+          },
+          "nextPid": 2,
+          "records": [
+            {
+              "pid": 1,
+              "parentPid": null,
+              "state": "blocked",
+              "exitResult": null
+            }
+          ]
+        },
+        "timerQueue": {
+          "version": 1,
+          "capacity": 2,
+          "now": 0,
+          "nextTimerId": 1,
+          "timers": [],
+          "history": []
+        }
+      },
+      "operations": [
+        {
+          "kind": "process.sleep",
+          "pid": 0,
+          "delay": 1
+        },
+        {
+          "kind": "process.sleep",
+          "pid": 9,
+          "delay": 1
+        },
+        {
+          "kind": "process.sleep",
+          "pid": 1,
+          "delay": 1
+        },
+        {
+          "kind": "process.sleep",
+          "pid": 9,
+          "delay": 1,
+          "extra": "malformed"
+        },
+        {
+          "kind": "process.sleep",
+          "delay": 1
+        },
+        {
+          "kind": "clock.advance",
+          "to": -1
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effects": [],
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "history": []
+          }
+        },
+        {
+          "effects": [],
+          "error": "E_PID_UNKNOWN",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "history": []
+          }
+        },
+        {
+          "effects": [],
+          "error": "E_PROCESS_NOT_SLEEPABLE",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "history": []
+          }
+        },
+        {
+          "effects": [],
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "history": []
+          }
+        },
+        {
+          "effects": [],
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "history": []
+          }
+        },
+        {
+          "effects": [],
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "profile": "process-sleeper-wakeup-v1",
+            "initial": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "current": {
+              "processTable": {
+                "version": 1,
+                "config": {
+                  "capacity": 2,
+                  "pidLimit": 8
+                },
+                "nextPid": 2,
+                "records": [
+                  {
+                    "pid": 1,
+                    "parentPid": null,
+                    "state": "blocked",
+                    "exitResult": null
+                  }
+                ]
+              },
+              "timerQueue": {
+                "version": 1,
+                "capacity": 2,
+                "now": 0,
+                "nextTimerId": 1,
+                "timers": [],
+                "history": []
+              }
+            },
+            "history": []
+          }
+        }
+      ],
+      "restoreAfter": [
+        1,
+        6
+      ]
+    }
+  ],
+  "invalidSnapshots": [
+    {
+      "id": "timer-names-unknown-pid",
+      "profileSnapshot": {
+        "version": 1,
+        "profile": "process-sleeper-wakeup-v1",
+        "initial": {
+          "processTable": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              }
+            ]
+          },
+          "timerQueue": {
+            "version": 1,
+            "capacity": 2,
+            "now": 0,
+            "nextTimerId": 1,
+            "timers": [],
+            "history": []
+          }
+        },
+        "current": {
+          "processTable": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              }
+            ]
+          },
+          "timerQueue": {
+            "version": 1,
+            "capacity": 2,
+            "now": 0,
+            "nextTimerId": 2,
+            "timers": [
+              {
+                "timerId": 1,
+                "deadline": 2,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 7
+                }
+              }
+            ],
+            "history": [
+              {
+                "kind": "schedule",
+                "delay": 2,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 7
+                }
+              }
+            ]
+          }
+        },
+        "history": []
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "timer-names-nonblocked-pid",
+      "profileSnapshot": {
+        "version": 1,
+        "profile": "process-sleeper-wakeup-v1",
+        "initial": {
+          "processTable": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              }
+            ]
+          },
+          "timerQueue": {
+            "version": 1,
+            "capacity": 2,
+            "now": 0,
+            "nextTimerId": 1,
+            "timers": [],
+            "history": []
+          }
+        },
+        "current": {
+          "processTable": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              }
+            ]
+          },
+          "timerQueue": {
+            "version": 1,
+            "capacity": 2,
+            "now": 0,
+            "nextTimerId": 2,
+            "timers": [
+              {
+                "timerId": 1,
+                "deadline": 2,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 1
+                }
+              }
+            ],
+            "history": [
+              {
+                "kind": "schedule",
+                "delay": 2,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 1
+                }
+              }
+            ]
+          }
+        },
+        "history": []
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "multiple-timers-name-one-process",
+      "profileSnapshot": {
+        "version": 1,
+        "profile": "process-sleeper-wakeup-v1",
+        "initial": {
+          "processTable": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              }
+            ]
+          },
+          "timerQueue": {
+            "version": 1,
+            "capacity": 2,
+            "now": 0,
+            "nextTimerId": 1,
+            "timers": [],
+            "history": []
+          }
+        },
+        "current": {
+          "processTable": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "blocked",
+                "exitResult": null
+              }
+            ]
+          },
+          "timerQueue": {
+            "version": 1,
+            "capacity": 2,
+            "now": 0,
+            "nextTimerId": 3,
+            "timers": [
+              {
+                "timerId": 1,
+                "deadline": 2,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 1
+                }
+              },
+              {
+                "timerId": 2,
+                "deadline": 3,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 1
+                }
+              }
+            ],
+            "history": [
+              {
+                "kind": "schedule",
+                "delay": 2,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 1
+                }
+              },
+              {
+                "kind": "schedule",
+                "delay": 3,
+                "payload": {
+                  "kind": "process.sleep",
+                  "pid": 1
+                }
+              }
+            ]
+          }
+        },
+        "history": []
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    }
+  ]
+}

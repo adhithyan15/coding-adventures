@@ -540,3 +540,94 @@ func equalBytes(a, b []byte) bool {
 	}
 	return true
 }
+
+func TestApplyPlanMatchesReplayForPlannerOutput(t *testing.T) {
+	records := replayRecords()
+	plan, err := storagewalredoplan.Plan(replayLayout, records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayDevice := newScripted(replayGeometry)
+	planDevice := newScripted(replayGeometry)
+	replayReceipt, replayErr := Replay(replayDevice, replayLayout, records)
+	planReceipt, planErr := ApplyPlan(planDevice, replayLayout, plan)
+	if replayErr != nil || planErr != nil || replayReceipt != planReceipt {
+		t.Fatalf("Replay=(%+v,%v), ApplyPlan=(%+v,%v)", replayReceipt, replayErr, planReceipt, planErr)
+	}
+	if !reflect.DeepEqual(replayDevice.events, planDevice.events) || !reflect.DeepEqual(replayDevice.blocks, planDevice.blocks) {
+		t.Fatalf("events/replay=%v/%v blocks equal=%v", replayDevice.events, planDevice.events, reflect.DeepEqual(replayDevice.blocks, planDevice.blocks))
+	}
+}
+
+func TestApplyPlanPreflightsEveryImageBeforeEffects(t *testing.T) {
+	good := storagewalredoplan.RedoWrite{Record: storagewalrecord.Record{Kind: storagewalrecord.WritePageImage, LSN: 2, TxID: 1, PageID: 1, Image: bytesOf(9, 56)}}
+	cases := []struct {
+		name  string
+		bad   storagewalredoplan.RedoWrite
+		cause error
+	}{
+		{"kind precedes address and width", storagewalredoplan.RedoWrite{Record: storagewalrecord.Record{Kind: storagewalrecord.BeginTransaction, PageID: -1, Image: bytesOf(1, 1)}}, storagewalredoplan.ErrRecordKind},
+		{"page id", storagewalredoplan.RedoWrite{Record: storagewalrecord.Record{Kind: storagewalrecord.WritePageImage, PageID: -1, Image: bytesOf(1, 56)}}, storagepagelayout.ErrInvalidPage},
+		{"width", storagewalredoplan.RedoWrite{Record: storagewalrecord.Record{Kind: storagewalrecord.WritePageImage, PageID: 1, Image: bytesOf(1, 55)}}, storagewalredoplan.ErrImageWidth},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			device := newScripted(replayGeometry)
+			got, err := ApplyPlan(device, replayLayout, []storagewalredoplan.RedoWrite{good, test.bad})
+			if got != (Receipt{}) || err != test.cause || len(device.events) != 0 {
+				t.Fatalf("ApplyPlan=(%+v,%v), events=%v", got, err, device.events)
+			}
+		})
+	}
+}
+
+func TestApplyPlanOpenAndEmptyPlanBehavior(t *testing.T) {
+	device := newScripted(replayGeometry)
+	got, err := ApplyPlan(device, replayLayout, nil)
+	if got != (Receipt{}) || err != nil || len(device.events) != 0 {
+		t.Fatalf("empty plan=(%+v,%v), events=%v", got, err, device.events)
+	}
+	bad := storagepagelayout.Layout{Geometry: blockdevicecontract.Geometry{}, FirstBlock: -1}
+	got, err = ApplyPlan(device, bad, []storagewalredoplan.RedoWrite{{Record: storagewalrecord.Record{Kind: 99}}})
+	if got != (Receipt{}) || !errors.Is(err, blockdevicecontract.ErrInvalidGeometry) || len(device.events) != 0 {
+		t.Fatalf("pager open precedence=(%+v,%v), events=%v", got, err, device.events)
+	}
+}
+
+func TestApplyPlanReportsLowerWriteAndBarrierReceipts(t *testing.T) {
+	write := storagewalredoplan.RedoWrite{Record: storagewalrecord.Record{Kind: storagewalrecord.WritePageImage, LSN: 17, TxID: 3, PageID: 2, Image: bytesOf(7, 56)}}
+	t.Run("write prefix", func(t *testing.T) {
+		for prefix := 0; prefix < int(replayLayout.BlocksPerPage); prefix++ {
+			device := newScripted(replayGeometry)
+			device.failWriteAt = prefix
+			got, err := ApplyPlan(device, replayLayout, []storagewalredoplan.RedoWrite{write})
+			want := Receipt{Interrupted: true, PageID: 2, RecordLSN: 17, WrittenBlocks: int64(prefix)}
+			if got != want || err != replayWriteFailure || device.flushes != 0 {
+				t.Fatalf("prefix %d=(%+v,%v), want=%+v", prefix, got, err, want)
+			}
+		}
+	})
+	t.Run("barrier refusal", func(t *testing.T) {
+		device := newScripted(replayGeometry)
+		device.failFlushAt = 0
+		got, err := ApplyPlan(device, replayLayout, []storagewalredoplan.RedoWrite{write})
+		want := Receipt{Interrupted: true, PageID: 2, RecordLSN: 17, WrittenBlocks: replayLayout.BlocksPerPage}
+		if got != want || err != replayFlushFailure || device.flushes != 1 {
+			t.Fatalf("barrier=(%+v,%v), want=%+v", got, err, want)
+		}
+	})
+}
+
+func TestApplyPlanFlushesBetweenImages(t *testing.T) {
+	plan, err := storagewalredoplan.Plan(replayLayout, replayRecords())
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := newScripted(replayGeometry)
+	device.failFlushAt = 0
+	got, err := ApplyPlan(device, replayLayout, plan)
+	want := Receipt{Interrupted: true, PageID: plan[0].Record.PageID, RecordLSN: plan[0].Record.LSN, WrittenBlocks: replayLayout.BlocksPerPage}
+	if got != want || err != replayFlushFailure || device.flushes != 1 || device.writes != int(replayLayout.BlocksPerPage) {
+		t.Fatalf("ApplyPlan=(%+v,%v) want=%+v events=%v", got, err, want, device.events)
+	}
+}

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+- Add the strict HTTP/1.0 status-line profile with byte-preserving reason
+  phrases and typed immutable results.
+
+## 0.3.0
+
+- Add the versioned HTTP/1.0 request-line subset with exact framing, three
+  closed methods, and a restricted ASCII path alphabet.
+
+## 0.2.0
+
+- Add the strict `html2-paragraphs-1995` text-only P/H1 profile, with omitted P
+  end handling and explicit H1 closure based on RFC 1866.
+
 ## 0.1.0
 
 - Encode and parse HTTP/0.9 request lines and decode completed ASCII responses.

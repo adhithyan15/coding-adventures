@@ -1,0 +1,74 @@
+module github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-root-write-plan
+
+go 1.26
+
+require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-internal-page v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-page v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-split v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-upsert v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-root-page v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-record-frame v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-slotted-page v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-prepare-commit v0.0.0
+)
+
+require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/block-device-contract v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-key-value-record v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-io v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-layout v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-data-layout v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-page-slot v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-record v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-redo-plan v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-reservation v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-scan v0.0.0 // indirect
+)
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-internal-page => ../storage-bplus-internal-page
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-upsert => ../storage-bplus-leaf-upsert
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-root-page => ../storage-bplus-root-page
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-key-value-record => ../storage-key-value-record
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-io => ../storage-page-io
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-data-layout => ../storage-wal-data-layout
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-page-slot => ../storage-wal-page-slot
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-prepare-commit => ../storage-wal-prepare-commit
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-record => ../storage-wal-record
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-redo-plan => ../storage-wal-redo-plan
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-reservation => ../storage-wal-reservation
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-scan => ../storage-wal-scan
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/block-device-contract => ../block-device-contract
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-page => ../storage-bplus-leaf-page
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-split => ../storage-bplus-leaf-split
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c => ../storage-crc32c
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-layout => ../storage-page-layout
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-record-frame => ../storage-record-frame
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-slotted-page => ../storage-slotted-page
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/hdd-block-device => ../hdd-block-device
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/hdd-write-crash-cuts => ../hdd-write-crash-cuts
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/hdd-writeback-cache => ../hdd-writeback-cache
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/memory-block-device => ../memory-block-device
