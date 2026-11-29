@@ -30,13 +30,12 @@ least 95% official HPC expression coverage for the production `HistoricalWeb`
 module, using only the package-local coverage setting and GHC's `hpc` tool.
 
 The `spec` suite replays every HWEB00 request, response, exchange, and HTML
-tree vector. It also checks all 131,586 byte frames of lengths zero through
-two under both LF and CRLF framing (131,586 request wires), all 65,793 raw
-response bodies of lengths zero through two, each octet as an address and response,
-900 seeded arbitrary request wires, 900 framed request wires, 900 response
-bodies, and 900 accepted-address round trips, every Unicode scalar and surrogate
-code point, typed framing offsets, malformed recovery, and deep and wide arena
-links.
+tree vector. It checks 65,793 address payloads of lengths zero through two
+under both LF and CRLF framing (131,586 request wires), all 65,793 raw response
+bodies of lengths zero through two, each octet as an address and response, 900
+seeded arbitrary request wires, 900 framed request wires, 900 response bodies,
+900 accepted-address round trips, every Unicode scalar and surrogate code point,
+typed framing offsets, malformed recovery, and deep and wide arena links.
 
 Three isolated test executables run deterministic 2,500-iteration SplitMix64
 mutation campaigns for request parsing, response decoding, and HTML parsing.

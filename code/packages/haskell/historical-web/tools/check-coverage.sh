@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-test_tix="$(find dist-newstyle/build -type f -path '*/historical-web-0.1.0/t/spec/hpc/vanilla/tix/spec/spec.tix' -print -quit)"
-if [ -z "$test_tix" ]; then
-  echo "coverage gate: historical-web spec TIX file was not produced" >&2
+spec_bin="$(cabal list-bin historical-web:test:spec)"
+if [ -z "$spec_bin" ] || [ ! -x "$spec_bin" ]; then
+  echo "coverage gate: active historical-web spec executable was not resolved" >&2
   exit 1
 fi
 
-component_root="${test_tix%/t/spec/hpc/vanilla/tix/spec/spec.tix}"
-hpc_dir="$component_root/hpc/vanilla/mix/historical-web-0.1.0"
-if [ ! -f "$hpc_dir/historical-web-0.1.0-inplace/HistoricalWeb.mix" ]; then
+exe_dir="$(dirname "$spec_bin")"
+component_root="$(dirname "$(dirname "$exe_dir")")"
+package_root="$(dirname "$(dirname "$component_root")")"
+package_component="$(basename "$package_root")"
+test_tix="$component_root/hpc/vanilla/tix/spec/spec.tix"
+hpc_dir="$package_root/hpc/vanilla/mix/$package_component"
+mix_file="$hpc_dir/$package_component-inplace/HistoricalWeb.mix"
+if [ ! -f "$test_tix" ]; then
+  echo "coverage gate: active historical-web spec TIX file was not produced at $test_tix" >&2
+  exit 1
+fi
+if [ ! -f "$mix_file" ]; then
   echo "coverage gate: HistoricalWeb MIX file not found under $hpc_dir" >&2
   exit 1
 fi
