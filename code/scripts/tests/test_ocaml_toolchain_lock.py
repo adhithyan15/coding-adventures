@@ -133,10 +133,10 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
     def test_checked_in_generic_ci_bootstrap_is_valid(self) -> None:
         toolchain.validate_generic_ci_workflow_text(self.manifest, self.workflow)
 
-    def test_generic_ci_provisions_mingw_but_dedicated_workflow_stays_cygwin(self) -> None:
-        # Generic CI runs on windows-2025 and provisions GCC through the
-        # setup action's supported MSYS2 mode. The evidence workflow is pinned
-        # separately to its Windows 2022 Cygwin solver target.
+    def test_generic_ci_provisions_mingw_under_cygwin_matching_dedicated_workflow(self) -> None:
+        # Generic CI runs on windows-2025 with Cygwin's GCC 14 MinGW toolchain
+        # (MSYS2's rolling GCC 15 fails to compile OCaml 5.2.1's CAMLnoret
+        # runtime) and exports opam's internal Cygwin bin directory onto PATH.
         toolchain.validate_generic_ci_workflow_text(self.manifest, self.workflow)
         dedicated = (
             REPO_ROOT / ".github/workflows/build-ocaml.yml"
@@ -223,7 +223,7 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
             self.mutate_last("dune-cache: false", "dune-cache: true"),
             self.mutate("-${{ github.run_attempt }}-build-", "-build-"),
             self.mutate("windows-compiler: mingw", "windows-compiler: msvc"),
-            self.mutate("windows-environment: msys2", "windows-environment: cygwin"),
+            self.mutate("windows-environment: cygwin", "windows-environment: msys2"),
             self.mutate_last(
                 "github-token: ${{ github.token }}", "github-token: token"
             ),

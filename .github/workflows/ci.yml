@@ -5084,7 +5084,7 @@ jobs:
           dune-cache: false
           cache-prefix: ocaml03-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-build-${{ matrix.label }}
           windows-compiler: mingw
-          windows-environment: msys2
+          windows-environment: cygwin
           github-token: ${{ github.token }}
 
       - name: Add the opam archive mirror
@@ -5124,13 +5124,22 @@ jobs:
             opam repository list --all --color=never
           )"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            # setup-ocaml's MSYS2 mode provisions MinGW, but the compiler and
-            # archiver must also be visible through this switch's environment
-            # before opam builds ppxlib/menhir and the pinned formatter.
+            # setup-ocaml's Cygwin mode builds OCaml 5.2.1 with Cygwin's
+            # mingw64-x86_64-gcc-core (GCC 14), whereas MSYS2's rolling GCC 15
+            # breaks OCaml 5.2.1's CAMLnoret runtime build. Export opam's
+            # internal Cygwin bin directory onto PATH and GITHUB_PATH, and
+            # deduplicate PATH so cmd.exe (invoked by ocamlopt.opt.exe) stays
+            # below its 8,191-character limit and finds x86_64-w64-mingw32-gcc.
+            opam_cygwin_bin="$(opam var root --global | tr -d '\r')\\.cygwin\\root\\bin"
+            opam_cygwin_bin_posix="$(cygpath -u "$opam_cygwin_bin")"
+            test -d "$opam_cygwin_bin_posix"
+            export PATH="$(printf '%s:%s' "$opam_cygwin_bin_posix" "$PATH" | awk -v RS=: '!seen[$0]++ { if (n++) printf ":"; printf "%s", $0 }')"
+            printf '%s\n' "$opam_cygwin_bin" >> "$GITHUB_PATH"
             opam exec -- bash -c '
               set -euo pipefail
               command -v x86_64-w64-mingw32-gcc
               command -v x86_64-w64-mingw32-ar
+              cmd.exe /c where x86_64-w64-mingw32-gcc
               test "$(x86_64-w64-mingw32-gcc -dumpmachine)" = "x86_64-w64-mingw32"
               x86_64-w64-mingw32-ar --version
               tmpdir="$(mktemp -d)"

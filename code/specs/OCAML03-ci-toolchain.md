@@ -41,20 +41,19 @@ repository branch, tag, unpinned action version, `depext`, package pin, network
 fallback, cache that can substitute project dependencies, or skip-success path.
 Windows uses the setup action's MinGW compiler mode.
 
-The dedicated OCAML03 and OCAML07 workflows keep their reviewed Windows 2022
-target on `windows-environment: cygwin`; their solver lock and platform receipt
-remain scoped to that runner. Generic CI runs on Windows 2025 and MUST use the
-same pinned setup action with `windows-compiler: mingw` and
-`windows-environment: msys2`. That supported action mode installs the MinGW-w64
-GCC package needed by OCaml's configured native compiler. The generic CI
-validator MUST enforce this input independently from the dedicated workflow's
-Cygwin identity. This environment selection does not change the compiler,
-opam, Dune, repository, archive-mirror, or checksum identities above.
-Before installing generic Windows build dependencies, CI MUST verify through
-`opam exec` that the exact `x86_64-w64-mingw32-gcc` and
-`x86_64-w64-mingw32-ar` commands are available, check the compiler target
-triple, and compile/archive a small C probe. This proves both tools are usable
-inside the environment that builds `ppxlib`, `menhir`, and package C shims.
+Both the dedicated OCAML03/OCAML07 workflows and generic CI on Windows 2025
+MUST use the same pinned setup action with `windows-compiler: mingw` and
+`windows-environment: cygwin`. Cygwin's `mingw64-x86_64-gcc-core` (GCC 14)
+compiles `ocaml-base-compiler.5.2.1` cleanly, whereas MSYS2's rolling GCC 15
+defaults to C23 and rejects OCaml 5.2.1's `CAMLnoret` runtime declarations.
+Before installing generic Windows build dependencies, CI MUST prepend opam's
+internal Cygwin `bin` directory onto a deduplicated `PATH` (and append it to
+`GITHUB_PATH` for subsequent steps so `cmd.exe` stays under its 8,191-character
+limit), then verify through `opam exec` that `x86_64-w64-mingw32-gcc` and
+`x86_64-w64-mingw32-ar` are available to both POSIX shells and `cmd.exe`,
+check the compiler target triple, and compile/archive a small C probe. This
+proves both tools are usable inside the environment that builds `ppxlib`,
+`menhir`, and package C shims.
 
 The setup action's cache prefix MUST bind the exact source commit, workflow run,
 run attempt, target, and phase. Fresh-solve and locked-fixture phases MUST NOT
@@ -176,10 +175,8 @@ Both fixture kinds run sequentially on every target. Every nonblank line in the
 selected `BUILD` or `BUILD_windows` file is one independent command, matching
 the repository build tool's line-oriented behavior. Unix lines execute through
 a fresh POSIX shell; Windows lines execute through a fresh `cmd.exe` process
-while the active switch's selected Cygwin/MinGW toolchain remains on `PATH`.
-The generic Windows 2025 build uses the setup action's MSYS2 environment to
-provide the configured MinGW compiler and binutils; the dedicated Windows 2022
-solver jobs use the setup action's Cygwin environment. CI MUST NOT
+while the active switch's Cygwin/MinGW toolchain remains on `PATH`.
+CI MUST NOT
 use `continue-on-error`, conditional success, `|| true`, or an absent-tool
 skip. The run fails unless formatting, Alcotest, and measured `bisect_ppx`
 coverage all execute and produce a nonempty coverage artifact.
