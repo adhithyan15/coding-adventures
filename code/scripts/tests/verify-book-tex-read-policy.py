@@ -180,10 +180,17 @@ class BookReadPolicy(unittest.TestCase):
 \setdefaultlanguage{english}
 \setotherlanguage{arabic}
 \newfontfamily\arabicfont[Path=./,Script=Arabic]{NotoNaskhArabic-Static.ttf}
+\makeatletter
+\renewcommand\@pnumwidth{2.4em}
+\renewcommand\@tocrmarg{3.4em}
+\makeatother
 \begin{document}
 \tableofcontents
 \setcounter{chapter}{99}
-\chapter{BOOKSLAYOUTONE}
+\chapter[Who Someone Is --- Neighbour, Friend, Teacher, Nurse, Cook]{BOOKSLAYOUTONE}
+\chapter[Television, Technology, Magazine, Channel, Programme]{BOOKSLAYOUTTHREE}
+\chapter[Neighbour, Guest, University student, Gentleman, Lady]{BOOKSLAYOUTFOUR}
+\chapter[Injection, Prescription, Medical test, Ambulance, Height]{BOOKSLAYOUTFIVE}
 \noindent
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
 \toprule One & Two \\
