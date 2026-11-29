@@ -42,7 +42,7 @@ components, parameterized declarations, inductives, quotients, primitives,
 literals, and projections return `UnsupportedByOracle` or remain outside the
 tested subset. The four file classes have only the rules exercised here; this
 module is not a complete implementation of VER32 class gates. Its Claim axiom
-tests enforce the `Warrant.Assume.*` / profile-matching `Src.*` name shape
+tests enforce the `Warrant.Assume.*` / `Src.*` name shape
 before a mock registration boolean; they do not compute or authenticate a
 statement or prefix digest. Supported name/producer strings also check the
 canonical Unicode escape rules.

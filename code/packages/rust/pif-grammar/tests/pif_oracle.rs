@@ -312,7 +312,7 @@ fn translate(src: &str, class: Class, registered_axiom: bool) -> Result<Plan> {
                 if class == Class::ProofSide {
                     return Err(OracleError::Rule("axiom forbidden in ProofSide"));
                 }
-                if class == Class::Claim && !claim_axiom_name(&name, &profile) {
+                if class == Class::Claim && !claim_axiom_name(&name) {
                     return Err(OracleError::Rule("axiom name not allowed"));
                 }
                 if class == Class::Claim && !registered_axiom {
@@ -376,10 +376,10 @@ fn translate(src: &str, class: Class, registered_axiom: bool) -> Result<Plan> {
     })
 }
 
-fn claim_axiom_name(name: &str, profile: &str) -> bool {
+fn claim_axiom_name(name: &str) -> bool {
     let parts: Vec<&str> = name.split('.').collect();
     (parts.len() >= 3 && parts[0] == "Warrant" && parts[1] == "Assume")
-        || (parts.len() >= 3 && parts[0] == "Src" && parts[1] == profile)
+        || (parts.len() >= 3 && parts[0] == "Src")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -556,11 +556,25 @@ fn all_classes_have_explicit_name_rules() {
     assert!(translate(&assume, Class::Claim, true).is_ok());
     let source_axiom = format!("{H}nstr 1 0 \"Src\"\nnstr 2 1 \"native\"\nnstr 3 2 \"A\"\nesort 1 0\naxiom 3 [] 1\nend 5\n");
     assert!(translate(&source_axiom, Class::Claim, true).is_ok());
-    let wrong_profile = format!(
+    let source_rocq = format!(
         "{H}nstr 1 0 \"Src\"\nnstr 2 1 \"rocq\"\nnstr 3 2 \"A\"\nesort 1 0\naxiom 3 [] 1\nend 5\n"
     );
+    let header_rocq = H.replace("profile native", "profile rocq");
+    let source_rocq_header_rocq = source_rocq.replacen(H, &header_rocq, 1);
+    assert!(translate(&source_rocq, Class::Claim, true).is_ok());
+    assert!(translate(&source_rocq_header_rocq, Class::Claim, true).is_ok());
     assert_eq!(
-        translate(&wrong_profile, Class::Claim, true),
+        translate(&source_rocq, Class::Claim, false),
+        Err(OracleError::Rule("axiom not registered"))
+    );
+    assert_eq!(
+        translate(&source_rocq_header_rocq, Class::Claim, false),
+        Err(OracleError::Rule("axiom not registered"))
+    );
+    let malformed_src =
+        format!("{H}nstr 1 0 \"Src\"\nnstr 2 1 \"A\"\nesort 1 0\naxiom 2 [] 1\nend 4\n");
+    assert_eq!(
+        translate(&malformed_src, Class::Claim, true),
         Err(OracleError::Rule("axiom name not allowed"))
     );
 }

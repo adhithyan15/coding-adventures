@@ -1193,8 +1193,9 @@ over zero and `econst` with no universe arguments; and `axiom`, `def`,
 Definitions' hints are retained. `goal` is outside the implemented validation
 subset (ProofSide's prohibition is still checked). Tests exercise the four
 file classes for ASCII-name checks at declaration use, ProofSide axiom/goal
-prohibitions, and Claim's `Warrant.Assume.*` / profile-matching `Src.*` shape
-before a mock registration boolean. Supported name/producer strings check the
+prohibitions, and Claim's `Warrant.Assume.*` / `Src.*` shape before a mock
+registration boolean. `Src.*` shape is independent of the informational
+header profile label. Supported name/producer strings check the
 canonical Unicode escape rules. They do not implement every class rule or the
 gate's cryptographic statement/prefix matching.
 
