@@ -10,8 +10,10 @@ no cross-language calls.
 
 The module exports `HistoricalWebErrorKind(..)`, `HistoricalWebError(..)`,
 `HtmlNodeKind(..)`, `HtmlNode(..)`, `HtmlAttribute(..)`, `HtmlDocument(..)`,
-`encodeHttp09Request`, `parseHttp09Request`, `decodeHttp09Response`, and
-`parseHtmlTags1992`.
+`encodeHttp09Request`, `parseHttp09Request`, `decodeHttp09Response`,
+`parseHtmlTags1992`, `nodeAt`, and `attributeAt`. The profile identifiers are
+exactly `http-0.9` and `html-tags-1992`, independently versioned as defined
+in HWEB00.
 
 ```haskell
 data HistoricalWebErrorKind
@@ -42,8 +44,8 @@ data HtmlAttribute = HtmlAttribute
   } deriving (Eq, Show)
 
 data HtmlDocument = HtmlDocument
-  { documentNodes :: Vector HtmlNode
-  , documentAttributes :: Vector HtmlAttribute
+  { documentNodes :: Array Int HtmlNode
+  , documentAttributes :: Array Int HtmlAttribute
   , rootCount :: Int
   , firstRoot :: Int
   } deriving (Eq, Show)
@@ -74,9 +76,10 @@ before any normalization. A surrogate code point in `0xd800..0xdfff` returns
 `InvalidUnicode` with its zero-based Haskell `Char` index. This check precedes
 CRLF-to-LF conversion. Valid scalar values, including NUL and U+10FFFF, are
 accepted. The returned document is a strict, immutable flat ordered arena:
-`documentNodes` and `documentAttributes` are vectors, `nodeAt` and
-`attributeAt` are total and return `Nothing` for every negative or out-of-range
-index. Node and attribute links are zero-based; absent links use -1. Roots
+`documentNodes` and `documentAttributes` are immutable boxed arrays from the
+GHC boot `array` package, indexed by `Int`, and the exported helpers `nodeAt` and `attributeAt` are total and return
+`Nothing` for every negative or out-of-range index. The module exports these
+helpers alongside the six public types and four profile functions listed above. Node and attribute links are zero-based; absent links use -1. Roots
 form a sibling chain in the same order as source. `Nothing` attribute values
 mean valueless attributes and `Just ""` means explicitly empty values.
 
