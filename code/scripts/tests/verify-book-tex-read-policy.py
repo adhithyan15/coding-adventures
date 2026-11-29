@@ -8,7 +8,9 @@ poppler-utils. Missing tools fail rather than silently certifying the boundary.
 Both sides use fresh files. The permissive arm proves the sentinel is readable
 and reaches a PDF; the production-driver arm must keep it out while retaining
 ordinary local inputs and package lookup. TeX can refuse openin and still exit
-zero, so an exit status alone is not a security observation.
+zero, so an exit status alone is not a security observation. A bilingual
+contents/table fixture also checks the effective package layout under the same
+production invocation and unchanged warning contract.
 """
 
 from __future__ import annotations
@@ -46,7 +48,7 @@ BOOK = r"""\documentclass{article}
 
 
 class BookReadPolicy(unittest.TestCase):
-    """The same readable payload must produce different observed outcomes."""
+    """Observe file refusal and native package compatibility in actual PDFs."""
 
     @classmethod
     def setUpClass(cls) -> None:

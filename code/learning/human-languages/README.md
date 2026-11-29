@@ -299,7 +299,9 @@ both read and write file policies to paranoid mode. The dedicated latexmk rc
 selects the fixed generated `book.tex` through the approved input search path.
 Run `python3 code/scripts/tests/verify-book-tex-read-policy.py` with real TeX
 Live, latexmk and `pdftotext` to observe permissive sentinel disclosure versus
-the driver's refusal of absolute, parent and dotfile reads. This is a TeX Live
+the driver's refusal of absolute, parent and dotfile reads. The same native
+suite checks contents numbers and bilingual table layout after bidi's deferred
+package adaptations, with the warning baseline unchanged. This is a TeX Live
 policy, not a MiKTeX or filesystem-sandbox guarantee. The
 [Books completion queue](../../specs/human-language-books-backlog.md) and
 [security queue](../../specs/human-language-books-security-backlog.md) record
