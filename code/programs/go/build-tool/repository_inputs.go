@@ -757,6 +757,7 @@ const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-h
 const historicalWebHTTP10ResponseHeadPath = "code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json"
 const historicalWebHTTP10ContentLengthPath = "code/specs/fixtures/historical-web-http10-content-length-v1/vectors.json"
 const historicalWebHTTP10RequestHeadPath = "code/specs/fixtures/historical-web-http10-request-head-v1/vectors.json"
+const historicalWebHTML2DecimalReferencesPath = "code/specs/fixtures/historical-web-html2-decimal-references-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -765,6 +766,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10StatusLinePath,
 	historicalWebHTML2ListsPath,
 	historicalWebHTML2DocumentShellPath,
+	historicalWebHTML2DecimalReferencesPath,
 	historicalWebHTTP10HeaderFieldLinePath,
 	historicalWebHTTP10HeaderBlockPath,
 	historicalWebHTTP10ResponseHeadPath,
@@ -1016,7 +1018,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, Content-Length, and request-head vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, document-shell, and decimal-reference vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, Content-Length, and request-head vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
