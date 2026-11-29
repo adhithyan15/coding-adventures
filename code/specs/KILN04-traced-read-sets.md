@@ -7147,6 +7147,19 @@ with the real configuration, which fails the job (records nothing) when the
 sandbox cannot be built. The required `kiln-sandbox` CI job also runs on every
 scheduled and dispatched full build.
 
+**Required PR check versus repeat stress.** On every affected pull request, the
+required `kiln-sandbox` job runs one complete `go test -count=1 -run Sandbox`
+suite with `KILN_REQUIRE_SANDBOX=1`, real-strace grammar cross-checking and the
+G1 throughput gate. Its JSON assertion must still prove that every named
+sandbox test (including the dying-thread test) ran and passed, no test skipped,
+and the gated G1 probe was present. This is the per-change acceptance check.
+The additional count-8 probe repeats and count-20 restart / count-5 signal and
+dying-thread repeats are stress sampling: run them on scheduled and manually
+dispatched full builds, where they retain their current non-vacuous assertions.
+They do not replace or weaken the required single-pass acceptance suite. This
+keeps repeat-sampling cost off the pull-request critical path while preserving
+periodic coverage for timing-sensitive failures.
+
 ## 14. Residual risks
 
 These are known and named. They are measured rather than closed.
