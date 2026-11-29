@@ -40,7 +40,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from coding_adventures_test_bootstrap.prng import MASK64, SplitMix64, fnv1a64
+from coding_adventures_test_bootstrap.prng import (
+    MASK64,
+    SplitMix64,
+    fnv1a64,
+)
+from coding_adventures_test_bootstrap.prng import (
+    sub_seed as _prng_sub_seed,
+)
 
 # --- CWE-400 bounds ----------------------------------------------------------
 MAX_CASES = 100_000
@@ -834,10 +841,7 @@ def sub_seed(run_seed: int, property_id: str) -> int:
     omit the final ``next_u64()``; this lane follows the spec, the Rust lane and
     the reference (see VER05c section 2.1).
     """
-    _check_strict_int(run_seed, "run_seed")
-    if not isinstance(property_id, str):
-        raise TypeError("property_id must be a string")
-    return SplitMix64((run_seed & MASK64) ^ fnv1a64(property_id)).next_u64()
+    return _prng_sub_seed(run_seed, property_id)
 
 
 # =============================================================================
