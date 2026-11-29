@@ -48,6 +48,7 @@ class BoundedJsonWindowsCITests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=30,
+                check=False,
             )
 
     def plan(self, plan: object, *, missing: bool = False, **flags: str) -> dict:
@@ -199,6 +200,7 @@ class BoundedJsonWindowsCITests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=30,
+                check=False,
             )
             self.assertNotEqual(strict.returncode, 0, strict.stdout + strict.stderr)
             self.assertFalse(git_log.exists(), "strict PR worker tried git fallback")
@@ -214,6 +216,7 @@ class BoundedJsonWindowsCITests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=30,
+                check=False,
             )
             self.assertEqual(fallback.returncode, 0, fallback.stdout + fallback.stderr)
             self.assertIn("fetch --no-tags --unshallow", git_log.read_text(encoding="utf-8"))

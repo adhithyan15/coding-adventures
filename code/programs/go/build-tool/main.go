@@ -2470,6 +2470,7 @@ func emitBuildPlanAgainst(
 	}
 
 	bp := &plan.BuildPlan{
+		SchemaVersion:     plan.CurrentSchemaVersion,
 		DiffBase:          diffBase,
 		Force:             force,
 		AffectedPackages:  affectedList,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -77,6 +78,67 @@ func TestEmitBuildPlanCeilingFailureWritesNoPlanOrGateOutputs(t *testing.T) {
 	}
 	if string(got) != sentinel {
 		t.Fatalf("GITHUB_OUTPUT changed on ceiling failure: %q", got)
+	}
+}
+
+func TestAdaptivePRPlanEmitterWritesValidatedSelectedPlan(t *testing.T) {
+	root := t.TempDir()
+	packages := make([]discovery.Package, 64)
+	affected := make(map[string]bool, len(packages))
+	weights := &plan.ShardWeights{Schema: plan.ShardWeightsSchema, Unit: "seconds", Durations: make(map[string]float64, len(packages))}
+	graph := directedgraph.New()
+	for index := range packages {
+		name := fmt.Sprintf("go/eligible-%02d", index)
+		pkgPath := filepath.Join(root, "code", "packages", filepath.FromSlash(name))
+		if err := os.MkdirAll(pkgPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkgPath, "BUILD"), []byte("true\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		packages[index] = discovery.Package{
+			Name:          name,
+			Path:          pkgPath,
+			Language:      "go",
+			BuildCommands: []string{"true"},
+		}
+		affected[name] = true
+		weights.Durations[name] = 50
+		graph.AddNode(name)
+	}
+
+	previousWeights := shardWeights
+	shardWeights = weights
+	t.Cleanup(func() { shardWeights = previousWeights })
+	outputPath := filepath.Join(root, "build-plan.json")
+	selectionOutput := filepath.Join(root, "github-output.txt")
+	t.Setenv("GITHUB_OUTPUT", selectionOutput)
+	if code := emitBuildPlanAgainst(
+		packages, packages, graph, affected, nil, nil, nil, false, nil,
+		"origin/main", root, outputPath, false, 0, false, true, "", "all",
+	); code != 0 {
+		t.Fatalf("adaptive plan emitter exit code = %d", code)
+	}
+
+	persisted, err := plan.Read(outputPath)
+	if err != nil {
+		t.Fatalf("read emitted plan: %v", err)
+	}
+	if persisted.SchemaVersion != plan.CurrentSchemaVersion {
+		t.Fatalf("emitted schema version = %d, want %d", persisted.SchemaVersion, plan.CurrentSchemaVersion)
+	}
+	if err := plan.ValidatePRShardPlan(persisted); err != nil {
+		t.Fatalf("emitted selected PR plan did not validate: %v", err)
+	}
+	if len(persisted.PRShards) < 2 || len(persisted.PRShards) > 3 {
+		t.Fatalf("emitted PR shard count = %d, want 2 or 3", len(persisted.PRShards))
+	}
+	output, err := os.ReadFile(selectionOutput)
+	if err != nil {
+		t.Fatalf("read PR selection output: %v", err)
+	}
+	if !strings.Contains(string(output), "pr_sharded=true\n") {
+		t.Fatalf("emitter did not publish selected PR shard output: %q", output)
 	}
 }
 
