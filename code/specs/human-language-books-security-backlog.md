@@ -50,6 +50,10 @@ Do not cancel another run or relax a required gate to make progress.
   the Linux TeX Live gate; it must not claim a cross-distribution sandbox.
 - A setting or a version string is not acceptance evidence without an effective
   negative control and the actual supported-input build.
+- BS01 compatibility discovery: latexmk expands a root found through
+  `TEXINPUTS` into an absolute XeLaTeX argument, which `p` refuses. Keep the
+  restriction and use a fixed, trusted `\input{book.tex}` engine entrypoint;
+  the existing isolated-input guard is the regression witness for this path.
 
 ## Completion ledger
 

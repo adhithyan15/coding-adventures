@@ -17,6 +17,14 @@ checks, isolated generated roots, strict no-skip behavior and compiled manifest.
 The generated root remains discoverable through the track-specific `TEXINPUTS`
 entry, with the distribution's standard package search path retained.
 
+The compatibility probe exposed a required invocation change: latexmk resolves
+the searched entrypoint to an absolute filename before invoking XeLaTeX. That
+argument is correctly rejected under `p`. The trusted rc must therefore select
+the fixed `book.tex` entrypoint through a literal `\input{book.tex}` command,
+retaining `%O` for latexmk's engine options. Every caller of this dedicated rc
+builds that same fixed entrypoint. Do not weaken `openin_any` or set a broader
+`TEXMFOUTPUT` exemption to make the absolute engine argument work.
+
 This is TeX Live/kpathsea input policy, not a filesystem/container sandbox.
 It does not establish a MiKTeX policy or protect librsvg's independent reader;
 BS02 owns the converter boundary. No publishing credentials are added here.
