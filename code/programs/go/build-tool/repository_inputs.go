@@ -376,6 +376,8 @@ var (
 	fuzzConformanceScriptPath          = "code/scripts/fuzz_conformance.py"
 	tls13HkdfLabelCasesPath            = "code/packages/rust/tls13-hkdf-label/tests/fixtures/cases.json"
 	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
+	tlsLimbArithmeticCasesPath         = "code/specs/data/tls-fixed-width-limb-arithmetic/cases.json"
+	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -557,6 +559,7 @@ var (
 		"code/specs/lzw.warrant",
 		"code/specs/arithmetic.warrant",
 		"code/specs/x25519.warrant",
+		"code/specs/indian-music-theory.warrant",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
 		// the Rust bindings its profile's faults are cross-checked against (the bindings of
@@ -595,6 +598,12 @@ var (
 			spec:     "code/specs/wasm-leb128.warrant",
 			fixture:  "code/specs/fixtures/wasm-leb128-warrant-v2",
 			bindings: "code/packages/rust/wasm-leb128/evidence.bindings",
+		},
+		{
+			module:   "indian-music-theory",
+			spec:     "code/specs/indian-music-theory.warrant",
+			fixture:  "code/specs/fixtures/indian-music-theory-warrant-v2",
+			bindings: "code/packages/rust/indian-music-theory/evidence.bindings",
 		},
 		{
 			// LG02 section 5 (LGE-S1c): the cross-lane basic-gates corpus has NO bindings: Rust's
@@ -702,6 +711,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical TLS HKDF label corpus and independent Python oracle",
 		matches: isTls13HkdfLabelInput,
 		paths:   []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath},
+	},
+	// F03c's Rust candidate replays the independent F03b arithmetic corpus.
+	{
+		name: "rust/tls-limb-arithmetic", language: "rust",
+		inputs:  "the pinned TLS limb arithmetic cases and independent Python oracle",
+		matches: isTlsLimbArithmeticInput,
+		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -1148,9 +1164,11 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("ct-compare"),
 	warrantEvidenceRow("gf256"),
 	warrantEvidenceRow("hash-functions"),
+	warrantEvidenceRow("indian-music-theory"),
 	warrantEvidenceRow("logic-gates"),
 	logicGatesBasicRow(),
 	warrantEvidenceRow("lzw"),
+	warrantEvidenceRow("midi-core"),
 	warrantEvidenceRow("note-frequency"),
 	warrantEvidenceRow("pcm-audio"),
 	warrantEvidenceRow("sha1"),
@@ -2421,6 +2439,10 @@ func isTls13HkdfLabelInput(changed string) bool {
 	return changed == tls13HkdfLabelCasesPath || changed == tls13HkdfLabelOraclePath
 }
 
+func isTlsLimbArithmeticInput(changed string) bool {
+	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath
+}
+
 func isOSArchitectureFixtureInput(changed string) bool {
 	switch changed {
 	case osArchitectureProfilesPath, osArchitectureVerifyPath,
@@ -2571,6 +2593,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/tls-limb-arithmetic":
+		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":

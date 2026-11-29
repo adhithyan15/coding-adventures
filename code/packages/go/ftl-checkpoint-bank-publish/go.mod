@@ -4,6 +4,7 @@ go 1.26
 
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-authority-page v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-authority v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-reader v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record-page v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-layout v0.0.0
@@ -13,7 +14,6 @@ require (
 )
 
 require (
-	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-authority v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-owners v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-fragments v0.0.0 // indirect
@@ -30,7 +30,10 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-sequence v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-append-prefix v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-replay-order v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-slot-reader v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/nand-block-erase-cuts v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/nand-in-service-read-faults v0.0.0 // indirect
 )
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-authority-page => ../ftl-checkpoint-authority-page
@@ -76,3 +79,9 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-a
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-publication-plan => ../ftl-checkpoint-bank-publication-plan
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-mount => ../ftl-checkpoint-bank-mount
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-slot-reader => ../ftl-metadata-slot-reader
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/nand-in-service-read-faults => ../nand-in-service-read-faults
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/nand-block-erase-cuts => ../nand-block-erase-cuts

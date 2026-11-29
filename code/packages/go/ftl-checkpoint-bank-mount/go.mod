@@ -25,7 +25,10 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-sequence v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-append-prefix v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-replay-order v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-slot-reader v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-page-map v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/nand-block-erase-cuts v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/nand-in-service-read-faults v0.0.0
 )
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-authority-page => ../ftl-checkpoint-authority-page
@@ -67,3 +70,9 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-selection => ../ftl-checkpoint-bank-selection
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-append-prefix => ../ftl-metadata-append-prefix
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-slot-reader => ../ftl-metadata-slot-reader
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/nand-in-service-read-faults => ../nand-in-service-read-faults
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/nand-block-erase-cuts => ../nand-block-erase-cuts

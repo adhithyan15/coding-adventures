@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run exact clean controls and two ordered-publication mutants."""
+"""Run exact clean controls and ordered-publication mutants."""
 from __future__ import annotations
 
 import hashlib
@@ -25,6 +25,20 @@ CASES = [
         "advanced after lost ack",
         "\t\tif !acknowledged {\n\t\t\treturn receipt, ErrProgramUnacknowledged\n\t\t}",
         "\t\tif !acknowledged {\n\t\t\tcontinue\n\t\t}",
+    ),
+    (
+        "successor-skip-unused-suffix-preflight",
+        "TestCleanSuccessorScansUnusedSuffixControl",
+        "dirty unused suffix accepted",
+        "\tfor _, slot := range reservation.Suffix {",
+        "\tfor _, slot := range reservation.Suffix[:0] {",
+    ),
+    (
+        "successor-authority-before-fragments",
+        "TestCleanSuccessorAuthorityLastControl",
+        "successor authority was not programmed after fragments",
+        "\tfor _, write := range plan.Writes {",
+        "\twrites := append([]ftlcheckpointbankpublicationplan.Write(nil), plan.Writes...)\n\tfor left, right := 0, len(writes)-1; left < right; left, right = left+1, right-1 {\n\t\twrites[left], writes[right] = writes[right], writes[left]\n\t}\n\tfor _, write := range writes {",
     ),
 ]
 

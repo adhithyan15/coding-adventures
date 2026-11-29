@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	ftlcheckpointbankmount "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-mount"
+	ftlcheckpointcapturedmount "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-captured-mount"
 	ftleraseintentselector "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-intent-selector"
 	ftleraseroleevidence "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-role-evidence"
 	ftlmappingreplayowners "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-owners"
@@ -29,6 +30,48 @@ type Replacement struct {
 	Target     ftlcheckpointlayout.Bank
 	Generation uint64
 	Snapshot   ftlcheckpointrecord.Record
+}
+
+// Successor binds a quiet replacement to the predecessor selected from the
+// same captured physical image.
+type Successor struct {
+	Replacement
+	Area                  ftlcheckpointlayout.Layout
+	PredecessorGeneration uint64
+	PredecessorLeadErases uint64
+}
+
+// PrepareCapturedSuccessor mounts the predecessor from media, applies the
+// existing quiet preparation rules, and records the selected bank's actual
+// leading-block erase count. The caller keeps media stable for the duration.
+func PrepareCapturedSuccessor(
+	media ftlnandrelocation.MediaObservation,
+	metadata ftlmetadatalayout.Layout,
+	profile nandinservicereadfaults.Profile,
+	bankA, bankB []int64,
+) (Successor, error) {
+	var zero Successor
+
+	captured, err := ftlcheckpointcapturedmount.Mount(media, metadata, profile, bankA, bankB)
+	if err != nil {
+		return zero, err
+	}
+	replacement, err := Prepare(captured.Mounted.State, media, metadata, profile)
+	if err != nil {
+		return zero, err
+	}
+	selectedBank := ftlcheckpointlayout.Bank(captured.Mounted.Authority.Bank)
+	reservation, err := captured.Area.Reserve(selectedBank, int64(captured.Mounted.Authority.CheckpointLength), 0)
+	if err != nil {
+		return zero, err
+	}
+	leadingBlock := reservation.Fragments[0].Block
+	return Successor{
+		Replacement:           replacement,
+		Area:                  captured.Area,
+		PredecessorGeneration: captured.Mounted.Authority.Generation,
+		PredecessorLeadErases: media.Blocks[int(leadingBlock)].CompletedErases,
+	}, nil
 }
 
 // Prepare validates that the mounted snapshot has no erase authority that

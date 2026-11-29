@@ -15,6 +15,10 @@
 - Opt-in `Core::enable_precise_load_faults` preflights checked word loads at
   EX, drains older work, and exposes the terminal `LoadFaultOutcome`; default
   Core execution and store timing remain unchanged.
+- Opt-in `Core::enable_precise_memory_accesses` validates word `lw`/`sw` at
+  EX, forwards from an older pending store, and commits RAM plus a store
+  receipt only when that store reaches WB; the existing constructor and
+  load-only opt-in remain unchanged.
 
 ### Fixed
 

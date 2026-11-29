@@ -1,0 +1,27 @@
+[package]
+name = "indian-music-theory"
+version = "0.1.0"
+edition = "2021"
+description = "IND01: Self-contained Indian classical music theory (22-Shruti exact rationals, Scala .scl parser, 10 Thaats, 72 Melakartas, Ragas, Talas, Tihai solver, ornaments, and MPE exporter)"
+license = "MIT"
+readme = "README.md"
+
+[lib]
+name = "indian_music_theory"
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

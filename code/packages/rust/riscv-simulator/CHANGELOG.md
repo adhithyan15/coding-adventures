@@ -10,6 +10,10 @@
 - Test-only real-Core evidence for opt-in precise invalid-load selection,
   older store preservation, younger register/store suppression, wrapped
   RV32 address checks, and comparison against the sequential valid prefix.
+- Test-only real-Core evidence for opt-in precise word stores: adjacent
+  same-address store/load forwarding, WB commit receipts, precise store faults,
+  branch suppression, cache write observations, and sequential architectural
+  comparisons.
 
 - Added the normative `Rv32ISimulator` machine boundary with exact 64 KiB
   state, five M-mode CSRs, checked origin-aware loading and restore/direct

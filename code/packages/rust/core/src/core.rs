@@ -93,9 +93,13 @@ struct CoreState {
 
     /// Opt-in bounded precise load-fault mode.
     precise_load_faults: bool,
-    next_load_fault_id: u64,
-    pending_load_fault: Option<PendingLoadFault>,
-    load_fault_outcome: Option<LoadFaultOutcome>,
+    /// Opt-in checked word-store validation and WB commit mode.
+    precise_store_effects: bool,
+    next_memory_fault_id: u64,
+    pending_memory_fault: Option<PendingMemoryFault>,
+    memory_fault_outcome: Option<PreciseMemoryFaultOutcome>,
+    pending_stores: Vec<PendingStoreIntent>,
+    store_commit_receipts: Vec<StoreCommitReceipt>,
 }
 
 /// Cause of a synchronous checked word-load fault.
@@ -110,6 +114,58 @@ pub enum LoadFaultCause {
 pub enum LoadFaultAccess {
     /// A four-byte `lw` from the bounded word-access subset.
     Load,
+}
+
+/// Access class reported by opt-in precise word-memory mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreciseMemoryAccess {
+    /// A four-byte `lw`.
+    Load,
+    /// A four-byte `sw`.
+    Store,
+}
+
+/// Cause of a synchronous checked word-memory fault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreciseMemoryFaultCause {
+    /// Effective word address is not four-byte aligned.
+    Misaligned,
+    /// Complete word is not contained in the Core's flat RAM.
+    OutOfBounds { memory_size: usize },
+}
+
+/// Immutable terminal result from opt-in precise word-memory mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreciseMemoryFaultOutcome {
+    /// Address of the faulting instruction.
+    pub pc: u32,
+    /// Raw 32-bit instruction encoding.
+    pub raw_instruction: u32,
+    /// Whether the failed operation was a load or store.
+    pub access: PreciseMemoryAccess,
+    /// RV32-wrapped effective byte address.
+    pub address: u32,
+    /// Access width in bytes (four in this mode).
+    pub width: u8,
+    /// Why the complete word was not accessible.
+    pub cause: PreciseMemoryFaultCause,
+}
+
+/// One architectural word-store effect committed at WB.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreCommitReceipt {
+    /// Dynamic instruction address.
+    pub pc: u32,
+    /// Raw RV32 instruction word.
+    pub raw_instruction: u32,
+    /// IF-entry cycle distinguishing loop iterations at the same PC.
+    pub fetch_cycle: i64,
+    /// RV32-wrapped byte address.
+    pub address: u32,
+    /// Committed 32-bit value.
+    pub value: u32,
+    /// Core cycle in which the token reached the WB callback.
+    pub commit_cycle: i64,
 }
 
 /// Immutable terminal result for the opt-in precise load-fault path.
@@ -130,10 +186,19 @@ pub struct LoadFaultOutcome {
 }
 
 #[derive(Debug, Clone)]
-struct PendingLoadFault {
+struct PendingMemoryFault {
     id: u64,
     identity: FaultTokenIdentity,
-    outcome: LoadFaultOutcome,
+    outcome: PreciseMemoryFaultOutcome,
+}
+
+#[derive(Debug, Clone)]
+struct PendingStoreIntent {
+    identity: FaultTokenIdentity,
+    pc: u32,
+    raw_instruction: u32,
+    address: u32,
+    value: u32,
 }
 
 /// A complete processor core that composes all D-series sub-components.
@@ -226,10 +291,42 @@ impl Core {
             state.precise_load_faults = true;
         }
 
+        self.install_precise_fault_handlers();
+        Ok(())
+    }
+
+    /// Enables checked word loads/stores with store effects committed at WB.
+    ///
+    /// Must be enabled before the first cycle and requires the scalar
+    /// operand-indexed forwarding path. Unlike `enable_precise_load_faults`,
+    /// this mode also preflights `sw`, keeps valid stores pending from MEM
+    /// until WB, and forwards a pending older store to a same-address `lw`.
+    /// Only exact `lw` and `sw` word operations are precise in this mode;
+    /// other decoder memory opcodes retain their existing behavior.
+    pub fn enable_precise_memory_accesses(&mut self) -> Result<(), String> {
+        if self.cycle != 0 || self.pipeline.cycle() != 0 {
+            return Err("precise memory accesses must be enabled before stepping".to_string());
+        }
+        {
+            let mut state = self.state.borrow_mut();
+            if !state.operand_indexed_forwarding {
+                return Err(
+                    "precise memory accesses require operand-indexed forwarding".to_string()
+                );
+            }
+            state.precise_load_faults = true;
+            state.precise_store_effects = true;
+        }
+
+        self.install_precise_fault_handlers();
+        Ok(())
+    }
+
+    fn install_precise_fault_handlers(&mut self) {
         let selection_state = Rc::clone(&self.state);
         let select = Box::new(move |stages: &[Option<PipelineToken>]| {
             let state = selection_state.borrow();
-            let pending = state.pending_load_fault.as_ref()?;
+            let pending = state.pending_memory_fault.as_ref()?;
             let stage_index = state
                 .pipeline_config
                 .stages
@@ -251,7 +348,7 @@ impl Core {
         let validation_state = Rc::clone(&self.state);
         let validate = Box::new(move |selection: &FaultSelection| {
             let state = validation_state.borrow();
-            state.pending_load_fault.as_ref().is_some_and(|pending| {
+            state.pending_memory_fault.as_ref().is_some_and(|pending| {
                 pending.id == selection.fault_id && pending.identity == selection.identity
             })
         });
@@ -259,22 +356,51 @@ impl Core {
         let completion_state = Rc::clone(&self.state);
         let complete = Box::new(move |token: &PipelineToken, fault_id: u64| {
             let mut state = completion_state.borrow_mut();
-            if let Some(pending) = state.pending_load_fault.as_ref() {
+            if let Some(pending) = state.pending_memory_fault.as_ref() {
                 if pending.id == fault_id
                     && token_identity(&state.pipeline_config, token) == Some(pending.identity)
                 {
-                    state.load_fault_outcome = Some(pending.outcome.clone());
-                    state.pending_load_fault = None;
+                    state.memory_fault_outcome = Some(pending.outcome.clone());
+                    state.pending_memory_fault = None;
+                    state.pending_stores.clear();
                 }
             }
         });
         self.pipeline.set_fault_handlers(select, validate, complete);
-        Ok(())
     }
 
     /// Returns the terminal precise load fault, if one has reached WB.
     pub fn load_fault_outcome(&self) -> Option<LoadFaultOutcome> {
-        self.state.borrow().load_fault_outcome.clone()
+        self.state
+            .borrow()
+            .memory_fault_outcome
+            .as_ref()
+            .filter(|outcome| outcome.access == PreciseMemoryAccess::Load)
+            .map(|outcome| LoadFaultOutcome {
+                pc: outcome.pc,
+                raw_instruction: outcome.raw_instruction,
+                access: LoadFaultAccess::Load,
+                address: outcome.address,
+                width: outcome.width,
+                cause: match &outcome.cause {
+                    PreciseMemoryFaultCause::Misaligned => LoadFaultCause::Misaligned,
+                    PreciseMemoryFaultCause::OutOfBounds { memory_size } => {
+                        LoadFaultCause::OutOfBounds {
+                            memory_size: *memory_size,
+                        }
+                    }
+                },
+            })
+    }
+
+    /// Returns the terminal precise word-load/store fault, if one was selected.
+    pub fn precise_memory_fault_outcome(&self) -> Option<PreciseMemoryFaultOutcome> {
+        self.state.borrow().memory_fault_outcome.clone()
+    }
+
+    /// Returns committed store receipts in WB order.
+    pub fn store_commit_receipts(&self) -> Vec<StoreCommitReceipt> {
+        self.state.borrow().store_commit_receipts.clone()
     }
 
     fn new_internal(
@@ -338,9 +464,12 @@ impl Core {
             pipeline_config: pipeline_config.clone(),
             operand_indexed_forwarding,
             precise_load_faults: false,
-            next_load_fault_id: 1,
-            pending_load_fault: None,
-            load_fault_outcome: None,
+            precise_store_effects: false,
+            next_memory_fault_id: 1,
+            pending_memory_fault: None,
+            memory_fault_outcome: None,
+            pending_stores: Vec::new(),
+            store_commit_receipts: Vec::new(),
         }));
 
         // Create pipeline callbacks that reference the shared state.
@@ -376,14 +505,50 @@ impl Core {
                     // Load: read from data cache hierarchy.
                     s.cache_hierarchy
                         .read(token.alu_result as u64, false, cycle as u64);
-                    token.mem_data = s.mem_ctrl.read_word(token.alu_result);
+                    let address = token.alu_result as u32;
+                    if s.precise_store_effects && token.opcode == "lw" {
+                        if let Some(intent) = s
+                            .pending_stores
+                            .iter()
+                            .rev()
+                            .find(|intent| intent.address == address)
+                        {
+                            token.mem_data = intent.value as i64;
+                        } else {
+                            token.mem_data = s
+                                .mem_ctrl
+                                .read_word_checked(address as i64)
+                                .expect("precise LW was checked before MEM");
+                        }
+                    } else {
+                        token.mem_data = s.mem_ctrl.read_word(token.alu_result);
+                    }
                     token.write_data = token.mem_data;
                 } else if token.mem_write {
-                    // Store: write to data cache hierarchy.
+                    // The cache records the MEM access; precise flat-RAM
+                    // mutation and receipt are deferred until this token's WB.
                     let data = vec![(token.write_data & 0xFF) as u8];
                     s.cache_hierarchy
                         .write(token.alu_result as u64, &data, cycle as u64);
-                    s.mem_ctrl.write_word(token.alu_result, token.write_data);
+                    if s.precise_store_effects && token.opcode == "sw" {
+                        let identity = token_identity(&s.pipeline_config, &token)
+                            .expect("precise SW token has IF-entry identity");
+                        assert!(
+                            s.pending_stores
+                                .iter()
+                                .all(|intent| intent.identity != identity),
+                            "precise SW intent is created only once"
+                        );
+                        s.pending_stores.push(PendingStoreIntent {
+                            identity,
+                            pc: token.pc as u32,
+                            raw_instruction: token.raw_instruction as u32,
+                            address: token.alu_result as u32,
+                            value: token.write_data as u32,
+                        });
+                    } else {
+                        s.mem_ctrl.write_word(token.alu_result, token.write_data);
+                    }
                 }
                 token
             });
@@ -391,8 +556,40 @@ impl Core {
         let writeback_state = Rc::clone(&state);
         let writeback_fn: cpu_pipeline::WritebackFn = Box::new(move |token: &PipelineToken| {
             let mut s = writeback_state.borrow_mut();
-            if token.reg_write && token.rd >= 0 {
+            if s.precise_store_effects && token.mem_write && token.opcode == "sw" {
+                let identity = token_identity(&s.pipeline_config, token)
+                    .expect("precise SW token has IF-entry identity at WB");
+                let intent_index = s
+                    .pending_stores
+                    .iter()
+                    .position(|intent| intent.identity == identity)
+                    .expect("every precise SW reaching WB has one pending intent");
+                let intent = s.pending_stores.remove(intent_index);
+                assert_eq!(intent.pc, token.pc as u32, "store PC matches intent");
+                assert_eq!(
+                    intent.raw_instruction, token.raw_instruction as u32,
+                    "store instruction matches intent"
+                );
+                s.mem_ctrl
+                    .write_word_checked(intent.address as i64, intent.value as i64)
+                    .expect("precise SW address remains valid through WB");
+                let commit_cycle = s.cycle;
+                s.store_commit_receipts.push(StoreCommitReceipt {
+                    pc: intent.pc,
+                    raw_instruction: intent.raw_instruction,
+                    fetch_cycle: intent.identity.fetch_cycle,
+                    address: intent.address,
+                    value: intent.value,
+                    commit_cycle,
+                });
+            } else if token.reg_write && token.rd >= 0 {
                 s.reg_file.write(token.rd, token.write_data);
+            }
+            if token.is_halt {
+                // A younger store may have entered MEM earlier in this same
+                // cycle; an older terminal halt discards its uncommitted intent.
+                s.pending_stores.clear();
+                s.pending_memory_fault = None;
             }
         });
 
@@ -692,37 +889,46 @@ fn execute_and_update_predictor(
         }
     }
 
-    if state.precise_load_faults
-        && result.mem_read
-        && result.opcode == "lw"
-        && state.pending_load_fault.is_none()
-    {
-        // RISC-V address arithmetic wraps at 32 bits. Validate the range at
-        // EX without reading data; the valid load still reads once at MEM.
+    let precise_access = if state.precise_load_faults && result.mem_read && result.opcode == "lw" {
+        Some(PreciseMemoryAccess::Load)
+    } else if state.precise_store_effects && result.mem_write && result.opcode == "sw" {
+        Some(PreciseMemoryAccess::Store)
+    } else {
+        None
+    };
+
+    if let Some(access) = precise_access {
+        if state.pending_memory_fault.is_some() {
+            return result;
+        }
+        // RISC-V address arithmetic wraps at 32 bits. Validate the complete
+        // range at EX without reading or writing data.
         let address = result.alu_result as u32;
         if let Err(error) = state.mem_ctrl.checked_word_address(address as i64) {
             let Some(identity) = token_identity(&state.pipeline_config, &result) else {
                 return result;
             };
             let cause = match error {
-                MemoryWordAccessError::MisalignedAddress { .. } => LoadFaultCause::Misaligned,
+                MemoryWordAccessError::MisalignedAddress { .. } => {
+                    PreciseMemoryFaultCause::Misaligned
+                }
                 MemoryWordAccessError::NegativeAddress { .. } => {
                     // The checked u32 address cannot be negative.
                     return result;
                 }
                 MemoryWordAccessError::OutOfBounds { memory_size, .. } => {
-                    LoadFaultCause::OutOfBounds { memory_size }
+                    PreciseMemoryFaultCause::OutOfBounds { memory_size }
                 }
             };
-            let id = state.next_load_fault_id;
-            state.next_load_fault_id = state.next_load_fault_id.wrapping_add(1).max(1);
-            state.pending_load_fault = Some(PendingLoadFault {
+            let id = state.next_memory_fault_id;
+            state.next_memory_fault_id = state.next_memory_fault_id.wrapping_add(1).max(1);
+            state.pending_memory_fault = Some(PendingMemoryFault {
                 id,
                 identity,
-                outcome: LoadFaultOutcome {
+                outcome: PreciseMemoryFaultOutcome {
                     pc: result.pc as u32,
                     raw_instruction: result.raw_instruction as u32,
-                    access: LoadFaultAccess::Load,
+                    access,
                     address,
                     width: 4,
                     cause,
@@ -1022,8 +1228,8 @@ mod tests {
     use super::*;
     use crate::config::{cortex_a78_like_config, simple_config};
     use crate::decoder::{
-        encode_add, encode_addi, encode_halt, encode_load, encode_nop,
-        encode_program, encode_store, encode_sub, MockDecoder,
+        encode_add, encode_addi, encode_halt, encode_load, encode_nop, encode_program,
+        encode_store, encode_sub, MockDecoder,
     };
     use std::cell::RefCell as TestRefCell;
     use std::rc::Rc as TestRc;
@@ -1324,12 +1530,17 @@ mod tests {
             .unwrap()
             .enable_precise_load_faults()
             .is_err());
+        assert!(Core::new(simple_config(), Box::new(MockDecoder::new()))
+            .unwrap()
+            .enable_precise_memory_accesses()
+            .is_err());
 
         let mut core =
             Core::new_with_operand_forwarding(simple_config(), Box::new(MockDecoder::new()))
                 .unwrap();
         core.step();
         assert!(core.enable_precise_load_faults().is_err());
+        assert!(core.enable_precise_memory_accesses().is_err());
     }
 
     #[test]
