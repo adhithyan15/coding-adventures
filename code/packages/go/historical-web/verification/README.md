@@ -2,6 +2,72 @@
 
 ## HWEB22 verification runners
 
+## HWEB32 HTML 2.0 document shell
+
+The native receipt is for commit `3d57f4d0`. The parser source SHA-256 is
+`2b6bcc17a73bb2650c152ae6e3d968bcd45d527eb3d0e405b1fa64ccab85af0c`.
+Pinned Go `BUILD`, race tests, and `go vet` passed. Package coverage was 96.9%.
+Every helper function had 100% coverage. The public parser had 97.6% coverage,
+with only the failure branch for an invalid state after a transition-valid
+inference path unvisited by valid public input. Windows amd64 cross-compilation
+passed.
+
+From this package directory, reproduce the Go checks with the pinned Go 1.26
+toolchain on `PATH`:
+
+```sh
+bash -e BUILD
+```
+
+The suite replays all 20 positive and 35 negative canonical vectors and checks
+all 64 shell-tag presence/omission variants. Other finite domains include
+177,156 token words, 768 single-byte placements, 65,536 two-byte combinations,
+and 512 valid plus 512 invalid generated properties. The HWEB32-specific Go
+marker and raw-source fuzz targets each ran 2,500 iterations. Both existing
+Go fuzz targets also ran their 2,500-iteration budgets. Stress checks include
+one MiB of title and body text.
+
+The reproducible Go/Python/byte-oracle parity runner is part of `BUILD`. Its
+16,744 cases include 55 fixture rows, 64 shell variants, 16,105 token words,
+8 crafted inputs, and 512 generated inputs. Go, Python HWEB28, and the
+independent byte oracle agreed on complete trees and errors throughout that
+corpus. An independent comparison also checked 185,348 valid-UTF-8 inputs
+(8,584 accepted), seven original-byte error offsets, and all 256 byte values
+in title and body text.
+
+The source-probed finite SAT runner passed in normal and optimized Python
+modes with the pinned Go toolchain and repository CDCL bridge:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_html2_go_document_shell.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_html2_go_document_shell.py
+```
+
+It matched all 90 reachable state/event rows and rejected 65,446
+out-of-domain enum pairs. It checked 780 tag-scanner boundary probes, eight
+fixed structural traces, two symbolic TITLE queries, and subtraction guards
+at widths 6, 7, and 8 with legal, out-of-bounds, and weakened controls. This
+is finite structural and arithmetic evidence. It does not prove the complete
+parser or behavior outside the stated domains.
+
+The full Go suite and vet also passed with HWEB32 overlaid on the complete
+HWEB29 checkout. A fixture-only full-workspace discovery plan used the exact
+HWEB32 overlay and only the HWEB32 vector path in the scratch diff. Its
+top-level route and Linux, macOS, and Windows overrides selected exactly the
+Python and Go historical-web packages.
+
+HWEB32 returns the fixed `html/head/title` and `html/body` tree shape. TITLE
+must be written and closed explicitly. HTML, HEAD, and BODY tags may be
+inferred under the profile's omission rules. Verification scope includes
+the allowed tag-presence combinations, title/body text, atomic failures, and
+byte offsets against the original Go string. The Go parser preserves arbitrary
+text bytes except for documented CRLF and one-pass entity transformations.
+For valid UTF-8 sources its tree semantics match Python HWEB28. The contract
+and canonical vectors are
+[`HWEB32`](../../../../specs/HWEB32-html2-document-shell-go.md) and
+[`historical-web-html2-document-shell-v1`](../../../../specs/fixtures/historical-web-html2-document-shell-v1/vectors.json).
+This is a bounded text-only shell, not full SGML conformance.
+
 These isolated checks exercise the HWEB06 Go parser without changing its
 runtime, package tests, or dependencies. Run them from the Go package directory
 after the parser source is committed at `HEAD`:

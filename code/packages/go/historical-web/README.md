@@ -1,8 +1,9 @@
 # Historical Web (Go)
 
 Dependency-free Go port of the 1991 CERN HTTP/0.9 and November 1992 HTML Tags
-profiles, plus text-only HTML 2.0 `P`/`H1` and `UL`/`OL` slices from November
-1995. It is an in-memory library with no network or filesystem behavior.
+profiles, plus text-only HTML 2.0 `P`/`H1`, `UL`/`OL`, and document-shell slices
+from November 1995. It is an in-memory library with no network or filesystem
+behavior.
 
 ```go
 request, _ := historicalweb.EncodeHTTP09Request("/index.html")
@@ -45,18 +46,30 @@ On failure, `ParseHTML2Lists1995` returns a nil node slice and a non-nil
 the offending tag's `<`, the first invalid text byte, or EOF as defined in
 [HWEB27](../../../specs/HWEB27-html2-lists-go.md).
 
+`ParseHTML2DocumentShell1995` implements HWEB32, a text-only HTML 2.0 document
+shell with inferred HTML, HEAD, and BODY containers and a required explicit
+TITLE, matching the Python HWEB28 profile. It returns one `html` element with
+`head/title` and `body` children. The eight exact shell tags are ASCII-case-
+insensitive. Attributes, body markup, comments, and other tags are unsupported.
+HWEB32 matches HWEB28's tree and text semantics for valid UTF-8 input. Go scans
+bytes without UTF-8 validation, preserves arbitrary text bytes apart from CRLF
+normalization and one archived entity-decoding pass, and reports zero-based
+offsets in the original source bytes. EOF errors use `len(source)`.
+
 The contracts are [HWEB02](../../../specs/HWEB02-historical-web-go.md),
-[HWEB22](../../../specs/HWEB22-html2-paragraphs-go.md), and
-[HWEB27](../../../specs/HWEB27-html2-lists-go.md), with shared profile
-definitions in [HWEB00](../../../specs/HWEB00-historical-web.md),
-[HWEB06](../../../specs/HWEB06-html2-paragraph-slice.md), and the Python
-reference [HWEB26](../../../specs/HWEB26-html2-lists-1995.md).
-Run `BUILD` (or its commands in `BUILD_windows`) with Go 1.26.
+[HWEB22](../../../specs/HWEB22-html2-paragraphs-go.md),
+[HWEB27](../../../specs/HWEB27-html2-lists-go.md), and
+[HWEB32](../../../specs/HWEB32-html2-document-shell-go.md), with shared
+profile definitions in [HWEB00](../../../specs/HWEB00-historical-web.md),
+[HWEB06](../../../specs/HWEB06-html2-paragraph-slice.md), and Python
+references [HWEB26](../../../specs/HWEB26-html2-lists-1995.md) and
+[HWEB28](../../../specs/HWEB28-html2-document-shell-1995.md). Run `BUILD` or
+`BUILD_windows` with Go 1.26.
 
 ## Runnable list example
 
-Save the following as `/tmp/hweb27-example.go` and run it from this package
-directory with `GOTOOLCHAIN=local go run /tmp/hweb27-example.go`:
+Save this as `/tmp/hweb27-example.go` and run it from this package directory
+with `GOTOOLCHAIN=local go run /tmp/hweb27-example.go`:
 
 ```go
 package main
@@ -85,7 +98,7 @@ func main() {
 		list.Children[0].(historicalweb.Element).Children[0].(historicalweb.TextNode).Text,
 		list.Children[1].(historicalweb.Element).Children[0].(historicalweb.TextNode).Text)
 
-	// A Go string can carry arbitrary bytes. HWEB27 preserves them in item text.
+	// Go strings can carry arbitrary bytes. HWEB27 preserves them in item text.
 	raw := []byte{0xff}
 	byteTree, err := historicalweb.ParseHTML2Lists1995("<UL><LI>" + string(raw) + "</UL>")
 	if err != nil {
@@ -99,12 +112,12 @@ func main() {
 	}
 	fmt.Printf("preserved item bytes: %x\n", []byte(text))
 
-	// The unsupported tag starts after an 8-byte prefix and 2-byte UTF-8 é.
+	// The unsupported tag follows an 8-byte prefix and 2-byte UTF-8 é.
 	_, err = historicalweb.ParseHTML2Lists1995("<UL><LI>é</BOG></UL>")
 	var diagnostic *historicalweb.HTML2ListsError
 	if !errors.As(err, &diagnostic) ||
 		diagnostic.Kind != historicalweb.HTML2ListsUnsupportedMarkup || diagnostic.Offset != 10 {
-		panic("expected an unsupported-markup error at original byte offset 10")
+		panic("expected unsupported markup at original byte offset 10")
 	}
 	fmt.Printf("%s at byte %d\n", diagnostic.Kind, diagnostic.Offset)
 }
@@ -117,3 +130,58 @@ ul: "One", "Two" (same as HWEB00)
 preserved item bytes: ff
 unsupported markup at byte 10
 ```
+
+## Runnable document-shell example
+
+Save this as `/tmp/hweb32-example.go` and run from this package directory
+with `GOTOOLCHAIN=local go run /tmp/hweb32-example.go`:
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	source := "<TITLE>Early Web</TITLE>A &amp; B"
+	document, err := historicalweb.ParseHTML2DocumentShell1995(source)
+	if err != nil {
+		panic(err)
+	}
+	html := document[0].(historicalweb.Element)
+	head := html.Children[0].(historicalweb.Element)
+	title := head.Children[0].(historicalweb.Element)
+	body := html.Children[1].(historicalweb.Element)
+	titleText := title.Children[0].(historicalweb.TextNode).Text
+	bodyText := body.Children[0].(historicalweb.TextNode).Text
+	fmt.Printf("%s/%s/%s body=%q\n", html.Tag, head.Tag, title.Tag, bodyText)
+	fmt.Printf("title=%q\n", titleText)
+
+	// Diagnostics count original UTF-8 bytes, not Python characters.
+	bad := "<TITLE>é</TITLE><P>"
+	_, err = historicalweb.ParseHTML2DocumentShell1995(bad)
+	var diagnostic *historicalweb.HTML2DocumentShellError
+	if !errors.As(err, &diagnostic) || diagnostic.Offset != len("<TITLE>é</TITLE>") {
+		panic("expected unsupported markup at original byte offset 17")
+	}
+	fmt.Printf("%s at byte %d\n", diagnostic.Kind, diagnostic.Offset)
+}
+```
+
+Expected output:
+
+```text
+html/head/title body="A & B"
+title="Early Web"
+unsupported markup at byte 17
+```
+
+The canonical shell vectors are
+[historical-web-html2-document-shell-v1](../../../specs/fixtures/historical-web-html2-document-shell-v1/vectors.json).
+HWEB32 follows [RFC 1866 §§5.1–5.3 and §9.1](https://www.rfc-editor.org/rfc/rfc1866)
+for shell omission while remaining a text-only subset. It is not a general
+SGML or HTML parser.

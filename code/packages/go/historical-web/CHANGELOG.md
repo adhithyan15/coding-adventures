@@ -6,6 +6,8 @@
   original-byte offsets.
 - Add the separate text-only HTML 2.0 UL/OL list profile with typed errors,
   original-byte offsets, and unchanged item-byte preservation.
+- Add the separate HTML 2.0 text-only document-shell profile with inferred
+  HTML, HEAD, and BODY containers and original-byte diagnostics.
 
 ## 0.1.0
 
