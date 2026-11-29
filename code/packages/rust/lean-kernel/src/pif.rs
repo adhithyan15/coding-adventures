@@ -426,12 +426,7 @@ impl<'a> Rd<'a> {
 
     /// Is the next line's keyword `kw`?
     fn peek(&self, kw: &[u8]) -> bool {
-        let end = self
-            .rest
-            .iter()
-            .position(|&b| b == b' ' || b == b'\n')
-            .unwrap_or(self.rest.len());
-        self.rest[..end] == *kw
+        self.rest.split(|&b| b == b' ' || b == b'\n').next() == Some(kw)
     }
 
     /// Consume the next body line only if its keyword is `kw`.
