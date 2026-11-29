@@ -25,6 +25,15 @@ retaining `%O` for latexmk's engine options. Every caller of this dedicated rc
 builds that same fixed entrypoint. Do not weaken `openin_any` or set a broader
 `TEXMFOUTPUT` exemption to make the absolute engine argument work.
 
+The real corpus also uses parent-relative `\input{../../_shared/...}`
+references, which `p` rejects. Change those authored preambles to request the
+shared files by basename, and append the exact non-recursive `_shared`
+directory to the trusted driver's package search roots. Do not add a recursive
+repository root or an exemption for arbitrary parent paths. Preserve the
+track-specific generated root first and the ordinary default package search.
+Vendored font loading is a separate XeTeX reader and remains unchanged; this
+work claims the kpathsea `\openin` boundary, not a general native-reader sandbox.
+
 This is TeX Live/kpathsea input policy, not a filesystem/container sandbox.
 It does not establish a MiKTeX policy or protect librsvg's independent reader;
 BS02 owns the converter boundary. No publishing credentials are added here.

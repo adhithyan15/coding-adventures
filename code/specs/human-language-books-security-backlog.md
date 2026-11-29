@@ -59,3 +59,5 @@ Do not cancel another run or relax a required gate to make progress.
 
 No implementation is delivered by this planning commit. Each merged item must
 record its PR, merge commit, final-source checks and any precise remaining work.
+
+- Full-corpus compatibility discovery: shared preambles use parent-relative TeX inputs. BS01 must migrate these to basename lookup through the exact `_shared` search root; native font readers remain outside the `openin` claim.
