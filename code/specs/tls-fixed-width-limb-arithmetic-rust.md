@@ -122,3 +122,50 @@ multiply-accumulate need a separate contract that states exact intermediate
 ranges before field arithmetic depends on them. Neither is smuggled into this
 add/sub package. Prime-field arithmetic, modular reduction, curves, and TLS
 composition remain outside scope.
+
+## TLS-F03e3 single-limb multiplication API
+
+TLS-F03e3 extends this package with two operations from the
+[mathematical multiplication contract](tls-fixed-width-limb-multiply.md):
+
+```rust
+pub struct WideProduct { pub lo: u64, pub hi: u64 }
+pub struct MultiplyAccumulateResult { pub lo: u64, pub carry_out: u64 }
+pub enum MultiplyAccumulateError {
+    OperandOutOfRange { operand: Operand, width: LimbWidth },
+    AddendOutOfRange { width: LimbWidth },
+    CarryInOutOfRange { width: LimbWidth },
+}
+
+pub fn wide_mul(width: LimbWidth, a: u64, b: u64)
+    -> Result<WideProduct, LimbError>;
+pub fn multiply_accumulate(width: LimbWidth, a: u64, b: u64,
+    addend: u64, carry_in: u64)
+    -> Result<MultiplyAccumulateResult, MultiplyAccumulateError>;
+```
+
+The existing `Operand` and `LimbError` definitions remain unchanged, so
+exhaustive matches in existing add/sub callers remain source compatible.
+Both multiplication operations validate `a` before `b`; MAC then validates
+`addend` before `carry_in`. Every input must be below `B=2^width`, and
+errors identify the first invalid field without including its value. The
+MAC-specific error maps invalid `a` and `b` to the corresponding existing
+operand variants in its own error enum.
+
+The implementation may use `u128`: the exact product maximum is
+`(B-1)^2), and the MAC maximum `(B-1)^2+2(B-1)=B^2-1). At width 64
+these fit through `2^128-1`, the maximum `u128`. The results must satisfy
+the mathematical low/high reconstruction equations and output range bounds.
+MAC carry-in and carry-out are full limbs, not bits. Existing add/sub
+operations and errors do not change.
+
+Integration tests replay the exact F03e2 per-operation/per-width input and
+output streams and pinned receipts through these public functions. They
+retain the corpus's all-input 4-bit MAC and exhaustive 8-bit product domains,
+structured 8-bit MAC cases, and deterministic wider samples. Invalid
+representable arguments are checked separately for each API field. Fixed
+expected outputs also drive swapped-output, omitted-addend, and truncated
+carry mutations through the same result comparator. These checks establish
+only the stated finite candidate domains and error cases. They make no timing,
+constant-time, source-proof, field-arithmetic, or arbitrary-precision API
+claim.
