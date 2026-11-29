@@ -460,6 +460,23 @@ void main() {
       () => parseHttp09Request(ascii('GET \n')),
     );
     expect(emptyAddress.offset, 4);
+
+    final shortPrefix = expectThrows<HistoricalWebException>(
+      () => parseHttp09Request(ascii('GE')),
+    );
+    expect(shortPrefix.kind, HistoricalWebErrorKind.invalidRequest);
+    expect(shortPrefix.offset, 2);
+    final missingLf = expectThrows<HistoricalWebException>(
+      () => parseHttp09Request(ascii('GET /x')),
+    );
+    expect(missingLf.kind, HistoricalWebErrorKind.invalidRequest);
+    expect(missingLf.offset, 6);
+    final invalidAddressOctet = expectThrows<HistoricalWebException>(
+      () => parseHttp09Request(
+          Uint8List.fromList([...ascii('GET /x'), 0x80, 10])),
+    );
+    expect(invalidAddressOctet.kind, HistoricalWebErrorKind.invalidRequest);
+    expect(invalidAddressOctet.offset, 6);
   });
 
   test('deep nesting and flat sibling ownership remain valid', () {
