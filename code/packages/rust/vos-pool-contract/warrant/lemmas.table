@@ -1,5 +1,5 @@
 vos-lemmas 2
-contract-part d272ff05733daf992d5bcecdd7782c45dd01a03aeb619e66a3f6c72e2b71bda1
+contract-part bc75042bf609203aa041a963242a1751850a87417a154dbed403dd8fe7af5d00
 lemmas-part 6a3a3ac4c1076951fc05101633f41179413eb46784b4f16d10fbb9b9a888413f
 config B 8
 variant Alloc = Empty | Id(U8)

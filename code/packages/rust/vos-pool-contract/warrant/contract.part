@@ -37,6 +37,3 @@
   model abs_free(m: Pool, id: U8) -> (Free, Pool) = (
     if id >= 8u8 then (OutOfRange, m)
     else (if mem(m, id) then (Unchanged, m) else (Freed, put(m, id, true))))
-
-  -- The configuration constant B is a fixed shape, pinned by contract.vos (not init(cfg)).
-  model config_b_is_id_range(id: U8) -> Bool = pre_free(id) == (id < cfg_B())
