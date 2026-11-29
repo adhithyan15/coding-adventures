@@ -225,7 +225,8 @@ final class AssuranceTests: XCTestCase {
     XCTAssertEqual(roots.rootCount, 12_000)
 
     let badParent = HtmlDocument(
-      nodes: [HtmlNode(kind: .element, parentIndex: -2)], attributes: [], rootCount: 1, firstRoot: 0)
+      nodes: [HtmlNode(kind: .element, parentIndex: -2)], attributes: [], rootCount: 1, firstRoot: 0
+    )
     let badChild = HtmlDocument(
       nodes: [HtmlNode(kind: .element, parentIndex: -1, firstChildIndex: -2)],
       attributes: [], rootCount: 1, firstRoot: 0)
@@ -359,7 +360,8 @@ final class AssuranceTests: XCTestCase {
     func isLink(_ index: Int) -> Bool { index == -1 || (0..<document.nodes.count).contains(index) }
 
     guard document.rootCount >= 0,
-      (document.rootCount == 0 ? document.firstRoot == -1 : isLink(document.firstRoot) && document.firstRoot >= 0)
+      document.rootCount == 0
+        ? document.firstRoot == -1 : isLink(document.firstRoot) && document.firstRoot >= 0
     else { return false }
     for node in document.nodes {
       guard isLink(node.parentIndex), isLink(node.firstChildIndex), isLink(node.nextSiblingIndex),
