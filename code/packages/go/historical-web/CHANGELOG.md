@@ -12,6 +12,8 @@
   POST with the HWEB08 ASCII target subset.
 - Add the HTTP/1.0 status-line parser and encoder with byte-preserving reason
   data and the HWEB23 100–599 status range.
+- Add the HTTP/1.0 field-line parser with detached, byte-preserving name and
+  value strings using the HWEB29 token and RFC TEXT octet rules.
 
 ## 0.1.0
 
