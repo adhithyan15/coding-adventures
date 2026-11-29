@@ -324,7 +324,8 @@ var (
 	// fuzz-v1 is read by ruby/test_bootstrap's test_fuzz_corpus.rb (VER06i) and
 	// lua/test_bootstrap's test_fuzz_corpus.lua (VER06p) and elixir/test_bootstrap's
 	// fuzz_corpus_test.exs (VER06n) and
-	// swift/test-bootstrap's FuzzCorpusConformanceTests (VER06l).
+	// swift/test-bootstrap's FuzzCorpusConformanceTests (VER06l). Its BUILD
+	// also runs the two Python conformance scripts, which have exact-path rows.
 	pbtV1CorpusPaths = []string{"code/specs/fixtures/pbt-v1"}
 	// Dart's package tests decode only these JSON corpus files, not TFV.
 	dartPbtV1CasesPath  = "code/specs/fixtures/pbt-v1/cases.json"
@@ -368,6 +369,8 @@ var (
 	historicalWebVectorsPath           = "code/specs/fixtures/historical-web-v1/vectors.json"
 	historicalWebHTML2ParagraphsPath   = "code/specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json"
 	historicalWebHTTP10RequestLinePath = "code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json"
+	pbtConformanceScriptPath           = "code/scripts/pbt_conformance.py"
+	fuzzConformanceScriptPath          = "code/scripts/fuzz_conformance.py"
 	tls13HkdfLabelCasesPath            = "code/packages/rust/tls13-hkdf-label/tests/fixtures/cases.json"
 	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
 	fixedPointInputPaths               = []string{
@@ -928,6 +931,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "dart/historical-web",
 		language: "dart",
+		inputs:   "the shared HWEB-00 historical web vectors",
+		matches:  isHistoricalWebVectors,
+		paths:    []string{historicalWebVectorsPath},
+	},
+	{
+		name:     "swift/historical-web",
+		language: "swift",
 		inputs:   "the shared HWEB-00 historical web vectors",
 		matches:  isHistoricalWebVectors,
 		paths:    []string{historicalWebVectorsPath},
@@ -1961,6 +1971,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    pbtV1CorpusPaths,
 	},
 	{
+		name:     "swift/test-bootstrap",
+		language: "swift",
+		inputs:   "the Python property-engine conformance script used by Swift bootstrap tests",
+		matches:  isPbtConformanceScript,
+		paths:    []string{pbtConformanceScriptPath},
+	},
+	{
 		name:     "perl/test-bootstrap",
 		language: "perl",
 		inputs:   "the shared fuzz-v1 fuzz-engine conformance corpus",
@@ -2015,6 +2032,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the shared fuzz-v1 fuzz-engine conformance corpus",
 		matches:  isFuzzV1Corpus,
 		paths:    fuzzV1CorpusPaths,
+	},
+	{
+		name:     "swift/test-bootstrap",
+		language: "swift",
+		inputs:   "the Python fuzz-engine conformance script used by Swift bootstrap tests",
+		matches:  isFuzzConformanceScript,
+		paths:    []string{fuzzConformanceScriptPath},
 	},
 	{
 		name:     "swift/test-bootstrap",
@@ -2316,6 +2340,14 @@ func isHistoricalWebVectors(changed string) bool {
 	return changed == historicalWebVectorsPath
 }
 
+func isPbtConformanceScript(changed string) bool {
+	return changed == pbtConformanceScriptPath
+}
+
+func isFuzzConformanceScript(changed string) bool {
+	return changed == fuzzConformanceScriptPath
+}
+
 func isHistoricalWebPythonInput(changed string) bool {
 	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath || changed == historicalWebHTTP10RequestLinePath
 }
@@ -2501,6 +2533,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "haskell/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "dart/historical-web":
+		return []string{historicalWebVectorsPath}
+	case "swift/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "dart/pbt":
 		return []string{dartPbtV1CasesPath}
