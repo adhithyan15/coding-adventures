@@ -14,7 +14,7 @@ class Http10HeaderFieldLine:
 
 The parser accepts only an exact built-in `bytes` object. Direct construction
 of the value object accepts only exact built-in `bytes` for both fields. Type
-mismatches raise `TypeError`; malformed lines and invalid field values raise
+mismatches raise `TypeError`. Malformed lines and invalid field values raise
 `ValueError`. The object validates its fields and is immutable. The parser
 returns the original field-name spelling and field-value octets without
 normalization. No result wrapper or partial parse is returned.
@@ -55,9 +55,9 @@ value. The only CRLF is the exact final terminator, and any extra line or
 trailing byte makes the input invalid. Consequently this API accepts one
 physical field line and rejects folded continuation lines.
 
-The parser scans the input once and validates the name and value octets
-without converting them to text. A `str` input, a bytes subclass, and every
-other non-exact bytes value raise `TypeError` before wire validation.
+The parser finds the delimiter and validates the name and value fields in
+linear time without converting them to text. A `str` input, a bytes subclass,
+and every other non-exact bytes value raise `TypeError` before wire validation.
 Direct `Http10HeaderFieldLine` construction checks the exact types of both
 fields before validating either field's contents, matching HWEB23's type-error
 precedence.
