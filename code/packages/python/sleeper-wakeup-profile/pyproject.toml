@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coding-adventures-sleeper-wakeup-profile"
+version = "0.1.0"
+description = "Pure detached HOS04e process sleeper/wakeup policy"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Adhithya Rajasekaran" }]
+readme = "README.md"
+keywords = ["operating systems", "simulation", "virtual time"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Education",
+  "Topic :: Education",
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Typing :: Typed",
+]
+dependencies = [
+  "coding-adventures-process-table",
+  "coding-adventures-virtual-deadline-queue",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=7.1", "ruff>=0.17.4"]
+
+[tool.uv.sources]
+coding-adventures-process-table = { path = "../process-table" }
+coding-adventures-virtual-deadline-queue = { path = "../virtual-deadline-queue" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sleeper_wakeup_profile"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
+ignore = ["ANN401"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=sleeper_wakeup_profile --cov-report=term-missing --cov-fail-under=90"
+
+[tool.coverage.run]
+source = ["src/sleeper_wakeup_profile"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
