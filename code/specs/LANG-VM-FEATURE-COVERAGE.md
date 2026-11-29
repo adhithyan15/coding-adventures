@@ -433,6 +433,18 @@ merge-gate CI, only on a forced main-branch full build (which sets every
 toolchain flag). The declaration follows the exact pattern
 `java-to-semantic-ir/BUILD` already uses for its own extra Python dependency.
 
+The `lang_matrix` target uses exact test names because the unfiltered target
+includes the known ALGOL exclusion. Keep its selection roster aligned with the
+test inventory: the current roster executes 79 distinct tests, including the
+full matrix sweep and the single-cell environment-variable test. Those two
+process-global tests run in separate test processes: the single-cell test
+writes `LANG_MATRIX_ONLY_CELL`, while the full sweep reads it and owns the
+optional report-all panic hook. MacroOct's identity checks retain
+`--nocapture` for their lowering diagnostics. When changing this roster, verify
+each exact name against `cargo test -p lang-aot --test lang_matrix -- --list`
+and check that selection still executes 79 tests; Rust treats an exact filter
+matching zero tests as a successful command.
+
 Reproduce the dedicated capstones with:
 
 ```sh
