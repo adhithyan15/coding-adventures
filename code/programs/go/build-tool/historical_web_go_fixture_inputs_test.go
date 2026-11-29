@@ -237,60 +237,26 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		t.Fatal("editing HWEB-06 vectors.json did not change the Go package hash")
 	}
 
-	checkout := toolchainFixtureRepoRoot(t)
-	packages[0].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/go/historical-web"))
-	packages[1].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/python/historical-web"))
-	packages[2].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/historical-web"))
-	packages[3].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/historical-web"))
-	packages[4].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/test-bootstrap"))
-	packages[5].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/typescript/test-bootstrap"))
-	packages[6].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/historical_web"))
-	packages[7].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ruby/test_bootstrap"))
-	packages[8].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/historical-web"))
-	packages[9].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/iso-harness"))
-	packages[10].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/test-bootstrap"))
-	packages[11].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/c/bounded-json"))
-	packages[12].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/historical-web"))
-	packages[13].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/bounded-json"))
-	packages[14].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/cpp/test-bootstrap"))
-	packages[15].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/historical-web"))
-	packages[16].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/csharp/test-bootstrap"))
-	packages[17].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/historical-web"))
-	packages[18].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/fsharp/test-bootstrap"))
-	packages[19].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/historical-web"))
-	packages[20].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/java/test-bootstrap"))
-	packages[21].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/historical-web"))
-	packages[22].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/kotlin/test-bootstrap"))
-	packages[23].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/historical-web"))
-	packages[24].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/perl/test-bootstrap"))
-	packages[25].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/historical_web"))
-	packages[26].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/test_bootstrap"))
-	packages[27].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/elixir/historical_web"))
-	packages[28].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/haskell/historical-web"))
-	packages[29].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/historical-web"))
-	packages[30].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/ocaml/test-bootstrap"))
-	packages[31].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/dart/historical-web"))
-	packages[32].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/swift/historical-web"))
-	// Use a minimal synthetic Cargo pair here. The dedicated host test covers
-	// the real workspace dependency graph; this test checks the broad fixture
-	// selection without expanding the graph to every Rust dependency.
-	twigRoot := t.TempDir()
-	twigVMRoot := filepath.Join(twigRoot, "rust", "twig-vm")
-	twigHostRoot := filepath.Join(twigRoot, "rust", "historical-web-twig")
-	for _, dir := range []string{twigVMRoot, twigHostRoot} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+	// Build a single synthetic checkout root in t.TempDir() so every package
+	// path shares the same drive and root as repoRoot on Windows CI (where the
+	// real checkout is on D:\ and %TEMP% is on C:\), while keeping the Cargo
+	// graph focused on the rust/historical-web-twig -> rust/twig-vm edge.
+	kilnRoot := t.TempDir()
+	for i := range packages {
+		packages[i].Path = filepath.Join(kilnRoot, "code", "packages", filepath.FromSlash(packages[i].Name))
+		if err := os.MkdirAll(packages[i].Path, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
+	twigVMRoot := filepath.Join(kilnRoot, "code", "packages", "rust", "twig-vm")
+	twigHostRoot := filepath.Join(kilnRoot, "code", "packages", "rust", "historical-web-twig")
 	if err := os.WriteFile(filepath.Join(twigVMRoot, "Cargo.toml"), []byte("[package]\nname = \"twig-vm\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(twigHostRoot, "Cargo.toml"), []byte("[package]\nname = \"historical-web-twig\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dev-dependencies]\ntwig-vm = { path = \"../twig-vm\" }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	packages[33].Path = twigVMRoot
-	packages[34].Path = twigHostRoot
-	graph, err := buildKilnLegacyGraph(packages, checkout)
+	graph, err := buildKilnLegacyGraph(packages, kilnRoot)
 	if err != nil {
 		t.Fatalf("build Kiln graph: %v", err)
 	}
