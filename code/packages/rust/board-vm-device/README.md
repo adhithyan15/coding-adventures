@@ -5,7 +5,10 @@ Generic board-side protocol device core for Board VM firmware.
 The crate turns validated raw protocol frames into runtime operations over a
 caller-provided `BoardHal`. It owns the in-RAM uploaded program, upload CRC
 checks, capability reporting, run/stop responses, and structured board error
-frames.
+frames. Before dispatching a decoded frame, the board requires a nonzero
+request ID, host-request direction flags, and a host-to-board or bidirectional
+message type. Rejected envelopes return a local error without generating an
+error response or mutating device state.
 
 Board targets such as Uno R4 supply the concrete HAL and descriptor. They can
 either feed decoded raw frames into `BoardVmDevice` directly or wrap a UART, USB
