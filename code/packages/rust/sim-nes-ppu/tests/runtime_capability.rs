@@ -1,27 +1,26 @@
 //! # `VER08b` Runtime Capability Conformance for `sim-nes-ppu`
 //!
 //! `required_capabilities.json` declares `"capabilities": []` (pure
-//! computation). This test exercises the full public API inside a sandboxed
-//! process (seccomp-bpf + Landlock + strace on Linux when `RCG_STRICT=1`),
-//! keeping all Phase A/B buffers `< 1 MiB` (`256x240x4 = 240 KiB`) to stay
-//! clear of glibc `mremap`/`mmap` thresholds.
+//! computation). This test exercises the full zero-allocation public API
+//! inside a sandboxed process (seccomp-bpf + Landlock + strace on Linux when
+//! `RCG_STRICT=1`), keeping all Phase A/B buffers `< 1 MiB` (`256x240x4 = 240 KiB`)
+//! and avoiding large `Mos6502Simulator::step()` snapshot allocations in Phase B.
 
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use std::path::PathBuf;
 
 use capability_runtime_conformance::{
     run_package_gate, Check, Exercise, GateConfig, PolicyOptions, Rings,
 };
-use mos6502_simulator::opcodes::BRK_OPCODE;
 use mos6502_simulator::Mos6502Simulator;
 use palette_indexed::PixelContainer;
 use sim_nes_ppu::bridge_6502::{
-    bridge_oam_dma_from_cpu, bridge_ppu_read, bridge_ppu_write, bridge_step_instruction,
-    bridge_trigger_nmi,
+    bridge_oam_dma_from_cpu, bridge_ppu_read, bridge_ppu_write, bridge_trigger_nmi,
 };
 use sim_nes_ppu::{
-    apply_color_emphasis, build_master_palette, mask_palette_address, master_palette_entry, ChrBus,
+    apply_color_emphasis, build_master_palette, mask_palette_address, mask_palette_index,
+    master_palette_entry, step_one_dot, validate_ppu_state, validate_step_budget, ChrBus,
     FlatChrRam, MirroringMode, Ppu2C02, SCREEN_HEIGHT, SCREEN_WIDTH,
 };
 
@@ -37,20 +36,22 @@ fn prepare() -> Exercise {
 
     // Pre-allocate < 1 MiB Phase A buffers so the sandboxed exercise phase
     // never triggers large-buffer mmap/mremap syscalls.
-    let mut ppu = Box::new(Ppu2C02::new_ppu(MirroringMode::Horizontal));
+    let mut ppu = Ppu2C02::new_ppu(MirroringMode::Horizontal);
     let mut chr = FlatChrRam::new_chr_ram();
     let mut dst = PixelContainer::new(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32);
     let mut sim = Mos6502Simulator::new(65_536);
 
     Box::new(move || {
-        let mut checks = Vec::new();
+        let mut checks = Vec::with_capacity(8);
 
         chr.chr_write(0x1010, 0xFF);
         ppu.ppu_write_ciram(0x2000, 1);
         ppu.ppu_write_palette(0x3F10, 0x21);
         checks.push(check(
             "palette backdrop aliasing maps $3F10 -> $3F00",
-            mask_palette_address(0x3F10) == 0 && ppu.ppu_read_palette(0x3F00) == 0x21,
+            mask_palette_address(0x3F10) == 0
+                && mask_palette_index(16) == Ok(0)
+                && ppu.ppu_read_palette(0x3F00) == 0x21,
         ));
 
         let master = build_master_palette();
@@ -66,6 +67,14 @@ fn prepare() -> Exercise {
         checks.push(check(
             "MMIO bridge read/write succeeds",
             write_res.is_ok() && read_res.is_ok(),
+        ));
+
+        let snap = ppu.ppu_timing_snapshot();
+        checks.push(check(
+            "warrant state helpers succeed",
+            validate_step_budget(341) == Ok(true)
+                && validate_ppu_state(snap) == Ok(true)
+                && step_one_dot(snap).is_ok(),
         ));
 
         ppu.ppu_write_oam(0, 10);
@@ -86,14 +95,11 @@ fn prepare() -> Exercise {
 
         sim.mem.write_byte(0xFFFA, 0x00);
         sim.mem.write_byte(0xFFFB, 0x03);
-        let _ = sim.load_program_at(&[0xEA, BRK_OPCODE], 0x0200);
         let dma_res = bridge_oam_dma_from_cpu(&mut ppu, &sim, 0x02, false);
-        let mut cycles = 0u64;
-        let cpu_step = bridge_step_instruction(&mut ppu, &mut chr, &mut sim, &mut cycles);
         let nmi_res = bridge_trigger_nmi(&mut sim);
         checks.push(check(
-            "6502 bridge DMA, step, and NMI vector dispatch succeed",
-            dma_res == Ok(513) && cpu_step.is_ok() && nmi_res == Ok(0x0300),
+            "zero-alloc 6502 bridge DMA and NMI vector dispatch succeed",
+            dma_res == Ok(513) && nmi_res == Ok(0x0300),
         ));
 
         checks

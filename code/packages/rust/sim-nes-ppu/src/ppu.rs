@@ -332,9 +332,10 @@ pub struct Ppu2C02 {
     last_a12: bool,
     a12_rising_edges: u64,
 
-    // Rendered 256x240 framebuffers (60 KiB indices + 60 KiB emphasis bits)
-    frame_indices: [u8; FRAME_PIXEL_COUNT],
-    frame_emphasis: [u8; FRAME_PIXEL_COUNT],
+    // Rendered 256x240 framebuffers (boxed once at construction so size_of::<Ppu2C02>()
+    // stays ~4.8 KiB on the stack and never causes debug stack overflow on Windows).
+    frame_indices: Box<[u8]>,
+    frame_emphasis: Box<[u8]>,
 }
 
 impl Default for Ppu2C02 {
@@ -388,8 +389,8 @@ impl Ppu2C02 {
             bg_attr_hi: 0,
             last_a12: false,
             a12_rising_edges: 0,
-            frame_indices: [0u8; FRAME_PIXEL_COUNT],
-            frame_emphasis: [0u8; FRAME_PIXEL_COUNT],
+            frame_indices: vec![0u8; FRAME_PIXEL_COUNT].into_boxed_slice(),
+            frame_emphasis: vec![0u8; FRAME_PIXEL_COUNT].into_boxed_slice(),
         }
     }
 
@@ -420,7 +421,7 @@ impl Ppu2C02 {
         self.sprite_0_in_secondary = false;
         self.sprite_0_on_current_line = false;
         self.sprite_count_current_line = 0;
-        self.active_sprites = [ActiveSprite::default(); 8];
+        self.active_sprites.fill(ActiveSprite::default());
         self.bg_nt_latch = 0;
         self.bg_at_latch = 0;
         self.bg_lo_latch = 0;
@@ -433,9 +434,19 @@ impl Ppu2C02 {
     }
 
     /// Performs a full cold power-on reset clearing all RAM, OAM, palettes, and
-    /// framebuffers while keeping the configured [`MirroringMode`].
+    /// framebuffers in place with zero heap allocation while keeping the
+    /// configured [`MirroringMode`].
     pub fn ppu_hard_reset(&mut self) {
-        *self = Self::new_ppu(self.mirroring);
+        self.ppu_reset();
+        self.oam_addr = 0;
+        self.frame_count = 0;
+        self.total_dots = 0;
+        self.a12_rising_edges = 0;
+        self.ciram.fill(0);
+        self.palette_ram.fill(0);
+        self.primary_oam.fill(0xFF);
+        self.frame_indices.fill(0);
+        self.frame_emphasis.fill(0);
     }
 
     /// Updates the active nametable [`MirroringMode`].

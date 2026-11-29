@@ -10,7 +10,7 @@
 //! - `bridge_6502` zero-alloc MMIO, DMA, and NMI vector dispatch
 //! - Sabotage detection: intentional 1-byte allocation fails budget
 
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use std::hint::black_box;
 use std::time::Duration;
@@ -115,10 +115,10 @@ fn check_ppu_step_frame_zero_alloc(_ctx: &Ctx) -> Verdict {
 }
 
 fn check_mmio_and_dma_zero_alloc(_ctx: &Ctx) -> Verdict {
-    let mut ppu = Box::new(Ppu2C02::new_ppu(MirroringMode::Vertical));
+    let mut ppu = Ppu2C02::new_ppu(MirroringMode::Vertical);
     let mut chr = FlatChrRam::new_chr_ram();
     let page = [0xA5u8; 256];
-    bench_zero_alloc("ppu_mmio_dma_zero_alloc", fast_bench_config(10), || {
+    let v1 = bench_zero_alloc("ppu_mmio_dma_zero_alloc", fast_bench_config(10), || {
         ppu.ppu_mmio_write(black_box(0x2006), black_box(0x20), &mut chr);
         ppu.ppu_mmio_write(black_box(0x2006), black_box(0x00), &mut chr);
         ppu.ppu_mmio_write(black_box(0x2007), black_box(0x12), &mut chr);
@@ -127,6 +127,13 @@ fn check_mmio_and_dma_zero_alloc(_ctx: &Ctx) -> Verdict {
             .ppu_oam_dma(black_box(&page), false)
             .expect("dma should succeed");
         black_box((status, dma));
+    });
+    if !matches!(v1, Verdict::Pass) {
+        return v1;
+    }
+    bench_zero_alloc("ppu_hard_reset_zero_alloc", fast_bench_config(10), || {
+        ppu.ppu_hard_reset();
+        black_box(ppu.ppu_scanline());
     })
 }
 

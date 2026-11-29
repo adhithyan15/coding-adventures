@@ -56,3 +56,66 @@ pub use ppu::{
     OPEN_BUS_DECAY_DOTS, PRERENDER_SCANLINE, PRIMARY_OAM_BYTES, SCANLINES_PER_FRAME, SCREEN_HEIGHT,
     SCREEN_WIDTH, SECONDARY_OAM_BYTES, VBLANK_SCANLINE,
 };
+
+/// Validates a PPU dot step budget against [`MAX_STEP_DOTS`], matching
+/// `validate_step_budget` in `code/specs/sim-nes-ppu.warrant`.
+///
+/// # Errors
+///
+/// Returns [`PpuError::StepBudgetExceeded`] if `dots > MAX_STEP_DOTS`.
+pub const fn validate_step_budget(dots: u32) -> Result<bool, PpuError> {
+    if dots <= MAX_STEP_DOTS {
+        Ok(true)
+    } else {
+        Err(PpuError::StepBudgetExceeded {
+            requested: dots,
+            max: MAX_STEP_DOTS,
+        })
+    }
+}
+
+/// Validates an explicit [`PpuTimingSnapshot`] against NTSC 2C02 scanline
+/// (`0..262`) and dot (`0..341`) bounds, matching `validate_ppu_state` in
+/// `code/specs/sim-nes-ppu.warrant`.
+///
+/// # Errors
+///
+/// Returns [`PpuError::InvalidScanlineOrDot`] if `state` is out of range.
+pub const fn validate_ppu_state(state: PpuTimingSnapshot) -> Result<bool, PpuError> {
+    if state.scanline < SCANLINES_PER_FRAME && state.dot < DOTS_PER_SCANLINE {
+        Ok(true)
+    } else {
+        Err(PpuError::InvalidScanlineOrDot {
+            scanline: state.scanline,
+            dot: state.dot,
+        })
+    }
+}
+
+/// Advances an explicit [`PpuTimingSnapshot`] by one PPU dot, matching
+/// `step_one_dot` in `code/specs/sim-nes-ppu.warrant`.
+///
+/// # Errors
+///
+/// Returns [`PpuError::InvalidScanlineOrDot`] if `state` is out of range.
+pub const fn step_one_dot(state: PpuTimingSnapshot) -> Result<PpuTimingSnapshot, PpuError> {
+    Ppu2C02::ppu_timing_state_step(state)
+}
+
+/// Maps a 5-bit palette RAM index (`0..32`) with hardware backdrop aliasing
+/// (`$3F10/$3F14/$3F18/$3F1C -> $3F00/$3F04/$3F08/$3F0C`), matching
+/// `mask_palette_index` in `code/specs/sim-nes-ppu.warrant`.
+///
+/// # Errors
+///
+/// Returns [`PpuError::OutOfBounds`] if `raw_idx >= 32`.
+pub const fn mask_palette_index(raw_idx: u32) -> Result<u32, PpuError> {
+    if raw_idx as usize >= PALETTE_RAM_LEN {
+        Err(PpuError::OutOfBounds {
+            index: raw_idx as usize,
+            limit: PALETTE_RAM_LEN,
+        })
+    } else {
+        Ok(mask_palette_address(raw_idx as u16) as u32)
+    }
+}

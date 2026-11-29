@@ -29,7 +29,7 @@
   "claims": [
     {
       "id": "validate_step_budget_matches_model",
-      "symbol": "ppu_step_dots",
+      "symbol": "validate_step_budget",
       "example": "pass",
       "property": {
         "cases": 2000,
@@ -42,7 +42,7 @@
     },
     {
       "id": "validate_ppu_state_matches_model",
-      "symbol": "ppu_validate_timing_state",
+      "symbol": "validate_ppu_state",
       "example": "pass",
       "property": {
         "cases": 2000,
@@ -55,7 +55,7 @@
     },
     {
       "id": "step_one_dot_preserves_invariant",
-      "symbol": "ppu_timing_state_step",
+      "symbol": "step_one_dot",
       "example": "pass",
       "property": {
         "cases": 178683,
@@ -65,10 +65,26 @@
       "fuzz": null,
       "proof": null,
       "evidence": []
+    },
+    {
+      "id": "mask_palette_index_soundness",
+      "symbol": "mask_palette_index",
+      "example": "pass",
+      "property": {
+        "cases": 32,
+        "status": "pass"
+      },
+      "exhaustive": null,
+      "fuzz": null,
+      "proof": null,
+      "evidence": []
     }
   ],
   "closure": [
-    "rust/sim-nes-ppu"
+    "rust/sim-nes-ppu",
+    "rust/palette-indexed",
+    "rust/pixel-container",
+    "rust/mos6502-simulator"
   ],
   "commit": "f472da04acd",
   "exemptions": [
@@ -103,7 +119,7 @@
     "E2": "not-live",
     "E3": "pass",
     "E4": "pass",
-    "E5": "pass"
+    "E5": "not-live"
   },
   "verdict": "report-only",
   "version": "0.1.0",

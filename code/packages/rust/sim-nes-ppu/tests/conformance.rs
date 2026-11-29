@@ -16,9 +16,11 @@ use sim_nes_ppu::bridge_6502::{
     bridge_trigger_nmi,
 };
 use sim_nes_ppu::{
-    apply_color_emphasis, build_master_palette, mask_palette_address, master_palette_entry,
-    FlatChrRam, MirroringMode, Ppu2C02, DOTS_PER_SCANLINE, FRAME_PIXEL_COUNT, FRAME_RGBA_BYTES,
-    OPEN_BUS_DECAY_DOTS, PRERENDER_SCANLINE, SCREEN_HEIGHT, SCREEN_WIDTH, VBLANK_SCANLINE,
+    apply_color_emphasis, build_master_palette, mask_palette_address, mask_palette_index,
+    master_palette_entry, step_one_dot, validate_ppu_state, validate_step_budget, FlatChrRam,
+    MirroringMode, Ppu2C02, PpuError, DOTS_PER_SCANLINE, FRAME_PIXEL_COUNT, FRAME_RGBA_BYTES,
+    MAX_STEP_DOTS, OPEN_BUS_DECAY_DOTS, PRERENDER_SCANLINE, SCREEN_HEIGHT, SCREEN_WIDTH,
+    VBLANK_SCANLINE,
 };
 
 fn write_chr_solid_tile(chr: &mut FlatChrRam, table_base: u16, tile: u8, plane0: u8, plane1: u8) {
@@ -445,7 +447,21 @@ fn sprite_8x16_hv_flip_and_bg_priority() {
 
 #[test]
 fn warrant_timing_state_matches_step_single_dot_across_two_frames() {
-    let mut ppu = Box::new(Ppu2C02::new_ppu(MirroringMode::Horizontal));
+    // Verify Ppu2C02 remains compact on stack (< 8 KiB) so sequential debug calls never overflow.
+    assert!(std::mem::size_of::<Ppu2C02>() <= 8192);
+    assert_eq!(validate_step_budget(MAX_STEP_DOTS), Ok(true));
+    assert_eq!(
+        validate_step_budget(MAX_STEP_DOTS + 1),
+        Err(PpuError::StepBudgetExceeded {
+            requested: MAX_STEP_DOTS + 1,
+            max: MAX_STEP_DOTS,
+        })
+    );
+    assert_eq!(mask_palette_index(16), Ok(0));
+    assert_eq!(mask_palette_index(28), Ok(12));
+    assert!(mask_palette_index(32).is_err());
+
+    let mut ppu = Ppu2C02::new_ppu(MirroringMode::Horizontal);
     let mut chr = FlatChrRam::new_chr_ram();
     ppu.ppu_mmio_write(0x2000, 0x80, &mut chr);
     ppu.ppu_mmio_write(0x2001, 0x18, &mut chr);
@@ -453,7 +469,9 @@ fn warrant_timing_state_matches_step_single_dot_across_two_frames() {
     // Step across 2 full frames (even + odd = 89,342 + 89,341 = 178,683 dots)
     let total_dots = 89_342 + 89_341;
     for _ in 0..total_dots {
-        let model_next = Ppu2C02::ppu_timing_state_step(ppu.ppu_timing_snapshot()).unwrap();
+        let snap = ppu.ppu_timing_snapshot();
+        assert_eq!(validate_ppu_state(snap), Ok(true));
+        let model_next = step_one_dot(snap).unwrap();
         ppu.ppu_step_dots(1, &mut chr).unwrap();
         assert_eq!(ppu.ppu_timing_snapshot(), model_next);
     }

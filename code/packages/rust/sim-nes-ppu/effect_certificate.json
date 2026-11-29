@@ -1,10 +1,31 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/sim-nes-ppu",
-  "source_digest": "e560dbb60c83efdede632f770bc60daeb16dff70afe3c5c87827a8928116e701",
+  "source_digest": "da74d919eb5436b48fc894de0189b6cc99e8725184f8df2abb656dff410a4190",
   "manifest_digest": "72d2f83724223fa711f6e617c7a22686915666ec0ca6ce43111168a5a0d91d3c",
   "declared_effects": [],
-  "entry_points": [],
+  "entry_points": [
+    {
+      "name": "validate_step_budget",
+      "signature": "pub const fn validate_step_budget(dots: u32) -> Result<bool, PpuError>",
+      "effects": []
+    },
+    {
+      "name": "validate_ppu_state",
+      "signature": "pub const fn validate_ppu_state(state: PpuTimingSnapshot) -> Result<bool, PpuError>",
+      "effects": []
+    },
+    {
+      "name": "step_one_dot",
+      "signature": "pub const fn step_one_dot(state: PpuTimingSnapshot) -> Result<PpuTimingSnapshot, PpuError>",
+      "effects": []
+    },
+    {
+      "name": "mask_palette_index",
+      "signature": "pub const fn mask_palette_index(raw_idx: u32) -> Result<u32, PpuError>",
+      "effects": []
+    }
+  ],
   "unconditional_roots": [],
   "banned_construct_exceptions": [],
   "label": "proved"
