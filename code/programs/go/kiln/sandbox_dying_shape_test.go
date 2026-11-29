@@ -365,14 +365,17 @@ func traceResultClass(text string) string {
 // refused line. It explains why a closed shape did or did not match without
 // printing any trace arguments.
 func safeRefusalLineShape(line []byte) string {
+	trimmed := strings.TrimSpace(string(line))
 	leading := len(line) - len(bytes.TrimLeft(line, " \t\r"))
 	trailing := len(line) - len(bytes.TrimRight(line, " \t\r"))
 	shape := "not-resume"
 	tailPrefixBytes := 0
 	alignmentSpaceBytes := 0
 	acceptedBareOpenat := bareOpenatUnknownResume.FindSubmatch(line)
-	normalizedBareOpenat := acceptedBareOpenat != nil
-	if normalizedBareOpenat {
+	// Keep the existing diagnostic field normalized by outer whitespace. The
+	// actual oracle uses acceptedBareOpenat on the unmodified trace line.
+	normalizedBareOpenat := bareOpenatUnknownResume.MatchString(trimmed)
+	if acceptedBareOpenat != nil {
 		alignmentSpaceBytes = len(acceptedBareOpenat[2])
 		shape = "bare-close-plain-unknown"
 		if alignmentSpaceBytes > 1 {
@@ -589,6 +592,7 @@ func TestLaterBareOpenatExitRequiresExactRefusalAndPID(t *testing.T) {
 		{name: "arbitrary unknown syscall", raw: fmt.Sprintf("%d <... mystery resumed>) = ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "unparsable-line", line: 1},
 		{name: "trailing text", raw: fmt.Sprintf("%d <... openat resumed>) = ? unexpected\n%d +++ exited with 0 +++\n", pid, pid), reason: "unresumed-call", line: 1},
 		{name: "tab before aligned result", raw: fmt.Sprintf("%d <... openat resumed>)\t= ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "result", line: 1},
+		{name: "trailing whitespace", raw: fmt.Sprintf("%d <... openat resumed>)            = ?  \t\n%d +++ exited with 0 +++\n", pid, pid), reason: "result", line: 1},
 		{name: "argument tail before aligned result", raw: fmt.Sprintf("%d <... openat resumed> AT_FDCWD, \"x\") = ?\n%d +++ exited with 0 +++\n", pid, pid), reason: "unparsable-line", line: 1},
 		{name: "wrong refusal reason", raw: valid, reason: "size", line: 1},
 		{name: "out of range refusal line", raw: valid, reason: "unresumed-call", line: 0},
@@ -778,7 +782,7 @@ func TestSafeRefusalLineShapeClassifiesWhitespaceAndArgumentTail(t *testing.T) {
 	for _, want := range []string{
 		"trailing_whitespace_bytes=3",
 		"resume_tail_shape=bare-close-plain-unknown",
-		"normalized_bare_openat_unknown=false",
+		"normalized_bare_openat_unknown=true",
 	} {
 		if !strings.Contains(whitespace, want) {
 			t.Fatalf("whitespace-only shape omitted %q: %s", want, whitespace)
@@ -808,11 +812,14 @@ func TestSafeRefusalLineShapeClassifiesWhitespaceAndArgumentTail(t *testing.T) {
 }
 
 func TestColumnAlignedBareOpenatUnknownStillFailsClosedInProductionReader(t *testing.T) {
-	const pid = 202
+	const pid = 39955
 	raw := []byte(fmt.Sprintf(
-		"%d openat(AT_FDCWD, \"/tmp/pkg/BUILD\", O_RDONLY <unfinished ...>\n%d <... openat resumed>)            = ?\n%d +++ exited with 0 +++\n",
+		"%d openat(AT_FDCWD, \"/tmp/pkg/BUILD\", O_RDONLY <unfinished ...>\n%d  <... openat resumed>)            = ?\n%d +++ exited with 0 +++\n",
 		pid, pid, pid,
 	))
+	if got := safeRefusalLineShape(traceLineAt(raw, 2)); !strings.Contains(got, "refusal_raw_line_bytes=43") {
+		t.Fatalf("production-reader fixture is not the 43-byte aligned shape: %s", got)
+	}
 	_, err, mismatch, allowed := trace.ParseCrossChecked(bytes.NewReader(raw), "/", trace.Options{})
 	if mismatch != nil {
 		t.Fatalf("readers disagreed on padded refusal: %v", mismatch)
