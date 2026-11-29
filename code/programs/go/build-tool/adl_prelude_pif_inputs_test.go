@@ -8,6 +8,14 @@ import (
 )
 
 func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
+	wantInputs := []string{
+		"code/specs/data/pif/prelude.pif",
+		"code/specs/data/pif/adl-core.pif",
+		"code/specs/data/pif/adl-nat.pif",
+	}
+	if !reflect.DeepEqual(adlPreludePifPaths, wantInputs) {
+		t.Fatalf("ADL prelude external inputs = %v; want exactly %v", adlPreludePifPaths, wantInputs)
+	}
 	packages := []discovery.Package{
 		{Name: "rust/adl-prelude", Language: "rust"},
 		{Name: "rust/pif-prelude", Language: "rust"},
@@ -51,6 +59,6 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 	}
 	exported := repositoryInputsByPackage()["rust/adl-prelude"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, adlPreludePifPaths) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Kiln input export = %#v; want exactly the two PIF fixtures", exported)
+		t.Fatalf("Kiln input export = %#v; want exactly the three PIF fixtures", exported)
 	}
 }
