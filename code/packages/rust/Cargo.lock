@@ -16826,6 +16826,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "window-cadence-input"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
+ "window-core",
+]
+
+[[package]]
 name = "window-core"
 version = "0.1.0"
 
