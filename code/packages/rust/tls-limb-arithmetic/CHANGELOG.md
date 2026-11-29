@@ -8,3 +8,6 @@
   API; this does not claim constant-time behavior or a generated proof.
 - Scope Linux Tarpaulin coverage to this package's library and tests with the
   LLVM engine; retain the 90% source coverage floor.
+- Check finite widened-versus-serial add/borrow bit-vector miters at widths
+  4/8/32/64 with pinned DRAT receipts and validated SAT mutation witnesses;
+  this is model-only evidence, not a source proof.

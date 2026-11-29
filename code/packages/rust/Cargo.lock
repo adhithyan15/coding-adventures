@@ -14873,7 +14873,10 @@ dependencies = [
 name = "tls-limb-arithmetic"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
  "coding_adventures_sha256",
+ "drat-check",
  "serde_json",
 ]
 

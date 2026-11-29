@@ -22,6 +22,14 @@ bits, and little-endian two-limb reconstruction. The F03b Python oracle is
 run by `BUILD` before the Rust tests; candidate output digests are compared to
 the oracle's unchanged receipts.
 
+`tests/model_miter.rs` separately uses the existing bit-blaster, CDCL solver,
+and DRAT checker to compare widened one-limb equations with bit-serial
+recurrences over every bit-vector input at widths 4, 8, 32, and 64. The
+receipt file pins the domain, exact CNF and DRAT digests, and checker result;
+result/flag mutants must also produce SAT witnesses validated by an integer
+oracle. This is finite circuit-model evidence only: it does not establish
+source linkage, public API behavior, A2/PIF, or a VER31 claim rung.
+
 From the repository root:
 
 ```bash
@@ -30,5 +38,6 @@ cargo test --locked -p tls-limb-arithmetic
 cargo clippy --locked -p tls-limb-arithmetic --all-targets -- -D warnings
 ```
 
-These checks validate functional arithmetic only. Timing review and source to
-model proof remain separate future work.
+These checks validate the package API on the replayed cases and the stated
+finite circuit model. Timing review and source-to-model proof remain separate
+future work.

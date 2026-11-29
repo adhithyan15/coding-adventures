@@ -49,11 +49,13 @@ domain cardinality, CNF SHA-256, DRAT SHA-256, solver result, and checker
 result. The test reruns the miter construction and check; it does not require
 large checked-in proof dumps.
 
-Non-vacuity controls flip one observed result bit and the observed outgoing
-bit in each operation's miter. Each mutant must be `SAT`; its decoded input
-assignment is checked against a separate host-integer oracle for the pinned
-width and operation. A counterexample is not a certificate for the unmutated
-miter.
+Non-vacuity controls force observed result bit zero and the observed outgoing
+bit to zero in each operation's miter. Each mutant must be `SAT`; its decoded
+input assignment is checked against a separate host-integer oracle for the
+pinned width and operation. The model must contain exactly `2w+1` distinct
+symbolic input bits. A counterexample is not a certificate for the unmutated
+miter. An empty/truncated DRAT proof must be rejected against a real pinned
+miter CNF.
 
 ## Claim and linkage boundary
 
