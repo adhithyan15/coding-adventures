@@ -99,7 +99,14 @@ package Miri harness reaches an upstream bootstrap stdout `fcntl` call that
 Miri does not support, so the Miri result is limited to that isolated public
 API replay.
 
-Fixture-routing results are pending. The shared vectors are
+After the HWEB40 rebase, the coordinator reran the locked Rust `BUILD`, strict
+Clippy, rustfmt, and the source-pinned proof in normal and optimized Python
+modes. The full Go overlay and vet passed across 16 packages. The exact
+fixture-only route at `ef56e02741b8c6e58b3bf9d1068c17e1e94f395a` selected exactly
+`go/historical-web`, `python/historical-web`, and `rust/historical-web` on
+Linux, Darwin, and Windows, with no separate plan prerequisites.
+
+The shared vectors are
 [`historical-web-html2-paragraphs-v1`](../../../specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json).
 The profile contract is [HWEB41](../../../specs/HWEB41-html2-paragraphs-rust.md),
 which narrows HWEB06 to text-only P/H1 elements in the flat arena.
