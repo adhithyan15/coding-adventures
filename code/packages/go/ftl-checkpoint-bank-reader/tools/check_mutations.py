@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run named clean controls for the bank identity and FTLC checksum bindings."""
+"""Run named clean controls and bank-reader refusal mutations."""
 from __future__ import annotations
 
 import hashlib
@@ -49,6 +49,26 @@ def main() -> None:
             raise SystemExit("checkpoint checksum mutation anchor not found")
         SOURCE.write_bytes(mutated)
         run("checkpoint-checksum-bypass-mutant", "TestTrailerAndMixedSequenceBinding", "equal-width trailer substitution", False)
+        SOURCE.write_bytes(original)
+
+        run("clean-predecessor-evidence-control", "TestVersionedCandidateIncludesPredecessorEvidence", "versioned candidate =", True)
+        old = b"PredecessorGeneration: binding.PredecessorGeneration,"
+        new = b"PredecessorGeneration: 0,"
+        mutated = original.replace(old, new, 1)
+        if mutated == original:
+            raise SystemExit("predecessor evidence mutation anchor not found")
+        SOURCE.write_bytes(mutated)
+        run("drop-predecessor-evidence-mutant", "TestVersionedCandidateIncludesPredecessorEvidence", "versioned candidate =", False)
+        SOURCE.write_bytes(original)
+
+        run("clean-v2-decode-refusal-control", "TestVersionedReaderPropagatesAuthorityDecodeRefusal", "invalid v2 predecessor", True)
+        old = b"binding, authorityState, err = ftlcheckpointauthoritypage.InspectVersioned(page)"
+        new = b"binding.Authority, authorityState, err = ftlcheckpointauthoritypage.Inspect(page)"
+        mutated = original.replace(old, new, 1)
+        if mutated == original:
+            raise SystemExit("versioned authority dispatch mutation anchor not found")
+        SOURCE.write_bytes(mutated)
+        run("ignore-v2-authority-refusal-mutant", "TestVersionedReaderPropagatesAuthorityDecodeRefusal", "invalid v2 predecessor", False)
         SOURCE.write_bytes(original)
     finally:
         SOURCE.write_bytes(original)
