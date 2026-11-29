@@ -22,7 +22,8 @@ The command line
 
     [FAULT/FILTER ENVIRONMENT] python3 warrant_negctl.py -- CMD [ARG ...]
 
-* Everything after ``--`` is the sabotage command.  It is run **directly**:
+* Optional checker options (currently ``--expect-failure-id ID``) precede ``--``.
+  Everything after ``--`` is the sabotage command.  It is run **directly**:
   no shell, no ``2>/dev/null`` or shell pipe.  Quoting
   therefore cannot differ between ``sh`` and ``cmd``.
 * The fault and the filter are **not** arguments.  They travel in the
@@ -169,6 +170,12 @@ _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
 _POINT = re.compile(r"(not ok|ok) (\d+)(.*)")
 # A TODO directive: "# TODO" after the description, any case.
 _TODO = re.compile(r"#\s*todo\b", re.IGNORECASE)
+_TARGET_DIRECTIVE = re.compile(r"(?<!\S)#\s*(TODO|SKIP)\b", re.IGNORECASE)
+_EXPECTED_ID = re.compile(
+    r"warrant/([A-Za-z0-9_-]+)/(?P<tier>exhaustive|example)/"
+    r"([A-Za-z0-9_-]+)\Z"
+)
+_EXPECTED_ID_MAX_BYTES = 255
 
 _BAIL = "Bail out!"
 
@@ -183,9 +190,39 @@ def _lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in text.split("\n")]
 
 
-def judge(returncode: int, stdout: str, stderr: str = "") -> list[str]:
-    """Apply the pass rule; return the failed rules (empty means the fault was caught)."""
+def _valid_expected_id(value: str) -> bool:
+    """The bounded positive-claim/example ID accepted by VOS-D165."""
+    try:
+        size = len(value.encode("ascii"))
+    except UnicodeEncodeError:
+        return False
+    return 0 < size <= _EXPECTED_ID_MAX_BYTES and _EXPECTED_ID.fullmatch(value) is not None
+
+
+def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | None]:
+    """Separate a TAP description from an optional trailing TODO/SKIP directive."""
+    tail = point.group(3).strip()
+    if tail.startswith("- "):
+        tail = tail[2:]
+    directive = _TARGET_DIRECTIVE.search(tail)
+    if directive is None:
+        return tail, None
+    return tail[: directive.start()].rstrip(), directive.group(1).upper()
+
+
+def judge(
+    returncode: int,
+    stdout: str,
+    stderr: str = "",
+    expected_failure_id: str | None = None,
+) -> list[str]:
+    """Apply the pass rule; empty means the fault was caught at the expected target."""
     problems: list[str] = []
+    if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
+        problems.append(
+            "invalid expected failure ID (expected warrant/<module>/<tier>/<name>, "
+            "1 to 255 ASCII bytes)"
+        )
     if returncode == 0:
         problems.append(
             "the command did not exit non-zero (exit status: 0); a sabotaged "
@@ -208,6 +245,25 @@ def judge(returncode: int, stdout: str, stderr: str = "") -> list[str]:
         problems.append(
             "no 'not ok' test point (other than TODO): the injected fault was not detected"
         )
+    if expected_failure_id is not None and _valid_expected_id(expected_failure_id):
+        matches = [
+            (point, *_point_description_and_directive(point))
+            for point in points
+            if _point_description_and_directive(point)[0] == expected_failure_id
+        ]
+        if len(matches) != 1:
+            problems.append(
+                f"expected exactly one TAP point with description {expected_failure_id!r}, "
+                f"found {len(matches)}"
+            )
+        else:
+            point, _description, directive = matches[0]
+            if point.group(1) != "not ok" or directive in {"TODO", "SKIP"}:
+                reason = f" with {directive}" if directive else ""
+                problems.append(
+                    f"expected TAP point {expected_failure_id!r} to be a non-TODO/non-SKIP "
+                    f"'not ok' failure; got {point.group(1)}{reason}"
+                )
     if _BAIL in stdout or _BAIL in stderr:
         problems.append(
             "output contains 'Bail out!': the harness gave up, so the run proves nothing"
@@ -369,13 +425,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="warrant_negctl.py",
         description="Pass only if the sabotaged command fails loudly with a well-formed TAP "
         "stream containing a 'not ok' (see the module docstring for the full rule).",
-        usage="%(prog)s -- COMMAND [ARG ...]",
+        usage="%(prog)s [--expect-failure-id ID] -- COMMAND [ARG ...]",
+        allow_abbrev=False,
     )
-    _, rest = parser.parse_known_args(argv)
-    if rest and rest[0] == "--":
-        rest = rest[1:]
-    elif rest:
+    parser.add_argument(
+        "--expect-failure-id",
+        action="append",
+        metavar="ID",
+        help="require exactly one matching non-TODO/non-SKIP failing TAP point",
+    )
+    supplied = list(sys.argv[1:] if argv is None else argv)
+    if "--" not in supplied:
+        # Preserve argparse's ordinary standalone --help behavior while still
+        # refusing to launch a command when the separator is missing.
+        parser.parse_args(supplied)
         parser.error("put '--' before the command")
+    separator = supplied.index("--")
+    options, rest = supplied[:separator], supplied[separator + 1 :]
+    parsed = parser.parse_args(options)
+    targets = parsed.expect_failure_id or []
+    if len(targets) > 1:
+        parser.error("--expect-failure-id may be supplied only once")
+    expected_failure_id = targets[0] if targets else None
+    if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
+        parser.error(
+            "invalid --expect-failure-id (expected warrant/<module>/<tier>/<name>, "
+            "1 to 255 ASCII bytes; no whitespace, controls, '#', or extra '/')"
+        )
     if not rest:
         parser.error("no command given after '--'")
 
@@ -390,7 +466,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if launch_error is not None:
         problems = [launch_error]
     else:
-        problems = judge(code, stdout, stderr)
+        problems = judge(code, stdout, stderr, expected_failure_id)
         if timed_out:
             problems.insert(
                 0,
