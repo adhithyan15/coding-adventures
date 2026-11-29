@@ -71,6 +71,16 @@ class CNF:
             equal = self.and_gate(equal, -self.xor_gate(a, b))
         return self.or_gate(less, equal)
 
+    def signed_le_bits(self, left: list[int], right: list[int]) -> int:
+        """Two's-complement signed <=; vectors have the same width."""
+        left_negative, right_negative = left[-1], right[-1]
+        same_sign = -self.xor_gate(left_negative, right_negative)
+        unsigned_le = self.le_bits(left, right)
+        return self.or_gate(
+            self.and_gate(left_negative, -right_negative),
+            self.and_gate(same_sign, unsigned_le),
+        )
+
     def and_many(self, values: list[int]) -> int:
         result = values[0]
         for value in values[1:]:
@@ -102,10 +112,12 @@ class CNF:
 
     def exact_accepted_set(self, bits: list[int], low: int, high: int) -> int:
         exact_values = [
-            self.and_many([
-                bit if (value >> index) & 1 else -bit
-                for index, bit in enumerate(bits)
-            ])
+            self.and_many(
+                [
+                    bit if (value >> index) & 1 else -bit
+                    for index, bit in enumerate(bits)
+                ]
+            )
             for value in range(low, high + 1)
         ]
         return self.or_many(exact_values)
@@ -117,7 +129,10 @@ class CNF:
 
 
 def source_bounds() -> tuple[int, int]:
-    source = Path(__file__).resolve().parents[1] / "Sources/HistoricalWeb/HistoricalWeb.swift"
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "Sources/HistoricalWeb/HistoricalWeb.swift"
+    )
     text = source.read_text(encoding="utf-8")
     match = re.search(
         r"public\s+func\s+encodeHttp09Request\s*\(\s*_\s+address\s*:\s*\[\s*UInt8\s*\]\s*\).*?"
@@ -127,16 +142,23 @@ def source_bounds() -> tuple[int, int]:
         re.DOTALL,
     )
     if match is None:
-        raise SystemExit("Swift [UInt8] address guard drifted from authenticated source shape")
+        raise SystemExit(
+            "Swift [UInt8] address guard drifted from authenticated source shape"
+        )
     bounds = tuple(int(value, 16) for value in match.groups())
     if bounds != (LOW, HIGH):
-        raise SystemExit(f"expected printable ASCII bounds {LOW:#04x}..{HIGH:#04x}, found {bounds!r}")
+        raise SystemExit(
+            f"expected printable ASCII bounds {LOW:#04x}..{HIGH:#04x}, found {bounds!r}"
+        )
     return bounds
 
 
 def authenticate_scanner_span() -> None:
     """Require the indexed scanner's pre-slice remaining-span check."""
-    source = Path(__file__).resolve().parents[1] / "Sources/HistoricalWeb/HistoricalWeb.swift"
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "Sources/HistoricalWeb/HistoricalWeb.swift"
+    )
     text = source.read_text(encoding="utf-8")
     required = re.compile(
         r"func\s+has\s*\(_\s*i\s*:\s*Int\s*,\s*_\s*pattern\s*:\s*\[Unicode\.Scalar\]\)"
@@ -147,25 +169,35 @@ def authenticate_scanner_span() -> None:
         re.DOTALL,
     )
     if required.search(text) is None:
-        raise SystemExit("Swift indexed scanner span guard drifted from authenticated source shape")
+        raise SystemExit(
+            "Swift indexed scanner span guard drifted from authenticated source shape"
+        )
 
 
-def scanner_miter(query: str) -> str:
-    """Bound scanner indexes/lengths to 0..127 and compare safe span predicates."""
+def scanner_miter(query: str, width: int = 16) -> str:
+    """Model signed indexes with a width+1 independent nonwrapping sum."""
     model = CNF()
-    index, count, length = ([model.var() for _ in range(8)] for _ in range(3))
-    for vector in (index, count, length):
-        model.clause(-vector[7])  # all modeled values are at most 127
-    valid_index = model.le_bits(index, count)
-    # `count - index` in two's complement. Under valid_index it is 0..127.
+    index, count, length = ([model.var() for _ in range(width)] for _ in range(3))
+    # Swift String scalar counts and pattern counts are nonnegative Ints.
+    model.clause(-count[-1])
+    model.clause(-length[-1])
+    index_nonnegative = -index[-1]
+    signed_index_le_count = model.signed_le_bits(index, count)
+    valid_index = model.and_gate(index_nonnegative, signed_index_le_count)
+    # `count - index` in two's complement. `valid_index` guarantees the result
+    # is in 0...Int.max before the source checks pattern.count against it.
     one = model.var()
     model.clause(one)
     remaining = model.add_bits(count, [-bit for bit in index], one)
     source_span = model.and_gate(valid_index, model.le_bits(length, remaining))
-    # The independent mathematical interval form, with 8 bits sufficient for
-    # the sum of two modeled nonnegative values (maximum 254).
-    span_end = model.add_bits(index, length, -one)
-    canonical_span = model.le_bits(span_end, count)
+    # Widen both nonnegative operands before adding: width+1 bits model the
+    # exact mathematical sum even when the signed input range would overflow.
+    zero = model.var()
+    model.clause(zero)
+    index_wide, length_wide = index + [-zero], length + [-zero]
+    count_wide = count + [-zero]
+    span_end = model.add_bits(index_wide, length_wide, -one)
+    canonical_span = model.and_gate(valid_index, model.le_bits(span_end, count_wide))
     if query == "legal_span":
         model.clause(source_span)
     elif query == "span_mismatch":
@@ -177,8 +209,21 @@ def scanner_miter(query: str) -> str:
         model.clause(valid_index)
         model.clause(-canonical_span)
         for vector, value in ((index, 0), (count, 0), (length, 1)):
-            model.clause(*(bit if (value >> n) & 1 else -bit
-                           for n, bit in enumerate(vector)))
+            model.clause(
+                *(bit if (value >> n) & 1 else -bit for n, bit in enumerate(vector))
+            )
+    elif query == "negative_index_guard_removed":
+        # Without the `i >= 0` conjunct, signed `i <= count` and the remaining
+        # length check admit i=-1, count=0, length=0 before an invalid slice.
+        without_nonnegative = model.and_gate(
+            signed_index_le_count, model.le_bits(length, remaining)
+        )
+        model.clause(without_nonnegative)
+        model.clause(index[-1])
+        for vector, value in ((count, 0), (length, 0)):
+            model.clause(
+                *(bit if (value >> n) & 1 else -bit for n, bit in enumerate(vector))
+            )
     else:
         raise ValueError(f"unknown scanner SAT query: {query}")
     return model.dimacs()
@@ -187,7 +232,9 @@ def scanner_miter(query: str) -> str:
 def miter(query: str, low: int, high: int) -> str:
     model = CNF()
     bits = [model.var() for _ in range(8)]
-    source_accept = model.and_gate(model.ge_constant(bits, low), model.le_constant(bits, high))
+    source_accept = model.and_gate(
+        model.ge_constant(bits, low), model.le_constant(bits, high)
+    )
     if query == "legal":
         model.clause(source_accept)
     elif query == "mismatch":
@@ -196,21 +243,31 @@ def miter(query: str, low: int, high: int) -> str:
         model.clause(source_accept, independent)
     elif query in {"lower_guard_removed", "upper_guard_removed"}:
         value = low - 1 if query == "lower_guard_removed" else high + 1
-        model.clause(model.le_constant(bits, high) if query == "lower_guard_removed"
-                     else model.ge_constant(bits, low))
-        model.clause(*(bit if (value >> index) & 1 else -bit
-                       for index, bit in enumerate(bits)))
+        model.clause(
+            model.le_constant(bits, high)
+            if query == "lower_guard_removed"
+            else model.ge_constant(bits, low)
+        )
+        model.clause(
+            *(bit if (value >> index) & 1 else -bit for index, bit in enumerate(bits))
+        )
     else:
         raise ValueError(f"unknown SAT query: {query}")
     return model.dimacs()
 
 
-def solve(cnf: str) -> str:
+def solve(cnf: str, timeout_seconds: int = 90) -> str:
     root = Path(__file__).resolve().parents[5]
     bridge = root / "code/packages/python/historical-web/verification/go_sat"
-    result = subprocess.run([os.environ.get("HWEB_GO", "go"), "run", "."],
-                            cwd=bridge, input=cnf, text=True, capture_output=True,
-                            check=True, timeout=60)
+    result = subprocess.run(
+        [os.environ.get("HWEB_GO", "go"), "run", "."],
+        cwd=bridge,
+        input=cnf,
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=timeout_seconds,
+    )
     return result.stdout.strip().upper()
 
 
@@ -221,20 +278,43 @@ def main() -> None:
     actual = tuple(solve(miter(query, low, high)) for query in queries)
     expected = ("SAT", "UNSAT", "SAT", "SAT")
     if actual != expected:
-        raise SystemExit(f"expected {expected}, got {actual} for {low:#04x}..{high:#04x}")
+        raise SystemExit(
+            f"expected {expected}, got {actual} for {low:#04x}..{high:#04x}"
+        )
     print(f"Swift [UInt8] printable guard {low:#04x}..{high:#04x}: legal octet SAT")
     print("source interval vs independent exact-octet classifier: UNSAT mismatch")
     print(f"lower-bound mutant admits {low - 1:#04x}: SAT")
     print(f"upper-bound mutant admits {high + 1:#04x}: SAT")
 
-    scanner_queries = ("legal_span", "span_mismatch", "span_guard_removed")
-    scanner_actual = tuple(solve(scanner_miter(query)) for query in scanner_queries)
-    scanner_expected = ("SAT", "UNSAT", "SAT")
+    scanner_queries = (
+        "legal_span",
+        "span_mismatch",
+        "span_guard_removed",
+        "negative_index_guard_removed",
+    )
+    try:
+        scanner_results = []
+        for query in scanner_queries:
+            print(f"scanner miter width=16 query={query} (timeout=45s)", flush=True)
+            scanner_results.append(
+                solve(scanner_miter(query, width=16), timeout_seconds=45)
+            )
+        scanner_actual = tuple(scanner_results)
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(
+            f"16-bit scanner SAT query exceeded 45 seconds: {error}"
+        ) from error
+    scanner_expected = ("SAT", "UNSAT", "SAT", "SAT")
     if scanner_actual != scanner_expected:
-        raise SystemExit(f"expected scanner results {scanner_expected}, got {scanner_actual}")
+        raise SystemExit(
+            f"expected scanner results {scanner_expected}, got {scanner_actual}"
+        )
     print("bounded scanner span has an in-range witness: SAT")
-    print("remaining-space guard vs independent index-plus-length bound: UNSAT mismatch")
+    print(
+        "remaining-space guard vs independent index-plus-length bound: UNSAT mismatch"
+    )
     print("removing the pattern-length guard permits an out-of-range span: SAT")
+    print("removing the nonnegative-index guard admits index -1: SAT")
 
 
 if __name__ == "__main__":
