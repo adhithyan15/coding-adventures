@@ -25,6 +25,39 @@ ticks count machine transitions; they are not elapsed time and never advance
 the HOS04d clock. This profile is a detached pure reducer, not an HOS03
 Machine integration or a claim of guest-kernel execution.
 
+## Optional HOS03 machine verification
+
+The external Python fixture adapter may run the same HOS04e cases through the
+published HOS03 `Machine` as build-time composition evidence. This does not add
+an HOS03 import or dependency to the HOS04e runtime package. The adapter's
+profile has ID `process-sleeper-wakeup-v1` and stores the complete HOS04e
+profile snapshot as its opaque Machine state. It receives a Machine stimulus
+with kind `sleeper.request` and exactly one data field, `operation`, containing
+the original HOS04e request. It reconstructs the detached HOS04e profile from
+that state, applies the operation, and returns the resulting HOS04e snapshot.
+
+For a successful HOS04e operation, the adapter maps each ordered HOS04e effect
+to an HOS03 effect with the same kind and fields. For an expected HOS04e
+rejection, it returns the unchanged HOS04e snapshot and one
+`sleeper.rejected` effect with the stable error code and `unchanged: true`.
+This is an explicit adapter projection: the Machine consumes that valid
+stimulus, increments its logical tick, records it in Machine history, and
+emits the rejection event, while HOS04e component state and successful-request
+history remain unchanged. A malformed outer Machine stimulus is rejected by
+`Machine.inject` before it enters the pending queue. An unexpected exception
+from the HOS04e transition is allowed to escape; HOS03 then leaves the Machine
+tick, state, history, events, and pending request unchanged.
+
+The adapter verifies the four canonical HOS04e cases and their 17 operations;
+it does not assert compatibility with unavailable historical fixture bytes or
+older operation counts. It also restores a real HOS03 snapshot after two
+operations of the explicit-time continuation case, when a sleeper timer and
+three Machine requests remain pending, then compares the continued events and
+final snapshot. The HOS03 tick counts Machine transitions only. HOS04d `now`
+changes only when an explicit `clock.advance` request is applied. Invalid
+HOS04e profile snapshots remain covered by the HOS04e fixture adapter rather
+than being treated as valid HOS03 initial state.
+
 The profile exposes only `process.sleep` and `clock.advance`. The initial
 process table and timer queue are supplied as snapshots when constructing the
 profile. Existing blocked processes may be unassociated with this profile;
