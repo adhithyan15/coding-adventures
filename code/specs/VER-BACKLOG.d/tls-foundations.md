@@ -333,6 +333,20 @@ go run . --root "$(git rev-parse --show-toplevel)" --dry-run --diff-base 8deb7ef
 
 This remains local candidate validation, with no timing or source-proof claim.
 
+F03e3 local CI failure receipt: PR #20394's exact reviewed head
+`bfc18cc5b86d19a06724e7eb89a2c1c049ecca8a` had Windows workflow run
+`46284701056`, job `141422840058`, fail in the pre-existing Go build-tool
+tests `TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact` and
+`TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact`. The checkout
+was on `D:` while `t.TempDir()` was on `C:`, so `filepath.Rel` returned its
+cross-drive error. The TLS candidate was not reported failing by this job.
+The upstream prerequisite is open PR #20408 at exact head
+`49e43b72c0414169cfe276af4363210f556249e4`, which keeps those test roots
+together; its CI is pending and it is not recorded here as merged or green.
+This is a local backlog receipt only: it makes no production/test change and
+does not establish TLS behavior. See lesson
+[`Keep Go filepath.Rel test roots on the same Windows drive`](../../lessons.d/keep-go-filepath-rel-test-roots-on-the-same-windows-drive.md).
+
 Portability follow-up, after the Rust replay: F03b's 64-bit JSON operands
 include values above `2^53 - 1`. Rust `serde_json`'s `u64` path preserves those
 values, but future JavaScript or other binary64-backed JSON consumers must use
