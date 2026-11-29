@@ -1,5 +1,64 @@
 # Bounded SAT evidence
 
+## HWEB28 HTML 2.0 document shell
+
+The native receipt is for commit `ad881a6e`. The HWEB28 parser module has
+SHA-256
+`79959b4ce0b06ea6a10e48eb737dce5d1b460e8c9fdf2bbf844f01580753849b`.
+Pinned offline CPython 3.13.17 `bash -e BUILD` passed 121 tests with 99.06%
+package coverage. The parser has 87/87 statements and 58/58 branches covered,
+and the capability and Ruff checks passed. The suite covers 20 positive, 35
+negative, and 4 wrong-type fixture rows, all 64 presence/omission forms for
+the six optional shell start and end tags, and 271,453 finite token histories.
+It also checks 768 constructive text properties, hostile input types, and
+100,000-character title and body strings.
+
+Each of two bounded VER06 campaigns ran 2,048 iterations. The token campaign
+reached 374 edges and the raw-source campaign reached 357 edges under
+`sys.monitoring`. Both had zero crashes, timeouts, or OOMs. An isolated offline
+wheel install also passed an import and inferred-shell probe.
+
+Reproduce the package suite from this package directory with the pinned
+CPython 3.13.17 installation:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent scratch reference compared 177,156 short inputs, of which 392
+were accepted, and 8,192 constructed inputs covering all 64 shell-tag
+presence/omission forms. Every accepted result matched in pinned CPython
+3.13.17 normal and optimized modes. This temporary comparison harness was not
+committed.
+
+The source-pinned SAT and public API runner passed in normal and optimized
+CPython 3.13.17 modes. From this package directory, run with pinned Go and
+Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_html2_document_shell.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_html2_document_shell.py
+```
+
+The runner pins the parser module, HWEB00 decoder/tree module, and package
+export hashes listed by the script. It checks 19 fixed and 5 symbolic bounded
+Go CDCL queries plus all 64 optional-shell-tag combinations. Its public API
+replay checks 80 exact cases: eight ordinary semantics, 64 tag combinations,
+seven refusals, and one wrong-type input. This is bounded structural and finite
+source-linked conformance evidence, not a general SGML proof.
+
+The fixture-only Go build-tool projection at `faf94d2f` selected exactly the
+Python historical-web package for the HWEB28 fixture update.
+
+The profile requires one explicit, closed TITLE and returns the fixed
+`html/head/title` plus `html/body` shape. HTML, HEAD, and BODY starts may be
+omitted and inferred according to the profile contract. Its verification
+scope is limited to the shell tags and text behavior specified in
+[`HWEB28-html2-document-shell-1995.md`](../../../../specs/HWEB28-html2-document-shell-1995.md).
+This subset draws on RFC 1866 §§5.1–5.3 and §9.1 without claiming full SGML or
+HTML conformance. HWEB00 demonstrates a different recovery tree, while XML01
+requires explicit, case-matched tags.
+
 `sat_http09.py` is an isolated proof harness for the narrow HTTP/0.9 request
 contract. For address lengths 0, 1, and 2 it encodes each payload octet as
 eight Boolean bits, asks the repository's Go CDCL solver whether admission can
