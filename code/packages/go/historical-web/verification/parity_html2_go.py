@@ -226,7 +226,7 @@ def _cases() -> list[dict[str, str]]:
 
 def run() -> None:
     cases = _cases()
-    go = os.environ.get("HWEB_GO", "/workspace/.coding-adventures-tools/go/bin/go")
+    go = os.environ.get("HWEB_GO", "go")
     command = [go, "run", "./verification/parity_runner"]
     process = subprocess.run(
         command,

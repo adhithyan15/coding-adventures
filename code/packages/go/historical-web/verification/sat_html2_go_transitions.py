@@ -136,7 +136,7 @@ func TestHWEB22TransitionProbe(t *testing.T) {
             (scratch / filename).write_bytes(content)
         (scratch / "go.mod").write_text("module hweb22-transition-probe\n\ngo 1.26\n")
         (scratch / "transition_probe_test.go").write_text(probe_test)
-        go = os.environ.get("HWEB_GO", "/workspace/.coding-adventures-tools/go/bin/go")
+        go = os.environ.get("HWEB_GO", "go")
         result = subprocess.run(
             [go, "test", "-run", "^TestHWEB22TransitionProbe$", "-v"],
             cwd=scratch,
@@ -253,7 +253,7 @@ def _check_committed_range_guards() -> None:
 
 
 def _solve(formula: CNF) -> str:
-    go = os.environ.get("HWEB_GO", "/workspace/.coding-adventures-tools/go/bin/go")
+    go = os.environ.get("HWEB_GO", "go")
     result = subprocess.run(
         [go, "run", "."],
         cwd=BRIDGE,
@@ -326,7 +326,7 @@ def run() -> None:
             raise AssertionError(
                 f"{label}: solver returned {actual}, expected {expected}"
             )
-    for width in (3, 4, 5):
+    for width in (2, 3, 4, 5):
         actual = _solve(_width_guard_model(width, omit_offset=False))
         if actual != "UNSAT":
             raise AssertionError(
@@ -350,10 +350,10 @@ def run() -> None:
         "Negative controls: SAT witnesses when H1-at-EOF rejection or nested-H1 rejection is weakened."
     )
     print(
-        "Range checks: SAT UNSAT for admitted overrun at tag widths 3/4/5; weakened length-only guard yields SAT witnesses."
+        "Range checks: the real bounded guard is UNSAT for admitted overruns at widths 2/3/4/5; weakened length-only guard yields SAT witnesses."
     )
     print(
-        "Range scope: 4-bit natural-number model plus committed-source guard checks; general int safety follows from 0 <= start <= len and width <= len-start. Scanner offsets and full parser parity are checked separately by parity_html2_go.py."
+        "Range scope: general 4-bit natural-number guard model covers width 2 CRLF lookahead and width 3/4/5 tag spellings, plus committed-source checks; native-int safety follows from 0 <= start <= len and width <= len-start. Scanner offsets and full parser parity are checked separately by parity_html2_go.py."
     )
     print(
         "Scope: finite helper relation only; these checks do not prove scanner/parser equivalence."

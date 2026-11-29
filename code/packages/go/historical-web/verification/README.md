@@ -6,11 +6,12 @@ after the parser source is committed at `HEAD`:
 
 ```sh
 cd code/packages/go/historical-web
-GOTOOLCHAIN=local HWEB_GO=/workspace/.coding-adventures-tools/go/bin/go \
-  /workspace/.coding-adventures-tools/venv/bin/python verification/parity_html2_go.py
-GOTOOLCHAIN=local HWEB_GO=/workspace/.coding-adventures-tools/go/bin/go \
-  /workspace/.coding-adventures-tools/venv/bin/python verification/sat_html2_go_transitions.py
+GOTOOLCHAIN=local python3 verification/parity_html2_go.py
+GOTOOLCHAIN=local python3 verification/sat_html2_go_transitions.py
 ```
+
+For a standard installation, scripts use `go` from `PATH`. Set `HWEB_GO` to
+select a pinned Go binary explicitly.
 
 `parity_html2_go.py` compares the public Go API against the Python reference
 and a separate scanner/state oracle. Its corpus includes every shared HWEB06
@@ -23,10 +24,11 @@ a temporary same-package Go test, calls the private transition helper for all
 15 mode/event pairs, and exhaustively rejects all 65,521 out-of-domain uint8
 pairs. It compares the observed table with an independent HWEB06 table, then
 builds bounded SAT queries from those observations with the repository Go
-CDCL bridge. The state checks and the bounded tag-width arithmetic controls
-apply only to the finite models described in the output; the parity replay is
-the separate evidence for the complete public parser behavior.
+CDCL bridge. The state checks and bounded arithmetic controls at widths 2
+(CRLF lookahead) and 3/4/5 (fixed tag spellings) apply only to the finite models
+described in the output; the parity replay is separate evidence for the public
+parser behavior.
 
-The Python runner needs only the repository's pinned Python and Go binaries.
-The temporary probe uses standard-library Go packages, and SAT uses the
+The runners need Python 3 and Go. The temporary probe uses standard-library Go
+packages, and SAT uses the
 existing `code/packages/python/historical-web/verification/go_sat` bridge.
