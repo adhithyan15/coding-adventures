@@ -61,14 +61,14 @@ def main() -> None:
     source = PACKAGE / "queue.go"
     contents = source.read_text(encoding="utf-8")
 
-    oldest = "id := state.pending[0]"
-    if contents.count(oldest) != 1:
-        raise RuntimeError("oldest-dispatch mutation anchor is not unique")
+    selected = "id := state.pending[index]\n\tcopy(next.pending[index:], state.pending[index+1:int(state.pendingCount)])"
+    if contents.count(selected) != 1:
+        raise RuntimeError("selected-dispatch mutation anchor is not unique")
     clean("TestDispatchesOldestPendingRequestControl")
     killed(
         "TestDispatchesOldestPendingRequestControl",
         source,
-        contents.replace(oldest, "id := state.pending[int(state.pendingCount)-1]", 1),
+        contents.replace(selected, "id := state.pending[int(state.pendingCount)-1]\n\tcopy(next.pending[index:], state.pending[index+1:int(state.pendingCount)])", 1),
         "dispatch selected ID",
     )
 
@@ -81,6 +81,25 @@ def main() -> None:
         source,
         contents.replace(capacity, "if int(state.pendingCount) >= int(state.depth) {", 1),
         "submit while active returned state",
+    )
+
+    clean("TestDispatchAtActivatesSelectedControl")
+    killed(
+        "TestDispatchAtActivatesSelectedControl",
+        source,
+        contents.replace(selected, "id := state.pending[0]\n\tcopy(next.pending[index:], state.pending[index+1:int(state.pendingCount)])", 1),
+        "selected pending ID",
+    )
+
+    remaining = "copy(next.pending[index:], state.pending[index+1:int(state.pendingCount)])"
+    if contents.count(remaining) != 1:
+        raise RuntimeError("remaining-order mutation anchor is not unique")
+    clean("TestDispatchAtPreservesArrivalOrderControl")
+    killed(
+        "TestDispatchAtPreservesArrivalOrderControl",
+        source,
+        contents.replace(remaining, "copy(next.pending[index:], state.pending[:int(state.pendingCount)-1])", 1),
+        "remaining pending order changed",
     )
 
 
