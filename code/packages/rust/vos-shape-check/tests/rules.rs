@@ -826,6 +826,12 @@ pub use ghost::{vos_ghost_cfg_b, vos_ghost_cfg_n};
         Expect::Clean,
         "boxed getter trailing comma",
     );
+    let ufcs_helper = src.replace("<Concrete as Config>::N", "<Concrete as Config>::helper()");
+    check(
+        getter_input(&ufcs_helper),
+        Expect::Fires("SH17".into()),
+        "reserved getter cannot masquerade as an ordinary UFCS wrapper",
+    );
 
     for (from, to) in [
         ("CfgB { v: <Concrete as Config>::B }", "CfgB { v: 8 }"),
