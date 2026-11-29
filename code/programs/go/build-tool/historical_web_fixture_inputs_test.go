@@ -168,7 +168,15 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	}
 
 	checkout := toolchainFixtureRepoRoot(t)
-	twigVMRoot := t.TempDir()
+	twigVMRoot, err := os.MkdirTemp(checkout, ".historical-web-fixture-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(twigVMRoot); err != nil {
+			t.Errorf("remove temporary historical-web fixture: %v", err)
+		}
+	})
 	packages[0].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/python/historical-web"))
 	packages[1].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/go/historical-web"))
 	packages[2].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/rust/historical-web"))

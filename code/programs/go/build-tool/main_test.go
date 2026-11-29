@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -82,6 +83,9 @@ func TestEmitBuildPlanCeilingFailureWritesNoPlanOrGateOutputs(t *testing.T) {
 }
 
 func TestAdaptivePRPlanEmitterWritesValidatedSelectedPlan(t *testing.T) {
+	if planClosedLanguage != "" {
+		t.Fatalf("CLI leaked closed-language filter %q into direct plan emitter", planClosedLanguage)
+	}
 	root := t.TempDir()
 	packages := make([]discovery.Package, 64)
 	affected := make(map[string]bool, len(packages))
@@ -216,13 +220,44 @@ func TestPRShardWorkerExecutesOnlyItsClosedShard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	originalArgs, originalFlags := os.Args, flag.CommandLine
-	t.Cleanup(func() { os.Args, flag.CommandLine = originalArgs, originalFlags })
+	originalArgs, originalFlags, originalStderr := os.Args, flag.CommandLine, os.Stderr
+	originalClosedLanguage := planClosedLanguage
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		os.Args, flag.CommandLine, os.Stderr = originalArgs, originalFlags, originalStderr
+		planClosedLanguage = originalClosedLanguage
+		reader.Close()
+		writer.Close()
+	})
 	flag.CommandLine = flag.NewFlagSet("build-tool-test", flag.ContinueOnError)
 	flag.CommandLine.SetOutput(io.Discard)
 	os.Args = []string{"build-tool", "-root", root, "-plan-file", planPath, "-shard-index", "0", "-pr-shard-worker", "-validate-build-files=false", "-cache-file", filepath.Join(root, "cache.json")}
-	if code := runWithPackageHasher(func(discovery.Package) (string, error) { return "test-hash", nil }); code != 0 {
-		t.Fatalf("PR shard worker exit code = %d", code)
+	os.Stderr = writer
+	code := runWithPackageHasher(func(discovery.Package) (string, error) { return "test-hash", nil })
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = originalStderr
+	stderr, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "linux" {
+		if code != 1 || !strings.Contains(string(stderr), "PR shard workers are Linux-only (got "+runtime.GOOS+")") {
+			t.Fatalf("non-Linux PR shard worker: exit %d, stderr %q", code, stderr)
+		}
+		for _, marker := range []string{"go-shared.built", "go-owned.built", "go-other.built"} {
+			if _, err := os.Stat(filepath.Join(root, marker)); !os.IsNotExist(err) {
+				t.Errorf("non-Linux worker executed package marker %s (stat error %v)", marker, err)
+			}
+		}
+		return
+	}
+	if code != 0 {
+		t.Fatalf("Linux PR shard worker exit code = %d, stderr %q", code, stderr)
 	}
 	for _, name := range []string{"go/shared", "go/owned"} {
 		marker := filepath.Join(root, strings.ReplaceAll(name, "/", "-")+".built")
