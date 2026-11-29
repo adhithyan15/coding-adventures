@@ -226,10 +226,17 @@ done with End_of_file -> ()
 """
 
 
-def run(command: list[str], payload: str, label: str) -> list[str]:
+def run(
+    command: list[str],
+    payload: str,
+    label: str,
+    *,
+    cwd: Path | None = None,
+) -> list[str]:
     try:
         result = subprocess.run(
             command,
+            cwd=cwd,
             input=payload,
             text=True,
             capture_output=True,
@@ -245,17 +252,29 @@ def run(command: list[str], payload: str, label: str) -> list[str]:
 
 def main() -> None:
     sys.path.insert(0, str(PYTHON_SRC))
-    package_source = PACKAGE / "src/coding_adventures_historical_web.ml"
-    if not package_source.is_file():
-        raise SystemExit(f"OCaml source not found: {package_source}")
-    pinned = Path(
-        "/workspace/.coding-adventures-tools/ocaml-toolchain/switch/_opam/bin/ocamlc"
+    module = "coding_adventures_historical_web"
+    source_dir = PACKAGE / "src"
+    interface_source = source_dir / f"{module}.mli"
+    implementation_source = source_dir / f"{module}.ml"
+    for source in (interface_source, implementation_source):
+        if not source.is_file():
+            raise SystemExit(f"OCaml source not found: {source}")
+    backend = os.environ.get("OCAML_BACKEND", "byte").lower()
+    if backend not in {"byte", "native"}:
+        raise SystemExit("OCAML_BACKEND must be 'byte' or 'native'")
+    compiler_name = "ocamlc" if backend == "byte" else "ocamlopt"
+    compiler_env = "OCAMLC" if backend == "byte" else "OCAMLOPT"
+    pinned = (
+        Path("/workspace/.coding-adventures-tools/ocaml-toolchain/switch/_opam/bin")
+        / compiler_name
     )
-    compiler = os.environ.get("OCAMLC") or (
-        str(pinned) if pinned.is_file() else shutil.which("ocamlc")
+    compiler = os.environ.get(compiler_env) or (
+        str(pinned) if pinned.is_file() else shutil.which(compiler_name)
     )
     if compiler is None:
-        raise SystemExit("OCaml compiler is required (set OCAMLC to its executable)")
+        raise SystemExit(
+            f"{compiler_name} is required (set {compiler_env} to its executable)"
+        )
     version = run([compiler, "-version"], "", "OCaml version")[0]
     if version != "5.2.1":
         raise SystemExit(f"expected pinned OCaml 5.2.1, found {version}")
@@ -264,21 +283,60 @@ def main() -> None:
         temporary = Path(directory)
         adapter = temporary / "parity_adapter.ml"
         adapter.write_text(ADAPTER, encoding="utf-8")
+        interface = temporary / f"{module}.mli"
+        implementation = temporary / f"{module}.ml"
+        shutil.copyfile(interface_source, interface)
+        shutil.copyfile(implementation_source, implementation)
         executable = temporary / "hweb-parity-worker"
+        interface_cmi = temporary / f"{module}.cmi"
+        implementation_object = (
+            temporary / f"{module}.{'cmo' if backend == 'byte' else 'cmx'}"
+        )
+        run(
+            [
+                compiler,
+                "-w",
+                "-a",
+                "-c",
+                "-o",
+                str(interface_cmi),
+                str(interface),
+            ],
+            "",
+            "OCaml interface compilation",
+            cwd=temporary,
+        )
         run(
             [
                 compiler,
                 "-w",
                 "-a",
                 "-I",
-                str(package_source.parent),
+                str(temporary),
+                "-c",
+                "-o",
+                str(implementation_object),
+                str(implementation),
+            ],
+            "",
+            "OCaml implementation compilation",
+            cwd=temporary,
+        )
+        run(
+            [
+                compiler,
+                "-w",
+                "-a",
+                "-I",
+                str(temporary),
                 "-o",
                 str(executable),
-                str(package_source),
+                str(implementation_object),
                 str(adapter),
             ],
             "",
-            "OCaml compilation",
+            "OCaml worker linking",
+            cwd=temporary,
         )
         payload = "".join(wire_encode(case) + "\n" for case in cases)
         actual = run([str(executable)], payload, "OCaml parity worker")
@@ -297,7 +355,10 @@ def main() -> None:
                 f"HWEB00 parity mismatch at case {index}: {source!r}\n"
                 f"expected={expected!r}\nactual={decoded!r}"
             )
-    print(f"HWEB20 parity matched={len(cases)} seed=0x{SEED:08x} ocaml={version}")
+    print(
+        f"HWEB20 parity matched={len(cases)} seed=0x{SEED:08x} "
+        f"ocaml={version} backend={backend}"
+    )
 
 
 if __name__ == "__main__":
