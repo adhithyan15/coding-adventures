@@ -249,6 +249,14 @@ F03b receipt: PR #20288 merged as squash commit
 receipt covers independent oracle validation, deterministic domain receipts,
 and pinned vectors; it does not test a candidate implementation.
 
+F03c coverage follow-up: PR #20337 at source head
+`973a834f08fc073f834bb4449bdb0a498517b1d6` failed Ubuntu CI run `46229751393`
+/ job `141244858717`: Tarpaulin measured 0.46% because its default ptrace scope
+included unrelated workspace files. The package BUILD now uses the LLVM engine
+and includes only `tls-limb-arithmetic/src/*` while running both library and
+integration targets; retain the 90% package source threshold. This is a
+coverage-selection correction, not a behavior or proof result.
+
 Portability follow-up, after the Rust replay: F03b's 64-bit JSON operands
 include values above `2^53 - 1`. Rust `serde_json`'s `u64` path preserves those
 values, but future JavaScript or other binary64-backed JSON consumers must use
