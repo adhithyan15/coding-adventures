@@ -223,6 +223,20 @@ final class AssuranceTests: XCTestCase {
     let roots = parseHtmlTags1992(String(repeating: "<li>x", count: 12_000))
     try validateArena(roots)
     XCTAssertEqual(roots.rootCount, 12_000)
+
+    let badParent = HtmlDocument(
+      nodes: [HtmlNode(kind: .element, parentIndex: -2)], attributes: [], rootCount: 1, firstRoot: 0)
+    let badChild = HtmlDocument(
+      nodes: [HtmlNode(kind: .element, parentIndex: -1, firstChildIndex: -2)],
+      attributes: [], rootCount: 1, firstRoot: 0)
+    let badSibling = HtmlDocument(
+      nodes: [HtmlNode(kind: .element, parentIndex: -1, nextSiblingIndex: -2)],
+      attributes: [], rootCount: 1, firstRoot: 0)
+    let badEmptyRoot = HtmlDocument(nodes: [], attributes: [], rootCount: 0, firstRoot: -2)
+    XCTAssertFalse(arenaLinkShapeIsValid(badParent))
+    XCTAssertFalse(arenaLinkShapeIsValid(badChild))
+    XCTAssertFalse(arenaLinkShapeIsValid(badSibling))
+    XCTAssertFalse(arenaLinkShapeIsValid(badEmptyRoot))
   }
 
   func testNativePropertiesExerciseRealExports() throws {
@@ -298,12 +312,17 @@ final class AssuranceTests: XCTestCase {
   }
 
   private func validateArena(_ document: HtmlDocument) throws {
+    XCTAssertTrue(arenaLinkShapeIsValid(document), "arena links use only -1 or valid indexes")
+    guard arenaLinkShapeIsValid(document) else { return }
     var reached = Set<Int>()
     var roots: [Int] = []
     var index = document.firstRoot
-    while index >= 0 {
+    while index != -1 {
       XCTAssertLessThan(index, document.nodes.count)
-      XCTAssertTrue(reached.insert(index).inserted, "cycle or multiply owned root")
+      guard reached.insert(index).inserted else {
+        XCTFail("cycle or multiply owned root")
+        break
+      }
       let node = try XCTUnwrap(document.node(at: index))
       XCTAssertEqual(node.parentIndex, -1)
       roots.append(index)
@@ -321,19 +340,40 @@ final class AssuranceTests: XCTestCase {
         XCTAssertEqual(node.firstAttributeIndex, -1)
       }
       var child = node.firstChildIndex
-      var siblings = 0
-      while child >= 0 {
+      while child != -1 {
         XCTAssertLessThan(child, document.nodes.count)
-        XCTAssertTrue(reached.insert(child).inserted, "cycle or multiply owned child")
+        guard reached.insert(child).inserted else {
+          XCTFail("cycle or multiply owned child")
+          break
+        }
         let item = try XCTUnwrap(document.node(at: child))
         XCTAssertEqual(item.parentIndex, parent)
         if item.kind == .element { work.append(child) }
-        siblings += 1
-        XCTAssertLessThanOrEqual(siblings, document.nodes.count)
         child = item.nextSiblingIndex
       }
     }
     XCTAssertEqual(reached.count, document.nodes.count)
+  }
+
+  private func arenaLinkShapeIsValid(_ document: HtmlDocument) -> Bool {
+    func isLink(_ index: Int) -> Bool { index == -1 || (0..<document.nodes.count).contains(index) }
+
+    guard document.rootCount >= 0,
+      (document.rootCount == 0 ? document.firstRoot == -1 : isLink(document.firstRoot) && document.firstRoot >= 0)
+    else { return false }
+    for node in document.nodes {
+      guard isLink(node.parentIndex), isLink(node.firstChildIndex), isLink(node.nextSiblingIndex),
+        node.attributeCount >= 0
+      else { return false }
+      if node.attributeCount == 0 {
+        guard node.firstAttributeIndex == -1 else { return false }
+      } else if node.firstAttributeIndex < 0
+        || node.firstAttributeIndex + node.attributeCount > document.attributes.count
+      {
+        return false
+      }
+    }
+    return true
   }
 
   private func tree(_ document: HtmlDocument) throws -> [Tree] {
