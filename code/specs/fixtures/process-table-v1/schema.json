@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/fixtures/process-table-v1/schema.json",
+  "title": "HOS04a reconstructed process-table fixture v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "provenance", "cases", "invalidConfigs", "invalidSnapshots", "snapshotSeeds", "candidateLimitCases"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "note"],
+      "properties": {
+        "kind": { "const": "new-public-reconstruction" },
+        "note": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/case" }
+    },
+    "invalidConfigs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/invalidConfig" }
+    },
+    "invalidSnapshots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/invalidSnapshot" }
+    },
+    "snapshotSeeds": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/snapshotSeed" }
+    },
+    "candidateLimitCases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/candidateLimitCase" }
+    }
+  },
+  "$defs": {
+    "json": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "array", "items": { "$ref": "#/$defs/json" }, "maxItems": 100000 },
+        { "type": "object", "additionalProperties": { "$ref": "#/$defs/json" }, "maxProperties": 100000 }
+      ]
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capacity", "pidLimit"],
+      "properties": {
+        "capacity": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "pidLimit": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pid", "parentPid", "state", "exitResult"],
+      "properties": {
+        "pid": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "parentPid": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }] },
+        "state": { "enum": ["created", "ready", "running", "blocked", "exited"] },
+        "exitResult": { "$ref": "#/$defs/json" }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "config", "nextPid", "records"],
+      "properties": {
+        "version": { "const": 1 },
+        "config": { "$ref": "#/$defs/config" },
+        "nextPid": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }] },
+        "records": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/record" } }
+      }
+    },
+    "operation": {
+      "description": "Raw operation request. Extra or malformed members are retained so the replay can assert E_INVALID_REQUEST.",
+      "type": "object",
+      "maxProperties": 8,
+      "propertyNames": { "type": "string", "maxLength": 100 },
+      "additionalProperties": { "$ref": "#/$defs/json" }
+    },
+    "effect": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "parentPid", "state"],
+          "properties": { "kind": { "const": "process.created" }, "pid": { "type": "integer" }, "parentPid": { "oneOf": [{ "type": "null" }, { "type": "integer" }] }, "state": { "const": "created" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "from", "to"],
+          "properties": { "kind": { "const": "process.state-set" }, "pid": { "type": "integer" }, "from": { "enum": ["created", "ready", "running", "blocked"] }, "to": { "enum": ["created", "ready", "running", "blocked"] } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "result"],
+          "properties": { "kind": { "const": "process.exited" }, "pid": { "type": "integer" }, "result": { "$ref": "#/$defs/json" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "recordsDiscarded"],
+          "properties": { "kind": { "const": "process-table.reset" }, "recordsDiscarded": { "type": "integer", "minimum": 0, "maximum": 10000 } }
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effect", "error", "snapshot"],
+      "properties": {
+        "effect": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/effect" }] },
+        "error": { "oneOf": [{ "type": "null" }, { "enum": ["E_INVALID_REQUEST", "E_PARENT_UNKNOWN", "E_PID_EXHAUSTED", "E_CAPACITY_EXHAUSTED", "E_PID_UNKNOWN", "E_PROCESS_EXITED", "E_LIMIT_EXCEEDED"] }] },
+        "snapshot": { "$ref": "#/$defs/snapshot" }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "config", "operations", "expectedSteps", "restoreAfter"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "config": { "$ref": "#/$defs/config" },
+        "operations": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/$defs/operation" } },
+        "expectedSteps": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/$defs/step" } },
+        "restoreAfter": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 1000 } }
+      }
+    },
+    "invalidSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "snapshot", "error"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "snapshot": { "$ref": "#/$defs/json" },
+        "error": { "const": "E_INVALID_SNAPSHOT" }
+      }
+    },
+    "invalidConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "config", "error"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "config": {
+          "type": "object",
+          "maxProperties": 3,
+          "propertyNames": { "type": "string", "maxLength": 100 },
+          "additionalProperties": { "$ref": "#/$defs/json" }
+        },
+        "error": { "enum": ["E_INVALID_CAPACITY", "E_INVALID_PID_LIMIT"] }
+      }
+    },
+    "snapshotSeed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "snapshot", "canonicalSnapshot", "operations", "expectedSteps", "restoreAfter"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "snapshot": { "$ref": "#/$defs/json" },
+        "canonicalSnapshot": { "$ref": "#/$defs/snapshot" },
+        "operations": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/operation" } },
+        "expectedSteps": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/step" } },
+        "restoreAfter": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 100 } }
+      }
+    },
+    "candidateLimitCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "snapshot", "operation", "error", "snapshotUnchanged"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "snapshot": { "$ref": "#/$defs/snapshot" },
+        "operation": { "$ref": "#/$defs/operation" },
+        "error": { "const": "E_LIMIT_EXCEEDED" },
+        "snapshotUnchanged": { "const": true }
+      }
+    }
+  }
+}

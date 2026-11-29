@@ -170,6 +170,8 @@ var (
 	osArchitectureVerifyPath        = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
 	osArchitecturePythonVerifyPath  = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
+	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
+	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	goRiscvD05FixtureInputPath      = "code/specs/fixtures/go-riscv-d05-v1/input.json"
 	goRiscvD05FixtureTracePath      = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
 	goRiscvD05FixtureAdapterPath    = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
@@ -722,6 +724,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the canonical OS architecture profiles and Python external verifier",
 		matches:  isPythonOSArchitectureFixtureInput,
 		paths:    []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath},
+	},
+	// HOS04a: the native Python process-table package replays the canonical
+	// process records through its fixture-side adapter.
+	{
+		name:     "python/process-table",
+		language: "python",
+		inputs:   "the canonical process-table histories and Python fixture adapter",
+		matches:  isPythonProcessTableFixtureInput,
+		paths:    []string{processTableFixturePath, processTablePythonReplayPath},
 	},
 	// HOS-ARCH-b/c: the architecture package BUILD validates canonical
 	// architecture profiles, machine-board fixtures, and the RV32I board
@@ -2271,6 +2282,10 @@ func isPythonOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitecturePythonVerifyPath
 }
 
+func isPythonProcessTableFixtureInput(changed string) bool {
+	return changed == processTableFixturePath || changed == processTablePythonReplayPath
+}
+
 func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
@@ -2312,6 +2327,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "python/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
+	}
+	if packageName == "python/process-table" {
+		return []string{processTableFixturePath, processTablePythonReplayPath}
 	}
 	if packageName == "typescript/os-architecture-simulator" {
 		return []string{
