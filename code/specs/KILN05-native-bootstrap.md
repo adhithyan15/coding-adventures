@@ -35,7 +35,9 @@ strings; `()` means explicitly empty. Paths are literal, package-relative,
 portable slash-separated paths. Absolute paths, `..` components, backslashes,
 drive/UNC forms, and paths that escape the package are rejected. Quoted strings
 are one literal value; quote characters and shell punctuation inside a quoted
-value do not invoke a shell or interpolation.
+value do not invoke a shell or interpolation. Indentation uses spaces, and
+every indentation depth must be a multiple of the first nonzero indentation
+width.
 
 Allowed phases are `build:` and `test:`. Every target has a build phase,
 including when no build block was written. The test phase is optional; when
@@ -47,9 +49,19 @@ text operand. Tool invocations must name a tool in `tools`; the planner does
 not resolve or execute that name. Shell metacharacters outside quoted words
 are invalid step syntax. Step order and argv order are preserved.
 
+A package that contains a root-level `BUILD_windows` or another `BUILD_*`
+platform overlay is refused. This prevents the native plan from shadowing a
+legacy platform-specific recipe.
+
+Declared output paths and built-in path operands use normalized portable
+relative paths: no empty, `.` or `..` component, Windows drive syntax, or
+reserved Windows device-name component. `write` requires its content operand
+to be double-quoted.
+
 When `inputs` is omitted, the planner calls `Source.Files(package, nil)` and
-uses its package-relative files, excluding `.build/` and any nested directory
-containing its own `BUILD`. `inputs: ()` means no source inputs. Explicit
+uses its package-relative files, including its own BUILD file and excluding
+`.build/` and any nested directory containing its own `BUILD`. `inputs: ()`
+means no source inputs. Explicit
 patterns are expanded through `Source.Files`, are package-relative, and may
 not include a nested package. `test-inputs` are resolved the same way and
 appear only on the test phase. `outputs` are declared literal output paths.
