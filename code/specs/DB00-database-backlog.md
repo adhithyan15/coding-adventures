@@ -44,6 +44,21 @@ branch against the eventual merged base before pushing. Record local
 verification separately from a verified merge. Split new findings into their
 own backlog rows unless they block the current item's acceptance.
 
+### Release baseline and qualification queue
+
+E229–E232 are merged. E232 landed at `0289a199c3` and provides the baseline
+for successor publication. [E229](https://github.com/adhithyan15/coding-adventures/pull/20365) · [E230](https://github.com/adhithyan15/coding-adventures/pull/20367) · [E231](https://github.com/adhithyan15/coding-adventures/pull/20369) · [E232](https://github.com/adhithyan15/coding-adventures/pull/20371)
+
+| Work | Disposition | Next step |
+|---|---|---|
+| E233 protected NAND checkpoint successor | [DB05e4c10c3g4 spec](DB05e4c10c3g4-go-ftl-publish-protected-successor.md). | Preflight one NAND capture and publish checkpoint fragments before the final authority. Return exact receipts and preserve physical effects after lost acknowledgement. Qualify both bank orientations, physical cuts, cold selection, unchanged blocks, refusals, both build recipes, dependency closure, native race, guided tests, named controls, and portable builds. |
+| E234 displaced predecessor lead | Read-only qualification. | Qualify the exact displaced predecessor lead, generation, and prior wear from the selected committed successor. |
+| E235 physical completion | Follows E234. | Bind the qualified lead to the live device and apply exact erase outcomes. Qualify restart and remaining-block progression in separate slices. |
+| B+ exact frame-release retry and failed-load release audit (DB15c3c2b/DB15c3c2d) | Rebuild from tracked prerequisites. | Preserve exact retry identity and failed-load lease-release cases. Rerun the banked-reader history, named controls, dependency closure, native race and portable checks before admission. |
+| NAND grant and free-erase work | Rebuild from tracked prerequisites. | Qualify the scoped grant and all-Free erase against an independent oracle. Check fixture routing, both build projections, native conformance, named controls, and portability. |
+
+Twig, Starlark, and Mosaic are outside the implementation lanes.
+
 **Every existing package starts as a candidate.** This includes every tree
 port, log reader or writer, LSM package, SQL frontend or runtime, media and
 filesystem abstraction, and verification helper. Audit the precise package,
@@ -63,10 +78,11 @@ outputs:
    caller's dependency, or file a separate repair with a failing test before
    relying on it. Repeat for each port and for contract-affecting changes.
 
-The first media models are zero-runtime-dependency leaves. Existing transistor
-models are candidates for a later charge and threshold model. Start with a
-logical SLC page contract so higher layers have something executable while we
-check what the transistor packages can actually establish.
+The first media models are zero-runtime-dependency leaves. Audit the existing
+transistor and device candidates first; use their evidenced charge and
+threshold behavior to define a small, independently testable DB03 model.
+Start with the logical SLC page contract so higher layers have an executable
+media boundary.
 
 | Audit queue | Candidates | Required admission evidence |
 |---|---|---|
@@ -92,7 +108,7 @@ check what the transistor packages can actually establish.
 |---|---|---|
 | DB01 SLC NAND media | Leaf | Read, program and erase with byte-exact vectors. Check erased bytes, program restrictions, address and payload refusals, per-block wear and isolation. First Python implementation. [Spec](DB01-nand-flash.md) |
 | DB02 HDD media | Leaf | Deterministic sector I/O with seek, rotation and transfer costs. Verify head and phase across accesses, random versus sequential traces, geometry and refusal behavior. First Python implementation. [Spec](DB02-hdd-simulator.md) |
-| DB03 Flash cell and NAND array | DB-A01, DB01 interface | Model threshold sensing and charge states, then word lines, bit lines and strings. Validate that the abstraction yields the SLC media contract under stated assumptions. Add multilevel thresholds, program disturb, retention and ECC as separate slices. |
+| DB03 Flash cell and NAND array | DB-A01, DB01 interface | Use DB-A01 evidence to model threshold sensing and charge states, then word lines, bit lines and strings. Validate that the abstraction yields the SLC media contract under stated assumptions. Add multilevel thresholds, program disturb, retention and ECC as separate slices. |
 | DB04 Media fault injection | DB01, DB02 | Named crash cuts, torn writes, unreadable sectors, bad NAND blocks and deterministic fault schedules. Pin stable data, error precedence and allowed outcomes at each cut. |
 | DB05 Flash translation layer | DB01, DB04 | Separate page mapping, invalidation, free-block tracking, overprovisioning, garbage collection, wear leveling and crash-safe mapping checkpoints. Show exact host/physical writes on small traces and measure steady-state write amplification. |
 | DB06 Block and durability interface | DB02, DB04, DB05 | Common logical block interface with alignment, physical and logical sector sizes, discard, flush, order and atomic-write claims. Exercise volatile caches, reordering and power loss. Run identical client traces over HDD, FTL and a memory model. |
@@ -206,18 +222,19 @@ model, query language or distributed design.
 ## Polyglot delivery
 
 Use one contract, fixture vocabulary, and acceptance matrix per package. The
-database project covers 20 repository lanes: `c`, `cpp`, `csharp`, `dart`,
-`elixir`, `fsharp`, `go`, `haskell`, `java`, `kotlin`, `lua`, `ocaml`, `perl`,
-`python`, `ruby`, `rust`, `swift`, `twig`, `typescript`, and `wasm`. Record
+19 database language lanes are `c`, `cpp`, `csharp`,
+`dart`, `elixir`, `fsharp`, `go`, `haskell`, `java`, `kotlin`, `lua`, `ocaml`,
+`perl`, `python`, `ruby`, `rust`, `swift`, `typescript`, and `wasm`. Record
 spec, implementation, conformance, evidence, and execution status separately.
 Use shared JSON fixtures with exact errors, bytes, and observable state.
 Adapt those into the repo's evidence machinery as the corresponding Warrant
 contracts land.
 
-1. Start with Python and TypeScript media leaves and shared fixtures. Port to
-   C and another available native lane next, then qualify the remaining lanes
-   against the same cases. Advance in small batches and retain one backlog row
-   per port until its manual validation is complete.
+1. Build the end-to-end reference in Go. Freeze each package's portable
+   fixtures, error vocabulary, state transitions, and independent oracle as
+   it qualifies. Then port the reference package by package to each retained
+   language. Compare each port with Go and keep its backlog row open until
+   manual validation is complete.
 2. Port each graduated contract before using that guarantee in the same lane's
    next package. Keep backend tests interoperable in both directions where a
    file or wire format is promised. An FFI binding and an independent
@@ -235,35 +252,36 @@ contracts land.
 
 ### Media port queue
 
-Track DB01 and DB02 separately. `Queued` means the language has no validated
-implementation in this initiative yet. For constrained hosts, first record the
-language's byte, state, I/O, and concurrency capabilities and specify which
-layers can be implemented natively. A host binding remains a separate result.
+Track DB01 and DB02 separately. `Queued` means a release is pending.
+`Merged` records the release. Audit each claim an upper layer relies on.
+For constrained hosts, record byte, state, I/O, and concurrency capabilities
+and specify which layers can be implemented natively. Track any host binding
+separately.
 
 | Lane | DB01 NAND | DB02 HDD |
 |---|---|---|
-| C | Queued | Queued |
-| C++ | Queued | Queued |
+| C | [Merged (#20207)](https://github.com/adhithyan15/coding-adventures/pull/20207) | [Merged (#20218)](https://github.com/adhithyan15/coding-adventures/pull/20218) |
+| C++ | [Merged (#20228)](https://github.com/adhithyan15/coding-adventures/pull/20228) | Queued |
 | C# | Queued | Queued |
 | Dart | Queued | Queued |
 | Elixir | Queued | Queued |
 | F# | Queued | Queued |
-| Go | Queued | Queued |
+| Go | [Merged (#20225)](https://github.com/adhithyan15/coding-adventures/pull/20225) | [Merged (#20226)](https://github.com/adhithyan15/coding-adventures/pull/20226) |
 | Haskell | Queued | Queued |
 | Java | Queued | Queued |
 | Kotlin | Queued | Queued |
 | Lua | Queued | Queued |
 | OCaml | Queued | Queued |
 | Perl | Queued | Queued |
-| Python | Local checks passed | Local checks passed |
+| Python | [Merged (#20138)](https://github.com/adhithyan15/coding-adventures/pull/20138) | [Merged (#20200)](https://github.com/adhithyan15/coding-adventures/pull/20200) |
 | Ruby | Queued | Queued |
 | Rust | Queued | Queued |
 | Swift | Queued | Queued |
-| Twig | Queued | Queued |
-| TypeScript | Local checks passed | Local checks passed |
+| TypeScript | [Merged (#20138)](https://github.com/adhithyan15/coding-adventures/pull/20138) | [Merged (#20200)](https://github.com/adhithyan15/coding-adventures/pull/20200) |
 | WebAssembly | Queued | Queued |
 
-**Next handoff:** Qualify DB01 and DB02 lane by lane, specify DB04's crash/fault
-vocabulary, and audit DB-A01 and the precise DB-A02/DB-A04 candidates needed
-for the first durable storage slice. Keep the simulators under the database
+**Next handoff:** Continue the current Go reference path for the next database
+contract, then qualify retained ports against its shared fixtures. Specify
+DB04's crash/fault vocabulary and audit DB-A01 and the precise DB-A02/DB-A04
+candidates needed for the first durable storage slice. Keep the simulators under the database
 test harness so device behavior can be replayed from a failing engine test.
