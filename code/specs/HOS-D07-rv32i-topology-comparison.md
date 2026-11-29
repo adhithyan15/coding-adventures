@@ -49,9 +49,11 @@ Program words are stored little-endian in the fixture:
 | 24 | `0x00000013` | `addi x0,x0,0` | Safe younger fetch padding |
 
 Each run starts at PC 0 with 32 zeroed 32-bit registers and 64 zeroed bytes of
-RAM. x0 is hardwired to zero. `ECALL` uses the existing halt-on-ECALL
-convention with no trap handler installed. The run ends when that instruction
-reaches WB; the younger padding instructions do not retire.
+RAM, then loads the complete program image at address 0. x0 is hardwired to
+zero. The expected post-load and final RAM image is the 28 program bytes
+followed by 36 zero bytes. `ECALL` uses the existing halt-on-ECALL convention
+with no trap handler installed. The run ends when that instruction reaches
+WB; the younger padding instructions do not retire.
 
 ## Topologies and cycle convention
 
@@ -80,7 +82,8 @@ also assert:
 
 - retired PCs are exactly `[0,4,8]` in order;
 - x0 remains zero, x1 is 7, x2 is 11, and all other registers remain zero;
-- RAM remains byte-for-byte unchanged;
+- final RAM equals the complete post-load image (program bytes followed by
+  zero-filled data space) byte-for-byte;
 - the observed total and per-instruction retirement cycles match the table;
 - there are no data-memory requests, stalls, or flushes;
 - no instruction after ECALL retires, despite the valid fetch padding.
