@@ -22,4 +22,3 @@ The historical CI artifact did not include the raw trace line. Its 43-byte
 line summary pointed toward alignment, but did not prove the exact bytes.
 State that uncertainty explicitly; validate the hypothesized padding with a
 synthetic trace rather than describing it as the confirmed historical cause.
-
