@@ -9,3 +9,6 @@
   negative control.
 - Add per-parser, test-only Bisect-guided mutation campaigns with 2,750 actual
   parser invocations per target and a hard 95% native coverage gate.
+- Embed the shared JSON fixture in the test binary to keep dune tests free of
+  filesystem capabilities; compare the exact byte mirror to the canonical
+  fixture from both BUILD fronts.

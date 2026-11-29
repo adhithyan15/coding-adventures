@@ -206,9 +206,7 @@ let campaign ~name ~invoke seeds iterations =
   done;
   if Hashtbl.length reached = 0 then
     failwith (name ^ ": no new instrumented point discovered");
-  Printf.printf "PASS %s: mutations=%d retained=%d novel_points=%d\n" name
-    iterations (Hashtbl.length novel) (Hashtbl.length reached);
-  flush stdout
+  (iterations, List.length !corpus, Hashtbl.length novel, Hashtbl.length reached)
 
 let validate_arena document =
   let count = node_count document and attrs = attribute_count document in
@@ -247,14 +245,38 @@ let validate_arena document =
   if Array.exists not seen || Array.exists not attr_seen then
     failwith "fuzz HTML arena has unreachable items"
 
-let () =
-  campaign ~name:"http-0.9 request parser, raw and forced frames"
-    ~invoke:run_http_variants
-    [ "/"; "/index"; "x"; ""; " \r\n"; "GET /"; "\x80" ]
-    2_750;
-  campaign ~name:"http-0.9 response decoder" ~invoke:check_response
-    [ ""; "A"; "\r\n"; "\x00"; "\x7f"; "\x80"; "\xff" ]
-    2_750;
+let assert_campaign name result =
+  let mutations, corpus, novel_inputs, novel_points = result in
+  Alcotest.(check bool)
+    (name ^ " ran at least 2,500 mutations")
+    true (mutations >= 2_500);
+  Alcotest.(check bool)
+    (name ^ " retained bounded corpus")
+    true
+    (corpus > 0 && corpus <= 128);
+  Alcotest.(check bool)
+    (name ^ " admitted novel inputs and counters")
+    true
+    (novel_inputs > 0 && novel_points > 0)
+
+let test_request_campaign () =
+  let result =
+    campaign ~name:"http-0.9 request parser, raw and forced frames"
+      ~invoke:run_http_variants
+      [ "/"; "/index"; "x"; ""; " \r\n"; "GET /"; "\x80" ]
+      2_750
+  in
+  assert_campaign "request parser" result
+
+let test_response_campaign () =
+  let result =
+    campaign ~name:"http-0.9 response decoder" ~invoke:check_response
+      [ ""; "A"; "\r\n"; "\x00"; "\x7f"; "\x80"; "\xff" ]
+      2_750
+  in
+  assert_campaign "response decoder" result
+
+let test_html_campaign () =
   let html_seeds =
     [
       "";
@@ -269,14 +291,34 @@ let () =
       "<!DOCTYPE html>";
     ]
   in
-  campaign ~name:"html-tags-1992 parser"
-    ~invoke:(fun input ->
-      match (utf8_error_offset input, parse_html_tags1992 input) with
-      | None, Ok d -> validate_arena d
-      | Some offset, Error e
-        when e.kind = Invalid_unicode && e.offset = Some offset ->
-          ()
-      | None, Error _ -> failwith "valid UTF-8 mutation rejected by HTML parser"
-      | Some offset, _ ->
-          failf "HTML UTF-8 oracle offset mismatch: expected %d" offset)
-    html_seeds 2_750
+  let result =
+    campaign ~name:"html-tags-1992 parser"
+      ~invoke:(fun input ->
+        match (utf8_error_offset input, parse_html_tags1992 input) with
+        | None, Ok d -> validate_arena d
+        | Some offset, Error e
+          when e.kind = Invalid_unicode && e.offset = Some offset ->
+            ()
+        | None, Error _ ->
+            failwith "valid UTF-8 mutation rejected by HTML parser"
+        | Some offset, _ ->
+            failf "HTML UTF-8 oracle offset mismatch: expected %d" offset)
+      html_seeds 2_750
+  in
+  assert_campaign "HTML parser" result
+
+let () =
+  Alcotest.run "historical-web coverage-guided mutations"
+    [
+      ( "HTTP request parser",
+        [
+          Alcotest.test_case "raw and forced frames" `Quick
+            test_request_campaign;
+        ] );
+      ( "HTTP response decoder",
+        [ Alcotest.test_case "byte oracle" `Quick test_response_campaign ] );
+      ( "HTML parser",
+        [
+          Alcotest.test_case "UTF-8 oracle and arena" `Quick test_html_campaign;
+        ] );
+    ]

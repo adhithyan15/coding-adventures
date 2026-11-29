@@ -1,6 +1,7 @@
 (executable
  (name fuzz_coverage)
  (libraries
+  alcotest
   coding_adventures_historical_web
   bisect_ppx.runtime
   bisect_ppx.common))

@@ -15,30 +15,10 @@ let hex s =
   String.init (n / 2) (fun i ->
       Char.chr (int_of_string ("0x" ^ String.sub s (2 * i) 2)))
 
-let find_fixture () =
-  let rec search dir remaining =
-    let candidate =
-      Filename.concat dir "code/specs/fixtures/historical-web-v1/vectors.json"
-    in
-    if Sys.file_exists candidate then candidate
-    else if remaining = 0 then
-      failf "cannot find historical-web-v1/vectors.json from %s" dir
-    else
-      let parent = Filename.dirname dir in
-      if parent = dir then failf "fixture not found"
-      else search parent (remaining - 1)
-  in
-  search (Sys.getcwd ()) 12
-
 let read_fixture () =
-  let ic = open_in_bin (find_fixture ()) in
-  Fun.protect
-    ~finally:(fun () -> close_in_noerr ic)
-    (fun () ->
-      let data = really_input_string ic (in_channel_length ic) in
-      match J.parse data with
-      | Ok json -> json
-      | Error e -> failf "fixture JSON: %s" e)
+  match J.parse Fixture_data.json with
+  | Ok json -> json
+  | Error e -> failf "embedded fixture JSON: %s" e
 
 let member key = function
   | J.Object fields -> (
