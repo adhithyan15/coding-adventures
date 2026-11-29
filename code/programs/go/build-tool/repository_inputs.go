@@ -716,6 +716,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isBoardVMProtocolCorpusInput,
 		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
 	},
+	{
+		name: "typescript/board-vm-client", language: "typescript",
+		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
+		matches: isBoardVMProtocolCorpusInput,
+		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
 	// Kiln export, and the legacy package cache key.
@@ -2646,6 +2652,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	switch packageName {
 	case "rust/board-vm-protocol":
+		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
+	case "typescript/board-vm-client":
 		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
