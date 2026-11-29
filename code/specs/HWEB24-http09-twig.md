@@ -6,6 +6,18 @@ request and response byte behavior in Twig. The profile identifier is
 module `code/packages/twig/historical-web/http09.tw`, executed by the Rust
 TwigVM. The module does not call a host parser or perform I/O.
 
+## Rust execution host
+
+The dedicated Rust test host is the Cargo package `historical-web-twig` at
+`code/packages/rust/historical-web-twig`. It executes the same checked-in Twig
+module through `TwigVM::run`; it is a host for verification, not a second
+HTTP/0.9 implementation. Its HWEB24 integration assurance uses the exact Rust
+test source currently tracked at
+`code/packages/rust/twig-vm/tests/hweb24_http09.rs`, SHA-256
+`1ea69078abe60f6a6cd50736f7064ecde38bed0afc237abac66067fa6ec0d838`. The
+test's source input is the HWEB24 module named above, and its oracle is
+independent of the Twig implementation.
+
 ## Public source API
 
 The module exports three functions. Each accepts a well-typed proper Twig list
