@@ -137,8 +137,7 @@ impl BoardHal for FakeHal {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct UploadState {
     program_id: u16,
     expected_len: usize,
@@ -146,7 +145,6 @@ struct UploadState {
     received_len: usize,
     active: bool,
 }
-
 
 pub struct LoopbackBoard<
     const MAX_PROGRAM_BYTES: usize,
@@ -213,6 +211,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             MessageType::PROGRAM_END => self.handle_program_end(request, payload_out, frame_out),
             MessageType::RUN => self.handle_run(request, payload_out, frame_out),
             MessageType::STOP => self.handle_stop(request, payload_out, frame_out),
+            MessageType::RESET_VM => self.handle_reset_vm(request, frame_out),
             MessageType::PING => self.handle_ping(request, frame_out),
             _ => Err(BoardError::UnsupportedMessage),
         }
@@ -263,7 +262,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
                 runtime_id: LOOPBACK_RUNTIME_ID,
                 max_program_bytes: MAX_PROGRAM_BYTES as u32,
                 max_stack_values: MAX_STACK as u8,
-                max_handles: MAX_HANDLES as u8,
+                max_handles: MAX_HANDLES.min(u8::MAX as usize) as u8,
                 supports_store_program: false,
                 capability_count: caps.len() as u32,
             },
@@ -358,7 +357,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             return Err(BoardError::InvalidProgram);
         }
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
-            self.runtime.reset_vm();
+            self.runtime.reset_vm().map_err(BoardError::Runtime)?;
         }
 
         let module = parse_module(&self.program[..self.program_len])
@@ -404,7 +403,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         if !request.payload.is_empty() {
             return Err(BoardError::InvalidFrame);
         }
-        self.runtime.reset_vm();
+        self.runtime.reset_vm().map_err(BoardError::Runtime)?;
         let payload_len = encode_run_report_header(
             &RunReportHeader {
                 program_id: self.program_id,
@@ -423,6 +422,21 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             &payload_out[..payload_len],
             frame_out,
         )
+    }
+
+    fn handle_reset_vm(
+        &mut self,
+        request: Frame<'_>,
+        frame_out: &mut [u8],
+    ) -> Result<usize, BoardError> {
+        if !request.payload.is_empty()
+            || request.request_id == 0
+            || request.flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) != 0
+        {
+            return Err(BoardError::InvalidFrame);
+        }
+        self.runtime.reset_vm().map_err(BoardError::Runtime)?;
+        write_response(MessageType::RESET_VM, request.request_id, &[], frame_out)
     }
 
     fn handle_ping(

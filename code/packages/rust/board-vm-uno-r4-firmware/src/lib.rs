@@ -467,7 +467,7 @@ where
     let report = match validated.boot_plan.action {
         EjectedBootAction::StoreOnly => None,
         EjectedBootAction::Run => {
-            runtime.reset_vm();
+            runtime.reset_vm()?;
             Some(runtime.run_module(&validated.module, instruction_budget)?)
         }
     };
@@ -521,7 +521,7 @@ where
 {
     let validated =
         validate_ejected_firmware_program(program, runtime.hal().capabilities(), MAX_STACK as u8)?;
-    runtime.reset_vm();
+    runtime.reset_vm()?;
     Ok(runtime.run_module(&validated.module, instruction_budget)?)
 }
 
@@ -533,7 +533,7 @@ where
     H: BoardHal,
 {
     let module = parse_module(&EMBEDDED_BLINK_MODULE)?;
-    runtime.reset_vm();
+    runtime.reset_vm()?;
     Ok(runtime.run_module(&module, instruction_budget)?)
 }
 

@@ -1560,8 +1560,7 @@ impl<'a> DeviceDescriptor<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct UploadState {
     program_id: u16,
     expected_len: usize,
@@ -1569,7 +1568,6 @@ struct UploadState {
     received_len: usize,
     active: bool,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BackgroundRun {
@@ -1768,6 +1766,7 @@ where
             }
             MessageType::RUN => self.handle_run(request, payload_out, frame_out),
             MessageType::STOP => self.handle_stop(request, payload_out, frame_out),
+            MessageType::RESET_VM => self.handle_reset_vm(request, frame_out),
             MessageType::PING => self.handle_ping(request, frame_out),
             MessageType::BOOTLOADER_REBOOT => {
                 self.handle_bootloader_reboot(request, payload_out, frame_out)
@@ -1820,7 +1819,7 @@ where
                 runtime_id: self.descriptor.runtime_id,
                 max_program_bytes: MAX_PROGRAM_BYTES as u32,
                 max_stack_values: MAX_STACK as u8,
-                max_handles: MAX_HANDLES as u8,
+                max_handles: MAX_HANDLES.min(u8::MAX as usize) as u8,
                 supports_store_program: self.descriptor.supports_store_program,
                 capability_count: self.descriptor.capabilities.len() as u32,
             },
@@ -1846,7 +1845,7 @@ where
             return Err(BoardFault::PayloadTooLarge);
         }
         self.background = None;
-        self.runtime.reset_vm();
+        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
         self.upload = UploadState {
             program_id: begin.program_id,
             expected_len: begin.total_len as usize,
@@ -1948,7 +1947,8 @@ where
             return Err(BoardFault::InvalidProgram);
         }
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
-            self.runtime.reset_vm();
+            self.background = None;
+            self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
         }
 
         let module = parse_module(&self.program[..self.program_len])
@@ -1986,7 +1986,7 @@ where
             return Err(BoardFault::InvalidFrame);
         }
         self.background = None;
-        self.runtime.reset_vm();
+        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
         let payload_len = encode_run_report_header(
             &RunReportHeader {
                 program_id: self.program_id,
@@ -2005,6 +2005,22 @@ where
             &payload_out[..payload_len],
             frame_out,
         )
+    }
+
+    fn handle_reset_vm(
+        &mut self,
+        request: Frame<'_>,
+        frame_out: &mut [u8],
+    ) -> Result<usize, BoardFault> {
+        if !request.payload.is_empty()
+            || request.request_id == 0
+            || request.flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) != 0
+        {
+            return Err(BoardFault::InvalidFrame);
+        }
+        self.background = None;
+        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
+        write_response(MessageType::RESET_VM, request.request_id, &[], frame_out)
     }
 
     fn handle_ping(
@@ -2031,7 +2047,7 @@ where
             return Err(BoardFault::UnsupportedMessage);
         }
         self.background = None;
-        self.runtime.reset_vm();
+        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
         self.bootloader_reboot_requested = true;
         write_response(
             MessageType::BOOTLOADER_REBOOT,
@@ -2045,11 +2061,10 @@ where
         &mut self,
         instruction_budget: u32,
     ) -> Result<BackgroundRunReport, BoardFault> {
-        let Some(mut background) = self.background else {
+        let Some(mut background) = self.background.take() else {
             return Err(BoardFault::InvalidProgram);
         };
         if background.program_id != self.program_id || self.program_len == 0 {
-            self.background = None;
             return Err(BoardFault::InvalidProgram);
         }
 
@@ -2342,6 +2357,7 @@ enum BoardFault {
     InvalidBytecode,
     Hal(HalError),
     Runtime(RuntimeError),
+    Cleanup(RuntimeError),
 }
 
 impl From<ProtocolError> for BoardFault {
@@ -2363,6 +2379,7 @@ impl BoardFault {
                 HalError::InvalidPin | HalError::UnsupportedMode | HalError::ResourceBusy,
             ) => ERROR_INVALID_PROGRAM,
             Self::Hal(HalError::BoardFault) => ERROR_BOARD_FAULT,
+            Self::Cleanup(_) => ERROR_BOARD_FAULT,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => ERROR_INVALID_BYTECODE,
@@ -2390,6 +2407,7 @@ impl BoardFault {
             Self::Hal(HalError::UnsupportedMode) => "unsupported mode",
             Self::Hal(HalError::ResourceBusy) => "resource busy",
             Self::Hal(HalError::BoardFault) => "board fault",
+            Self::Cleanup(_) => "resource cleanup failed",
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => "invalid bytecode",
@@ -2556,6 +2574,7 @@ mod tests {
             token: u32,
             level: Level,
         },
+        GpioClose(u32),
         SleepMs(u16),
         BootloaderReboot,
         StoreProgram {
@@ -2575,6 +2594,8 @@ mod tests {
         event_len: usize,
         capabilities: CapabilitySet,
         supports_bootloader_reboot: bool,
+        gpio_close_count: u8,
+        gpio_close_failures_remaining: u8,
     }
 
     impl FakeHal {
@@ -2586,6 +2607,8 @@ mod tests {
                 event_len: 0,
                 capabilities,
                 supports_bootloader_reboot: false,
+                gpio_close_count: 0,
+                gpio_close_failures_remaining: 0,
             }
         }
 
@@ -2627,8 +2650,15 @@ mod tests {
             Ok(Level::Low)
         }
 
-        fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
+        fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+            self.gpio_close_count = self.gpio_close_count.saturating_add(1);
+            self.push_event(Event::GpioClose(token));
+            if self.gpio_close_failures_remaining > 0 {
+                self.gpio_close_failures_remaining -= 1;
+                Err(HalError::BoardFault)
+            } else {
+                Ok(())
+            }
         }
 
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -2740,6 +2770,26 @@ mod tests {
         )
     }
 
+    fn advertised_max_handles<const MAX_HANDLES: usize>() -> u8 {
+        let mut device: BoardVmDevice<'static, FakeHal, 256, 8, MAX_HANDLES> = BoardVmDevice::new(
+            DeviceDescriptor::blink_mvp("test-board", 0xB04D_1001),
+            FakeHal::new(CapabilitySet::blink_mvp()),
+        );
+        let mut session = HostSession::new();
+        let mut request = [0u8; 96];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        let caps = session.caps_query_frame(&mut request).unwrap();
+        let response_len = device
+            .handle_raw_frame(&request[..caps.len], &mut device_payload, &mut response)
+            .unwrap();
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        decode_caps_report_header(frame.payload)
+            .unwrap()
+            .0
+            .max_handles
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum TestStreamError {
         EndOfInput,
@@ -2826,6 +2876,343 @@ mod tests {
         device
             .handle_raw_frame(request, payload, response)
             .expect("device response")
+    }
+
+    fn upload_blink_program(
+        device: &mut Device,
+        session: &mut HostSession,
+        host_payload: &mut [u8; 128],
+        request: &mut [u8; 192],
+        device_payload: &mut [u8; 256],
+        response: &mut [u8; 320],
+    ) {
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        let module = &module[..module_len];
+        let begin = session
+            .program_begin_frame(DEFAULT_PROGRAM_ID, module, host_payload, request)
+            .unwrap();
+        let response_len = handle(device, &request[..begin.len], device_payload, response);
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::PROGRAM_BEGIN
+        );
+        let chunk = session
+            .program_chunk_frame(DEFAULT_PROGRAM_ID, 0, module, host_payload, request)
+            .unwrap();
+        let response_len = handle(device, &request[..chunk.len], device_payload, response);
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::PROGRAM_CHUNK
+        );
+        let end = session
+            .program_end_frame(DEFAULT_PROGRAM_ID, host_payload, request)
+            .unwrap();
+        let response_len = handle(device, &request[..end.len], device_payload, response);
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::PROGRAM_END
+        );
+    }
+
+    #[test]
+    fn stop_run_and_reboot_fail_closed_when_resource_cleanup_needs_retry() {
+        let mut device = new_device();
+        device.runtime_mut().hal_mut().supports_bootloader_reboot = true;
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::RUN_REPORT
+        );
+        assert!(device.is_background_running());
+
+        // All three command paths must surface a close failure without
+        // restarting work, reporting STOPPED, or requesting a reboot.
+        device.runtime_mut().hal_mut().gpio_close_failures_remaining = 3;
+        let stop = session.stop_frame(&mut request).unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..stop.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        assert_eq!(frame.flags, FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE);
+        assert_eq!(frame.request_id, stop.request_id);
+        let error = decode_error_payload(frame.payload).unwrap();
+        assert_eq!(error.code, ERROR_BOARD_FAULT);
+        assert_eq!(error.request_id, stop.request_id);
+        assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
+        assert!(!device.is_background_running());
+
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        assert_eq!(
+            decode_error_payload(frame.payload).unwrap().code,
+            ERROR_BOARD_FAULT
+        );
+        assert!(!device.is_background_running());
+        assert_eq!(
+            device
+                .hal()
+                .events()
+                .iter()
+                .filter(|event| matches!(event, Some(Event::GpioOpen { .. })))
+                .count(),
+            1
+        );
+
+        let run = session
+            .run_frame(
+                DEFAULT_PROGRAM_ID,
+                RUN_FLAG_BACKGROUND_RUN,
+                100,
+                0,
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        assert_eq!(
+            decode_error_payload(frame.payload).unwrap().code,
+            ERROR_BOARD_FAULT
+        );
+        assert!(!device.is_background_running());
+        assert_eq!(device.poll_background(100).unwrap(), None);
+        assert_eq!(
+            device
+                .hal()
+                .events()
+                .iter()
+                .filter(|event| matches!(event, Some(Event::GpioOpen { .. })))
+                .count(),
+            1,
+            "an unflagged run after failed cleanup must not install a stalled background run"
+        );
+
+        let reboot = session.bootloader_reboot_frame(&mut request).unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..reboot.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        assert_eq!(
+            decode_error_payload(frame.payload).unwrap().code,
+            ERROR_BOARD_FAULT
+        );
+        assert!(!device.take_bootloader_reboot_requested());
+
+        let reset = session.reset_vm_frame(&mut request).unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..reset.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::RESET_VM);
+        assert_eq!(frame.flags, FLAG_IS_RESPONSE);
+        assert_eq!(frame.request_id, reset.request_id);
+        assert!(frame.payload.is_empty());
+        assert_eq!(device.hal().gpio_close_count, 4);
+        assert_eq!(
+            device
+                .hal()
+                .events()
+                .iter()
+                .filter(|event| matches!(event, Some(Event::GpioClose(1))))
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn repeated_same_session_runs_and_stops_release_every_gpio_handle() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+
+        for expected_closes in 1..=20 {
+            let run = session
+                .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+                .unwrap();
+            let response_len = handle(
+                &mut device,
+                &request[..run.len],
+                &mut device_payload,
+                &mut response,
+            );
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            assert_eq!(frame.message_type, MessageType::RUN_REPORT);
+            let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+            decoder.finish().unwrap();
+            assert_eq!(report.open_handles, 1);
+
+            let stop = session.stop_frame(&mut request).unwrap();
+            let response_len = handle(
+                &mut device,
+                &request[..stop.len],
+                &mut device_payload,
+                &mut response,
+            );
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            assert_eq!(frame.message_type, MessageType::RUN_REPORT);
+            let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+            decoder.finish().unwrap();
+            assert_eq!(report.status, RunStatus::Stopped);
+            assert_eq!(report.open_handles, 0);
+            assert_eq!(device.hal().gpio_close_count as usize, expected_closes);
+        }
+        assert!(!device.is_background_running());
+    }
+
+    #[test]
+    fn reset_vm_rejects_reflected_zero_id_and_nonempty_requests_without_side_effects() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::RUN_REPORT
+        );
+        assert!(device.is_background_running());
+
+        let malformed = [
+            Frame {
+                flags: FLAG_IS_RESPONSE,
+                message_type: MessageType::RESET_VM,
+                request_id: 50,
+                payload: &[],
+            },
+            Frame {
+                flags: 0,
+                message_type: MessageType::RESET_VM,
+                request_id: 0,
+                payload: &[],
+            },
+            Frame {
+                flags: 0,
+                message_type: MessageType::RESET_VM,
+                request_id: 51,
+                payload: &[1],
+            },
+        ];
+        let mut malformed_frame = [0u8; 64];
+        for request_frame in malformed {
+            let request_len = encode_frame(&request_frame, &mut malformed_frame).unwrap();
+            let response_len = handle(
+                &mut device,
+                &malformed_frame[..request_len],
+                &mut device_payload,
+                &mut response,
+            );
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            assert_eq!(frame.message_type, MessageType::ERROR);
+            assert_eq!(
+                decode_error_payload(frame.payload).unwrap().code,
+                ERROR_INVALID_FRAME
+            );
+            assert_eq!(device.hal().gpio_close_count, 0);
+            assert!(device.is_background_running());
+        }
+
+        let stop = session.stop_frame(&mut request).unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..stop.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::RUN_REPORT
+        );
+        assert_eq!(device.hal().gpio_close_count, 1);
     }
 
     #[test]
@@ -3005,6 +3392,15 @@ mod tests {
         }
         decoder.finish().unwrap();
         assert!(found_store);
+    }
+
+    #[test]
+    fn descriptor_caps_saturate_to_the_handle_index_and_count_width() {
+        assert_eq!(advertised_max_handles::<0>(), 0);
+        assert_eq!(advertised_max_handles::<1>(), 1);
+        assert_eq!(advertised_max_handles::<255>(), 255);
+        assert_eq!(advertised_max_handles::<256>(), 255);
+        assert_eq!(advertised_max_handles::<257>(), 255);
     }
 
     #[test]

@@ -20,3 +20,8 @@ Background `RUN` requests are scheduled into a resumable VM cursor and execute a
 bounded instruction slice before returning `RUN_REPORT`. Firmware can call
 `poll_background()` between transport events to continue the active program
 without making the protocol server disappear behind a long-running bytecode loop.
+
+`STOP`, `RESET_VM`, program replacement, reboot, and reset-before-run propagate
+runtime cleanup failures as error responses. A failed reset does not report
+`STOPPED`, start another run, or request reboot; background work is cleared and
+the runtime can retry the retained HAL resources on a later reset.
