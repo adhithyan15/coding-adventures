@@ -5,6 +5,7 @@ go 1.26
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-authority-page v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-authority v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-publication-plan v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record-page v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-owners v0.0.0
@@ -13,6 +14,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-record v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-layout v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-record-slot v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-slot-reader v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/nand-block-erase-cuts v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/nand-page-program-cuts v0.0.0
 )
@@ -26,7 +28,6 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-evacuation-plan v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-fences v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-record-reader v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-slot-reader v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-protected-erase-intent v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-read-faults v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-retirement-controller v0.0.0 // indirect
@@ -35,6 +36,7 @@ require (
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-mount v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-selection v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-captured-mount v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-suffix-scan v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-intent-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-intent-selector v0.0.0
@@ -126,3 +128,7 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-evacuation
 replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-read-faults => ../ftl-read-faults
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/nand-factory-bad-blocks => ../nand-factory-bad-blocks
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-captured-mount => ../ftl-checkpoint-captured-mount
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-publication-plan => ../ftl-checkpoint-bank-publication-plan

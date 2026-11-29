@@ -26,6 +26,20 @@ CASES = [
         "bank := ftlcheckpointlayout.BankA",
         "bank := ftlcheckpointlayout.Bank(mounted.Authority.Bank)",
     ),
+    (
+        "captured-leading-bank",
+        "TestCleanCapturedSuccessorUsesMountedBankForLeadingWearControl",
+        "captured leading bank/wear binding",
+        "selectedBank := ftlcheckpointlayout.Bank(captured.Mounted.Authority.Bank)",
+        "selectedBank := ftlcheckpointlayout.Bank(1 - captured.Mounted.Authority.Bank)",
+    ),
+    (
+        "captured-wear-not-default",
+        "TestCleanCapturedSuccessorUsesObservedWearControl",
+        "must use nonzero captured leading-block wear",
+        "PredecessorLeadErases: media.Blocks[int(leadingBlock)].CompletedErases,",
+        "PredecessorLeadErases: media.Blocks[7].CompletedErases + 0*media.Blocks[int(leadingBlock)].CompletedErases,",
+    ),
 ]
 
 
