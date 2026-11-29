@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-wal-frontier-reopen",
+  "capabilities": [],
+  "justification": "This package orchestrates already-admitted recovery stages through the sequential block device contract."
+}
