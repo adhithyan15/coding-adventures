@@ -49,17 +49,26 @@ syntax:
 | Field | Rule |
 |---|---|
 | `id` | Stable ASCII identifier matching `[A-Z][A-Z0-9_-]*`, unique in the file. |
-| `operation` | One of `crc16`, `frame`, `hello`, or `ping`. This names the decode boundary being tested. |
+| `operation` | One of `crc16`, `raw`, `frame`, `hello`, `hello_ack`, `capability`, `caps_header`, `program_begin`, `program_chunk`, `program_end`, `run_request`, `run_report_header`, `store_program`, `error`, `ping`, `pong`, or `value`. This names the decode boundary being tested. |
 | `input_hex` | Lowercase, even-length hexadecimal bytes. `-` means the empty byte sequence. |
-| `expected` | `crc16=<4 lowercase hex digits>`, `error=<stable category>`, or an operation-specific accepted value below. |
+| `expected` | `crc16=<4 lowercase hex digits>`, `error=<stable category>`, `round_trip`, or an operation-specific accepted value below. |
 
 Accepted values are:
 
 ```
+raw=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->
 frame=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->
 hello=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<min-version>,<max-version>,<host-name-hex-or->,<nonce-u32-decimal>
 ping=v<version>,<flags>,<message-type>,<request-id>,<payload-hex-or->,<nonce-u32-decimal>
 ```
+
+Payload operations use `round_trip` for accepted input. A consumer decodes the
+payload using the named BVM01 operation, checks its semantic fields, re-encodes
+the typed value, and requires byte-for-byte equality with `input_hex`. The
+`caps_header` and `run_report_header` operations cover the header APIs; their
+valid vectors have zero trailing array elements so the API's returned decoder
+is also checked for the expected remaining-byte count. The `value` operation
+covers each tagged value variant as an independent vector.
 
 Error categories are language-neutral snake-case names matching the protocol
 layer that returned them: `input_too_short`, `missing_terminator`, `invalid_cobs`,
@@ -74,8 +83,8 @@ protocol version is prefixed by literal `v`. Message payload strings are
 compared as their UTF-8 bytes and represented as lowercase hexadecimal; this
 keeps the TSV unambiguous for empty strings, delimiters, and non-ASCII text.
 Rows with an `error=` expectation call exactly the named operation: for example,
-wire truncation is tested by `frame`, while invalid UTF-8 inside a valid HELLO
-frame is tested by `hello` and expects `error=invalid_utf8`.
+raw-frame truncation is tested by `raw`, missing COBS delimiter by `frame`, and
+invalid UTF-8 inside a valid HELLO frame by `hello` with `error=invalid_utf8`.
 
 ## Required Slice 1 Vectors
 
@@ -90,11 +99,20 @@ The fixture must include:
 - Every strict prefix of each valid wire frame, with the exact error category
   from the selected API stage (`input_too_short` for empty wire input;
   otherwise `missing_terminator` when the zero delimiter is absent).
+- Every strict prefix of the valid HELLO and PING raw frames, including CRC;
+  categories are `input_too_short` below the raw decoder's minimum frame size
+  and `bad_crc` where a truncated prefix no longer carries its original CRC.
 - Unsupported protocol version, reserved flags, truncated and overflowing
   ULEB, declared/actual payload-length mismatch, CRC mismatch, zero COBS code,
   truncated COBS block, and invalid UTF-8 in a HELLO name.
 - At least one payload decode truncation in HELLO and one invalid PING payload
   length, each tested at the payload decoder boundary.
+- Round trips for HELLO_ACK, a capability descriptor and CAPS_REPORT header,
+  PROGRAM_BEGIN/CHUNK/END, RUN request and report header, STORE_PROGRAM,
+  ERROR, PONG, and all nine tagged `Value` variants.
+- Applicable malformed payload boundaries for every operation: short fixed
+  fields, truncated ULEB or byte arrays, invalid UTF-8 and trailing bytes;
+  invalid enum, boolean, run flags, and boot policy values.
 
 The corpus records existing BVM01/Rust behavior. It does not add canonicality
 rules that BVM01 does not require (such as rejecting accepted non-minimal ULEB
