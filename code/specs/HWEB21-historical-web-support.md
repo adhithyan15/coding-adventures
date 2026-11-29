@@ -1,0 +1,159 @@
+# HWEB21 — historical Web support and reading path
+
+This map connects the historical profiles to their runnable library targets
+and to adjacent tools that can host later work. Read [HWEB00](HWEB00-historical-web.md)
+for the profile contract, then use the package links below to inspect an
+implementation. Eighteen independent libraries implement HWEB00's `http-0.9`
+and `html-tags-1992` profiles and replay the shared vectors. Their package
+READMEs identify the local verification route. The repository's layered
+validation guidance is [VER27](VER27-layered-validation-roadmap.md) and
+[VER-BACKLOG](VER-BACKLOG.md); Python's bounded assurance contract is
+[HWEB01](HWEB01-historical-web-assurance.md).
+
+## History in order
+
+1. **1991 — HTTP/0.9.** The CERN description records a simple `GET` request
+   line and a response body delimited by connection close. HWEB00 consumes and
+   emits request and completed-response bytes in memory.
+   [Original HTTP as defined in 1991](https://www.w3.org/Protocols/HTTP/AsImplemented.html)
+2. **November 3, 1992 — HTML Tags archive.** The W3C history snapshot documents
+   SGML-era HTML, including omitted list-item end tags. HWEB00's
+   `html-tags-1992` profile implements its selected vocabulary and deterministic
+   recovery rules. The date identifies the archive, not an IETF standard.
+   [Archived Tags](https://www.w3.org/History/19921103-hypertext/hypertext/WWW/MarkUp/Tags.html)
+3. **November 1995 — HTML 2.0, RFC 1866.** This was the first IETF HTML
+   specification. HWEB06 implements a Python `P`/`H1` text-paragraph slice,
+   including the optional paragraph end tag defined in RFC 1866.
+   [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866)
+4. **May 1996 — HTTP/1.0, RFC 1945.** RFC 1945 is an Informational RFC that
+   records HTTP/1.0 already in use. HWEB08 is a Python-only request-line
+   profile for one request line; headers and message bodies are later stages.
+   [RFC 1945](https://www.rfc-editor.org/rfc/rfc1945)
+
+SGML is the framework for defining markup languages. The 1992 HTML archive and
+HTML 2.0 use SGML-era declarations, entities, and optional-tag rules; HWEB00 and
+HWEB06 model selected profile rules. See [the archived SGML notes](https://www.w3.org/History/19921103-hypertext/hypertext/WWW/MarkUp/SGML.html).
+
+XML 1.0 defines a later restricted syntax with case-sensitive names and
+explicit matching end tags, available for comparison in XML01. See [the XML
+1.0 Recommendation](https://www.w3.org/TR/1998/REC-xml-19980210).
+
+## A runnable HTML comparison
+
+From the repository root, the Python reference produces different trees for
+the same paragraph-looking input. HWEB00 treats each `P` as an empty marker;
+HWEB06 creates text-bearing paragraphs and uses the next `P` to close the
+previous one.
+
+```sh
+PYTHONPATH=code/packages/python/historical-web/src python3 - <<'PY'
+from historical_web import parse_html2_paragraphs_1995, parse_html_tags_1992
+
+source = "<P>One<P>Two"
+print("HWEB00", repr(parse_html_tags_1992(source)))
+print("HWEB06", repr(parse_html2_paragraphs_1995(source)))
+PY
+```
+
+Expected output:
+
+```text
+HWEB00 [Element(tag='p', attributes={}, children=[]), 'One', Element(tag='p', attributes={}, children=[]), 'Two']
+HWEB06 [Element(tag='p', attributes={}, children=['One']), Element(tag='p', attributes={}, children=['Two'])]
+```
+
+XML requires explicit closure. The XML01 crate test
+[`test_decimal_char_ref`](../packages/rust/xml-parser/src/lib.rs) checks
+`<p>&#65;&#66;</p>` becomes `AB`; `test_hex_char_ref` checks numeric
+hexadecimal references, and `test_unclosed_element_is_error` rejects a missing
+end tag. The equivalent element example
+`<?xml version="1.0"?><note>One&amp;&#65;</note>` parses with root `note` and
+text `One&A`; a missing `</note>` is an error:
+
+```rust
+use coding_adventures_xml_parser::parse_xml;
+
+fn main() {
+    let doc = parse_xml(r#"<?xml version="1.0"?><note>One&amp;&#65;</note>"#).unwrap();
+    println!("version={:?} root={} text={}", doc.version.as_deref(), doc.root.local_name, doc.root.text_content());
+    assert!(parse_xml("<note>One&amp;&#65;").is_err());
+}
+```
+
+Expected output:
+
+```text
+version=Some("1.0") root=note text=One&A
+```
+
+XML01 also supports comments, CDATA, processing instructions,
+namespace resolution, five predefined named entities and decimal/hex numeric
+references. Its entity vocabulary is the five predefined names plus numeric
+references; the parser has no DTD input. Its XML lexer currently
+drops whitespace immediately after an entity in mixed content: `a &amp; b`
+becomes `a &b`; whitespace inside a single text run is preserved. See
+[XML01](XML01-xml-parser.md) for the grammar and limits.
+
+## Verified independent HWEB00 library targets
+
+The shared HWEB00 corpus is
+[`historical-web-v1/vectors.json`](fixtures/historical-web-v1/vectors.json).
+The request-line and HTML 2.0 additions have separate, currently Python-only
+corpora: [`historical-web-http10-request-line-v1/vectors.json`](fixtures/historical-web-http10-request-line-v1/vectors.json)
+and [`historical-web-html2-paragraphs-v1/vectors.json`](fixtures/historical-web-html2-paragraphs-v1/vectors.json).
+Each HWEB00 port below has its own implementation and replays the shared
+vectors.
+
+| Language | Package README | HWEB profile/spec |
+| --- | --- | --- |
+| Python reference | [python/historical-web](../packages/python/historical-web/README.md) | [HWEB00](HWEB00-historical-web.md), [HWEB01 assurance](HWEB01-historical-web-assurance.md) |
+| Go | [go/historical-web](../packages/go/historical-web/README.md) | [HWEB02](HWEB02-historical-web-go.md) |
+| Rust | [rust/historical-web](../packages/rust/historical-web/README.md) | [HWEB03](HWEB03-historical-web-rust.md) |
+| TypeScript | [typescript/historical-web](../packages/typescript/historical-web/README.md) | [HWEB04](HWEB04-historical-web-typescript.md) |
+| Ruby | [ruby/historical_web](../packages/ruby/historical_web/README.md) | [HWEB05](HWEB05-historical-web-ruby.md) |
+| C | [c/historical-web](../packages/c/historical-web/README.md) | [HWEB07](HWEB07-historical-web-c.md) |
+| C++ | [cpp/historical-web](../packages/cpp/historical-web/README.md) | [HWEB09](HWEB09-historical-web-cpp.md) |
+| C# | [csharp/historical-web](../packages/csharp/historical-web/README.md) | [HWEB10](HWEB10-historical-web-csharp.md) |
+| F# | [fsharp/historical-web](../packages/fsharp/historical-web/README.md) | [HWEB11](HWEB11-historical-web-fsharp.md) |
+| Java | [java/historical-web](../packages/java/historical-web/README.md) | [HWEB12](HWEB12-historical-web-java.md) |
+| Kotlin | [kotlin/historical-web](../packages/kotlin/historical-web/README.md) | [HWEB13](HWEB13-historical-web-kotlin.md) |
+| Perl | [perl/historical-web](../packages/perl/historical-web/README.md) | [HWEB14](HWEB14-historical-web-perl.md) |
+| Lua | [lua/historical_web](../packages/lua/historical_web/README.md) | [HWEB15](HWEB15-historical-web-lua.md) |
+| Elixir | [elixir/historical_web](../packages/elixir/historical_web/README.md) | [HWEB16](HWEB16-historical-web-elixir.md) |
+| Dart | [dart/historical-web](../packages/dart/historical-web/README.md) | [HWEB17](HWEB17-historical-web-dart.md) |
+| Haskell | [haskell/historical-web](../packages/haskell/historical-web/README.md) | [HWEB18](HWEB18-historical-web-haskell.md) |
+| Swift | [swift/historical-web](../packages/swift/historical-web/README.md) | [HWEB19](HWEB19-historical-web-swift.md) |
+| OCaml | [ocaml/historical-web](../packages/ocaml/historical-web/README.md) | [HWEB20](HWEB20-historical-web-ocaml.md) |
+
+HWEB06 and HWEB08 are separate Python profiles. Their implementations are
+[`html2_paragraphs_1995.py`](../packages/python/historical-web/src/historical_web/html2_paragraphs_1995.py)
+and [`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py),
+with contracts in [HWEB06](HWEB06-html2-paragraph-slice.md) and
+[HWEB08](HWEB08-http10-request-line.md). HWEB06 accepts simple `P` and `H1`
+tags with text content and the optional paragraph end tag; HWEB08 accepts a
+closed method and ASCII path subset on one exact HTTP/1.0 request line. The
+18-language matrix above covers HWEB00; HWEB06 and HWEB08 remain Python-only.
+
+## Other host targets and bounded next steps
+
+The four targets below have distinct readiness levels alongside the completed
+HWEB00 library ports.
+
+| Target | Reusable surface and current evidence | Smallest next step |
+| --- | --- | --- |
+| **Mosaic UI DSL** | [UI00](UI00-mosaic.md) and [`mosaic-compile`](../packages/rust/mosaic-compile/README.md) describe a compile-time UI component language that emits platform code. | Keep the UI component target separate from browser parsing. |
+| **Go Starlark** | [`starlark-interpreter`](../packages/go/starlark-interpreter/README.md) executes source through lexer, parser, compiler and VM; [`library-rules`](../packages/starlark/library-rules/README.md) is loaded by the Go build tool. Scratch preflight ran byte-list operations for HTTP work. It observed indexed assignment, append and dict updates not persisting; nested calls panicked; Unicode string indexing returned encoded byte values. The host retains dispatch traces, has a recursion limit, and has no identified work budget. | Add a host fixture runner and explicit input/work bounds for a byte-list HTTP slice. Before HTML work, resolve mutation, nested-call and text handling behavior. |
+| **Twig on Rust VM** | [`twig-vm`](../packages/rust/twig-vm/README.md) exposes `TwigVM::run`; scratch execution proved source-level numeric lists, recursion, comparisons, `map`, and `cons` result construction. Typed string operations count/index UTF-8 bytes. The evaluator caps a run at `2^25` instructions and 131,072 dispatch frames; HOF lists cap at `2^25` elements. The CLI bounds each source file to 1 MiB. Runtime list/string backing storage is not collected. | Start with a bounded byte-oriented HTTP slice. HTML work needs explicit UTF-8 decoding and allocation bounds. |
+| **WebAssembly** | [`xml-lexer-wasm`](../packages/wasm/xml-lexer/README.md) wraps the Rust XML lexer and emits tokens as JSON. The Rust [`wasm-runtime`](../packages/rust/wasm-runtime/README.md) provides an existing host for Wasm modules. | Wrap Rust HWEB03 with a small wasm32 API and replay shared vectors through the Rust Wasm runtime or a browser host. This exercises a hosted artifact of the Rust library. |
+
+The repository's UI DSL and NCSA Mosaic-era browser tooling are separate
+projects. For the historical browser, [`html-lexer`](../packages/rust/html-lexer/README.md)
+has executable HTML1 state-machine fixtures specified by [TE04](TE04-html1.0-lexer.md).
+[TE05](TE05-html1.0-parser.md) specifies a tree builder; a dedicated TE05
+parser target is planned. The existing [`html-parser`](../packages/rust/html-parser/README.md)
+implements Venture's modern browser rules.
+
+Next historical changes stay in small, versioned profiles: extend the HTML
+track with individually scoped RFC 1866/SGML rules, and specify HTTP/1.0 status
+lines, headers, and body framing in separate steps. Host feasibility findings
+above come from bounded scratch runs and guide the next implementation step.
