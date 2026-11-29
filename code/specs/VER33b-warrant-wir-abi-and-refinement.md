@@ -163,14 +163,23 @@ this document does not erase those behaviors by observing only a convenient retu
 
 A source-equivalence goal requires kernel-side semantics for the full artifact and unit,
 export map, supported profiles, and actual source types. For every supported profile and
-every `SourceParams(S,e)` value, it proves that the source export maps to the bound `(P,e)`
-and satisfies `Refines_B` without shrinking the domain.
+every `SourceParams(S,e)` value, it must establish actual source behavior and its link to
+the model. It has one of two routes:
 
-Matching function text or a matching function name is insufficient. Changing the crate or
-artifact digest, selected export, source signature, or build profile invalidates the
-source-side evidence even if the function body is byte-for-byte unchanged. A source-level
-goal may not silently replace a `u16` or `int` argument with `U8`, or report the narrower
-Warrant model domain as the quantified domain.
+1. For a finite source domain, run the actual selected source export under every supported
+   profile and input to a finite terminal observation, and check that observation directly
+   against `Matches_B` and the model result.
+2. Prove a kernel-checked simulation between source execution and the exact bound WIR
+   program/entry `(P,e)`. The simulation must prove source termination for every supported
+   profile and input, and preserve the terminal status, exact returned value, or approved
+   trap site and fixed context. It must account for divergence and cannot be partial
+   correctness that holds only if the source happens to terminate.
+
+The WIR program must also satisfy `Refines_B` over the complete domain. Matching names,
+exports and signatures are necessary but insufficient: a changed source branch can leave
+them intact while invalidating the source link. Artifact, export, signature or profile
+changes invalidate source evidence. No `u16`/`int` to `U8` narrowing or smaller Warrant
+domain is allowed.
 
 For A3-WIR evidence, the source-to-WIR step remains unproved. A WIR-only `Refines_B` result
 must be labeled as WIR-level and bound to the exact WIR program digest. It must not be
@@ -179,19 +188,19 @@ trap site. See VER25b and VER33 §8.2.
 
 ## 7. Measure models and fuel
 
-A model function whose meaning depends on measured recursion is admissible as a consumed
-model only when the exact `.total` and `.mono` theorems for that function have both been
-kernel-checked in the compatible signed base for the goal. This condition applies
-transitively to every measure-defined function in the consumed model's dependency
-footprint. A caller may not rely on a transitive measure model merely because another
-function's theorem was checked.
+Before a permitted consumer may use a measure-defined function, exact `.total` and `.mono`
+proofs are required for every transitive measure dependency, kernel-checked against the
+same compatible signed base. Bind each proof to its model digest, measure, fuel function,
+expected theorem type and dependency footprint; a matching name is insufficient.
 
-The proof must bind the exact model definition, measure expression, generated fuel
-function, and theorem types. A theorem with the right name but the wrong model digest,
-measure, fuel function, or type does not discharge the condition. The `.total` theorem
-establishes that the selected measure fuel yields `some v`; `.mono` establishes that more
-fuel preserves that result. Both are required to interpret the model as a value rather
-than an optional, fuel-dependent computation.
+These theorem prerequisites do not change VER33 §4.1: measured recursion remains A2-only,
+the first slice refuses calls to a measure model from other models, and this document does
+not make measure models eligible for source refinement or recursive callees. `.total` and
+`.mono` are prerequisites for later permitted consumers, not new call edges or a removal of
+the existing test-generation restrictions.
+
+`.total` proves selected fuel yields `some v`; `.mono` proves more fuel preserves it. Both
+are needed to interpret the model as a value rather than a fuel-dependent computation.
 
 Fuel exhaustion is represented as `None` by VER33 §5.5 and remains distinct from every
 model result, including `Err(e)`, `None` as a nested payload, and any approved panic. A
@@ -217,7 +226,6 @@ semantic acceptance conditions; negative rows must fail closed.
 | Case | Required result |
 |---|---|
 | `nand_gate(1,1) = Ok(0)` from the model's `Result<Int,GateError>` to declared integer ABI return `0` | Accept the exact integer encoding; do not reinterpret the model's `Result` as a Boolean. |
-| A `Bool` model value under a declared Bool ABI | Accept only exact Bool encoding; conversion to integer needs a named canonical ABI rule. |
 | `nand_gate(...)=Err(INVALID_INPUT)` at the approved `validate_bit` `a` or `b` call context | Accept only when the descriptor binds that exact artifact, profile, export, static call-context identity, and message. |
 | `Ok(None)` or `Ok(Err(e))` with an outer `panic_to_error` and nested payload | Encode `None` / `Err(e)` as payload constructors; never as a panic. |
 | Model `Ok(256)` with host `u8` payload | Reject both `ret 0` truncation and trap matching. |
@@ -226,26 +234,17 @@ semantic acceptance conditions; negative rows must fail closed.
 | Host `u16` / `int` value 256 narrowed to model `U8` | Refinement fails over the full target domain; no downcast or subset claim. |
 | Measure dependency with `.total` only, `.mono` only, wrong theorem type, or a fuel default | Refuse the consumed model or fail the goal. |
 | Same function text under different crate/artifact, export, or profile | Source evidence does not transfer; re-establish the whole source link. |
+| Matching export and signature, but source branch behavior differs from bound WIR branch | WIR may refine the model; reject A3-source unless source execution or the total, terminal-observation-preserving simulation is proved. |
 | Unsigned fixture, other signed base, ABI descriptor, or subject artifact | Cannot authenticate or compose as evidence for the selected signed subject. |
 
-The NAND positive cases above describe ABI matching only; they do not assert that any
-current NAND source has a completed certificate or source-level link. VER32's E1–E8 signed
-base and proof-side rules remain authoritative for identity, signatures and proof
-composition.
+These NAND rows describe ABI matching only, not completed source evidence. VER32 E1–E8
+remains authoritative for signed identity and proof composition.
 
 ## 9. Evidence and compatibility limits
 
-All evidence is scoped by exact identities: model digest, descriptor digest, WIR program
-digest, selected function and profile, and—at source level—whole artifact and export-map
-digest. A change to any such input requires a new check. A test fixture or unsigned
-manifest may exercise the acceptance table but cannot satisfy the signed evidence chain.
-
-This specification preserves VER33's pure K0 models and the existing test-only A0/A1
-routes. It adds no requirement to regenerate code and does not upgrade a rung by itself.
-A3-WIR remains limited by open WIR semantics/lowering ids; source-level equivalence remains
-blocked until its source grammar, whole-unit and typed-domain evidence is delivered.
-
-No certificate fields, canonical byte encoding, signature payload, status enum extension,
-or ADL grammar production is defined here. ADL-020.2 may specify how certificates carry
-these already-defined bindings, subject to VER32's exact signed bytes and the independent
-review of any new serialization.
+Evidence binds the exact model, descriptor, WIR digest, entry and profile; source evidence
+also binds the whole artifact and export map. Fixtures exercise this spec but do not
+satisfy signatures. The change preserves pure K0 and A0/A1 routes, upgrades no rung, and
+leaves A3-WIR/source gates open as VER33 states. No certificate bytes, signature payload,
+status extension or grammar production is specified; ADL-020.2 may define serialization
+for these bindings subject to VER32 and independent review.
