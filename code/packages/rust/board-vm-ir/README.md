@@ -5,6 +5,11 @@ Portable bytecode decoding and validation for the Board VM runtime.
 This crate intentionally stays `no_std` and allocation-free so firmware targets
 can use the same instruction decoder as host-side tests and tools.
 
+Module `code_len` and `const_len` fields are decoded as `u32` ULEB128 values,
+then checked for representability as the target's `usize` before range
+arithmetic or slicing. An unrepresentable length returns
+`ModuleError::LengthOutOfBounds` without truncation.
+
 `collect_required_capabilities` scans decoded calls into a caller-provided slice
 without allocation. Host frontends and eject tooling can use it to attach a
 module's capability requirements to target-independent artifacts before a
