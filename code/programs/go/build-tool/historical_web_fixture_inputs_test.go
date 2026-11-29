@@ -40,10 +40,11 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		{Name: "lua/historical_web", Language: "lua"},
 		{Name: "lua/test_bootstrap", Language: "lua"},
 		{Name: "elixir/historical_web", Language: "elixir"},
+		{Name: "haskell/historical-web", Language: "haskell"},
 		{Name: "dart/historical-web", Language: "dart"},
 	}
 	selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "all")
-	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true, "rust/historical-web": true, "typescript/historical-web": true, "ruby/historical_web": true, "c/historical-web": true, "cpp/historical-web": true, "csharp/historical-web": true, "fsharp/historical-web": true, "java/historical-web": true, "kotlin/historical-web": true, "perl/historical-web": true, "lua/historical_web": true, "elixir/historical_web": true, "dart/historical-web": true}) {
+	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true, "rust/historical-web": true, "typescript/historical-web": true, "ruby/historical_web": true, "c/historical-web": true, "cpp/historical-web": true, "csharp/historical-web": true, "fsharp/historical-web": true, "java/historical-web": true, "kotlin/historical-web": true, "perl/historical-web": true, "lua/historical_web": true, "elixir/historical_web": true, "haskell/historical-web": true, "dart/historical-web": true}) {
 		t.Fatalf("vector selection = %v, err %v; want all historical-web packages", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
@@ -155,6 +156,7 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	packages[25].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/historical_web"))
 	packages[26].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/lua/test_bootstrap"))
 	packages[27].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/elixir/historical_web"))
+	packages[28].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/haskell/historical-web"))
 	packages[len(packages)-1].Path = filepath.Join(checkout, filepath.FromSlash("code/packages/dart/historical-web"))
 	graph, err := buildKilnLegacyGraph(packages, checkout)
 	if err != nil {
