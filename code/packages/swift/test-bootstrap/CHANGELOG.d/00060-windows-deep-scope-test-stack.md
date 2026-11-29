@@ -1,0 +1,1 @@
+- Run the 6,000-level scope-cap stress assertion on a dedicated 32 MiB-stack worker so Windows host stack limits do not prevent the test body and crash-report assertions from running. Production `Handle` behavior is unchanged.
