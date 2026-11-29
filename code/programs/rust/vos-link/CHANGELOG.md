@@ -4,6 +4,12 @@ All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Fixed (VOS-D162, evidence-manifest path safety)
+
+- `check-component` now validates the full parent chain of `evidence/test-manifest.json`, including Windows reparse points, before CC08 reads it.
+- `gen-build` replaces shell `rm`/`del` with the fixed-target `vos-link clear-evidence .` command in both BUILD variants. The command only removes the component's manifest and is safe when the parent or file is missing.
+- Added CLI coverage for the fixed target and parent-link CC08 coverage; generated BUILD assertions now require the safe cleanup command.
+
 ### Changed (VOS-D163)
 
 - Generated full positive evidence, filtered sabotage, and tolerance-script commands use the command-scoped Cargo test profile `--config profile.test.opt-level=3` in both BUILD templates. Unit, behavior, doc, and coverage commands retain their existing profiles; the test profile's default debug assertions and overflow checks remain enabled.

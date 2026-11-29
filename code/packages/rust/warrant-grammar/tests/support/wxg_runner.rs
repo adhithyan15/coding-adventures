@@ -22,7 +22,10 @@ pub struct RunResult {
 /// The message of a failed outcome (empty for a pass).
 pub fn message(o: &Outcome) -> String {
     match &o.verdict {
-        coding_adventures_test_bootstrap::Verdict::Fail { failure_id, message } => format!("{failure_id}: {message}"),
+        coding_adventures_test_bootstrap::Verdict::Fail {
+            failure_id,
+            message,
+        } => format!("{failure_id}: {message}"),
         coding_adventures_test_bootstrap::Verdict::Pass => String::new(),
     }
 }
@@ -38,7 +41,10 @@ pub fn run_once() -> &'static RunResult {
             .run_recorded(&Options::default(), &mut tap)
             .expect("the suite runs");
         std::panic::set_hook(previous);
-        let out = std::env::temp_dir().join(format!("wxg_manifest_{}.json", std::process::id()));
+        let out = std::env::temp_dir()
+            .canonicalize()
+            .expect("canonical temp directory")
+            .join(format!("wxg_manifest_{}.json", std::process::id()));
         std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
         harness::write_manifest_for(&outcomes);
         std::env::remove_var("WARRANT_EVIDENCE_OUT");
