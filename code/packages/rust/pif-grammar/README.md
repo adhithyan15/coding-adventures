@@ -18,13 +18,32 @@ assert!(lex("nstr 1  0 \"a\"\n").is_err()); // a doubled space is a lexical erro
 
 ## Tests
 
-`cargo test -p coding_adventures_pif_grammar` runs `tests/pif_grammar.rs`. The
-VER32 section 4.6 worked example lives in `tests/fixtures/worked-example.pif`;
-a test extracts the block from the spec and fails if the fixture has drifted.
+`cargo test -p coding_adventures_pif_grammar` runs both the grammar contract
+tests and `tests/pif_oracle.rs`. The VER32 section 4.6 worked example lives in
+`tests/fixtures/worked-example.pif`; a test extracts the block from the spec
+and fails if the fixture has drifted.
 
-## Where it fits
+## PIF-007 oracle preparation
 
-This is the grammar side of the Q1 differential (VER32 5.2, PIF-007): the
-hand-written trusted reader (PIF-002) and a grammar-driven parser must accept
-the same language. This crate is untrusted test infrastructure; it is not the
-reader.
+`tests/pif_oracle.rs` is the **PIF-007a preparation slice**. It translates a
+deliberately small grammar-AST subset into independent dense name, level, and
+expression tables and an ordered declaration-call IR, then replays that IR
+through the public kernel `Environment` API. Its golden IR is hand-written.
+It does not invoke or inspect the PIF reader, and its expected calls are not
+derived from a final environment.
+
+This is not a reader differential and provides no reader-parity or correctness
+evidence. It currently covers string-component names, the predefined zero
+universe, `Sort 0`, zero-universe constants, and axiom/definition/theorem/opaque
+declarations with no universe parameters. Goal validation returns an explicit
+coverage gap, except that ProofSide's goal prohibition is exercised. Other
+expressions, universe records, imports, nonempty features, numeric name
+components, parameterized declarations, inductives, quotients, primitives,
+literals, and projections return `UnsupportedByOracle` or remain outside the
+tested subset. The four file classes have only the rules exercised here; this
+module is not a complete implementation of VER32 class gates.
+
+PIF-007b remains responsible for an independent observation seam immediately
+before actual reader/kernel dispatch, retaining attempted calls even on a
+failed read, and comparing that trace with eligible oracle plans. Neither the
+oracle nor its dev dependency is used by production code or certificate gates.
