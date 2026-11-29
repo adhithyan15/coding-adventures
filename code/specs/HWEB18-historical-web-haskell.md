@@ -58,8 +58,12 @@ nodeAt :: HtmlDocument -> Int -> Maybe HtmlNode
 attributeAt :: HtmlDocument -> Int -> Maybe HtmlAttribute
 ```
 
-HTTP functions operate on strict `ByteString` octets. Returned byte strings are detached values and do not retain a slice of a caller's backing buffer. Encoding accepts a
-nonempty address of printable ASCII octets `0x21..0x7e` and emits exactly
+HTTP functions operate on strict `ByteString` octets. Evaluating a successful
+HTTP call to its outer `Right` constructor forces the copied byte-string
+payload before constructing `Right`; returned bytes do not retain a slice of the
+caller's backing buffer. Response decoding fully forces its returned `String`
+before constructing `Right`. Encoding accepts a nonempty address of printable
+ASCII octets `0x21..0x7e` and emits exactly
 `GET SP address CRLF`. Parsing accepts exactly one `GET SP address` line
 terminated by LF or CRLF and returns its address verbatim. Response decoding
 accepts ASCII octets and preserves every accepted character and line ending;
@@ -77,9 +81,14 @@ before any normalization. A surrogate code point in `0xd800..0xdfff` returns
 CRLF-to-LF conversion. Valid scalar values, including NUL and U+10FFFF, are
 accepted. The returned document is a strict, immutable flat ordered arena:
 `documentNodes` and `documentAttributes` are immutable boxed arrays from the
-GHC boot `array` package, indexed by `Int`, and the exported helpers `nodeAt` and `attributeAt` are total and return
-`Nothing` for every negative or out-of-range index. The module exports these
-helpers alongside the six public types and four profile functions listed above. Node and attribute links are zero-based; absent links use -1. Roots
+GHC boot `array` package, indexed by `Int`. The exported helpers `nodeAt` and
+`attributeAt` are total and return `Nothing` for every negative or out-of-range
+index. Evaluating a successful HTML
+call to its outer `Right` constructor forces every node and attribute array
+element and every stored text, tag, and attribute string, so no lazy payload
+retains the parser state or source array. The module exports these
+helpers alongside the six public types and four profile functions listed above.
+Node and attribute links are zero-based; absent links use -1. Roots
 form a sibling chain in the same order as source. `Nothing` attribute values
 mean valueless attributes and `Just ""` means explicitly empty values.
 

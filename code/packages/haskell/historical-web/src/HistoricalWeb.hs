@@ -16,7 +16,7 @@ import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
 import qualified Data.Sequence as S
 import Data.Sequence (Seq, (|>), (><))
-import Data.Array (Array, (!), bounds, listArray)
+import Data.Array (Array, (!), bounds, elems, listArray)
 import Data.List (foldl')
 
 data HistoricalWebErrorKind = InvalidAddress | InvalidRequest | InvalidResponse | InvalidUnicode
@@ -52,7 +52,7 @@ encodeHttp09Request addr
   | B.null addr = err InvalidAddress Nothing
   | otherwise = case B.findIndex (\b -> b < 0x21 || b > 0x7e) addr of
       Just i -> err InvalidAddress (Just i)
-      Nothing -> Right (B.concat [B.pack [71,69,84,32], addr, B.pack [13,10]])
+      Nothing -> let !wire = B.concat [B.pack [71,69,84,32], addr, B.pack [13,10]] in Right wire
 parseHttp09Request :: ByteString -> Either HistoricalWebError ByteString
 parseHttp09Request wire
   | prefixBad = err InvalidRequest (Just prefixOffset)
@@ -61,7 +61,7 @@ parseHttp09Request wire
   | addressLen <= 0 = err InvalidRequest (Just 4)
   | otherwise = case B.findIndex (\b -> b < 0x21 || b > 0x7e) address of
       Just i -> err InvalidRequest (Just (i + 4))
-      Nothing -> Right (B.copy address)
+      Nothing -> let !result = B.copy address in Right result
   where
     prefix = B.pack [71,69,84,32]
     mismatch = [i | i <- [0 .. min 3 (B.length wire - 1)], B.index wire i /= B.index prefix i]
@@ -73,14 +73,17 @@ parseHttp09Request wire
 decodeHttp09Response :: ByteString -> Either HistoricalWebError String
 decodeHttp09Response body = case B.findIndex (> 0x7f) body of
   Just i -> err InvalidResponse (Just i)
-  Nothing -> Right (map (chr . fromIntegral) (B.unpack body))
+  Nothing -> let !text = forceString (map (chr . fromIntegral) (B.unpack body)) in Right text
 
 -- Internally a boxed array gives constant-time character access. Validation is done
 -- over the original Haskell Char sequence before the CRLF normalization pass.
 parseHtmlTags1992 :: String -> Either HistoricalWebError HtmlDocument
 parseHtmlTags1992 input = case findBad 0 input of
   Just i -> err InvalidUnicode (Just i)
-  Nothing -> let normalized=normalize input in Right (parseArray (listArray (0, length normalized-1) normalized))
+  Nothing ->
+    let normalized = normalize input
+        !document = parseArray (listArray (0, length normalized-1) normalized)
+    in Right document
   where
     findBad !_ [] = Nothing
     findBad !i (c:cs) | let n = ord c, n >= 0xd800 && n <= 0xdfff = Just i
@@ -107,8 +110,27 @@ parseArray s = finish (scan (initial s))
 finish :: P -> HtmlDocument
 finish p =
   let q = flush p
-      ns = listArray (0, S.length (nodes q)-1) [n | BuildNode n <- toListSeq (nodes q)]
-  in HtmlDocument ns (listArray (0, S.length (attrs q)-1) (toListSeq (attrs q))) (roots q) (firstR q)
+      rawNodes = listArray (0, S.length (nodes q)-1) [n | BuildNode n <- toListSeq (nodes q)]
+      rawAttrs = listArray (0, S.length (attrs q)-1) (toListSeq (attrs q))
+      !ns = forceArray forceNode rawNodes
+      !as = forceArray forceAttribute rawAttrs
+  in HtmlDocument ns as (roots q) (firstR q)
+
+forceArray :: (a -> ()) -> Array Int a -> Array Int a
+forceArray forceOne values = foldl' (\() value -> forceOne value) () (elems values) `seq` values
+
+forceOptionalString :: Maybe String -> ()
+forceOptionalString Nothing = ()
+forceOptionalString (Just value) = forceString value `seq` ()
+
+forceNode :: HtmlNode -> ()
+forceNode (HtmlNode kind parentValue firstChild nextSibling tag txt firstAttribute count) =
+  kind `seq` parentValue `seq` firstChild `seq` nextSibling `seq`
+  forceOptionalString tag `seq` forceOptionalString txt `seq`
+  firstAttribute `seq` count `seq` ()
+
+forceAttribute :: HtmlAttribute -> ()
+forceAttribute (HtmlAttribute name value) = forceString name `seq` forceOptionalString value
 toListSeq :: Seq a -> [a]
 toListSeq = foldr (:) []
 ch :: P -> Int -> Char
@@ -169,11 +191,18 @@ maximumMaybe []=Nothing
 maximumMaybe xs=Just (maximum xs)
 addText :: String -> P -> P
 addText [] p=p
-addText t p = let strictText=forceString t; par=parent p in if pending p==[] || pendingParent p==par then p{pending=strictText:pending p,pendingParent=par} else addText strictText (flush p)
+addText t p =
+  let !strictText = forceString t
+      par = parent p
+  in if pending p == [] || pendingParent p == par
+       then p{pending=strictText:pending p,pendingParent=par}
+       else addText strictText (flush p)
 flush :: P -> P
 flush p | null (pending p)=p
-        | otherwise = let text=concat (reverse (pending p)); q=p{pending=[],pendingParent=(-2)}
-                      in fst (addNode HtmlText Nothing (Just text) [] q)
+        | otherwise =
+            let !text = forceString (concat (reverse (pending p)))
+                q = p{pending=[],pendingParent=(-2)}
+            in fst (addNode HtmlText Nothing (Just text) [] q)
 closeAt :: P -> Int -> P
 closeAt p i = go p where
  go q | S.length (stack q) <= i = q
@@ -261,9 +290,9 @@ parseAttrs raw = attrsGo 0 [] []
     goValue fallback i
       | i>=n = (Nothing,fallback)
       | at i=='\'' || at i=='"' = let quote=at i; start=i+1; end=seekQuote quote start
-        in if end>=n then (Nothing,fallback) else (Just (decode (slice start end)),end+1)
+        in if end>=n then (Nothing,fallback) else let !value = decode (slice start end) in (Just value,end+1)
       | otherwise = let end=scanValue i
-        in if end==i then (Nothing,fallback) else (Just (decode (slice i end)),end)
+        in if end==i then (Nothing,fallback) else let !value = decode (slice i end) in (Just value,end)
     seekQuote quote i | i>=n || at i=='<' = n
                       | at i==quote = i
                       | otherwise = seekQuote quote (i+1)
@@ -273,7 +302,7 @@ parseAttrs raw = attrsGo 0 [] []
     attrsGo i seen acc =
       let j=skip i
       in if j==i || j>=n || not (asciiLetter (at j)) then reverse acc else
-         let k=scanName (j+1); name=forceString (map lowerAscii (slice j k)); probe=skip k
+         let k=scanName (j+1); !name=forceString (map lowerAscii (slice j k)); probe=skip k
          in if probe<n && at probe=='=' then
               let (value,end)=goValue k (skip (probe+1))
               in emit name value end seen acc
