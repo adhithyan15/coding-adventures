@@ -41,7 +41,7 @@ def parse_http10_request_head(wire: bytes) -> Http10RequestHead:
         raise TypeError("wire must be an exact built-in bytes value")
 
     line_end = wire.find(_CRLF)
-    if line_end < 0 or line_end > len(wire) - len(_CRLF):
+    if line_end < 0:
         raise ValueError("request head is missing the request-line CRLF")
     request_line_end = line_end + len(_CRLF)
 
