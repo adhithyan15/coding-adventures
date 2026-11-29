@@ -3,6 +3,6 @@ shards when measured weights prove a material wall-time estimate improvement
 within a bounded duplicate-work budget. Small and uncertain plans keep the
 existing single Linux worker; Mac and Windows coverage remains unsharded.
 
-- Fix the native C Windows matrix test fixture to carry its shared plan runner
-  alongside the borrowed plan helper, preserving the existing closure and
-  fail-closed assertions.
+- Fix the native C and C++ Windows matrix test fixtures to carry their shared
+  plan runner alongside the borrowed plan helper, preserving the existing
+  closure and fail-closed assertions.
