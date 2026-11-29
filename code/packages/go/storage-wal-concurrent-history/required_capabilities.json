@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-wal-concurrent-history",
+  "capabilities": [],
+  "justification": "The verification fixture uses only local block-device packages, in-process goroutines, channels, and contexts."
+}
