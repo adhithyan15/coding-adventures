@@ -172,6 +172,8 @@ var (
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
+	virtualDeadlineFixturePath      = "code/specs/fixtures/virtual-deadline-queue-v2/timers.json"
+	virtualDeadlinePythonReplayPath = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
 	goRiscvD05FixtureInputPath      = "code/specs/fixtures/go-riscv-d05-v1/input.json"
 	goRiscvD05FixtureTracePath      = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
 	goRiscvD05FixtureAdapterPath    = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
@@ -733,6 +735,16 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the canonical process-table histories and Python fixture adapter",
 		matches:  isPythonProcessTableFixtureInput,
 		paths:    []string{processTableFixturePath, processTablePythonReplayPath},
+	},
+	// HOS04d: the native Python virtual deadline queue replays only the shared
+	// timer vectors and its fixture-side adapter. The spec and README are not
+	// runtime inputs and do not broaden this selector.
+	{
+		name:     "python/virtual-deadline-queue",
+		language: "python",
+		inputs:   "the canonical virtual deadline vectors and Python fixture adapter",
+		matches:  isPythonVirtualDeadlineQueueFixtureInput,
+		paths:    []string{virtualDeadlineFixturePath, virtualDeadlinePythonReplayPath},
 	},
 	// HOS-ARCH-b/c: the architecture package BUILD validates canonical
 	// architecture profiles, machine-board fixtures, and the RV32I board
@@ -2293,6 +2305,10 @@ func isPythonProcessTableFixtureInput(changed string) bool {
 	return changed == processTableFixturePath || changed == processTablePythonReplayPath
 }
 
+func isPythonVirtualDeadlineQueueFixtureInput(changed string) bool {
+	return changed == virtualDeadlineFixturePath || changed == virtualDeadlinePythonReplayPath
+}
+
 func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
@@ -2337,6 +2353,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "python/process-table" {
 		return []string{processTableFixturePath, processTablePythonReplayPath}
+	}
+	if packageName == "python/virtual-deadline-queue" {
+		return []string{virtualDeadlineFixturePath, virtualDeadlinePythonReplayPath}
 	}
 	if packageName == "typescript/os-architecture-simulator" {
 		return []string{
