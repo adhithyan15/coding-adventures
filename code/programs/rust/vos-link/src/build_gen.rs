@@ -387,16 +387,11 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
     l(format!(
         "cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check {c}"
     ));
-    l("# Lines 6 to 8: the generated suite (exhaustive, property, fuzz) rewrites the evidence manifest.  The old one is removed first, so a".to_string());
-    l("# run that exits 0 without rewriting it leaves no file and fails check-component (CC02), instead of passing on a stale one.".to_string());
-    if windows {
-        l(
-            "if exist evidence\\test-manifest.json del /f /q evidence\\test-manifest.json"
-                .to_string(),
-        );
-    } else {
-        l("rm -f evidence/test-manifest.json".to_string());
-    }
+    l("# Lines 6 to 8: clear the fixed manifest path safely, then run the generated suite (exhaustive, property, fuzz).".to_string());
+    l("# A run that exits 0 without rewriting the manifest leaves no file and fails CC02, instead of passing on stale evidence.".to_string());
+    l(format!(
+        "cargo run -q --manifest-path {vl} -- clear-evidence ."
+    ));
     if !g.excused.is_empty() {
         let sh = if windows { "bash" } else { "sh" };
         l(format!("{sh} {TOLERANCE_SCRIPT}"));
