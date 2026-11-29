@@ -10,6 +10,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/hdd-writeback-cache v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-io v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-layout v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-bank-selection v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-capture v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-quorum v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-record v0.0.0
@@ -24,7 +25,6 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-checkpoint-layout v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-checkpoint-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-data-layout v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-bank-selection v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-page-slot v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-reservation v0.0.0 // indirect

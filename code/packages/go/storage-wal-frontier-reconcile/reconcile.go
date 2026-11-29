@@ -1,4 +1,4 @@
-// Package storagewalfrontierreconcile restores a dissenting frontier page after a quorum read.
+// Package storagewalfrontierreconcile restores dissenting frontier pages after an admitted selection.
 package storagewalfrontierreconcile
 
 import (
@@ -7,6 +7,7 @@ import (
 	blockdevicecontract "github.com/adhithyan15/coding-adventures/code/packages/go/block-device-contract"
 	storagepageio "github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-io"
 	storagepagelayout "github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-layout"
+	storagewalfrontierbankselection "github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-bank-selection"
 	storagewalfrontiercapture "github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-capture"
 	storagewalfrontierquorum "github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-quorum"
 	storagewalfrontierrecord "github.com/adhithyan15/coding-adventures/code/packages/go/storage-wal-frontier-record"
@@ -67,6 +68,69 @@ func Reconcile(device blockdevicecontract.Device, log, data, checkpoint, frontie
 	}
 	if err := pager.Flush(); err != nil {
 		return report, err
+	}
+	report.Confirmed = true
+	return report, nil
+}
+
+// BankReport describes the admitted two-bank selection and any ordered repair.
+// WrittenBlocks is the prefix for LastSlot; ConfirmedRepairs counts only
+// complete page-write barriers that acknowledged.
+type BankReport struct {
+	Observed         storagewalfrontierbankselection.Selection
+	Attempted        bool
+	LastSlot         int64
+	WrittenBlocks    int64
+	ConfirmedRepairs int
+	Confirmed        bool
+}
+
+// ReconcileBank confirms expected against four durable copies, then repairs
+// only dissenting slots in increasing physical order. The caller serializes
+// admission, repair and later effects; after any error it must restart and
+// repeat admission against a durable device view before retrying.
+func ReconcileBank(device blockdevicecontract.Device, log, data, checkpoint, frontier storagepagelayout.Layout, expected storagewalfrontierrecord.Record) (BankReport, error) {
+	observed, err := storagewalfrontiercapture.CaptureBank(device, log, data, checkpoint, frontier, expected.Epoch)
+	if err != nil {
+		return BankReport{}, err
+	}
+	if observed.Record != expected {
+		return BankReport{}, ErrFrontierChanged
+	}
+	report := BankReport{Observed: observed}
+	if observed.Matching == ([4]bool{true, true, true, true}) {
+		report.Confirmed = true
+		return report, nil
+	}
+
+	pager, err := storagepageio.Open(device, frontier)
+	if err != nil {
+		return report, err
+	}
+	span, err := frontier.Span(0)
+	if err != nil {
+		return report, err
+	}
+	frame, err := storagewalfrontierrecord.Encode(observed.Record)
+	if err != nil {
+		return report, err
+	}
+	page := make([]byte, int(span.BytesPerPage))
+	copy(page, frame)
+	for slot, matches := range observed.Matching {
+		if matches {
+			continue
+		}
+		report.Attempted = true
+		report.LastSlot = int64(slot)
+		report.WrittenBlocks, err = pager.WritePage(int64(slot), page)
+		if err != nil {
+			return report, err
+		}
+		if err := pager.Flush(); err != nil {
+			return report, err
+		}
+		report.ConfirmedRepairs++
 	}
 	report.Confirmed = true
 	return report, nil
