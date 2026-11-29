@@ -2,8 +2,6 @@ module github.com/adhithyan15/coding-adventures/code/packages/go/ftl-allocation-
 
 go 1.26
 
-require github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-role-evidence v0.0.0 // indirect
-
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-budget v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-evacuation-plan v0.0.0

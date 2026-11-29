@@ -11,7 +11,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent.parent
 REPO = PACKAGE.parents[3]
 MODULES = (
-    "ftl-erase-budget", "ftl-nand-relocation", "ftl-erase-victim",
+    "ftl-erase-budget", "ftl-erase-role-evidence", "ftl-nand-relocation", "ftl-erase-victim",
     "ftl-evacuation-plan", "ftl-page-map", "nand-block-erase-cuts",
     "nand-page-program-cuts",
 )

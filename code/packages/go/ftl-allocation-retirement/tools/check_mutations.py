@@ -13,6 +13,7 @@ REPO = PACKAGE.parents[3]
 MODULES = (
     "ftl-allocation-retirement",
     "ftl-erase-budget",
+    "ftl-erase-role-evidence",
     "ftl-page-map",
     "nand-factory-bad-blocks",
     "ftl-erase-victim",

@@ -17,6 +17,7 @@ MODULES = (
     "ftl-read-faults",
     "nand-in-service-read-faults",
     "ftl-erase-budget",
+    "ftl-erase-role-evidence",
     "ftl-evacuation-plan",
     "ftl-page-map",
     "nand-factory-bad-blocks",
