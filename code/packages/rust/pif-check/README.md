@@ -80,7 +80,9 @@ continues over it. Digests print as 64 lowercase hex digits.
 
 * **The base must be vetted.** Without `--allow` or `--signoff` the gate refuses (`"ok":false`,
   error `Unvetted`, exit 3) unless `--unsafe-no-allow` is given. The report's top-level
-  `"base_trust"` is `"signed"`, `"allow-listed"` or `"unvetted"`.
+  `"base_trust"` is `"signoff-checked"`, `"allow-listed"` or `"unvetted"`. The standalone CLI
+  checks a supplied sign-off's base environment, goals and aggregate, but does not verify a
+  detached signature or authenticate a signer; it therefore never reports `"signed"`.
 * **A sign-off is complete or refused.** It must carry `base-environment`, at least one `goal`
   line (unique, G3-valid ids) and `goals-sha256`. The report's `"signoff"` object says what was
   checked (`base_environment`, `goals`, `aggregate`: `checked`, `pending` or `absent`).
