@@ -183,13 +183,54 @@
     "candidateLimitCase": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "snapshot", "operation", "error", "snapshotUnchanged"],
+      "required": ["id", "snapshotRecipe", "initialNodeCount", "candidateNodeCount", "operation", "error", "snapshotUnchanged"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
-        "snapshot": { "$ref": "#/$defs/snapshot" },
-        "operation": { "$ref": "#/$defs/operation" },
+        "snapshotRecipe": { "$ref": "#/$defs/candidateLimitSnapshotRecipe" },
+        "initialNodeCount": { "type": "integer", "const": 99999 },
+        "candidateNodeCount": { "type": "integer", "const": 100004 },
+        "operation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "parentPid"],
+          "properties": {
+            "kind": { "const": "create" },
+            "parentPid": { "type": "integer", "const": 1 }
+          }
+        },
         "error": { "const": "E_LIMIT_EXCEEDED" },
         "snapshotUnchanged": { "const": true }
+      }
+    },
+    "candidateLimitSnapshotRecipe": {
+      "description": "A bounded fixture-only recipe. The external adapter expands this declaration to an ordinary canonical snapshot before calling the native implementation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "count", "version", "config", "nextPid", "record"],
+      "properties": {
+        "kind": { "const": "exit-result-null-array" },
+        "count": { "type": "integer", "const": 99987 },
+        "version": { "type": "integer", "const": 1 },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["capacity", "pidLimit"],
+          "properties": {
+            "capacity": { "type": "integer", "const": 2 },
+            "pidLimit": { "type": "integer", "const": 8 }
+          }
+        },
+        "nextPid": { "type": "integer", "const": 2 },
+        "record": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pid", "parentPid", "state"],
+          "properties": {
+            "pid": { "type": "integer", "const": 1 },
+            "parentPid": { "type": "null" },
+            "state": { "type": "string", "const": "exited" }
+          }
+        }
       }
     }
   }

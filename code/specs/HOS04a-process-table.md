@@ -208,6 +208,17 @@ operation whose complete candidate snapshot crosses the shared node bound;
 snapshot exactly. These boundary cases keep error precedence and commit
 atomicity portable without encoding a generated trace as oracle.
 
+To keep the source corpus reviewable, a candidate-limit case uses the
+schema-declared `exit-result-null-array` snapshot recipe instead of spelling
+out a very large literal array. Its external adapter validates the fixed,
+bounded recipe fields before allocation, expands the recipe into the ordinary
+snapshot shape, and passes only that expanded JSON value to the native
+implementation. For the v1 node-bound case, 99,987 null values produce an
+initial snapshot with 99,999 value nodes; `create` adds a record object and
+four fields for 100,004 candidate nodes. The adapter verifies those counts,
+the `E_LIMIT_EXCEEDED` result, and unchanged post-error snapshot. This is a
+fixture encoding rule, not a runtime API or a second expected-state format.
+
 Checkpoint evidence restores the exact expected snapshot with
 `from_snapshot`, executes the suffix from that restored table, and compares
 each effect and snapshot to both the case oracle and the uninterrupted run.

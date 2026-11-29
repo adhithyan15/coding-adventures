@@ -17,11 +17,12 @@ from typing import Any
 
 from process_table import MAX_PID, ProcessTable, ProcessTableError
 
-FIXTURE_SHA256 = "f488fd6ad0b9f0bbe831460fcaf9cf627b68dfa9a369db1f0a5618f12d81c759"
+FIXTURE_SHA256 = "532dccf9f9e9e7bbafaef53d2feedd59b8368d6711dc0281f8eb3dbdac2f5b2d"
 EXPECTED_CASE_COUNT = 7
 EXPECTED_OPERATION_COUNT = 37
 EXPECTED_INVALID_CONFIGS = 11
 EXPECTED_INVALID_SNAPSHOTS = 12
+EXPECTED_LIMIT_RECIPE_COUNT = 99_987
 _OBSERVED_NUMBER_TOKENS: set[str] = set()
 
 
@@ -36,7 +37,11 @@ def _parse_integral_or_float(token: str) -> int | float:
         number = Decimal(token)
     except InvalidOperation as error:
         raise FixtureError(f"invalid JSON number token: {token}") from error
-    if number.is_finite() and number == number.to_integral_value() and abs(number) <= MAX_PID:
+    if (
+        number.is_finite()
+        and number == number.to_integral_value()
+        and abs(number) <= MAX_PID
+    ):
         return int(number)
     # Fractional and larger finite values retain ordinary JSON/binary64
     # semantics. Overflow becomes infinity and the process-table boundary
@@ -78,16 +83,23 @@ def _load_fixture(path: Path) -> dict[str, Any]:
     if type(document) is not dict:
         raise FixtureError("fixture root must be an object")
     required = {
-        "schemaVersion", "provenance", "cases", "invalidConfigs",
-        "invalidSnapshots", "snapshotSeeds", "candidateLimitCases",
+        "schemaVersion",
+        "provenance",
+        "cases",
+        "invalidConfigs",
+        "invalidSnapshots",
+        "snapshotSeeds",
+        "candidateLimitCases",
     }
     if set(document) != required or document["schemaVersion"] != 1:
         raise FixtureError("fixture root has an unexpected shape or version")
-    if not {"1.0", "4.0", "8e0", "2.0", "1e0"}.issubset(
-        _OBSERVED_NUMBER_TOKENS
-    ):
-        raise FixtureError("raw integral decimal/exponent snapshot tokens were not decoded")
-    binary64_integer = json.loads("9007199254740993", parse_int=_parse_integral_or_float)
+    if not {"1.0", "4.0", "8e0", "2.0", "1e0"}.issubset(_OBSERVED_NUMBER_TOKENS):
+        raise FixtureError(
+            "raw integral decimal/exponent snapshot tokens were not decoded"
+        )
+    binary64_integer = json.loads(
+        "9007199254740993", parse_int=_parse_integral_or_float
+    )
     if type(binary64_integer) is not float or binary64_integer != 9007199254740992.0:
         raise FixtureError("general large integer token did not use binary64 semantics")
     return document
@@ -97,7 +109,8 @@ def _same_json(actual: object, expected: object, label: str) -> None:
     """Compare JSON recursively while keeping booleans distinct from integers."""
     if type(actual) is not type(expected):
         raise FixtureError(
-            f"{label}: type mismatch {type(actual).__name__} != {type(expected).__name__}"
+            f"{label}: type mismatch {type(actual).__name__} != "
+            f"{type(expected).__name__}"
         )
     if type(actual) is dict:
         assert type(expected) is dict
@@ -110,7 +123,9 @@ def _same_json(actual: object, expected: object, label: str) -> None:
         assert type(expected) is list
         if len(actual) != len(expected):
             raise FixtureError(f"{label}: array lengths differ")
-        for index, (actual_item, expected_item) in enumerate(zip(actual, expected, strict=True)):
+        for index, (actual_item, expected_item) in enumerate(
+            zip(actual, expected, strict=True)
+        ):
             _same_json(actual_item, expected_item, f"{label}[{index}]")
         return
     if type(actual) is float and actual == 0.0 and expected == 0.0:
@@ -119,7 +134,78 @@ def _same_json(actual: object, expected: object, label: str) -> None:
         raise FixtureError(f"{label}: {actual!r} != {expected!r}")
 
 
-def _verify_step(table: ProcessTable, operation: object, expected: dict[str, Any], label: str) -> None:
+def _json_node_count(value: object) -> int:
+    """Count JSON value nodes; object keys are strings, not value nodes."""
+    if type(value) is dict:
+        return 1 + sum(_json_node_count(child) for child in value.values())
+    if type(value) is list:
+        return 1 + sum(_json_node_count(child) for child in value)
+    return 1
+
+
+def _expand_candidate_limit_recipe(case: dict[str, Any]) -> dict[str, Any]:
+    """Expand the one bounded fixture recipe to an ordinary input snapshot."""
+    recipe = case["snapshotRecipe"]
+    if type(recipe) is not dict or set(recipe) != {
+        "kind",
+        "count",
+        "version",
+        "config",
+        "nextPid",
+        "record",
+    }:
+        raise FixtureError(f"{case['id']}: snapshot recipe has an invalid shape")
+    count = recipe["count"]
+    # Validate before allocating. The schema pins this exact count, and the
+    # adapter repeats that cap so an edited fixture cannot request huge memory.
+    if type(count) is not int or count != EXPECTED_LIMIT_RECIPE_COUNT:
+        raise FixtureError(f"{case['id']}: snapshot recipe count is invalid")
+    if recipe["kind"] != "exit-result-null-array":
+        raise FixtureError(f"{case['id']}: snapshot recipe kind is unsupported")
+    if (
+        type(recipe["version"]) is not int
+        or recipe["version"] != 1
+        or type(recipe["nextPid"]) is not int
+        or recipe["nextPid"] != 2
+    ):
+        raise FixtureError(f"{case['id']}: snapshot recipe header changed")
+    _same_json(
+        recipe["config"],
+        {"capacity": 2, "pidLimit": 8},
+        f"{case['id']}.recipe.config",
+    )
+    _same_json(
+        recipe["record"],
+        {"pid": 1, "parentPid": None, "state": "exited"},
+        f"{case['id']}.recipe.record",
+    )
+    _same_json(
+        case["operation"],
+        {"kind": "create", "parentPid": 1},
+        f"{case['id']}.operation",
+    )
+
+    snapshot = {
+        "version": recipe["version"],
+        "config": dict(recipe["config"]),
+        "nextPid": recipe["nextPid"],
+        "records": [{**recipe["record"], "exitResult": [None] * count}],
+    }
+    actual_count = _json_node_count(snapshot)
+    candidate_count = actual_count + 5  # one record object and four JSON fields
+    if (
+        actual_count != case["initialNodeCount"]
+        or candidate_count != case["candidateNodeCount"]
+        or actual_count != 99_999
+        or candidate_count != 100_004
+    ):
+        raise FixtureError(f"{case['id']}: snapshot recipe node counts changed")
+    return snapshot
+
+
+def _verify_step(
+    table: ProcessTable, operation: object, expected: dict[str, Any], label: str
+) -> None:
     effect: object = None
     error: str | None = None
     try:
@@ -140,15 +226,22 @@ def _verify_restore_points(
 ) -> None:
     if len(operations) != len(expected_steps):
         raise FixtureError(f"{label}: operation and expected-step counts differ")
-    if any(type(index) is not int or not 1 <= index <= len(operations) for index in restore_after):
-        raise FixtureError(f"{label}: restore checkpoint is outside the operation sequence")
+    if any(
+        type(index) is not int or not 1 <= index <= len(operations)
+        for index in restore_after
+    ):
+        raise FixtureError(
+            f"{label}: restore checkpoint is outside the operation sequence"
+        )
     if len(set(restore_after)) != len(restore_after):
         raise FixtureError(f"{label}: duplicate restore checkpoints")
 
     for checkpoint in restore_after:
         checkpoint_snapshot = expected_steps[checkpoint - 1]["snapshot"]
         restored = ProcessTable.from_snapshot(checkpoint_snapshot)
-        _same_json(restored.snapshot(), checkpoint_snapshot, f"{label}.restore[{checkpoint}]")
+        _same_json(
+            restored.snapshot(), checkpoint_snapshot, f"{label}.restore[{checkpoint}]"
+        )
         for index in range(checkpoint, len(operations)):
             _verify_step(
                 restored,
@@ -205,7 +298,9 @@ def replay() -> None:
         operation_count += len(case["operations"])
         _replay_case(case)
     if operation_count != EXPECTED_OPERATION_COUNT:
-        raise FixtureError(f"operation count {operation_count} != {EXPECTED_OPERATION_COUNT}")
+        raise FixtureError(
+            f"operation count {operation_count} != {EXPECTED_OPERATION_COUNT}"
+        )
 
     for invalid in document["invalidConfigs"]:
         try:
@@ -213,18 +308,26 @@ def replay() -> None:
             ProcessTable(config.get("capacity"), config.get("pidLimit"))
         except ProcessTableError as error:
             if error.code != invalid["error"]:
-                raise FixtureError(f"{invalid['id']}: {error.code} != {invalid['error']}") from error
+                raise FixtureError(
+                    f"{invalid['id']}: {error.code} != {invalid['error']}"
+                ) from error
         else:
-            raise FixtureError(f"{invalid['id']}: invalid constructor config was accepted")
+            raise FixtureError(
+                f"{invalid['id']}: invalid constructor config was accepted"
+            )
 
     if len(document["invalidSnapshots"]) != EXPECTED_INVALID_SNAPSHOTS:
-        raise FixtureError("invalid snapshot count changed without updating the adapter")
+        raise FixtureError(
+            "invalid snapshot count changed without updating the adapter"
+        )
     for invalid in document["invalidSnapshots"]:
         try:
             ProcessTable.from_snapshot(invalid["snapshot"])
         except ProcessTableError as error:
             if error.code != invalid["error"]:
-                raise FixtureError(f"{invalid['id']}: {error.code} != {invalid['error']}") from error
+                raise FixtureError(
+                    f"{invalid['id']}: {error.code} != {invalid['error']}"
+                ) from error
         else:
             raise FixtureError(f"{invalid['id']}: invalid snapshot was accepted")
 
@@ -232,13 +335,16 @@ def replay() -> None:
         _replay_snapshot_seed(seed)
 
     for limit_case in document["candidateLimitCases"]:
-        table = ProcessTable.from_snapshot(limit_case["snapshot"])
+        snapshot = _expand_candidate_limit_recipe(limit_case)
+        table = ProcessTable.from_snapshot(snapshot)
         before = table.snapshot()
         try:
             table.apply(limit_case["operation"])
         except ProcessTableError as error:
             if error.code != limit_case["error"]:
-                raise FixtureError(f"{limit_case['id']}: {error.code} != {limit_case['error']}") from error
+                raise FixtureError(
+                    f"{limit_case['id']}: {error.code} != {limit_case['error']}"
+                ) from error
         else:
             raise FixtureError(f"{limit_case['id']}: over-limit candidate was accepted")
         if limit_case["snapshotUnchanged"]:
