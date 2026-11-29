@@ -14549,6 +14549,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-physical-granular"
+version = "0.1.0"
+
+[[package]]
 name = "synth-subtractive"
 version = "0.1.0"
 
