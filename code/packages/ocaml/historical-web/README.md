@@ -29,3 +29,13 @@ the public API, error offsets, and arena layout.
 
 The library performs no I/O, networking, URL resolution, DTD or external
 entity processing, or rendering.
+
+## Native verification
+
+Run `BUILD` on Unix or `BUILD_windows` on Windows. The scripts install the
+test-only sibling `test-bootstrap` dependency, run the exhaustive native
+assurance suite, execute 2,750 coverage-guided mutations per parser target, and
+require at least 95% Bisect coverage of the OCaml implementation. The test
+bootstrap engine is not a runtime dependency.
+The test, mutation, and coverage scope is documented in
+[`verification/NATIVE_ASSURANCE.md`](verification/NATIVE_ASSURANCE.md).

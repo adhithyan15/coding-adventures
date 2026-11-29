@@ -1,0 +1,10 @@
+REM # build-tool: deps = ocaml/test-bootstrap
+opam pin add --no-action --working-dir --no-checksums -y coding-adventures-test-bootstrap ../test-bootstrap
+opam install . --deps-only --with-test --with-dev-setup -y
+opam exec -- dune build @fmt
+python verification/clean_coverage.py
+opam exec -- dune clean
+set "BISECT_FILE=%CD%\bisect-unit" && opam exec -- dune runtest --force --instrument-with bisect_ppx
+set "BISECT_FILE=%CD%\bisect-fuzz" && opam exec -- dune exec --instrument-with bisect_ppx verification/fuzz_coverage.exe
+opam exec -- python verification/test_coverage_gate.py
+opam exec -- python verification/check_coverage.py

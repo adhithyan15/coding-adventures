@@ -1,0 +1,6 @@
+(executable
+ (name fuzz_coverage)
+ (libraries
+  coding_adventures_historical_web
+  bisect_ppx.runtime
+  bisect_ppx.common))
