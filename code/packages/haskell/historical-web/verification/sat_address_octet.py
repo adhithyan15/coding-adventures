@@ -103,7 +103,9 @@ def _source_bounds() -> tuple[int, int]:
         text,
     )
     if match is None:
-        raise SystemExit("Haskell address guard drifted from authenticated source shape")
+        raise SystemExit(
+            "Haskell address guard drifted from authenticated source shape"
+        )
     rejected_below, rejected_above = (int(value, 16) for value in match.groups())
     # The rejection comparisons are strict: b < lower || b > upper.
     bounds = (rejected_below, rejected_above)
@@ -126,7 +128,9 @@ def _source_surrogate_bounds() -> tuple[int, int]:
         re.DOTALL,
     )
     if match is None:
-        raise SystemExit("Haskell Unicode guard drifted from authenticated source shape")
+        raise SystemExit(
+            "Haskell Unicode guard drifted from authenticated source shape"
+        )
     bounds = tuple(int(value, 16) for value in match.groups())
     if bounds != (0xD800, 0xDFFF):
         raise SystemExit(
@@ -235,7 +239,9 @@ def main() -> None:
     actual = tuple(_solve(_miter(query, low, high)) for query in queries)
     expected = ("SAT", "UNSAT", "SAT", "SAT")
     if actual != expected:
-        raise SystemExit(f"expected {expected}, got {actual} for bounds {low:#04x}..{high:#04x}")
+        raise SystemExit(
+            f"expected {expected}, got {actual} for bounds {low:#04x}..{high:#04x}"
+        )
     print(f"source byte guard {low:#04x}..{high:#04x} has a legal octet: SAT")
     print("source interval differs from the independent exact-value set: UNSAT")
     print(f"removing the lower guard admits {low - 1:#04x}: SAT")
