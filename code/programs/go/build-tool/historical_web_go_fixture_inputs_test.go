@@ -61,6 +61,21 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Go HWEB-06 consumer must fail closed")
 	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HWEB-26/HWEB-27 list fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTML 2.0 lists selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("Python-only HTML 2.0 lists selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "rust"); err != nil || len(selected) != 0 {
+		t.Fatalf("Rust HTML 2.0 lists selection = %v, err %v; want none", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HWEB-27 consumer must fail closed")
+	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("HTTP/1.0 fixture selection = %v, err %v; want Python only", selected, err)
 	}
@@ -103,17 +118,22 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 
 	for _, changed := range []string{
 		historicalWebHTML2ParagraphsPath + ".bak",
+		historicalWebHTML2ListsPath + ".bak",
+		"code/specs/fixtures/historical-web-html2-lists-v1/README.md",
+		"code/specs/fixtures/historical-web-html2-lists-v2/vectors.json",
+		"code/specs/fixtures/historical-web-html2-lists-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-html2-lists-v1\vectors.json`,
 		"code/specs/fixtures/historical-web-html2-paragraphs-v1/README.md",
 		"code/specs/fixtures/historical-web-html2-paragraphs-v2/vectors.json",
 		historicalWebHTTP10RequestLinePath,
 		`code\specs\fixtures\historical-web-html2-paragraphs-v1\vectors.json`,
 	} {
 		if isHistoricalWebGoInput(changed) {
-			t.Errorf("Go predicate accepted HWEB-06 lookalike or unrelated fixture %q", changed)
+			t.Errorf("Go predicate accepted HWEB-06/HWEB-27 lookalike or unrelated fixture %q", changed)
 		}
 		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
 		if err != nil || selected["go/historical-web"] {
-			t.Errorf("Go HWEB-06 lookalike or unrelated fixture %q selected %v, err %v", changed, selected, err)
+			t.Errorf("Go HWEB-06/HWEB-27 lookalike or unrelated fixture %q selected %v, err %v", changed, selected, err)
 		}
 	}
 
@@ -134,9 +154,14 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 
 	inputs := repositoryInputsForPackage("go/historical-web")
-	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
+	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTML2ListsPath}
 	if !reflect.DeepEqual(inputs, wantGoInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", inputs, wantGoInputs)
+	}
+	mutableInputs := repositoryInputsForPackage("go/historical-web")
+	mutableInputs[0] = "mutated"
+	if got := repositoryInputsForPackage("go/historical-web"); !reflect.DeepEqual(got, wantGoInputs) {
+		t.Fatalf("mutating returned fallback inputs changed the registered paths: %v", got)
 	}
 	rustInputs := repositoryInputsForPackage("rust/historical-web")
 	if !reflect.DeepEqual(rustInputs, []string{historicalWebVectorsPath}) {
@@ -204,6 +229,13 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if err := os.WriteFile(paragraphs, []byte("initial paragraphs\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	lists := filepath.Join(root, filepath.FromSlash(historicalWebHTML2ListsPath))
+	if err := os.MkdirAll(filepath.Dir(lists), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lists, []byte("initial HTML 2.0 lists\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "go/historical-web", Language: "go", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
@@ -235,6 +267,20 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 	if beforeParagraphs == afterParagraphs {
 		t.Fatal("editing HWEB-06 vectors.json did not change the Go package hash")
+	}
+	beforeLists, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lists, []byte("changed HTML 2.0 lists\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterLists, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeLists == afterLists {
+		t.Fatal("editing HWEB-27 vectors.json did not change the Go package hash")
 	}
 
 	checkout := toolchainFixtureRepoRoot(t)
@@ -301,7 +347,7 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		}
 		wantNodeInputs := []string{historicalWebVectorsPath}
 		if node.Name == "go/historical-web" {
-			wantNodeInputs = []string{historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
+			wantNodeInputs = []string{historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
 		}
 		if !reflect.DeepEqual(node.RepoInputs, wantNodeInputs) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
 			t.Fatalf("Kiln inputs for %s = %v, globs = %v, unknown = %v; want %v", node.Name, node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantNodeInputs)
@@ -336,5 +382,40 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 	if !foundGo || !foundRust || !foundTypeScript || !foundRuby || !foundC || !foundCPP || !foundCSharp || !foundFSharp || !foundJava || !foundKotlin || !foundPerl || !foundLua || !foundElixir {
 		t.Fatalf("Kiln graph missing historical-web nodes: Go=%v Rust=%v TypeScript=%v Ruby=%v C=%v C++=%v C#=%v F#=%v Java=%v Kotlin=%v Perl=%v Lua=%v Elixir=%v", foundGo, foundRust, foundTypeScript, foundRuby, foundC, foundCPP, foundCSharp, foundFSharp, foundJava, foundKotlin, foundPerl, foundLua, foundElixir)
+	}
+}
+
+func TestGoHistoricalWebHTML2ListsInputSelectsWindowsRecipe(t *testing.T) {
+	checkout := toolchainFixtureRepoRoot(t)
+	packages := []discovery.Package{
+		{Name: "go/historical-web", Language: "go", Path: filepath.Join(checkout, filepath.FromSlash("code/packages/go/historical-web"))},
+		{Name: "python/historical-web", Language: "python", Path: filepath.Join(checkout, filepath.FromSlash("code/packages/python/historical-web"))},
+	}
+	windowsPackages := packagesForPlatform(packages, "windows")
+	selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, windowsPackages, "all")
+	wantSelected := map[string]bool{"go/historical-web": true, "python/historical-web": true}
+	if err != nil || !reflect.DeepEqual(selected, wantSelected) {
+		t.Fatalf("Windows HWEB-26/HWEB-27 direct selection = %v, err %v; want Python and Go", selected, err)
+	}
+	var windowsGoPackage *discovery.Package
+	for i := range windowsPackages {
+		if windowsPackages[i].Name == "go/historical-web" {
+			windowsGoPackage = &windowsPackages[i]
+			break
+		}
+	}
+	if windowsGoPackage == nil {
+		t.Fatal("Windows discovery is missing go/historical-web")
+	}
+	windowsBuild := discovery.GetBuildFileForPlatform(windowsGoPackage.Path, "windows")
+	if filepath.Base(windowsBuild) != "BUILD_windows" {
+		t.Fatalf("Windows Go package build file = %q; want BUILD_windows", windowsBuild)
+	}
+	contents, err := os.ReadFile(windowsBuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if windowsGoPackage.BuildContent != string(contents) || !reflect.DeepEqual(windowsGoPackage.BuildCommands, discovery.ReadLines(windowsBuild)) {
+		t.Fatal("Windows list-fixture selection did not retain the Go package's BUILD_windows recipe")
 	}
 }
