@@ -1,3 +1,4 @@
+# build-tool: deps=python/process-table python/virtual-deadline-queue
 set -eu
 uv venv .venv --quiet --no-project --clear
 uv pip install --python .venv -e '.[dev]' --quiet

@@ -1,4 +1,5 @@
 @echo off
+REM # build-tool: deps=python/process-table python/virtual-deadline-queue
 uv venv .venv --quiet --no-project --clear
 if errorlevel 1 exit /b 1
 uv pip install --python .venv -e ".[dev]" --quiet
