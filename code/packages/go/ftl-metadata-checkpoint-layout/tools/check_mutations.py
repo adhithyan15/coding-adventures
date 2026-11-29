@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Run exact clean witnesses and controlled checkpoint-layout mutants."""
 from __future__ import annotations
+
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "layout.go"
@@ -45,7 +46,7 @@ MUTATIONS = [
 def run(label: str, test: str, marker: str, expected_pass: bool) -> None:
     result = subprocess.run(
         [GO, "test", "-v", "-count=1", "-run", f"^{test}$", "./..."],
-        cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        check=False, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         env={**os.environ, "GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=1"},
     )
     passed = result.returncode == 0 and f"--- PASS: {test}" in result.stdout
