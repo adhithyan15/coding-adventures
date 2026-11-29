@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/ftl-metadata-record-reader",
+  "capabilities": [],
+  "justification": "This pure reader composes local deterministic media packages over caller-provided NAND block bytes and a value read-fault profile."
+}
