@@ -300,7 +300,7 @@ behavior or arithmetic evidence.
 F03e2 local receipt: from the repository root, run
 `python3 code/specs/data/tls-fixed-width-limb-multiply/oracle.py --check`.
 The pinned fixture SHA-256 is
-`67618768c1b59ff2f28e7e8164115ff3a4072d6363fd65afaa2b0b2e4b820670`; the
+`301634b13869537d95b9e412dced39c6e7dac7e0382fcbd651e40687c5ac2a18`; the
 runner checked 153,088 generated operation rows, 48 per-label invalid-domain
 cases, and three observed-result mutation controls. The direct arbitrary-
 precision oracle and independent shift/add checker agreed for every generated

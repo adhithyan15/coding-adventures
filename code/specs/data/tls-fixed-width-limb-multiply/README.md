@@ -7,8 +7,9 @@ called here, and no proof or timing claim is made.
 
 `cases.json` pins the supported widths, operation domains, deterministic
 generators, explicit edge vectors, invalid argument labels, and receipt
-encoding. It describes generated cases rather than storing a row for each
-tuple. The oracle runner must compare every generated case using two
+digests. This README specifies the receipt encoding. The fixture describes
+generated cases rather than storing a row for each tuple. The oracle runner
+must compare every generated case using two
 independent calculations: a direct arbitrary-precision integer equation
 (`a * b`, plus the addend and incoming carry for MAC), and a separately written
 shift-and-add checker that never performs a direct multiplication. The
@@ -37,10 +38,23 @@ The required domains are:
 | multiply-accumulate | 8 | 4,352 | 256 four-field edge Cartesian tuples + 4,096 seeded tuples |
 | multiply-accumulate | 32, 64 | 4,352 each | 256 boundary tuples + 4,096 seeded tuples |
 
-The boundary-grid values and deterministic index mapping are defined by
-`cases.json`. Seeded tuples use SplitMix64 with explicit modulo-`2^64`
-arithmetic and fixed seeds. Sample counts count generated rows; repeats are
-allowed and do not make the domain exhaustive. F03e2 validates the
+The counts and seeds live in `cases.json`; the runner validates their exact
+widths and counts. Boundary values are generated from the expressions below
+by the runner, so the fixture has no second copy of the grid. For width `w`,
+let `B=2^w`; the 8-bit MAC edge set is `(0, 1, B-2, B-1)`. For the 32/64-bit
+boundary grid, `values` is `(0, 1, 2, 3, B/4-1, B/4, B/4+1, B/2-1, B/2,
+B/2+1, 3B/4-1, 3B/4, 3B/4+1, B-3, B-2, B-1)`, with integer division.
+For the wide product boundary grid, for `i` from zero to `boundary_count-1`, use
+`a=values[i mod 16]`, `b=values[floor(i/16)]`. The multiply-accumulate grid
+uses those `a` and `b` indices, then `addend=values[(5*i+floor(i/16)) mod 16]`
+and `carry_in=values[(7*i+3*floor(i/16)) mod 16]`.
+
+Seeded tuples use SplitMix64: update state by adding
+`0x9e3779b97f4a7c15` modulo `2^64`; then apply xor-right-shift/multiply steps
+with `0xbf58476d1ce4e5b9` at shift 30 and `0x94d049bb133111eb` at shift 27,
+reducing each product modulo `2^64`, and finish with xor-right-shift by 31.
+The exact seeds are in the fixture. Sample counts count generated rows;
+repeats are allowed and do not make the domain exhaustive. F03e2 validates the
 oracle/checker and these finite domains; F03e3 owns replay through the Rust
 public operations.
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import sys
 from collections.abc import Iterable, Iterator
@@ -19,95 +20,13 @@ from typing import TypeAlias
 CORPUS = Path(__file__).with_name("cases.json")
 WIDTHS = (4, 8, 32, 64)
 U64_MASK = (1 << 64) - 1
-WIDE_RANDOM_COUNT = 4096
-MAC_RANDOM_COUNT = 4096
+RANDOM_COUNT = 4096
 BOUNDARY_COUNT = 256
-MUTATION_IDS = ("swapped-wide-limbs", "omitted-addend", "truncated-full-carry")
-EXPECTED_EDGE_VECTORS = [
-    {
-        "id": "wide-zero",
-        "operation": "wide_product",
-        "width": "4",
-        "a": "0",
-        "b": "0",
-        "lo": "0",
-        "hi_or_carry_out": "0",
-    },
-    {
-        "id": "wide-all-max",
-        "operation": "wide_product",
-        "width": "4",
-        "a": "15",
-        "b": "15",
-        "lo": "1",
-        "hi_or_carry_out": "14",
-    },
-    {
-        "id": "wide-64-all-max",
-        "operation": "wide_product",
-        "width": "64",
-        "a": "18446744073709551615",
-        "b": "18446744073709551615",
-        "lo": "1",
-        "hi_or_carry_out": "18446744073709551614",
-    },
-    {
-        "id": "mac-zero",
-        "operation": "multiply_accumulate",
-        "width": "4",
-        "a": "0",
-        "b": "0",
-        "addend": "0",
-        "carry_in": "0",
-        "lo": "0",
-        "hi_or_carry_out": "0",
-    },
-    {
-        "id": "mac-all-max",
-        "operation": "multiply_accumulate",
-        "width": "4",
-        "a": "15",
-        "b": "15",
-        "addend": "15",
-        "carry_in": "15",
-        "lo": "15",
-        "hi_or_carry_out": "15",
-    },
-    {
-        "id": "mac-64-all-max",
-        "operation": "multiply_accumulate",
-        "width": "64",
-        "a": "18446744073709551615",
-        "b": "18446744073709551615",
-        "addend": "18446744073709551615",
-        "carry_in": "18446744073709551615",
-        "lo": "18446744073709551615",
-        "hi_or_carry_out": "18446744073709551615",
-    },
-    {
-        "id": "mac-addend-only",
-        "operation": "multiply_accumulate",
-        "width": "4",
-        "a": "0",
-        "b": "0",
-        "addend": "1",
-        "carry_in": "0",
-        "lo": "1",
-        "hi_or_carry_out": "0",
-    },
-    {
-        "id": "mac-full-carry-only",
-        "operation": "multiply_accumulate",
-        "width": "4",
-        "a": "0",
-        "b": "0",
-        "addend": "0",
-        "carry_in": "15",
-        "lo": "15",
-        "hi_or_carry_out": "0",
-    },
-]
-
+MUTATION_WITNESSES = {
+    "swapped-wide-limbs": "wide-all-max",
+    "omitted-addend": "mac-addend-only",
+    "truncated-full-carry": "mac-full-carry-only",
+}
 Row: TypeAlias = tuple[int, int, int | None, int | None]
 
 
@@ -272,131 +191,124 @@ def wide_boundary_values(width: int) -> list[int]:
         base // 2 - 1,
         base // 2,
         base // 2 + 1,
-        (3 * base) // 4 - 1,
-        (3 * base) // 4,
-        (3 * base) // 4 + 1,
+        3 * base // 4 - 1,
+        3 * base // 4,
+        3 * base // 4 + 1,
         base - 3,
         base - 2,
         base - 1,
     ]
 
 
-def make_row(a: int, b: int, addend: int | None, carry_in: int | None) -> Row:
-    return (a, b, addend, carry_in)
-
-
-def fixture_wide_boundary_values(fixture: dict[str, object], width: int) -> list[int]:
-    raw = fixture["generators"]["wide_boundary_values"][str(width)]
-    if type(raw) is not list:
-        raise AssertionError(f"width={width} boundary values must be an array")
-    return [parse_decimal(value, "wide boundary value") for value in raw]
-
-
-def fixture_edge_values(fixture: dict[str, object], width: int) -> list[int]:
-    raw = fixture["generators"]["multiply_accumulate"]["edge_values_by_width"][
-        str(width)
-    ]
-    if type(raw) is not list:
-        raise AssertionError(f"width={width} MAC edge values must be an array")
-    return [parse_decimal(value, "MAC edge value") for value in raw]
+def mac_edge_values(width: int) -> tuple[int, int, int, int]:
+    base = 1 << width
+    return (0, 1, base - 2, base - 1)
 
 
 def validate_generators(fixture: dict[str, object]) -> None:
     generators = fixture.get("generators")
     if type(generators) is not dict:
         raise AssertionError("generators must be an object")
-    splitmix_description = (
-        "state += 0x9e3779b97f4a7c15 modulo 2^64; z=state; "
-        "z=(z xor (z>>30))*0xbf58476d1ce4e5b9 modulo 2^64; "
-        "z=(z xor (z>>27))*0x94d049bb133111eb modulo 2^64; output=z xor (z>>31)"
+    wide = generators.get("wide_product")
+    mac = generators.get("multiply_accumulate")
+    if type(wide) is not dict or type(mac) is not dict:
+        raise AssertionError("operation generators must be objects")
+    if set(generators) != {"wide_product", "multiply_accumulate"}:
+        raise AssertionError("generator keys drifted")
+    if set(wide) != {
+        "exhaustive_widths",
+        "sampled_widths",
+        "boundary_count",
+        "random_count",
+        "seeds",
+    }:
+        raise AssertionError("wide-product generator keys drifted")
+    if set(mac) != {
+        "exhaustive_widths",
+        "edge_cartesian_widths",
+        "sampled_widths",
+        "boundary_count",
+        "random_count",
+        "seeds",
+    }:
+        raise AssertionError("multiply-accumulate generator keys drifted")
+    if wide.get("exhaustive_widths") != ["4", "8"] or wide.get("sampled_widths") != [
+        "32",
+        "64",
+    ]:
+        raise AssertionError("wide-product widths drifted")
+    if (
+        mac.get("exhaustive_widths") != ["4"]
+        or mac.get("edge_cartesian_widths") != ["8"]
+        or mac.get("sampled_widths") != ["8", "32", "64"]
+    ):
+        raise AssertionError("multiply-accumulate widths drifted")
+    for spec, label in ((wide, "wide product"), (mac, "multiply-accumulate")):
+        if (
+            type(spec.get("boundary_count")) is not int
+            or spec["boundary_count"] != BOUNDARY_COUNT
+        ):
+            raise AssertionError(f"{label} boundary count drifted")
+        if (
+            type(spec.get("random_count")) is not int
+            or spec["random_count"] != RANDOM_COUNT
+        ):
+            raise AssertionError(f"{label} random count drifted")
+        seeds = spec.get("seeds")
+        expected_seed_widths = (
+            {"32", "64"} if label == "wide product" else {"8", "32", "64"}
+        )
+        if type(seeds) is not dict or set(seeds) != expected_seed_widths:
+            raise AssertionError(f"{label} seed widths drifted")
+        if any(not valid_seed(seed) for seed in seeds.values()):
+            raise AssertionError(f"{label} seed must be lowercase 64-bit hex")
+
+
+def valid_seed(seed: object) -> bool:
+    return (
+        type(seed) is str
+        and len(seed) == 18
+        and seed.startswith("0x")
+        and all(character in "0123456789abcdef" for character in seed[2:])
     )
-    if generators.get("splitmix64") != splitmix_description:
-        raise AssertionError("SplitMix64 generator definition drifted")
-    expected_wide = {
-        "exhaustive_widths": ["4", "8"],
-        "sampled_widths": ["32", "64"],
-        "boundary_count": BOUNDARY_COUNT,
-        "random_count": WIDE_RANDOM_COUNT,
-        "seeds": {"32": "0x3200000000000001", "64": "0x6400000000000001"},
-    }
-    if generators.get("wide_product") != expected_wide:
-        raise AssertionError("wide product domain or seeds drifted")
-    expected_mac = {
-        "exhaustive_widths": ["4"],
-        "edge_cartesian_widths": ["8"],
-        "sampled_widths": ["8", "32", "64"],
-        "boundary_count": BOUNDARY_COUNT,
-        "random_count": MAC_RANDOM_COUNT,
-        "edge_values_by_width": {"8": ["0", "1", "254", "255"]},
-        "seeds": {
-            "8": "0x0800000000000001",
-            "32": "0x3200000000000002",
-            "64": "0x6400000000000002",
-        },
-    }
-    if generators.get("multiply_accumulate") != expected_mac:
-        raise AssertionError("multiply-accumulate domain or seeds drifted")
-    expected_boundaries = {
-        str(width): [str(value) for value in wide_boundary_values(width)]
-        for width in (32, 64)
-    }
-    if generators.get("wide_boundary_values") != expected_boundaries:
-        raise AssertionError("wide boundary values drifted")
-    expected_indexing = {
-        "product": "for i in 0..255: a=values[i mod 16], b=values[floor(i/16)]",
-        "multiply_accumulate": (
-            "for i in 0..255: a=values[i mod 16], b=values[floor(i/16)], "
-            "addend=values[(5*i+floor(i/16)) mod 16], "
-            "carry_in=values[(7*i+3*floor(i/16)) mod 16]"
-        ),
-    }
-    if generators.get("boundary_indexing") != expected_indexing:
-        raise AssertionError("boundary row indexing drifted")
 
 
 def product_rows(width: int, fixture: dict[str, object]) -> Iterator[Row]:
     if width in (4, 8):
         base = 1 << width
-        for a in range(base):
-            for b in range(base):
-                yield make_row(a, b, None, None)
+        for a, b in itertools.product(range(base), repeat=2):
+            yield (a, b, None, None)
         return
 
-    values = fixture_wide_boundary_values(fixture, width)
-    for i in range(BOUNDARY_COUNT):
-        yield make_row(values[i % 16], values[i // 16], None, None)
+    values = wide_boundary_values(width)
     spec = fixture["generators"]["wide_product"]
+    for i in range(spec["boundary_count"]):
+        yield (values[i % 16], values[i // 16], None, None)
     seed = spec["seeds"][str(width)]
-    for a, b in random_words(seed, width, WIDE_RANDOM_COUNT, 2):
-        yield make_row(a, b, None, None)
+    for a, b in random_words(seed, width, spec["random_count"], 2):
+        yield (a, b, None, None)
 
 
 def mac_rows(width: int, fixture: dict[str, object]) -> Iterator[Row]:
     if width == 4:
         base = 1 << width
-        for a in range(base):
-            for b in range(base):
-                for addend in range(base):
-                    for carry_in in range(base):
-                        yield make_row(a, b, addend, carry_in)
+        for a, b, addend, carry_in in itertools.product(range(base), repeat=4):
+            yield (a, b, addend, carry_in)
         return
 
     if width == 8:
-        values = fixture_edge_values(fixture, 8)
-        for a in values:
-            for b in values:
-                for addend in values:
-                    for carry_in in values:
-                        yield make_row(a, b, addend, carry_in)
+        values = mac_edge_values(width)
+        yield from itertools.product(values, repeat=4)
 
-    values = fixture_wide_boundary_values(fixture, width) if width > 8 else None
+    values = wide_boundary_values(width) if width > 8 else None
     if values is not None:
-        for i in range(BOUNDARY_COUNT):
+        spec = fixture["generators"]["multiply_accumulate"]
+        for i in range(spec["boundary_count"]):
             a_index = i % 16
             b_index = i // 16
             addend_index = (5 * i + b_index) % 16
             carry_index = (7 * i + 3 * b_index) % 16
-            yield make_row(
+            yield (
                 values[a_index],
                 values[b_index],
                 values[addend_index],
@@ -405,8 +317,8 @@ def mac_rows(width: int, fixture: dict[str, object]) -> Iterator[Row]:
 
     spec = fixture["generators"]["multiply_accumulate"]
     seed = spec["seeds"][str(width)]
-    for a, b, addend, carry_in in random_words(seed, width, MAC_RANDOM_COUNT, 4):
-        yield make_row(a, b, addend, carry_in)
+    for a, b, addend, carry_in in random_words(seed, width, spec["random_count"], 4):
+        yield (a, b, addend, carry_in)
 
 
 def canonical_input(operation: str, width: int, row: Row) -> bytes:
@@ -440,17 +352,20 @@ def receipt_for_domain(
     }
 
 
-def expected_count(operation: str, width: int) -> int:
+def expected_count(operation: str, width: int, fixture: dict[str, object]) -> int:
     if operation == "wide_product":
+        spec = fixture["generators"]["wide_product"]
         return (
             (1 << (2 * width))
             if width in (4, 8)
-            else BOUNDARY_COUNT + WIDE_RANDOM_COUNT
+            else spec["boundary_count"] + spec["random_count"]
         )
     if operation == "multiply_accumulate":
         if width == 4:
             return 1 << (4 * width)
-        return (256 if width == 8 else BOUNDARY_COUNT) + MAC_RANDOM_COUNT
+        spec = fixture["generators"]["multiply_accumulate"]
+        boundary = 4**4 if width == 8 else spec["boundary_count"]
+        return boundary + spec["random_count"]
     raise ValueError(f"unknown operation {operation!r}")
 
 
@@ -478,7 +393,7 @@ def validate_receipt_schema(
         )
     for row in receipts:
         if type(row.get("count")) is not int or row["count"] != expected_count(
-            row["operation"], int(row["width"])
+            row["operation"], int(row["width"]), fixture
         ):
             raise AssertionError(
                 f"invalid pinned count for {row.get('operation')} width={row.get('width')}"
@@ -498,47 +413,93 @@ def validate_receipt_schema(
 
 def check_edges(fixture: dict[str, object]) -> None:
     rows = fixture.get("edge_vectors")
-    if rows != EXPECTED_EDGE_VECTORS:
-        raise AssertionError("pinned edge-vector definitions drifted")
-    assert isinstance(rows, list)
+    required_ids = {
+        "wide-zero",
+        "wide-all-max",
+        "wide-64-all-max",
+        "mac-zero",
+        "mac-all-max",
+        "mac-64-all-max",
+        "mac-addend-only",
+        "mac-full-carry-only",
+    }
+    if type(rows) is not list or any(type(case) is not dict for case in rows):
+        raise AssertionError("edge_vectors must be an array of objects")
+    ids = [case.get("id") for case in rows]
+    if any(type(case_id) is not str for case_id in ids):
+        raise AssertionError("edge vector IDs must be strings")
+    if len(ids) != len(set(ids)) or set(ids) != required_ids:
+        raise AssertionError("edge vector IDs must be unique and complete")
     for case in rows:
-        if type(case) is not dict:
-            raise AssertionError("edge vector rows must be objects")
         width = parse_width(case.get("width"))
         operation = case.get("operation")
         a, b = parse_decimal(case.get("a"), "a"), parse_decimal(case.get("b"), "b")
         if operation == "wide_product":
+            addend = carry_in = None
             observed = direct_oracle(width, a, b)
+            checked = shift_add_checker(width, a, b, None, None)
         elif operation == "multiply_accumulate":
-            observed = direct_mac_oracle(
-                width,
-                a,
-                b,
-                parse_decimal(case.get("addend"), "addend"),
-                parse_decimal(case.get("carry_in"), "carry_in"),
-            )
+            addend = parse_decimal(case.get("addend"), "addend")
+            carry_in = parse_decimal(case.get("carry_in"), "carry_in")
+            observed = direct_mac_oracle(width, a, b, addend, carry_in)
+            checked = shift_add_checker(width, a, b, addend, carry_in)
         else:
             raise AssertionError(f"unknown edge operation {operation!r}")
         expected = (
             parse_decimal(case.get("lo"), "lo"),
             parse_decimal(case.get("hi_or_carry_out"), "hi_or_carry_out"),
         )
-        if operation == "wide_product":
-            checked = shift_add_checker(width, a, b, None, None)
-        else:
-            checked = shift_add_checker(
-                width,
-                a,
-                b,
-                parse_decimal(case["addend"], "addend"),
-                parse_decimal(case["carry_in"], "carry_in"),
-            )
-        observed_mismatch = compare_observed(expected, observed)
-        checked_mismatch = compare_observed(expected, checked)
-        if observed_mismatch is not None or checked_mismatch is not None:
-            raise AssertionError(
-                f"{case.get('id')}: pinned edge mismatch expected={expected} observed={observed}"
-            )
+        check_edge_identity(str(case["id"]), width, operation, a, b, addend, carry_in)
+        assert_pinned_output(str(case["id"]), expected, observed)
+        assert_pinned_output(str(case["id"]), expected, checked)
+
+
+def check_edge_identity(
+    case_id: str,
+    width: int,
+    operation: str,
+    a: int,
+    b: int,
+    addend: int | None,
+    carry_in: int | None,
+) -> None:
+    base = 1 << width
+    inputs = (a, b) if operation == "wide_product" else (a, b, addend, carry_in)
+    expected = {
+        "wide-zero": (operation == "wide_product" and all(x == 0 for x in inputs)),
+        "wide-all-max": (operation == "wide_product" and a == b == base - 1),
+        "wide-64-all-max": (
+            operation == "wide_product" and width == 64 and a == b == base - 1
+        ),
+        "mac-zero": (
+            operation == "multiply_accumulate" and all(x == 0 for x in inputs)
+        ),
+        "mac-all-max": (
+            operation == "multiply_accumulate"
+            and width == 4
+            and all(x == base - 1 for x in inputs)
+        ),
+        "mac-64-all-max": (
+            operation == "multiply_accumulate"
+            and width == 64
+            and all(x == base - 1 for x in inputs)
+        ),
+        "mac-addend-only": (
+            operation == "multiply_accumulate"
+            and a == b == 0
+            and addend not in (None, 0)
+            and carry_in == 0
+        ),
+        "mac-full-carry-only": (
+            operation == "multiply_accumulate"
+            and a == b == 0
+            and addend == 0
+            and carry_in is not None
+            and carry_in > 1
+        ),
+    }
+    if not expected.get(case_id, False):
+        raise AssertionError(f"{case_id}: input does not match its named edge")
 
 
 def check_invalid_inputs(fixture: dict[str, object]) -> int:
@@ -560,11 +521,15 @@ def check_invalid_inputs(fixture: dict[str, object]) -> int:
             ("multiply_accumulate", invalid["multiply_accumulate_labels"]),
         ):
             for label in labels:
-                for bad_value in (-1, base):
+                for raw_bad_value in invalid["values"]:
+                    bad_value = -1 if raw_bad_value == "-1" else base
                     inputs = {name: 0 for name in labels}
                     inputs[label] = bad_value
                     try:
-                        require_inputs(width, **inputs)
+                        if operation == "wide_product":
+                            direct_oracle(width, **inputs)
+                        else:
+                            direct_mac_oracle(width, **inputs)
                     except InputDomainError as error:
                         if error.label != label:
                             raise AssertionError(
@@ -588,34 +553,24 @@ def compare_observed(
     return None
 
 
+def assert_pinned_output(
+    case_id: str, expected: tuple[int, int], observed: tuple[int, int]
+) -> None:
+    mismatch = compare_observed(expected, observed)
+    if mismatch is not None:
+        raise AssertionError(f"{case_id}: output mismatch at {mismatch}")
+
+
 def check_mutation_controls(fixture: dict[str, object]) -> int:
     vectors = {row["id"]: row for row in fixture["edge_vectors"]}
     controls = fixture.get("mutation_witnesses")
-    if type(controls) is not list or [row.get("id") for row in controls] != list(
-        MUTATION_IDS
-    ):
-        raise AssertionError(
-            f"mutation IDs must be exactly ordered {list(MUTATION_IDS)}"
-        )
-    expected_control_rows = [
-        {
-            "id": MUTATION_IDS[0],
-            "edge_vector": "wide-all-max",
-            "mutation": "swap lo and hi_or_carry_out",
-        },
-        {
-            "id": MUTATION_IDS[1],
-            "edge_vector": "mac-addend-only",
-            "mutation": "compute as if addend were zero",
-        },
-        {
-            "id": MUTATION_IDS[2],
-            "edge_vector": "mac-full-carry-only",
-            "mutation": "replace carry_in with carry_in mod 2",
-        },
-    ]
-    if controls != expected_control_rows:
-        raise AssertionError("mutation witness definitions drifted")
+    if type(controls) is not list or any(type(row) is not dict for row in controls):
+        raise AssertionError("mutation_witnesses must be an array of objects")
+    if any(set(row) != {"id", "edge_vector"} for row in controls):
+        raise AssertionError("mutation rows must contain only ID and witness")
+    actual_witnesses = {row.get("id"): row.get("edge_vector") for row in controls}
+    if len(actual_witnesses) != len(controls) or actual_witnesses != MUTATION_WITNESSES:
+        raise AssertionError("mutation witness IDs or edge mappings drifted")
     count = 0
     for control in controls:
         case = vectors[control["edge_vector"]]
@@ -636,10 +591,7 @@ def check_mutation_controls(fixture: dict[str, object]) -> int:
             parse_decimal(case["lo"], "lo"),
             parse_decimal(case["hi_or_carry_out"], "hi_or_carry_out"),
         )
-        if compare_observed(pinned, expected) is not None:
-            raise AssertionError(
-                f"{case['id']}: mutation witness expected value is not pinned"
-            )
+        assert_pinned_output(str(case["id"]), pinned, expected)
         if control["id"] == "swapped-wide-limbs":
             observed = (expected[1], expected[0])
         elif control["id"] == "omitted-addend":
@@ -654,9 +606,9 @@ def check_mutation_controls(fixture: dict[str, object]) -> int:
         else:
             raise AssertionError(f"unknown mutation control {control.get('id')}")
         mismatch = compare_observed(pinned, observed)
-        if mismatch is None or mismatch != "lo":
+        if mismatch != "lo":
             raise AssertionError(
-                f"{control['id']}: mutation did not alter the observed output"
+                f"{control['id']}: expected changed low output, got {mismatch}"
             )
         count += 1
     return count
@@ -671,22 +623,8 @@ def validate_fixture(
         raise AssertionError("fixture schema mismatch")
     if fixture.get("contract") != "code/specs/tls-fixed-width-limb-multiply.md":
         raise AssertionError("contract path mismatch")
-    if fixture.get("model") != (
-        "unsigned one-limb wide product and one product plus one addend and one full-limb carry-in"
-    ):
-        raise AssertionError("mathematical model description drifted")
     if fixture.get("widths") != [str(width) for width in WIDTHS]:
         raise AssertionError("supported widths must be exactly ordered 4/8/32/64")
-    if fixture.get("receipt_encoding") != {
-        "input_row": "operation|width|a|b|addend|carry_in\\n",
-        "output_row": "operation|width|lo|hi_or_carry_out\\n",
-        "missing_mac_fields": "-",
-        "encoding": (
-            "UTF-8; canonical decimal strings for width and every operand/output; "
-            "SHA-256 per operation and width, separately for inputs and outputs"
-        ),
-    }:
-        raise AssertionError("receipt encoding description drifted")
     validate_generators(fixture)
     receipts = validate_receipt_schema(fixture, allow_empty_receipts)
     check_edges(fixture)
@@ -708,6 +646,31 @@ def validate_fixture(
     }
 
 
+def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def check_pinned_receipts(
+    actual_rows: list[dict[str, object]], pinned_rows: list[dict[str, object]]
+) -> list[str]:
+    if not pinned_rows:
+        return []
+    fields = ("operation", "width", "count", "input_sha256", "output_sha256")
+    differences = []
+    for actual, pinned in zip(actual_rows, pinned_rows, strict=True):
+        for field in fields:
+            if actual[field] != pinned[field]:
+                differences.append(
+                    f"{actual['operation']} width={actual['width']} {field}"
+                )
+    return differences
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     choice = parser.add_mutually_exclusive_group(required=True)
@@ -725,24 +688,11 @@ def main() -> int:
         return 2
     try:
         raw = CORPUS.read_bytes()
-        fixture = json.loads(raw.decode("utf-8"))
+        fixture = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
         result = validate_fixture(fixture, allow_empty_receipts=args.print_receipts)
-        mismatches = []
-        if result["pinned_receipts"]:
-            for actual, pinned in zip(
-                result["receipts"], result["pinned_receipts"], strict=True
-            ):
-                for field in (
-                    "operation",
-                    "width",
-                    "count",
-                    "input_sha256",
-                    "output_sha256",
-                ):
-                    if actual[field] != pinned[field]:
-                        mismatches.append(
-                            f"{actual['operation']} width={actual['width']} {field}"
-                        )
+        mismatches = check_pinned_receipts(
+            result["receipts"], result["pinned_receipts"]
+        )
         if args.check and mismatches:
             raise AssertionError("pinned receipt mismatch: " + ", ".join(mismatches))
         print(json.dumps({"receipts": result["receipts"]}, indent=2, sort_keys=True))
