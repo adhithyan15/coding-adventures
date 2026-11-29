@@ -100,6 +100,10 @@ struct CoreState {
     memory_fault_outcome: Option<PreciseMemoryFaultOutcome>,
     pending_stores: Vec<PendingStoreIntent>,
     store_commit_receipts: Vec<StoreCommitReceipt>,
+    dmem_latency: Option<i64>,
+    dmem_wait_count: u64,
+    dmem_request_events: Vec<DmemRequestEvent>,
+    active_dmem_request: Option<ActiveDmemRequest>,
 }
 
 /// Cause of a synchronous checked word-load fault.
@@ -166,6 +170,37 @@ pub struct StoreCommitReceipt {
     pub value: u32,
     /// Core cycle in which the token reached the WB callback.
     pub commit_cycle: i64,
+}
+
+/// One deterministic request issued by the opt-in precise D-MEM path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DmemRequestEvent {
+    /// Dynamic instruction identity, including IF-entry cycle.
+    pub identity: FaultTokenIdentity,
+    /// PC of the instruction issuing this request.
+    pub pc: u32,
+    /// Raw RV32 instruction word.
+    pub raw_instruction: u32,
+    /// Request access kind.
+    pub access: PreciseMemoryAccess,
+    /// Checked RV32 byte address.
+    pub address: u32,
+    /// Cycle in which the MEM callback issued the request.
+    pub issue_cycle: i64,
+    /// Configured service latency in cycles.
+    pub latency: u64,
+    /// Cycles in which the older request held the pipeline.
+    pub wait_cycles: Vec<i64>,
+    /// Service-completion cycle.
+    pub ready_cycle: i64,
+    /// Whether service completed after the ready cycle's held transition.
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone)]
+struct ActiveDmemRequest {
+    event_index: usize,
+    ready_cycle: i64,
 }
 
 /// Immutable terminal result for the opt-in precise load-fault path.
@@ -238,6 +273,15 @@ pub struct Core {
 
     /// Count of retired instructions.
     instructions_completed: i64,
+    dmem_cycle_overflowed: bool,
+}
+
+/// Failure from one checked step in the opt-in D-MEM latency mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DmemStepError {
+    NotConfigured,
+    CycleOverflow,
+    FaultSelection(FaultSelectionError),
 }
 
 impl Core {
@@ -304,8 +348,23 @@ impl Core {
     /// Only exact `lw` and `sw` word operations are precise in this mode;
     /// other decoder memory opcodes retain their existing behavior.
     pub fn enable_precise_memory_accesses(&mut self) -> Result<(), String> {
+        self.enable_precise_memory_accesses_with_latency(1)
+    }
+
+    /// Enables precise `lw`/`sw` with one deterministic, in-order D-MEM slot.
+    ///
+    /// `latency` counts the MEM-entry service cycle. A latency of one adds no
+    /// wait; larger values hold the pipeline for `latency - 1` cycles. The
+    /// argument is checked before any Core state is changed.
+    pub fn enable_precise_memory_accesses_with_latency(
+        &mut self,
+        latency: u64,
+    ) -> Result<(), String> {
         if self.cycle != 0 || self.pipeline.cycle() != 0 {
             return Err("precise memory accesses must be enabled before stepping".to_string());
+        }
+        if latency == 0 || i64::try_from(latency).is_err() {
+            return Err("D-MEM latency must be in 1..=i64::MAX".to_string());
         }
         {
             let mut state = self.state.borrow_mut();
@@ -316,16 +375,46 @@ impl Core {
             }
             state.precise_load_faults = true;
             state.precise_store_effects = true;
+            state.dmem_latency =
+                Some(i64::try_from(latency).expect("latency representation checked above"));
         }
 
         self.install_precise_fault_handlers();
         Ok(())
     }
 
+    /// Returns the opt-in D-MEM request events in issue order.
+    pub fn dmem_request_events(&self) -> Vec<DmemRequestEvent> {
+        self.state.borrow().dmem_request_events.clone()
+    }
+
+    /// Returns the number of wait cycles caused by D-MEM service.
+    pub fn dmem_wait_count(&self) -> u64 {
+        self.state.borrow().dmem_wait_count
+    }
+
+    /// Reports whether an infallible step reached a terminal D-MEM cycle
+    /// overflow. Use [`Core::step_dmem_checked`] to receive the typed error.
+    pub fn dmem_cycle_overflowed(&self) -> bool {
+        self.dmem_cycle_overflowed
+    }
+
+    fn dmem_latency(&self) -> Option<i64> {
+        self.state.borrow().dmem_latency
+    }
+
     fn install_precise_fault_handlers(&mut self) {
         let selection_state = Rc::clone(&self.state);
         let select = Box::new(move |stages: &[Option<PipelineToken>]| {
-            let state = selection_state.borrow();
+            let mut state = selection_state.borrow_mut();
+            if let Some(request) = state.active_dmem_request.as_ref() {
+                if state.cycle <= request.ready_cycle {
+                    // An older MEM request owns the in-order path until its
+                    // service cycle has completed.
+                    return None;
+                }
+                state.active_dmem_request = None;
+            }
             let pending = state.pending_memory_fault.as_ref()?;
             let stage_index = state
                 .pipeline_config
@@ -470,6 +559,10 @@ impl Core {
             memory_fault_outcome: None,
             pending_stores: Vec::new(),
             store_commit_receipts: Vec::new(),
+            dmem_latency: None,
+            dmem_wait_count: 0,
+            dmem_request_events: Vec::new(),
+            active_dmem_request: None,
         }));
 
         // Create pipeline callbacks that reference the shared state.
@@ -548,6 +641,18 @@ impl Core {
                         });
                     } else {
                         s.mem_ctrl.write_word(token.alu_result, token.write_data);
+                    }
+                }
+                if let Some(latency) = s.dmem_latency {
+                    let access = if token.opcode == "lw" && token.mem_read {
+                        Some(PreciseMemoryAccess::Load)
+                    } else if token.opcode == "sw" && token.mem_write {
+                        Some(PreciseMemoryAccess::Store)
+                    } else {
+                        None
+                    };
+                    if let Some(access) = access {
+                        issue_dmem_request(&mut s, &token, access, latency);
                     }
                 }
                 token
@@ -657,6 +762,7 @@ impl Core {
             halted: false,
             cycle: 0,
             instructions_completed: 0,
+            dmem_cycle_overflowed: false,
         })
     }
 
@@ -732,6 +838,14 @@ impl Core {
 
     /// Executes one cycle through the opt-in checked precise-load path.
     pub fn step_precise_checked(&mut self) -> Result<PipelineSnapshot, FaultSelectionError> {
+        if self.dmem_latency().is_some() {
+            return match self.step_dmem_checked() {
+                Ok(snapshot) => Ok(snapshot),
+                Err(DmemStepError::FaultSelection(error)) => Err(error),
+                Err(DmemStepError::CycleOverflow) => Ok(self.pipeline.snapshot()),
+                Err(DmemStepError::NotConfigured) => unreachable!(),
+            };
+        }
         if !self.state.borrow().precise_load_faults {
             return Err(FaultSelectionError::NotConfigured);
         }
@@ -754,11 +868,55 @@ impl Core {
         Ok(snap)
     }
 
+    /// Executes one checked cycle in the opt-in precise D-MEM latency mode.
+    ///
+    /// Overflow is detected before callbacks or pipeline state can change and
+    /// remains terminal for this Core. The existing infallible `step()` keeps
+    /// its signature and returns an unchanged snapshot at that boundary;
+    /// callers that need the typed overflow result should use this method.
+    pub fn step_dmem_checked(&mut self) -> Result<PipelineSnapshot, DmemStepError> {
+        let Some(latency) = self.dmem_latency() else {
+            return Err(DmemStepError::NotConfigured);
+        };
+        if self.dmem_cycle_overflowed {
+            return Err(DmemStepError::CycleOverflow);
+        }
+        if self.halted {
+            return Ok(self.pipeline.snapshot());
+        }
+
+        let active_ready_cycle = self
+            .state
+            .borrow()
+            .active_dmem_request
+            .as_ref()
+            .map(|request| request.ready_cycle);
+        let Some(next_cycle) = checked_dmem_step_cycle(self.cycle, latency, active_ready_cycle)
+        else {
+            self.dmem_cycle_overflowed = true;
+            return Err(DmemStepError::CycleOverflow);
+        };
+
+        self.cycle = next_cycle;
+        self.state.borrow_mut().cycle = next_cycle;
+        let snapshot = match self.pipeline.step_checked() {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                self.cycle -= 1;
+                self.state.borrow_mut().cycle = self.cycle;
+                return Err(DmemStepError::FaultSelection(error));
+            }
+        };
+        self.halted = self.pipeline.is_halted();
+        self.instructions_completed = self.pipeline.stats().instructions_completed;
+        Ok(snapshot)
+    }
+
     /// Executes the core until it halts or `max_cycles` is reached.
     ///
     /// Returns aggregate statistics for the entire run.
     pub fn run(&mut self, max_cycles: i64) -> CoreStats {
-        while self.cycle < max_cycles && !self.halted {
+        while self.cycle < max_cycles && !self.halted && !self.dmem_cycle_overflowed {
             self.step();
         }
         self.stats()
@@ -940,6 +1098,59 @@ fn execute_and_update_predictor(
     result
 }
 
+fn issue_dmem_request(
+    state: &mut CoreState,
+    token: &PipelineToken,
+    access: PreciseMemoryAccess,
+    latency: i64,
+) {
+    assert!(
+        state.active_dmem_request.is_none(),
+        "one D-MEM request at a time"
+    );
+    let identity = token_identity(&state.pipeline_config, token)
+        .expect("precise D-MEM token has an IF-entry identity");
+    let issue_cycle = state.cycle;
+    let ready_cycle = issue_cycle
+        .checked_add(latency - 1)
+        .expect("D-MEM ready cycle was preflighted before pipeline mutation");
+    let index = state.dmem_request_events.len();
+    state.dmem_request_events.push(DmemRequestEvent {
+        identity,
+        pc: token.pc as u32,
+        raw_instruction: token.raw_instruction as u32,
+        access,
+        address: token.alu_result as u32,
+        issue_cycle,
+        latency: u64::try_from(latency).expect("configured D-MEM latency is positive"),
+        wait_cycles: Vec::new(),
+        ready_cycle,
+        completed: latency == 1,
+    });
+    if latency > 1 {
+        state.active_dmem_request = Some(ActiveDmemRequest {
+            event_index: index,
+            ready_cycle,
+        });
+    }
+}
+
+fn checked_dmem_step_cycle(
+    current_cycle: i64,
+    latency: i64,
+    active_ready_cycle: Option<i64>,
+) -> Option<i64> {
+    let next_cycle = current_cycle.checked_add(1)?;
+    // An older not-ready request excludes a new MEM issue during this step;
+    // its release cycle was checked at issue. Otherwise a younger request
+    // may enter MEM, so prove its possible release cycle before callbacks.
+    let older_request_holds_mem = active_ready_cycle.is_some_and(|ready| next_cycle <= ready);
+    if !older_request_holds_mem {
+        next_cycle.checked_add(latency)?;
+    }
+    Some(next_cycle)
+}
+
 fn token_identity(config: &PipelineConfig, token: &PipelineToken) -> Option<FaultTokenIdentity> {
     let fetch_stage = config
         .stages
@@ -1051,6 +1262,11 @@ fn build_cache_hierarchy(config: &CoreConfig, mem_latency: usize) -> CacheHierar
 fn hazard_callback(state: &mut CoreState, stages: &[Option<PipelineToken>]) -> HazardResponse {
     let num_stages = stages.len();
     let pipeline_cfg = &state.pipeline_config;
+    let dmem_stall_stages = pipeline_cfg
+        .stages
+        .iter()
+        .position(|stage| stage.category == StageCategory::Writeback)
+        .unwrap_or(num_stages.saturating_sub(1));
 
     // Find the IF, ID, EX, MEM stages by category.
     let mut if_tok: Option<&PipelineToken> = None;
@@ -1086,6 +1302,41 @@ fn hazard_callback(state: &mut CoreState, stages: &[Option<PipelineToken>]) -> H
                 StageCategory::Writeback => {}
             }
         }
+    }
+
+    // An older outstanding D-MEM request has priority over younger data,
+    // structural, and branch hazards. The WB-index stall freezes IF/ID/EX/MEM
+    // while inserting a bubble into WB; no stage-entry callback is replayed.
+    if let Some(active) = state.active_dmem_request.clone() {
+        let wait_cycle = state.cycle;
+        if wait_cycle <= active.ready_cycle {
+            let current_mem_identity = pipeline_cfg
+                .stages
+                .iter()
+                .enumerate()
+                .find(|(_, stage)| stage.category == StageCategory::Memory)
+                .and_then(|(index, _)| stages.get(index).and_then(Option::as_ref))
+                .and_then(|token| token_identity(pipeline_cfg, token));
+            debug_assert_eq!(
+                current_mem_identity,
+                Some(state.dmem_request_events[active.event_index].identity)
+            );
+            let event = &mut state.dmem_request_events[active.event_index];
+            debug_assert!(!event.completed);
+            event.wait_cycles.push(wait_cycle);
+            if wait_cycle == active.ready_cycle {
+                event.completed = true;
+            }
+            state.dmem_wait_count += 1;
+            state.stall_count += 1;
+            return HazardResponse {
+                action: HazardAction::Stall,
+                stall_stages: dmem_stall_stages,
+                ..Default::default()
+            };
+        }
+        debug_assert!(state.dmem_request_events[active.event_index].completed);
+        state.active_dmem_request = None;
     }
 
     // Convert PipelineTokens to PipelineSlots for the hazard unit.
@@ -1541,6 +1792,84 @@ mod tests {
         core.step();
         assert!(core.enable_precise_load_faults().is_err());
         assert!(core.enable_precise_memory_accesses().is_err());
+    }
+
+    #[test]
+    fn precise_dmem_latency_rejects_invalid_values_without_consuming_enablement() {
+        let mut core =
+            Core::new_with_operand_forwarding(simple_config(), Box::new(MockDecoder::new()))
+                .unwrap();
+        assert!(core.enable_precise_memory_accesses_with_latency(0).is_err());
+        assert!(core
+            .enable_precise_memory_accesses_with_latency(i64::MAX as u64 + 1)
+            .is_err());
+        assert_eq!(core.cycle(), 0);
+        assert!(core.dmem_request_events().is_empty());
+        core.enable_precise_memory_accesses_with_latency(1)
+            .expect("rejected values do not partially enable the mode");
+    }
+
+    #[test]
+    fn dmem_wait_only_preflights_its_cycle_and_release_preflights_new_issue() {
+        assert_eq!(checked_dmem_step_cycle(10, 3, None), Some(11));
+        assert_eq!(
+            checked_dmem_step_cycle(i64::MAX - 2, i64::MAX, Some(i64::MAX - 1)),
+            Some(i64::MAX - 1),
+            "a wait does not recompute an already-validated request release"
+        );
+        assert_eq!(
+            checked_dmem_step_cycle(i64::MAX - 2, i64::MAX, Some(i64::MAX - 3)),
+            None,
+            "release may admit a younger request and must preflight its bound"
+        );
+        assert_eq!(checked_dmem_step_cycle(i64::MAX, 1, None), None);
+    }
+
+    #[test]
+    fn precise_dmem_cycle_overflow_is_terminal_and_precedes_mutation() {
+        let mut core =
+            Core::new_with_operand_forwarding(simple_config(), Box::new(MockDecoder::new()))
+                .unwrap();
+        core.enable_precise_memory_accesses_with_latency(3).unwrap();
+        let near_limit = i64::MAX - 3;
+        core.cycle = near_limit;
+        core.state.borrow_mut().cycle = near_limit;
+        let pipeline_cycle = core.pipeline().cycle();
+        let core_stats = core.stats();
+
+        assert!(matches!(
+            core.step_dmem_checked(),
+            Err(DmemStepError::CycleOverflow)
+        ));
+        assert_eq!(core.cycle(), near_limit);
+        assert_eq!(core.pipeline().cycle(), pipeline_cycle);
+        assert_eq!(core.stats().total_cycles, core_stats.total_cycles);
+        assert!(core.dmem_request_events().is_empty());
+        assert_eq!(core.dmem_wait_count(), 0);
+        assert!(core.dmem_cycle_overflowed());
+        assert!(matches!(
+            core.step_dmem_checked(),
+            Err(DmemStepError::CycleOverflow)
+        ));
+
+        let snapshot = core.step();
+        assert_eq!(snapshot.cycle, pipeline_cycle);
+        assert_eq!(core.cycle(), near_limit);
+
+        let mut next_cycle =
+            Core::new_with_operand_forwarding(simple_config(), Box::new(MockDecoder::new()))
+                .unwrap();
+        next_cycle
+            .enable_precise_memory_accesses_with_latency(1)
+            .unwrap();
+        next_cycle.cycle = i64::MAX;
+        next_cycle.state.borrow_mut().cycle = i64::MAX;
+        assert!(matches!(
+            next_cycle.step_dmem_checked(),
+            Err(DmemStepError::CycleOverflow)
+        ));
+        assert_eq!(next_cycle.cycle(), i64::MAX);
+        assert_eq!(next_cycle.pipeline().cycle(), 0);
     }
 
     #[test]

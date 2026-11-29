@@ -19,6 +19,9 @@
   EX, forwards from an older pending store, and commits RAM plus a store
   receipt only when that store reaches WB; the existing constructor and
   load-only opt-in remain unchanged.
+- Opt-in fixed-latency precise D-MEM service adds ready/wait requests for the
+  precise word-memory path, with checked cycle arithmetic and request/wait
+  observations; the existing precise-memory entry point remains latency one.
 
 ### Fixed
 
