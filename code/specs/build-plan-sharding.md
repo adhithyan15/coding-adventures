@@ -110,6 +110,12 @@ optional `shards` field:
 `package_names` are the assigned packages plus their prerequisites. The build
 job executes `package_names`.
 
+An incremental Linux pull-request pilot may also carry a separate optional
+`pr_shards` array. These entries partition only the Linux affected set; they do
+not replace `shards`, which remains the shared platform union used by forced
+full builds. The field is emitted only when the explicit PR-adaptive planning
+flag is enabled and a beneficial partition can be proven.
+
 ## CLI
 
 Emit a sharded plan and GitHub Actions matrix data:
@@ -159,6 +165,48 @@ strategy:
 
 Each sharded job downloads the same `build-plan.json` and passes
 `-shard-index ${{ matrix.shard_index }}`.
+
+### Adaptive Linux pull-request pilot
+
+The detect job opts into this policy only for `pull_request` events. It runs
+once after all platform overrides have been computed and before the plan is
+written. Other events, forced builds, CI-gate fallback-to-force plans, and
+plans with a null or empty Linux affected set keep their existing routing.
+macOS and Windows legs also keep their existing unsharded affected-package
+plans; at most three extra Linux rows are added, so the matrix has at most five
+rows while those legs remain enabled.
+
+The pilot uses the existing measured-weight platform sharder with the Linux
+platform state only. It considers at most two shards first, then three, and
+emits `pr_shards` only if all of these hold:
+
+1. The Linux affected set has at least 64 packages and its one-worker weighted
+   closure estimate is at least 1,800 seconds.
+2. Every package weight is resolvable by the existing duration-file fallback
+   ladder, and the candidate has non-empty Linux work on every emitted shard.
+3. The largest candidate shard estimates strictly below 80% of the one-shard
+   baseline.
+4. The total number of package occurrences across shard closures is at most
+   130% of the union of those closures.
+
+Any unknown input, invalid partition, or candidate that misses a threshold
+keeps the existing single Linux job. The matrix is built from the persisted
+`pr_shards`, with contiguous unique indexes and non-empty assigned and closure
+sets checked before it is emitted. A worker row carries `pr_shard: true` and
+its index; it does not set the full-build `sharded` marker, so the main-build
+OCaml/toolchain setup rules remain unchanged. The worker must load the plan in
+strict PR-shard mode, require its assigned index, and fail on missing or
+malformed plan data instead of falling back to discovery or silently running
+no packages. Each worker uses the normal incremental build options
+(`-plan-file`, `-shard-index`, `-clippy`, `-validate-build-files`, and
+`-language all`), with no force flag. Global validation still runs per worker
+in this pilot. The stable CI gate requires the aggregate `build` matrix to
+succeed whenever the persisted plan selects PR sharding.
+
+This pilot changes only Linux package-build execution. Separate acceptance
+suites and native OS jobs keep their existing conditions and platform
+coverage; repeated global validation, and splitting macOS or Windows PR builds,
+are separate work.
 
 ### Cross-OS daily full build
 
