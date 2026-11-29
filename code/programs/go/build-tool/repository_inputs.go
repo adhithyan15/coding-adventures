@@ -172,6 +172,8 @@ var (
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
+	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
+	gmnaaGoReplayPath               = "code/specs/fixtures/gmnaa-batch-monitor-v1/test-adapters/go/replay.go"
 	virtualDeadlineFixturePath      = "code/specs/fixtures/virtual-deadline-queue-v2/timers.json"
 	virtualDeadlinePythonReplayPath = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
 	sleeperWakeupFixturePath        = "code/specs/fixtures/sleeper-wakeup-v1/cases.json"
@@ -761,6 +763,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical OS architecture profiles and Go conformance verifier",
 		matches: isGoOSArchitectureFixtureInput,
 		paths:   []string{osArchitectureProfilesPath, osArchitectureGoConformancePath},
+	},
+	// HOS05: the native Go GM-NAA profile replays its exact source-grounded
+	// teaching trace through the fixture-side adapter. The schema and HOS05
+	// prose are not runtime inputs.
+	{
+		name: "go/gmnaa-io-batch-monitor", language: "go",
+		inputs:  "the canonical GM-NAA batch history and external Go replay adapter",
+		matches: isGoGMNAABatchMonitorFixtureInput,
+		paths:   []string{gmnaaBatchFixturePath, gmnaaGoReplayPath},
 	},
 	// HOS03e: the Python semantic simulator replays the same profiles through
 	// its external verifier. Keep its adapter hash and selector exact.
@@ -2509,6 +2520,10 @@ func isGoRiscvDmemReadyFixtureInput(changed string) bool {
 	return false
 }
 
+func isGoGMNAABatchMonitorFixtureInput(changed string) bool {
+	return changed == gmnaaBatchFixturePath || changed == gmnaaGoReplayPath
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
@@ -2522,6 +2537,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
+	}
+	if packageName == "go/gmnaa-io-batch-monitor" {
+		return []string{gmnaaBatchFixturePath, gmnaaGoReplayPath}
 	}
 	if packageName == "python/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
