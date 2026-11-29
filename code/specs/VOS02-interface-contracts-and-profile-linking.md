@@ -1445,6 +1445,16 @@ until then `check-doc` binds only its tier list (each `tier` row against the
 `obligations-*.part` files, both ways), and the ceilings and `config N` are compared with
 nothing by `check-doc`; `check-component` compares the ceilings with the bound rows (CC09, VOS-039b-2b) and `check-contract` generates `config N`.
 
+This is one reduced contract instance and one generated document. It does not
+join an X1 run to evidence at a different shipped shape or configuration.
+VOS-D068's future X2 strategy is X1 plus a separate shipped-shape host
+property/fuzz run and a per-trap image monitor, tied to the same source/build,
+instance, configuration and model identities (VOS01 section 4.1). The shipped
+host lane, monitor, profile join and image-build gate are not implemented by
+`gen-doc` or `check-doc`; their owners and fail-closed requirements are recorded
+in VOS04 rule 8. Until those gates exist, do not combine a reduced X1 result
+with a shipped-shape X2 claim.
+
 **D-GD2. Which crate names which contract, and which tiers are embedded.** The crate's
 `vos.toml` has two more keys, both required for kind `production`, `reference` and `any`:
 `contract = "<package>"` (an `IDENT` naming `code/packages/rust/<package>`, whose own

@@ -437,13 +437,29 @@ H). *Why.* The reduced X1 width wraps where the shipped width does not. A
 at real width. Logged as VOS-D069; it binds `timer`, `budget`, `psched` and
 `sample`.
 
-**Rule 8: static configuration is an `init(cfg)` argument and a binder in X1
-claims.** *Why.* Evidence then covers **every configuration of the reduced
-shape**, not one hand-picked configuration. A partition table with W = 3
-windows is evidenced over all tables, not over the one the flight profile
-happens to use. The mechanism for evidencing one implementation at two
-configurations (a small X1 configuration and the shipped X2 configuration) is
-open: VOS-D068.
+**Rule 8: distinguish shape from static `init(cfg)` input.** The instance's
+shape constants (such as T, the number of thread slots) are fixed by the
+contract instance. Static configuration supplied to `init(cfg)` is a binder in
+X1 claims, so evidence covers **every configuration of that reduced shape**,
+not one hand-picked value. A partition table with W = 3 windows is evidenced
+over all tables, not just the one the flight profile happens to use. For the
+accepted VOS20 reduced thread profile, T = 2 is the shape and `high0`, `tag0`,
+and `tag1` form the eight-value static configuration domain; the lifecycle
+contract also covers every U8 task ID and all 257 `RunTarget` values.
+
+**VOS-D068 decision.** The current `contract.vos` and generator continue to
+produce one exhaustive document for one reduced X1 instance. X2 for an
+implementation is a separate future lane: X1 plus host property/fuzz evidence
+at the actual shipped shape, plus a per-trap monitor for the shipped image, all
+joined to one common source/build and configuration identity. All three are
+required; X1 property/fuzz at a reduced shape is not X2. No shipped shape is
+selected here. The exact identity, fail-closed join, reporting and rerun rules
+are in [VOS01 section 4.1](VOS01-component-contract-model.md#41-one-reduced-x1-instance-and-a-separate-shipped-x2-run-vos-d068).
+This is a future evidence strategy, not existing generic, generator, join,
+shipped-host or monitor support. VOS02 section 10.1 records the current single-
+document checks; VOS-D071 owns instance pins and the profile join, VOS-027 owns
+the monitor, and VOS-035 / VOS22 own the recorded image build. SH17, SH18 and
+SH19 remain required for the present contract and implementation checks.
 
 **Rule 9: degenerate implementations** (kind `production`) instead of optional
 slots (decision 1.2). `vos-budget-none`, `vos-psched-single` and `vos-hm-halt`
@@ -758,9 +774,12 @@ copying it today produce known-bad output, and each has a row that closes it:
 5. **The lemma check was a per-contract crate** (VOS-D049): every contract would have
    copied `vos-sched-contract-check`. **Closed by VOS-039b-1** (section 5.6, "Contract
    crates"): `vos-link check-contract` is generic and the crate is deleted.
-6. **No mechanism evidences one implementation at two configurations**, a
-   reduced X1 configuration and the shipped X2 configuration, because
-   `contract.vos` pins one configuration (VOS-D068).
+6. **No current mechanism joins one implementation's reduced X1 and shipped
+   X2 runs.** `contract.vos` pins one reduced instance and `gen-doc` makes one
+   document for it. VOS-D068 now records the future three-part X2 strategy and
+   its identity rules in VOS01 section 4.1; the shipped-shape host lane, monitor
+   and fail-closed join remain queued under VOS-027, VOS-D071, VOS-035 and
+   VOS22. No X2 claim is available until those gates exist.
 
 The component kit (VOS-039) is the answer to the whole list: after three real
 implementations exist, the kit extracts what they have in common into a
