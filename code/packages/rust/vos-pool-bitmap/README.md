@@ -31,3 +31,11 @@ The generated suite checks the VOS11 safety, lowest-id policy, and canonical
 representation obligations over the fixed X1 domain, with property, fuzz, and
 sabotage controls. These tests do not establish SAT, X3, a second width, or
 compiled-image behavior.
+
+Measured on 2026-11-29 with Rust 1.100.0: all 59 generated manifest entries
+passed (10 exhaustive suites, 197,892 cases; 10 property suites, 40,960 cases;
+10 fuzz suites, 50,000 iterations; 27 internal negctl entries; and 2 examples).
+All 22 external sabotage commands generated in `BUILD` also passed. The LLVM
+coverage run using cargo-tarpaulin 0.37.2 with `--release` covered 82/82 lines
+in `src/lib.rs` (100%). These are source-level results for B = 8; they do not
+prove the compiled image, another width, SAT, or X3 behavior.
