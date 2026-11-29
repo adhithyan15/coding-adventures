@@ -176,6 +176,7 @@ var (
 	virtualDeadlinePythonReplayPath = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
 	sleeperWakeupFixturePath        = "code/specs/fixtures/sleeper-wakeup-v1/cases.json"
 	sleeperWakeupPythonReplayPath   = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/replay.py"
+	sleeperWakeupPythonMachinePath  = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/verify_machine.py"
 	goRiscvD05FixtureInputPath      = "code/specs/fixtures/go-riscv-d05-v1/input.json"
 	goRiscvD05FixtureTracePath      = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
 	goRiscvD05FixtureAdapterPath    = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
@@ -754,14 +755,18 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  isPythonVirtualDeadlineQueueFixtureInput,
 		paths:    []string{virtualDeadlineFixturePath, virtualDeadlinePythonReplayPath},
 	},
-	// HOS04e: the sleeper profile composes the process table and timer queue;
-	// hash only its own shared histories and fixture-side Python adapter.
+	// HOS04e: the detached sleeper profile and build-only HOS03 Machine adapter
+	// read the canonical sleeper vectors; neither reads the prose or schema.
 	{
 		name:     "python/sleeper-wakeup-profile",
 		language: "python",
-		inputs:   "the canonical sleeper/wakeup histories and Python fixture adapter",
+		inputs:   "the canonical sleeper histories and both Python fixture adapters",
 		matches:  isPythonSleeperWakeupFixtureInput,
-		paths:    []string{sleeperWakeupFixturePath, sleeperWakeupPythonReplayPath},
+		paths: []string{
+			sleeperWakeupFixturePath,
+			sleeperWakeupPythonReplayPath,
+			sleeperWakeupPythonMachinePath,
+		},
 	},
 	// HOS-ARCH-b/c: the architecture package BUILD validates canonical
 	// architecture profiles, machine-board fixtures, and the RV32I board
@@ -2384,7 +2389,9 @@ func isPythonVirtualDeadlineQueueFixtureInput(changed string) bool {
 }
 
 func isPythonSleeperWakeupFixtureInput(changed string) bool {
-	return changed == sleeperWakeupFixturePath || changed == sleeperWakeupPythonReplayPath
+	return changed == sleeperWakeupFixturePath ||
+		changed == sleeperWakeupPythonReplayPath ||
+		changed == sleeperWakeupPythonMachinePath
 }
 
 func isRustRiscvD05Input(changed string) bool {
@@ -2436,7 +2443,11 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{virtualDeadlineFixturePath, virtualDeadlinePythonReplayPath}
 	}
 	if packageName == "python/sleeper-wakeup-profile" {
-		return []string{sleeperWakeupFixturePath, sleeperWakeupPythonReplayPath}
+		return []string{
+			sleeperWakeupFixturePath,
+			sleeperWakeupPythonReplayPath,
+			sleeperWakeupPythonMachinePath,
+		}
 	}
 	if packageName == "typescript/os-architecture-simulator" {
 		return []string{

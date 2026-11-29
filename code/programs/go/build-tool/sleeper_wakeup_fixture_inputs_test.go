@@ -19,7 +19,11 @@ func TestPythonSleeperWakeupFixtureRoutesOnlyItsNativeProfile(t *testing.T) {
 		{Name: "go/os-architecture-simulator", Language: "go"},
 	}
 	want := map[string]bool{"python/sleeper-wakeup-profile": true}
-	inputs := []string{sleeperWakeupFixturePath, sleeperWakeupPythonReplayPath}
+	inputs := []string{
+		sleeperWakeupFixturePath,
+		sleeperWakeupPythonReplayPath,
+		sleeperWakeupPythonMachinePath,
+	}
 
 	for _, input := range inputs {
 		for _, language := range []string{"all", "python"} {
@@ -36,6 +40,7 @@ func TestPythonSleeperWakeupFixtureRoutesOnlyItsNativeProfile(t *testing.T) {
 
 	for _, lookalike := range []string{
 		sleeperWakeupFixturePath + ".bak",
+		sleeperWakeupPythonMachinePath + ".bak",
 		"code/specs/fixtures/sleeper-wakeup-v1/README.md",
 		"code/specs/fixtures/sleeper-wakeup-v1/schema.json",
 		"code/specs/fixtures/sleeper-wakeup-v10/cases.json",
@@ -56,7 +61,7 @@ func TestPythonSleeperWakeupFixtureRoutesOnlyItsNativeProfile(t *testing.T) {
 	}
 	exported := repositoryInputsByPackage()["python/sleeper-wakeup-profile"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, inputs) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Kiln inputs = %#v; want only the two exact files", exported)
+		t.Fatalf("Kiln inputs = %#v; want only the three exact files", exported)
 	}
 
 	selected, err := repositoryInputConsumersForChange(
