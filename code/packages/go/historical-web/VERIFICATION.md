@@ -41,7 +41,7 @@ An independent mode-transition oracle checks every one of the 19,531 words of
 length 0 through 6 over `<P>`, `</P>`, `<H1>`, `</H1>`, and `x`. Seeded
 generated checks cover 512 deliberately valid block streams and 512 mixed
 valid/invalid token histories. Boundary tests pin all five ASCII outside
-separators, reject nearby whitespace and every unsupported tag form, cover
+separators, reject nearby whitespace and representative unsupported forms, cover
 ASCII case-insensitive fixed tags, one-pass entity decoding, CRLF conversion,
 UTF-8 and arbitrary invalid Go text bytes, and byte offsets after both CRLF
 and multibyte text. Large limits include 30,000 sequential paragraphs, one
@@ -52,8 +52,9 @@ The two built-in Go fuzz targets also use separate independent oracles: the
 marker-history target is bounded to 64 input bytes, and the arbitrary source
 target to 4,096 bytes. Each BUILD front end runs 2,500 fuzz iterations per
 target with one worker, so campaign work is fixed on slower runners. The pinned
-Linux run passed both exact iteration budgets. A fresh exploratory two-second
-run admitted 40 marker-history and 28 arbitrary-source interesting inputs; the
-later fixed-count run used that local corpus and found no additional inputs.
-`go test -count=1 ./... -cover` reported 95.9% statement coverage for the
-historical-web package, and `go vet ./...` passed.
+Linux run passed both exact iteration budgets. The final cached 2,500-iteration
+run found 13 additional marker-history and 5 arbitrary-source interesting
+inputs; an earlier exploratory two-second run found 40 and 28.
+`go test -count=1 ./... -cover` reported 96.4% library statement coverage. The HWEB22
+source file covered 88 of 89 statements (98.88%). `go vet ./...` and
+`go test -race -count=1 ./...` passed.
