@@ -117,6 +117,31 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 	}
 }
 
+// VOS-C01a: pool-any has its own generated document row and selects the VOS tools.
+func TestVosPoolAnyRowSelectsOnlyItsOwnDocument(t *testing.T) {
+	var row *repositoryInputConsumer
+	for i := range repositoryInputConsumers {
+		if repositoryInputConsumers[i].name == "rust/vos-pool-any" {
+			row = &repositoryInputConsumers[i]
+		}
+	}
+	if row == nil || row.language != "rust" || len(row.paths) == 0 {
+		t.Fatalf("no usable repository input row for rust/vos-pool-any: %+v", row)
+	}
+	for path, want := range map[string]bool{
+		"code/specs/vos-pool-any.warrant":          true,
+		"code/specs/vos-pool-contract.warrant":      false,
+		"code/specs/vos-sched-any.warrant":          false,
+		"code/programs/rust/vos-link/src/check.rs":  true,
+		"code/packages/rust/vos-manifest/src/a.rs":  true,
+		"code/packages/rust/vos-pool-any/src/a.rs": false,
+	} {
+		if got := row.matches(path); got != want {
+			t.Errorf("rust/vos-pool-any matches(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
 // The registered row of the round-robin crate (VOS-012b): present, selects its own document and the
 // VOS tools, and nothing of its siblings (the swap exercise: replacing one implementation
 // regenerates only its own).
