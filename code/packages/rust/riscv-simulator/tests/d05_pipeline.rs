@@ -427,7 +427,7 @@ fn precise_store_faults_are_atomic_and_wrong_path_stores_are_discarded() {
                 pc: 0,
                 raw_instruction: store,
                 access: PreciseMemoryAccess::Store,
-                address: address as u32,
+                address,
                 width: 4,
                 cause,
             })
