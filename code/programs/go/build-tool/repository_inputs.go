@@ -555,6 +555,7 @@ var (
 		"code/specs/lzw.warrant",
 		"code/specs/arithmetic.warrant",
 		"code/specs/x25519.warrant",
+		"code/specs/indian-music-theory.warrant",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
 		// the Rust bindings its profile's faults are cross-checked against (the bindings of
@@ -593,6 +594,12 @@ var (
 			spec:     "code/specs/wasm-leb128.warrant",
 			fixture:  "code/specs/fixtures/wasm-leb128-warrant-v2",
 			bindings: "code/packages/rust/wasm-leb128/evidence.bindings",
+		},
+		{
+			module:   "indian-music-theory",
+			spec:     "code/specs/indian-music-theory.warrant",
+			fixture:  "code/specs/fixtures/indian-music-theory-warrant-v2",
+			bindings: "code/packages/rust/indian-music-theory/evidence.bindings",
 		},
 		{
 			// LG02 section 5 (LGE-S1c): the cross-lane basic-gates corpus has NO bindings: Rust's
@@ -1139,6 +1146,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("ct-compare"),
 	warrantEvidenceRow("gf256"),
 	warrantEvidenceRow("hash-functions"),
+	warrantEvidenceRow("indian-music-theory"),
 	warrantEvidenceRow("logic-gates"),
 	logicGatesBasicRow(),
 	warrantEvidenceRow("lzw"),

@@ -1,0 +1,107 @@
+{
+  "max_len": 0,
+  "module": "indian_music_theory",
+  "proofs": [
+    {
+      "certificates": [],
+      "function": "melakarta_swaras",
+      "id": "warrant/indian_music_theory/proof/melakarta_swaras/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "melakarta_swaras",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "melakarta_swaras",
+      "id": "warrant/indian_music_theory/proof/melakarta_swaras/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "melakarta_swaras",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "mpe_pitch_bend_14bit_record",
+      "id": "warrant/indian_music_theory/proof/mpe_pitch_bend_14bit/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "mpe_pitch_bend_14bit",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "mpe_pitch_bend_14bit_record",
+      "id": "warrant/indian_music_theory/proof/mpe_pitch_bend_14bit/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "mpe_pitch_bend_14bit",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "shruti_ratio",
+      "id": "warrant/indian_music_theory/proof/shruti_ratio/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "shruti_ratio",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "shruti_ratio",
+      "id": "warrant/indian_music_theory/proof/shruti_ratio/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "shruti_ratio",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "tihai_solve",
+      "id": "warrant/indian_music_theory/proof/tihai_solve/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "tihai_solve",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "tihai_solve",
+      "id": "warrant/indian_music_theory/proof/tihai_solve/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules, `f64`/`String`/`Vec`/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "tihai_solve",
+      "runs": 0,
+      "verdict": "not-live"
+    }
+  ],
+  "schema": "warrant-proof-evidence-v1",
+  "source": "code/packages/rust/indian-music-theory/src/lib.rs",
+  "source_sha256": "c645e7ad25a49cd0e48f3782dd698a38732393e5dd9530165329970d6a907509",
+  "spec": "code/specs/indian-music-theory.warrant",
+  "spec_sha256": "5fd0ef3b90a72f3a53b5d58252aba60253efba4d245c9c14f03cf14c649bbde8"
+}

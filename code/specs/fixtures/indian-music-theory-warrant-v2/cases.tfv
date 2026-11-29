@@ -1,0 +1,22 @@
+tfv 1
+warrant/indian_music_theory/example/shruti_0_sa R3 Kop S7368727574695f726174696f Kindex I0 Kexpect M1 S6f6b L2 I1 I1
+warrant/indian_music_theory/example/shruti_7_antara_ga R3 Kop S7368727574695f726174696f Kindex I7 Kexpect M1 S6f6b L2 I5 I4
+warrant/indian_music_theory/example/shruti_13_pa R3 Kop S7368727574695f726174696f Kindex I13 Kexpect M1 S6f6b L2 I3 I2
+warrant/indian_music_theory/example/shruti_21_n2 R3 Kop S7368727574695f726174696f Kindex I21 Kexpect M1 S6f6b L2 I243 I128
+warrant/indian_music_theory/example/shruti_22_rejected R3 Kop S7368727574695f726174696f Kindex I22 Kexpect M1 S657272 S494e56414c49445f494e505554
+warrant/indian_music_theory/example/melakarta_1_kanakangi R3 Kop S6d656c616b617274615f737761726173 Knumber I1 Kexpect M1 S6f6b L5 I1 I1 I1 I1 I1
+warrant/indian_music_theory/example/melakarta_15_mayamalavagowla R3 Kop S6d656c616b617274615f737761726173 Knumber I15 Kexpect M1 S6f6b L5 I1 I3 I1 I1 I3
+warrant/indian_music_theory/example/melakarta_29_shankarabharanam R3 Kop S6d656c616b617274615f737761726173 Knumber I29 Kexpect M1 S6f6b L5 I2 I3 I1 I2 I3
+warrant/indian_music_theory/example/melakarta_65_mechakalyani R3 Kop S6d656c616b617274615f737761726173 Knumber I65 Kexpect M1 S6f6b L5 I2 I3 I2 I2 I3
+warrant/indian_music_theory/example/melakarta_72_rasikapriya R3 Kop S6d656c616b617274615f737761726173 Knumber I72 Kexpect M1 S6f6b L5 I3 I3 I2 I3 I3
+warrant/indian_music_theory/example/melakarta_0_rejected R3 Kop S6d656c616b617274615f737761726173 Knumber I0 Kexpect M1 S657272 S494e56414c49445f494e505554
+warrant/indian_music_theory/example/melakarta_73_rejected R3 Kop S6d656c616b617274615f737761726173 Knumber I73 Kexpect M1 S657272 S494e56414c49445f494e505554
+warrant/indian_music_theory/example/tihai_teental_5_1 R5 Kop S74696861695f736f6c7665 Ktotal_beats I16 Kphrase_beats I5 Kgap_beats I1 Kexpect M1 S6f6b L3 I17 I2 I15
+warrant/indian_music_theory/example/tihai_teental_exact_cycle R5 Kop S74696861695f736f6c7665 Ktotal_beats I16 Kphrase_beats I4 Kgap_beats I2 Kexpect M1 S6f6b L3 I16 I1 I0
+warrant/indian_music_theory/example/tihai_zero_beats_rejected R5 Kop S74696861695f736f6c7665 Ktotal_beats I0 Kphrase_beats I4 Kgap_beats I0 Kexpect M1 S657272 S494e56414c49445f494e505554
+warrant/indian_music_theory/example/tihai_zero_phrase_rejected R5 Kop S74696861695f736f6c7665 Ktotal_beats I16 Kphrase_beats I0 Kgap_beats I1 Kexpect M1 S657272 S494e56414c49445f494e505554
+warrant/indian_music_theory/example/mpe_center_zero R4 Kop S6d70655f70697463685f62656e645f3134626974 Kcents I0 Kbend_range_semitones I48 Kexpect M1 S6f6b L1 I8192
+warrant/indian_music_theory/example/mpe_max_48_st R4 Kop S6d70655f70697463685f62656e645f3134626974 Kcents I4800 Kbend_range_semitones I48 Kexpect M1 S6f6b L1 I16383
+warrant/indian_music_theory/example/mpe_min_48_st R4 Kop S6d70655f70697463685f62656e645f3134626974 Kcents I-4800 Kbend_range_semitones I48 Kexpect M1 S6f6b L1 I0
+warrant/indian_music_theory/example/mpe_zero_range_rejected R4 Kop S6d70655f70697463685f62656e645f3134626974 Kcents I0 Kbend_range_semitones I0 Kexpect M1 S657272 S494e56414c49445f494e505554
+warrant/indian_music_theory/example/mpe_out_of_range_rejected R4 Kop S6d70655f70697463685f62656e645f3134626974 Kcents I4801 Kbend_range_semitones I48 Kexpect M1 S657272 S494e56414c49445f494e505554

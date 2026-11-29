@@ -1,0 +1,5103 @@
+{
+  "accepted_blind_faults": [],
+  "assumes": [],
+  "budget": 16777216,
+  "chunk_size": 65536,
+  "controls": [
+    {
+      "blind_claims": [],
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/melakarta_swaras/field-zero",
+      "op": "melakarta_swaras",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/melakarta_swaras_all_u8_matches_model",
+        "warrant/indian_music_theory/exhaustive/melakarta_swaras_valid_ordering"
+      ],
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "chunk": 0,
+          "claim": "warrant/indian_music_theory/exhaustive/melakarta_swaras_all_u8_matches_model"
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/melakarta_swaras_valid_ordering",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/melakarta_swaras/missing-error",
+      "op": "melakarta_swaras",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/melakarta_swaras_all_u8_matches_model",
+        "warrant/indian_music_theory/exhaustive/melakarta_swaras_valid_ordering"
+      ],
+      "requires": [
+        "ir.data"
+      ],
+      "slim_witness": [
+        {
+          "chunk": 0,
+          "claim": "warrant/indian_music_theory/exhaustive/melakarta_swaras_all_u8_matches_model"
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/melakarta_swaras_valid_ordering",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/mpe_pitch_bend_14bit/field-zero",
+      "op": "mpe_pitch_bend_14bit",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_matches_model",
+        "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_bounded_when_ok"
+      ],
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "chunk": 0,
+          "claim": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_matches_model"
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_bounded_when_ok",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/mpe_pitch_bend_14bit/missing-error",
+      "op": "mpe_pitch_bend_14bit",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_matches_model",
+        "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_bounded_when_ok"
+      ],
+      "requires": [
+        "ir.data"
+      ],
+      "slim_witness": [
+        {
+          "chunk": 0,
+          "claim": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_matches_model"
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_bounded_when_ok",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/shruti_ratio/field-zero",
+      "op": "shruti_ratio",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/shruti_ratio_all_u8_matches_model",
+        "warrant/indian_music_theory/exhaustive/shruti_ratio_valid_in_octave"
+      ],
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "chunk": 0,
+          "claim": "warrant/indian_music_theory/exhaustive/shruti_ratio_all_u8_matches_model"
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/shruti_ratio_valid_in_octave",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/shruti_ratio/missing-error",
+      "op": "shruti_ratio",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/shruti_ratio_all_u8_matches_model",
+        "warrant/indian_music_theory/exhaustive/shruti_ratio_valid_in_octave"
+      ],
+      "requires": [
+        "ir.data"
+      ],
+      "slim_witness": [
+        {
+          "chunk": 0,
+          "claim": "warrant/indian_music_theory/exhaustive/shruti_ratio_all_u8_matches_model"
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/shruti_ratio_valid_in_octave",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/tihai_solve/field-zero",
+      "op": "tihai_solve",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/tihai_solve_bedam_matches_model",
+        "warrant/indian_music_theory/exhaustive/tihai_solve_teental_matches_model",
+        "warrant/indian_music_theory/exhaustive/tihai_solve_lands_on_sam",
+        "warrant/indian_music_theory/exhaustive/tihai_solve_rejects_oversized_gap"
+      ],
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_bedam_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_teental_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_lands_on_sam",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_rejects_oversized_gap",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/tihai_solve/missing-error",
+      "op": "tihai_solve",
+      "required_claims": [
+        "warrant/indian_music_theory/exhaustive/tihai_solve_bedam_matches_model",
+        "warrant/indian_music_theory/exhaustive/tihai_solve_teental_matches_model",
+        "warrant/indian_music_theory/exhaustive/tihai_solve_lands_on_sam",
+        "warrant/indian_music_theory/exhaustive/tihai_solve_rejects_oversized_gap"
+      ],
+      "requires": [
+        "ir.data"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_bedam_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_teental_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_lands_on_sam",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/indian_music_theory/exhaustive/tihai_solve_rejects_oversized_gap",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    }
+  ],
+  "document": "v1",
+  "examples": [
+    {
+      "args": [
+        "0"
+      ],
+      "expected": {
+        "ok": [
+          "1",
+          "1"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/shruti_0_sa",
+      "op": "shruti_ratio",
+      "result_type": "Result<RationalRatio,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "7"
+      ],
+      "expected": {
+        "ok": [
+          "5",
+          "4"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/shruti_7_antara_ga",
+      "op": "shruti_ratio",
+      "result_type": "Result<RationalRatio,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "13"
+      ],
+      "expected": {
+        "ok": [
+          "3",
+          "2"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/shruti_13_pa",
+      "op": "shruti_ratio",
+      "result_type": "Result<RationalRatio,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "21"
+      ],
+      "expected": {
+        "ok": [
+          "243",
+          "128"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/shruti_21_n2",
+      "op": "shruti_ratio",
+      "result_type": "Result<RationalRatio,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "22"
+      ],
+      "expected": {
+        "err": "INVALID_INPUT"
+      },
+      "id": "warrant/indian_music_theory/example/shruti_22_rejected",
+      "op": "shruti_ratio",
+      "result_type": "Result<RationalRatio,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "1"
+      ],
+      "expected": {
+        "ok": [
+          "1",
+          "1",
+          "1",
+          "1",
+          "1"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/melakarta_1_kanakangi",
+      "op": "melakarta_swaras",
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "15"
+      ],
+      "expected": {
+        "ok": [
+          "1",
+          "3",
+          "1",
+          "1",
+          "3"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/melakarta_15_mayamalavagowla",
+      "op": "melakarta_swaras",
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "29"
+      ],
+      "expected": {
+        "ok": [
+          "2",
+          "3",
+          "1",
+          "2",
+          "3"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/melakarta_29_shankarabharanam",
+      "op": "melakarta_swaras",
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "65"
+      ],
+      "expected": {
+        "ok": [
+          "2",
+          "3",
+          "2",
+          "2",
+          "3"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/melakarta_65_mechakalyani",
+      "op": "melakarta_swaras",
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "72"
+      ],
+      "expected": {
+        "ok": [
+          "3",
+          "3",
+          "2",
+          "3",
+          "3"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/melakarta_72_rasikapriya",
+      "op": "melakarta_swaras",
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "0"
+      ],
+      "expected": {
+        "err": "INVALID_INPUT"
+      },
+      "id": "warrant/indian_music_theory/example/melakarta_0_rejected",
+      "op": "melakarta_swaras",
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "73"
+      ],
+      "expected": {
+        "err": "INVALID_INPUT"
+      },
+      "id": "warrant/indian_music_theory/example/melakarta_73_rejected",
+      "op": "melakarta_swaras",
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "16",
+        "5",
+        "1"
+      ],
+      "expected": {
+        "ok": [
+          "17",
+          "2",
+          "15"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/tihai_teental_5_1",
+      "op": "tihai_solve",
+      "result_type": "Result<TihaiPlan,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "16",
+        "4",
+        "2"
+      ],
+      "expected": {
+        "ok": [
+          "16",
+          "1",
+          "0"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/tihai_teental_exact_cycle",
+      "op": "tihai_solve",
+      "result_type": "Result<TihaiPlan,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "0",
+        "4",
+        "0"
+      ],
+      "expected": {
+        "err": "INVALID_INPUT"
+      },
+      "id": "warrant/indian_music_theory/example/tihai_zero_beats_rejected",
+      "op": "tihai_solve",
+      "result_type": "Result<TihaiPlan,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "16",
+        "0",
+        "1"
+      ],
+      "expected": {
+        "err": "INVALID_INPUT"
+      },
+      "id": "warrant/indian_music_theory/example/tihai_zero_phrase_rejected",
+      "op": "tihai_solve",
+      "result_type": "Result<TihaiPlan,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "0",
+        "48"
+      ],
+      "expected": {
+        "ok": [
+          "8192"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/mpe_center_zero",
+      "op": "mpe_pitch_bend_14bit",
+      "result_type": "Result<PitchBend14,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "4800",
+        "48"
+      ],
+      "expected": {
+        "ok": [
+          "16383"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/mpe_max_48_st",
+      "op": "mpe_pitch_bend_14bit",
+      "result_type": "Result<PitchBend14,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "-4800",
+        "48"
+      ],
+      "expected": {
+        "ok": [
+          "0"
+        ]
+      },
+      "id": "warrant/indian_music_theory/example/mpe_min_48_st",
+      "op": "mpe_pitch_bend_14bit",
+      "result_type": "Result<PitchBend14,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "0",
+        "0"
+      ],
+      "expected": {
+        "err": "INVALID_INPUT"
+      },
+      "id": "warrant/indian_music_theory/example/mpe_zero_range_rejected",
+      "op": "mpe_pitch_bend_14bit",
+      "result_type": "Result<PitchBend14,MusicTheoryError>"
+    },
+    {
+      "args": [
+        "4801",
+        "48"
+      ],
+      "expected": {
+        "err": "INVALID_INPUT"
+      },
+      "id": "warrant/indian_music_theory/example/mpe_out_of_range_rejected",
+      "op": "mpe_pitch_bend_14bit",
+      "result_type": "Result<PitchBend14,MusicTheoryError>"
+    }
+  ],
+  "fault_models": {},
+  "faults": [
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "MelakartaSwaras",
+                [
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "0"
+                    }
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    1
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    2
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    3
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    4
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "field-zero",
+      "kind": "post",
+      "op": "melakarta_swaras",
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "MelakartaSwaras",
+            [
+              [
+                "var",
+                "number"
+              ],
+              [
+                "var",
+                "number"
+              ],
+              [
+                "var",
+                "number"
+              ],
+              [
+                "var",
+                "number"
+              ],
+              [
+                "var",
+                "number"
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "melakarta_swaras",
+      "requires": [
+        "ir.data"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "PitchBend14",
+                [
+                  [
+                    "lit",
+                    {
+                      "type": "U16",
+                      "value": "0"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "field-zero",
+      "kind": "post",
+      "op": "mpe_pitch_bend_14bit",
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "PitchBend14",
+            [
+              [
+                "lit",
+                {
+                  "type": "U16",
+                  "value": "0"
+                }
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "mpe_pitch_bend_14bit",
+      "requires": [
+        "ir.data"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "RationalRatio",
+                [
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "0"
+                    }
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "field-zero",
+      "kind": "post",
+      "op": "shruti_ratio",
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "RationalRatio",
+            [
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "0"
+                }
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "0"
+                }
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "shruti_ratio",
+      "requires": [
+        "ir.data"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "TihaiPlan",
+                [
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "0"
+                    }
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    1
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    2
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "field-zero",
+      "kind": "post",
+      "op": "tihai_solve",
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "TihaiPlan",
+            [
+              [
+                "var",
+                "total_beats"
+              ],
+              [
+                "var",
+                "total_beats"
+              ],
+              [
+                "var",
+                "total_beats"
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "tihai_solve",
+      "requires": [
+        "ir.data"
+      ]
+    }
+  ],
+  "generator": {
+    "name": "warrant-corpus-gen",
+    "version": "0.6.0"
+  },
+  "levels": [
+    "ir.core",
+    "ir.data",
+    "ir.fixed",
+    "ir.tuple"
+  ],
+  "max_ir_cost": 2000,
+  "model_order": [
+    "shruti_num_a",
+    "shruti_num_b",
+    "shruti_num_c",
+    "shruti_num",
+    "shruti_den_a",
+    "shruti_den_b",
+    "shruti_den_c",
+    "shruti_den",
+    "shruti_ratio_model",
+    "mela_p",
+    "mela_u",
+    "mela_r",
+    "mela_g",
+    "mela_d",
+    "mela_n",
+    "melakarta_swaras_model",
+    "tihai_valid_inputs",
+    "tihai_span",
+    "tihai_cycles",
+    "tihai_start",
+    "tihai_solve_model",
+    "mpe_max_cents",
+    "mpe_raw_bend",
+    "mpe_clamp_bend",
+    "mpe_pitch_bend_model"
+  ],
+  "models": {
+    "mela_d": {
+      "body": [
+        "if",
+        [
+          "lt",
+          [
+            "var",
+            "u"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "3"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U8",
+            "value": "1"
+          }
+        ],
+        [
+          "if",
+          [
+            "lt",
+            [
+              "var",
+              "u"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "5"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "2"
+            }
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "3"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "u",
+          "U8"
+        ]
+      ]
+    },
+    "mela_g": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "p"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U8",
+            "value": "1"
+          }
+        ],
+        [
+          "if",
+          [
+            "or",
+            [
+              "eq",
+              [
+                "var",
+                "p"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "1"
+                }
+              ]
+            ],
+            [
+              "eq",
+              [
+                "var",
+                "p"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "3"
+                }
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "2"
+            }
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "3"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "p",
+          "U8"
+        ]
+      ]
+    },
+    "mela_n": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "u"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U8",
+            "value": "1"
+          }
+        ],
+        [
+          "if",
+          [
+            "or",
+            [
+              "eq",
+              [
+                "var",
+                "u"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "1"
+                }
+              ]
+            ],
+            [
+              "eq",
+              [
+                "var",
+                "u"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "3"
+                }
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "2"
+            }
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "3"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "u",
+          "U8"
+        ]
+      ]
+    },
+    "mela_p": {
+      "body": [
+        "unwrap_or",
+        [
+          "div",
+          [
+            "unwrap_or",
+            [
+              "rem",
+              [
+                "var",
+                "z"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "36"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "0"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "6"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U8",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "z",
+          "U8"
+        ]
+      ]
+    },
+    "mela_r": {
+      "body": [
+        "if",
+        [
+          "lt",
+          [
+            "var",
+            "p"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "3"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U8",
+            "value": "1"
+          }
+        ],
+        [
+          "if",
+          [
+            "lt",
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "5"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "2"
+            }
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "3"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "p",
+          "U8"
+        ]
+      ]
+    },
+    "mela_u": {
+      "body": [
+        "unwrap_or",
+        [
+          "rem",
+          [
+            "var",
+            "z"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "6"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U8",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "z",
+          "U8"
+        ]
+      ]
+    },
+    "melakarta_swaras_model": {
+      "body": [
+        "if",
+        [
+          "or",
+          [
+            "eq",
+            [
+              "var",
+              "number"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "0"
+              }
+            ]
+          ],
+          [
+            "gt",
+            [
+              "var",
+              "number"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "72"
+              }
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_INPUT"
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "MelakartaSwaras",
+            [
+              [
+                "model_call",
+                "mela_r",
+                [
+                  [
+                    "model_call",
+                    "mela_p",
+                    [
+                      [
+                        "sub",
+                        [
+                          "var",
+                          "number"
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "U8",
+                            "value": "1"
+                          }
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "mela_g",
+                [
+                  [
+                    "model_call",
+                    "mela_p",
+                    [
+                      [
+                        "sub",
+                        [
+                          "var",
+                          "number"
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "U8",
+                            "value": "1"
+                          }
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "if",
+                [
+                  "le",
+                  [
+                    "var",
+                    "number"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "36"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "1"
+                  }
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                "model_call",
+                "mela_d",
+                [
+                  [
+                    "model_call",
+                    "mela_u",
+                    [
+                      [
+                        "sub",
+                        [
+                          "var",
+                          "number"
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "U8",
+                            "value": "1"
+                          }
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "mela_n",
+                [
+                  [
+                    "model_call",
+                    "mela_u",
+                    [
+                      [
+                        "sub",
+                        [
+                          "var",
+                          "number"
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "U8",
+                            "value": "1"
+                          }
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "number",
+          "U8"
+        ]
+      ]
+    },
+    "mpe_clamp_bend": {
+      "body": [
+        "wrap",
+        "U16",
+        [
+          "if",
+          [
+            "lt",
+            [
+              "var",
+              "v"
+            ],
+            [
+              "lit",
+              {
+                "type": "I64",
+                "value": "0"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "I64",
+              "value": "0"
+            }
+          ],
+          [
+            "if",
+            [
+              "gt",
+              [
+                "var",
+                "v"
+              ],
+              [
+                "lit",
+                {
+                  "type": "I64",
+                  "value": "16383"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "I64",
+                "value": "16383"
+              }
+            ],
+            [
+              "var",
+              "v"
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "v",
+          "I64"
+        ]
+      ]
+    },
+    "mpe_max_cents": {
+      "body": [
+        "mul",
+        [
+          "widen",
+          "I64",
+          [
+            "var",
+            "bend_range"
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "I64",
+            "value": "100"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "bend_range",
+          "U8"
+        ]
+      ]
+    },
+    "mpe_pitch_bend_model": {
+      "body": [
+        "if",
+        [
+          "or",
+          [
+            "eq",
+            [
+              "var",
+              "bend_range"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "0"
+              }
+            ]
+          ],
+          [
+            "gt",
+            [
+              "var",
+              "bend_range"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "96"
+              }
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_INPUT"
+        ],
+        [
+          "if",
+          [
+            "or",
+            [
+              "lt",
+              [
+                "var",
+                "cents"
+              ],
+              [
+                "neg",
+                [
+                  "model_call",
+                  "mpe_max_cents",
+                  [
+                    [
+                      "var",
+                      "bend_range"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              "gt",
+              [
+                "var",
+                "cents"
+              ],
+              [
+                "model_call",
+                "mpe_max_cents",
+                [
+                  [
+                    "var",
+                    "bend_range"
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "err",
+            "INVALID_INPUT"
+          ],
+          [
+            "ok",
+            [
+              "ctor",
+              "PitchBend14",
+              [
+                [
+                  "model_call",
+                  "mpe_clamp_bend",
+                  [
+                    [
+                      "model_call",
+                      "mpe_raw_bend",
+                      [
+                        [
+                          "var",
+                          "cents"
+                        ],
+                        [
+                          "model_call",
+                          "mpe_max_cents",
+                          [
+                            [
+                              "var",
+                              "bend_range"
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "cents",
+          "I64"
+        ],
+        [
+          "bend_range",
+          "U8"
+        ]
+      ]
+    },
+    "mpe_raw_bend": {
+      "body": [
+        "add",
+        [
+          "lit",
+          {
+            "type": "I64",
+            "value": "8192"
+          }
+        ],
+        [
+          "unwrap_or",
+          [
+            "div_trunc",
+            [
+              "mul",
+              [
+                "var",
+                "cents"
+              ],
+              [
+                "lit",
+                {
+                  "type": "I64",
+                  "value": "8192"
+                }
+              ]
+            ],
+            [
+              "var",
+              "max_c"
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "I64",
+              "value": "0"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "cents",
+          "I64"
+        ],
+        [
+          "max_c",
+          "I64"
+        ]
+      ]
+    },
+    "shruti_den": {
+      "body": [
+        "if",
+        [
+          "lt",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "8"
+            }
+          ]
+        ],
+        [
+          "model_call",
+          "shruti_den_a",
+          [
+            [
+              "var",
+              "i"
+            ]
+          ]
+        ],
+        [
+          "if",
+          [
+            "lt",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "15"
+              }
+            ]
+          ],
+          [
+            "model_call",
+            "shruti_den_b",
+            [
+              [
+                "var",
+                "i"
+              ]
+            ]
+          ],
+          [
+            "model_call",
+            "shruti_den_c",
+            [
+              [
+                "var",
+                "i"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_den_a": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "1"
+          }
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "1"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "243"
+            }
+          ],
+          [
+            "if",
+            [
+              "eq",
+              [
+                "var",
+                "i"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "2"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "15"
+              }
+            ],
+            [
+              "if",
+              [
+                "eq",
+                [
+                  "var",
+                  "i"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "9"
+                }
+              ],
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "var",
+                    "i"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "4"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "8"
+                  }
+                ],
+                [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "var",
+                      "i"
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U8",
+                        "value": "5"
+                      }
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "27"
+                    }
+                  ],
+                  [
+                    "if",
+                    [
+                      "eq",
+                      [
+                        "var",
+                        "i"
+                      ],
+                      [
+                        "lit",
+                        {
+                          "type": "U8",
+                          "value": "6"
+                        }
+                      ]
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U64",
+                        "value": "5"
+                      }
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U64",
+                        "value": "4"
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_den_b": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "8"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "64"
+          }
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "9"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "3"
+            }
+          ],
+          [
+            "if",
+            [
+              "eq",
+              [
+                "var",
+                "i"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "10"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "20"
+              }
+            ],
+            [
+              "if",
+              [
+                "eq",
+                [
+                  "var",
+                  "i"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "11"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "32"
+                }
+              ],
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "var",
+                    "i"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "12"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "512"
+                  }
+                ],
+                [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "var",
+                      "i"
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U8",
+                        "value": "13"
+                      }
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "2"
+                    }
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "81"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_den_c": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "15"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "5"
+          }
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "16"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "3"
+            }
+          ],
+          [
+            "if",
+            [
+              "eq",
+              [
+                "var",
+                "i"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "17"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "if",
+              [
+                "eq",
+                [
+                  "var",
+                  "i"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "18"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "9"
+                }
+              ],
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "var",
+                    "i"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "19"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "5"
+                  }
+                ],
+                [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "var",
+                      "i"
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U8",
+                        "value": "20"
+                      }
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "8"
+                    }
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "128"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_num": {
+      "body": [
+        "if",
+        [
+          "lt",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "8"
+            }
+          ]
+        ],
+        [
+          "model_call",
+          "shruti_num_a",
+          [
+            [
+              "var",
+              "i"
+            ]
+          ]
+        ],
+        [
+          "if",
+          [
+            "lt",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "15"
+              }
+            ]
+          ],
+          [
+            "model_call",
+            "shruti_num_b",
+            [
+              [
+                "var",
+                "i"
+              ]
+            ]
+          ],
+          [
+            "model_call",
+            "shruti_num_c",
+            [
+              [
+                "var",
+                "i"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_num_a": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "1"
+          }
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "1"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "256"
+            }
+          ],
+          [
+            "if",
+            [
+              "eq",
+              [
+                "var",
+                "i"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "2"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "if",
+              [
+                "eq",
+                [
+                  "var",
+                  "i"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "10"
+                }
+              ],
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "var",
+                    "i"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "4"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "9"
+                  }
+                ],
+                [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "var",
+                      "i"
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U8",
+                        "value": "5"
+                      }
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "32"
+                    }
+                  ],
+                  [
+                    "if",
+                    [
+                      "eq",
+                      [
+                        "var",
+                        "i"
+                      ],
+                      [
+                        "lit",
+                        {
+                          "type": "U8",
+                          "value": "6"
+                        }
+                      ]
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U64",
+                        "value": "6"
+                      }
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U64",
+                        "value": "5"
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_num_b": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "8"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "81"
+          }
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "9"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "4"
+            }
+          ],
+          [
+            "if",
+            [
+              "eq",
+              [
+                "var",
+                "i"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "10"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "27"
+              }
+            ],
+            [
+              "if",
+              [
+                "eq",
+                [
+                  "var",
+                  "i"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "11"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "45"
+                }
+              ],
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "var",
+                    "i"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "12"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "729"
+                  }
+                ],
+                [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "var",
+                      "i"
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U8",
+                        "value": "13"
+                      }
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "3"
+                    }
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "128"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_num_c": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "15"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "8"
+          }
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "var",
+              "i"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "16"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "5"
+            }
+          ],
+          [
+            "if",
+            [
+              "eq",
+              [
+                "var",
+                "i"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "17"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "27"
+              }
+            ],
+            [
+              "if",
+              [
+                "eq",
+                [
+                  "var",
+                  "i"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "18"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "16"
+                }
+              ],
+              [
+                "if",
+                [
+                  "eq",
+                  [
+                    "var",
+                    "i"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "19"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "9"
+                  }
+                ],
+                [
+                  "if",
+                  [
+                    "eq",
+                    [
+                      "var",
+                      "i"
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U8",
+                        "value": "20"
+                      }
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "15"
+                    }
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "243"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "shruti_ratio_model": {
+      "body": [
+        "if",
+        [
+          "ge",
+          [
+            "var",
+            "i"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "22"
+            }
+          ]
+        ],
+        [
+          "err",
+          "INVALID_INPUT"
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "RationalRatio",
+            [
+              [
+                "model_call",
+                "shruti_num",
+                [
+                  [
+                    "var",
+                    "i"
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "shruti_den",
+                [
+                  [
+                    "var",
+                    "i"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "i",
+          "U8"
+        ]
+      ]
+    },
+    "tihai_cycles": {
+      "body": [
+        "unwrap_or",
+        [
+          "div",
+          [
+            "sub",
+            [
+              "add",
+              [
+                "var",
+                "s"
+              ],
+              [
+                "var",
+                "t"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "1"
+              }
+            ]
+          ],
+          [
+            "var",
+            "t"
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "1"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "U64"
+        ],
+        [
+          "s",
+          "U64"
+        ]
+      ]
+    },
+    "tihai_solve_model": {
+      "body": [
+        "if",
+        [
+          "not",
+          [
+            "model_call",
+            "tihai_valid_inputs",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "p"
+              ],
+              [
+                "var",
+                "g"
+              ]
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_INPUT"
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "TihaiPlan",
+            [
+              [
+                "model_call",
+                "tihai_span",
+                [
+                  [
+                    "var",
+                    "p"
+                  ],
+                  [
+                    "var",
+                    "g"
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "tihai_cycles",
+                [
+                  [
+                    "var",
+                    "t"
+                  ],
+                  [
+                    "model_call",
+                    "tihai_span",
+                    [
+                      [
+                        "var",
+                        "p"
+                      ],
+                      [
+                        "var",
+                        "g"
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "tihai_start",
+                [
+                  [
+                    "var",
+                    "t"
+                  ],
+                  [
+                    "model_call",
+                    "tihai_span",
+                    [
+                      [
+                        "var",
+                        "p"
+                      ],
+                      [
+                        "var",
+                        "g"
+                      ]
+                    ]
+                  ],
+                  [
+                    "model_call",
+                    "tihai_cycles",
+                    [
+                      [
+                        "var",
+                        "t"
+                      ],
+                      [
+                        "model_call",
+                        "tihai_span",
+                        [
+                          [
+                            "var",
+                            "p"
+                          ],
+                          [
+                            "var",
+                            "g"
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "U64"
+        ],
+        [
+          "p",
+          "U64"
+        ],
+        [
+          "g",
+          "U64"
+        ]
+      ]
+    },
+    "tihai_span": {
+      "body": [
+        "add",
+        [
+          "mul",
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "3"
+            }
+          ],
+          [
+            "var",
+            "p"
+          ]
+        ],
+        [
+          "mul",
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "2"
+            }
+          ],
+          [
+            "var",
+            "g"
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "p",
+          "U64"
+        ],
+        [
+          "g",
+          "U64"
+        ]
+      ]
+    },
+    "tihai_start": {
+      "body": [
+        "unwrap_or",
+        [
+          "rem",
+          [
+            "sub",
+            [
+              "mul",
+              [
+                "var",
+                "c"
+              ],
+              [
+                "var",
+                "t"
+              ]
+            ],
+            [
+              "var",
+              "s"
+            ]
+          ],
+          [
+            "var",
+            "t"
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "U64"
+        ],
+        [
+          "s",
+          "U64"
+        ],
+        [
+          "c",
+          "U64"
+        ]
+      ]
+    },
+    "tihai_valid_inputs": {
+      "body": [
+        "and",
+        [
+          "and",
+          [
+            "and",
+            [
+              "and",
+              [
+                "ge",
+                [
+                  "var",
+                  "t"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                "le",
+                [
+                  "var",
+                  "t"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "1000000"
+                  }
+                ]
+              ]
+            ],
+            [
+              "ge",
+              [
+                "var",
+                "p"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "1"
+                }
+              ]
+            ]
+          ],
+          [
+            "le",
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "1000000"
+              }
+            ]
+          ]
+        ],
+        [
+          "le",
+          [
+            "var",
+            "g"
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "1000000"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "U64"
+        ],
+        [
+          "p",
+          "U64"
+        ],
+        [
+          "g",
+          "U64"
+        ]
+      ]
+    }
+  },
+  "module": "indian_music_theory",
+  "ops": {
+    "melakarta_swaras": {
+      "params": [
+        [
+          "number",
+          "U8"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "ret": "Result<MelakartaSwaras,MusicTheoryError>"
+    },
+    "mpe_pitch_bend_14bit": {
+      "params": [
+        [
+          "cents",
+          "I64"
+        ],
+        [
+          "bend_range_semitones",
+          "U8"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "ret": "Result<PitchBend14,MusicTheoryError>"
+    },
+    "shruti_ratio": {
+      "params": [
+        [
+          "index",
+          "U8"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "ret": "Result<RationalRatio,MusicTheoryError>"
+    },
+    "tihai_solve": {
+      "params": [
+        [
+          "total_beats",
+          "U64"
+        ],
+        [
+          "phrase_beats",
+          "U64"
+        ],
+        [
+          "gap_beats",
+          "U64"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "ret": "Result<TihaiPlan,MusicTheoryError>"
+    }
+  },
+  "profile": "warrant-corpus-v2",
+  "profile_sha256": "060f4361595ea8b1abb97a06b859a8480c807fe58ea2564e998d1e9f5d0e1d1b",
+  "schema_version": 2,
+  "spec": "code/specs/indian-music-theory.warrant",
+  "spec_sha256": "5fd0ef3b90a72f3a53b5d58252aba60253efba4d245c9c14f03cf14c649bbde8",
+  "suites": [
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "i",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "shruti_ratio",
+          [
+            [
+              "var",
+              "i"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "shruti_ratio_model",
+          [
+            [
+              "var",
+              "i"
+            ]
+          ]
+        ]
+      ],
+      "cases": 256,
+      "chunks": 1,
+      "chunks_sha256": "acfe8c7ee6ff6a55a8faefb9452c36922841b967e05f88fc7a3d172aa2a05de1",
+      "claim": "shruti_ratio_all_u8_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "full",
+      "expected_calls": 256,
+      "expected_sha256": "d2827b7d31398f55ab2e05502c4646a9d685763e26600518eecab6f604de6a6c",
+      "id": "warrant/indian_music_theory/exhaustive/shruti_ratio_all_u8_matches_model",
+      "inputs_sha256": "6c86ea1187bfeaae1a24674032e531d10b56335a084bc4baea15b830aa1f8b03",
+      "ir_cost": 168,
+      "kind": "exhaustive",
+      "ops": [
+        "shruti_ratio"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "shruti_ratio_model",
+          [
+            [
+              "var",
+              "i"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "shruti_ratio",
+          [
+            [
+              "var",
+              "i"
+            ]
+          ]
+        ]
+      },
+      "product": 256,
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "result_type": "Result<RationalRatio,MusicTheoryError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "d2827b7d31398f55ab2e05502c4646a9d685763e26600518eecab6f604de6a6c",
+      "slim_inputs_sha256": "6c86ea1187bfeaae1a24674032e531d10b56335a084bc4baea15b830aa1f8b03",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lt",
+        [
+          "var",
+          "i"
+        ],
+        [
+          "lit",
+          {
+            "type": "U8",
+            "value": "22"
+          }
+        ]
+      ],
+      "binders": [
+        [
+          "i",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "match",
+        [
+          "subject_op",
+          "shruti_ratio",
+          [
+            [
+              "var",
+              "i"
+            ]
+          ]
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "r"
+              ]
+            ],
+            [
+              "and",
+              [
+                "and",
+                [
+                  "ge",
+                  [
+                    "field",
+                    [
+                      "var",
+                      "r"
+                    ],
+                    1
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "1"
+                    }
+                  ]
+                ],
+                [
+                  "ge",
+                  [
+                    "field",
+                    [
+                      "var",
+                      "r"
+                    ],
+                    0
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "r"
+                    ],
+                    1
+                  ]
+                ]
+              ],
+              [
+                "lt",
+                [
+                  "field",
+                  [
+                    "var",
+                    "r"
+                  ],
+                  0
+                ],
+                [
+                  "mul",
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "2"
+                    }
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "r"
+                    ],
+                    1
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "lit",
+              false
+            ]
+          ]
+        ]
+      ],
+      "cases": 22,
+      "chunks": 1,
+      "chunks_sha256": "ce571a5dbe4e562bee60f3a35d99b8a6033cd56ece5fceb81dd7eed27238b06a",
+      "claim": "shruti_ratio_valid_in_octave",
+      "demoted": [],
+      "discarded": 234,
+      "domain_label": "full",
+      "expected_calls": 22,
+      "id": "warrant/indian_music_theory/exhaustive/shruti_ratio_valid_in_octave",
+      "inputs_sha256": "b16bfc5c890d706fc42b300c00b2b15d196b3f940cf93d4fce4ca3583438d620",
+      "ir_cost": 24,
+      "kind": "exhaustive",
+      "ops": [
+        "shruti_ratio"
+      ],
+      "oracle": {
+        "kind": "predicate"
+      },
+      "product": 256,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.tuple"
+      ],
+      "result_type": "Bool",
+      "slim_chunks": [
+        0
+      ],
+      "slim_inputs_sha256": "b16bfc5c890d706fc42b300c00b2b15d196b3f940cf93d4fce4ca3583438d620",
+      "stream": "warrant-stream-v1",
+      "v1_inputs_sha256": "8e80a5c567628a72ca00f511d416f285e46ee22dac5749ae29c1d0241a787332",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "n",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "melakarta_swaras",
+          [
+            [
+              "var",
+              "n"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "melakarta_swaras_model",
+          [
+            [
+              "var",
+              "n"
+            ]
+          ]
+        ]
+      ],
+      "cases": 256,
+      "chunks": 1,
+      "chunks_sha256": "cc98eed3ea326e9d4c826840922982e1325621a13915d15d6f19cdf7abad3dc7",
+      "claim": "melakarta_swaras_all_u8_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "full",
+      "expected_calls": 256,
+      "expected_sha256": "eebecf928cffb169ae80116f3393ce6240fc8344f28fe6ff627264b312047f88",
+      "id": "warrant/indian_music_theory/exhaustive/melakarta_swaras_all_u8_matches_model",
+      "inputs_sha256": "877c5cdb80acd8ccf278454e7b25b6de61d846218622af06051c75af215efc38",
+      "ir_cost": 222,
+      "kind": "exhaustive",
+      "ops": [
+        "melakarta_swaras"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "melakarta_swaras_model",
+          [
+            [
+              "var",
+              "n"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "melakarta_swaras",
+          [
+            [
+              "var",
+              "n"
+            ]
+          ]
+        ]
+      },
+      "product": 256,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<MelakartaSwaras,MusicTheoryError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "eebecf928cffb169ae80116f3393ce6240fc8344f28fe6ff627264b312047f88",
+      "slim_inputs_sha256": "877c5cdb80acd8ccf278454e7b25b6de61d846218622af06051c75af215efc38",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "and",
+        [
+          "ge",
+          [
+            "var",
+            "n"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "1"
+            }
+          ]
+        ],
+        [
+          "le",
+          [
+            "var",
+            "n"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "72"
+            }
+          ]
+        ]
+      ],
+      "binders": [
+        [
+          "n",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "match",
+        [
+          "subject_op",
+          "melakarta_swaras",
+          [
+            [
+              "var",
+              "n"
+            ]
+          ]
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "s"
+              ]
+            ],
+            [
+              "and",
+              [
+                "and",
+                [
+                  "and",
+                  [
+                    "and",
+                    [
+                      "and",
+                      [
+                        "and",
+                        [
+                          "ge",
+                          [
+                            "field",
+                            [
+                              "var",
+                              "s"
+                            ],
+                            0
+                          ],
+                          [
+                            "lit",
+                            {
+                              "type": "U8",
+                              "value": "1"
+                            }
+                          ]
+                        ],
+                        [
+                          "le",
+                          [
+                            "field",
+                            [
+                              "var",
+                              "s"
+                            ],
+                            0
+                          ],
+                          [
+                            "field",
+                            [
+                              "var",
+                              "s"
+                            ],
+                            1
+                          ]
+                        ]
+                      ],
+                      [
+                        "le",
+                        [
+                          "field",
+                          [
+                            "var",
+                            "s"
+                          ],
+                          1
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "U8",
+                            "value": "3"
+                          }
+                        ]
+                      ]
+                    ],
+                    [
+                      "or",
+                      [
+                        "eq",
+                        [
+                          "field",
+                          [
+                            "var",
+                            "s"
+                          ],
+                          2
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "U8",
+                            "value": "1"
+                          }
+                        ]
+                      ],
+                      [
+                        "eq",
+                        [
+                          "field",
+                          [
+                            "var",
+                            "s"
+                          ],
+                          2
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "U8",
+                            "value": "2"
+                          }
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "ge",
+                    [
+                      "field",
+                      [
+                        "var",
+                        "s"
+                      ],
+                      3
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U8",
+                        "value": "1"
+                      }
+                    ]
+                  ]
+                ],
+                [
+                  "le",
+                  [
+                    "field",
+                    [
+                      "var",
+                      "s"
+                    ],
+                    3
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "s"
+                    ],
+                    4
+                  ]
+                ]
+              ],
+              [
+                "le",
+                [
+                  "field",
+                  [
+                    "var",
+                    "s"
+                  ],
+                  4
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "3"
+                  }
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "lit",
+              false
+            ]
+          ]
+        ]
+      ],
+      "cases": 72,
+      "chunks": 1,
+      "chunks_sha256": "cf1a87547d854c2395ff2cf718e24bddeec3f0a587b8b821507e02b393e8fbe9",
+      "claim": "melakarta_swaras_valid_ordering",
+      "demoted": [],
+      "discarded": 184,
+      "domain_label": "full",
+      "expected_calls": 72,
+      "id": "warrant/indian_music_theory/exhaustive/melakarta_swaras_valid_ordering",
+      "inputs_sha256": "d9298ed4b8de160df892b2bebf4eff9e5bfc5eafce94eb3871faa84e1a79e82b",
+      "ir_cost": 51,
+      "kind": "exhaustive",
+      "ops": [
+        "melakarta_swaras"
+      ],
+      "oracle": {
+        "kind": "predicate"
+      },
+      "product": 256,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.tuple"
+      ],
+      "result_type": "Bool",
+      "slim_chunks": [
+        0
+      ],
+      "slim_inputs_sha256": "d9298ed4b8de160df892b2bebf4eff9e5bfc5eafce94eb3871faa84e1a79e82b",
+      "stream": "warrant-stream-v1",
+      "v1_inputs_sha256": "f2784c3cd9cce453d4b957167fe2b36527be319ba651712dabfc988204736f21",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "t",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "p",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tihai_solve",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "tihai_solve_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ]
+          ]
+        ]
+      ],
+      "cases": 142129,
+      "chunks": 3,
+      "chunks_sha256": "c373bfc65dede1ce6867c1de37eed66ba4e8cb14bcb6091e218bf78b01279850",
+      "claim": "tihai_solve_bedam_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 142129,
+      "expected_sha256": "943ddff477deef7dcc25980a896ac263d6b86947537a0349ba6fba2dec0c5684",
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_bedam_matches_model",
+      "inputs_sha256": "5afdd9a8db2816a86dd5869443b447b8476188dad7c94c77dabf843f7d1eacb2",
+      "ir_cost": 214,
+      "kind": "exhaustive",
+      "ops": [
+        "tihai_solve"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "tihai_solve_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tihai_solve",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 142129,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<TihaiPlan,MusicTheoryError>",
+      "slim_chunks": [
+        0,
+        1,
+        2
+      ],
+      "slim_expected_sha256": "943ddff477deef7dcc25980a896ac263d6b86947537a0349ba6fba2dec0c5684",
+      "slim_inputs_sha256": "5afdd9a8db2816a86dd5869443b447b8476188dad7c94c77dabf843f7d1eacb2",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "p",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "g",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tihai_solve",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "tihai_solve_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ]
+      ],
+      "cases": 142129,
+      "chunks": 3,
+      "chunks_sha256": "6a3aac9e46556686b31dad239233989d88cee5ff6a20266c1e5437af13dd501b",
+      "claim": "tihai_solve_teental_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 142129,
+      "expected_sha256": "b2fc2347d1a9b9be4ded72ea1b34b896da14a9c91e8eada96a30cf1e90c7b7dd",
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_teental_matches_model",
+      "inputs_sha256": "9a656f5e0b0f8709d3e437c9fcab55acc977b2cd90411a4a24df8dd5b4540361",
+      "ir_cost": 214,
+      "kind": "exhaustive",
+      "ops": [
+        "tihai_solve"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "tihai_solve_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tihai_solve",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ]
+      },
+      "product": 142129,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<TihaiPlan,MusicTheoryError>",
+      "slim_chunks": [
+        0,
+        1,
+        2
+      ],
+      "slim_expected_sha256": "b2fc2347d1a9b9be4ded72ea1b34b896da14a9c91e8eada96a30cf1e90c7b7dd",
+      "slim_inputs_sha256": "9a656f5e0b0f8709d3e437c9fcab55acc977b2cd90411a4a24df8dd5b4540361",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "and",
+        [
+          "and",
+          [
+            "and",
+            [
+              "ge",
+              [
+                "var",
+                "t"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "1"
+                }
+              ]
+            ],
+            [
+              "le",
+              [
+                "var",
+                "t"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "1000000"
+                }
+              ]
+            ]
+          ],
+          [
+            "ge",
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "1"
+              }
+            ]
+          ]
+        ],
+        [
+          "le",
+          [
+            "var",
+            "p"
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "1000000"
+            }
+          ]
+        ]
+      ],
+      "binders": [
+        [
+          "t",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "p",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ]
+      ],
+      "body": [
+        "match",
+        [
+          "subject_op",
+          "tihai_solve",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "p"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "1"
+              }
+            ]
+          ]
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "plan"
+              ]
+            ],
+            [
+              "and",
+              [
+                "eq",
+                [
+                  "unwrap_or",
+                  [
+                    "rem",
+                    [
+                      "add",
+                      [
+                        "field",
+                        [
+                          "var",
+                          "plan"
+                        ],
+                        2
+                      ],
+                      [
+                        "field",
+                        [
+                          "var",
+                          "plan"
+                        ],
+                        0
+                      ]
+                    ],
+                    [
+                      "var",
+                      "t"
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "1"
+                    }
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "0"
+                  }
+                ]
+              ],
+              [
+                "ge",
+                [
+                  "field",
+                  [
+                    "var",
+                    "plan"
+                  ],
+                  1
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "1"
+                  }
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "lit",
+              false
+            ]
+          ]
+        ]
+      ],
+      "cases": 71289,
+      "chunks": 3,
+      "chunks_sha256": "9be5d284135beca4cb87616beec61de70baf8209f6673bd820cb50e8a1342475",
+      "claim": "tihai_solve_lands_on_sam",
+      "demoted": [],
+      "discarded": 70840,
+      "domain_label": "bounded-set",
+      "expected_calls": 71289,
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_lands_on_sam",
+      "inputs_sha256": "caf070a304d56bfc3419fc09557d58cd8820eb32c538ddf720ed0365f41d294d",
+      "ir_cost": 36,
+      "kind": "exhaustive",
+      "ops": [
+        "tihai_solve"
+      ],
+      "oracle": {
+        "kind": "predicate"
+      },
+      "product": 142129,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed",
+        "ir.tuple"
+      ],
+      "result_type": "Bool",
+      "slim_chunks": [
+        0,
+        1,
+        2
+      ],
+      "slim_inputs_sha256": "caf070a304d56bfc3419fc09557d58cd8820eb32c538ddf720ed0365f41d294d",
+      "stream": "warrant-stream-v1",
+      "v1_inputs_sha256": "4f05202577e8bf57e01f53562d33451dc55a9528211427050d84dc4f28f835dc",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "gt",
+        [
+          "var",
+          "g"
+        ],
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "1000000"
+          }
+        ]
+      ],
+      "binders": [
+        [
+          "g",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tihai_solve",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "4"
+              }
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_INPUT"
+        ]
+      ],
+      "cases": 109,
+      "chunks": 1,
+      "chunks_sha256": "cfa00252cec50864a8b2e646abe8d89a80170a06e9e07004b7daaf1e7187ea0d",
+      "claim": "tihai_solve_rejects_oversized_gap",
+      "demoted": [],
+      "discarded": 268,
+      "domain_label": "bounded-set",
+      "expected_calls": 109,
+      "expected_sha256": "ad6864929dc81f49df11b561c3564aeb4afbfea857c6df8e21c9732482084d71",
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_rejects_oversized_gap",
+      "inputs_sha256": "f6f69f1614cbc6fedf5a81876d65f294f0c081e4b25f58c761b93f7dc34c3042",
+      "ir_cost": 10,
+      "kind": "exhaustive",
+      "ops": [
+        "tihai_solve"
+      ],
+      "oracle": {
+        "expected": [
+          "err",
+          "INVALID_INPUT"
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tihai_solve",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "16"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "4"
+              }
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ]
+      },
+      "product": 377,
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "result_type": "Result<TihaiPlan,MusicTheoryError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "ad6864929dc81f49df11b561c3564aeb4afbfea857c6df8e21c9732482084d71",
+      "slim_inputs_sha256": "f6f69f1614cbc6fedf5a81876d65f294f0c081e4b25f58c761b93f7dc34c3042",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "cents",
+          {
+            "domain": {
+              "d": "fx_edge",
+              "size": 623,
+              "t": "I64"
+            },
+            "type": "I64"
+          }
+        ],
+        [
+          "bend_range",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "mpe_pitch_bend_14bit",
+          [
+            [
+              "var",
+              "cents"
+            ],
+            [
+              "var",
+              "bend_range"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "mpe_pitch_bend_model",
+          [
+            [
+              "var",
+              "cents"
+            ],
+            [
+              "var",
+              "bend_range"
+            ]
+          ]
+        ]
+      ],
+      "cases": 159488,
+      "chunks": 3,
+      "chunks_sha256": "29a344ed36792ab7aca15c8158b18b7da869088815d33fd5030809a7bb31407a",
+      "claim": "mpe_pitch_bend_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 159488,
+      "expected_sha256": "b7ab6e75e772aca519bde57ac3b277be3de199e2ac27f224b08fcb7ab759430c",
+      "id": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_matches_model",
+      "inputs_sha256": "948f1356cbf65fa1a70e89b92d83f5fa86eafb6df3128920f230604e92f914a0",
+      "ir_cost": 125,
+      "kind": "exhaustive",
+      "ops": [
+        "mpe_pitch_bend_14bit"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "mpe_pitch_bend_model",
+          [
+            [
+              "var",
+              "cents"
+            ],
+            [
+              "var",
+              "bend_range"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "mpe_pitch_bend_14bit",
+          [
+            [
+              "var",
+              "cents"
+            ],
+            [
+              "var",
+              "bend_range"
+            ]
+          ]
+        ]
+      },
+      "product": 159488,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<PitchBend14,MusicTheoryError>",
+      "slim_chunks": [
+        0,
+        1,
+        2
+      ],
+      "slim_expected_sha256": "b7ab6e75e772aca519bde57ac3b277be3de199e2ac27f224b08fcb7ab759430c",
+      "slim_inputs_sha256": "948f1356cbf65fa1a70e89b92d83f5fa86eafb6df3128920f230604e92f914a0",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "cents",
+          {
+            "domain": {
+              "d": "fx_edge",
+              "size": 623,
+              "t": "I64"
+            },
+            "type": "I64"
+          }
+        ],
+        [
+          "bend_range",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "match",
+        [
+          "subject_op",
+          "mpe_pitch_bend_14bit",
+          [
+            [
+              "var",
+              "cents"
+            ],
+            [
+              "var",
+              "bend_range"
+            ]
+          ]
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "pb"
+              ]
+            ],
+            [
+              "le",
+              [
+                "field",
+                [
+                  "var",
+                  "pb"
+                ],
+                0
+              ],
+              [
+                "lit",
+                {
+                  "type": "U16",
+                  "value": "16383"
+                }
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "lit",
+              true
+            ]
+          ]
+        ]
+      ],
+      "cases": 159488,
+      "chunks": 3,
+      "chunks_sha256": "75bdbc50795cf95428ea846f7b18fcf941b97926a8c9cc27bd7255baef9522b2",
+      "claim": "mpe_pitch_bend_bounded_when_ok",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 159488,
+      "id": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_bounded_when_ok",
+      "inputs_sha256": "b33db3b5a8f6a19f1c3ad64e34185857bc552873c4458d70f49135195638fd5e",
+      "ir_cost": 9,
+      "kind": "exhaustive",
+      "ops": [
+        "mpe_pitch_bend_14bit"
+      ],
+      "oracle": {
+        "kind": "predicate"
+      },
+      "product": 159488,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.tuple"
+      ],
+      "result_type": "Bool",
+      "slim_chunks": [
+        0,
+        1,
+        2
+      ],
+      "slim_inputs_sha256": "b33db3b5a8f6a19f1c3ad64e34185857bc552873c4458d70f49135195638fd5e",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    }
+  ],
+  "types": {
+    "MelakartaSwaras": {
+      "fields": [
+        [
+          "r",
+          "U8"
+        ],
+        [
+          "g",
+          "U8"
+        ],
+        [
+          "m",
+          "U8"
+        ],
+        [
+          "d",
+          "U8"
+        ],
+        [
+          "n",
+          "U8"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MusicTheoryError": {
+      "cases": [
+        "INVALID_INPUT",
+        "OVERFLOW",
+        "MALFORMED_SCALE",
+        "CAPACITY_EXCEEDED"
+      ],
+      "kind": "error"
+    },
+    "PitchBend14": {
+      "fields": [
+        [
+          "value",
+          "U16"
+        ]
+      ],
+      "kind": "record"
+    },
+    "RationalRatio": {
+      "fields": [
+        [
+          "num",
+          "U64"
+        ],
+        [
+          "den",
+          "U64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TihaiPlan": {
+      "fields": [
+        [
+          "total_span",
+          "U64"
+        ],
+        [
+          "cycles_spanned",
+          "U64"
+        ],
+        [
+          "start_beat",
+          "U64"
+        ]
+      ],
+      "kind": "record"
+    }
+  }
+}
