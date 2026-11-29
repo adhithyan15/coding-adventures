@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import re
+import json
 import shutil
 import subprocess
 import tempfile
@@ -62,54 +62,66 @@ def replace_one(path: Path, old: str, new: str) -> None:
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
 
 
-def materialize(destination: Path) -> Path:
+def materialize(destination: Path, dependencies: tuple[Path, ...]) -> Path:
     destination.mkdir(parents=True)
     for name in FILES:
         shutil.copy2(PACKAGE / name, destination / name)
-    for dependency in dependency_closure(PACKAGE):
-        shutil.copytree(MODULE_ROOT / dependency, destination.parent / dependency)
+    for dependency in dependencies:
+        shutil.copytree(dependency, destination.parent / dependency.name)
     return destination
 
 
-def dependency_closure(root: Path) -> tuple[str, ...]:
-    """Copy each local module in the full require/replace closure."""
-    pending = [root]
-    seen: set[str] = set()
-    while pending:
-        module_dir = pending.pop()
-        if module_dir != root:
-            relative = module_dir.name
-            if relative in seen:
-                continue
-            seen.add(relative)
-        go_mod = module_dir / "go.mod"
-        if not go_mod.is_file():
-            raise RuntimeError(f"dependency module is missing go.mod: {module_dir}")
-        text = go_mod.read_text(encoding="utf-8")
-        for match in re.finditer(r"^\s*" + re.escape(MODULE_PREFIX) + r"([A-Za-z0-9-]+)\s+v\S+", text, re.MULTILINE):
-            name = match.group(1)
-            if name not in seen:
-                pending.append(MODULE_ROOT / name)
-        for match in re.finditer(r"^replace\s+" + re.escape(MODULE_PREFIX) + r"([A-Za-z0-9-]+)\s*=>\s*\.\./([A-Za-z0-9-]+)\s*$", text, re.MULTILINE):
-            name, target = match.groups()
-            if name != target:
-                raise RuntimeError(f"unexpected local module replacement: {name} => {target}")
-            if name not in seen:
-                pending.append(MODULE_ROOT / target)
-    return tuple(sorted(seen))
+def sibling_replacements(go: str) -> tuple[Path, ...]:
+    """Resolve and validate the main module's complete sibling replacements."""
+    result = subprocess.run(
+        [go, "mod", "edit", "-json"],
+        cwd=PACKAGE,
+        env={**os.environ, "GOTOOLCHAIN": "local", "GOWORK": "off", "GOPROXY": "off"},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("go mod edit -json failed:\n" + result.stdout + result.stderr)
+    try:
+        manifest = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"go mod edit -json returned invalid JSON: {error}") from error
+
+    module_root = MODULE_ROOT.resolve()
+    targets: dict[Path, None] = {}
+    for replacement in manifest.get("Replace") or []:
+        old = replacement.get("Old") or {}
+        new = replacement.get("New") or {}
+        module = old.get("Path", "")
+        sibling = new.get("Path", "")
+        if new.get("Version") or not sibling.startswith("../"):
+            continue
+        if not module.startswith(MODULE_PREFIX):
+            raise RuntimeError(f"replacement is not a repository Go module: {module}")
+        target = (PACKAGE / sibling).resolve()
+        if target.parent != module_root or target.name != module[len(MODULE_PREFIX):]:
+            raise RuntimeError(f"replacement is not the declared sibling module: {module} => {sibling}")
+        if not target.is_dir() or not (target / "go.mod").is_file():
+            raise RuntimeError(f"replacement target is missing a module: {target}")
+        targets[target] = None
+    if not targets:
+        raise RuntimeError("main module declares no local sibling replacements")
+    return tuple(sorted(targets))
 
 
 def main() -> int:
     go = os.environ.get("GO", "go")
+    dependencies = sibling_replacements(go)
     with tempfile.TemporaryDirectory(prefix="ftl-metadata-fences-mutations-") as temporary:
         root = Path(temporary)
-        clean = materialize(root / "clean" / PACKAGE.name)
+        clean = materialize(root / "clean" / PACKAGE.name, dependencies)
         baseline = run(go, clean)
         if baseline.returncode != 0:
             raise RuntimeError("clean control failed:\n" + baseline.stdout + baseline.stderr)
         print("clean control passed")
         for name, test, witness, old, new in MUTATIONS:
-            variant = materialize(root / name / PACKAGE.name)
+            variant = materialize(root / name / PACKAGE.name, dependencies)
             replace_one(variant / "fences.go", old, new)
             result = run(go, variant, test)
             output = result.stdout + result.stderr
