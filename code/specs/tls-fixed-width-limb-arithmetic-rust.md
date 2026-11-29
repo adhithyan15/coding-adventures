@@ -19,7 +19,9 @@ The package exports:
 
 ```rust
 pub enum LimbWidth { W4, W8, W32, W64 }
+impl LimbWidth { pub const fn bits(self) -> u32; }
 pub enum Bit { Zero, One }
+impl Bit { pub const fn value(self) -> u8; }
 pub enum Operand { A, B }
 
 pub struct AddResult { pub limb: u64, pub carry_out: Bit }
@@ -38,8 +40,10 @@ pub fn sub_with_borrow(
 ) -> Result<SubResult, LimbError>;
 ```
 
-`LimbWidth` admits only the four listed widths. `Bit` is an enum, so callers
-cannot pass an integer carry or borrow outside `{0, 1}`. Both operands are
+`LimbWidth` admits only the four listed widths; its `bits` accessor returns
+4, 8, 32, or 64 accordingly. `Bit` is an enum, so callers cannot pass an
+integer carry or borrow outside `{0, 1}`; its `value` accessor returns the
+corresponding `u8` zero or one. Both operands are
 represented by `u64`; the operation rejects either operand when it is not less
 than `2^width`. It checks `a` first, then `b`, and returns the first error with
 the offending operand name and declared width. Error text does not include
