@@ -13361,14 +13361,26 @@ fn jdk_executable(home: &std::path::Path, name: &str) -> std::path::PathBuf {
 }
 
 fn path_executable(name: &str) -> Option<std::path::PathBuf> {
-    let path_name = if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(&path_name)).find_map(|p| {
-        if p.is_file() { std::fs::canonicalize(p).ok() } else { None }
-    })
+    let path_name = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(&path_name))
+        .find_map(|p| {
+            if p.is_file() {
+                std::fs::canonicalize(p).ok()
+            } else {
+                None
+            }
+        })
 }
 
 fn resolve_fixed_jdk_profile(check_version: bool) -> Option<FixedJdkProfile> {
-    if std::env::var("LANG_MATRIX_JVM_HELPER_CACHE").ok().as_deref()
+    if std::env::var("LANG_MATRIX_JVM_HELPER_CACHE")
+        .ok()
+        .as_deref()
         != Some("fixed-temurin21")
     {
         return None;
@@ -13393,8 +13405,12 @@ fn resolve_fixed_jdk_profile(check_version: bool) -> Option<FixedJdkProfile> {
         return None;
     }
     let release = std::fs::read_to_string(home.join("release")).ok()?;
-    if !release.lines().any(|line| line == "IMPLEMENTOR=\"Eclipse Adoptium\"")
-        || !release.lines().any(|line| line.starts_with("JAVA_VERSION=\"21."))
+    if !release
+        .lines()
+        .any(|line| line == "IMPLEMENTOR=\"Eclipse Adoptium\"")
+        || !release
+            .lines()
+            .any(|line| line.starts_with("JAVA_VERSION=\"21."))
     {
         return None;
     }
@@ -13444,24 +13460,39 @@ fn collect_java_class_files(
             let ty = entry.file_type().map_err(|e| e.to_string())?;
             if ty.is_dir() {
                 if path.strip_prefix(root).ok() != Some(std::path::Path::new("env")) {
-                    return Err(format!("unexpected javac output directory {}", path.display()));
+                    return Err(format!(
+                        "unexpected javac output directory {}",
+                        path.display()
+                    ));
                 }
                 visit(root, &path, out)?;
             } else if ty.is_file() {
-                let relative_path = path.strip_prefix(root).map_err(|e| e.to_string())?.to_owned();
-                let name = relative_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                let relative_path = path
+                    .strip_prefix(root)
+                    .map_err(|e| e.to_string())?
+                    .to_owned();
+                let name = relative_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
                 if relative_path.extension().and_then(|e| e.to_str()) != Some("class")
                     || relative_path.parent() != Some(std::path::Path::new("env"))
                     || !name.ends_with(".class")
                 {
-                    return Err(format!("unexpected javac output {}", relative_path.display()));
+                    return Err(format!(
+                        "unexpected javac output {}",
+                        relative_path.display()
+                    ));
                 }
                 out.push(CachedJavaClassFile {
                     relative_path,
                     bytes: std::fs::read(path).map_err(|e| e.to_string())?,
                 });
             } else {
-                return Err(format!("unexpected javac output type at {}", path.display()));
+                return Err(format!(
+                    "unexpected javac output type at {}",
+                    path.display()
+                ));
             }
         }
         Ok(())
@@ -13474,11 +13505,18 @@ fn collect_java_class_files(
         return Err(format!("javac omitted {}", primary_path.display()));
     }
     for file in &files {
-        let name = file.relative_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let name = file
+            .relative_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
         if name != format!("{primary}.class")
             && !(name.starts_with(&format!("{primary}$")) && name.ends_with(".class"))
         {
-            return Err(format!("unexpected javac class {}", file.relative_path.display()));
+            return Err(format!(
+                "unexpected javac class {}",
+                file.relative_path.display()
+            ));
         }
     }
     Ok(files)
@@ -13509,7 +13547,10 @@ fn compile_cached_runtime(
         .output()
         .map_err(|e| format!("spawn javac: {e}"))?;
     if !built.status.success() {
-        return Err(format!("javac failed: {}", String::from_utf8_lossy(&built.stderr)));
+        return Err(format!(
+            "javac failed: {}",
+            String::from_utf8_lossy(&built.stderr)
+        ));
     }
     if resolve_fixed_jdk_profile(false).as_ref() != Some(profile) {
         return Err("fixed JDK identity changed during helper compilation".into());
@@ -16367,7 +16408,10 @@ fn build_filter_inventory_matches_intended_test_set() {
         groups[4].0,
         ["jvm_runtime_helper_artifacts_match_and_remain_private"]
     );
-    assert!(groups[4].1, "helper-cache verification keeps diagnostics visible");
+    assert!(
+        groups[4].1,
+        "helper-cache verification keeps diagnostics visible"
+    );
 }
 
 #[test]
@@ -16375,7 +16419,9 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
     use std::sync::atomic::Ordering;
     use std::sync::OnceLock;
 
-    if std::env::var("LANG_MATRIX_JVM_HELPER_CACHE").ok().as_deref()
+    if std::env::var("LANG_MATRIX_JVM_HELPER_CACHE")
+        .ok()
+        .as_deref()
         != Some("fixed-temurin21")
     {
         eprintln!("fixed Temurin 21 helper-cache test not requested; legacy path remains active");
@@ -16402,20 +16448,39 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
         let stdout = String::from_utf8_lossy(&child.stdout);
         let verified = "JVM_HELPER_CACHE_TEST_OUTCOME=verified cached_javac=2 fresh_java=4";
         let verified_count = stdout.matches(verified).count();
-        let fallback_count = stdout.matches("JVM_HELPER_CACHE_TEST_OUTCOME=fallback").count();
-        assert_eq!(verified_count + fallback_count, 1, "isolated child must report one closed outcome: {stdout}");
+        let fallback_count = stdout
+            .matches("JVM_HELPER_CACHE_TEST_OUTCOME=fallback")
+            .count();
+        assert_eq!(
+            verified_count + fallback_count,
+            1,
+            "isolated child must report one closed outcome: {stdout}"
+        );
         let ci_requires_cache = std::env::var("CI")
             .map(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"))
             .unwrap_or(false);
-        assert!(!ci_requires_cache || verified_count == 1, "CI requires the fixed-profile cache: {stdout}");
-        println!("{}", if verified_count == 1 { verified } else { "JVM_HELPER_CACHE_TEST_OUTCOME=fallback" });
+        assert!(
+            !ci_requires_cache || verified_count == 1,
+            "CI requires the fixed-profile cache: {stdout}"
+        );
+        println!(
+            "{}",
+            if verified_count == 1 {
+                verified
+            } else {
+                "JVM_HELPER_CACHE_TEST_OUTCOME=fallback"
+            }
+        );
         return;
     }
     let Some(profile) = fixed_jdk_helper_cache_profile() else {
         let ci_requires_cache = std::env::var("CI")
             .map(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"))
             .unwrap_or(false);
-        assert!(!ci_requires_cache, "CI requires the declared fixed Temurin 21 helper-cache profile");
+        assert!(
+            !ci_requires_cache,
+            "CI requires the declared fixed Temurin 21 helper-cache profile"
+        );
         println!("JVM_HELPER_CACHE_TEST_OUTCOME=fallback");
         return;
     };
@@ -16434,7 +16499,11 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
             .arg(&src)
             .output()
             .expect("spawn direct javac oracle");
-        assert!(compiled.status.success(), "direct javac: {}", String::from_utf8_lossy(&compiled.stderr));
+        assert!(
+            compiled.status.success(),
+            "direct javac: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
         let expected = collect_java_class_files(&output, primary).unwrap();
         let cached = cached_runtime_classes(&profile, file, source, primary).unwrap();
         assert_eq!(cached, expected, "cached bytes differ for {primary}");
@@ -16445,9 +16514,25 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
     let bf_classes = compare_helper("BFRuntime.java", BF_RUNTIME_JAVA, "BFRuntime");
     let basic_classes = compare_helper("BasicRuntime.java", BASIC_RUNTIME_JAVA, "BasicRuntime");
     assert_eq!(JVM_CACHED_JAVAC_INVOCATIONS.load(Ordering::SeqCst), 2);
-    assert_eq!(cached_runtime_classes(&profile, "BFRuntime.java", BF_RUNTIME_JAVA, "BFRuntime").unwrap(), bf_classes);
-    assert_eq!(cached_runtime_classes(&profile, "BasicRuntime.java", BASIC_RUNTIME_JAVA, "BasicRuntime").unwrap(), basic_classes);
-    assert_eq!(JVM_CACHED_JAVAC_INVOCATIONS.load(Ordering::SeqCst), 2, "each helper family compiles once");
+    assert_eq!(
+        cached_runtime_classes(&profile, "BFRuntime.java", BF_RUNTIME_JAVA, "BFRuntime").unwrap(),
+        bf_classes
+    );
+    assert_eq!(
+        cached_runtime_classes(
+            &profile,
+            "BasicRuntime.java",
+            BASIC_RUNTIME_JAVA,
+            "BasicRuntime"
+        )
+        .unwrap(),
+        basic_classes
+    );
+    assert_eq!(
+        JVM_CACHED_JAVAC_INVOCATIONS.load(Ordering::SeqCst),
+        2,
+        "each helper family compiles once"
+    );
 
     let nested_src = temp.path().join("NestedRuntime.java");
     let nested_out = temp.path().join("nested-classes");
@@ -16468,7 +16553,11 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
         .arg(&nested_src)
         .output()
         .expect("spawn nested-class javac");
-    assert!(nested.status.success(), "nested javac: {}", String::from_utf8_lossy(&nested.stderr));
+    assert!(
+        nested.status.success(),
+        "nested javac: {}",
+        String::from_utf8_lossy(&nested.stderr)
+    );
     let nested_files = collect_java_class_files(&nested_out, "NestedRuntime").unwrap();
     assert_eq!(nested_files.len(), 2);
     assert!(nested_files.iter().any(|file| {
@@ -16492,28 +16581,58 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
     assert_eq!(original_second, bf_classes[0].bytes);
 
     let basic_a = Prog {
-        lang: Language::DartmouthBasic, ext: "bas", src: "10 PRINT 42\n20 END\n",
-        expect: Expect::Stdout("42"), backends: &[Jvm], release: None, case: None,
+        lang: Language::DartmouthBasic,
+        ext: "bas",
+        src: "10 PRINT 42\n20 END\n",
+        expect: Expect::Stdout("42"),
+        backends: &[Jvm],
+        release: None,
+        case: None,
     };
     let basic_b = Prog {
-        lang: Language::DartmouthBasic, ext: "bas", src: "10 PRINT 7\n20 END\n",
-        expect: Expect::Stdout("7"), backends: &[Jvm], release: None, case: None,
+        lang: Language::DartmouthBasic,
+        ext: "bas",
+        src: "10 PRINT 7\n20 END\n",
+        expect: Expect::Stdout("7"),
+        backends: &[Jvm],
+        release: None,
+        case: None,
     };
     JVM_PROCESS_INVOCATIONS.store(0, Ordering::SeqCst);
-    assert!(matches!(run_jvm(&basic_a), Some(RunResult::Completed { stdout, .. }) if stdout == "42"));
-    assert!(matches!(run_jvm(&basic_b), Some(RunResult::Completed { stdout, .. }) if stdout == "7"));
+    assert!(
+        matches!(run_jvm(&basic_a), Some(RunResult::Completed { stdout, .. }) if stdout == "42")
+    );
+    assert!(
+        matches!(run_jvm(&basic_b), Some(RunResult::Completed { stdout, .. }) if stdout == "7")
+    );
 
     let bf_a = Prog {
-        lang: Language::Brainfuck, ext: "bf", src: "+.", expect: Expect::Stdout("\x01"),
-        backends: &[Jvm], release: None, case: None,
+        lang: Language::Brainfuck,
+        ext: "bf",
+        src: "+.",
+        expect: Expect::Stdout("\x01"),
+        backends: &[Jvm],
+        release: None,
+        case: None,
     };
     let bf_b = Prog {
-        lang: Language::Brainfuck, ext: "bf", src: ".", expect: Expect::Stdout("\0"),
-        backends: &[Jvm], release: None, case: None,
+        lang: Language::Brainfuck,
+        ext: "bf",
+        src: ".",
+        expect: Expect::Stdout("\0"),
+        backends: &[Jvm],
+        release: None,
+        case: None,
     };
-    assert!(matches!(run_jvm(&bf_a), Some(RunResult::Completed { stdout, .. }) if stdout == "\x01"));
+    assert!(
+        matches!(run_jvm(&bf_a), Some(RunResult::Completed { stdout, .. }) if stdout == "\x01")
+    );
     assert!(matches!(run_jvm(&bf_b), Some(RunResult::Completed { stdout, .. }) if stdout == "\0"));
-    assert_eq!(JVM_PROCESS_INVOCATIONS.load(Ordering::SeqCst), 4, "each case starts a fresh JVM");
+    assert_eq!(
+        JVM_PROCESS_INVOCATIONS.load(Ordering::SeqCst),
+        4,
+        "each case starts a fresh JVM"
+    );
     assert_eq!(JVM_CACHED_JAVAC_INVOCATIONS.load(Ordering::SeqCst), 2);
 
     let missing_primary = temp.path().join("missing-primary");
@@ -16545,7 +16664,10 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
         );
     }));
     assert!(first_try.is_err());
-    assert!(retry.get().is_none(), "failed compilation must not publish a cache entry");
+    assert!(
+        retry.get().is_none(),
+        "failed compilation must not publish a cache entry"
+    );
     let retried = cached_runtime_classes_in_slot(
         &retry,
         &profile,
@@ -16553,7 +16675,11 @@ fn jvm_runtime_helper_artifacts_match_and_remain_private() {
         "package env; public final class RetryRuntime {}",
         "RetryRuntime",
     );
-    assert_eq!(retried.len(), 1, "valid compilation retries after a failed attempt");
+    assert_eq!(
+        retried.len(),
+        1,
+        "valid compilation retries after a failed attempt"
+    );
     println!("JVM_HELPER_CACHE_TEST_OUTCOME=verified cached_javac=2 fresh_java=4");
 }
 
