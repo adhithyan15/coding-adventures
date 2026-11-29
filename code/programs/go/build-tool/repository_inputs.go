@@ -2909,7 +2909,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{historicalWebVectorsPath}
 	case "perl/historical-web":
 		return []string{historicalWebVectorsPath}
-	case "lua/historical-web":
+	case "lua/historical_web":
 		return []string{historicalWebVectorsPath}
 	case "elixir/historical_web":
 		return []string{historicalWebVectorsPath}
