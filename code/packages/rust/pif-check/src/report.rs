@@ -42,7 +42,7 @@ pub struct Provided {
     pub signoff: bool,
     pub goals_list: bool,
     pub registry: bool,
-    /// `"signed"`, `"allow-listed"` or `"unvetted"`.
+    /// `"signoff-checked"`, `"allow-listed"` or `"unvetted"`.
     pub base_trust: &'static str,
 }
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { Store } from "@coding-adventures/store";
 import { reducer, initialState } from "../reducer.js";
 import { seedDeck } from "../seed.js";

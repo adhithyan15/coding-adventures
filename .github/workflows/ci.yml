@@ -1257,6 +1257,13 @@ jobs:
   # a runner image, kernel or strace change is caught within hours, not at the
   # next Kiln change.
   #
+  # The single-pass suite is the required per-change acceptance check. The
+  # repeated flake samples below run only on scheduled or manually dispatched
+  # full builds. Existing runner logs measured the single pass at 210-327s,
+  # count-8 probes at 235-278s, and count-20/count-5 stress at 404-430s; keeping
+  # the two repeat steps off PRs removes about 11-12 minutes from this job's
+  # critical path while retaining periodic stress coverage.
+  #
   # It runs on BOTH ubuntu-24.04 and ubuntu-26.04 (D27). GitHub's
   # ubuntu-latest moved to 26.04 (libselinux 3.9, whose tools probe
   # /sys/fs/selinux at start-up), so a recorder that only passes on one image
@@ -1347,7 +1354,7 @@ jobs:
       # no -json report: every failed iteration is already in the log in full.
       # Runs even when the first run failed, so one log shows both.
       - name: Repeat the probe-exercising sandbox tests (flake class)
-        if: always()
+        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_build))
         working-directory: code/programs/go/kiln
         timeout-minutes: 10
         env:
@@ -1381,6 +1388,7 @@ jobs:
       # two causes strace can have (its own PTRACE_LISTEN race, retried inside the
       # tests; a real trace problem) must be told apart from the log alone.
       - name: Repeat the restart and signal real-strace tests
+        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_build))
         timeout-minutes: 30
         working-directory: code/programs/go/kiln
         env:
