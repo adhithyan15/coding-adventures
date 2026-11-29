@@ -28,8 +28,8 @@ dependencies = [
 dev = ["pytest>=8.0", "pytest-cov>=7.1", "ruff>=0.17.4"]
 
 [tool.uv.sources]
-coding-adventures-process-table = { path = "../process-table" }
-coding-adventures-virtual-deadline-queue = { path = "../virtual-deadline-queue" }
+coding-adventures-process-table = { path = "../process-table", editable = true }
+coding-adventures-virtual-deadline-queue = { path = "../virtual-deadline-queue", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sleeper_wakeup_profile"]
