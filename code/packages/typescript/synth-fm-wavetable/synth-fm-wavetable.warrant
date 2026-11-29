@@ -1,0 +1,232 @@
+-- SYN02 -- 6-Operator FM / PM & Band-Limited Mip-Mapped Wavetable Synthesizer
+--
+-- Warrant v1 specification for rust/synth-fm-wavetable (SYN02).
+-- Covers memory/bounds safety, resource caps (CWE-400), numeric/DSP bounds
+-- (CWE-190 / CWE-369 / CWE-681), configuration validation (CWE-20), and
+-- strictly iterative zero-allocation audio processing (CWE-674).
+
+warrant synth_fm_wavetable
+  error SynthError = InvalidSampleRate | InvalidAlgorithm | InvalidParameter | InvalidWavetable | InvalidBlockSize | InvalidVoiceCount | NonFiniteInput | NonFiniteOutput | OutOfRange
+
+  model valid_sample_rate(rate_hz: Nat) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_algorithm(alg: Nat) -> Bool = alg >= 1 and alg <= 32
+  model valid_voice_count(voices: Nat) -> Bool = voices >= 1 and voices <= 64
+  model valid_block_len(frames: Nat) -> Bool = frames >= 1 and frames <= 4096
+  model valid_frame_count(n_frames: Nat) -> Bool = n_frames >= 1 and n_frames <= 64
+  model valid_frame_len(frame_len: Nat) -> Bool = frame_len >= 64 and frame_len <= 4096
+  model valid_unison(unison: Nat) -> Bool = unison >= 1 and unison <= 8
+  model valid_midi_channel(ch: Nat) -> Bool = ch <= 15
+  model valid_midi_note(note: Nat) -> Bool = note <= 127
+  model clamp_feedback_bps(fb_bps: Int) -> Int = if fb_bps > 10000 then 10000 else (if fb_bps < 0 - 10000 then 0 - 10000 else fb_bps)
+  model clamp_mod_index_bps(idx_bps: Nat) -> Nat = if idx_bps > 160000 then 160000 else idx_bps
+  model flush_denormal_model(scaled_e30: Nat) -> Nat = if scaled_e30 < 1 then 0 else scaled_e30
+  model valid_midi_vel(ch: Nat, note: Nat, vel_bps: Nat) -> Bool = ch <= 15 and note <= 127 and vel_bps <= 10000
+
+  op validate_sample_rate(rate_hz: Nat) -> Result<Bool, SynthError>
+  op validate_algorithm(alg: Nat) -> Result<Bool, SynthError>
+  op validate_voice_count(voices: Nat) -> Result<Bool, SynthError>
+  op validate_block_len(frames: Nat) -> Result<Bool, SynthError>
+  op validate_wavetable_dims(num_frames: Nat, frame_len: Nat) -> Result<Bool, SynthError>
+  op validate_midi_event(ch: Nat, note: Nat, vel_bps: Nat) -> Result<Bool, SynthError>
+  op clamp_feedback(fb_bps: Int) -> Int
+  op clamp_mod_index(idx_bps: Nat) -> Nat
+  op flush_denormal_scaled(scaled_e30: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_algorithm:
+    alg public
+  labels validate_voice_count:
+    voices public
+  labels validate_block_len:
+    frames public
+  labels validate_wavetable_dims:
+    num_frames public
+    frame_len public
+  labels clamp_feedback:
+    fb_bps public
+  labels clamp_mod_index:
+    idx_bps public
+  labels validate_midi_event:
+    ch public
+    note public
+    vel_bps public
+  labels flush_denormal_scaled:
+    scaled_e30 public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz < 8000 or rate_hz > 384000 with SynthError.InvalidSampleRate
+    ensures no_panic, terminates
+
+  input validate_algorithm.alg:
+    hostile
+    rejects alg < 1 or alg > 32 with SynthError.InvalidAlgorithm
+    ensures no_panic, terminates
+
+  input validate_voice_count.voices:
+    hostile
+    rejects voices < 1 or voices > 64 with SynthError.InvalidVoiceCount
+    ensures no_panic, terminates
+
+  input validate_block_len.frames:
+    hostile
+    rejects frames < 1 or frames > 4096 with SynthError.InvalidBlockSize
+    ensures no_panic, terminates
+
+  input validate_wavetable_dims.num_frames:
+    hostile
+    rejects num_frames < 1 or num_frames > 64 with SynthError.InvalidWavetable
+    ensures no_panic, terminates
+  input validate_wavetable_dims.frame_len:
+    hostile
+    rejects frame_len < 64 or frame_len > 4096 with SynthError.InvalidWavetable
+    ensures no_panic, terminates
+
+  input clamp_feedback.fb_bps:
+    hostile
+    ensures no_panic, terminates
+
+  input clamp_mod_index.idx_bps:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_midi_event.ch:
+    hostile
+    rejects ch > 15 with SynthError.OutOfRange
+    ensures no_panic, terminates
+  input validate_midi_event.note:
+    hostile
+    rejects note > 127 with SynthError.OutOfRange
+    ensures no_panic, terminates
+  input validate_midi_event.vel_bps:
+    hostile
+    rejects vel_bps > 10000 with SynthError.InvalidParameter
+    ensures no_panic, terminates
+
+  input flush_denormal_scaled.scaled_e30:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_algorithm:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_voice_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_len:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_wavetable_dims:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_feedback:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_mod_index:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_midi_event:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_denormal_scaled:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_min_ok:
+    validate_sample_rate(8000) == Ok(true)
+  example rate_48k_ok:
+    validate_sample_rate(48000) == Ok(true)
+  example rate_max_ok:
+    validate_sample_rate(384000) == Ok(true)
+  example rate_low_err:
+    validate_sample_rate(7999) == Err(SynthError.InvalidSampleRate)
+  example rate_high_err:
+    validate_sample_rate(384001) == Err(SynthError.InvalidSampleRate)
+
+  example alg_1_ok:
+    validate_algorithm(1) == Ok(true)
+  example alg_32_ok:
+    validate_algorithm(32) == Ok(true)
+  example alg_0_err:
+    validate_algorithm(0) == Err(SynthError.InvalidAlgorithm)
+  example alg_33_err:
+    validate_algorithm(33) == Err(SynthError.InvalidAlgorithm)
+
+  example voices_64_ok:
+    validate_voice_count(64) == Ok(true)
+  example voices_0_err:
+    validate_voice_count(0) == Err(SynthError.InvalidVoiceCount)
+  example voices_65_err:
+    validate_voice_count(65) == Err(SynthError.InvalidVoiceCount)
+
+  example block_4096_ok:
+    validate_block_len(4096) == Ok(true)
+  example block_0_err:
+    validate_block_len(0) == Err(SynthError.InvalidBlockSize)
+  example block_4097_err:
+    validate_block_len(4097) == Err(SynthError.InvalidBlockSize)
+
+  example wt_default_ok:
+    validate_wavetable_dims(64, 2048) == Ok(true)
+  example wt_max_ok:
+    validate_wavetable_dims(64, 4096) == Ok(true)
+  example wt_zero_frames_err:
+    validate_wavetable_dims(0, 2048) == Err(SynthError.InvalidWavetable)
+  example wt_over_frames_err:
+    validate_wavetable_dims(65, 2048) == Err(SynthError.InvalidWavetable)
+  example wt_over_len_err:
+    validate_wavetable_dims(8, 8192) == Err(SynthError.InvalidWavetable)
+
+  example fb_clamp_pos:
+    clamp_feedback(25000) == 10000
+  example fb_clamp_neg:
+    clamp_feedback(0 - 25000) == 0 - 10000
+  example mod_clamp_high:
+    clamp_mod_index(500000) == 160000
+  example ftz_below_threshold:
+    flush_denormal_scaled(0) == 0
+  example ftz_at_threshold:
+    flush_denormal_scaled(1) == 1
+  example midi_valid_60:
+    validate_midi_event(0, 60, 10000) == Ok(true)
+  example midi_bad_ch:
+    validate_midi_event(16, 60, 10000) == Err(SynthError.OutOfRange)
+  example midi_bad_note:
+    validate_midi_event(0, 128, 10000) == Err(SynthError.OutOfRange)
+
+  claim validate_rate_agrees:
+    forall r: Nat. validate_sample_rate(r) == (if valid_sample_rate(r) then Ok(true) else Err(SynthError.InvalidSampleRate))
+  claim validate_algorithm_agrees:
+    forall a: Nat. validate_algorithm(a) == (if valid_algorithm(a) then Ok(true) else Err(SynthError.InvalidAlgorithm))
+  claim validate_voices_agrees:
+    forall v: Nat. validate_voice_count(v) == (if valid_voice_count(v) then Ok(true) else Err(SynthError.InvalidVoiceCount))
+  claim validate_block_agrees:
+    forall n: Nat. validate_block_len(n) == (if valid_block_len(n) then Ok(true) else Err(SynthError.InvalidBlockSize))
+  claim validate_wavetable_agrees:
+    forall nf: Nat, fl: Nat. validate_wavetable_dims(nf, fl) == (if valid_frame_count(nf) and valid_frame_len(fl) then Ok(true) else Err(SynthError.InvalidWavetable))
+  claim clamp_feedback_agrees:
+    forall x: Int. clamp_feedback(x) == clamp_feedback_bps(x)
+  claim clamp_mod_index_agrees:
+    forall x: Nat. clamp_mod_index(x) == clamp_mod_index_bps(x)
+  claim flush_denormal_agrees:
+    forall x: Nat. flush_denormal_scaled(x) == flush_denormal_model(x)
+  claim validate_midi_agrees:
+    forall ch: Nat, n: Nat, v: Nat. validate_midi_event(ch, n, v) == (if ch > 15 or n > 127 then Err(SynthError.OutOfRange) else (if v > 10000 then Err(SynthError.InvalidParameter) else Ok(true)))
