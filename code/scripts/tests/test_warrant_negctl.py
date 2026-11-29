@@ -386,6 +386,13 @@ class Hang(unittest.TestCase):
                     except ProcessLookupError:
                         gone = True
                         break
+                    # A killed orphan can remain as a zombie until the
+                    # container's init reaps it. It no longer runs or owns
+                    # output handles, so count that as successfully stopped.
+                    stat = pathlib.Path(f"/proc/{pid}/stat")
+                    if stat.exists() and stat.read_text().split()[2] == "Z":
+                        gone = True
+                        break
                     time.sleep(0.1)
                 if not gone:
                     os.kill(pid, signal.SIGKILL)
@@ -408,8 +415,54 @@ class Hang(unittest.TestCase):
             status, out = run(child(code))
         self.assertLess(time.monotonic() - started, 60, "the hang was not bounded")
         self.assertEqual(status, 1)
-        self.assertIn("did not finish within 2 s", out)
+        self.assertIn("direct command did not exit within 2 s", out)
         self.assertIn("not ok 1 - a", out)  # the partial output is shown
+
+    def test_exited_parent_with_inherited_output_handle_is_not_a_timeout(self):
+        # On Windows, communicate() may wait for its stdout/stderr reader
+        # threads after the direct parent has exited. A grandchild that
+        # inherited those handles keeps pipe EOF open even though the command
+        # produced a complete TAP stream and returned nonzero.
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = pathlib.Path(tmp) / "grandchild.pid"
+            release = pathlib.Path(tmp) / "release"
+            grandchild = (
+                "import os, time\n"
+                f"open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+                f"while not os.path.exists({str(release)!r}): time.sleep(.01)\n"
+            )
+            parent = (
+                "import os, subprocess, sys, time\n"
+                f"subprocess.Popen([sys.executable, '-c', {grandchild!r}])\n"
+                f"pidfile = {str(pidfile)!r}\n"
+                "deadline = time.monotonic() + 5\n"
+                "while not os.path.exists(pidfile) and time.monotonic() < deadline:\n"
+                "    time.sleep(.01)\n"
+                "print('TAP version 14\\n1..1\\nnot ok 1 - detected', flush=True)\n"
+                "sys.exit(1)\n"
+            )
+            started = time.monotonic()
+            try:
+                code, stdout, stderr, launch, timed_out = negctl.run_command(
+                    child(parent), 2
+                )
+                self.assertIsNone(launch)
+                self.assertFalse(timed_out, stderr)
+                self.assertEqual(code, 1)
+                self.assertEqual(negctl.judge(code, stdout, stderr), [])
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertTrue(pidfile.exists(), "the handle-owning child did not start")
+                self.assertIn("not ok 1 - detected", stdout)
+            finally:
+                # Let the handle-owning grandchild exit, even if an assertion
+                # fails. It holds no pipes after this path's temp files close.
+                release.touch()
+                if pidfile.exists():
+                    try:
+                        pid = int(pidfile.read_text())
+                        os.kill(pid, 15)
+                    except (OSError, ValueError):
+                        pass
 
     def test_run_command_reports_timed_out(self):
         code, _, _, launch, timed_out = negctl.run_command(
