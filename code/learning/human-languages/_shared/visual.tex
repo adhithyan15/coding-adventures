@@ -62,8 +62,11 @@
     {\if@RTL\leftskip\else\rightskip\fi\@pnumwidth}
     {\if@RTL\leftskip\else\rightskip\fi\@pnumwidth plus 2em\relax}
     {\typeout{Books contents layout: flexible title edge.}}{%
-      \patchcmd{\l@chapter}{\rightskip\@pnumwidth}
-        {\rightskip\@pnumwidth plus 2em\relax}
+      % Match through the next assignment: some preambles already append
+      % plus 1fil here, paired with opposing parfillskip. A prefix-only patch
+      % would leave that suffix as literal text and break their correct layout.
+      \patchcmd{\l@chapter}{\rightskip\@pnumwidth\parfillskip}
+        {\rightskip\@pnumwidth plus 2em\relax\parfillskip}
         {\typeout{Books contents layout: flexible title edge.}}{}%
     }%
 }
