@@ -160,6 +160,253 @@ func TestInitializeAcceptsVacantStagedAndExistingInitialSlotZero(t *testing.T) {
 	}
 }
 
+func resettingStagedDevice(width int64, slot1 string) (*scriptedDevice, storagepagelayout.Layout, storagepagelayout.Layout, storagepagelayout.Layout) {
+	device, log, data, checkpoint := initialDevice(width, "vacant", slot1)
+	frame, err := storagewalcheckpointslot.Stage(resettingRecord(1, 0))
+	if err != nil {
+		panic(err)
+	}
+	page := make([]byte, int(checkpoint.BlocksPerPage*width))
+	copy(page, frame)
+	installInitialPage(device, checkpoint, 0, page)
+	return device, log, data, checkpoint
+}
+
+func TestInitializeResettingEmptyAndPaddedReservations(t *testing.T) {
+	for _, width := range []int64{8, 13} {
+		t.Run(fmt.Sprintf("width-%d", width), func(t *testing.T) {
+			device, log, data, checkpoint := initialDevice(width, "vacant", "vacant")
+			before := copyBlocksForInit(device)
+			receipt, err := InitializeResetting(device, log, data, checkpoint)
+			want := Receipt{Slot: 0, Attempted: PublishGuard, BodyBlocks: checkpoint.BlocksPerPage, Confirmed: true}
+			if err != nil || receipt != want {
+				t.Fatalf("InitializeResetting=(%+v,%v) want=%+v", receipt, err, want)
+			}
+			if !reflect.DeepEqual(device.readBlocks, expectedInitReads(log, data, checkpoint)) {
+				t.Fatalf("preflight read trace=%v", device.readBlocks)
+			}
+			if len(device.writes) != int(checkpoint.BlocksPerPage)+2 || device.flushes != 3 {
+				t.Fatalf("writes/flushes=%+v/%d", device.writes, device.flushes)
+			}
+			groups, err := expectedStepWrites(checkpoint, 0, make([]byte, int(checkpoint.BlocksPerPage*width)), resettingRecord(1, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(device.writes, allWrites(groups...)) {
+				t.Fatalf("write steps=%+v want=%+v", device.writes, allWrites(groups...))
+			}
+			for block, value := range before {
+				if block >= checkpoint.FirstBlock && block < checkpoint.FirstBlock+checkpoint.BlocksPerPage {
+					continue
+				}
+				if !reflect.DeepEqual(device.blocks[block], value) {
+					t.Fatalf("non-target block %d changed", block)
+				}
+			}
+			captured, err := storagewalcheckpointcapture.Capture(device, log, data, checkpoint)
+			if err != nil || captured.Selection != (storagewalcheckpointselection.Selection{Slot: 0, Record: resettingRecord(1, 0)}) {
+				t.Fatalf("initialized capture=(%+v,%v)", captured, err)
+			}
+		})
+	}
+}
+
+func TestInitializeResettingAcceptsVacantStagedAndExistingExactSlotZero(t *testing.T) {
+	tests := []struct {
+		name string
+		make func() (*scriptedDevice, storagepagelayout.Layout, storagepagelayout.Layout, storagepagelayout.Layout)
+	}{
+		{"vacant", func() (*scriptedDevice, storagepagelayout.Layout, storagepagelayout.Layout, storagepagelayout.Layout) {
+			return initialDevice(8, "vacant", "vacant")
+		}},
+		{"staged exact", func() (*scriptedDevice, storagepagelayout.Layout, storagepagelayout.Layout, storagepagelayout.Layout) {
+			return resettingStagedDevice(8, "vacant")
+		}},
+		{"published exact", func() (*scriptedDevice, storagepagelayout.Layout, storagepagelayout.Layout, storagepagelayout.Layout) {
+			return initialDevice(8, "resetting", "vacant")
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			device, log, data, checkpoint := test.make()
+			receipt, err := InitializeResetting(device, log, data, checkpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.name == "published exact" {
+				if receipt != (Receipt{Slot: 0, Confirmed: true, AlreadyCurrent: true}) || len(device.writes) != 0 || device.flushes != 0 {
+					t.Fatalf("already-current receipt=(%+v,%v), writes=%v flushes=%d", receipt, err, device.writes, device.flushes)
+				}
+			} else if !receipt.Confirmed || receipt.Slot != 0 || receipt.Attempted != PublishGuard {
+				t.Fatalf("published receipt=(%+v,%v)", receipt, err)
+			}
+			captured, err := storagewalcheckpointcapture.Capture(device, log, data, checkpoint)
+			if err != nil || captured.Selection.Record != resettingRecord(1, 0) {
+				t.Fatalf("selected=(%+v,%v)", captured.Selection, err)
+			}
+		})
+	}
+}
+
+func TestInitializeResettingRejectsWrongPublishedSlotZero(t *testing.T) {
+	for _, existing := range []string{"initial", "other"} {
+		t.Run(existing, func(t *testing.T) {
+			device, log, data, checkpoint := initialDevice(8, existing, "vacant")
+			receipt, err := InitializeResetting(device, log, data, checkpoint)
+			if err != ErrCheckpointOccupied || receipt != (Receipt{}) || len(device.writes) != 0 || device.flushes != 0 {
+				t.Fatalf("wrong published record=(%+v,%v), writes=%v", receipt, err, device.writes)
+			}
+		})
+	}
+}
+
+func TestInitializeResettingRequiresVacantSlotOneAndEmptyReservations(t *testing.T) {
+	cases := []struct {
+		name, slot0, slot1 string
+		region             int
+		want               error
+	}{
+		{"occupied alternate", "resetting", "initial", 0, ErrCheckpointOccupied},
+		{"staged alternate", "vacant", "staged", 0, ErrCheckpointOccupied},
+		{"nonempty log", "vacant", "vacant", 1, ErrInitialLogNonempty},
+		{"nonempty data", "vacant", "vacant", 2, ErrInitialDataNonempty},
+		{"wrong record precedes dirty log", "initial", "vacant", 1, ErrCheckpointOccupied},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			device, log, data, checkpoint := initialDevice(8, test.slot0, test.slot1)
+			if test.region == 1 {
+				device.blocks[log.FirstBlock][0] = 1
+			}
+			if test.region == 2 {
+				device.blocks[data.FirstBlock][0] = 1
+			}
+			receipt, err := InitializeResetting(device, log, data, checkpoint)
+			if err != test.want || receipt != (Receipt{}) || len(device.writes) != 0 || device.flushes != 0 {
+				t.Fatalf("refusal=(%+v,%v), want %v", receipt, err, test.want)
+			}
+		})
+	}
+	device, log, data, checkpoint := initialDevice(8, "resetting", "vacant")
+	device.blocks[log.FirstBlock][0] = 1
+	receipt, err := InitializeResetting(device, log, data, checkpoint)
+	if err != ErrInitialLogNonempty || receipt != (Receipt{}) || len(device.writes) != 0 {
+		t.Fatalf("already-current reservation check=(%+v,%v)", receipt, err)
+	}
+}
+
+func TestInitializeResettingWriteAndBarrierReceipts(t *testing.T) {
+	_, _, _, checkpoint := initialDevice(13, "vacant", "vacant")
+	total := int(checkpoint.BlocksPerPage) + 2
+	for failed := 1; failed <= total; failed++ {
+		t.Run(fmt.Sprintf("write-%d", failed), func(t *testing.T) {
+			device, log, data, checkpoint := initialDevice(13, "vacant", "vacant")
+			device.failWrite = failed
+			receipt, err := InitializeResetting(device, log, data, checkpoint)
+			if err != errWriteInjected {
+				t.Fatalf("error=%v", err)
+			}
+			want := Receipt{Slot: 0}
+			switch {
+			case failed == 1:
+				want.Attempted = InvalidateGuard
+			case failed <= 1+int(checkpoint.BlocksPerPage):
+				want.Attempted = StageBody
+				want.BodyBlocks = int64(failed - 2)
+			default:
+				want.Attempted = PublishGuard
+				want.BodyBlocks = checkpoint.BlocksPerPage
+			}
+			if receipt != want {
+				t.Fatalf("receipt=%+v want=%+v", receipt, want)
+			}
+		})
+	}
+	for failed := 1; failed <= 3; failed++ {
+		t.Run(fmt.Sprintf("flush-%d", failed), func(t *testing.T) {
+			device, log, data, checkpoint := initialDevice(8, "vacant", "vacant")
+			device.failFlush = failed
+			receipt, err := InitializeResetting(device, log, data, checkpoint)
+			if err != errFlushInjected {
+				t.Fatalf("error=%v", err)
+			}
+			want := Receipt{Slot: 0, Attempted: Step(failed)}
+			if failed >= 2 {
+				want.BodyBlocks = checkpoint.BlocksPerPage
+			}
+			if receipt != want {
+				t.Fatalf("receipt=%+v want=%+v", receipt, want)
+			}
+		})
+	}
+}
+
+func TestInitializeResettingHDDCutsRestartAndRetry(t *testing.T) {
+	log, data, checkpoint := testLayouts(8)
+	groups, err := expectedStepWrites(checkpoint, 0, make([]byte, int(checkpoint.BlocksPerPage*8)), resettingRecord(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for targetStep := 1; targetStep <= 3; targetStep++ {
+		writeCount := 1
+		if targetStep == 2 {
+			writeCount = int(checkpoint.BlocksPerPage)
+		}
+		for cutIndex, cut := range initializeCutCases(writeCount) {
+			t.Run(fmt.Sprintf("step-%d-cut-%d", targetStep, cutIndex), func(t *testing.T) {
+				inner := hddblockdevice.New()
+				before := durableImage(t, inner)
+				cuts := []hddwritebackcache.BarrierCut{{Kind: hddwritebackcache.BarrierComplete}, {Kind: hddwritebackcache.BarrierComplete}, {Kind: hddwritebackcache.BarrierComplete}}
+				cuts[targetStep-1] = cut
+				device := &barrierCutDevice{inner: inner, cuts: cuts}
+				receipt, initErr := InitializeResetting(device, log, data, checkpoint)
+				want := before
+				for step := 0; step < targetStep-1; step++ {
+					applyModelBarrier(&want, groups[step], hddwritebackcache.BarrierCut{Kind: hddwritebackcache.BarrierComplete})
+				}
+				applyModelBarrier(&want, groups[targetStep-1], cut)
+				if got := durableImage(t, inner); got != want {
+					t.Fatalf("durable HDD image differs at step %d cut %+v", targetStep, cut)
+				}
+				if initErr != errLostAck || receipt.Confirmed {
+					t.Fatalf("cut result=(%+v,%v)", receipt, initErr)
+				}
+				restarted, err := inner.Restart()
+				if err != nil {
+					t.Fatal(err)
+				}
+				captured, err := storagewalcheckpointcapture.Capture(restarted, log, data, checkpoint)
+				if err != nil && !errors.Is(err, storagewalcheckpointselection.ErrNoPublishedCheckpoint) {
+					t.Fatalf("restart capture: %v", err)
+				}
+				if err == nil && captured.Selection.Record != resettingRecord(1, 0) {
+					t.Fatalf("restart selected unexpected record %+v", captured.Selection)
+				}
+				retry, err := InitializeResetting(restarted, log, data, checkpoint)
+				if err != nil || !retry.Confirmed {
+					t.Fatalf("InitializeResetting retry=(%+v,%v)", retry, err)
+				}
+				alreadyCurrent := false
+				if targetStep == 3 {
+					if cut.Kind == hddwritebackcache.AfterAllMedia || cut.Kind == hddwritebackcache.AtSector && cut.MediaCut.Kind == hddwritecrashcuts.AfterMediaWriteBeforeResponse {
+						alreadyCurrent = true
+					} else if cut.Kind == hddwritebackcache.AtSector && cut.SectorIndex == 0 {
+						guardWithinSector := storagewalcheckpointslot.GuardOffset % int64(hddwritecrashcuts.BytesPerSector)
+						alreadyCurrent = cut.MediaCut.Kind == hddwritecrashcuts.DuringMediaWrite && cut.MediaCut.WrittenPrefix != nil && int64(*cut.MediaCut.WrittenPrefix) > guardWithinSector
+					}
+				}
+				wantAttempt := PublishGuard
+				if alreadyCurrent {
+					wantAttempt = NoWrite
+				}
+				if retry.AlreadyCurrent != alreadyCurrent || retry.Attempted != wantAttempt {
+					t.Fatalf("retry=(%+v,%v), already-current=%t", retry, err, alreadyCurrent)
+				}
+			})
+		}
+	}
+}
+
 func TestInitializeInspectsBothSlotsBeforeEligibility(t *testing.T) {
 	device, log, data, checkpoint := initialDevice(8, "other", "corrupt")
 	pages, err := storagewalcheckpointcapture.ReadPages(device, log, data, checkpoint)
@@ -498,6 +745,71 @@ func FuzzInitializeFreshReservations(f *testing.F) {
 		}
 		if err != nil || !receipt.Confirmed || receipt.Slot != 0 || receipt.Attempted != PublishGuard || len(device.writes) != int(checkpoint.BlocksPerPage)+2 || device.flushes != 3 {
 			t.Fatalf("publication model=(%+v,%v)", receipt, err)
+		}
+	})
+}
+
+func FuzzInitializeResettingFreshReservations(f *testing.F) {
+	f.Add([]byte{0, 0, 0})
+	f.Add([]byte{1, 0, 0})
+	f.Add([]byte{0, 1, 0})
+	f.Add([]byte{0, 2, 0})
+	f.Add([]byte{0, 3, 0})
+	f.Fuzz(func(t *testing.T, input []byte) {
+		if len(input) > 32 {
+			t.Skip()
+		}
+		width := int64(8)
+		if len(input) > 0 && input[0]&0x80 != 0 {
+			width = 13
+		}
+		mode := byteAt(input, 1) % 4
+		var device *scriptedDevice
+		var log, data, checkpoint storagepagelayout.Layout
+		switch mode {
+		case 0:
+			device, log, data, checkpoint = initialDevice(width, "vacant", "vacant")
+		case 1:
+			device, log, data, checkpoint = resettingStagedDevice(width, "vacant")
+		case 2:
+			device, log, data, checkpoint = initialDevice(width, "resetting", "vacant")
+		case 3:
+			device, log, data, checkpoint = initialDevice(width, "initial", "vacant")
+		}
+		region := byteAt(input, 2) % 3
+		if region == 1 {
+			device.blocks[log.FirstBlock][0] = 1
+		}
+		if region == 2 {
+			device.blocks[data.FirstBlock][0] = 1
+		}
+		receipt, err := InitializeResetting(device, log, data, checkpoint)
+		if mode == 3 {
+			if err != ErrCheckpointOccupied || receipt != (Receipt{}) || len(device.writes) != 0 {
+				t.Fatalf("wrong published phase=(%+v,%v)", receipt, err)
+			}
+			return
+		}
+		if region == 1 {
+			if err != ErrInitialLogNonempty || receipt != (Receipt{}) || len(device.writes) != 0 {
+				t.Fatalf("log refusal=(%+v,%v)", receipt, err)
+			}
+			return
+		}
+		if region == 2 {
+			if err != ErrInitialDataNonempty || receipt != (Receipt{}) || len(device.writes) != 0 {
+				t.Fatalf("data refusal=(%+v,%v)", receipt, err)
+			}
+			return
+		}
+		if mode == 2 {
+			if err != nil || receipt != (Receipt{Slot: 0, Confirmed: true, AlreadyCurrent: true}) || len(device.writes) != 0 {
+				t.Fatalf("idempotent result=(%+v,%v)", receipt, err)
+			}
+			return
+		}
+		if err != nil || !receipt.Confirmed || receipt.Slot != 0 || receipt.Attempted != PublishGuard || len(device.writes) != int(checkpoint.BlocksPerPage)+2 || device.flushes != 3 {
+			t.Fatalf("publish result=(%+v,%v)", receipt, err)
 		}
 	})
 }
