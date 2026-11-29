@@ -53,6 +53,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM04 | Board VM Host SDKs | Language-agnostic SDK and REPL contract |
 | BVM05 | Board VM Blink MVP | First end-to-end Arduino-style blink scenario |
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
+| BVM09 | Board VM Protocol Conformance Corpus | Shared deterministic BVM01 protocol vectors and consumer contract |
 
 ## Verified-shipping pilot
 

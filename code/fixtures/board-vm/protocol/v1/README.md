@@ -2,7 +2,7 @@
 
 `frames.tsv` is the canonical first slice of the language-neutral BVM01
 conformance corpus. See
-[`BVM07`](../../../../specs/BVM07-board-vm-protocol-conformance-corpus.md)
+[`BVM09`](../../../../specs/BVM09-board-vm-protocol-conformance-corpus.md)
 for the stable TSV schema, exact error categories, scope, and follow-up slices.
 
 `reference.py` independently computes CRC-16/CCITT-FALSE, ULEB128, COBS, and

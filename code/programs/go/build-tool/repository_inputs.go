@@ -708,7 +708,7 @@ var (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
-	// BVM07: the protocol integration test reads the canonical vectors, and the
+	// BVM09: the protocol integration test reads the canonical vectors, and the
 	// package BUILD checks the independent standard-library reference oracle.
 	{
 		name: "rust/board-vm-protocol", language: "rust",
