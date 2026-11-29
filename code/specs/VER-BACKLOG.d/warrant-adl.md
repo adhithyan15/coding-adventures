@@ -43,11 +43,14 @@ Priority is currently (1) security and CI repairs before enabling proof loading,
 ADL core/helper work, and (3) independent differential-harness preparation. Direct kernel-reader
 proof tests can proceed while integration validation waits, but no warehouse result implies
 that a release gate or proof-chain guard is cleared on `main`.
-Next dispatch order: finish checks/landing for current security and readiness PRs; `.4b.1` is the
-active math leaf after reviewed `.4a` and `.3b.2`; `.5a` is the next independent specification
-leaf for the exact arithmetic mapping, before any arithmetic code. `.4b.2` carries the
-extended-base Claim/evidence work. ADL-020.2 remains unpublished after draft-review amendments
-were requested.
+Next dispatch order: finish checks/landing for current security and readiness PRs. Controls
+promotion #20438 and arithmetic spec #20437 are pushed and attached with checks queued; controls
+still refuse loading before resolving chain files. Next is the local integration refresh of the
+frozen warehouse against current `main`, Nat `.3b.2` and routed fixture head #20409; it must
+resolve APIs/prefix aliases and pass complete-view tests, inventory and corpus checks before any
+publication. The grammar oracle separately needs fresh-main promotion. `.4b.1` remains the active
+math leaf after reviewed `.4a` and `.3b.2`; `.4b.2` carries the extended-base Claim/evidence work.
+ADL-020.2 remains unpublished after draft-review amendments were requested.
 PIF-007a remains a narrow local preparation subset, not a differential result; PIF-007b still
 requires the original full pre-dispatch observer gate. A shorter certificate cannot stand in for
 eventual claims on their complete consuming bases.
@@ -110,7 +113,7 @@ keep the proposal in the warehouse.
 | P1 / ADL-004a.4b | **Split into .4b.1 and .4b.2; G4, full ADL-004a and G-M1 remain open** | The proof-only Int reflection work and the canonical paired-Claim/evidence work are separate bounded slices. The latter must use the complete extended base and cannot reuse the short Nat-base fixture as evidence. |
 | P1 / ADL-004a.4b.1 | **Next code leaf; after reviewed `.4a` (`ae653…`) and `.3b.2` (`9e8d…`)** | In an unsigned `ProofSide` after the exact base, prove Int constructor congruence, self-equality, soundness and completeness. This is proof-only: emit no Claim/CTE and make no G4, ADL-004a or G-M1 completion claim. |
 | P1 / ADL-004a.4b.2 | **After `.4b.1`; spec/CI and exact extended-base evidence remain** | Emit the canonical paired Int reflection Claim, bind it to an independently expected CTE/digest and complete base/evidence, and recheck the required Nat goal on the extended Int base. Regenerate proofs/imports for the full prefix; no shorter certificate silently satisfies the longer base. G4, full ADL-004a and G-M1 remain open until all their conditions pass. |
-| P1 / ADL-004a.5a | **Next independent spec leaf; no arithmetic code before it lands** | Specify the VER04/04d mapping: all Nat/Int `+`, `-`, `*`, and unary `-` return `Adl.Int`, including Nat/Nat; explicitly widen every Nat operand with `Int.ofNat`. Define signed difference `D = Adl.Int.subNatNat : Nat → Nat → Int` with four constructor equations; `Int.neg` with three; `Int.add` with four using `Pif.Nat.add` recursing on its second argument and `D`; `Int.sub = Int.add` with negation; and internal Nat multiplication with two equations plus four signed multiplication cases using `Int.negOfNat` for zero. Record a finite L1 layout with full-prefix imports: `[prelude, core, Nat, Int]`, then the single additive file, then the single multiplicative file. Preserve old bytes and exact role pins; a sign-off admits only its exact prefix. This is no permanent one-helper-per-file rule. Exhaustive equations and independently kernel-checked universal types can satisfy ADL-004a definitions/immediate lemmas; they do not discharge the algebraic laws deferred to ADL-008a. |
+| P1 / ADL-004a.5a | **PR #20437 exact head `8b46193387068b01557a22e800801a41282d956c`; root/security review passed; PR checks queued; arithmetic code waits for spec landing** | Specify the VER04/04d mapping: all Nat/Int `+`, `-`, `*`, and unary `-` return `Adl.Int`, including Nat/Nat; explicitly widen every Nat operand with `Int.ofNat`. Define signed difference `D = Adl.Int.subNatNat : Nat → Nat → Int` with four constructor equations; `Int.neg` with three; `Int.add` with four using `Pif.Nat.add` recursing on its second argument and `D`; `Int.sub = Int.add` with negation; and internal Nat multiplication with two equations plus four signed multiplication cases using `Int.negOfNat` for zero. Record a finite L1 layout with full-prefix imports: `[prelude, core, Nat, Int]`, then the single additive file, then the single multiplicative file. Preserve old bytes and exact role pins; a sign-off admits only its exact prefix. This is no permanent one-helper-per-file rule. Exhaustive equations and independently kernel-checked universal types can satisfy ADL-004a definitions/immediate lemmas; they do not discharge the algebraic laws deferred to ADL-008a. |
 | P1 / ADL-004a.5b | **After `.5a`; code-only bounded preparation** | Implement `D`, `Int.neg`, and internal Nat multiplication with in-memory/kernel checks only. Do not publish a stable partial file. This preparation does not alter source `ref_*` formulas or establish algebraic laws. |
 | P1 / ADL-004a.5c | **After `.5b`; freeze only when complete** | Finish `Int.add` and `Int.sub`, with constructor equations and independent kernel-checked universal types, then freeze one `adl-int-additive.pif` after the immutable Int prefix with exact full imports. No separate standing files per helper. |
 | P1 / ADL-004a.5d | **After `.5c`; split preparation if it exceeds one PR-sized slice** | Complete the internal Nat multiplication preparation if needed, then finish exact signed `Int.mul` equations and universal types; freeze one `adl-int-multiplicative.pif` after the additive file with full-prefix imports. This supplies definitions/immediate lemmas only; the ADL-008a algebraic laws stay open. |
@@ -120,8 +123,8 @@ keep the proposal in the warehouse.
 | P1 / PIF-LIMIT-002a | **Amended head `dc243b1870`; root/security passed; included in full local integration `cf67ec70`; not merged to `main`** | Test-only observations print stable text with exact unsigned bytes/files, per-role accepted declarations, environment/store counts and growth from base. `--nocapture` reports: base `0` unsigned files/bytes, `51` declarations/`1818` nodes; claim-only same-goal control `1`/`486`, growth `+1`/`+18`; one Proof file `2`/`989`, proof `1 file/2 declarations`, claim `1/1`, growth `+3`/`+20`; split Proof files `3`/`1508`, proof `2/2`, claim `1/1`, same growth. Claim-bearing samples share base `d1dfee…`, goal `10ee23…`, aggregate `20ae87…`; full digests differ. Equal one/split node counts were observed but are not asserted. Root focused observation/boundary tests, formatting, clippy and full `pif-check` suite pass. These counts are not heap, CPU, kernel-step or process-resource measurements; no cap/API/wire rule changed. |
 | P2 / PIF-LIMIT-002b | **Pending** | Specify cumulative work/tick limits and worker/process policy separately after measurement. No invented limits or hard resource bound; this is not represented as solved by 002a. |
 | P1 / PIF-INPUT-001 | **Open PR #20409 exact current head `427378a892d0a3fd059b28755b476e9b0a53ff93`; prior `bfd53378` head superseded; fresh CI pending** | Register the existing Rust PIF prelude consumer's committed external prelude fixture with repository-input routing and add focused positive/negative routing tests. The repair has full Go tests (~59.5s), vet, boundary checks and security review passed locally; new PR checks are pending. Audit/register `pif-check` or other reader consumers only when they actually include the fixture. This changes no PIF semantics or evidence rung. |
-| P1 / PIF-INPUT-002 | **Frozen local warehouse `3bf532dab48f2b03461c0730fc631095735b32b6` on `main` `6e3b` + Nat `b385` + oracle `ad114` + Int `ae653`; root resolution review passed; no PR or main result** | A single prefix-factory conflict was resolved while preserving APIs and bytes. Scoped Rust tests/clippy/fmt/metadata and Go/vet/boundary, PIF, oracle and input checks pass; corpus validation passed 328 docs/209 cases. This warehouse is cumulative validation only, not a new evidence category or merged result; no public mega-PR is implied. |
-| P1 / PIF-003e.1 | **Promoted on fresh `main` to local frozen head `41fb48412a101b72920fe5e39403a62c44a72508`; scoped tests/fmt/clippy pass; independent security review requested, not pushed** | Add proof-role/order control parsing and sign-off/allow-list refusal, and preserve the effective suffix of proof-side files. The role-controls change was merged normally with #20402 (`c278fbe1de`); topic diff is limited to pif-check controls/tests/docs and the sparse-index lesson. The executable loader still returns `ProofSideUnsupported` before resolving chain digests; keep it closed until all PIF-003e.2 safety wiring is ready. |
+| P1 / PIF-INPUT-002 | **Frozen local warehouse `3bf532dab48f2b03461c0730fc631095735b32b6`; refresh now prioritized from current `main` + Nat `9e8d51e…` + PIF-INPUT-001 `427378a…`** | The prior integration validated the older combination (main `6e3b`, Nat `b385`, oracle `ad114`, Int `ae653`): prefix-factory conflict resolved, scoped Rust/Go checks passed, and corpus validation passed 328 docs/209 cases. Refresh must resolve all current APIs/prefix aliases, then pass complete-view tests, inventory and corpus checks. It is assigned to `pif_trust_label`; it is a local integration only, with no push or mega-PR planned. |
+| P1 / PIF-003e.1 | **Open PR #20438 exact head `41fb48412a101b72920fe5e39403a62c44a72508`; root/security review passed; checks queued** | Add proof-role/order control parsing and sign-off/allow-list refusal, and preserve the effective suffix of proof-side files. The role-controls change was promoted on fresh `main` after #20402 (`c278fbe1de`). The executable loader still returns `ProofSideUnsupported` before resolving chain digests; keep it closed until all PIF-003e.2 safety wiring is ready. |
 | P1 / PIF-003e.2 | **Integrated loader/quota head `ba005`; root/security review passed; local, parents unmerged** | The local integration includes PIF-LIMIT-001, full goal-boundary checks and shape-before-resolve. It adds base/full environment digests and actual-claim R-GOL-4 checks for `ProofSide` and `Claim`, including when `--goals` is absent. This does not clear any guard on `main` until parent changes land and required CI is accepted. |
 | P1 / PIF-007 | **Differential harness absent; split into prep-only `.a` and implementation `.b`** | Existing reader unit-boundary tests are present, but no grammar-driven file-class differential evidence exists. Do not count unit tests or the prep slice as PIF-007 completion. |
 | P1 / PIF-007a | **Spec-first narrow subset `0534c4`; corrected oracle head `ad114` passed root/Astra/security and root 29-test rerun; local prep only** | The accepted preparation subset is limited to `nstr`, predefined `level 0`, `esort 0`/`econst []`, and empty-parameter axiom/def/theorem/opaque calls. Imports, other terms/levels, and goals are unsupported except for explicit ProofSide refusal. The earlier oracle `180c2ad` failed on parent-name indexing, wire-order/backreferences, expression index 0, class-name timing, Claim shape, canonical escapes, and unsupported inductive coverage; those review findings and profile-label issues are corrected in `ad114`. Enumerate remaining original PIF-007 coverage before expanding; this subset is not differential evidence or correctness evidence. |
@@ -145,19 +148,23 @@ operation was used.
 
 **Open PR snapshot (2026-11-29):** #20398, #20399, #20402, and #20403 are merged as recorded above.
 Remaining tracked PRs are #20406 ADL-004a (exact head
-`9c03d03dfb50e25084a34308f1761fe03a52d43b`) and #20409 PIF-INPUT-001 (current exact head
-`427378a892d0a3fd059b28755b476e9b0a53ff93`; `bfd53378` is superseded). PR #20402's human-book/CI
-gates completed before merge. Fresh CI for #20406/#20409 is pending. The #20409 merge-conflict
+`9c03d03dfb50e25084a34308f1761fe03a52d43b`), #20409 PIF-INPUT-001 (current exact head
+`427378a892d0a3fd059b28755b476e9b0a53ff93`; `bfd53378` is superseded), #20437 ADL-004a.5a, and
+#20438 PIF-003e.1. PR #20402's human-book/CI gates completed before merge. PR #20437 is attached at
+exact head
+`8b46193387068b01557a22e800801a41282d956c`, with root/security review passed and checks queued;
+PR #20438 PIF-003e.1 is attached at exact head `41fb48412a101b72920fe5e39403a62c44a72508`, with
+root/security review passed and checks queued. Fresh CI for #20406/#20409 is pending. The #20409 merge-conflict
 repair passed local Go tests (~59.5s), vet, boundary checks and security review; its new CI is
 pending. Guarded auto-merge
 is not treated as a merge until all required checks complete and the resulting `main` state is
-verified. Role-controls `41fb48412a101b72920fe5e39403a62c44a72508` is a separate frozen local
-promotion with independent security review requested; it preserves fail-closed `ProofSideUnsupported`
-and has no PR yet. The grammar oracle needs its own fresh-main promotion/review after this controls
-slice; its narrow prep-only status is unchanged. The warehouse `3bf532dab48f2b03461c0730fc631095735b32b6` remains frozen/local, validated
-with the Nat `.3b.2`, Int `.4a`, and corrected PIF-007a oracle heads; it has no PR or `main` result.
-The exact-head watcher arms only after terminal status of all required gates. This is cumulative
-validation only, not a `main` result. **Merged
+verified. The controls slice is now PR #20438 as above and preserves fail-closed
+`ProofSideUnsupported`. The grammar oracle needs its own fresh-main promotion/review after this
+controls slice; its narrow prep-only status is unchanged. A refresh of warehouse
+`3bf532dab48f2b03461c0730fc631095735b32b6` against latest inputs is prioritized as local work;
+the prior validated warehouse remains frozen and has no PR or `main` result. It remains cumulative
+validation only and is not a public mega-PR. The exact-head watcher arms only after terminal status
+of all required gates. **Merged
 groundwork:** ADL-001a (#20063, `161228f3d9`), ADL-002/002b (#20180,
 `dcd5b878df`), PIF prelude (#20078), PIF-check 3d (#20201), and KRN-002 slice 3a
 (#20008) are on `main`. ADL-002 is the Warrant source model; it is not the ADL elaborator or the
