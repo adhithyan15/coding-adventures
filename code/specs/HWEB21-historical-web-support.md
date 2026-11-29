@@ -70,6 +70,9 @@ end tag. The equivalent element example
 `<?xml version="1.0"?><note>One&amp;&#65;</note>` parses with root `note` and
 text `One&A`; a missing `</note>` is an error:
 
+For a client crate under `code/packages/rust`, add this dependency:
+`coding-adventures-xml-parser = { path = "../xml-parser" }`.
+
 ```rust
 use coding_adventures_xml_parser::parse_xml;
 
@@ -86,13 +89,15 @@ Expected output:
 version=Some("1.0") root=note text=One&A
 ```
 
-XML01 also supports comments, CDATA, processing instructions,
-namespace resolution, five predefined named entities and decimal/hex numeric
-references. Its entity vocabulary is the five predefined names plus numeric
-references; the parser has no DTD input. Its XML lexer currently
+XML01 supports comments, CDATA, processing instructions and namespace
+resolution. It decodes the five predefined named entities plus decimal/hex
+numeric references and accepts no DTD input. Its XML lexer currently
 drops whitespace immediately after an entity in mixed content: `a &amp; b`
 becomes `a &b`; whitespace inside a single text run is preserved. See
 [XML01](XML01-xml-parser.md) for the grammar and limits.
+
+Run the crate tests from the repository root with
+`cd code/packages/rust/xml-parser && cargo test`.
 
 ## Verified independent HWEB00 library targets
 
