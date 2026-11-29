@@ -6,7 +6,7 @@ category: Dart
 
 `String.codeUnits` returns a fixed, unmodifiable list. Do not lowercase or
 otherwise transform it in place; make a mutable copy (or write into a fresh
-buffer) before editing code units. An uppercase tag can otherwise fail at
-runtime even when static analysis accepts the assignment.
-
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
+buffer) before editing code units. The historical-web assurance suite exposed
+this when an uppercase HTML tag threw during ASCII folding, although static
+analysis accepted the indexed assignment. Copy with `List<int>.of` before
+folding so case-insensitive tags and attributes work at runtime.
