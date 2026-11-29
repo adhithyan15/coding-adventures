@@ -131,17 +131,19 @@ vectors.
 | Swift | [swift/historical-web](../packages/swift/historical-web/README.md) | [HWEB19](HWEB19-historical-web-swift.md) |
 | OCaml | [ocaml/historical-web](../packages/ocaml/historical-web/README.md) | [HWEB20](HWEB20-historical-web-ocaml.md) |
 
-HWEB06 and HWEB08 are separate profiles. The Python HWEB06 reference and Go
-HWEB22 port share the `html2-paragraphs-1995` behavior. Their implementations
-and contracts are:
-[`html2_paragraphs_1995.py`](../packages/python/historical-web/src/historical_web/html2_paragraphs_1995.py)
-and [`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py),
-[the Go historical-web package](../packages/go/historical-web/README.md),
-[HWEB06](HWEB06-html2-paragraph-slice.md), [HWEB22](HWEB22-html2-paragraphs-go.md),
-and [HWEB08](HWEB08-http10-request-line.md). HWEB06 accepts simple `P` and
-`H1` tags with text content and the optional paragraph end tag; HWEB08 accepts
-a closed method and ASCII path subset on one exact HTTP/1.0 request line. The
-18-language matrix above covers HWEB00; HWEB08 remains Python-only.
+HWEB06 and HWEB08 are separate profiles. The Python HWEB06 reference is
+[`html2_paragraphs_1995.py`](../packages/python/historical-web/src/historical_web/html2_paragraphs_1995.py);
+the Go HWEB06 port is in the
+[Go historical-web package](../packages/go/historical-web/README.md). Their
+contracts are [HWEB06](HWEB06-html2-paragraph-slice.md) and
+[HWEB22](HWEB22-html2-paragraphs-go.md). HWEB06 accepts simple `P` and `H1`
+tags with text content and the optional paragraph end tag.
+
+HWEB08 remains Python-only: its implementation is
+[`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py),
+with contract [HWEB08](HWEB08-http10-request-line.md). It accepts a closed
+method and ASCII path subset on one exact HTTP/1.0 request line. The
+18-language matrix above covers HWEB00.
 
 ## Other host targets and bounded next steps
 

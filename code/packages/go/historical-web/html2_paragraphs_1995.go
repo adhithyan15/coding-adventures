@@ -96,7 +96,6 @@ func html2Transition(mode html2Mode, event html2Event) (html2Mode, HTML2Paragrap
 type html2Tag struct {
 	event html2Event
 	name  string
-	width int
 }
 
 var html2Tags = [...]html2Tag{
@@ -123,10 +122,6 @@ func simpleHTML2TagAt(source string, start int) (html2Event, int, bool) {
 	return 0, start, false
 }
 
-func html2OutsideWhitespace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
-}
-
 func html2AppendText(element *Element, text string) {
 	if text == "" {
 		return
@@ -134,16 +129,16 @@ func html2AppendText(element *Element, text string) {
 	var decoded strings.Builder
 	decoded.Grow(len(text))
 	for i := 0; i < len(text); {
-		if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
+		if text[i] == '\r' && len(text)-i >= 2 && text[i+1] == '\n' {
 			decoded.WriteByte('\n')
 			i += 2
-		} else if i+4 <= len(text) && text[i] == '&' && text[i+1] == 'l' && text[i+2] == 't' && text[i+3] == ';' {
+		} else if len(text)-i >= 4 && text[i] == '&' && text[i+1] == 'l' && text[i+2] == 't' && text[i+3] == ';' {
 			decoded.WriteByte('<')
 			i += 4
-		} else if i+4 <= len(text) && text[i] == '&' && text[i+1] == 'g' && text[i+2] == 't' && text[i+3] == ';' {
+		} else if len(text)-i >= 4 && text[i] == '&' && text[i+1] == 'g' && text[i+2] == 't' && text[i+3] == ';' {
 			decoded.WriteByte('>')
 			i += 4
-		} else if i+5 <= len(text) && text[i] == '&' && text[i+1] == 'a' && text[i+2] == 'm' && text[i+3] == 'p' && text[i+4] == ';' {
+		} else if len(text)-i >= 5 && text[i] == '&' && text[i+1] == 'a' && text[i+2] == 'm' && text[i+3] == 'p' && text[i+4] == ';' {
 			decoded.WriteByte('&')
 			i += 5
 		} else {
@@ -180,7 +175,7 @@ func ParseHTML2Paragraphs1995(source string) ([]Node, error) {
 
 		if active == nil {
 			for i := cursor; i < opening; i++ {
-				if !html2OutsideWhitespace(source[i]) {
+				if !isSpace(source[i]) {
 					return nil, &HTML2ParagraphsError{Kind: HTML2TextOutsideElement, Offset: i}
 				}
 			}
@@ -188,7 +183,6 @@ func ParseHTML2Paragraphs1995(source string) ([]Node, error) {
 			html2AppendText(active, source[cursor:opening])
 		}
 		if opening == len(source) {
-			cursor = len(source)
 			break
 		}
 
