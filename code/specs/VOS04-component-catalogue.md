@@ -934,11 +934,19 @@ single plan, no bailout and complete in-order point sequence) still apply.
 **The sabotage plan** `warrant/sabotage.plan`: one entry per line,
 `<tier>/<name> <fault> [attack=<op>]`, `#` comments. `<tier>` is `exhaustive` (the
 name must be a claim of the document) or `example` (an example of the document);
-`<fault>` must be bound to some operation in `evidence.bindings`; `field-flip` takes
-`attack=<op>` (the record fault that cancels itself if two operations list it,
-VER04j 4.8) and nothing else does (`field-flip-last`, VOS-039c, takes none: nothing reads the register it corrupts, and CC11 below requires it of every state-producing operation of an `-any`); no entry repeats. **Completeness:** every fault of
-every bound operation has an entry, and every operation that lists `field-flip` has
-an `attack=` entry; and **every claim whose text calls a bound operation appears in at
+`<fault>` must be bound to some operation in `evidence.bindings`. The original
+`field-flip` requires `attack=<op>` because it can cancel when two operations
+list it; `field-flip-last` takes no attack because nothing reads the register it
+corrupts, and CC11 below requires it of every state-producing operation of an
+`-any`. D021a's `tuple0-wrong-ctor`, `tuple1-wrong-ctor`, `tuple1-field-zero`,
+`tuple1-field-flip`, `tuple1-bool-field-flip`, `tuple1-field-flip-last`,
+`drop-state-update`, `record-change`, and `tuple1-record-change` also require
+`attack=<op>` so the external run faults exactly one operation. That exact
+operation must list the same fault in `evidence.bindings`, and the named positive
+claim or example must call it. `attack=` is rejected for all other faults. No
+entry repeats. **Completeness:** every bound operation/fault pair for `field-flip`
+or a D021a targeted fault has an entry naming that operation, and every other
+bound fault has an entry; and **every claim whose text calls a bound operation appears in at
 least one entry** (found by walking the claim's parsed expression, `vos_manifest::warrant::claim_calls`; calls through a `model` body are not followed, VOS-D108; the
 one exemption is a claim whose operations' faults are all excused, below). An author
 cannot attack one easy claim per fault and leave the rest untried. Counting controls per
@@ -946,7 +954,11 @@ operation and tier is VOS-D105. Whether the named claim really catches the fault
 (the shared checker fails a control that does not). The plan cannot be derived from
 the document and bindings alone, because the claim-to-operation map is inside the
 Warrant expressions; deriving it is VOS-D108. The plan holds names, never command
-text, so it cannot carry a shell fragment.
+text, so it cannot carry a shell fragment. For D021a controls the generated Unix and
+Windows lines set `WARRANT_EVIDENCE_ATTACK` to the selected operation and pass the
+positive claim/example's exact D165 TAP ID to `warrant_negctl.py`; the positive
+IDs are derived from the parsed Warrant module, plan tier, and name, never from
+the internal `negctl` row.
 
 **The tolerance script.** A crate whose only claim over an operation cannot see a fault
 (rr's `init`, VOS-D098) declares `excused-controls = [{ id = "<manifest id>", reason = "VOS-Dnnn" }, ...]` in
@@ -968,7 +980,7 @@ over its cap) is *no verdict*, exit 2.
 | `CC01` | The kind | `vos.toml` is missing, malformed, or names a kind that is not production, reference, any or contract |
 | `CC02` | The file set (section 5.1) | `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.md` or `CHANGELOG.d/_meta.md`, `Cargo.toml`, `vos.toml`, `required_capabilities.json`, `warrant/impl.part`, `warrant/sabotage.plan`, `evidence.bindings`, `evidence/test-manifest.json`, `tests/generated/warrant_evidence.rs` or `code/specs/<crate>.warrant` is absent |
 | `CC03` | BUILD and BUILD_windows, lines 1 to 9 and G | the file does not begin with the generated canonical region, byte for byte (the finding names the first differing line, what is expected, what is found) |
-| `CC04` | The inputs of generation | `evidence.bindings` or the document does not parse; the plan is malformed, names an unknown claim, example, fault or operation, repeats, or leaves a bound fault or `field-flip` operation unattacked; the tolerance script differs from the generated one, or exists with nothing declared |
+| `CC04` | The inputs of generation | `evidence.bindings` or the document does not parse; the plan is malformed, names an unknown claim, example, fault or operation, repeats, has an `attack=` not bound to that exact operation/fault pair, selects a claim/example that does not call the attacked operation, or leaves a bound fault or a `field-flip`/D021a targeted operation-fault pair unattacked; the tolerance script differs from the generated one, or exists with nothing declared |
 | `CC05` | The build-tool row (line 11) | `repository_inputs.go` has no `vosImplementationRow("<crate>"),` line inside the `repositoryInputConsumers = []repositoryInputConsumer{` slice, after `//` and `/* */` comments and raw strings are removed (a Go parser is not a dependency of `vos-link`, so this is a narrow, documented scan; a row in a comment, a raw string or another slice does not count) |
 | `CC06` | VOS-D082 | kind `any` and `Cargo.toml` lacks `publish = false` in `[package]` |
 | `CC07` | The coverage declaration (VOS-D070) | `vos.toml` has no `coverage-floor`, or it is below 95. The BUILD line that enforces it is part of the canonical region (`CC03`) |

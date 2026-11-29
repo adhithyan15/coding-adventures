@@ -689,10 +689,12 @@ carried by an implementation whose state has them: carrying them is the `any`
 kind. The oracle is, by rule, the LAST field of `Impl` (CD07 and the kit rule CC11,
 section 10.1 and VOS04 5.6): the evidence fault that corrupts it, `field-flip-last`
 (VER04j 4.8), reaches only that field. Coverage is itself falsifiable (a sabotaged `-any` must be rejected); that
-needs variant faults inside tuple components, which is WX-SV item 2 (section 9.3).
-Until it lands, the coverage claims have no negative control and the report prints
-`controls: none (WX-SV item 2)`, not a label the controls would earn (VOS01 section
-7, item 19).
+needs tuple-component faults and a matching contract/CC11 migration, which are
+split between D021a and D021b (section 9.3). D021a's generator support alone
+does not alter these obligations or populate current adopter plans. Until
+D021b lands, the coverage claims have no negative control and the report prints
+`controls: none (WX-SV item 2)`, not a label the controls would earn (VOS01
+section 7, item 19).
 
 ### 3.4 What a profile may do with the kinds
 
@@ -763,11 +765,12 @@ which is implemented with WX-G.
 ### 4.4 The interim vocabulary
 
 The spike found that today's generator cannot attach a negative control to the
-natural form of the toy (section 13.3). Until WX-SV item 2 lands, the ghost
-face of a **tuple-returning** operation exposes it as a projection pair, and the
-abstraction and configuration are returned as one-field records of integers:
+natural form of the toy (section 13.3). Until D021a generator support and the
+D021b contract-text migration both land, the ghost face of a **tuple-returning**
+operation exposes it as a projection pair. The abstraction and configuration
+are returned as one-field records of integers:
 
-| Natural form (target, after WX-SV) | Interim form (today) | Why |
+| Natural form (target, after D021b) | Interim form (today) | Why |
 |---|---|---|
 | `op insert(s: Impl, p: U8) -> (Upd, Impl)` | `insert_out(s, p) -> Upd` and `insert_img(s, p) -> Impl` | no fault applies to a tuple whose second component is not an integer |
 | `op alpha(s: Impl) -> M` | `alpha_w(s: Impl) -> AbsW`, `model dec(x: AbsW) -> M` | no fault applies to a record of `Bool`s; `field-zero` needs an integer field |
@@ -778,12 +781,14 @@ The fault vocabulary of the generator is closed and each fault reaches one place
 which for an `-any` image `Impl(mask, choice)` is the oracle register; an operation that returns an `Impl` from an
 `Impl` lists `field-flip-last` so the claims that it keeps the oracle (VOS10 9.3) have a fault that can fail them.
 
-The interim names are part of the vocabulary of R3 for as long as they are needed.
-When WX-SV lands the obligation text changes (one claim per operation instead of
-an `_out` claim and an `_img` claim), the obligations digests change, every
-implementation regenerates, and that is a **contract-text change event**
-(VOS00 section 8), planned, in-tree and mechanical. It is the price of having run
-today; the alternative was no evidence at all.
+The interim names remain part of the vocabulary of R3 until D021b. D021a adds
+opt-in generator faults and an isolated compiled fixture for the natural
+two-component return form, but does not change any contract text or make
+existing adopters' controls complete. After D005, D021b changes the obligation
+text (one claim per operation instead of an `_out` claim and an `_img` claim),
+changes digests, and regenerates every affected implementation once on the final
+contract and lemma bytes. That is the planned **contract-text change event**
+(VOS00 section 8); no adopter digest is updated in D021a.
 
 The `canonical` block uses a second spike finding. A negative control attaches to
 a claim by its **subject operation**, the first operation found by a shallow,
@@ -1378,16 +1383,21 @@ by-value step of VOS01 section 1.1, which has no `inout`.
 | # | Item | Priority | Why VOS needs it |
 |---|---|---|---|
 | 1 | The E11 `codec` line (`build=fn:...`, `observe=...`) for **by-value argument and result positions**, with E15's two codec obligations (`codec-roundtrip`, `rebuild-equivalence`) required for the H3 rung once it exists | P2 | removes the ghost face's wrappers; the state may stay private |
-| 2 | VER04j section 4.8 faults applied **inside tuple components** (`wrong-ctor` of component 0 of `(Upd, Impl)`, `field-zero` and friends on a tuple's records), plus `drop-state-update` (the by-value twin of `stale-post`), plus a fault that changes a record's `Bool`/enum/integer field when the initial value is already zero | P1 | the negative controls of refinement and of `-any` coverage; without them no by-value step has any control (section 13.3) |
+| 2 | **D021a generator support:** VER04j 4.8's closed, opt-in fault matrix for exact `(Out, State)` returns: component-0/1 predecessor-constructor controls; component-1 `field-zero`, `field-flip`, Boolean flip, and last-numeric flip; `drop-state-update` restoring the original argument-0 state; and non-inert `record-change` / `tuple1-record-change` for a direct Boolean, numeric, or enum field. Require exact operation/fault attack membership, a positive claim/example that calls it, D165 full TAP-ID acceptance, Unix/Windows selector output, and one isolated compiled natural-step fixture. No contract obligation rewrite or adopter migration in this slice. **D021b**, after D005, replaces the interim projection obligations with one tuple-step claim per operation and regenerates all adopters on final digests; it remains a contract-text change event | P1 | the negative controls of refinement and of `-any` coverage; without them no by-value step has any control (section 13.3) |
 | 3 | VER04m E8 `closure:` and `init:` lines for `state=none` steps, and the `lemma` kind (E18, V9) | P2 | covers VOS-D005: VOS00's X1 needs closure and init evidenced for by-value components |
 | 4 | A manifest `config` object, fed by a `config=<NAME>` key on nullary ops and printed in labels | P2 | VOS00 section 9.3's printing rule; removes the `CfgN` carrier of section 4.4 |
 
-**Probe (ii) answered.** The brief hoped `wrong-ctor` would reach tuple component 0
-and make `const-variant:<Ctor>` unnecessary. It does not: VER04j section 4.8 and
-item 23 apply faults to a top-level result or inside `Ok`/`Some` only, and the
-generator rejects every fault on `(Upd, Impl)` (section 13.3). Item 2 is therefore
-wider than first stated, and `const-variant:<Ctor>` stays on the table until a
-component-level `wrong-ctor` exists (it is not requested separately).
+**Probe (ii) answered.** The existing `wrong-ctor` does not reach tuple
+component 0: VER04j section 4.8 applies faults to a top-level result or inside
+`Ok`/`Some`, and the generator rejects every fault on `(Upd, Impl)` (section
+13.3). D021a adds `tuple0-wrong-ctor` only for a multi-constructor variant in
+component 0, so `const-variant:<Ctor>` is not separately requested. D021a also
+keeps the support boundary narrow: it handles only an exact arity-two
+`(Out, State)` result and one component level, refuses wrappers and nested
+aggregates, and uses bounded typed predecessor payloads rather than domain
+enumeration. D021b still owns CC11 adaptation, obligation changes, and every
+adopter migration; until then, this document's interim projection obligations
+remain the accepted contract vocabulary.
 
 **AS-008, a VER13 catalogue entry for `core`.** Section 8.1: so resource, timing
 and capability strengths are not withheld for class K (VER29 section 7.2.1).
