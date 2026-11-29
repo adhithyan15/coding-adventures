@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 	cpupipeline "github.com/adhithyan15/coding-adventures/code/packages/go/cpu-pipeline"
 	rv "github.com/adhithyan15/coding-adventures/code/packages/go/riscv-simulator"
 )
+
+const canonicalFixtureSHA256 = "80f233e4703540e48992281f9bcac86223317c954763f50eb4cfb2e336c3515c"
 
 type fixture struct {
 	Schema                  string     `json:"schema"`
@@ -69,6 +72,10 @@ func replay(root string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read topology fixture: %w", err)
+	}
+	fixtureDigest := sha256.Sum256(data)
+	if hex.EncodeToString(fixtureDigest[:]) != canonicalFixtureSHA256 {
+		return fmt.Errorf("topology fixture bytes do not match the reviewed canonical input SHA-256")
 	}
 	var in fixture
 	if err := decodeStrict(data, &in); err != nil {
@@ -143,8 +150,14 @@ func runTopology(in fixture, topology topology, program []byte, oracleRegisters 
 
 	retiredPCs := make([]int, 0, len(in.ExpectedRetiredPCs))
 	retirementCycles := make([]int, 0, len(in.ExpectedRetiredPCs))
+	dataMemoryTokens := 0
 	for cycle := 0; cycle < in.MaxCycles && !staged.IsHalted(); cycle++ {
 		snapshot := staged.Step()
+		for _, token := range snapshot.Stages {
+			if token != nil && !token.IsBubble && (token.MemRead || token.MemWrite) {
+				dataMemoryTokens++
+			}
+		}
 		if wb := snapshot.Stages["WB"]; wb != nil && !wb.IsBubble {
 			retiredPCs = append(retiredPCs, wb.PC)
 			retirementCycles = append(retirementCycles, snapshot.Cycle)
@@ -172,6 +185,12 @@ func runTopology(in fixture, topology topology, program []byte, oracleRegisters 
 	}
 	if stats.InstructionsCompleted != len(in.ExpectedRetiredPCs) {
 		return fmt.Errorf("completed instructions %d, want %d", stats.InstructionsCompleted, len(in.ExpectedRetiredPCs))
+	}
+	if dataMemoryTokens != 0 {
+		return fmt.Errorf("observed %d decoded data-memory operations, want zero", dataMemoryTokens)
+	}
+	if dataStats := stats.CacheStats["L1D"]; dataStats == nil || dataStats.Reads != 0 || dataStats.Writes != 0 {
+		return fmt.Errorf("L1D observed data-memory requests: %#v", dataStats)
 	}
 	registers := make([]uint32, in.RegisterCount)
 	for i := range registers {

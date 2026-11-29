@@ -17,6 +17,8 @@ native RV32I simulator.
 The Go fixture-side adapter at `test-adapters/go/main.go` runs both layouts
 through the native configurable Core and compares them with the sequential
 RV32I simulator. It checks retired PCs, retirement cycles, register state, and
-the complete final RAM image. This is native topology evidence; no Go cycle
-trace is a cross-language oracle. The fixture does not exercise data memory,
-hazards, branches, precise faults, store retirement, or variable D-MEM latency.
+the complete final RAM image. The adapter pins this canonical input by SHA-256,
+checks that no executed token requests data memory, and verifies zero L1D reads
+and writes. This is native topology evidence; no Go cycle trace is a
+cross-language oracle. The fixture does not exercise data memory, hazards,
+branches, precise faults, store retirement, or variable D-MEM latency.
