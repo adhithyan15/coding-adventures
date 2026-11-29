@@ -14,6 +14,9 @@
   same-address store/load forwarding, WB commit receipts, precise store faults,
   branch suppression, cache write observations, and sequential architectural
   comparisons.
+- Opt-in fixed-latency D-MEM service for precise flat-RAM word loads/stores,
+  with in-order holds, request/wait observations, overflow-safe checked steps,
+  and fixture-backed timing plus architectural-state comparisons.
 
 - Added the normative `Rv32ISimulator` machine boundary with exact 64 KiB
   state, five M-mode CSRs, checked origin-aware loading and restore/direct

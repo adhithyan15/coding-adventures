@@ -189,6 +189,7 @@ var (
 	goRiscvDmemReadyAdapterPath     = "code/specs/fixtures/go-riscv-dmem-ready-v1/test-adapters/go/main.go"
 	goRiscvDmemReadyPackagePaths    = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
 	goRiscvDmemReadyFixturePaths    = goRiscvDmemReadyPackagePaths
+	rustRiscvDmemReadyPaths         = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -725,6 +726,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical D05 RV32I input program",
 		matches: isRustRiscvD05Input,
 		paths:   []string{goRiscvD05FixtureInputPath},
+	},
+	// HOS-D06-RUST: the native Core test reads only the D-MEM program input
+	// and its architectural oracle; the Go cycle trace and verifier are not
+	// Rust inputs.
+	{
+		name: "rust/riscv-simulator", language: "rust",
+		inputs:  "the D-MEM input program and independent architectural oracle",
+		matches: isRustRiscvDmemReadyInput,
+		paths:   rustRiscvDmemReadyPaths,
 	},
 	// HOS-D05-GO4: the Go RISC-V package BUILD replays this exact external
 	// input, captured trace, and public-API adapter. Keep predicate and hash
@@ -2468,6 +2478,15 @@ func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
 
+func isRustRiscvDmemReadyInput(changed string) bool {
+	for _, path := range rustRiscvDmemReadyPaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
+}
+
 func isTypeScriptRiscvD05Input(changed string) bool {
 	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
 }
@@ -2494,7 +2513,8 @@ func isGoRiscvDmemReadyFixtureInput(changed string) bool {
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "rust/riscv-simulator" {
-		return []string{goRiscvD05FixtureInputPath}
+		inputs := []string{goRiscvD05FixtureInputPath}
+		return append(inputs, rustRiscvDmemReadyPaths...)
 	}
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
