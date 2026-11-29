@@ -5,12 +5,10 @@
 //! and operand-indexed forwarding. It does not make this simulator a general
 //! RV32I pipeline implementation.
 
-use cpu_pipeline::{
-    ForwardedOperand, OperandSlot, PipelineSnapshot, PipelineToken,
-};
+use cpu_pipeline::{ForwardedOperand, OperandSlot, PipelineSnapshot, PipelineToken};
 use sim_core::{
-    Core, ISADecoder, MemoryImageError, MemorySegment, RegisterFile, RegisterFileConfig,
-    simple_config,
+    simple_config, Core, ISADecoder, LoadFaultOutcome, MemoryImageError, MemorySegment,
+    RegisterFile, RegisterFileConfig,
 };
 
 use riscv_simulator::decode;
@@ -30,9 +28,16 @@ pub enum D05PipelineError {
     /// Instructions must be a nonempty sequence of complete 32-bit words.
     InvalidProgramLength { length: usize },
     /// A word is outside the five-instruction subset or is not exact ECALL.
-    UnsupportedInstruction { pc: usize, raw: u32, mnemonic: String },
+    UnsupportedInstruction {
+        pc: usize,
+        raw: u32,
+        mnemonic: String,
+    },
     /// Input RAM must be nonempty and contain the complete program.
-    InvalidRamSize { ram_bytes: usize, program_bytes: usize },
+    InvalidRamSize {
+        ram_bytes: usize,
+        program_bytes: usize,
+    },
     /// Initial words must be naturally aligned.
     MisalignedInitialWord { address: usize },
     /// An initial data range may not overwrite the loaded program.
@@ -49,7 +54,10 @@ impl std::fmt::Display for D05PipelineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidProgramLength { length } => {
-                write!(f, "program length {length} is not a nonzero multiple of four")
+                write!(
+                    f,
+                    "program length {length} is not a nonzero multiple of four"
+                )
             }
             Self::UnsupportedInstruction { pc, raw, mnemonic } => write!(
                 f,
@@ -111,6 +119,100 @@ pub struct D05PipelineResult {
     pub flush_count: usize,
     /// Actual Core cycle count at halt.
     pub total_cycles: usize,
+}
+
+/// Result from a bounded run through the opt-in precise load-fault path.
+#[derive(Debug, Clone)]
+pub struct D05PreciseRunResult {
+    pub cycles: Vec<D05CycleObservation>,
+    pub retired_pcs: Vec<u32>,
+    pub registers: [u32; 32],
+    pub memory: Vec<u8>,
+    pub fault: Option<LoadFaultOutcome>,
+    pub total_cycles: usize,
+}
+
+/// Runs the same real-Core D05 adapter until a load fault or normal ECALL halt.
+pub fn run_d05_precise(
+    program: &[u8],
+    ram_bytes: usize,
+    initial_words: &[D05InitialWord],
+    initial_registers: &[(usize, u32)],
+    max_cycles: usize,
+) -> Result<D05PreciseRunResult, D05PipelineError> {
+    validate_program(program)?;
+    if ram_bytes == 0 || program.len() > ram_bytes {
+        return Err(D05PipelineError::InvalidRamSize {
+            ram_bytes,
+            program_bytes: program.len(),
+        });
+    }
+
+    let mut config = simple_config();
+    config.memory_size = ram_bytes;
+    config.register_file = Some(RegisterFileConfig {
+        count: 32,
+        width: 32,
+        zero_register: true,
+    });
+    let mut core = Core::new_with_operand_forwarding(config, Box::new(D05RiscVDecoder))
+        .map_err(D05PipelineError::CoreConstruction)?;
+    core.enable_precise_load_faults()
+        .map_err(D05PipelineError::CoreConstruction)?;
+    core.load_program(program, 0);
+
+    let word_bytes: Vec<_> = initial_words
+        .iter()
+        .map(|word| word.value.to_le_bytes())
+        .collect();
+    let segments: Vec<_> = initial_words
+        .iter()
+        .zip(&word_bytes)
+        .map(|(word, bytes)| MemorySegment {
+            address: word.address,
+            bytes,
+        })
+        .collect();
+    core.initialize_memory_segments(&segments)?;
+    for &(register, value) in initial_registers {
+        core.write_register(register as i64, value as i64);
+    }
+
+    let mut cycles = Vec::new();
+    let mut retired_pcs = Vec::new();
+    for _ in 0..max_cycles {
+        let snapshot = core.step_precise_checked().map_err(|error| {
+            D05PipelineError::CoreConstruction(format!("precise fault selection failed: {error:?}"))
+        })?;
+        if core.load_fault_outcome().is_none() {
+            if let Some(writeback) = snapshot.stages.get("WB") {
+                if !writeback.is_bubble {
+                    retired_pcs.push(writeback.pc as u32);
+                }
+            }
+        }
+        cycles.push(D05CycleObservation {
+            snapshot,
+            forwarded_operands: core.pipeline().last_forwarded_operands().to_vec(),
+        });
+        let fault = core.load_fault_outcome();
+        if fault.is_some() || core.is_halted() {
+            let mut registers = [0; 32];
+            for (index, register) in registers.iter_mut().enumerate() {
+                *register = core.read_register(index as i64) as u32;
+            }
+            let memory = core.read_memory_bytes(0, ram_bytes)?;
+            return Ok(D05PreciseRunResult {
+                cycles,
+                retired_pcs,
+                registers,
+                memory,
+                fault,
+                total_cycles: core.cycle() as usize,
+            });
+        }
+    }
+    Err(D05PipelineError::CycleLimitExceeded { max_cycles })
 }
 
 /// Runs a bounded program subset through the existing five-stage Core.

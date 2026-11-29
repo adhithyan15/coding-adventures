@@ -25,18 +25,21 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use branch_predictor::{BranchPredictor, BranchTargetBuffer};
-use cpu_cache::{Cache, CacheConfig, CacheHierarchy};
 use clock::Clock;
+use cpu_cache::{Cache, CacheConfig, CacheHierarchy};
 use cpu_pipeline::{
-    ForwardedOperand, HazardAction, HazardResponse, OperandForwardingStage, OperandSlot, Pipeline,
-    PipelineConfig, PipelineSnapshot, PipelineToken, StageCategory,
+    FaultSelection, FaultSelectionError, FaultTokenIdentity, ForwardedOperand, HazardAction,
+    HazardResponse, OperandForwardingStage, OperandSlot, Pipeline, PipelineConfig,
+    PipelineSnapshot, PipelineToken, StageCategory,
 };
 use hazard_detection::hazard_unit::HazardUnit;
 use hazard_detection::types::{HazardAction as HazardDetectionAction, PipelineSlot};
 
 use crate::config::{create_branch_predictor, CoreConfig};
 use crate::decoder::ISADecoder;
-use crate::memory_controller::{MemoryController, MemoryImageError, MemorySegment};
+use crate::memory_controller::{
+    MemoryController, MemoryImageError, MemorySegment, MemoryWordAccessError,
+};
 use crate::register_file::RegisterFile;
 use crate::stats::CoreStats;
 
@@ -87,6 +90,50 @@ struct CoreState {
 
     /// Whether the opt-in operand-indexed hazard boundary is active.
     operand_indexed_forwarding: bool,
+
+    /// Opt-in bounded precise load-fault mode.
+    precise_load_faults: bool,
+    next_load_fault_id: u64,
+    pending_load_fault: Option<PendingLoadFault>,
+    load_fault_outcome: Option<LoadFaultOutcome>,
+}
+
+/// Cause of a synchronous checked word-load fault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadFaultCause {
+    Misaligned,
+    OutOfBounds { memory_size: usize },
+}
+
+/// Access class reported by this bounded precise-fault mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadFaultAccess {
+    /// A four-byte `lw` from the bounded word-access subset.
+    Load,
+}
+
+/// Immutable terminal result for the opt-in precise load-fault path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadFaultOutcome {
+    /// Address of the faulting instruction.
+    pub pc: u32,
+    /// Raw 32-bit instruction encoding.
+    pub raw_instruction: u32,
+    /// Faulting access class.
+    pub access: LoadFaultAccess,
+    /// RV32-wrapped effective byte address.
+    pub address: u32,
+    /// Access width in bytes.
+    pub width: u8,
+    /// Why the complete word could not be accessed.
+    pub cause: LoadFaultCause,
+}
+
+#[derive(Debug, Clone)]
+struct PendingLoadFault {
+    id: u64,
+    identity: FaultTokenIdentity,
+    outcome: LoadFaultOutcome,
 }
 
 /// A complete processor core that composes all D-series sub-components.
@@ -162,6 +209,74 @@ impl Core {
         Self::new_internal(config, decoder, true)
     }
 
+    /// Enables synchronous checked faults for invalid word loads.
+    ///
+    /// Must be enabled before the first cycle and requires the existing
+    /// scalar operand-indexed forwarding path. Stores and fetches retain their
+    /// existing behavior.
+    pub fn enable_precise_load_faults(&mut self) -> Result<(), String> {
+        if self.cycle != 0 || self.pipeline.cycle() != 0 {
+            return Err("precise load faults must be enabled before stepping".to_string());
+        }
+        {
+            let mut state = self.state.borrow_mut();
+            if !state.operand_indexed_forwarding {
+                return Err("precise load faults require operand-indexed forwarding".to_string());
+            }
+            state.precise_load_faults = true;
+        }
+
+        let selection_state = Rc::clone(&self.state);
+        let select = Box::new(move |stages: &[Option<PipelineToken>]| {
+            let state = selection_state.borrow();
+            let pending = state.pending_load_fault.as_ref()?;
+            let stage_index = state
+                .pipeline_config
+                .stages
+                .iter()
+                .position(|stage| stage.category == StageCategory::Execute)?;
+            let token = stages.get(stage_index)?.as_ref()?;
+            if token.is_bubble
+                || token_identity(&state.pipeline_config, token) != Some(pending.identity)
+            {
+                return None;
+            }
+            Some(FaultSelection {
+                stage_index,
+                identity: pending.identity,
+                fault_id: pending.id,
+            })
+        });
+
+        let validation_state = Rc::clone(&self.state);
+        let validate = Box::new(move |selection: &FaultSelection| {
+            let state = validation_state.borrow();
+            state.pending_load_fault.as_ref().is_some_and(|pending| {
+                pending.id == selection.fault_id && pending.identity == selection.identity
+            })
+        });
+
+        let completion_state = Rc::clone(&self.state);
+        let complete = Box::new(move |token: &PipelineToken, fault_id: u64| {
+            let mut state = completion_state.borrow_mut();
+            if let Some(pending) = state.pending_load_fault.as_ref() {
+                if pending.id == fault_id
+                    && token_identity(&state.pipeline_config, token) == Some(pending.identity)
+                {
+                    state.load_fault_outcome = Some(pending.outcome.clone());
+                    state.pending_load_fault = None;
+                }
+            }
+        });
+        self.pipeline.set_fault_handlers(select, validate, complete);
+        Ok(())
+    }
+
+    /// Returns the terminal precise load fault, if one has reached WB.
+    pub fn load_fault_outcome(&self) -> Option<LoadFaultOutcome> {
+        self.state.borrow().load_fault_outcome.clone()
+    }
+
     fn new_internal(
         config: CoreConfig,
         decoder: Box<dyn ISADecoder>,
@@ -171,20 +286,30 @@ impl Core {
         let reg_file = RegisterFile::new(config.register_file.as_ref());
 
         // --- 2. Memory ---
-        let mem_size = if config.memory_size == 0 { 65536 } else { config.memory_size };
+        let mem_size = if config.memory_size == 0 {
+            65536
+        } else {
+            config.memory_size
+        };
         let memory = vec![0u8; mem_size];
-        let mem_latency = if config.memory_latency == 0 { 100 } else { config.memory_latency };
+        let mem_latency = if config.memory_latency == 0 {
+            100
+        } else {
+            config.memory_latency
+        };
         let mem_ctrl = MemoryController::new(memory, mem_latency);
 
         // --- 3. Cache Hierarchy ---
         let cache_hierarchy = build_cache_hierarchy(&config, mem_latency);
 
         // --- 4. Branch Predictor + BTB ---
-        let predictor = create_branch_predictor(
-            &config.branch_predictor_type,
-            config.branch_predictor_size,
-        );
-        let btb_size = if config.btb_size == 0 { 64 } else { config.btb_size };
+        let predictor =
+            create_branch_predictor(&config.branch_predictor_type, config.branch_predictor_size);
+        let btb_size = if config.btb_size == 0 {
+            64
+        } else {
+            config.btb_size
+        };
         let btb = BranchTargetBuffer::new(btb_size);
 
         // --- 5. Hazard Unit ---
@@ -212,6 +337,10 @@ impl Core {
             flush_count: 0,
             pipeline_config: pipeline_config.clone(),
             operand_indexed_forwarding,
+            precise_load_faults: false,
+            next_load_fault_id: 1,
+            pending_load_fault: None,
+            load_fault_outcome: None,
         }));
 
         // Create pipeline callbacks that reference the shared state.
@@ -355,7 +484,10 @@ impl Core {
         &mut self,
         segments: &[MemorySegment<'_>],
     ) -> Result<(), MemoryImageError> {
-        self.state.borrow_mut().mem_ctrl.initialize_segments(segments)
+        self.state
+            .borrow_mut()
+            .mem_ctrl
+            .initialize_segments(segments)
     }
 
     /// Copies a bounded byte range from this Core's RAM for observation.
@@ -379,6 +511,12 @@ impl Core {
             return self.pipeline.snapshot();
         }
 
+        if self.state.borrow().precise_load_faults {
+            return self
+                .step_precise_checked()
+                .expect("Core precise fault selection must validate its pending fault");
+        }
+
         self.cycle += 1;
         self.state.borrow_mut().cycle = self.cycle;
 
@@ -393,6 +531,30 @@ impl Core {
         self.instructions_completed = self.pipeline.stats().instructions_completed;
 
         snap
+    }
+
+    /// Executes one cycle through the opt-in checked precise-load path.
+    pub fn step_precise_checked(&mut self) -> Result<PipelineSnapshot, FaultSelectionError> {
+        if !self.state.borrow().precise_load_faults {
+            return Err(FaultSelectionError::NotConfigured);
+        }
+        if self.halted {
+            return Ok(self.pipeline.snapshot());
+        }
+
+        self.cycle += 1;
+        self.state.borrow_mut().cycle = self.cycle;
+        let snap = match self.pipeline.step_checked() {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                self.cycle -= 1;
+                self.state.borrow_mut().cycle = self.cycle;
+                return Err(error);
+            }
+        };
+        self.halted = self.pipeline.is_halted();
+        self.instructions_completed = self.pipeline.stats().instructions_completed;
+        Ok(snap)
     }
 
     /// Executes the core until it halts or `max_cycles` is reached.
@@ -467,7 +629,6 @@ impl Core {
     pub fn pipeline_mut(&mut self) -> &mut Pipeline {
         &mut self.pipeline
     }
-
 }
 
 /// The operand-indexed Core resolver models one producer position for each
@@ -531,7 +692,58 @@ fn execute_and_update_predictor(
         }
     }
 
+    if state.precise_load_faults
+        && result.mem_read
+        && result.opcode == "lw"
+        && state.pending_load_fault.is_none()
+    {
+        // RISC-V address arithmetic wraps at 32 bits. Validate the range at
+        // EX without reading data; the valid load still reads once at MEM.
+        let address = result.alu_result as u32;
+        if let Err(error) = state.mem_ctrl.checked_word_address(address as i64) {
+            let Some(identity) = token_identity(&state.pipeline_config, &result) else {
+                return result;
+            };
+            let cause = match error {
+                MemoryWordAccessError::MisalignedAddress { .. } => LoadFaultCause::Misaligned,
+                MemoryWordAccessError::NegativeAddress { .. } => {
+                    // The checked u32 address cannot be negative.
+                    return result;
+                }
+                MemoryWordAccessError::OutOfBounds { memory_size, .. } => {
+                    LoadFaultCause::OutOfBounds { memory_size }
+                }
+            };
+            let id = state.next_load_fault_id;
+            state.next_load_fault_id = state.next_load_fault_id.wrapping_add(1).max(1);
+            state.pending_load_fault = Some(PendingLoadFault {
+                id,
+                identity,
+                outcome: LoadFaultOutcome {
+                    pc: result.pc as u32,
+                    raw_instruction: result.raw_instruction as u32,
+                    access: LoadFaultAccess::Load,
+                    address,
+                    width: 4,
+                    cause,
+                },
+            });
+        }
+    }
+
     result
+}
+
+fn token_identity(config: &PipelineConfig, token: &PipelineToken) -> Option<FaultTokenIdentity> {
+    let fetch_stage = config
+        .stages
+        .iter()
+        .find(|stage| stage.category == StageCategory::Fetch)?;
+    Some(FaultTokenIdentity {
+        pc: token.pc,
+        raw_instruction: token.raw_instruction,
+        fetch_cycle: *token.stage_entered.get(&fetch_stage.name)?,
+    })
 }
 
 /// Resolves each source independently, preferring the youngest EX producer.
@@ -577,9 +789,9 @@ fn resolve_operand_forwarding(
                 operand,
                 register,
                 value,
-                source_stage: if execute_token.is_some_and(|token| {
-                    token.reg_write && token.rd == register && !token.mem_read
-                }) {
+                source_stage: if execute_token
+                    .is_some_and(|token| token.reg_write && token.rd == register && !token.mem_read)
+                {
                     OperandForwardingStage::Execute
                 } else {
                     OperandForwardingStage::Memory
@@ -630,10 +842,7 @@ fn build_cache_hierarchy(config: &CoreConfig, mem_latency: usize) -> CacheHierar
 }
 
 /// Hazard callback -- translates pipeline tokens into hazard-detection slots.
-fn hazard_callback(
-    state: &mut CoreState,
-    stages: &[Option<PipelineToken>],
-) -> HazardResponse {
+fn hazard_callback(state: &mut CoreState, stages: &[Option<PipelineToken>]) -> HazardResponse {
     let num_stages = stages.len();
     let pipeline_cfg = &state.pipeline_config;
 
@@ -686,7 +895,9 @@ fn hazard_callback(
     let mem_slot = token_to_slot(mem_tok);
 
     // Run hazard detection.
-    let result = state.hazard_unit.check(&if_slot, &id_slot, &ex_slot, &mem_slot);
+    let result = state
+        .hazard_unit
+        .check(&if_slot, &id_slot, &ex_slot, &mem_slot);
 
     // Convert HazardResult to HazardResponse.
     let mut response = HazardResponse::default();
@@ -753,7 +964,12 @@ fn hazard_callback(
 fn token_to_slot(tok: Option<&PipelineToken>) -> PipelineSlot {
     let tok = match tok {
         Some(t) if !t.is_bubble => t,
-        _ => return PipelineSlot { valid: false, ..Default::default() },
+        _ => {
+            return PipelineSlot {
+                valid: false,
+                ..Default::default()
+            }
+        }
     };
 
     let mut slot = PipelineSlot {
@@ -806,8 +1022,8 @@ mod tests {
     use super::*;
     use crate::config::{cortex_a78_like_config, simple_config};
     use crate::decoder::{
-        encode_add, encode_addi, encode_halt, encode_load, encode_nop, encode_program,
-        encode_store, encode_sub, MockDecoder,
+        encode_add, encode_addi, encode_halt, encode_load, encode_nop,
+        encode_program, encode_store, encode_sub, MockDecoder,
     };
     use std::cell::RefCell as TestRefCell;
     use std::rc::Rc as TestRc;
@@ -1025,7 +1241,12 @@ mod tests {
 
         assert!(core.is_halted());
         assert_eq!(core.read_register(1), 5);
-        assert_eq!(core.read_register(2), 6, "forwarded callbacks: {:?}", observed.borrow());
+        assert_eq!(
+            core.read_register(2),
+            6,
+            "forwarded callbacks: {:?}",
+            observed.borrow()
+        );
         assert!(observed.borrow().iter().any(|operands| {
             operands
                 .iter()
@@ -1085,7 +1306,9 @@ mod tests {
 
         let mut reordered = simple_config();
         reordered.pipeline.stages.swap(1, 2);
-        assert!(Core::new_with_operand_forwarding(reordered, Box::new(MockDecoder::new())).is_err());
+        assert!(
+            Core::new_with_operand_forwarding(reordered, Box::new(MockDecoder::new())).is_err()
+        );
     }
 
     #[test]
@@ -1093,6 +1316,20 @@ mod tests {
         let mut config = simple_config();
         config.pipeline.execution_width = 2;
         assert!(Core::new_with_operand_forwarding(config, Box::new(MockDecoder::new())).is_err());
+    }
+
+    #[test]
+    fn precise_load_fault_mode_requires_opt_in_forwarding_and_precedes_first_step() {
+        assert!(Core::new(simple_config(), Box::new(MockDecoder::new()))
+            .unwrap()
+            .enable_precise_load_faults()
+            .is_err());
+
+        let mut core =
+            Core::new_with_operand_forwarding(simple_config(), Box::new(MockDecoder::new()))
+                .unwrap();
+        core.step();
+        assert!(core.enable_precise_load_faults().is_err());
     }
 
     #[test]
@@ -1207,7 +1444,11 @@ mod tests {
         assert!(c.is_halted());
         let cycle_before = c.cycle();
         c.step();
-        assert_eq!(c.cycle(), cycle_before, "step after halt should not advance cycle");
+        assert_eq!(
+            c.cycle(),
+            cycle_before,
+            "step after halt should not advance cycle"
+        );
     }
 
     #[test]
@@ -1306,10 +1547,10 @@ mod tests {
             encode_addi(1, 0, 42),
             encode_nop(),
             encode_nop(),
-            encode_store(0, 1, 100),  // store R1 at address 100
+            encode_store(0, 1, 100), // store R1 at address 100
             encode_nop(),
             encode_nop(),
-            encode_load(2, 0, 100),   // load from address 100 into R2
+            encode_load(2, 0, 100), // load from address 100 into R2
             encode_halt(),
         ]);
         c.load_program(&program, 0);
@@ -1322,12 +1563,7 @@ mod tests {
     #[test]
     fn test_nop_program() {
         let mut c = make_simple_core();
-        let program = encode_program(&[
-            encode_nop(),
-            encode_nop(),
-            encode_nop(),
-            encode_halt(),
-        ]);
+        let program = encode_program(&[encode_nop(), encode_nop(), encode_nop(), encode_halt()]);
         c.load_program(&program, 0);
         c.run(100);
         assert!(c.is_halted());

@@ -270,7 +270,10 @@ impl MemoryController {
     }
 
     /// Validates a signed byte address and complete aligned word range.
-    fn checked_word_address(&self, address: i64) -> Result<usize, MemoryWordAccessError> {
+    pub(crate) fn checked_word_address(
+        &self,
+        address: i64,
+    ) -> Result<usize, MemoryWordAccessError> {
         if address < 0 {
             return Err(MemoryWordAccessError::NegativeAddress { address });
         }
@@ -343,11 +346,7 @@ impl MemoryController {
     }
 
     /// Returns a copy of one bounded byte range from RAM.
-    pub fn read_bytes(
-        &self,
-        address: usize,
-        length: usize,
-    ) -> Result<Vec<u8>, MemoryImageError> {
+    pub fn read_bytes(&self, address: usize, length: usize) -> Result<Vec<u8>, MemoryImageError> {
         self.validate_range(address, length)?;
         Ok(self.memory[address..address + length].to_vec())
     }
@@ -493,10 +492,7 @@ mod tests {
 
         assert_eq!(
             mc.read_bytes(0, 16).unwrap(),
-            [
-                0xAA, 0xAA, 1, 2, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 3, 4,
-                0xAA, 0xAA
-            ]
+            [0xAA, 0xAA, 1, 2, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 3, 4, 0xAA, 0xAA]
         );
     }
 

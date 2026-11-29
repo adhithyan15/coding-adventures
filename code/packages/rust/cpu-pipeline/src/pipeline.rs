@@ -87,8 +87,7 @@ pub struct ForwardedOperand {
 }
 
 /// Computes all independent source bypasses for the current pipeline slots.
-pub type OperandForwardingFn =
-    Box<dyn FnMut(&[Option<PipelineToken>]) -> Vec<ForwardedOperand>>;
+pub type OperandForwardingFn = Box<dyn FnMut(&[Option<PipelineToken>]) -> Vec<ForwardedOperand>>;
 
 /// Executes one token with the bypass records associated with its stage slot.
 pub type ExecuteWithOperandsFn =
@@ -101,6 +100,60 @@ pub type MemoryFn = Box<dyn FnMut(PipelineToken) -> PipelineToken>;
 /// Writes the instruction's result to the register file.
 /// This is the final stage -- the instruction is now complete.
 pub type WritebackFn = Box<dyn FnMut(&PipelineToken)>;
+
+/// Stable identity for one dynamic instruction selected for a precise fault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaultTokenIdentity {
+    pub pc: i64,
+    pub raw_instruction: i64,
+    pub fetch_cycle: i64,
+}
+
+/// Caller-owned selection for an instruction that must drain as a fault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaultSelection {
+    pub stage_index: usize,
+    pub identity: FaultTokenIdentity,
+    pub fault_id: u64,
+}
+
+/// Selects a fault from the current pre-advance pipeline slots.
+pub type FaultSelectionFn = Box<dyn FnMut(&[Option<PipelineToken>]) -> Option<FaultSelection>>;
+/// Validates the caller-owned fault identifier before pipeline mutation.
+pub type FaultSelectionValidatorFn = Box<dyn FnMut(&FaultSelection) -> bool>;
+/// Completes a selected fault when its marked token reaches WB.
+pub type FaultCompletionFn = Box<dyn FnMut(&PipelineToken, u64)>;
+
+/// Failure returned by the opt-in checked step before any state is changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FaultSelectionError {
+    NotConfigured,
+    WrongStage,
+    Bubble,
+    IdentityMismatch,
+    UnknownFaultId,
+}
+
+impl std::fmt::Display for FaultSelectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::NotConfigured => "precise fault handlers are not configured",
+            Self::WrongStage => "fault selection does not identify an executable stage",
+            Self::Bubble => "fault selection identifies a bubble",
+            Self::IdentityMismatch => "fault selection token identity does not match",
+            Self::UnknownFaultId => "fault selection identifier is not pending",
+        };
+        f.write_str(message)
+    }
+}
+
+impl std::error::Error for FaultSelectionError {}
+
+#[derive(Debug, Clone, Copy)]
+struct FaultMarker {
+    fault_id: u64,
+    identity: FaultTokenIdentity,
+}
 
 // =========================================================================
 // HazardAction -- what the hazard detector tells the pipeline to do
@@ -229,6 +282,9 @@ pub struct Pipeline {
     /// Kept outside PipelineToken to preserve the existing public token shape.
     stage_operand_contexts: Vec<Vec<ForwardedOperand>>,
 
+    /// Precise-fault identity traveling beside each token, never serialized.
+    stage_fault_markers: Vec<Option<FaultMarker>>,
+
     /// Bypasses applied in the most recently completed cycle.
     last_forwarded_operands: Vec<ForwardedOperand>,
 
@@ -240,6 +296,8 @@ pub struct Pipeline {
 
     /// True if a halt instruction has reached the last stage.
     halted: bool,
+    /// Stops fetching after a selected precise fault until it reaches WB.
+    fault_drain_active: bool,
 
     /// Execution statistics.
     stats: PipelineStats,
@@ -259,6 +317,9 @@ pub struct Pipeline {
     predict_fn: Option<PredictFn>,
     operand_forwarding_fn: Option<OperandForwardingFn>,
     execute_with_operands_fn: Option<ExecuteWithOperandsFn>,
+    fault_selection_fn: Option<FaultSelectionFn>,
+    fault_selection_validator_fn: Option<FaultSelectionValidatorFn>,
+    fault_completion_fn: Option<FaultCompletionFn>,
 }
 
 impl Pipeline {
@@ -283,10 +344,12 @@ impl Pipeline {
             config,
             stages: vec![None; num_stages],
             stage_operand_contexts: vec![Vec::new(); num_stages],
+            stage_fault_markers: vec![None; num_stages],
             last_forwarded_operands: Vec::new(),
             pc: 0,
             cycle: 0,
             halted: false,
+            fault_drain_active: false,
             stats: PipelineStats::default(),
             history: Vec::new(),
             fetch_fn,
@@ -298,6 +361,9 @@ impl Pipeline {
             predict_fn: None,
             operand_forwarding_fn: None,
             execute_with_operands_fn: None,
+            fault_selection_fn: None,
+            fault_selection_validator_fn: None,
+            fault_completion_fn: None,
         })
     }
 
@@ -324,6 +390,22 @@ impl Pipeline {
     ) {
         self.operand_forwarding_fn = Some(resolve);
         self.execute_with_operands_fn = Some(execute);
+    }
+
+    /// Installs the opt-in checked precise-fault drain path.
+    ///
+    /// The selector and validator are called before stage/cycle state mutates.
+    /// The validator must recognize the caller-owned ID and its association
+    /// with the selected dynamic token.
+    pub fn set_fault_handlers(
+        &mut self,
+        select: FaultSelectionFn,
+        validate: FaultSelectionValidatorFn,
+        complete: FaultCompletionFn,
+    ) {
+        self.fault_selection_fn = Some(select);
+        self.fault_selection_validator_fn = Some(validate);
+        self.fault_completion_fn = Some(complete);
     }
 
     /// Returns the operand forwards delivered to Execute in the last step.
@@ -401,6 +483,74 @@ impl Pipeline {
     ///  7. Update statistics.
     ///  8. Record a snapshot and return it.
     pub fn step(&mut self) -> PipelineSnapshot {
+        self.step_internal(None)
+    }
+
+    /// Advances one cycle after validating any selected precise-fault token.
+    ///
+    /// Rejected selections leave cycle count, statistics, PC, stage contents,
+    /// and callbacks untouched. The legacy [`step`](Self::step) API remains
+    /// unchanged and does not consult the opt-in handlers.
+    pub fn step_checked(&mut self) -> Result<PipelineSnapshot, FaultSelectionError> {
+        let Some(selector) = self.fault_selection_fn.as_mut() else {
+            return Err(FaultSelectionError::NotConfigured);
+        };
+        if self.halted {
+            return Ok(self.take_snapshot());
+        }
+        if self.fault_drain_active {
+            return Ok(self.step_internal(None));
+        }
+        let stages_copy = self.stages.clone();
+        let selection = selector(&stages_copy);
+        if let Some(selection) = selection {
+            let Some(token) = self
+                .stages
+                .get(selection.stage_index)
+                .and_then(Option::as_ref)
+            else {
+                return Err(FaultSelectionError::WrongStage);
+            };
+            if selection.stage_index + 1 >= self.stages.len()
+                || self.config.stages[selection.stage_index].category != StageCategory::Execute
+            {
+                return Err(FaultSelectionError::WrongStage);
+            }
+            if token.is_bubble {
+                return Err(FaultSelectionError::Bubble);
+            }
+            let fetch_stage = self
+                .config
+                .stages
+                .iter()
+                .find(|stage| stage.category == StageCategory::Fetch)
+                .ok_or(FaultSelectionError::WrongStage)?;
+            let identity = FaultTokenIdentity {
+                pc: token.pc,
+                raw_instruction: token.raw_instruction,
+                fetch_cycle: *token
+                    .stage_entered
+                    .get(&fetch_stage.name)
+                    .ok_or(FaultSelectionError::IdentityMismatch)?,
+            };
+            if identity != selection.identity {
+                return Err(FaultSelectionError::IdentityMismatch);
+            }
+            let Some(validator) = self.fault_selection_validator_fn.as_mut() else {
+                return Err(FaultSelectionError::NotConfigured);
+            };
+            if !validator(&selection) {
+                return Err(FaultSelectionError::UnknownFaultId);
+            }
+            if self.fault_completion_fn.is_none() {
+                return Err(FaultSelectionError::NotConfigured);
+            }
+            return Ok(self.step_internal(Some(selection)));
+        }
+        Ok(self.step_internal(None))
+    }
+
+    fn step_internal(&mut self, selected_fault: Option<FaultSelection>) -> PipelineSnapshot {
         if self.halted {
             return self.take_snapshot();
         }
@@ -413,7 +563,9 @@ impl Pipeline {
         //
         // The hazard function examines the CURRENT pipeline state (before any
         // advancement) and returns a verdict: stall, flush, forward, or proceed.
-        let hazard = if let Some(ref mut hazard_fn) = self.hazard_fn {
+        let hazard = if self.fault_drain_active || selected_fault.is_some() {
+            HazardResponse::default()
+        } else if let Some(ref mut hazard_fn) = self.hazard_fn {
             let stages_copy: Vec<Option<PipelineToken>> = self.stages.clone();
             hazard_fn(&stages_copy)
         } else {
@@ -423,10 +575,10 @@ impl Pipeline {
         // Resolve bypasses from the same pre-advance slots as hazards. A
         // redirect or hold wins: in either case the decoded consumer does not
         // enter EX this cycle, so no new operand record is created.
-        let resolved_operands = if matches!(
-            hazard.action,
-            HazardAction::Stall | HazardAction::Flush
-        ) {
+        let resolved_operands = if self.fault_drain_active
+            || selected_fault.is_some()
+            || matches!(hazard.action, HazardAction::Stall | HazardAction::Flush)
+        {
             Vec::new()
         } else if let Some(ref mut forwarding_fn) = self.operand_forwarding_fn {
             let stages_copy: Vec<Option<PipelineToken>> = self.stages.clone();
@@ -440,185 +592,223 @@ impl Pipeline {
         // We build the next state in a new vec, then swap it in at the end.
         // This ensures all transitions are "simultaneous".
         let mut next_stages: Vec<Option<PipelineToken>> = vec![None; num_stages];
-        let mut next_operand_contexts: Vec<Vec<ForwardedOperand>> =
-            vec![Vec::new(); num_stages];
+        let mut next_operand_contexts: Vec<Vec<ForwardedOperand>> = vec![Vec::new(); num_stages];
+        let mut next_fault_markers: Vec<Option<FaultMarker>> = vec![None; num_stages];
         let mut stalled = false;
         let mut flushing = false;
 
-        match hazard.action {
-            HazardAction::Flush => {
-                // FLUSH: Replace speculative stages with bubbles.
-                //
-                // A flush happens when a branch misprediction is detected.
-                // Everything before the stage that detected the misprediction
-                // must be discarded.
-                flushing = true;
-                self.stats.flush_cycles += 1;
-
-                // Determine how many stages to flush (from the front).
-                let mut flush_count = hazard.flush_count;
-                if flush_count == 0 {
-                    for (i, s) in self.config.stages.iter().enumerate() {
-                        if s.category == StageCategory::Execute {
-                            flush_count = i;
-                            break;
-                        }
-                    }
-                    if flush_count == 0 {
-                        flush_count = 1;
-                    }
-                }
-                if flush_count > num_stages {
-                    flush_count = num_stages;
-                }
-
-                // Shift non-flushed stages forward (from back to front).
-                for i in (flush_count..num_stages).rev() {
-                    if i > 0 && i > flush_count {
-                        next_stages[i] = self.stages[i - 1].clone();
-                        next_operand_contexts[i] = self.stage_operand_contexts[i - 1].clone();
-                    } else if i > 0 {
-                        let mut bubble = PipelineToken::new_bubble();
-                        bubble.stage_entered.insert(
-                            self.config.stages[i].name.clone(),
-                            self.cycle,
-                        );
-                        next_stages[i] = Some(bubble);
-                    } else {
-                        next_stages[i] = self.stages[i].clone();
-                    }
-                }
-
-                // Replace flushed stages with bubbles.
-                for (i, slot) in next_stages.iter_mut().enumerate().take(flush_count) {
-                    let mut bubble = PipelineToken::new_bubble();
-                    bubble.stage_entered.insert(
-                        self.config.stages[i].name.clone(),
-                        self.cycle,
-                    );
-                    *slot = Some(bubble);
-                }
-
-                // Redirect PC and fetch from the correct target.
-                self.pc = hazard.redirect_pc;
-                let tok = self.fetch_new_instruction();
-                next_stages[0] = Some(tok);
-            }
-
-            HazardAction::Stall => {
-                // STALL: Freeze earlier stages and insert a bubble.
-                //
-                // A stall happens when a data hazard cannot be resolved by
-                // forwarding -- typically a load-use hazard.
-                stalled = true;
-                self.stats.stall_cycles += 1;
-
-                // Find the stall insertion point.
-                let mut stall_point = hazard.stall_stages;
-                if stall_point == 0 {
-                    for (i, s) in self.config.stages.iter().enumerate() {
-                        if s.category == StageCategory::Execute {
-                            stall_point = i;
-                            break;
-                        }
-                    }
-                    if stall_point == 0 {
-                        stall_point = 1;
-                    }
-                }
-                if stall_point >= num_stages {
-                    stall_point = num_stages - 1;
-                }
-
-                // Stages AFTER the stall point advance normally.
-                for i in (stall_point + 1..num_stages).rev() {
+        if let Some(selection) = selected_fault {
+            self.fault_drain_active = true;
+            // A faulting token is the oldest surviving fault candidate. All
+            // slots before it are younger; older slots drain normally.
+            for i in (selection.stage_index..num_stages).rev() {
+                if i > selection.stage_index {
                     next_stages[i] = self.stages[i - 1].clone();
                     next_operand_contexts[i] = self.stage_operand_contexts[i - 1].clone();
+                    next_fault_markers[i] = self.stage_fault_markers[i - 1];
+                }
+            }
+            if selection.stage_index + 1 < num_stages {
+                next_fault_markers[selection.stage_index + 1] = Some(FaultMarker {
+                    fault_id: selection.fault_id,
+                    identity: selection.identity,
+                });
+            }
+            for i in 0..selection.stage_index {
+                let mut bubble = PipelineToken::new_bubble();
+                bubble
+                    .stage_entered
+                    .insert(self.config.stages[i].name.clone(), self.cycle);
+                next_stages[i] = Some(bubble);
+            }
+        } else if self.fault_drain_active {
+            // Continue draining older work and the marked token without
+            // fetching or consulting ordinary hazard policy.
+            for i in (1..num_stages).rev() {
+                next_stages[i] = self.stages[i - 1].clone();
+                next_operand_contexts[i] = self.stage_operand_contexts[i - 1].clone();
+                next_fault_markers[i] = self.stage_fault_markers[i - 1];
+            }
+        } else {
+            match hazard.action {
+                HazardAction::Flush => {
+                    // FLUSH: Replace speculative stages with bubbles.
+                    //
+                    // A flush happens when a branch misprediction is detected.
+                    // Everything before the stage that detected the misprediction
+                    // must be discarded.
+                    flushing = true;
+                    self.stats.flush_cycles += 1;
+
+                    // Determine how many stages to flush (from the front).
+                    let mut flush_count = hazard.flush_count;
+                    if flush_count == 0 {
+                        for (i, s) in self.config.stages.iter().enumerate() {
+                            if s.category == StageCategory::Execute {
+                                flush_count = i;
+                                break;
+                            }
+                        }
+                        if flush_count == 0 {
+                            flush_count = 1;
+                        }
+                    }
+                    if flush_count > num_stages {
+                        flush_count = num_stages;
+                    }
+
+                    // Shift non-flushed stages forward (from back to front).
+                    for i in (flush_count..num_stages).rev() {
+                        if i > 0 && i > flush_count {
+                            next_stages[i] = self.stages[i - 1].clone();
+                            next_operand_contexts[i] = self.stage_operand_contexts[i - 1].clone();
+                            next_fault_markers[i] = self.stage_fault_markers[i - 1];
+                        } else if i > 0 {
+                            let mut bubble = PipelineToken::new_bubble();
+                            bubble
+                                .stage_entered
+                                .insert(self.config.stages[i].name.clone(), self.cycle);
+                            next_stages[i] = Some(bubble);
+                        } else {
+                            next_stages[i] = self.stages[i].clone();
+                        }
+                    }
+
+                    // Replace flushed stages with bubbles.
+                    for (i, slot) in next_stages.iter_mut().enumerate().take(flush_count) {
+                        let mut bubble = PipelineToken::new_bubble();
+                        bubble
+                            .stage_entered
+                            .insert(self.config.stages[i].name.clone(), self.cycle);
+                        *slot = Some(bubble);
+                    }
+
+                    // Redirect PC and fetch from the correct target.
+                    self.pc = hazard.redirect_pc;
+                    let tok = self.fetch_new_instruction();
+                    next_stages[0] = Some(tok);
                 }
 
-                // Insert bubble at the stall point.
-                let mut bubble = PipelineToken::new_bubble();
-                bubble.stage_entered.insert(
-                    self.config.stages[stall_point].name.clone(),
-                    self.cycle,
-                );
-                next_stages[stall_point] = Some(bubble);
+                HazardAction::Stall => {
+                    // STALL: Freeze earlier stages and insert a bubble.
+                    //
+                    // A stall happens when a data hazard cannot be resolved by
+                    // forwarding -- typically a load-use hazard.
+                    stalled = true;
+                    self.stats.stall_cycles += 1;
 
-                // Stages BEFORE the stall point are frozen.
-                next_stages[..stall_point].clone_from_slice(&self.stages[..stall_point]);
-                next_operand_contexts[..stall_point]
-                    .clone_from_slice(&self.stage_operand_contexts[..stall_point]);
+                    // Find the stall insertion point.
+                    let mut stall_point = hazard.stall_stages;
+                    if stall_point == 0 {
+                        for (i, s) in self.config.stages.iter().enumerate() {
+                            if s.category == StageCategory::Execute {
+                                stall_point = i;
+                                break;
+                            }
+                        }
+                        if stall_point == 0 {
+                            stall_point = 1;
+                        }
+                    }
+                    if stall_point >= num_stages {
+                        stall_point = num_stages - 1;
+                    }
 
-                // PC does NOT advance during a stall.
-            }
+                    // Stages AFTER the stall point advance normally.
+                    for i in (stall_point + 1..num_stages).rev() {
+                        next_stages[i] = self.stages[i - 1].clone();
+                        next_operand_contexts[i] = self.stage_operand_contexts[i - 1].clone();
+                        next_fault_markers[i] = self.stage_fault_markers[i - 1];
+                    }
 
-            _ => {
-                // NONE or FORWARD: Normal advancement.
-                //
-                // Every token moves one stage forward. A new token is fetched
-                // into the first stage.
+                    // Insert bubble at the stall point.
+                    let mut bubble = PipelineToken::new_bubble();
+                    bubble
+                        .stage_entered
+                        .insert(self.config.stages[stall_point].name.clone(), self.cycle);
+                    next_stages[stall_point] = Some(bubble);
 
-                // Handle forwarding if needed.
-                if (hazard.action == HazardAction::ForwardFromEX
-                    || hazard.action == HazardAction::ForwardFromMEM)
-                    && self.operand_forwarding_fn.is_none()
-                {
-                    for (i, s) in self.config.stages.iter().enumerate() {
-                        if s.category == StageCategory::Decode {
-                            if let Some(ref mut tok) = self.stages[i] {
-                                if !tok.is_bubble {
-                                    tok.alu_result = hazard.forward_value;
-                                    tok.forwarded_from = hazard.forward_source.clone();
-                                    break;
+                    // Stages BEFORE the stall point are frozen.
+                    next_stages[..stall_point].clone_from_slice(&self.stages[..stall_point]);
+                    next_operand_contexts[..stall_point]
+                        .clone_from_slice(&self.stage_operand_contexts[..stall_point]);
+                    next_fault_markers[..stall_point]
+                        .clone_from_slice(&self.stage_fault_markers[..stall_point]);
+
+                    // PC does NOT advance during a stall.
+                }
+
+                _ => {
+                    // NONE or FORWARD: Normal advancement.
+                    //
+                    // Every token moves one stage forward. A new token is fetched
+                    // into the first stage.
+
+                    // Handle forwarding if needed.
+                    if (hazard.action == HazardAction::ForwardFromEX
+                        || hazard.action == HazardAction::ForwardFromMEM)
+                        && self.operand_forwarding_fn.is_none()
+                    {
+                        for (i, s) in self.config.stages.iter().enumerate() {
+                            if s.category == StageCategory::Decode {
+                                if let Some(ref mut tok) = self.stages[i] {
+                                    if !tok.is_bubble {
+                                        tok.alu_result = hazard.forward_value;
+                                        tok.forwarded_from = hazard.forward_source.clone();
+                                        break;
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // Shift tokens forward (from back to front).
-                for i in (1..num_stages).rev() {
-                    next_stages[i] = self.stages[i - 1].clone();
-                    next_operand_contexts[i] = self.stage_operand_contexts[i - 1].clone();
-                }
-
-                // The resolver describes the current last Decode token. Put
-                // its values in the adjacent slot so the sidecar follows that
-                // token until its first Execute callback, even in a pipeline
-                // with intervening stage categories.
-                let decode_index = self
-                    .config
-                    .stages
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, stage)| {
-                        stage.category == StageCategory::Decode
-                            && self.stages[*i]
-                                .as_ref()
-                                .is_some_and(|token| !token.is_bubble)
-                    })
-                    .map(|(i, _)| i)
-                    .next_back();
-                let execute_index = self
-                    .config
-                    .stages
-                    .iter()
-                    .position(|stage| stage.category == StageCategory::Execute);
-                if let (Some(decode_index), Some(execute_index)) = (decode_index, execute_index) {
-                    if decode_index < execute_index && decode_index + 1 < num_stages {
-                        next_operand_contexts[decode_index + 1] = resolved_operands.clone();
+                    // Shift tokens forward (from back to front).
+                    for i in (1..num_stages).rev() {
+                        next_stages[i] = self.stages[i - 1].clone();
+                        next_operand_contexts[i] = self.stage_operand_contexts[i - 1].clone();
+                        next_fault_markers[i] = self.stage_fault_markers[i - 1];
                     }
-                }
 
-                // Fetch new instruction into IF stage.
-                let tok = self.fetch_new_instruction();
-                next_stages[0] = Some(tok);
+                    // The resolver describes the current last Decode token. Put
+                    // its values in the adjacent slot so the sidecar follows that
+                    // token until its first Execute callback, even in a pipeline
+                    // with intervening stage categories.
+                    let decode_index = self
+                        .config
+                        .stages
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, stage)| {
+                            stage.category == StageCategory::Decode
+                                && self.stages[*i]
+                                    .as_ref()
+                                    .is_some_and(|token| !token.is_bubble)
+                        })
+                        .map(|(i, _)| i)
+                        .next_back();
+                    let execute_index = self
+                        .config
+                        .stages
+                        .iter()
+                        .position(|stage| stage.category == StageCategory::Execute);
+                    if let (Some(decode_index), Some(execute_index)) = (decode_index, execute_index)
+                    {
+                        if decode_index < execute_index && decode_index + 1 < num_stages {
+                            next_operand_contexts[decode_index + 1] = resolved_operands.clone();
+                        }
+                    }
+
+                    // Fetch new instruction into IF stage.
+                    let tok = self.fetch_new_instruction();
+                    next_stages[0] = Some(tok);
+                }
             }
         }
 
         // --- Phase 3: Commit the new state ---
         self.stages = next_stages;
         self.stage_operand_contexts = next_operand_contexts;
+        self.stage_fault_markers = next_fault_markers;
         self.last_forwarded_operands.clear();
 
         // --- Phase 4: Execute stage callbacks ---
@@ -669,17 +859,17 @@ impl Pipeline {
                         .unwrap_or(false);
                     if entered_this_cycle {
                         if let Some(tok) = self.stages[i].take() {
-                            let executed = if let Some(ref mut execute_fn) =
-                                self.execute_with_operands_fn
-                            {
-                                let operands = &self.stage_operand_contexts[i];
-                                self.last_forwarded_operands.extend(operands.iter().cloned());
-                                let result = execute_fn(tok, operands);
-                                self.stage_operand_contexts[i].clear();
-                                result
-                            } else {
-                                (self.execute_fn)(tok)
-                            };
+                            let executed =
+                                if let Some(ref mut execute_fn) = self.execute_with_operands_fn {
+                                    let operands = &self.stage_operand_contexts[i];
+                                    self.last_forwarded_operands
+                                        .extend(operands.iter().cloned());
+                                    let result = execute_fn(tok, operands);
+                                    self.stage_operand_contexts[i].clear();
+                                    result
+                                } else {
+                                    (self.execute_fn)(tok)
+                                };
                             self.stages[i] = Some(executed);
                         }
                     }
@@ -690,9 +880,15 @@ impl Pipeline {
                         .map(|t| t.stage_entered.get(&stage_name) == Some(&cycle))
                         .unwrap_or(false);
                     if entered_this_cycle {
-                        if let Some(tok) = self.stages[i].take() {
-                            let result = (self.memory_fn)(tok);
-                            self.stages[i] = Some(result);
+                        if self.stage_fault_markers[i].is_none() {
+                            if let Some(tok) = self.stages[i].take() {
+                                let result = (self.memory_fn)(tok);
+                                self.stages[i] = Some(result);
+                            }
+                        } else if let (Some(tok), Some(marker)) =
+                            (self.stages[i].as_ref(), self.stage_fault_markers[i])
+                        {
+                            debug_assert!(self.token_matches_identity(tok, marker.identity));
                         }
                     }
                 }
@@ -714,10 +910,18 @@ impl Pipeline {
 
         if should_retire {
             if let Some(ref tok) = self.stages[num_stages - 1] {
-                (self.writeback_fn)(tok);
-                self.stats.instructions_completed += 1;
-                if tok.is_halt {
+                if let Some(marker) = self.stage_fault_markers[num_stages - 1] {
+                    debug_assert!(self.token_matches_identity(tok, marker.identity));
+                    if let Some(ref mut completion) = self.fault_completion_fn {
+                        completion(tok, marker.fault_id);
+                    }
                     self.halted = true;
+                } else {
+                    (self.writeback_fn)(tok);
+                    self.stats.instructions_completed += 1;
+                    if tok.is_halt {
+                        self.halted = true;
+                    }
                 }
             }
         }
@@ -767,6 +971,18 @@ impl Pipeline {
         }
 
         tok
+    }
+
+    fn token_matches_identity(&self, token: &PipelineToken, identity: FaultTokenIdentity) -> bool {
+        let fetch_cycle = self
+            .config
+            .stages
+            .iter()
+            .find(|stage| stage.category == StageCategory::Fetch)
+            .and_then(|stage| token.stage_entered.get(&stage.name));
+        token.pc == identity.pc
+            && token.raw_instruction == identity.raw_instruction
+            && fetch_cycle == Some(&identity.fetch_cycle)
     }
 
     /// Executes the pipeline until a halt instruction is encountered or
@@ -943,10 +1159,7 @@ mod tests {
         Box::new(|_tok: &PipelineToken| {})
     }
 
-    fn new_test_pipeline(
-        instrs: Vec<i64>,
-        completed: Option<Rc<RefCell<Vec<i64>>>>,
-    ) -> Pipeline {
+    fn new_test_pipeline(instrs: Vec<i64>, completed: Option<Rc<RefCell<Vec<i64>>>>) -> Pipeline {
         let config = PipelineConfig::classic_5_stage();
         let wb: WritebackFn = match completed {
             Some(c) => simple_writeback(c),
@@ -1033,7 +1246,11 @@ mod tests {
             !completed.borrow().is_empty(),
             "expected at least one instruction to complete after 5 cycles"
         );
-        assert_eq!(completed.borrow()[0], 0, "first completed should be at PC=0");
+        assert_eq!(
+            completed.borrow()[0],
+            0,
+            "first completed should be at PC=0"
+        );
     }
 
     /// Verifies pipeline fill timing: first instruction completes at cycle 5,
@@ -1077,7 +1294,9 @@ mod tests {
     /// Verifies that after the pipeline fills, IPC approaches 1.0.
     #[test]
     fn test_steady_state_ipc() {
-        let instrs: Vec<i64> = (0..100).map(|_| make_instruction(OP_ADD, 1, 2, 3)).collect();
+        let instrs: Vec<i64> = (0..100)
+            .map(|_| make_instruction(OP_ADD, 1, 2, 3))
+            .collect();
 
         let mut p = new_test_pipeline(instrs, None);
 
@@ -1333,10 +1552,7 @@ mod tests {
         }
 
         let ex_tok = p.stage_contents("EX").expect("expected token in EX");
-        assert_eq!(
-            ex_tok.forwarded_from, "EX",
-            "expected ForwardedFrom='EX'"
-        );
+        assert_eq!(ex_tok.forwarded_from, "EX", "expected ForwardedFrom='EX'");
     }
 
     /// Verifies forwarding from MEM stage.
@@ -1378,16 +1594,19 @@ mod tests {
         value: i64,
         source_stage: OperandForwardingStage,
     ) -> ForwardedOperand {
-        ForwardedOperand { operand, register, value, source_stage }
+        ForwardedOperand {
+            operand,
+            register,
+            value,
+            source_stage,
+        }
     }
 
     type ReceivedOperands = Rc<RefCell<Vec<(i64, Vec<ForwardedOperand>)>>>;
 
     fn typed_record_execute(received: ReceivedOperands) -> ExecuteWithOperandsFn {
         Box::new(move |token, forwarded| {
-            received
-                .borrow_mut()
-                .push((token.pc, forwarded.to_vec()));
+            received.borrow_mut().push((token.pc, forwarded.to_vec()));
             token
         })
     }
@@ -1469,12 +1688,14 @@ mod tests {
         let mut p = new_test_pipeline(Vec::new(), None);
         let received = Rc::new(RefCell::new(Vec::new()));
         p.set_operand_forwarding(
-            Box::new(|_| vec![record(
-                OperandSlot::Rs1,
-                3,
-                42,
-                OperandForwardingStage::Memory,
-            )]),
+            Box::new(|_| {
+                vec![record(
+                    OperandSlot::Rs1,
+                    3,
+                    42,
+                    OperandForwardingStage::Memory,
+                )]
+            }),
             typed_record_execute(received.clone()),
         );
         let hazard_cycle = Rc::new(RefCell::new(0));
@@ -1520,12 +1741,15 @@ mod tests {
         p.step();
         assert_eq!(received.borrow().len(), 1);
         assert_eq!(received.borrow()[0].0, 20);
-        assert_eq!(received.borrow()[0].1, vec![record(
-            OperandSlot::Rs1,
-            3,
-            42,
-            OperandForwardingStage::Memory,
-        )]);
+        assert_eq!(
+            received.borrow()[0].1,
+            vec![record(
+                OperandSlot::Rs1,
+                3,
+                42,
+                OperandForwardingStage::Memory,
+            )]
+        );
     }
 
     #[test]
@@ -1533,12 +1757,14 @@ mod tests {
         let mut p = new_test_pipeline(Vec::new(), None);
         let received = Rc::new(RefCell::new(Vec::new()));
         p.set_operand_forwarding(
-            Box::new(|_| vec![record(
-                OperandSlot::Rs1,
-                2,
-                128,
-                OperandForwardingStage::Execute,
-            )]),
+            Box::new(|_| {
+                vec![record(
+                    OperandSlot::Rs1,
+                    2,
+                    128,
+                    OperandForwardingStage::Execute,
+                )]
+            }),
             typed_record_execute(received.clone()),
         );
         p.set_hazard_fn(Box::new(|_| HazardResponse {
@@ -1679,13 +1905,15 @@ mod tests {
             p.step();
         }
         assert_eq!(
-            p.stats().instructions_completed, 0,
+            p.stats().instructions_completed,
+            0,
             "0 completions after 12 cycles in 13-stage"
         );
 
         p.step();
         assert_eq!(
-            p.stats().instructions_completed, 1,
+            p.stats().instructions_completed,
+            1,
             "1 completion after 13 cycles in 13-stage"
         );
     }
@@ -1746,7 +1974,9 @@ mod tests {
     /// Verifies the predict callback determines the next PC.
     #[test]
     fn test_branch_predictor_integration() {
-        let instrs: Vec<i64> = (0..100).map(|_| make_instruction(OP_ADD, 1, 2, 3)).collect();
+        let instrs: Vec<i64> = (0..100)
+            .map(|_| make_instruction(OP_ADD, 1, 2, 3))
+            .collect();
 
         let mut p = new_test_pipeline(instrs, None);
 
@@ -1795,7 +2025,11 @@ mod tests {
         p.step();
         p.step();
 
-        assert_eq!(p.cycle(), cycle_at_halt, "cycle should not change after halt");
+        assert_eq!(
+            p.cycle(),
+            cycle_at_halt,
+            "cycle should not change after halt"
+        );
         assert_eq!(
             p.stats().instructions_completed,
             completed_at_halt,
@@ -1878,7 +2112,9 @@ mod tests {
 
     #[test]
     fn test_run_max_cycles() {
-        let instrs: Vec<i64> = (0..100).map(|_| make_instruction(OP_ADD, 1, 2, 3)).collect();
+        let instrs: Vec<i64> = (0..100)
+            .map(|_| make_instruction(OP_ADD, 1, 2, 3))
+            .collect();
 
         let mut p = new_test_pipeline(instrs, None);
         let stats = p.run(10);
@@ -1918,20 +2154,19 @@ mod tests {
 
         p.set_hazard_fn(Box::new(
             move |stages: &[Option<PipelineToken>]| -> HazardResponse {
-                if !*flushed_clone.borrow()
-                    && stages.len() >= 3 {
-                        if let Some(ref tok) = stages[2] {
-                            if !tok.is_bubble {
-                                *flushed_clone.borrow_mut() = true;
-                                return HazardResponse {
-                                    action: HazardAction::Flush,
-                                    flush_count: 0, // Use default
-                                    redirect_pc: 100,
-                                    ..Default::default()
-                                };
-                            }
+                if !*flushed_clone.borrow() && stages.len() >= 3 {
+                    if let Some(ref tok) = stages[2] {
+                        if !tok.is_bubble {
+                            *flushed_clone.borrow_mut() = true;
+                            return HazardResponse {
+                                action: HazardAction::Flush,
+                                flush_count: 0, // Use default
+                                redirect_pc: 100,
+                                ..Default::default()
+                            };
                         }
                     }
+                }
                 HazardResponse::default()
             },
         ));
@@ -2160,5 +2395,241 @@ mod tests {
             stats.instructions_completed, 4,
             "expected 4 completed (3 ADD + 1 HALT)"
         );
+    }
+
+    fn install_test_fault_handlers(
+        pipeline: &mut Pipeline,
+        expected_id: u64,
+        valid: bool,
+        completed_faults: Rc<RefCell<Vec<u64>>>,
+    ) {
+        pipeline.set_fault_handlers(
+            Box::new(move |stages| {
+                let stage_index = stages.iter().position(|token| {
+                    token
+                        .as_ref()
+                        .is_some_and(|token| token.pc == 4 && !token.is_bubble)
+                })?;
+                let token = stages[stage_index].as_ref()?;
+                Some(FaultSelection {
+                    stage_index,
+                    identity: FaultTokenIdentity {
+                        pc: token.pc,
+                        raw_instruction: token.raw_instruction,
+                        fetch_cycle: *token.stage_entered.get("IF")?,
+                    },
+                    fault_id: expected_id,
+                })
+            }),
+            Box::new(move |selection| valid && selection.fault_id == expected_id),
+            Box::new(move |_token, fault_id| completed_faults.borrow_mut().push(fault_id)),
+        );
+    }
+
+    #[test]
+    fn precise_fault_drains_older_and_suppresses_only_faulting_memory_callback() {
+        let memory_calls = Rc::new(RefCell::new(Vec::new()));
+        let writebacks = Rc::new(RefCell::new(Vec::new()));
+        let completed_faults = Rc::new(RefCell::new(Vec::new()));
+        let memory_log = memory_calls.clone();
+        let writeback_log = writebacks.clone();
+        let mut pipeline = Pipeline::new(
+            PipelineConfig::classic_5_stage(),
+            simple_fetch(vec![
+                make_instruction(OP_ADD, 1, 2, 3),
+                make_instruction(OP_LDR, 5, 6, 0),
+            ]),
+            simple_decode(),
+            simple_execute(),
+            Box::new(move |token| {
+                memory_log.borrow_mut().push(token.pc);
+                token
+            }),
+            Box::new(move |token| writeback_log.borrow_mut().push(token.pc)),
+        )
+        .unwrap();
+        install_test_fault_handlers(&mut pipeline, 91, true, completed_faults.clone());
+
+        for _ in 0..4 {
+            pipeline.step();
+        }
+        let hazard_calls = Rc::new(RefCell::new(0));
+        let observed_hazards = hazard_calls.clone();
+        pipeline.set_hazard_fn(Box::new(move |_| {
+            *observed_hazards.borrow_mut() += 1;
+            HazardResponse {
+                action: HazardAction::Stall,
+                stall_stages: 2,
+                ..Default::default()
+            }
+        }));
+        assert_eq!(pipeline.stage_contents("EX").unwrap().pc, 4);
+        let faulting_raw = pipeline.stage_contents("EX").unwrap().raw_instruction;
+
+        pipeline.step_checked().unwrap();
+        assert_eq!(
+            *hazard_calls.borrow(),
+            0,
+            "fault selection precedes hazards"
+        );
+        assert_eq!(pipeline.stage_contents("MEM").unwrap().pc, 4);
+        assert_eq!(&*writebacks.borrow(), &[0]);
+        assert_eq!(
+            memory_calls.borrow().iter().filter(|pc| **pc == 4).count(),
+            0
+        );
+        assert_eq!(
+            memory_calls.borrow().iter().filter(|pc| **pc == 0).count(),
+            1
+        );
+        assert_eq!(pipeline.stats().instructions_completed, 1);
+
+        pipeline.step_checked().unwrap();
+        assert!(pipeline.is_halted());
+        assert_eq!(&*completed_faults.borrow(), &[91]);
+        assert_eq!(&*writebacks.borrow(), &[0]);
+        assert_eq!(pipeline.stats().instructions_completed, 1);
+        assert_eq!(
+            pipeline.stage_contents("WB").unwrap().raw_instruction,
+            faulting_raw
+        );
+        let cycle = pipeline.cycle();
+        pipeline.step_checked().unwrap();
+        assert_eq!(pipeline.cycle(), cycle);
+        assert_eq!(&*completed_faults.borrow(), &[91]);
+    }
+
+    #[test]
+    fn rejected_fault_identifier_is_atomic() {
+        let memory_calls = Rc::new(RefCell::new(Vec::new()));
+        let writebacks = Rc::new(RefCell::new(Vec::new()));
+        let completed_faults = Rc::new(RefCell::new(Vec::new()));
+        let memory_log = memory_calls.clone();
+        let writeback_log = writebacks.clone();
+        let mut pipeline = Pipeline::new(
+            PipelineConfig::classic_5_stage(),
+            simple_fetch(vec![
+                make_instruction(OP_ADD, 1, 2, 3),
+                make_instruction(OP_LDR, 5, 6, 0),
+            ]),
+            simple_decode(),
+            simple_execute(),
+            Box::new(move |token| {
+                memory_log.borrow_mut().push(token.pc);
+                token
+            }),
+            Box::new(move |token| writeback_log.borrow_mut().push(token.pc)),
+        )
+        .unwrap();
+        install_test_fault_handlers(&mut pipeline, 91, false, completed_faults);
+        for _ in 0..4 {
+            pipeline.step();
+        }
+        let before = pipeline.snapshot();
+        let before_stats = pipeline.stats();
+        assert!(matches!(
+            pipeline.step_checked(),
+            Err(FaultSelectionError::UnknownFaultId)
+        ));
+        let after = pipeline.snapshot();
+        assert_eq!(pipeline.cycle(), 4);
+        assert_eq!(pipeline.pc(), before.pc);
+        assert_eq!(pipeline.stats().total_cycles, before_stats.total_cycles);
+        assert_eq!(
+            pipeline.stats().instructions_completed,
+            before_stats.instructions_completed
+        );
+        assert_eq!(after.stages["EX"].pc, before.stages["EX"].pc);
+        assert!(writebacks.borrow().is_empty());
+        assert_eq!(
+            memory_calls.borrow().iter().filter(|pc| **pc == 4).count(),
+            0
+        );
+    }
+
+    #[test]
+    fn malformed_fault_stage_and_identity_are_rejected_before_advancement() {
+        let mut wrong_stage = new_test_pipeline(vec![make_instruction(OP_ADD, 1, 2, 3)], None);
+        wrong_stage.step();
+        let fetch_token = wrong_stage.stage_contents("IF").unwrap().clone();
+        wrong_stage.set_fault_handlers(
+            Box::new(move |_| {
+                Some(FaultSelection {
+                    stage_index: 0,
+                    identity: FaultTokenIdentity {
+                        pc: fetch_token.pc,
+                        raw_instruction: fetch_token.raw_instruction,
+                        fetch_cycle: fetch_token.stage_entered["IF"],
+                    },
+                    fault_id: 4,
+                })
+            }),
+            Box::new(|_| true),
+            Box::new(|_, _| {}),
+        );
+        assert!(matches!(
+            wrong_stage.step_checked(),
+            Err(FaultSelectionError::WrongStage)
+        ));
+        assert_eq!(wrong_stage.cycle(), 1);
+
+        let mut wrong_identity = new_test_pipeline(vec![make_instruction(OP_ADD, 1, 2, 3)], None);
+        for _ in 0..3 {
+            wrong_identity.step();
+        }
+        let ex_token = wrong_identity.stage_contents("EX").unwrap().clone();
+        wrong_identity.set_fault_handlers(
+            Box::new(move |_| {
+                Some(FaultSelection {
+                    stage_index: 2,
+                    identity: FaultTokenIdentity {
+                        pc: ex_token.pc + 4,
+                        raw_instruction: ex_token.raw_instruction,
+                        fetch_cycle: ex_token.stage_entered["IF"],
+                    },
+                    fault_id: 4,
+                })
+            }),
+            Box::new(|_| true),
+            Box::new(|_, _| {}),
+        );
+        assert!(matches!(
+            wrong_identity.step_checked(),
+            Err(FaultSelectionError::IdentityMismatch)
+        ));
+        assert_eq!(wrong_identity.cycle(), 3);
+        assert_eq!(wrong_identity.stage_contents("EX").unwrap().pc, ex_token.pc);
+    }
+
+    #[test]
+    fn bubble_fault_selection_is_rejected_before_advancement() {
+        let mut pipeline = new_test_pipeline(vec![], None);
+        pipeline.set_hazard_fn(Box::new(|_| HazardResponse {
+            action: HazardAction::Stall,
+            stall_stages: 2,
+            ..Default::default()
+        }));
+        pipeline.step();
+        assert!(pipeline.stage_contents("EX").unwrap().is_bubble);
+        pipeline.set_fault_handlers(
+            Box::new(|_| {
+                Some(FaultSelection {
+                    stage_index: 2,
+                    identity: FaultTokenIdentity {
+                        pc: 0,
+                        raw_instruction: 0,
+                        fetch_cycle: 1,
+                    },
+                    fault_id: 1,
+                })
+            }),
+            Box::new(|_| true),
+            Box::new(|_, _| {}),
+        );
+        assert!(matches!(
+            pipeline.step_checked(),
+            Err(FaultSelectionError::Bubble)
+        ));
+        assert_eq!(pipeline.cycle(), 1);
     }
 }
