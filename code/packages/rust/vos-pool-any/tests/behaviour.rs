@@ -3,8 +3,10 @@
 use vos_pool_any::AnyPool;
 use vos_pool_contract::{Alloc, Free, Pool};
 
+#[cfg(feature = "ghost")]
 const BITS: [u8; 8] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80];
 
+#[cfg(feature = "ghost")]
 fn reference_alloc(mask: u8, choice: u8) -> (Alloc, u8) {
     let mut free = [false; 8];
     for (index, bit) in BITS.iter().enumerate() {
@@ -23,6 +25,7 @@ fn reference_alloc(mask: u8, choice: u8) -> (Alloc, u8) {
     }
 }
 
+#[cfg(feature = "ghost")]
 fn reference_free(mask: u8, id: u8) -> (Free, u8) {
     if id >= 8 {
         return (Free::OutOfRange, mask);
