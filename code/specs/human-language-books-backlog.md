@@ -29,7 +29,7 @@ chat's work or combine an entire program into one PR.
 
 | Band | Queue | Completion evidence |
 |---:|---|---|
-| 0 | TeX/SVG read boundaries, action identities and publication integrity | The linked security queue's effective refusal controls, all-book compatibility and terminal required checks |
+| 0 | TeX/native-PDF/SVG read boundaries, action identities and publication integrity | The linked security queue's effective refusal controls, all-book compatibility and terminal required checks |
 | 1 | Broken gates or source/artifact correctness blocking reliable work | Current-source reproduction, bounded repair, unchanged required tests and terminal platform evidence; #12732/#12554 remain real load-sensitive work |
 | 2 | Missing assessment contracts and authentic task inventories | #12215/#12216/#12212; one sourced track/level tranche; no declaration mistaken for completed instruction or scored mocks |
 | 3 | Taught-before-scored instruction, qualified-review prerequisites and complete mocks | #18128/#18536/#17080 and their consumers, followed by the planner's current earliest ready item; protected material remains confidential |
@@ -58,3 +58,5 @@ permanent pins: rerun them before selecting the relevant work.
 
 BS01 (#12753) is already selected in the security queue and remains first.
 No broader curriculum implementation is claimed by this planning document.
+
+Native-reader isolation #20405 is newly discovered P0 and follows BS01 before the remaining security queue. The TeX policy pin does not complete the full runner-file read boundary.

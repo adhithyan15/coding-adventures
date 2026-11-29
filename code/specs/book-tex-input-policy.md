@@ -38,7 +38,8 @@ work claims the kpathsea `\openin` boundary, not a general native-reader sandbox
 
 This is TeX Live/kpathsea input policy, not a filesystem/container sandbox.
 It does not establish a MiKTeX policy or protect librsvg's independent reader;
-BS02 owns the converter boundary. No publishing credentials are added here.
+BS02 owns the SVG converter boundary; the independently reproduced native PDF
+stream reader is tracked as #20405 / BS06 and requires process isolation. No publishing credentials are added here.
 
 ## Test contract
 

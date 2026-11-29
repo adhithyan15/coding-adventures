@@ -23,11 +23,12 @@ Do not cancel another run or relax a required gate to make progress.
 
 | Order | Work | Acceptance and dependencies | Status |
 |---:|---|---|---|
-| 1 | BS01 — TeX input policy (#12753) | Pin `openin_any=p` in the shared driver. Prove that the real driver refuses absolute, parent and dotfile reads while a permissive control reads the same harmless sentinel; local inputs and standard packages still work. Build all 23 books on real TeX Live and retain manifest/log-warning evidence. | Selected; specification: `book-tex-input-policy.md` |
-| 2 | BS02 — SVG converter boundary (#12754) | Re-inventory the current SVG corpus and installed renderer; test file/network inclusion and entity hazards against real conversion. Implement a bounded, format-aware accepted-input contract if needed; preserve every supported generated figure and validate all books. | Ready after BS01; the old one-figure count is obsolete (1,181 SVGs at baseline) |
-| 3 | BS03 — Action identities (#12754) | The two third-party publishers are already SHA-pinned. Verify their version identity, pin the remaining Books first-party build/cache/artifact actions to reviewed full SHAs and add a non-vacuous workflow contract guard. Keep supported runtimes and credentials unchanged. | Re-audit after BS02; one bounded pinning PR |
-| 4 | BS04 — Publication ordering and immutable replay (#18279) | The existing read-only preflight already implements ancestry/release checks. Audit its time-of-check/write boundary and asset integrity; test older-run refusal, exact replay and mismatch. Verify an actual main publish and safe replay before closing. | Depends on security controls and exact current-source publication audit |
-| 5 | BS05 — Release 403 (#18274) | Explain the effective permission failure with exact job/token/rules evidence and verify tag, source and assets after a justified retry. Keep write credentials out of PR/build jobs. | Safe retry depends on BS04; external repository policy may require owner action |
+| 1 | BS01 — TeX input policy (#12753) | Pin `openin_any=p` in the shared driver. Prove that the real driver refuses absolute, parent and dotfile reads while a permissive control reads the same harmless sentinel; local inputs and standard packages still work. Build all 23 books on real TeX Live and retain manifest/log-warning evidence. | PR #20401; reviewed head `9c122326f1f32d4fee2508c1431868083104740f`; native policy3/3 and guards14/14 pass; full corpus/hosted CI pending. Specification: `book-tex-input-policy.md` |
+| 2 | BS06 — Native-reader isolation (#20405) | A real strict-driver PDF stream fixture embeds a harmless external sentinel through xdvipdfmx despite `openin_any=p`. Isolate the native toolchain's filesystem/network and credentials, prove actual stream refusal with a positive control, then validate all books under the effective boundary. | Newly discovered P0; next after BS01, before SVG/action/publication work. User/network namespaces and bubblewrap feasibility confirmed; implementation not shipped. |
+| 3 | BS02 — SVG converter boundary (#12754) | Re-inventory the current SVG corpus and installed renderer; test file/network inclusion and entity hazards against real conversion. Implement a bounded, format-aware accepted-input contract if needed; preserve every supported generated figure and validate all books. | Ready after BS01; the old one-figure count is obsolete (1,181 SVGs at baseline) |
+| 4 | BS03 — Action identities (#12754) | The two third-party publishers are already SHA-pinned. Verify their version identity, pin the remaining Books first-party build/cache/artifact actions to reviewed full SHAs and add a non-vacuous workflow contract guard. Keep supported runtimes and credentials unchanged. | Re-audit after BS02; one bounded pinning PR |
+| 5 | BS04 — Publication ordering and immutable replay (#18279) | The existing read-only preflight already implements ancestry/release checks. Audit its time-of-check/write boundary and asset integrity; test older-run refusal, exact replay and mismatch. Verify an actual main publish and safe replay before closing. | Depends on security controls and exact current-source publication audit |
+| 6 | BS05 — Release 403 (#18274) | Explain the effective permission failure with exact job/token/rules evidence and verify tag, source and assets after a justified retry. Keep write credentials out of PR/build jobs. | Safe retry depends on BS04; external repository policy may require owner action |
 
 ## Verification dependencies
 
@@ -61,3 +62,12 @@ No implementation is delivered by this planning commit. Each merged item must
 record its PR, merge commit, final-source checks and any precise remaining work.
 
 - Full-corpus compatibility discovery: shared preambles use parent-relative TeX inputs. BS01 must migrate these to basename lookup through the exact `_shared` search root; native font readers remain outside the `openin` claim.
+
+- Native-reader discovery (#20405): xdvipdfmx can include external file bytes in
+  a PDF stream despite the TeX read policy. A test-owned sentinel was observed
+  in the real driver's PDF; visible PDF text alone would miss this. Keep the
+  narrow BS01 claim and prioritize effective process isolation next.
+- Local validation was partitioned into four disjoint strict-driver groups
+  after Arabic passed. Interrupting Bengali left a partial auxiliary file;
+  preserve/reset only known regenerable output and require a clean Bengali
+  retry before accepting the union of all 23 manifests.
