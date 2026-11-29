@@ -1,9 +1,10 @@
 # HWEB23 — HTTP/1.0 status-line slice (1996)
 
 This profile adds one complete HTTP/1.0 Status-Line to the Python historical-web
-reference. Its identifier is `http-1.0-status-line-1996`. It parses or emits
-exactly one line in memory. It does not parse response headers or a message
-body and does not change HWEB00 or HWEB08.
+reference. Its identifier is `http-1.0-status-line-1996`. Each call parses or
+emits one exact line in memory. Status interpretation belongs to the caller;
+header and body handling are future profiles. HWEB00 and HWEB08 retain their
+separate contracts.
 
 ## Public API and value types
 
@@ -71,8 +72,9 @@ Reason-Phrase CRLF` and excludes CR or LF except for the final CRLF. Section
 6.1.1 defines a three-digit code, makes `extension-code = 3DIGIT`, and describes
 reason text as `TEXT` excluding CR and LF. Section 2.2 defines `TEXT` as
 non-control octets, including LWS; HT is therefore allowed, while other CTLs
-and DEL are not. High octets are data and are not decoded as UTF-8. The
-profile's 100–599 code range is a deliberate teaching limit, while still
+and DEL are not. High octets are data and are not decoded as UTF-8. See
+[RFC 1945](https://www.rfc-editor.org/rfc/rfc1945), sections 2.2 and 6.1–6.1.1.
+The profile's 100–599 code range is a deliberate teaching limit, while still
 accepting reserved 1xx syntax and extension codes without a status registry.
 
 RFC 1945 Appendix B recommends operational clients tolerate deviations in a
@@ -82,15 +84,16 @@ does not implement that tolerant mode. For example, a HT where the structural
 version/code SP is required is rejected; HT after the required status SP is
 part of the reason and is preserved.
 
-This profile has no socket or network access, no header or entity processing,
-no reason-phrase lookup or normalization, and no full-response parser. The
-earlier HTTP/0.9 wire behavior is specified by [HWEB00](HWEB00-historical-web.md);
+This profile uses no socket or network access and has no command-line
+interface. Header or entity processing, reason-phrase lookup, and
+full-response parsing belong to later profiles. The earlier HTTP/0.9 wire
+behavior is specified by [HWEB00](HWEB00-historical-web.md);
 the separate HTTP/1.0 request-line slice is [HWEB08](HWEB08-http10-request-line.md).
 
 ## Portable vectors
 
 Status-line vectors use
-`fixtures/historical-web-http10-status-line-v1/vectors.json` with
+[`fixtures/historical-web-http10-status-line-v1/vectors.json`](fixtures/historical-web-http10-status-line-v1/vectors.json) with
 `schema_version: 1` and `profile: "http-1.0-status-line-1996"`. `accepted`
 entries contain `id`, integer `status_code`, hexadecimal `reason_hex`, and
 hexadecimal complete `wire_hex`. `invalid_wire` entries contain `id` and
