@@ -42,9 +42,12 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
 - The session's default and hard maximum frame payload is 4096 bytes. The
   standalone frame/payload codecs accept an explicit limit up to the protocol's
   u16 maximum of 65,535 bytes, so the shared corpus can exercise 16,383/16,384
-  ULEB boundaries. Both input and output sizes are checked before copying or
-  growing buffers; the session receive buffer is derived from its independent
-  4096-byte policy and any smaller negotiated limit. For raw input within its
+  ULEB boundaries. Raw minimum/outer-size checks precede a bounded private
+  snapshot; the declared payload cap is validated from that snapshot. COBS
+  encoding checks a minimum output bound before copying input, then computes
+  exact canonical output length before allocating the result. The session
+  receive buffer is derived from its independent 4096-byte policy and any
+  smaller negotiated limit. For raw input within its
   outer encoded-size bound, after CRC, version, flags, and ULEB checks, a
   declared payload above the configured limit returns `PayloadTooLarge` before
   comparing the declaration with the remaining bytes; a length mismatch
