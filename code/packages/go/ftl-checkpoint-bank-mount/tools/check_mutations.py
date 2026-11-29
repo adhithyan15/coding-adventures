@@ -26,6 +26,20 @@ CASES = [
         "bank := ftlcheckpointlayout.Bank(candidate.Authority.Bank)",
         "bank := ftlcheckpointlayout.Bank(candidate.Authority.Bank ^ 1)",
     ),
+    (
+        "count-checkpoint-intent-as-new-suffix",
+        "TestCleanExactRetryIsNotCountedAgainControl",
+        "exact retry must not be counted twice",
+        "\tvar suffixIntents []ftleraseroleevidence.RetainedIntent",
+        "\tsuffixIntents := make([]ftleraseroleevidence.RetainedIntent, 0)\n\tif candidate.Checkpoint.HasLast && candidate.Checkpoint.Last.Family == ftlmetadatarecordslot.EraseIntent {\n\t\tsuffixIntents = append(suffixIntents, detachIntent(candidate.Checkpoint.Last.EraseIntent))\n\t}",
+    ),
+    (
+        "drop-intent-before-later-mapping",
+        "TestCleanIntentAfterMappingControl",
+        "intent after later mapping was dropped",
+        "\t\tif observation.Family == ftlmetadatarecordslot.Mapping {\n\t\t\tmappings = append(mappings, observation.Mapping)",
+        "\t\tif observation.Family == ftlmetadatarecordslot.Mapping {\n\t\t\tsuffixIntents = nil\n\t\t\tmappings = append(mappings, observation.Mapping)",
+    ),
 ]
 
 

@@ -124,7 +124,16 @@ func mappingPage(t testing.TB, row ftlmappingrecord.Record) nandpageprogramcuts.
 
 func intentPage(t testing.TB, sequence uint64) nandpageprogramcuts.PageState {
 	t.Helper()
-	row := ftleraseroleevidence.RetainedIntent{Sequence: sequence, Block: 2, CompletedErases: 0, Stale: []bool{true, false, false, false, false, false, false, false}}
+	return intentPageWithMask(t, sequence, []bool{true, false, false, false, false, false, false, false})
+}
+
+func intentPageWithMask(t testing.TB, sequence uint64, stale []bool) nandpageprogramcuts.PageState {
+	return intentPageWithGeneration(t, sequence, 0, stale)
+}
+
+func intentPageWithGeneration(t testing.TB, sequence, completedErases uint64, stale []bool) nandpageprogramcuts.PageState {
+	t.Helper()
+	row := ftleraseroleevidence.RetainedIntent{Sequence: sequence, Block: 2, CompletedErases: completedErases, Stale: append([]bool(nil), stale...)}
 	encoded, err := ftlmetadatarecordslot.EncodeEraseIntentSlot(row)
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +143,167 @@ func intentPage(t testing.TB, sequence uint64) nandpageprogramcuts.PageState {
 		t.Fatal(err)
 	}
 	return page.State
+}
+
+func TestMountedLastAndSuffixIntentsTrackAcceptedPhysicalOrder(t *testing.T) {
+	layout := fixtureLayout(t)
+	selected := makeBank(t, layout, ftlcheckpointlayout.BankA, 7, map[int]nandpageprogramcuts.PageState{
+		0: intentPage(t, 1),
+		1: mappingPage(t, ftlmappingrecord.Record{Kind: ftlmappingrecord.Publish, Sequence: 2, Logical: 0, Physical: 2}),
+		2: intentPageWithGeneration(t, 3, 1, []bool{false, true, false, false, false, false, false, false}),
+		3: mappingPage(t, ftlmappingrecord.Record{Kind: ftlmappingrecord.Publish, Sequence: 4, Logical: 1, Physical: 3}),
+	})
+	other := makeBank(t, layout, ftlcheckpointlayout.BankB, 6, nil)
+	got, err := Mount(layout, func(slot ftlcheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
+		if page, ok := selected.media[slot]; ok {
+			return page, nil
+		}
+		if page, ok := other.media[slot]; ok {
+			return page, nil
+		}
+		return erasedPage(), nil
+	})
+	wantIntents := []ftleraseroleevidence.RetainedIntent{
+		{Sequence: 1, Block: 2, Stale: []bool{true, false, false, false, false, false, false, false}},
+		{Sequence: 3, Block: 2, CompletedErases: 1, Stale: []bool{false, true, false, false, false, false, false, false}},
+	}
+	wantLast := ftlmetadatarecordslot.Observation{State: ftlmappingrecordpage.Committed, Family: ftlmetadatarecordslot.Mapping, Mapping: ftlmappingrecord.Record{Kind: ftlmappingrecord.Publish, Sequence: 4, Logical: 1, Physical: 3}}
+	if err != nil || !got.HasLast || !reflect.DeepEqual(got.Last, wantLast) || !reflect.DeepEqual(got.SuffixIntents, wantIntents) {
+		t.Fatalf("mounted evidence hasLast=%t last=%#v intents=%#v err=%v", got.HasLast, got.Last, got.SuffixIntents, err)
+	}
+	cursor, err := ftlmetadatareplayorder.RestoreCheckpoint(got.Last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sequence, ok := cursor.LastSequence(); !ok || sequence != 4 {
+		t.Fatalf("last mixed sequence=%d/%t", sequence, ok)
+	}
+	got.SuffixIntents[0].Stale[0] = false
+	if !got.SuffixIntents[1].Stale[1] || got.Last.Mapping.Sequence != 4 {
+		t.Fatalf("suffix intent slices or final observation alias: %#v", got)
+	}
+}
+
+func TestCheckpointLastSurvivesExactSuffixRetryButIsNotANewSuffixIntent(t *testing.T) {
+	layout := fixtureLayout(t)
+	last := ftlmetadatarecordslot.Observation{State: ftlmappingrecordpage.Committed, Family: ftlmetadatarecordslot.EraseIntent, EraseIntent: ftleraseroleevidence.RetainedIntent{Sequence: 1, Block: 2, Stale: []bool{true, false, false, false, false, false, false, false}}}
+	frame, err := ftlcheckpointrecord.Encode(ftlcheckpointrecord.Record{LogicalPages: 2, PhysicalPages: 4, HasLast: true, Last: last})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := makeBankFrame(t, layout, ftlcheckpointlayout.BankB, 9, frame, map[int]nandpageprogramcuts.PageState{0: intentPage(t, 1)})
+	other := makeBank(t, layout, ftlcheckpointlayout.BankA, 8, nil)
+	got, err := Mount(layout, func(slot ftlcheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
+		if page, ok := other.media[slot]; ok {
+			return page, nil
+		}
+		if page, ok := selected.media[slot]; ok {
+			return page, nil
+		}
+		return erasedPage(), nil
+	})
+	if err != nil || !got.HasLast || !reflect.DeepEqual(got.Last, last) || len(got.SuffixIntents) != 0 {
+		t.Fatalf("exact retry evidence hasLast=%t last=%#v intents=%#v err=%v", got.HasLast, got.Last, got.SuffixIntents, err)
+	}
+	cursor, err := ftlmetadatareplayorder.RestoreCheckpoint(got.Last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sequence, ok := cursor.LastSequence(); !ok || sequence != 1 {
+		t.Fatalf("last retry sequence=%d/%t", sequence, ok)
+	}
+}
+
+func TestEmptyCheckpointAndSuffixHaveNoLastEvidence(t *testing.T) {
+	layout := fixtureLayout(t)
+	selected := makeBank(t, layout, ftlcheckpointlayout.BankA, 2, nil)
+	other := makeBank(t, layout, ftlcheckpointlayout.BankB, 1, nil)
+	got, err := Mount(layout, func(slot ftlcheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
+		if page, ok := selected.media[slot]; ok {
+			return page, nil
+		}
+		if page, ok := other.media[slot]; ok {
+			return page, nil
+		}
+		return erasedPage(), nil
+	})
+	if err != nil || got.HasLast || !reflect.DeepEqual(got.Last, ftlmetadatarecordslot.Observation{}) || got.SuffixIntents != nil {
+		t.Fatalf("empty evidence=%#v err=%v", got, err)
+	}
+}
+
+func TestLastAndSuffixIntentMasksAreDetachedFromEachOtherAndReader(t *testing.T) {
+	layout := fixtureLayout(t)
+	selected := makeBank(t, layout, ftlcheckpointlayout.BankA, 4, map[int]nandpageprogramcuts.PageState{0: intentPage(t, 1)})
+	other := makeBank(t, layout, ftlcheckpointlayout.BankB, 3, nil)
+	var reused []byte
+	read := func(slot ftlcheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
+		page := selected.media[slot]
+		if page.Bytes == nil {
+			page = other.media[slot]
+		}
+		if page.Bytes == nil {
+			page = erasedPage()
+		}
+		if cap(reused) < len(page.Bytes) {
+			reused = make([]byte, len(page.Bytes))
+		}
+		reused = reused[:len(page.Bytes)]
+		copy(reused, page.Bytes)
+		page.Bytes = reused
+		return page, nil
+	}
+	first, err := Mount(layout, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Mount(layout, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range reused {
+		reused[i] = 0
+	}
+	first.Last.EraseIntent.Stale[0] = false
+	if !first.SuffixIntents[0].Stale[0] || !second.Last.EraseIntent.Stale[0] || !second.SuffixIntents[0].Stale[0] {
+		t.Fatalf("owned masks alias: first=%#v second=%#v", first, second)
+	}
+}
+
+func TestCleanExactRetryIsNotCountedAgainControl(t *testing.T) {
+	layout := fixtureLayout(t)
+	last := ftlmetadatarecordslot.Observation{State: ftlmappingrecordpage.Committed, Family: ftlmetadatarecordslot.EraseIntent, EraseIntent: ftleraseroleevidence.RetainedIntent{Sequence: 1, Block: 2, Stale: []bool{true, false, false, false, false, false, false, false}}}
+	frame, err := ftlcheckpointrecord.Encode(ftlcheckpointrecord.Record{LogicalPages: 2, PhysicalPages: 4, HasLast: true, Last: last})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := makeBankFrame(t, layout, ftlcheckpointlayout.BankA, 4, frame, map[int]nandpageprogramcuts.PageState{0: intentPage(t, 1)})
+	got, err := Mount(layout, func(slot ftlcheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
+		if page, ok := selected.media[slot]; ok {
+			return page, nil
+		}
+		return erasedPage(), nil
+	})
+	if err != nil || len(got.SuffixIntents) != 0 {
+		t.Fatalf("exact retry must not be counted twice: intents=%#v err=%v", got.SuffixIntents, err)
+	}
+}
+
+func TestCleanIntentAfterMappingControl(t *testing.T) {
+	layout := fixtureLayout(t)
+	selected := makeBank(t, layout, ftlcheckpointlayout.BankA, 4, map[int]nandpageprogramcuts.PageState{
+		0: intentPage(t, 1),
+		1: mappingPage(t, ftlmappingrecord.Record{Kind: ftlmappingrecord.Publish, Sequence: 2, Logical: 0, Physical: 2}),
+	})
+	got, err := Mount(layout, func(slot ftlcheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
+		if page, ok := selected.media[slot]; ok {
+			return page, nil
+		}
+		return erasedPage(), nil
+	})
+	if err != nil || len(got.SuffixIntents) != 1 || got.SuffixIntents[0].Sequence != 1 || got.Last.Family != ftlmetadatarecordslot.Mapping {
+		t.Fatalf("intent after later mapping was dropped: %#v err=%v", got, err)
+	}
 }
 
 func erasedPage() nandpageprogramcuts.PageState {
