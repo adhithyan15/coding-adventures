@@ -513,14 +513,15 @@ final class _HtmlParser {
     final seen = <String>{};
     var i = 0;
     while (i < raw.length) {
+      final beforeSpace = i;
       i = _skipSpace(raw, i);
-      if (i >= raw.length || !_isAsciiLetter(raw.codeUnitAt(i))) break;
+      if (i == beforeSpace ||
+          i >= raw.length ||
+          !_isAsciiLetter(raw.codeUnitAt(i))) {
+        break;
+      }
       final start = i++;
-      while (i < raw.length &&
-          !_space.contains(raw.codeUnitAt(i)) &&
-          raw.codeUnitAt(i) != 0x2c &&
-          raw.codeUnitAt(i) != 0x3d &&
-          raw.codeUnitAt(i) != 0x3e) {
+      while (i < raw.length && _isNameUnit(raw.codeUnitAt(i))) {
         i++;
       }
       final name = _asciiLower(raw.substring(start, i));
@@ -528,9 +529,11 @@ final class _HtmlParser {
       final equalProbe = _skipSpace(raw, i);
       String? value;
       if (equalProbe < raw.length && raw.codeUnitAt(equalProbe) == 0x3d) {
-        final result = _attributeValue(raw, _skipSpace(raw, equalProbe + 1));
+        final valueStart = afterName;
+        final startValue = _skipSpace(raw, equalProbe + 1);
+        final result = _attributeValue(raw, startValue);
         value = result.$1;
-        i = result.$2;
+        i = result.$1 == null ? valueStart : result.$2;
       } else {
         i = afterName;
       }
@@ -608,7 +611,7 @@ int _skipSpace(String source, int start) {
 }
 
 String _asciiLower(String source) {
-  final units = source.codeUnits;
+  final units = List<int>.of(source.codeUnits);
   for (var i = 0; i < units.length; i++) {
     if (units[i] >= 0x41 && units[i] <= 0x5a) units[i] += 0x20;
   }
