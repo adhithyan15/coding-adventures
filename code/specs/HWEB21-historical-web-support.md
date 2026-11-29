@@ -4,9 +4,11 @@ This map connects the historical profiles to their runnable library targets
 and to adjacent tools that can host later work. Read [HWEB00](HWEB00-historical-web.md)
 for the profile contract, then use the package links below to inspect an
 implementation. Eighteen independent libraries implement HWEB00's `http-0.9`
-and `html-tags-1992` profiles and replay the shared vectors. Their package
-READMEs identify the local verification route. The repository's layered
-validation guidance is [VER27](VER27-layered-validation-roadmap.md) and
+and `html-tags-1992` profiles and replay the shared vectors. A bounded Twig
+source implementation also covers HTTP/0.9 request and response operations
+under HWEB24. Package READMEs identify the local verification route. The
+repository's layered validation guidance is
+[VER27](VER27-layered-validation-roadmap.md) and
 [VER-BACKLOG](VER-BACKLOG.md); Python's bounded assurance contract is
 [HWEB01](HWEB01-historical-web-assurance.md).
 
@@ -14,8 +16,11 @@ validation guidance is [VER27](VER27-layered-validation-roadmap.md) and
 
 1. **1991 — HTTP/0.9.** The CERN description records a simple `GET` request
    line and a response body delimited by connection close. HWEB00 consumes and
-   emits request and completed-response bytes in memory.
+   emits request and completed-response bytes in memory. HWEB24 provides a
+   bounded pure Twig implementation executed through the Rust TwigVM; its
+   address and response-body limits are 256 bytes.
    [Original HTTP as defined in 1991](https://www.w3.org/Protocols/HTTP/AsImplemented.html)
+   [Twig source profile](HWEB24-http09-twig.md)
 2. **November 3, 1992 — HTML Tags archive.** The W3C history snapshot documents
    SGML-era HTML, including omitted list-item end tags. HWEB00's
    `html-tags-1992` profile implements its selected vocabulary and deterministic
@@ -159,7 +164,7 @@ HWEB00 library ports.
 | --- | --- | --- |
 | **Mosaic UI DSL** | [UI00](UI00-mosaic.md) and [`mosaic-compile`](../packages/rust/mosaic-compile/README.md) describe a compile-time UI component language that emits platform code. | Keep the UI component target separate from browser parsing. |
 | **Go Starlark** | [`starlark-interpreter`](../packages/go/starlark-interpreter/README.md) executes source through lexer, parser, compiler and VM; [`library-rules`](../packages/starlark/library-rules/README.md) is loaded by the Go build tool. Scratch preflight ran byte-list operations for HTTP work. It observed indexed assignment, append and dict updates not persisting; nested calls panicked; Unicode string indexing returned encoded byte values. The host retains dispatch traces, has a recursion limit, and has no identified work budget. | Add a host fixture runner and explicit input/work bounds for a byte-list HTTP slice. Before HTML work, resolve mutation, nested-call and text handling behavior. |
-| **Twig on Rust VM** | [`twig-vm`](../packages/rust/twig-vm/README.md) exposes `TwigVM::run`; scratch execution proved source-level numeric lists, recursion, comparisons, `map`, and `cons` result construction. Typed string operations count/index UTF-8 bytes. The evaluator caps a run at `2^25` instructions and 131,072 dispatch frames; HOF lists cap at `2^25` elements. The CLI bounds each source file to 1 MiB. Runtime list/string backing storage is not collected. | Start with a bounded byte-oriented HTTP slice. HTML work needs explicit UTF-8 decoding and allocation bounds. |
+| **Twig on Rust VM** | [`twig-vm`](../packages/rust/twig-vm/README.md) exposes `TwigVM::run`; scratch execution proved source-level numeric lists, recursion, comparisons, `map`, and `cons` result construction. Typed string operations count/index UTF-8 bytes. The evaluator caps a run at `2^25` instructions and 131,072 dispatch frames; HOF lists cap at `2^25` elements. The CLI bounds each source file to 1 MiB. Runtime list/string backing storage is not collected. HWEB24 uses the dedicated [`historical-web-twig` test host](../packages/rust/historical-web-twig/README.md), which runs the unchanged source against an independent oracle and returns a scalar test sentinel. From `code/packages/rust`, run `cargo +1.100.0 test --locked -p historical-web-twig`; see the [HWEB24 verification receipt](../packages/twig/historical-web/verification/README.md) for the scoped exhaustive command and results. | Keep interpreter-backed HTTP checks in the dedicated host. One shared-vector test in the former `twig-vm` location took 4,238.22 s in a targeted Miri run, so recurring interpreter checks stay outside the canonical `twig-vm` Miri workload. This is a result for that one targeted test, not the full `miri-twig-vm.sh` suite. |
 | **WebAssembly** | [`xml-lexer-wasm`](../packages/wasm/xml-lexer/README.md) wraps the Rust XML lexer and emits tokens as JSON. The Rust [`wasm-runtime`](../packages/rust/wasm-runtime/README.md) provides an existing host for Wasm modules. | Wrap Rust HWEB03 with a small wasm32 API and replay shared vectors through the Rust Wasm runtime or a browser host. This exercises a hosted artifact of the Rust library. |
 
 The repository's UI DSL and NCSA Mosaic-era browser tooling are separate

@@ -5149,6 +5149,31 @@ jobs:
             opam repository list --all --color=never
           )"
           if [ "$RUNNER_OS" = "Windows" ]; then
+            # setup-ocaml's Cygwin mode builds OCaml 5.2.1 with Cygwin's
+            # mingw64-x86_64-gcc-core (GCC 14), whereas MSYS2's rolling GCC 15
+            # breaks OCaml 5.2.1's CAMLnoret runtime build. Export opam's
+            # internal Cygwin bin directory onto PATH and GITHUB_PATH, and
+            # deduplicate PATH so cmd.exe (invoked by ocamlopt.opt.exe) stays
+            # below its 8,191-character limit and finds x86_64-w64-mingw32-gcc.
+            opam_cygwin_bin="$(opam var root --global | tr -d '\r')\\.cygwin\\root\\bin"
+            opam_cygwin_bin_posix="$(cygpath -u "$opam_cygwin_bin")"
+            test -d "$opam_cygwin_bin_posix"
+            export PATH="$(printf '%s:%s' "$opam_cygwin_bin_posix" "$PATH" | awk -v RS=: '!seen[$0]++ { if (n++) printf ":"; printf "%s", $0 }')"
+            printf '%s\n' "$opam_cygwin_bin" >> "$GITHUB_PATH"
+            opam exec -- bash -c '
+              set -euo pipefail
+              command -v x86_64-w64-mingw32-gcc
+              command -v x86_64-w64-mingw32-ar
+              cmd.exe /c where x86_64-w64-mingw32-gcc
+              test "$(x86_64-w64-mingw32-gcc -dumpmachine)" = "x86_64-w64-mingw32"
+              x86_64-w64-mingw32-ar --version
+              tmpdir="$(mktemp -d)"
+              trap "rm -rf \"$tmpdir\"" EXIT
+              printf "int ocaml_toolchain_probe(void) { return 0; }\n" > "$tmpdir/probe.c"
+              x86_64-w64-mingw32-gcc -c "$tmpdir/probe.c" -o "$tmpdir/probe.o"
+              x86_64-w64-mingw32-ar rcs "$tmpdir/libprobe.a" "$tmpdir/probe.o"
+              test -s "$tmpdir/libprobe.a"
+            '
             python_cmd=python
           else
             python_cmd=python3
