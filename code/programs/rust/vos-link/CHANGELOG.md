@@ -10,6 +10,10 @@ All notable changes to this package are documented here.
 - `gen-build` replaces shell `rm`/`del` with the fixed-target `vos-link clear-evidence .` command in both BUILD variants. The command only removes the component's manifest and is safe when the parent or file is missing.
 - Added CLI coverage for the fixed target and parent-link CC08 coverage; generated BUILD assertions now require the safe cleanup command.
 
+### Changed (VOS-D163)
+
+- Generated full positive evidence, filtered sabotage, and tolerance-script commands use the command-scoped Cargo test profile `--config profile.test.opt-level=3` in both BUILD templates. Unit, behavior, doc, and coverage commands retain their existing profiles; the test profile's default debug assertions and overflow checks remain enabled.
+
 ### Added (VOS-040c, VOS31 section 10)
 
 - **`sat = "model"`** is a `vos.toml` key (parsed by `vos-shape-check`); `canonical_contract_build(krate, sat)` takes it and, when set, writes a comment and the model-SAT lane line (`SAT_LINE`, `cargo run -q --release --manifest-path ../../../programs/rust/vos-model-sat/Cargo.toml -- check .`) between `check-contract` and `check-component`, in both BUILD files. Without the key the region is unchanged (every other contract keeps its BUILD). `gen_build_contract` and CC03 pass the key.

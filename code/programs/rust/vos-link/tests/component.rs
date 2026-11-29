@@ -310,8 +310,8 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
         "Cargo.toml -- check-doc .\n",
         "--example gen_evidence -- --check vos-fix-comp\n",
         "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
-        "WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
-        "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
+        "WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
+        "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
         "WARRANT_EVIDENCE_FILTER=/example/e1 python3 ",
         "WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=g WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- ",
         "if [ \"$(uname)\" = \"Linux\" ]; then cargo tarpaulin -p vos-fix-comp --features ghost --lib --test behaviour --ignore-tests --engine llvm --include-files 'vos-fix-comp/src/*' --fail-under 95 --skip-clean; fi\n",
@@ -330,14 +330,124 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
 }
 
 #[test]
+fn evidence_commands_use_the_test_profile_in_both_builds_and_tolerance_script() {
+    let r = good("gb-evidence-profile", PROD, "production", false);
+    let build = r.read(&p(PROD, "BUILD"));
+    let windows = r.read(&p(PROD, "BUILD_windows"));
+    let plan = r.read(&p(PROD, "warrant/sabotage.plan"));
+    let controls = plan
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .count();
+    let profile_commands = controls + 1; // one full run plus one run per filtered control
+    for (name, contents) in [
+        ("BUILD", build.as_str()),
+        ("BUILD_windows", windows.as_str()),
+    ] {
+        assert_eq!(
+            contents
+                .matches("--config profile.test.opt-level=3")
+                .count(),
+            profile_commands,
+            "{name}: {contents}"
+        );
+        assert!(contents.contains("cargo test -p vos-fix-comp --lib --test behaviour"));
+        assert!(contents.contains("cargo test -p vos-fix-comp --doc"));
+    }
+
+    let tolerance = good("gb-evidence-profile-tolerance", PROD, "production", true);
+    let tolerance_build = tolerance.read(&p(PROD, "BUILD"));
+    let tolerance_windows = tolerance.read(&p(PROD, "BUILD_windows"));
+    let script = tolerance.read(&p(PROD, "warrant/check_evidence.sh"));
+    for (name, contents) in [
+        ("tolerance BUILD", tolerance_build.as_str()),
+        ("tolerance BUILD_windows", tolerance_windows.as_str()),
+    ] {
+        assert_eq!(
+            contents
+                .matches("--config profile.test.opt-level=3")
+                .count(),
+            controls,
+            "{name}: {contents}"
+        );
+    }
+    assert_eq!(
+        script.matches("--config profile.test.opt-level=3").count(),
+        1,
+        "{script}"
+    );
+}
+
+#[test]
+fn opt_level_three_test_profile_keeps_debug_assertions_and_overflow_checks() {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock before epoch")
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "vos-link-test-profile-{}-{nonce}",
+        std::process::id()
+    ));
+    let manifest = root.join("Cargo.toml");
+    let test = root.join("tests/profile.rs");
+    let target = root.join("target");
+    std::fs::create_dir_all(test.parent().expect("test directory parent")).unwrap();
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"profile-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &test,
+        r#"#[test]
+fn selected_test_profile_retains_safety_checks() {
+    assert!(std::hint::black_box(cfg!(debug_assertions)));
+    let assertion = std::panic::catch_unwind(|| {
+        debug_assert!(std::hint::black_box(false));
+    });
+    assert!(assertion.is_err());
+
+    let value = std::hint::black_box(u8::MAX);
+    let overflow = std::panic::catch_unwind(|| {
+        let wrapped = value + std::hint::black_box(1);
+        std::hint::black_box(wrapped);
+    });
+    assert!(overflow.is_err());
+}
+"#,
+    )
+    .unwrap();
+
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command
+        .arg("test")
+        .arg("--offline")
+        .arg("--config")
+        .arg("profile.test.opt-level=3")
+        .arg("--manifest-path")
+        .arg(&manifest)
+        .arg("--target-dir")
+        .arg(&target)
+        .env_remove("CARGO_TARGET_DIR");
+    let result = command.output().expect("run isolated Cargo profile probe");
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(
+        result.status.success(),
+        "isolated optimized test-profile probe failed:\n{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn the_windows_build_has_set_lines_python_and_no_coverage_gate() {
     let r = good("gb-win", PROD, "production", false);
     let w = r.read(&p(PROD, "BUILD_windows"));
     assert!(!w.contains("tarpaulin"));
     // Both generated variants use the same fixed-target, link-checked cleanup command.
     assert!(w.contains("\ncargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\nset WARRANT_EVIDENCE_OUT"));
-    assert!(w.contains("\nset WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n"));
-    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c1&& python ../../../scripts/warrant_negctl.py -- cargo test"));
+    assert!(w.contains("\nset WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n"));
+    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c1&& python ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
     assert!(!w.contains("python3"));
 }
 
@@ -407,7 +517,7 @@ fn gen_build_writes_the_tolerance_script_from_excused_controls() {
     let r = good("gb-script", PROD, "production", true);
     let s = r.read(&p(PROD, "warrant/check_evidence.sh"));
     assert!(s.contains("known_ids='m/negctl/exhaustive/g/field-flip\nm/negctl/property/g/field-flip\nm/negctl/fuzz/g/field-flip'"), "{s}");
-    assert!(s.contains("cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence"));
+    assert!(s.contains("cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
     assert!(s.contains("[ \"$ok\" -eq 0 ]"));
 }
 
