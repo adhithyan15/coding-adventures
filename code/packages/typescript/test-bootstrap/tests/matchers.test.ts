@@ -115,6 +115,102 @@ describe("Level 1 matchers", () => {
     }).toThrow(AssertionError);
   });
 
+  it("toThrow accepts built-in, custom, zero-arg, and abstract error constructors under strict types", () => {
+    abstract class AbstractDomainError extends Error {
+      readonly code: number;
+      constructor(code: number, message: string) {
+        super(message);
+        this.code = code;
+      }
+    }
+
+    class CustomTypedError extends AbstractDomainError {
+      readonly retryable: boolean;
+      constructor(code: number, message: string, retryable: boolean) {
+        super(code, message);
+        this.name = "CustomTypedError";
+        this.retryable = retryable;
+      }
+    }
+
+    class ZeroArgError extends Error {
+      constructor() {
+        super("zero-arg failure");
+        this.name = "ZeroArgError";
+      }
+    }
+
+    const throwsRange = () => {
+      throw new RangeError("out of range");
+    };
+    const throwsType = () => {
+      throw new TypeError("wrong type");
+    };
+    const throwsCustom = () => {
+      throw new CustomTypedError(422, "invalid input", false);
+    };
+    const throwsZeroArg = () => {
+      throw new ZeroArgError();
+    };
+    const returnsOk = () => "ok";
+
+    expect(throwsRange).toThrow(RangeError);
+    expect(throwsType).toThrow(TypeError);
+    expect(throwsCustom).toThrow(CustomTypedError);
+    expect(throwsCustom).toThrow(AbstractDomainError);
+    expect(throwsZeroArg).toThrow(ZeroArgError);
+
+    expect(returnsOk).not.toThrow(RangeError);
+    expect(throwsType).not.toThrow(RangeError);
+
+    expect(() => {
+      expect(throwsType).toThrow(RangeError);
+    }).toThrow(AssertionError);
+
+    expect(() => {
+      expect(throwsRange).not.toThrow(RangeError);
+    }).toThrow(AssertionError);
+  });
+
+  it("toBeInstanceOf accepts typed-arg, zero-arg, built-in, and abstract constructors under strict types", () => {
+    abstract class AbstractRecord {
+      readonly id: number;
+      constructor(id: number) {
+        this.id = id;
+      }
+    }
+
+    class CustomRecord extends AbstractRecord {
+      readonly label: string;
+      constructor(id: number, label: string) {
+        super(id);
+        this.label = label;
+      }
+    }
+
+    class ZeroArgMarker {}
+
+    const record = new CustomRecord(7, "alpha");
+    const marker = new ZeroArgMarker();
+    const err = new RangeError("bad index");
+
+    expect(record).toBeInstanceOf(CustomRecord);
+    expect(record).toBeInstanceOf(AbstractRecord);
+    expect(marker).toBeInstanceOf(ZeroArgMarker);
+    expect(err).toBeInstanceOf(RangeError);
+
+    expect(record).not.toBeInstanceOf(ZeroArgMarker);
+    expect(err).not.toBeInstanceOf(TypeError);
+
+    expect(() => {
+      expect(record).toBeInstanceOf(ZeroArgMarker);
+    }).toThrow(AssertionError);
+
+    expect(() => {
+      expect(record).not.toBeInstanceOf(CustomRecord);
+    }).toThrow(AssertionError);
+  });
+
   it("vi.fn tracks invocations and returns", () => {
     const mock = vi.fn((x: number) => x * 2);
     expect(mock(5)).toBe(10);
