@@ -324,6 +324,9 @@ var (
 	// fuzz_corpus_test.exs (VER06n) and
 	// swift/test-bootstrap's FuzzCorpusConformanceTests (VER06l).
 	pbtV1CorpusPaths = []string{"code/specs/fixtures/pbt-v1"}
+	// Dart's package tests decode only these JSON corpus files, not TFV.
+	dartPbtV1CasesPath  = "code/specs/fixtures/pbt-v1/cases.json"
+	dartFuzzV1CasesPath = "code/specs/fixtures/fuzz-v1/cases.json"
 	// fuzzV1CorpusPaths is the shared fuzz-engine conformance corpus (VER06
 	// section 8). python/test-bootstrap's tests/test_fuzz_corpus.py and
 	// go/test-bootstrap's fuzz/corpus_test.go read cases.json from the
@@ -903,6 +906,27 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the shared HWEB-00 historical web vectors",
 		matches:  isHistoricalWebVectors,
 		paths:    []string{historicalWebVectorsPath},
+	},
+	{
+		name:     "dart/historical-web",
+		language: "dart",
+		inputs:   "the shared HWEB-00 historical web vectors",
+		matches:  isHistoricalWebVectors,
+		paths:    []string{historicalWebVectorsPath},
+	},
+	{
+		name:     "dart/pbt",
+		language: "dart",
+		inputs:   "the JSON pbt-v1 property-engine cases read by Dart tests",
+		matches:  isDartPbtV1Cases,
+		paths:    []string{dartPbtV1CasesPath},
+	},
+	{
+		name:     "dart/fuzz",
+		language: "dart",
+		inputs:   "the JSON fuzz-v1 fuzz-engine cases read by Dart tests",
+		matches:  isDartFuzzV1Cases,
+		paths:    []string{dartFuzzV1CasesPath},
 	},
 	historicalUnixAdapterRow("c", historicalUnixCAdapterPath),
 	historicalUnixAdapterRow("cpp", historicalUnixCppAdapterPath),
@@ -2449,6 +2473,12 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{historicalWebVectorsPath}
 	case "elixir/historical_web":
 		return []string{historicalWebVectorsPath}
+	case "dart/historical-web":
+		return []string{historicalWebVectorsPath}
+	case "dart/pbt":
+		return []string{dartPbtV1CasesPath}
+	case "dart/fuzz":
+		return []string{dartFuzzV1CasesPath}
 	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics":
 		return []string{microbenchmarkPairsFixturePath}
 	case "rust/game-clock":
@@ -3070,6 +3100,16 @@ func isPbtV1Corpus(changed string) bool {
 //	code/specs/fixtures/pbt-v1/cases.json    → false
 func isFuzzV1Corpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/fuzz-v1/")
+}
+
+// Dart's package-local tests decode cases.json directly. Keep these readers
+// exact so TFV projections and neighboring files do not broaden their edges.
+func isDartPbtV1Cases(changed string) bool {
+	return changed == dartPbtV1CasesPath
+}
+
+func isDartFuzzV1Cases(changed string) bool {
+	return changed == dartFuzzV1CasesPath
 }
 
 // isTestBootstrapInput reports whether a changed path is one the bootstrap
