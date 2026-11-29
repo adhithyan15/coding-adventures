@@ -494,6 +494,18 @@ class WorkflowIntegration(unittest.TestCase):
         self.assertIn("python -m unittest discover -s code/scripts/tests", step)
         self.assertIn("test_warrant_negctl.py", step)
 
+    def test_affected_package_step_only_gets_extended_timeout_on_windows(self):
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        workflow = (repo / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        start = workflow.index("- name: Build and test affected packages")
+        end = workflow.find("\n      - name:", start + 1)
+        step = workflow[start : end if end >= 0 else None]
+        self.assertIn("matrix.os == 'windows-2025' && 360 || 300", step)
+        self.assertIn("timeout-minutes:", step)
+        self.assertIn("needs.detect.outputs.run_build_windows_recipes == 'true'", step)
+
 
 if __name__ == "__main__":
     unittest.main()
