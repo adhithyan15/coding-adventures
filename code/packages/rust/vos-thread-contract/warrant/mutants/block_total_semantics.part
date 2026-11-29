@@ -1,7 +1,7 @@
   model abs_block(s: Thread, id: U8) -> (Reply, Thread) = (
     if id >= 2u8 then (OutOfRange, s)
     else (if id == 0u8 then
-      (if s.life0 == Runnable or s.life0 == Running or s.life0 == Free then (Changed, set0(s, Blocked))
+      (if s.life0 == Runnable or s.life0 == Running then (Changed, if s.life0 == Running then s else set0(s, Blocked))
        else (InvalidTransition, s))
-    else (if s.life1 == Runnable or s.life1 == Running or s.life1 == Free then (Changed, set1(s, Blocked))
+    else (if s.life1 == Runnable or s.life1 == Running then (Changed, if s.life1 == Running then s else set1(s, Blocked))
           else (InvalidTransition, s))))

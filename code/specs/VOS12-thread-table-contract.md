@@ -217,7 +217,7 @@ Together they cover NoSlot plus all 256 byte IDs without a filtered or sampled
 
 | Planned lemma | Independent assertion over its complete binder | One planned semantic mutant |
 |---|---|---|
-| `inv_at_most_one_running` | `inv` is true exactly when the two life fields are not both Running; raw domain 128. | `inv_accepts_two_running`: omit slot 1 from `inv`. |
+| `inv_at_most_one_running` | `inv` is true exactly when the two life fields are not both Running; raw domain 128. | `inv_accepts_two_running`: replace `inv` with `true`. |
 | `config_rank_mapping` | Both rank formulas are correct for each `high0` value. | `rank0_wrong_high0_arm`: swap the `rank0` arms. |
 | `state_encoding_matches_truth_table` | From all four life bits and three config bits, `thread_of` equals a direct literal `Thread` with Free/Runnable/Blocked/Running truth-table results and all config fields preserved. | `life_of_maps_free_to_runnable`: map `00` to Runnable. |
 | `config_tag_mapping` | Both state descriptor tags equal their config inputs for all eight configs. | `tag1_reads_tag0`: map tag 1 from tag 0. |
@@ -296,10 +296,11 @@ and image claims remain as in VOS01 section 4.1 and VOS04 rule 8.
   `inv_impl`, init/step refinement, direct frames, operation closures, and
   actual R1/access/step/compiler-lowering review. No `valid()` full-table scan
   may be treated as free or hidden from Rule 5 accounting.
-* **D021 then D005:** D021's Warrant operation/result support and explicit
-  contract/adopter migration, followed by D005's lemma-kind support, remain
-  explicit gates before C02i generated implementation evidence. This contract
-  does not silently remove existing projection vocabulary or weaken those gates.
+* **D021a, D005, then D021b:** Warrant operation/result support (D021a),
+  lemma-kind support (D005), and then this contract's explicit adopter migration
+  (D021b) are explicit gates before C02i generated implementation evidence.
+  This contract does not silently remove existing projection vocabulary or
+  weaken those gates.
 * **D101 applicability:** if the production ghost image uses fixed enums and
   scalar fields rather than `Bytes`, document the reviewed inapplicability of
   the byte-array-builder gate. Do not silently remove it from the queue.

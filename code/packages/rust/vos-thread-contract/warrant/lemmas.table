@@ -4,7 +4,7 @@ lemmas-part 6efd308f6476b7774f61661c8837104d8ab811d0aa23620be1d8f3df11c99964
 config T 2
 variant Reply = Created(U8) | Changed | Unchanged | OutOfRange | InvalidTransition
 variant RunTarget = NoSlot | Slot(U8)
-lemma inv_at_most_one_running product 128 admitted 128 mutant inv mutant-part f1a8748cf1f61da5b84439efab25e232b5711c803c8c1ea07dbdbf4881c09952 failed 24
+lemma inv_at_most_one_running product 128 admitted 128 mutant inv mutant-part 38aae6540063389a92f79e4ae649d649f5ba800eb82f64dfcc6864464efcb5f1 failed 8
 lemma config_rank_mapping product 2 admitted 2 mutant rank0 mutant-part a1299cd85d1437d93d391a8c104366d794496afecbe56ad3a3447bc26fba95d1 failed 2
 lemma state_encoding_matches_truth_table product 128 admitted 128 mutant life_of mutant-part 8e35f04a0fb92ce9b6bd9571140a72a2a78533cc82cd6ee5aa19604e09ed45ce failed 56
 lemma config_tag_mapping product 8 admitted 8 mutant init_m mutant-part 3fb0f379e0dff12d265fd6e769eca76dba2a8c8cce5a7cbdce1474cf81e94e79 failed 4
@@ -13,7 +13,7 @@ lemma create_total_semantics product 32768 admitted 32768 mutant abs_create muta
 lemma create_direct_frame product 32768 admitted 32768 mutant abs_create mutant-part 8950d2b5b3f3c883f41de2cca899314f970104bb5f9d49009578c7e15ca12c72 failed 16
 lemma exit_total_semantics product 32768 admitted 32768 mutant abs_exit mutant-part dcc9c61c9a000f9036d51979d7dbcf4c92ccd3d30e697f836e7b2e38a8623efb failed 48
 lemma exit_direct_frame product 32768 admitted 32768 mutant abs_exit mutant-part f43bfff0c0fd9d6a687d1d913b73fb10c2524edb76516e32e7680e539d0a9bbe failed 128
-lemma block_total_semantics product 32768 admitted 32768 mutant abs_block mutant-part 264ee24842d0473d49260fd1db10b00f1ce1cc67914fd22827d9e5a87af38cc3 failed 64
+lemma block_total_semantics product 32768 admitted 32768 mutant abs_block mutant-part 1bf1fcce6dd4b6a28e30c54917ec4be6f0e130a4a67d5670eab97a1506f82d14 failed 48
 lemma block_direct_frame product 32768 admitted 32768 mutant abs_block mutant-part 4f5177b14b5348628f3b4c91ba037d67af8f014ea9e3da2fcc560e50acf50f3f failed 80
 lemma unblock_total_semantics product 32768 admitted 32768 mutant abs_unblock mutant-part dc34feaa7d587a4c78db2de9e38808e8cb3bee9e31c84febd3ff240e33e22ad5 failed 64
 lemma unblock_direct_frame product 32768 admitted 32768 mutant abs_unblock mutant-part 62b70e7f8acc5be058ac704bec7da7dc930d4074259629536f061e87557448f4 failed 48

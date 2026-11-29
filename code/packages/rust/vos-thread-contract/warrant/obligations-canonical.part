@@ -2,52 +2,52 @@
   -- All abstract binders retain the raw Bool product and use inv as a guard.
   claim canonical_alpha_build:
     forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
-      (inv_impl(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1))) and
-       alpha_w(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1))) ==
+      (inv_impl(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1))) and
+       alpha_w(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1))) ==
          thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)))
 
   claim canonical_roundtrip:
     forall s: Impl. (
-      inv_impl(s) => impl_build(alpha_w(s)) == s)
+      inv_impl(s) => build(alpha_w(s)) == s)
 
   claim canonical_init:
     forall high0: Bool, tag0: Bool, tag1: Bool. (
-      impl_init(Config(high0, tag0, tag1)) ==
-      impl_build(init_m(Config(high0, tag0, tag1))))
+      init(Config(high0, tag0, tag1)) ==
+      build(init_m(Config(high0, tag0, tag1))))
 
   claim canonical_create:
     forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
-      (impl_create(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
+      (create(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
          abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 and
-       impl_create(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
-         impl_build(abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
+       create(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
+         build(abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
   claim canonical_exit:
     forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
-      (impl_exit(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
+      (exit(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
          abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 and
-       impl_exit(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
-         impl_build(abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
+       exit(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
+         build(abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
   claim canonical_block:
     forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
-      (impl_block(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
+      (block(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
          abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 and
-       impl_block(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
-         impl_build(abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
+       block(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
+         build(abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
   claim canonical_unblock:
     forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
-      (impl_unblock(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
+      (unblock(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).0 ==
          abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 and
-       impl_unblock(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
-         impl_build(abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
+       unblock(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), id).1 ==
+         build(abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1)))
   claim canonical_run_no_slot:
     forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
-      (impl_run(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), NoSlot).0 ==
+      (run(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), NoSlot).0 ==
          abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).0 and
-       impl_run(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), NoSlot).1 ==
-         impl_build(abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1)))
+       run(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), NoSlot).1 ==
+         build(abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1)))
   claim canonical_run_slot:
     forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
-      (impl_run(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), Slot(id)).0 ==
+      (run(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), Slot(id)).0 ==
          abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).0 and
-       impl_run(impl_build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), Slot(id)).1 ==
-         impl_build(abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1)))
+       run(build(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)), Slot(id)).1 ==
+         build(abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1)))

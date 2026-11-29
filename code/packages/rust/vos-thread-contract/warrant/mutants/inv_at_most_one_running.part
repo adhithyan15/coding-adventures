@@ -1,1 +1,1 @@
-  model inv(s: Thread) -> Bool = not (s.life0 == Running)
+  model inv(s: Thread) -> Bool = true
