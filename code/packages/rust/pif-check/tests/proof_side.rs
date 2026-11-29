@@ -5,9 +5,9 @@ mod common;
 use common::*;
 use lean_kernel::pif::PifError;
 use pif_check::chain::{load_chain, LoadOptions};
-use pif_check::control::Role;
+use pif_check::control::{ChainEntry, Role};
 use pif_check::cte::goal_digest;
-use pif_check::goals::check_goals;
+use pif_check::goals::{aggregate, check_goals, CheckedGoal};
 use pif_check::registry::{Entry, Registry};
 use pif_check::resolver::Resolver;
 use pif_check::{CheckError, Digest};
@@ -75,6 +75,219 @@ fn simple_goal_digest() -> Digest {
         .constant(&lean_kernel::Name::from_dotted("Eq"), &[level]);
     let ty = env.store.apps(eq, &[bool_ty, true_val, true_val]);
     goal_digest(&env.store, ty).unwrap()
+}
+
+fn cli_args(tmp: &Tmp, chain: &str, signoff: &str) -> Vec<String> {
+    vec![
+        "--store".into(),
+        tmp.0.to_string_lossy().into_owned(),
+        "--chain".into(),
+        chain.into(),
+        "--signoff".into(),
+        signoff.into(),
+    ]
+}
+
+fn suffix_chain(files: &[ChainEntry]) -> String {
+    let mut out = String::from("pif-chain 1\n");
+    for file in files {
+        out.push_str(&format!(
+            "{} sha256:{}\n",
+            file.role.word(),
+            file.digest.hex()
+        ));
+    }
+    out
+}
+
+fn signoff_for(goal_id: &str, goal_digest: Digest, base_file: Digest, base_env: Digest) -> String {
+    let goals = [CheckedGoal {
+        claim_id: goal_id.into(),
+        theorem: lean_kernel::Name::from_dotted("Pif.proof_claim"),
+        digest: goal_digest,
+        listed: false,
+    }];
+    let aggregate = aggregate(&goals, &base_env);
+    format!(
+        "pif-signoff 1\nbase prelude sha256:{}\nbase-environment {}\ngoal {} {}\ngoals-sha256 {}\n",
+        base_file.hex(),
+        base_env.hex(),
+        goal_id,
+        goals[0].digest.hex(),
+        aggregate.hex()
+    )
+}
+
+fn json_string_field(json: &str, name: &str) -> String {
+    let prefix = format!("\"{name}\":\"");
+    json.split_once(&prefix)
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0
+        .to_string()
+}
+
+#[test]
+fn cli_loads_suffix_only_signoffs_reports_proof_digests_and_rejects_goal_injection() {
+    let tmp = Tmp::new();
+    let p = prelude();
+    let p_digest = tmp.store(&p);
+    let p_hex = p_digest.hex();
+    let first = proof_file(std::slice::from_ref(&p_hex), "Λ.lemma", None);
+    let first_digest = tmp.store(first.as_bytes());
+    let first_hex = first_digest.hex();
+    let second = proof_file(
+        &[p_hex.clone(), first_hex.clone()],
+        "Helper.final",
+        Some("Λ.lemma"),
+    );
+    let second_digest = tmp.store(second.as_bytes());
+    let second_hex = second_digest.hex();
+    let claim = claim_file(
+        &[p_hex.clone(), first_hex.clone(), second_hex.clone()],
+        "Pif.proof_claim",
+        "Helper.final",
+    );
+    let claim_digest = tmp.store(claim.as_bytes());
+    let files = [
+        ChainEntry {
+            role: Role::Proof,
+            digest: first_digest,
+        },
+        ChainEntry {
+            role: Role::Proof,
+            digest: second_digest,
+        },
+        ChainEntry {
+            role: Role::Claim,
+            digest: claim_digest,
+        },
+    ];
+    let chain_path = tmp.put("chain.txt", suffix_chain(&files).as_bytes());
+    let base_env = Digest::env_start().fold(&p_digest);
+    let signoff_text = signoff_for("proof.claim", simple_goal_digest(), p_digest, base_env);
+    let signoff_path = tmp.put("signoff.txt", signoff_text.as_bytes());
+    let args = cli_args(&tmp, &chain_path, &signoff_path);
+    let outcome = pif_check::cli::run(&args);
+    assert_eq!(outcome.code, 0, "{}", outcome.stdout);
+    assert!(outcome
+        .stdout
+        .contains(&format!("\"base_environment\":\"{}\"", base_env.hex())));
+    assert!(outcome.stdout.contains(&format!(
+        "\"goals_sha256\":\"{}\"",
+        aggregate(
+            &[CheckedGoal {
+                claim_id: "proof.claim".into(),
+                theorem: lean_kernel::Name::from_dotted("Pif.proof_claim"),
+                digest: simple_goal_digest(),
+                listed: false
+            }],
+            &base_env
+        )
+        .hex()
+    )));
+    let first_row = format!("\"role\":\"proof\",\"digest\":\"{}\"", first_digest.hex());
+    let second_row = format!("\"role\":\"proof\",\"digest\":\"{}\"", second_digest.hex());
+    assert!(outcome.stdout.find(&first_row).unwrap() < outcome.stdout.find(&second_row).unwrap());
+
+    // A different proof suffix preserves the signed base and goal aggregate, while its full
+    // environment digest changes. Sign-off verification is therefore bound to the base fold.
+    let changed_second = proof_file(
+        &[p_hex.clone(), first_hex.clone()],
+        "Helper.revised",
+        Some("Λ.lemma"),
+    );
+    let changed_second_digest = tmp.store(changed_second.as_bytes());
+    let changed_claim = claim_file(
+        &[p_hex, first_hex, changed_second_digest.hex()],
+        "Pif.proof_claim",
+        "Helper.revised",
+    );
+    let changed_claim_digest = tmp.store(changed_claim.as_bytes());
+    let changed_files = [
+        files[0],
+        ChainEntry {
+            role: Role::Proof,
+            digest: changed_second_digest,
+        },
+        ChainEntry {
+            role: Role::Claim,
+            digest: changed_claim_digest,
+        },
+    ];
+    let changed_chain_path = tmp.put("changed-chain.txt", suffix_chain(&changed_files).as_bytes());
+    let changed_outcome = pif_check::cli::run(&cli_args(&tmp, &changed_chain_path, &signoff_path));
+    assert_eq!(changed_outcome.code, 0, "{}", changed_outcome.stdout);
+    assert!(changed_outcome
+        .stdout
+        .contains(&format!("\"base_environment\":\"{}\"", base_env.hex())));
+    let aggregate_field = format!(
+        "\"goals_sha256\":\"{}\"",
+        aggregate(
+            &[CheckedGoal {
+                claim_id: "proof.claim".into(),
+                theorem: lean_kernel::Name::from_dotted("Pif.proof_claim"),
+                digest: simple_goal_digest(),
+                listed: false
+            }],
+            &base_env
+        )
+        .hex()
+    );
+    assert!(changed_outcome.stdout.contains(&aggregate_field));
+    assert_eq!(
+        json_string_field(&outcome.stdout, "base_environment"),
+        json_string_field(&changed_outcome.stdout, "base_environment")
+    );
+    assert_eq!(
+        json_string_field(&outcome.stdout, "goals_sha256"),
+        json_string_field(&changed_outcome.stdout, "goals_sha256")
+    );
+    assert_ne!(
+        json_string_field(&outcome.stdout, "environment"),
+        json_string_field(&changed_outcome.stdout, "environment")
+    );
+    assert!(changed_outcome
+        .stdout
+        .contains(&changed_second_digest.hex()));
+
+    let (p, first, second, injected_claim) = goal_injection_files();
+    let p_digest = tmp.store(&p);
+    let first_digest = tmp.store(first.as_bytes());
+    let second_digest = tmp.store(second.as_bytes());
+    let injected_digest = tmp.store(injected_claim.as_bytes());
+    let injected_files = [
+        ChainEntry {
+            role: Role::Proof,
+            digest: first_digest,
+        },
+        ChainEntry {
+            role: Role::Proof,
+            digest: second_digest,
+        },
+        ChainEntry {
+            role: Role::Claim,
+            digest: injected_digest,
+        },
+    ];
+    let injected_chain_path = tmp.put(
+        "injected-chain.txt",
+        suffix_chain(&injected_files).as_bytes(),
+    );
+    let injected_base = Digest::env_start().fold(&p_digest);
+    let injected_signoff = signoff_for("proof.mine", mine_goal_digest(), p_digest, injected_base);
+    let injected_signoff_path = tmp.put("injected-signoff.txt", injected_signoff.as_bytes());
+    let injected_outcome = pif_check::cli::run(&cli_args(
+        &tmp,
+        &injected_chain_path,
+        &injected_signoff_path,
+    ));
+    assert_eq!(injected_outcome.code, 1, "{}", injected_outcome.stdout);
+    assert!(injected_outcome
+        .stdout
+        .contains("\"error\":\"GoalConstantRedeclared\""));
 }
 
 #[test]
@@ -236,8 +449,7 @@ fn mine_goal_digest() -> Digest {
     goal_digest(&env.store, ty).unwrap()
 }
 
-#[test]
-fn actual_goal_constants_reject_redeclarations_in_the_first_proof_even_without_a_goals_list() {
+fn goal_injection_files() -> (Vec<u8>, String, String, String) {
     let p = prelude();
     let mut w = Writer::new("native", "proof 0.1").unwrap();
     w.import(&Digest::of(&p).hex()).unwrap();
@@ -276,6 +488,12 @@ fn actual_goal_constants_reject_redeclarations_in_the_first_proof_even_without_a
     w.goal("proof.mine", theorem, &mine_goal_digest().hex())
         .unwrap();
     let claim = w.to_text();
+    (p, first, second, claim)
+}
+
+#[test]
+fn actual_goal_constants_reject_redeclarations_in_the_first_proof_even_without_a_goals_list() {
+    let (p, first, second, claim) = goal_injection_files();
     let chain = [
         entry(Role::Prelude, &p),
         entry(Role::Proof, first.as_bytes()),

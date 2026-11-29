@@ -56,8 +56,8 @@ value cannot raise the default. Signed base files are excluded. The loader charg
 resolved unsigned file before PIF decoding, while the resolver independently enforces its
 per-file cap. This policy bounds the aggregate wire bytes accepted; because `Source::get` has
 already returned each file's buffer, it is not a hard aggregate I/O/heap, decoded-memory, or CPU
-limit. Broader resource limits are tracked under PIF-LIMIT-002. Proof-side loading remains
-guarded in this preparation slice.
+limit. Broader resource limits are tracked under PIF-LIMIT-002. The gate enables proof-side
+loading with this aggregate quota and the intrinsic proof and goal checks described above.
 
 The role fixes the reader's `FileClass`: prelude, adl, model and axioms are *reviewed* (R-NAM-3,
 ASCII names), a library is not, proof maps to `ProofSide`, and the claim gets the strictest rules.
