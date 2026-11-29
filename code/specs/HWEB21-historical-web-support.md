@@ -4,9 +4,11 @@ This map connects the historical profiles to their runnable library targets
 and to adjacent tools that can host later work. Read [HWEB00](HWEB00-historical-web.md)
 for the profile contract, then use the package links below to inspect an
 implementation. Eighteen independent libraries implement HWEB00's `http-0.9`
-and `html-tags-1992` profiles and replay the shared vectors. Their package
-READMEs identify the local verification route. The repository's layered
-validation guidance is [VER27](VER27-layered-validation-roadmap.md) and
+and `html-tags-1992` profiles and replay the shared vectors. A bounded Twig
+source implementation also covers HTTP/0.9 request and response operations
+under HWEB24. Package READMEs identify the local verification route. The
+repository's layered validation guidance is
+[VER27](VER27-layered-validation-roadmap.md) and
 [VER-BACKLOG](VER-BACKLOG.md); Python's bounded assurance contract is
 [HWEB01](HWEB01-historical-web-assurance.md).
 
@@ -14,8 +16,11 @@ validation guidance is [VER27](VER27-layered-validation-roadmap.md) and
 
 1. **1991 — HTTP/0.9.** The CERN description records a simple `GET` request
    line and a response body delimited by connection close. HWEB00 consumes and
-   emits request and completed-response bytes in memory.
+   emits request and completed-response bytes in memory. HWEB24 provides a
+   bounded pure Twig implementation executed through the Rust TwigVM; its
+   address and response-body limits are 256 bytes.
    [Original HTTP as defined in 1991](https://www.w3.org/Protocols/HTTP/AsImplemented.html)
+   [Twig source profile](HWEB24-http09-twig.md)
 2. **November 3, 1992 — HTML Tags archive.** The W3C history snapshot documents
    SGML-era HTML, including omitted list-item end tags. HWEB00's
    `html-tags-1992` profile implements its selected vocabulary and deterministic
