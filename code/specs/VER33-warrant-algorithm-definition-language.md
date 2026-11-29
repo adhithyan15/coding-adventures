@@ -1324,7 +1324,7 @@ report measured cost and K1 is scheduled** (Q3).
 | 1 | **Rust** | Front end exists; VER25c and KRN-015/016 are queued; gives the calibration |
 | 2 | decided after the measurement; candidates **Go** (static, panics only) and **OCaml** (the direct target) | needs measured cost and the K1 dependency |
 | later | Java, Kotlin, C# (separate semantics each), Swift, Dart, C, C++ (undefined behaviour and memory) | as above |
-| last | TypeScript, Python, Ruby, Lua, Perl, Elixir (dynamic) | type-confusion inside the semantics; **may stay at A0/A1 indefinitely**; **not early** |
+| last | TypeScript, Python, Ruby, Lua, Perl, Elixir (dynamic) | type-confusion inside the semantics; A0/A1 is an intermediate current limit, not the all-18-lane end goal; **not early** |
 
 ### 8.5 Fail closed
 
@@ -1627,7 +1627,9 @@ Requests to VER32:
 - That any rung above A0 exists for any package. A0 largely exists; A1 to A4 are a queue.
 - That `proved` is reachable for any lane: it is **blocked** on VER11a Q3 per lane, KRN-019 and the
   VER31 §6.2 amendment (9.2).
-- That a lane without a lifter ever gets one. Dynamic lanes may stay at A0/A1.
+- The current specification does not itself promise completion of every lane. The coordinator's
+  expanded roadmap end goal is generated packages and checkable evidence across all 18 lanes;
+  dynamic lanes currently remain the last and hardest lifter scope.
 - That generated code replaces anything, that it is independently verified, or that it is the
   fastest or smallest.
 - That the model is *right*: the signature says it is what a person meant, the proof says
@@ -1735,7 +1737,7 @@ sections 1 to 14 above is edited; this is the review-record note.
 | J1 | **ADL-006b drafted** as VER31 section 13.4 to 13.6: the section 6.2 cap on lane packages lifts per claim, by computation through the claim's own signed goal and the ordinary ladder (finding 12; `proved` stays unreachable for any lane until VER11a Q3 is decided for it); the A-rung is computed by the gate, never declared, printed beside the VER31 rung, and **A2 is never rendered as a package-level word containing "proved"** (1.5, Q7); the model-theorem category and link status come from VER32 Q8 and PIF-020 (13.3 there). Marked "proposed, pending owner signature" | 1.5, 9.2, 13; backlog ADL-006b | VER31 13.4, 13.5 |
 | J2 | **Resolved: VER31 cites CVM-170b for `solver-attested`, it does not copy it**, as the ADL-006b row says. VER31 13.6 carries a non-normative summary, and asks CVM-170b to read its `pif:sha256:` clause "as defined in VER31 13.2" so the scheme has one owner | VER34 6.6, 6.7; CVM-170b | VER31 13.6 |
 | J3 | **ADL-006a drafted** as data (VER13 section 10; `catalogue-v2.proposed.json`, `buckets-v2.proposed.json`): the ids 9.1 marks *new* that G-M1 opens or relies on are registered with a proposed bucket and closing route. The scheme `<pkg>.model.faithful` is instantiated as `gates.model.faithful` (VER32 9.2 pins the spelling), so **`logic_gates.model.faithful` is not registered**. `tcb.vcgen.claim-faithful` and `adl.wir-abi.faithful` are registered now although A1 and A3 open them, because ADL-006a and PIF-016a name them. Not registered here (G-M2 and later): `wir.semantics.lean-faithful`, `wir.typing.checker-guarantees`, `src.<lane>.lean-semantics.faithful`, `src.<lane>.subset-conformance`, `<lane>.backend.code-link`, `tcb.<lane>-toolchain.trusted`, `<pkg>.model.code-link` beyond the gates'; `tcb.bitblast.encoding-correct`, `tcb.symexec.engine-correct` and `tcb.drat.checker-correct` are already in the catalogue | 9.1; backlog ADL-006a | VER13 section 10 |
-| J4 | **G-M1 status (implemented, PRs pending).** Model file, 89-line goals list and claim file produced; 89 goals kernel-checked with empty footprints through `pif-check` with a **test-fixture** sign-off; vectors 1021/1021. G-M1's signature conditions are not yet met: ADL-005b/c and ADL-008a/b still gate it. Also remaining: the owner's signatures and the push queue | backlog G-M1 | warrant-adl shard |
+| J4 | **G-M1 status on 2026-11-25 (historical snapshot):** a model file, 89-line goals list and claim file were reported; 89 goals kernel-checked with empty footprints through `pif-check` with a **test-fixture** sign-off; vectors 1021/1021. This report describes that branch snapshot, not verified `main` state. The Warrant model source is now merged, but the ADL prelude, elaborator/goals pipeline and complete proof chain are not present on the inspected base. The fixture sign-off is not a cryptographic signature; required gate conditions and owner signatures remain release criteria | backlog G-M1 | warrant-adl shard |
 
 **Not applied, and why.** No bucket moved and no VER31 rule is in force before the owner signs
 VER31 section 13. ADL-006c1 to c3 (the gate code) wait for that signature.
@@ -1806,3 +1808,27 @@ is superseded in mechanism by the redesign and each finding stays a test case fo
 **New requests recorded.** VER32 3.9 gains `rules sha256` and `profile` sign-off lines and the
 `pif-rules 2` format. Backlog ADL-008d (`rejects P with E` as a source construct) and ADL-008e
 (totality as a gate condition) are added.
+
+### Second adversarial review, 2026-11-29
+
+This is a review record and backlog input, not a claim that the findings below are already
+closed. Follow-up work is tracked under the existing ADL rows in
+[the Warrant backlog shard](VER-BACKLOG.d/warrant-adl.md); do not treat a review note as release
+evidence.
+
+| Finding | Adversarial result | Required follow-up |
+|---|---|---|
+| S2-1 — A3-source package identity | A digest of one source string does not establish which package was shipped. A package may contain multiple members, an export surface, build-selected files, and toolchain/profile-dependent meaning. Comparing a source digest while resolving any of those from another tree can certify a different artifact. | **ADL-030 / VER33a:** bind canonical member paths and member bytes, the export map, and build profiles/toolchain to one actual shipped-artifact root. The same root must supply every input used for source lifting and the artifact claim. Specify path normalization, duplicate/case-collision handling where relevant, and fail-closed refusal for missing, extra, or unbound members. |
+| S2-2 — Partial results and execution status | `enc` is partial, but a refinement relation stated only as equality of outcomes can accidentally treat an unrepresentable model success as success, or leave stuck, still-running, and fuel-exhausted executions outside the comparison. Trap identity also needs to be tied to the exact allowed site: `warrant-ir` `lower.rs` currently collapses an `assert!` reason to `assertion failed`, losing the distinction the contract needs. | **ADL-020 / VER33b:** define a typed `Matches(modelResult, terminalStatus)` relation over both the model result and terminal execution status. It returns false for an unrepresentable successful result and for stuck, running, or exhausted execution. Accept only exact approved trap sites/messages; do not use a broad “some trap” match. Preserve identity through lowering and include a negative case for every non-approved trap. This is a blocker to the relevant G-M2 trap-identity claim until implemented. |
+| S2-3 — Sign-off chain and instantiated claims | VER32 E8 permits at most one model file and requires the claim file to be last in the signed base/proof-side sequence. VER33's cross-package discussion of extra models/lemmas can be read as allowing a foreign or longer base, or as composing claims without replaying them against their precise instantiated goals. The transitive assumption footprint must be visible for each accepted theorem. | **ADL-020.2 and composition dependency:** require same-base replay/rechecking, record each exact instantiated goal and its transitive assumption footprint, and refuse cycles or foreign bases until a separate specification defines them. Enforce VER32's exact role/order rules, including at most one model file and final claim-file position; do not confuse model-file count with the number of claim theorems. No extra cross-package model or lemma may silently extend the signed base. |
+| S2-4 — Program contracts beyond pure functions | The long-term algorithm-definition goal includes stateful programs and composable contracts. A relation about a return value alone does not establish the program's initial state, reachable states, post-state, frame/effect behavior, or rollback behavior. | **ADL-061 and composition rows:** define the initial-state and reachable-state relation, return plus post-state, frame/effect conditions, and rollback semantics before claiming program-level assurance. Composed contracts must retain exact transitive assumptions. Keep these out of the current pure-function profile until specified; sequence behind ADL-047, ADL-050/051 and G-M3a/b. |
+| S2-5 — Totality obligations through composition | VER33 5.5 includes both `.total` and `.mono` obligations for measure-defined functions, but a composed theorem can still omit a transitive callee's totality/monotonicity obligation if checks inspect only the directly named function. | **ADL-008e / ADL-020.2:** require both `.total` and `.mono` for every transitively used measure-defined function in the instantiated proof dependency closure; bind the exact obligations and assumption footprint to the checked goal. Refuse missing or cyclic dependencies. Keep this gate condition distinct from the result/status relation in S2-2. |
+
+**Disposition.** S2-1 belongs in the whole-unit/export/build-profile specification before an A3-source
+package claim. S2-2 belongs in the WIR ABI and refinement specification before G-M2 can claim
+identity-sensitive traps. S2-3 is a chain-composition constraint: exact goals and footprints must
+be checked on the same base, and cycles/foreign bases remain refused pending specification.
+S2-4 expands the future program scope but does not amend the current pure model semantics. S2-5
+requires transitive `.total` and `.mono` obligations for measure-defined dependencies. The backlog
+records these follow-ups; no signature, proof, or blocked release condition is inferred from this
+review record.

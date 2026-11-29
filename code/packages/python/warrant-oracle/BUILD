@@ -34,7 +34,10 @@ uv pip install -e ".[dev]" --quiet
 .venv/bin/python -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/logic-gates-basic-warrant-v2 --warrant ../../../specs/logic-gates-basic.warrant --profile ../../../specs/fixtures/logic-gates-basic-warrant-v2/corpus.profile --expect-generator warrant-corpus-gen@0.6.0
 # IND01 adopter (indian-music-theory): the committed indian-music-theory v2 fixture, pinned and profile-checked as above.
 .venv/bin/python -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/indian-music-theory-warrant-v2 --warrant ../../../specs/indian-music-theory.warrant --profile ../../../specs/fixtures/indian-music-theory-warrant-v2/corpus.profile --bindings ../../rust/indian-music-theory/evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
+# DAW-W11-D adopter (daw-timeline): the committed daw-timeline v2 fixture (774,234 cases), pinned and profile-checked as above.
+.venv/bin/python -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/daw-timeline-warrant-v2 --warrant ../../../specs/daw-timeline.warrant --profile ../../../specs/fixtures/daw-timeline-warrant-v2/corpus.profile --bindings ../../rust/daw-timeline/evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/ct-compare.warrant
+.venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/daw-timeline.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/gf256.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/wasm-leb128.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/logic-gates.warrant
