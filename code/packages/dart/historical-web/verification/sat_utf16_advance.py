@@ -92,7 +92,9 @@ class _Cnf:
         return "\n".join(lines) + "\n"
 
 
-def _classifier_miter(*, mutate_range: bool = False, mutate_prefix: bool = False) -> str:
+def _classifier_miter(
+    *, mutate_range: bool = False, mutate_prefix: bool = False
+) -> str:
     """Compare source-style ranges with an independent six-bit prefix mask."""
     cnf = _Cnf()
     unit = [cnf.var() for _ in range(16)]
