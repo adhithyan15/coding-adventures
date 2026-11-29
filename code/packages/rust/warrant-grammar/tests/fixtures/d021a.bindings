@@ -1,0 +1,16 @@
+package d021a_subject
+revision 0.0.0
+spec code/packages/rust/warrant-grammar/tests/fixtures/d021a.warrant
+output code/packages/rust/warrant-grammar/tests/generated/d021a_evidence.rs
+seed 0x44303231415f5446
+property_cases 32
+fuzz_iterations 32
+negctl_fuzz_iterations 32
+exhaustive_budget 400000
+enum State path=d021a_subject::State ctors=Idle,Ready(value:i16,count:u16)
+struct Cell path=d021a_subject::Cell fields=flag:bool,first:i16,last:i16
+op init export=init ret=(bool,usize) faults=off-by-one-consumed
+op variant_step export=variant_step args=State ret=(bool,State) faults=tuple1-wrong-ctor,drop-state-update
+op parse export=parse args=bool ret=(State,bool) faults=tuple0-wrong-ctor
+op cell_step export=cell_step args=Cell ret=(bool,Cell) faults=tuple1-field-zero,tuple1-field-flip,tuple1-bool-field-flip,tuple1-field-flip-last,tuple1-record-change
+op record_step export=record_step args=Cell ret=Cell faults=record-change

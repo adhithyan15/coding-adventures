@@ -1000,9 +1000,41 @@ fn parse_plan_and_validate_plan_are_pure() {
     let faults = [("f".to_string(), vec!["field-zero".to_string()])]
         .into_iter()
         .collect();
-    let v = validate_plan(&e[..1], &faults, &["c1".to_string()], &[], &[], &[]);
+    let v = validate_plan(&e[..1], &faults, &["c1".to_string()], &[], &[], &[], &[]);
     assert!(v.is_empty(), "{v:?}");
-    assert!(!validate_plan(&[], &faults, &[], &[], &[], &[]).is_empty());
+    assert!(!validate_plan(&[], &faults, &[], &[], &[], &[], &[]).is_empty());
+}
+
+#[test]
+fn d021_faults_require_exact_attacked_pair_and_direct_claim_or_example_call() {
+    use vos_link::build_gen::{canonical_build, parse_plan, validate_plan};
+    let faults = [("step".to_string(), vec!["tuple1-field-flip".to_string()])].into_iter().collect();
+    let claims = vec!["c".to_string()];
+    let examples = vec!["e".to_string()];
+    let claim_calls = vec![("c".to_string(), vec!["step".to_string()])];
+    let example_calls = vec![("e".to_string(), vec!["step".to_string()])];
+    let (good, problems) = parse_plan("exhaustive/c tuple1-field-flip attack=step\nexample/e tuple1-field-flip attack=step\n");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(validate_plan(&good, &faults, &claims, &examples, &claim_calls, &example_calls, &[]).is_empty());
+    let (_, no_attack) = parse_plan("exhaustive/c tuple1-field-flip\n");
+    assert!(no_attack.iter().any(|p| p.contains("requires `attack=<op>`")), "{no_attack:?}");
+    let (_, wrong_fault) = parse_plan("exhaustive/c field-zero attack=step\n");
+    assert!(wrong_fault.iter().any(|p| p.contains("does not take `attack=<op>`")), "{wrong_fault:?}");
+    let wrong_pair = validate_plan(&good[..1], &faults, &claims, &examples, &[], &example_calls, &[]);
+    assert!(wrong_pair.iter().any(|p| p.contains("does not directly call attacked operation")), "{wrong_pair:?}");
+    let wrong_op_faults = [("other".to_string(), vec!["tuple1-field-flip".to_string()])].into_iter().collect();
+    let wrong_op = validate_plan(&good[..1], &wrong_op_faults, &claims, &examples, &claim_calls, &[], &[]);
+    assert!(wrong_op.iter().any(|p| p.contains("names no operation that lists")), "{wrong_op:?}");
+    assert!(wrong_op.iter().any(|p| p.contains("no entry attacks `tuple1-field-flip` on operation `other`")), "{wrong_op:?}");
+    let gen = GenInputs { krate: "vos-d021-fixture".into(), document_module: "d021_fixture".into(),
+        features: vec!["ghost".into()], floor: 95, excused: vec![], plan: vec![good[0].clone()],
+        claims, examples, faults, calls: claim_calls, example_calls, property_cases: 32, fuzz_iterations: 32 };
+    let unix = canonical_build(&gen, false);
+    let windows = canonical_build(&gen, true);
+    assert!(unix.contains("WARRANT_EVIDENCE_FAULT=tuple1-field-flip WARRANT_EVIDENCE_ATTACK=step WARRANT_EVIDENCE_FILTER=/exhaustive/c python3"), "{unix}");
+    assert!(windows.contains("set WARRANT_EVIDENCE_FAULT=tuple1-field-flip&& set WARRANT_EVIDENCE_ATTACK=step&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c&& python"), "{windows}");
+    assert!(unix.contains("--expect-failure-id warrant/d021_fixture/exhaustive/c"));
+    assert!(windows.contains("--expect-failure-id warrant/d021_fixture/exhaustive/c"));
 }
 
 #[test]
@@ -1600,6 +1632,7 @@ fn m1_every_interpolated_value_is_checked_in_one_place() {
         examples: vec![],
         faults: Default::default(),
         calls: vec![],
+        example_calls: vec![],
         property_cases: 4096,
         fuzz_iterations: 5000,
     };
@@ -1824,12 +1857,12 @@ fn m3_a_claim_whose_faults_are_all_excused_is_exempt() {
         id: "m/negctl/exhaustive/g/field-flip".into(),
         reason: "VOS-D098".into(),
     }];
-    let none = validate_plan(&plan, &faults, &claims, &[], &calls, &[]);
+    let none = validate_plan(&plan, &faults, &claims, &[], &calls, &[], &[]);
     assert!(
         none.iter().any(|m| m.contains("claim `k` calls")),
         "{none:?}"
     );
-    let some = validate_plan(&plan, &faults, &claims, &[], &calls, &excused);
+    let some = validate_plan(&plan, &faults, &claims, &[], &calls, &[], &excused);
     assert!(
         !some.iter().any(|m| m.contains("claim `k` calls")),
         "{some:?}"

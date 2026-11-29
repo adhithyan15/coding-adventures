@@ -733,6 +733,19 @@ fn claim_calls_walks_the_parsed_body_so_strings_and_comments_hide_nothing() {
     assert_eq!(got[2].1, ["unused", "dispatch", "insert"]);
 }
 
+#[test]
+fn example_calls_walk_the_parsed_body() {
+    let doc = "warrant t v1\n  example e1:\n    op(1) == 1\n  example e2:\n    true -- op(2)\n";
+    let got = vos_manifest::warrant::example_calls(doc, &["op".to_string()]).unwrap();
+    assert_eq!(
+        got,
+        [
+            ("e1".to_string(), vec!["op".to_string()]),
+            ("e2".to_string(), vec![])
+        ]
+    );
+}
+
 // ---------------------------------------------------------------------------
 // declarations_of_block (VOS-039b-1): kinds, names and spans IN THE BLOCK
 // ---------------------------------------------------------------------------

@@ -35,7 +35,7 @@ use crate::binding::{
     is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
     EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
 };
-use crate::checker::{CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot};
+use crate::checker::{CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType};
 use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
 use crate::codegen::{
     find_all_operations_in_expr, find_operation_in_expr, hex_decode, CodegenError, CodegenErrorKind,
@@ -1294,6 +1294,20 @@ const WXA_FAULTS: &[(&str, &str)] = &[
     // VOS-039c: `field-flip` aimed at the LAST numeric field, so the oracle
     // register of an `-any` (the last field of `Impl`) can be corrupted.
     ("field-flip-last", "FieldFlipLast"),
+    ("tuple0-wrong-ctor", "Tuple0WrongCtor"),
+    ("tuple1-wrong-ctor", "Tuple1WrongCtor"),
+    ("tuple1-field-zero", "Tuple1FieldZero"),
+    ("tuple1-field-flip", "Tuple1FieldFlip"),
+    ("tuple1-bool-field-flip", "Tuple1BoolFieldFlip"),
+    ("tuple1-field-flip-last", "Tuple1FieldFlipLast"),
+    ("record-change", "RecordChange"),
+    ("tuple1-record-change", "Tuple1RecordChange"),
+    ("drop-state-update", "DropStateUpdate"),
+];
+const D021_FAULTS: &[&str] = &[
+    "tuple0-wrong-ctor", "tuple1-wrong-ctor", "tuple1-field-zero", "tuple1-field-flip",
+    "tuple1-bool-field-flip", "tuple1-field-flip-last", "record-change",
+    "tuple1-record-change", "drop-state-update",
 ];
 
 /// Faults for an operation whose result is a byte string (a digest, a codec
@@ -2476,8 +2490,56 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
 /// variants are mapped to Warrant cases instead.  Every fault of the binding is
 /// a rewrite of the final value and is checked, at generation, to apply to the
 /// declared result type (W0701 otherwise).
+#[derive(Clone, Copy)]
+enum RecordChange { Bool, Numeric, Variant }
+
+fn first_value_expr(t: &Ty, depth: usize) -> Option<String> {
+    if depth > 64 { return None; }
+    Some(match t {
+        Ty::Bool => "V::Bool(false)".to_string(),
+        Ty::Nat | Ty::NatCount => "V::Int(0)".to_string(),
+        Ty::Fx(f) | Ty::FxEdge(f) => format!("V::Fixed(F::{}, F::{}.min())", f.name(), f.name()),
+        Ty::Data { name, ctors, record: false } if !ctors.is_empty() => {
+            let (ctor, fields) = &ctors[0];
+            let args = fields.iter().map(|f| first_value_expr(f, depth + 1)).collect::<Option<Vec<_>>>()?;
+            format!("V::Con(\"{name}\", 0, \"{ctor}\", vec![{}])", args.join(", "))
+        }
+        _ => return None,
+    })
+}
+
+fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
+    let Ty::Data { name, ctors, record: false } = t else { return None };
+    if ctors.len() < 2 { return None; }
+    ctors.iter().enumerate().map(|(i, (ctor, fields))| {
+        let args = fields.iter().map(|f| first_value_expr(f, 0)).collect::<Option<Vec<_>>>()?;
+        Some(format!("V::Con(\"{name}\", {i}, \"{ctor}\", vec![{}])", args.join(", ")))
+    }).collect()
+}
+
+fn fault_source_values(t: &Ty) -> String { predecessor_values(t).unwrap_or_default().join(", ") }
+
+fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
+    let Ty::Data { ctors, record: true, .. } = t else { return None };
+    let [(_, fields)] = ctors.as_slice() else { return None };
+    for (i, field) in fields.iter().enumerate() {
+        if matches!(field, Ty::Bool) { return Some((i, RecordChange::Bool, Vec::new())); }
+        if is_numeric(field) { return Some((i, RecordChange::Numeric, Vec::new())); }
+        if matches!(field, Ty::Data { record: false, ctors, .. } if ctors.len() >= 2) {
+            return Some((i, RecordChange::Variant, predecessor_values(field)?));
+        }
+    }
+    None
+}
+
+fn drop_state_update_applies(checked_op: Option<&CheckedOp>) -> bool {
+    checked_op.is_some_and(|checked| matches!((&checked.return_type, checked.params.first()),
+        (CheckedType::Tuple(cs), Some((_, first))) if cs.len() == 2 && first == &cs[1]))
+}
+
 fn composite_adapter<'a>(
     op: &OpDecl<'a>,
+    checked_op: Option<&CheckedOp>,
     env: &TyEnv<'a>,
     export: &str,
     err_case: Option<&str>,
@@ -2536,6 +2598,14 @@ fn composite_adapter<'a>(
     };
     for f in faults {
         let ok = match f.as_str() {
+            "tuple0-wrong-ctor" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[0]).is_some()),
+            "tuple1-wrong-ctor" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some()),
+            "tuple1-field-zero" | "tuple1-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric))),
+            "tuple1-bool-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bool)))),
+            "tuple1-field-flip-last" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().filter(|t| is_numeric(t)).count() >= 2)),
+            "record-change" => record_change(&full).is_some(),
+            "tuple1-record-change" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && record_change(&cs[1]).is_some()),
+            "drop-state-update" => drop_state_update_applies(checked_op),
             "drop-consumed" | "off-by-one-consumed" => {
                 matches!(&core, Ty::Tuple(cs) if cs.len() >= 2 && is_numeric(&cs[1]))
             }
@@ -2723,6 +2793,25 @@ fn composite_adapter<'a>(
             "field-flip-last" => "fault_field_flip_last(v)".to_string(),
             "off-by-one-consumed" => "fault_off_by_one_consumed(v)".to_string(),
             "wrong-ctor" => format!("fault_wrong_ctor(v, {})", core.rust()),
+            "tuple0-wrong-ctor" | "tuple1-wrong-ctor" => {
+                let i = if f == "tuple0-wrong-ctor" { 0 } else { 1 };
+                let Ty::Tuple(cs) = &full else { unreachable!("validated tuple fault") };
+                format!("fault_tuple_wrong_ctor(v, {i}, &[{}])", fault_source_values(&cs[i]))
+            }
+            "tuple1-field-zero" => "fault_tuple_component(v, 1, fault_field_zero)".to_string(),
+            "tuple1-field-flip" => "fault_tuple_component(v, 1, fault_field_flip)".to_string(),
+            "tuple1-bool-field-flip" => "fault_tuple_bool_field_flip(v)".to_string(),
+            "tuple1-field-flip-last" => "fault_tuple_component(v, 1, fault_field_flip_last)".to_string(),
+            "drop-state-update" => "fault_drop_state_update(v, args[0].clone())".to_string(),
+            "record-change" | "tuple1-record-change" => {
+                let (t, component) = if f == "record-change" { (&full, "None") } else {
+                    let Ty::Tuple(cs) = &full else { unreachable!("validated tuple fault") };
+                    (&cs[1], "Some(1)")
+                };
+                let (field, mode, values) = record_change(t).expect("validated record-change shape");
+                let mode = match mode { RecordChange::Bool => 0, RecordChange::Numeric => 1, RecordChange::Variant => 2 };
+                format!("fault_record_change(v, {component}, {field}, {mode}, &[{}])", values.join(", "))
+            }
             "ok-as-err" => format!("fault_ok_as_err(v, \"{}\")", cases[0]),
             _ => continue,
         };
@@ -3184,7 +3273,7 @@ pub fn compile_rust_evidence_harness_with_tables(
             span: e.span,
         }
     })?;
-    generate_evidence_harness_with_tables(file, &bindings.manifest, options, tables)
+    generate_evidence_harness_with_tables_checked(file, &bindings.manifest, options, tables, Some(checked))
 }
 
 /// [`compile_rust_evidence_harness`] without the binding/contract validation
@@ -3204,6 +3293,16 @@ pub fn generate_evidence_harness_with_tables(
     manifest: &BindingManifest,
     options: &EvidenceOptions,
     table_set: &TableSet<'_>,
+) -> Result<String, CodegenError> {
+    generate_evidence_harness_with_tables_checked(file, manifest, options, table_set, None)
+}
+
+fn generate_evidence_harness_with_tables_checked(
+    file: &WarrantFile<'_>,
+    manifest: &BindingManifest,
+    options: &EvidenceOptions,
+    table_set: &TableSet<'_>,
+    checked: Option<&CheckedWarrantModule>,
 ) -> Result<String, CodegenError> {
     // Everything spliced into generated Rust source as code must be an
     // identifier; the spec path lands inside a string literal and must not be
@@ -3978,6 +4077,9 @@ pub fn generate_evidence_harness_with_tables(
                     op.span,
                 ));
             }
+            if D021_FAULTS.contains(&f.as_str()) && shape != Shape::Composite {
+                return Err(unsupported(format!("fault `{f}` of operation `{}` needs a composite-adapter operation", op.name), op.span));
+            }
         }
         let empty = BTreeSet::new();
         let err_case = binding.error_normalization.as_ref().map(|n| n.error_case.as_str());
@@ -4055,6 +4157,7 @@ pub fn generate_evidence_harness_with_tables(
             }
             adapters.push_str(&composite_adapter(
                 op,
+                checked.and_then(|module| module.operations.get(op.name)),
                 &env,
                 export,
                 err_case,
@@ -4433,7 +4536,18 @@ pub fn generate_evidence_harness_with_tables(
         features.insert("fieldflip");
         features.insert("fieldfliphelper");
     }
-    if used_faults.contains("field-flip") || used_faults.contains("bool-field-flip") {
+    if D021_FAULTS.iter().any(|fault| used_faults.contains(*fault)) {
+        features.insert("tuplefaults");
+        if used_faults.contains("tuple1-field-flip") {
+            features.insert("fieldfliphelper");
+        }
+        if used_faults.contains("tuple1-field-flip-last") {
+            features.insert("lastflip");
+        }
+    }
+    if used_faults.contains("field-flip") || used_faults.contains("bool-field-flip")
+        || D021_FAULTS.iter().any(|fault| used_faults.contains(*fault))
+    {
         // `fieldflip` is the shared, existing targeted-sabotage infrastructure.
         // Keep its rendered source unchanged for legacy adopters; the numeric
         // helper itself is separately gated above.
@@ -4689,5 +4803,25 @@ mod type_mentions_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod d021a_type_tests {
+    use super::drop_state_update_applies;
+    use crate::checker::{CheckedOp, Type};
+    fn op(arg: Type, state: Type) -> CheckedOp {
+        CheckedOp { name: "step".into(), static_params: vec![], params: vec![("s".into(), arg)],
+            return_type: Type::Tuple(vec![Type::Bool, state]), is_fresh: false, span: (0, 0) }
+    }
+    #[test]
+    fn drop_state_update_uses_exact_resolved_type_identity() {
+        let state = Type::Adt("Cell".into());
+        assert!(drop_state_update_applies(Some(&op(state.clone(), state.clone()))));
+        assert!(!drop_state_update_applies(Some(&op(Type::Adt("Other".into()), Type::Adt("Cell".into())))));
+        assert!(drop_state_update_applies(Some(&op(Type::U8, Type::U8))));
+        assert!(!drop_state_update_applies(Some(&op(Type::Nat, Type::U8))));
+        assert!(drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "Failure".into()), Type::Result(Box::new(Type::Bool), "Failure".into())))));
+        assert!(!drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "FailureA".into()), Type::Result(Box::new(Type::Bool), "FailureB".into())))));
     }
 }
