@@ -333,6 +333,7 @@ class Hang(unittest.TestCase):
         self.assertIsNone(launch)
         self.assertFalse(timed_out)
 
+
     def test_partial_output_appears_exactly_once_after_a_timeout(self):
         code = (
             "import time\n"
@@ -473,6 +474,25 @@ class Hang(unittest.TestCase):
         self.assertNotEqual(code, 0)
         _, _, _, _, timed_out = negctl.run_command(child("pass"), 30)
         self.assertFalse(timed_out)
+
+
+class WorkflowIntegration(unittest.TestCase):
+    """The Windows workflow runs this suite for the package that owns it."""
+
+    def test_ci_windows_hook_is_narrow_and_invokes_this_suite(self):
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        workflow = (repo / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        start = workflow.index("- name: Test Warrant negative-control wrapper on Windows")
+        end = workflow.find("\n      - name:", start + 1)
+        step = workflow[start : end if end >= 0 else None]
+        self.assertIn("if: runner.os == 'Windows'", step)
+        self.assertIn("full_build", step)
+        self.assertIn("affected_packages", step)
+        self.assertIn("rust/warrant-grammar", step)
+        self.assertIn("python -m unittest discover -s code/scripts/tests", step)
+        self.assertIn("test_warrant_negctl.py", step)
 
 
 if __name__ == "__main__":
