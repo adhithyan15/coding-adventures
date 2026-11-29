@@ -287,7 +287,8 @@ The firmware main loop is transport-driven:
 loop:
   poll transport for complete frame
   if frame available:
-    decode protocol frame
+    decode protocol frame and validate CRC
+    admit only a nonzero-ID host request before dispatch
     dispatch message
     send response
 
@@ -297,7 +298,10 @@ loop:
 ```
 
 Boards without background execution can run only foreground programs and return
-`UnsupportedCapability` or `BoardBusy` for background requests.
+`UnsupportedCapability` or `BoardBusy` for background requests. The board
+request admission check rejects zero request IDs, response-direction flags, and
+known board-to-host message tags before command dispatch, with no response frame
+and no protocol or VM state changes.
 
 ## Instruction Budget
 
