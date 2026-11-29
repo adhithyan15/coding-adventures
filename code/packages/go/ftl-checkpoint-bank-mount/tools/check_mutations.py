@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "mount.go"
@@ -32,6 +32,7 @@ CASES = [
 def run(test: str, marker: str, clean: bool) -> None:
     result = subprocess.run(
         [GO, "test", "-v", "-count=1", "-run", f"^{test}$", "./..."],
+        check=False,
         cwd=ROOT,
         text=True,
         stdout=subprocess.PIPE,
