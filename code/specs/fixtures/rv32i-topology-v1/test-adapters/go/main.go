@@ -21,6 +21,7 @@ import (
 )
 
 const canonicalFixtureSHA256 = "b7505044a95610ebbd0f07482b9e4bb267f0c14f0bcf65a840963102cb3e6b22"
+const canonicalFixtureBytes = 2414
 
 type fixture struct {
 	Schema                  string             `json:"schema"`
@@ -61,6 +62,13 @@ type stageConfig struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--check-bounded-fixture-read" {
+		if err := checkBoundedFixtureRead(); err != nil {
+			fatalf("bounded fixture read check: %v", err)
+		}
+		fmt.Println("topology fixture read limit: exact, truncated, and oversized cases passed")
+		return
+	}
 	root := "../../../.."
 	if len(os.Args) == 3 && os.Args[1] == "-repo-root" {
 		root = os.Args[2]
@@ -74,7 +82,7 @@ func main() {
 
 func replay(root string) error {
 	path := filepath.Join(root, "code", "specs", "fixtures", "rv32i-topology-v1", "input.json")
-	data, err := os.ReadFile(path)
+	data, err := readCanonicalFixture(path)
 	if err != nil {
 		return fmt.Errorf("read topology fixture: %w", err)
 	}
@@ -128,6 +136,55 @@ func replay(root string) error {
 		}
 		fmt.Printf("PASS %s: cycles=%d retired=%d PCs=%v\n", topology.ID,
 			topology.ExpectedTotalCycles, len(in.ExpectedRetiredPCs), in.ExpectedRetiredPCs)
+	}
+	return nil
+}
+
+// readCanonicalFixture places a hard allocation bound before parsing or hashing.
+// The byte count is part of the reviewed fixture identity and SHA-256 check.
+func readCanonicalFixture(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, canonicalFixtureBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) != canonicalFixtureBytes {
+		return nil, fmt.Errorf("fixture byte length %d, want %d", len(data), canonicalFixtureBytes)
+	}
+	return data, nil
+}
+
+func checkBoundedFixtureRead() error {
+	directory, err := os.MkdirTemp("", "rv32i-topology-read-limit-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(directory)
+	path := filepath.Join(directory, "input.json")
+	for _, test := range []struct {
+		name string
+		size int
+		want bool
+	}{
+		{name: "exact", size: canonicalFixtureBytes, want: true},
+		{name: "truncated", size: canonicalFixtureBytes - 1},
+		{name: "oversized", size: canonicalFixtureBytes + 1},
+	} {
+		if err := os.WriteFile(path, bytes.Repeat([]byte{'x'}, test.size), 0o600); err != nil {
+			return fmt.Errorf("write %s sample: %w", test.name, err)
+		}
+		data, err := readCanonicalFixture(path)
+		if test.want {
+			if err != nil || len(data) != canonicalFixtureBytes {
+				return fmt.Errorf("exact sample returned %d bytes, %v", len(data), err)
+			}
+		} else if err == nil {
+			return fmt.Errorf("%s sample was accepted", test.name)
+		}
 	}
 	return nil
 }
