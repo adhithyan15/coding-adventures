@@ -6465,12 +6465,12 @@ jobs:
       # plus this PR's modest additions) while still turning a real hang into
       # a fast, loud CI failure instead of an hours-long silent stall.
       #
-      # Why the Windows step uses the full 360-minute job window: attempt 3
-      # reached the 300-minute step cap with lang-aot still running and four
-      # affected packages left, after roughly 20 minutes of setup. Linux and
-      # macOS completed the same plan in ~255-261 minutes. The job-level
-      # 360-minute timeout remains the hard ceiling; other runners retain the
-      # 300-minute step cap.
+      # Why the Windows step timeout is set to 360: attempt 3 reached the
+      # 300-minute step cap with lang-aot still running and four affected
+      # packages left, after about 22 minutes of setup. The job's 360-minute
+      # default is still the hard ceiling, so the step has about 338 minutes
+      # available in that run. Linux and macOS completed the same plan in
+      # ~255-261 minutes. Other runners retain the 300-minute step cap.
       - name: Build and test affected packages
         if: needs.detect.outputs.full_build != 'true' && (runner.os != 'Windows' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         timeout-minutes: ${{ matrix.os == 'windows-2025' && 360 || 300 }}
