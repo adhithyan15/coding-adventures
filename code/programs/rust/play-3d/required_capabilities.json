@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-3d",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "bounded scripted or interactive command lines from standard input",
+      "justification": "Reads bounded input command lines in --scripted or interactive modes with hard byte and retry limits."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "process stdout and stderr",
+      "justification": "Writes bounded ASCII viewports, deterministic telemetry summaries, help text, and typed error diagnostics while handling BrokenPipe cleanly."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "explicit --replay-stream WCIS v1 or --replay-fdr GFDR v1 file path",
+      "justification": "Reads a bounded WCIS v1 input stream or GFDR v1 black-box recording file when explicitly requested by the user."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "explicit --record-stream WCIS v1 or --record-fdr GFDR v1 file path",
+      "justification": "Writes a bounded WCIS v1 input stream or GFDR v1 black-box recording file when explicitly requested by the user."
+    },
+    {
+      "category": "ui",
+      "action": "present",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Optionally creates a platform presentation host window when --mode window is selected on Windows or macOS."
+    }
+  ],
+  "justification": "Playable Shell 3 host executables integrating deterministic Labyrinth 3D and 6-DOF Flight Simulator cores with bounded CLI, WCIS/GFDR stream I/O, ASCII rendering via paint-vm-ascii and luminance downsampling, RGBA software framebuffers, and optional native window presentation."
+}
