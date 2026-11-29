@@ -272,6 +272,12 @@ pub struct Handle {
 Generation counters prevent stale handles from accidentally controlling a newly
 opened resource in the same slot.
 
+Because the generation field is eight bits, that protection does not establish
+identity across an unbounded number of slot reuses. `RESET_VM` clears the VM
+stack and advances generations once for the cleanup attempt, but residual stack
+aliases across repeated explicit close/reopen cycles require a separate
+lifecycle guarantee.
+
 When a program ends:
 
 - Interactive runs close non-persistent handles unless `keep_handles_after_run`
