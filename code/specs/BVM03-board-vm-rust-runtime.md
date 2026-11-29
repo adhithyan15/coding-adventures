@@ -289,6 +289,11 @@ the first failure. A failed reset must not be acknowledged as STOPPED, start a
 new run, or request a bootloader reboot. A later reset may retry retained
 resources; successful closes are never repeated.
 
+The short-lived UDP socket used by `network.dns.exchange_udp` is also runtime
+owned until its close succeeds. If DNS I/O and socket close both fail, the I/O
+error is reported first while the socket remains in cleanup custody; retry and
+fallback attempts stop until a successful reset releases it.
+
 The `BoardHal` close contract is that `Ok(())` means the resource is released
 and `Err(_)` means the resource remains owned by the HAL and can be retried.
 GPIO and TCP/UDP socket handles have matching close operations. The current
