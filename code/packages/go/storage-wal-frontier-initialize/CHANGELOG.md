@@ -1,0 +1,1 @@
+- Add the first banked WAL bootstrap across Resetting, four frontier copies, and Ready, with restart-safe receipts.
