@@ -506,6 +506,27 @@ class WorkflowIntegration(unittest.TestCase):
         self.assertIn("timeout-minutes:", step)
         self.assertIn("needs.detect.outputs.run_build_windows_recipes == 'true'", step)
 
+    def test_affected_package_build_prunes_leaf_outputs_without_full_build(self):
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        workflow = (repo / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        start = workflow.index("- name: Build and test affected packages")
+        end = workflow.find("\n      - name:", start + 1)
+        step = workflow[start : end if end >= 0 else None]
+        self.assertIn("if: needs.detect.outputs.full_build != 'true'", step)
+        self.assertIn("PLAN_FLAG", step)
+        self.assertIn("-validate-build-files", step)
+        self.assertIn("-clippy", step)
+        self.assertIn("-prune-leaf-targets", step)
+        self.assertIn("-language all", step)
+        self.assertNotIn("-force", step)
+        # The exact same package-local leaf pruning remains enabled on full builds.
+        full_start = workflow.index("- name: Full build on main merge")
+        full_end = workflow.find("\n      - name:", full_start + 1)
+        full_step = workflow[full_start : full_end if full_end >= 0 else None]
+        self.assertIn("-prune-leaf-targets", full_step)
+
 
 if __name__ == "__main__":
     unittest.main()

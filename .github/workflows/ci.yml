@@ -6508,6 +6508,7 @@ jobs:
             $PLAN_FLAG \
             -validate-build-files \
             -clippy \
+            -prune-leaf-targets \
             -language all
 
       # ── Force full build on main ──────────────────────────────
