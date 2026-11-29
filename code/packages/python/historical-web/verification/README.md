@@ -40,9 +40,11 @@ HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verifi
 HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_html2_document_shell.py
 ```
 
-The runner pins the parser module, HWEB00 decoder/tree module, and package
-export hashes listed by the script. It checks 19 fixed and 5 symbolic bounded
-Go CDCL queries plus all 64 optional-shell-tag combinations. Its public API
+The runner pins the parser module and HWEB00 decoder/tree module by hash. It
+checks that the package's public parser name is the exact function object from
+the pinned parser module, so unrelated additions to `__init__.py` do not
+invalidate the receipt. It checks 19 fixed and 5 symbolic bounded Go CDCL
+queries plus all 64 optional-shell-tag combinations. Its public API
 replay checks 80 exact cases: eight ordinary semantics, 64 tag combinations,
 seven refusals, and one wrong-type input. This is bounded structural and finite
 source-linked conformance evidence, not a general SGML proof.

@@ -47,7 +47,6 @@ SOURCE_SHA256 = {
     "html_tags_1992.py": (
         "81b39d2bc46f1917634559f2adbac7eb8fee77e94a83d38e79a4ec8fbcb3634d"
     ),
-    "__init__.py": ("d6b59177996ba80f3b28650af74d52b14d7703c085923915a941ea7cced87a60"),
 }
 
 
@@ -247,7 +246,17 @@ def _replay_public_api() -> int:
                 f"expected {expected_sha}, got {actual_sha}"
             )
     sys.path.insert(0, str(package / "src"))
-    from historical_web import Element, parse_html2_document_shell_1995
+    import historical_web
+    from historical_web import Element
+    from historical_web.html2_document_shell_1995 import (
+        parse_html2_document_shell_1995 as module_parser,
+    )
+
+    parse_html2_document_shell_1995 = historical_web.parse_html2_document_shell_1995
+    if parse_html2_document_shell_1995 is not module_parser:
+        raise RuntimeError(
+            "HWEB28 package parser export is not its pinned module function"
+        )
 
     def expected(title: str | None, body: str | None) -> list[Element]:
         title_node = Element("title", children=[] if title is None else [title])
