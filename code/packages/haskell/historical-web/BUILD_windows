@@ -1,0 +1,2 @@
+REM # build-tool: deps =
+cabal test all
