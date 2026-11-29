@@ -578,7 +578,13 @@ ambiguous missing-semicolon forms. The check also confirmed HWEB06 continues
 to preserve its existing literal numeric-reference text behavior. The
 coordinator repeated HWEB42, HWEB40, and HWEB28 `BUILD` and proof checks.
 
-Fixture-routing receipts are pending. The contract is
+After the HWEB42 rebase at `965b46640957b26edf720c787fcffac2083d03d8`,
+the full Go overlay and vet compiled the exact replacements with absolute keys
+in the HWEB29 full checkout. Fixture-only routing at
+`177aa9cae07205427bde364f8603575c8d114a72` selected exactly
+`python/historical-web` overall and in Linux, Darwin, and Windows overrides.
+
+The contract is
 [HWEB42](../../../../specs/HWEB42-html2-decimal-references-1995.md) and the
 canonical vectors are
 [historical-web-html2-decimal-references-v1](../../../../specs/fixtures/historical-web-html2-decimal-references-v1/vectors.json).
