@@ -183,7 +183,7 @@ warrant indian_wind_bowed_reed
     flush_subnormal_abs(4, 10) == 0
 
   claim sr_valid_window_ok:
-    forall r: U8. validate_sample_rate(8000 + r) == Ok(8000 + r)
+    forall r: Nat | r <= 255. validate_sample_rate(8000 + r) == Ok(8000 + r)
   claim sr_out_of_range_rejected:
     forall r: Int | r != 0 and not valid_sample_rate(r). validate_sample_rate(r) == Err(WindBowedReedError.OUT_OF_RANGE)
   claim taraf_over_36_rejected:
