@@ -769,14 +769,18 @@ dependencies:
    still contributes to its consumer's dependency hash.
 3. Hash each selected package's source files (sorted by path for determinism).
 4. Compute a "deps hash" by collecting hashes of all transitive dependencies.
-5. Compare against a cache file (`.build-cache.json`).
-6. If the package hash or deps hash changed, rebuild.
+5. For an unknown, non-forced selection, compare against the cache file
+   (`.build-cache.json`) and rebuild when the package hash or deps hash
+   changed. For a known affected set, that selection decides what executes;
+   hashes are recorded with the result. Forced builds ignore prior cache
+   entries.
 
 A nil affected set means selection is unavailable or the invocation is a
-forced/full build; in either case all execution packages seed hashing before
-cache comparison. Hash preparation never removes packages from the executor's
-package list or plan/report metadata. The executor records unaffected packages
-as skipped before reading their package or dependency hashes.
+forced/full build; in either case all execution packages seed hashing. Cache
+fallback compares hashes only when the invocation is not forced. Hash
+preparation never removes packages from the executor's package list or
+plan/report metadata. The executor records unaffected packages as skipped
+before reading their package or dependency hashes.
 
 ### Parallel Execution
 

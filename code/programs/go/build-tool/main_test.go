@@ -16,6 +16,7 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cigates"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 )
@@ -375,10 +376,10 @@ func TestCacheHashRootsFollowKnownAffectedExecutionPackages(t *testing.T) {
 }
 
 var incrementalHashPackages = []plan.PackageEntry{
-	{Name: "go/app", RelPath: "code/packages/go/app", Language: "go", BuildCommands: []string{"true"}},
-	{Name: "rust/base", RelPath: "code/packages/rust/base", Language: "rust", BuildCommands: []string{"true"}},
-	{Name: "python/mid", RelPath: "code/packages/python/mid", Language: "python", BuildCommands: []string{"true"}},
-	{Name: "go/unrelated", RelPath: "code/packages/go/unrelated", Language: "go", BuildCommands: []string{"true"}},
+	{Name: "go/app", RelPath: "code/packages/go/app", Language: "go", BuildCommands: []string{"echo built"}},
+	{Name: "rust/base", RelPath: "code/packages/rust/base", Language: "rust", BuildCommands: []string{"echo built"}},
+	{Name: "python/mid", RelPath: "code/packages/python/mid", Language: "python", BuildCommands: []string{"echo built"}},
+	{Name: "go/unrelated", RelPath: "code/packages/go/unrelated", Language: "go", BuildCommands: []string{"echo built"}},
 }
 
 func writeIncrementalHashPlan(t *testing.T, root string, affected []string, force bool) string {
@@ -390,7 +391,7 @@ func writeIncrementalHashPlan(t *testing.T, root string, affected []string, forc
 		if err := os.MkdirAll(packageDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(packageDir, "BUILD"), []byte("true\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(packageDir, "BUILD"), []byte("echo built\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -435,12 +436,24 @@ func runIncrementalHashPlan(
 	args = append(args, extraArgs...)
 
 	originalArgs, originalFlags, originalStdout, originalStderr := os.Args, flag.CommandLine, os.Stdout, os.Stderr
+	originalExecWrapper := executor.ExecWrapper
+	originalExecWrapperRepoRoot := executor.ExecWrapperRepoRoot
+	originalPruneLeafCargoTargets := executor.PruneLeafCargoTargets
+	originalCommandTimeout := executor.CommandTimeout
+	originalRootContext := executor.RootContext
+	originalPlanClosedLanguage, originalShardWeights := planClosedLanguage, shardWeights
 	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
 		os.Args, flag.CommandLine, os.Stdout, os.Stderr = originalArgs, originalFlags, originalStdout, originalStderr
+		executor.ExecWrapper = originalExecWrapper
+		executor.ExecWrapperRepoRoot = originalExecWrapperRepoRoot
+		executor.PruneLeafCargoTargets = originalPruneLeafCargoTargets
+		executor.CommandTimeout = originalCommandTimeout
+		executor.RootContext = originalRootContext
+		planClosedLanguage, shardWeights = originalPlanClosedLanguage, originalShardWeights
 		devnull.Close()
 	}()
 	flag.CommandLine = flag.NewFlagSet("build-tool-incremental-hash-test", flag.ContinueOnError)
