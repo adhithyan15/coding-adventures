@@ -1,53 +1,61 @@
-# KILN05 regex cross-check test parallelism
+# KILN05 regex cross-check test-profile optimization
 
 ## Status
 
-This profile proposes a bounded test-layout experiment for `regex-engine`.
-It is not evidence of a speedup: the Cargo scheduling premise and local wall
-time must be measured before adoption. If the measured change is not worthwhile
-or it increases resource pressure, retain the current six integration-test
-binaries.
+This profile proposes a bounded test-profile experiment for the
+`regex-engine` workspace package. It is not evidence of a speedup: the
+optimized profile must be measured before adoption. If the measured change is
+not worthwhile or it increases resource pressure, retain Cargo's default test
+profile.
 
 ## Goal
 
-The `regex-engine` Cargo test action currently includes six integration-test
-files with eight deterministic cross-check tests. The tests use local seeded
-generators and each validates a distinct matching behavior against the `regex`
-oracle. Keep every test body, loop count, oracle comparison, skip rule, and
-minimum checked-count assertion unchanged while measuring whether combining
-the files into one test executable lets libtest schedule those tests in
-parallel.
+The `regex-engine` Cargo test action currently runs six integration-test
+binaries with eight deterministic cross-check tests. A baseline on Rust 1.100.0
+with a four-core CPU quota and `RUST_TEST_THREADS=4` took 1769.188 seconds.
+`find` took 670.93 seconds and Unicode checks took 637.41 seconds; all eight
+cross-checks and 28 unit tests passed. Test output reported the existing
+minimum counts satisfied. The source tree had no explicit Cargo profile
+overrides, so tests used Cargo's default unoptimized test profile.
+
+Keep every test body, loop count, oracle comparison, skip rule, and
+minimum checked-count assertion unchanged while measuring a package-scoped
+`opt-level = 2` test profile. Preserve debug assertions and overflow checks.
+Do not use the release profile or change the integration-test layout in this
+experiment.
 
 ## Profile
 
-If the hypothesis is confirmed, place the six existing test sources under a
-`tests/cross_check/` module directory and include them from one
-`tests/cross_check.rs` integration-test crate. Preserve their module names and
-keep all test functions as independent `#[test]` functions. Do not change the
-package's production source, dependency graph, random seeds, test corpus sizes,
-or asserted semantics.
+Use Cargo's named-package test-profile overrides for `regex-engine` and the
+resolved reference-regex development dependency closure present in this
+workspace: `regex`, `regex-automata`, `regex-syntax`, `aho-corasick`, and
+`memchr`. Set `opt-level = 2`, `debug-assertions = true`, and
+`overflow-checks = true` for each package. Do not use a wildcard package
+override. The same named third-party overrides can affect other workspace test
+targets that use these crates; document that scope when choosing the final
+manifest settings.
 
-The existing `cargo test -p regex-engine` command must discover and execute the
-same eight cross-check tests exactly once, in addition to the existing unit
-tests. No caller may rely on the old integration-test executable names; audit
-repository references before moving the files.
+The existing `cargo test -p regex-engine` command and six integration-test
+binaries remain unchanged. Do not change the production dependency graph,
+random seeds, test corpus sizes, or asserted semantics.
 
 ## Measurement and acceptance
 
-1. Verify Cargo's integration-test scheduling behavior with a small temporary
-   fixture, not with a long benchmark.
-2. Inspect the six test bodies for process-wide mutable state and side effects
-   that would make concurrent execution unsafe.
-3. On the same Rust toolchain and local CPU quota, run the unmodified baseline
-   and candidate full `regex-engine` test command sequentially, each with
-   `RUST_TEST_THREADS=4`. Record compile and test wall time separately where
-   output permits, and report the total measured wall time. Do not remove or
+1. Use a temporary Cargo `--config` override to measure the candidate before
+   changing the workspace manifest.
+2. On the same Rust toolchain, local CPU quota, and target directory, run the
+   exact full `regex-engine` test command sequentially against baseline and
+   candidate, each with `RUST_TEST_THREADS=4`. Record compile and test time
+   separately where output permits and report total wall time. Do not remove or
    reduce any generated cases.
-4. Compare test inventory and count assertions, then run the package's Clippy
-   and formatting checks.
+3. Compare test inventories and every reported checked count, then run the
+   package's Clippy and formatting checks.
 
-Adopt the layout only if all tests pass unchanged and repeated measurements
-show a meaningful reduction in target test wall time without an unacceptable
-resource regression. Report the number of runs, measured times, toolchain, CPU
-quota, and any uncertainty; do not claim the CI target meets ten minutes from a
-single local measurement.
+Adopt the profile only if every existing test passes and the unchanged corpus
+shows a meaningful reduction in total wall time without an unacceptable
+resource regression. Report the number of runs, measured compile and test
+times, toolchain, CPU quota, and any uncertainty. State explicitly whether a
+single local measurement is below the ten-minute target; do not imply that a
+local run proves the CI target meets that goal. Keep the previously proposed
+single-binary consolidation as a separate fallback experiment, not part of
+this profile change.
