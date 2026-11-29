@@ -28,6 +28,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "go/warrant-corpus", Language: "go"},
 		{Name: "go/ct-compare", Language: "go"},
 		{Name: "rust/arithmetic", Language: "rust"},
+		{Name: "rust/daw-timeline", Language: "rust"},
 		{Name: "rust/gf256", Language: "rust"},
 		{Name: "rust/logic-gates", Language: "rust"},
 		{Name: "rust/lzw", Language: "rust"},
@@ -180,6 +181,31 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	if err != nil || !got["rust/warrant-corpus-gen"] || !got["python/warrant-oracle"] {
 		t.Fatalf("indian-music-theory.warrant selected %v (err %v)", got, err)
 	}
+	// DAW-W11-D adopter (daw-timeline): every file of its fixture directory, its bindings, and its
+	// spec select both the generator and the oracle.
+	for _, changed := range []string{
+		"code/specs/fixtures/daw-timeline-warrant-v2/corpus.json",
+		"code/specs/fixtures/daw-timeline-warrant-v2/cases.tfv",
+		"code/specs/fixtures/daw-timeline-warrant-v2/corpus.profile",
+		"code/specs/fixtures/daw-timeline-warrant-v2/README.md",
+		"code/specs/fixtures/daw-timeline-warrant-v2/chunks/ticks_to_samples_matches_model.txt",
+		"code/packages/rust/daw-timeline/evidence.bindings",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
+			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
+			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
+			t.Fatalf("%s: python-only run selected %v", changed, got)
+		}
+	}
+	got, err = repositoryInputConsumersForChange([]string{"code/specs/daw-timeline.warrant"}, packages, "all")
+	if err != nil || !got["rust/warrant-corpus-gen"] || !got["python/warrant-oracle"] {
+		t.Fatalf("daw-timeline.warrant selected %v (err %v)", got, err)
+	}
 	// Every adopter row selects both packages through each of its three path kinds, and the
 	// rows are distinct (a copy-pasted row would silently drop an adopter).
 	seen := map[string]bool{}
@@ -198,8 +224,8 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 			}
 		}
 	}
-	if len(warrantAdopters) != 6 || !seen["ct-compare"] || !seen["x25519"] || !seen["lzw"] || !seen["wasm-leb128"] || !seen["indian-music-theory"] || !seen["logic-gates-basic"] {
-		t.Errorf("warrantAdopters = %v, want exactly ct-compare, x25519, lzw, wasm-leb128, indian-music-theory and logic-gates-basic", warrantAdopters)
+	if len(warrantAdopters) != 7 || !seen["ct-compare"] || !seen["x25519"] || !seen["lzw"] || !seen["wasm-leb128"] || !seen["indian-music-theory"] || !seen["daw-timeline"] || !seen["logic-gates-basic"] {
+		t.Errorf("warrantAdopters = %v, want exactly ct-compare, x25519, lzw, wasm-leb128, indian-music-theory, daw-timeline and logic-gates-basic", warrantAdopters)
 	}
 	// The one adopter without bindings (LGE-S1c) must not put an empty path in any input list, and
 	// its spec and fixture files select the generator and the oracle.
