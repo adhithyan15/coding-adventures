@@ -3959,7 +3959,10 @@ fn generate_evidence_harness_with_tables_checked(
     let mut features: BTreeSet<&str> = BTreeSet::new();
     features.insert(if v1 { "v1" } else { "v0" });
     features.insert(if comp { "comp" } else { "plain" });
-    if obs {
+    // The shared mixed publication runtime lives beside the observer support
+    // types. B2-only uses the ticket/telemetry half without adding B1
+    // observation rows, so include those support types for every mixed doc.
+    if obs || mixed_monitors {
         features.insert("obs");
     }
     if has_post {
