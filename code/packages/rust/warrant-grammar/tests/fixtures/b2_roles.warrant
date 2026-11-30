@@ -1,0 +1,58 @@
+-- D005b2: role-only initializer plus a step whose B1 and B2 observations
+-- share one direct native export. The subject has one deliberate closure
+-- defect; there is no compiled-code verification claim.
+warrant b2_roles v1
+  record State(live: Bool, code: U8)
+
+  model wide_square(x: Int) -> Int = x * x
+  model cfg_admitted(cfg: U8) -> Bool = wide_square(wide_square(wide_square(wide_square(to_int(cfg))))) <= 65536
+  model state_ok(s: State) -> Bool = s.live and cfg_admitted(s.code)
+
+  op start(cfg: U8 | cfg_admitted(cfg)) -> State
+  op advance(s: State, mode: U8) -> (U8, State)
+  op marker(value: U8) -> U8
+
+  labels start:
+    cfg public
+  labels advance:
+    s public
+    mode public
+  labels marker:
+    value public
+
+  bound advance:
+    heap <= 0
+
+  ensures advance:
+    result.0 == 0u8
+    state_ok(s) => state_ok(result.1)
+
+  example start_honest:
+    state_ok(start(0u8)) == true
+  example start_other_config_honest:
+    state_ok(start(2u8)) == true
+  example start_actual_failure:
+    state_ok(start(1u8)) == true
+  example start_false_admission:
+    state_ok(start(3u8)) == true
+  example start_unavailable_admission:
+    state_ok(start(255u8)) == true
+
+  example advance_true_antecedent_satisfied:
+    advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8))
+  example advance_false_antecedent:
+    advance(State(false, 0u8), 0u8) == (0u8, State(false, 0u8))
+  example advance_closure_failure:
+    advance(State(true, 0u8), 1u8) == (0u8, State(false, 0u8))
+  example advance_closure_unavailable:
+    advance(State(true, 0u8), 2u8) == (0u8, State(true, 255u8))
+  example advance_antecedent_unavailable:
+    advance(State(true, 255u8), 0u8) == (0u8, State(true, 255u8))
+  example advance_prior_row_false:
+    advance(State(true, 0u8), 3u8) == (1u8, State(true, 0u8))
+  example advance_dead_branch:
+    if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else true
+  example marker_empty_role_roster:
+    marker(7u8) == 7u8
+  example advance_dead_branch_with_ordinary_call:
+    if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else marker(1u8) == 1u8
