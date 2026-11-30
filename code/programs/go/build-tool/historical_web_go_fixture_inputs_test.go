@@ -88,8 +88,14 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Go HWEB-27 consumer must fail closed")
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
-		t.Fatalf("HTTP/1.0 fixture selection = %v, err %v; want Python only", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 request-line fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 request-line selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 request-line consumer must fail closed")
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only vector selection = %v, err %v", selected, err)
@@ -137,7 +143,11 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		`code\specs\fixtures\historical-web-html2-lists-v1\vectors.json`,
 		"code/specs/fixtures/historical-web-html2-paragraphs-v1/README.md",
 		"code/specs/fixtures/historical-web-html2-paragraphs-v2/vectors.json",
-		historicalWebHTTP10RequestLinePath,
+		historicalWebHTTP10RequestLinePath + ".bak",
+		"code/specs/fixtures/historical-web-http10-request-line-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-request-line-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-request-line-v1\vectors.json`,
 		historicalWebHTML2DocumentShellPath + ".bak",
 		"code/specs/fixtures/historical-web-html2-document-shell-v1/README.md",
 		"code/specs/fixtures/historical-web-html2-document-shell-v2/vectors.json",
@@ -171,7 +181,7 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 
 	inputs := repositoryInputsForPackage("go/historical-web")
-	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTML2ListsPath, historicalWebHTML2DocumentShellPath}
+	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTML2ListsPath, historicalWebHTTP10RequestLinePath, historicalWebHTML2DocumentShellPath}
 	if !reflect.DeepEqual(inputs, wantGoInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", inputs, wantGoInputs)
 	}
@@ -260,6 +270,13 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if err := os.WriteFile(documentShell, []byte("initial document shell\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	requestLine := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10RequestLinePath))
+	if err := os.MkdirAll(filepath.Dir(requestLine), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(requestLine, []byte("initial request line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "go/historical-web", Language: "go", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
@@ -320,6 +337,20 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if beforeDocumentShell == afterDocumentShell {
 		t.Fatal("editing HWEB-28 vectors.json did not change the Go package hash")
 	}
+	beforeRequestLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(requestLine, []byte("changed request line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterRequestLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeRequestLine == afterRequestLine {
+		t.Fatal("editing HWEB-08 vectors.json did not change the Go package hash")
+	}
 
 	// Build a single synthetic checkout root in t.TempDir() so every package
 	// path shares the same drive and root as repoRoot on Windows CI (where the
@@ -356,7 +387,7 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		}
 		wantNodeInputs := []string{historicalWebVectorsPath}
 		if node.Name == "go/historical-web" {
-			wantNodeInputs = []string{historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
+			wantNodeInputs = []string{historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebVectorsPath}
 		}
 		if !reflect.DeepEqual(node.RepoInputs, wantNodeInputs) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
 			t.Fatalf("Kiln inputs for %s = %v, globs = %v, unknown = %v; want %v", node.Name, node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantNodeInputs)

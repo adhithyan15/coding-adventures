@@ -4,7 +4,9 @@ package main
 
 import (
 	"bufio"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +18,7 @@ type inputCase struct {
 	ID      string `json:"id"`
 	Source  string `json:"source"`
 	Profile string `json:"profile,omitempty"`
+	WireHex string `json:"wire_hex,omitempty"`
 }
 
 type errorJSON struct {
@@ -29,10 +32,16 @@ type elementJSON struct {
 	Children   []any          `json:"children"`
 }
 
+type http10RequestLineJSON struct {
+	Method string `json:"method"`
+	Target string `json:"target"`
+}
+
 type outputCase struct {
-	ID    string     `json:"id"`
-	Tree  []any      `json:"tree"`
-	Error *errorJSON `json:"error"`
+	ID          string                 `json:"id"`
+	Tree        []any                  `json:"tree"`
+	Error       *errorJSON             `json:"error"`
+	RequestLine *http10RequestLineJSON `json:"request_line,omitempty"`
 }
 
 func convertNode(node historicalweb.Node) (any, error) {
@@ -63,6 +72,20 @@ func convertNode(node historicalweb.Node) (any, error) {
 }
 
 func run(input inputCase) (outputCase, error) {
+	if input.Profile == "http-1.0-request-line-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity wire hex: %w", err)
+		}
+		request, err := historicalweb.ParseHTTP10RequestLine(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10RequestLine) {
+				return outputCase{}, fmt.Errorf("unexpected request-line error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		return outputCase{ID: input.ID, RequestLine: &http10RequestLineJSON{Method: request.Method, Target: request.Target}}, nil
+	}
 	var tree []historicalweb.Node
 	var err error
 	switch input.Profile {
