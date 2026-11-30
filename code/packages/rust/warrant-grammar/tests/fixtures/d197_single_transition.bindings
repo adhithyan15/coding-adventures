@@ -1,0 +1,14 @@
+package d197_single_transition_subject
+revision 0.0.0
+spec code/packages/rust/warrant-grammar/tests/fixtures/d197_single_transition.warrant
+output code/packages/rust/warrant-grammar/tests/generated/d197_single_transition_evidence.rs
+seed 0x443139375f53494e
+property_cases 1
+fuzz_iterations 8
+negctl_fuzz_iterations 1
+exhaustive_budget 4
+enum Reply path=d197_single_transition_subject::Reply ctors=Rejected,Chosen(value:u8)
+struct Image path=d197_single_transition_subject::Image fields=first:u8,last:u8,ready:bool
+struct Summary path=d197_single_transition_subject::Summary fields=last:u8,ready:bool
+op step export=advance args=Image,bool ret=(Reply,Image) faults=tuple0-wrong-ctor,tuple1-field-flip-last,tuple1-bool-field-flip
+op alpha_w export=alpha_w args=Image ret=Summary faults=field-zero
