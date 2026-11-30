@@ -2,7 +2,7 @@
 
 use coding_adventures_sha256::sha256_hex;
 use lean_kernel::pif::{read, FileClass, GateInputs, PifError};
-use lean_kernel::{DeclKind, Environment, Name};
+use lean_kernel::{DeclKind, Environment, KernelError, Name};
 use pif_check::chain::{load_chain, LoadOptions};
 use pif_check::control::{ChainEntry, Role};
 use pif_check::footprint::footprint;
@@ -323,52 +323,61 @@ fn signed_and_mixed_ground_cases_reduce_through_the_kernel() {
 }
 
 #[test]
-fn kernel_rejects_a_forged_universal_mixed_constructor_true_equation() {
+fn kernel_rejects_both_forged_universal_mixed_constructor_true_equations() {
     let generated = candidate();
     let digests = prefix_digests();
     let int_digest = sha256_hex(generated.as_bytes());
-    let mut writer = Writer::new("native", "adl-int-forged-equation 0.1")
-        .unwrap()
-        .ascii_names_only();
-    for digest in digests.iter().chain(std::iter::once(&int_digest)) {
-        writer.import(digest).unwrap();
-    }
-    let nat = constant(&mut writer, "Nat", &[]);
-    let bool_type = constant(&mut writer, "Bool", &[]);
-    let int_beq = constant(&mut writer, "Adl.Int.beq", &[]);
-    let of_nat = constant(&mut writer, "Int.ofNat", &[]);
-    let neg_succ = constant(&mut writer, "Int.negSucc", &[]);
-    let true_value = constant(&mut writer, "Bool.true", &[]);
-    let eq_level = writer.level_succ(Level::ZERO);
-    let eq = constant(&mut writer, "Eq", &[eq_level]);
-    let refl = constant(&mut writer, "Eq.refl", &[eq_level]);
-    let left_payload = writer.var(1);
-    let right_payload = writer.var(0);
-    let left = writer.app(of_nat, left_payload);
-    let right = writer.app(neg_succ, right_payload);
-    let actual = writer.app_many(int_beq, &[left, right]);
-    let ty = writer.app_many(eq, &[bool_type, actual, true_value]);
-    let ty = pi(&mut writer, "m", nat, ty);
-    let ty = pi(&mut writer, "n", nat, ty);
-    let proof = writer.app_many(refl, &[bool_type, true_value]);
-    let proof = lam(&mut writer, "m", nat, proof);
-    let proof = lam(&mut writer, "n", nat, proof);
-    let name = writer.name("Checks.forged_mixed_true").unwrap();
-    writer.theorem(name, &[], ty, proof).unwrap();
+    for (case, (left_name, right_name)) in [
+        ("ofNat_negSucc", ("Int.ofNat", "Int.negSucc")),
+        ("negSucc_ofNat", ("Int.negSucc", "Int.ofNat")),
+    ] {
+        let mut writer = Writer::new("native", "adl-int-forged-equation 0.1")
+            .unwrap()
+            .ascii_names_only();
+        for digest in digests.iter().chain(std::iter::once(&int_digest)) {
+            writer.import(digest).unwrap();
+        }
+        let nat = constant(&mut writer, "Nat", &[]);
+        let bool_type = constant(&mut writer, "Bool", &[]);
+        let int_beq = constant(&mut writer, "Adl.Int.beq", &[]);
+        let left_constructor = constant(&mut writer, left_name, &[]);
+        let right_constructor = constant(&mut writer, right_name, &[]);
+        let true_value = constant(&mut writer, "Bool.true", &[]);
+        let eq_level = writer.level_succ(Level::ZERO);
+        let eq = constant(&mut writer, "Eq", &[eq_level]);
+        let refl = constant(&mut writer, "Eq.refl", &[eq_level]);
+        let left_payload = writer.var(1);
+        let right_payload = writer.var(0);
+        let left = writer.app(left_constructor, left_payload);
+        let right = writer.app(right_constructor, right_payload);
+        let actual = writer.app_many(int_beq, &[left, right]);
+        let ty = writer.app_many(eq, &[bool_type, actual, true_value]);
+        let ty = pi(&mut writer, "m", nat, ty);
+        let ty = pi(&mut writer, "n", nat, ty);
+        let proof = writer.app_many(refl, &[bool_type, true_value]);
+        let proof = lam(&mut writer, "m", nat, proof);
+        let proof = lam(&mut writer, "n", nat, proof);
+        let name = writer.name(&format!("Checks.forged_{case}_true")).unwrap();
+        writer.theorem(name, &[], ty, proof).unwrap();
 
-    let result = read(
-        load_candidate(generated.as_bytes()).env,
-        writer.to_text().as_bytes(),
-        &GateInputs {
-            class: FileClass::ProofSide,
-            expected_imports: digests
-                .into_iter()
-                .chain(std::iter::once(int_digest))
-                .collect(),
-            ..GateInputs::default()
-        },
-    );
-    assert!(matches!(result, Err(PifError::Kernel(_))));
+        let result = read(
+            load_candidate(generated.as_bytes()).env,
+            writer.to_text().as_bytes(),
+            &GateInputs {
+                class: FileClass::ProofSide,
+                expected_imports: digests
+                    .iter()
+                    .cloned()
+                    .chain(std::iter::once(int_digest.clone()))
+                    .collect(),
+                ..GateInputs::default()
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(PifError::Kernel(KernelError::TypeMismatch { .. }))
+        ));
+    }
 }
 
 #[test]
