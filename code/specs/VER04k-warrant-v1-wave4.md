@@ -1687,8 +1687,10 @@ Two adapter rules carry the soundness of the design:
   SHA-256 of the exact on-disk UTF-8 binding bytes, role and `role_inv`, alias-
   resolved nominal state type, and the applicable row or example identity. Any
   missing required record field, identity, counter, or roster entry is malformed
-  and refuses; only the explicitly defined absent closure row or optional
-  `init_example` selector may yield an open/not-stated result.
+  and refuses. Schema-defined absence (no recognized closure row or no optional
+  `init_example` selector) and complete honest observations with no qualifying
+  runtime witness yield the specified open/not-stated result; these cases do not
+  excuse a missing required field.
   `lemma`, `negctl`, filtered, faulted, and sabotage executions are not positive
   role witnesses.
 
