@@ -210,3 +210,168 @@ func TestMosaicCollisionPrecedesSelectedCargoRefusal(t *testing.T) {
 		t.Fatalf("Cargo manifests were read %d times before Mosaic collision refusal", reads)
 	}
 }
+
+func TestOnePhysicalManifestKeepsEachSelectedLanguageRole(t *testing.T) {
+	for _, order := range [][]string{{"rust", "mosaic"}, {"mosaic", "rust"}} {
+		name := strings.Join(order, "-then-")
+		t.Run(name, func(t *testing.T) {
+			root := makeFixture(t, map[string]string{
+				".git/HEAD":                  "ref: refs/heads/main\n",
+				"shared/Cargo.toml":          "[package]\nname = \"shared\"\n[dependencies]\nlib = { path = \"../lib\" }\n",
+				"lib/Cargo.toml":             "[package]\nname = \"lib\"\n",
+				"mosaic/BUILD":               "",
+				"mosaic/mosaic-package.toml": "[package]\nname = \"shared-mosaic\"\n",
+			})
+			sharedPath := filepath.Join(root, "shared")
+			rust := discovery.Package{Name: "rust/shared", Path: sharedPath, Language: "rust"}
+			mosaic := discovery.Package{Name: "mosaic/shared", Path: sharedPath, Language: "mosaic"}
+			lib := snapshotPackage(root, "lib", "rust/lib", "rust")
+			byLanguage := map[string]discovery.Package{"rust": rust, "mosaic": mosaic}
+			packages := []discovery.Package{byLanguage[order[0]], byLanguage[order[1]], lib}
+			counts := make(map[string]int)
+			read := func(path string) ([]byte, bool, error) {
+				counts[filepath.Clean(path)]++
+				return readCargoManifestBytes(path)
+			}
+			graph, triggers, err := resolveWithTestTriggersAgainst(packages, packages, read)
+			if err != nil {
+				t.Fatalf("resolution: %v", err)
+			}
+			if !graph.HasEdge("rust/lib", "rust/shared") {
+				t.Fatalf("Rust graph did not use the Rust role: %v", graph.Edges())
+			}
+			if got := triggers.Dependents("rust/lib"); !sameSet(got, []string{"mosaic/shared"}) {
+				t.Fatalf("Mosaic trigger projection = %v, want only mosaic/shared", got)
+			}
+			manifest := filepath.Clean(filepath.Join(sharedPath, "Cargo.toml"))
+			if counts[manifest] != 1 {
+				t.Fatalf("shared selected Cargo manifest read %d times, want one; reads=%v", counts[manifest], counts)
+			}
+		})
+	}
+}
+
+func TestOnePhysicalManifestDefersSecondaryRoleRefusalInCallerOrder(t *testing.T) {
+	for _, order := range [][]string{{"rust", "mosaic"}, {"mosaic", "rust"}} {
+		name := strings.Join(order, "-then-")
+		t.Run(name, func(t *testing.T) {
+			root := makeFixture(t, map[string]string{
+				".git/HEAD":         "ref: refs/heads/main\n",
+				"shared/Cargo.toml": "[package]\nname = \"shared\"\n[dependencies.lib]\npath = \"../lib\"\n",
+				"lib/Cargo.toml":    "[package]\nname = \"lib\"\n",
+			})
+			shared := filepath.Join(root, "shared")
+			byLanguage := map[string]discovery.Package{
+				"rust":   {Name: "rust/shared", Path: shared, Language: "rust"},
+				"mosaic": {Name: "mosaic/shared", Path: shared, Language: "mosaic"},
+			}
+			packages := []discovery.Package{byLanguage[order[0]], byLanguage[order[1]]}
+			var reads []string
+			read := func(path string) ([]byte, bool, error) {
+				reads = append(reads, filepath.Clean(path))
+				return readCargoManifestBytes(path)
+			}
+			_, _, err := resolveWithTestTriggersAgainst(packages, packages, read)
+			var manifestErr *CargoManifestError
+			if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(shared, "Cargo.toml") ||
+				!strings.Contains(manifestErr.Reason, "shape this reader does not model") {
+				t.Fatalf("secondary role refusal = %v", err)
+			}
+			if len(reads) != 1 || reads[0] != filepath.Clean(filepath.Join(shared, "Cargo.toml")) {
+				t.Fatalf("same-path role reads = %v, want one captured manifest", reads)
+			}
+		})
+	}
+}
+
+func TestAliasRetargetCannotRekeyCapturedCargoFacts(t *testing.T) {
+	root := makeFixture(t, map[string]string{
+		".git/HEAD":         "ref: refs/heads/main\n",
+		"real-a/Cargo.toml": "[package]\nname = \"shared-a\"\n",
+		"real-b/Cargo.toml": "[package]\nname = \"shared-b\"\n[[dependencies]]\n",
+		"app/Cargo.toml":    "[package]\nname = \"app\"\n[dev-dependencies]\nshared = { path = \"../alias\" }\n",
+	})
+	alias := filepath.Join(root, "alias")
+	realA := filepath.Join(root, "real-a")
+	realB := filepath.Join(root, "real-b")
+	if err := os.Symlink(realA, alias); err != nil {
+		t.Skipf("create directory alias for identity regression: %v", err)
+	}
+	selectedAlias := discovery.Package{Name: "rust/shared", Path: alias, Language: "rust"}
+	app := snapshotPackage(root, "app", "rust/app", "rust")
+	packages := []discovery.Package{selectedAlias, app}
+	counts := make(map[string]int)
+	retargeted := false
+	read := func(path string) ([]byte, bool, error) {
+		key := filepath.Clean(path)
+		counts[key]++
+		data, found, err := readCargoManifestBytes(path)
+		if err == nil && found && key == filepath.Join(realA, "Cargo.toml") && !retargeted {
+			if removeErr := os.Remove(alias); removeErr != nil {
+				t.Fatalf("remove alias after snapshot capture: %v", removeErr)
+			}
+			if symlinkErr := os.Symlink(realB, alias); symlinkErr != nil {
+				t.Fatalf("retarget alias after snapshot capture: %v", symlinkErr)
+			}
+			retargeted = true
+		}
+		return data, found, err
+	}
+	_, _, err := resolveWithTestTriggersAgainst(packages, packages, read)
+	var manifestErr *CargoManifestError
+	if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(alias, "Cargo.toml") ||
+		!strings.Contains(manifestErr.Reason, "declares a dependency table") {
+		t.Fatalf("retargeted physical manifest error = %v, want the real-b closure refusal", err)
+	}
+	if !retargeted {
+		t.Fatal("reader did not capture the canonical real-a manifest before alias retarget")
+	}
+	if counts[filepath.Join(realA, "Cargo.toml")] != 1 || counts[filepath.Join(realB, "Cargo.toml")] != 1 {
+		t.Fatalf("physical manifest read counts = %v, want one read of A and one of B", counts)
+	}
+}
+
+func TestStrictRootRefusalPrecedesIdentityAndLenientProjections(t *testing.T) {
+	root := makeFixture(t, map[string]string{
+		"subject/Cargo.toml": "[package]\nname = \"subject\"\n[dev-dependencies]\ncompiler = { path = \"../compiler\", features = [\n" +
+			strings.Repeat("\"x\",\n", maxCargoEntryLines+1) + "] }\n",
+	})
+	pkg := snapshotPackage(root, "subject", "rust/subject", "rust")
+	nameCalls, linkCalls := 0, 0
+	snapshots := newCargoManifestSnapshots(nil)
+	snapshots.packageNameProjection = func(string) string {
+		nameCalls++
+		return "subject"
+	}
+	snapshots.linkNameProjection = func(string) ([]string, error) {
+		linkCalls++
+		return nil, nil
+	}
+	err := snapshots.prepareSelected([]discovery.Package{pkg})
+	if err == nil || !strings.Contains(err.Error(), "more than 256 lines") {
+		t.Fatalf("strict root refusal = %v, want continuation-line cap", err)
+	}
+	if nameCalls != 0 || linkCalls != 0 {
+		t.Fatalf("identity/link projections ran before strict admission: name=%d links=%d", nameCalls, linkCalls)
+	}
+}
+
+func TestDeferredClosureErrorRetainsOnlyBoundedDiagnostic(t *testing.T) {
+	longKey := strings.Repeat("x", 128<<10)
+	root := makeFixture(t, map[string]string{
+		"source/Cargo.toml": "[package]\nname = \"source\"\n[dependencies." + longKey + "]\n",
+		"app/Cargo.toml":    "[package]\nname = \"app\"\n[dev-dependencies]\nsource = { path = \"../source\" }\n",
+	})
+	source := snapshotPackage(root, "source", "rust/source", "rust")
+	app := snapshotPackage(root, "app", "rust/app", "rust")
+	_, _, err := ResolveWithTestTriggersAgainst([]discovery.Package{source, app}, []discovery.Package{source, app})
+	var manifestErr *CargoManifestError
+	if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(source.Path, "Cargo.toml") {
+		t.Fatalf("deferred closure error = %v, want source manifest refusal", err)
+	}
+	if len(manifestErr.Reason) > maxCargoRetainedErrorReasonBytes ||
+		!strings.Contains(manifestErr.Reason, "details truncated") ||
+		!strings.Contains(manifestErr.Reason, "shape this reader does not model") {
+		t.Fatalf("deferred closure diagnostic has no bounded size or reason: len=%d %q", len(manifestErr.Reason), manifestErr.Reason)
+	}
+}

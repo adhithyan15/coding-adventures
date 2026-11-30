@@ -649,17 +649,17 @@ func parseRustDeps(pkg discovery.Package, knownNames map[string]string) ([]strin
 
 func parseRustDepsFromSnapshots(pkg discovery.Package, knownNames map[string]string, snapshots *cargoManifestSnapshots) ([]string, error) {
 	cargoToml := filepath.Join(pkg.Path, "Cargo.toml")
-	facts := snapshots.root(pkg)
-	if facts == nil {
+	role := snapshots.root(pkg)
+	if role == nil {
 		return nil, &CargoManifestError{Path: cargoToml, Reason: "selected manifest was not admitted"}
 	}
-	if !facts.found {
+	if !role.found {
 		return nil, nil
 	}
-	if facts.linkErr != nil {
-		return nil, facts.linkErr
+	if role.linkErr != nil {
+		return nil, reattributeCargoError(role.linkErr, cargoToml)
 	}
-	return resolveCargoLinkNames(facts.linkNames, knownNames), nil
+	return resolveCargoLinkNames(role.linkNames, knownNames), nil
 }
 
 func resolveCargoLinkNames(crateNames []string, knownNames map[string]string) []string {
@@ -2600,7 +2600,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			setKnown(crateName, pkg.Name, pkg.Path, pkg.Language)
 			var cargoName string
 			if snapshots != nil {
-				cargoName = snapshots.cargoName(pkg.Path)
+				cargoName = snapshots.cargoName(pkg)
 			} else {
 				cargoName = readCargoPackageName(pkg.Path)
 			}
@@ -2616,7 +2616,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			// package is absent from discovery.
 			var cargoName string
 			if snapshots != nil {
-				cargoName = snapshots.cargoName(pkg.Path)
+				cargoName = snapshots.cargoName(pkg)
 			} else {
 				cargoName = readCargoPackageName(pkg.Path)
 			}

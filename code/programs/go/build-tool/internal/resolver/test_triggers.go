@@ -310,26 +310,44 @@ type cargoLineIterator struct {
 
 type cargoManifestReadFunc func(string) ([]byte, bool, error)
 
+const maxCargoRetainedErrorReasonBytes = 1024
+
+type cargoRoleFacts struct {
+	found        bool
+	rootTriggers []cargoEntry
+	rootErr      error
+	packageName  string
+	linkNames    []string
+	linkErr      error
+}
+
 // cargoManifestFacts stores only role-specific results, never the full source
 // buffer. A selected root's closure parse is retained as data or as a latent
 // error so a later closure walk can preserve role semantics without reopening
 // the file or making an unneeded closure refusal visible.
 type cargoManifestFacts struct {
-	manifest       string
-	found          bool
-	packageName    string
-	rootTriggers   []cargoEntry
-	linkNames      []string
-	linkErr        error
+	physicalDir    string
+	roles          map[string]*cargoRoleFacts
 	closureEntries []cargoEntry
 	closureFound   bool
 	closureErr     error
 }
 
+type cargoManifestRequest struct {
+	physicalDir string
+	readPath    string
+	logical     []string
+	roles       []string
+	facts       *cargoManifestFacts
+	loaded      bool
+}
+
 type cargoManifestSnapshots struct {
-	read       cargoManifestReadFunc
-	byManifest map[string]*cargoManifestFacts
-	byRealDir  map[string]*cargoManifestFacts
+	read                  cargoManifestReadFunc
+	packageNameProjection func(string) string
+	linkNameProjection    func(string) ([]string, error)
+	byManifest            map[string]*cargoManifestFacts
+	byRealDir             map[string]*cargoManifestFacts
 }
 
 func newCargoManifestSnapshots(read cargoManifestReadFunc) *cargoManifestSnapshots {
@@ -353,61 +371,161 @@ func cloneCargoEntries(entries []cargoEntry) []cargoEntry {
 
 func cloneCargoManifestError(err error) error {
 	if cargoErr, ok := err.(*CargoManifestError); ok {
-		return &CargoManifestError{Path: strings.Clone(cargoErr.Path), Reason: strings.Clone(cargoErr.Reason)}
+		reason := cargoErr.Reason
+		if len(reason) > maxCargoRetainedErrorReasonBytes {
+			const marker = "... [details truncated] ..."
+			prefixBytes := (maxCargoRetainedErrorReasonBytes - len(marker)) / 2
+			suffixBytes := maxCargoRetainedErrorReasonBytes - len(marker) - prefixBytes
+			prefix := strings.ToValidUTF8(reason[:prefixBytes], "")
+			suffix := strings.ToValidUTF8(reason[len(reason)-suffixBytes:], "")
+			reason = prefix + marker + suffix
+		}
+		return &CargoManifestError{Path: strings.Clone(cargoErr.Path), Reason: strings.Clone(reason)}
 	}
 	return err
 }
 
 func (snapshots *cargoManifestSnapshots) prepareSelected(packages []discovery.Package) error {
+	requestsByIdentity := make(map[string]*cargoManifestRequest)
+	requestByManifest := make(map[string]*cargoManifestRequest)
 	for _, pkg := range packages {
 		if !usesCargoDevDependencies(pkg.Language) {
 			continue
 		}
 		manifest := filepath.Join(pkg.Path, "Cargo.toml")
 		key := filepath.Clean(manifest)
-		if _, exists := snapshots.byManifest[key]; exists {
+		if request := requestByManifest[key]; request != nil {
+			request.roles = appendUnique(request.roles, pkg.Language)
 			continue
 		}
-		data, found, err := snapshots.read(manifest)
-		if err != nil {
-			return err
+		physicalDir, physicalErr := realDirectory(pkg.Path)
+		identity := "logical:" + filepath.Clean(pkg.Path)
+		readPath := manifest
+		if physicalErr == nil {
+			physicalDir = filepath.Clean(physicalDir)
+			identity = "physical:" + physicalDir
+			readPath = filepath.Join(physicalDir, "Cargo.toml")
 		}
-		facts := &cargoManifestFacts{manifest: manifest, found: found, closureFound: found}
-		snapshots.byManifest[key] = facts
-		if real, realErr := realDirectory(pkg.Path); realErr == nil {
-			snapshots.byRealDir[real] = facts
+		request := requestsByIdentity[identity]
+		if request == nil {
+			request = &cargoManifestRequest{physicalDir: physicalDir, readPath: readPath}
+			requestsByIdentity[identity] = request
 		}
-		if !found {
-			continue
-		}
+		requestByManifest[key] = request
+		request.logical = appendUnique(request.logical, key)
+		request.roles = appendUnique(request.roles, pkg.Language)
+	}
 
-		text := string(data)
-		screenLinks := pkg.Language == "rust" || pkg.Language == "wasm"
-		rootEntries, _, err := parseCargoTriggerEntries(manifest, text, triggerTableNames(pkg.Language), screenLinks)
-		if err != nil {
-			return err
+	for _, pkg := range packages {
+		if !usesCargoDevDependencies(pkg.Language) {
+			continue
 		}
-		facts.rootTriggers = rootEntries
-		if screenLinks {
-			facts.packageName = strings.Clone(cargoPackageNameFromText(text))
-			facts.linkNames, err = cargoLinkDependencyNames(text)
+		manifest := filepath.Join(pkg.Path, "Cargo.toml")
+		key := filepath.Clean(manifest)
+		request := requestByManifest[key]
+		if request == nil {
+			continue
+		}
+		if !request.loaded {
+			data, found, err := snapshots.read(request.readPath)
 			if err != nil {
-				facts.linkErr = &CargoManifestError{Path: manifest, Reason: err.Error()}
+				return reattributeCargoError(err, manifest)
+			}
+			facts := &cargoManifestFacts{
+				physicalDir:  request.physicalDir,
+				roles:        make(map[string]*cargoRoleFacts, len(request.roles)),
+				closureFound: found,
+			}
+			request.facts = facts
+			request.loaded = true
+			for _, logical := range request.logical {
+				snapshots.byManifest[logical] = facts
+			}
+			if request.physicalDir != "" {
+				snapshots.byRealDir[request.physicalDir] = facts
+			}
+			if !found {
+				for _, language := range request.roles {
+					facts.roles[language] = &cargoRoleFacts{found: false}
+				}
+			} else {
+				text := string(data)
+				allRootRolesAccepted := true
+				for _, language := range request.roles {
+					role := &cargoRoleFacts{found: true}
+					entries, _, roleErr := parseCargoTriggerEntries(
+						request.readPath,
+						text,
+						triggerTableNames(language),
+						language == "rust" || language == "wasm",
+					)
+					role.rootTriggers = cloneCargoEntries(entries)
+					role.rootErr = cloneCargoManifestError(roleErr)
+					if role.rootErr == nil && (language == "rust" || language == "wasm") {
+						role.packageName = strings.Clone(snapshots.projectPackageName(text))
+						linkNames, linkErr := snapshots.projectLinkNames(text)
+						if linkErr != nil {
+							linkErr = cloneCargoManifestError(&CargoManifestError{
+								Path:   request.readPath,
+								Reason: linkErr.Error(),
+							})
+						}
+						role.linkNames = cloneStrings(linkNames)
+						role.linkErr = cloneCargoManifestError(linkErr)
+					}
+					if role.rootErr != nil {
+						allRootRolesAccepted = false
+					}
+					facts.roles[language] = role
+				}
+				if allRootRolesAccepted {
+					// Compute the compact closure result without exposing its error yet.
+					// Root screening accepts some link shapes that closure mode refuses;
+					// whether that refusal matters depends on later path traversal.
+					closureEntries, closureFound, closureErr := parseCargoTriggerEntries(
+						request.readPath, text, dependencyTableNames(), false,
+					)
+					facts.closureEntries = cloneCargoEntries(closureEntries)
+					facts.closureFound = closureFound
+					facts.closureErr = cloneCargoManifestError(closureErr)
+				}
 			}
 		}
-		facts.linkNames = cloneStrings(facts.linkNames)
-		// Compute the compact closure result without exposing its error yet.
-		// Root screening accepts some link shapes that closure mode refuses;
-		// whether that refusal matters depends on later path traversal.
-		closureEntries, closureFound, closureErr := parseCargoTriggerEntries(
-			manifest, text, dependencyTableNames(), false,
-		)
-		facts.closureEntries = cloneCargoEntries(closureEntries)
-		facts.closureFound = closureFound
-		facts.closureErr = cloneCargoManifestError(closureErr)
-		facts.rootTriggers = cloneCargoEntries(facts.rootTriggers)
+		role := request.facts.roles[pkg.Language]
+		if role == nil {
+			return &CargoManifestError{Path: manifest, Reason: "selected manifest role was not admitted"}
+		}
+		if role.rootErr != nil {
+			return reattributeCargoError(role.rootErr, manifest)
+		}
+		if role.linkErr != nil {
+			return reattributeCargoError(role.linkErr, manifest)
+		}
 	}
 	return nil
+}
+
+func (snapshots *cargoManifestSnapshots) projectPackageName(text string) string {
+	if snapshots.packageNameProjection != nil {
+		return snapshots.packageNameProjection(text)
+	}
+	return cargoPackageNameFromText(text)
+}
+
+func (snapshots *cargoManifestSnapshots) projectLinkNames(text string) ([]string, error) {
+	if snapshots.linkNameProjection != nil {
+		return snapshots.linkNameProjection(text)
+	}
+	return cargoLinkDependencyNames(text)
+}
+
+func appendUnique(values []string, value string) []string {
+	for _, current := range values {
+		if current == value {
+			return values
+		}
+	}
+	return append(values, value)
 }
 
 func cloneStrings(values []string) []string {
@@ -418,13 +536,17 @@ func cloneStrings(values []string) []string {
 	return cloned
 }
 
-func (snapshots *cargoManifestSnapshots) root(pkg discovery.Package) *cargoManifestFacts {
-	return snapshots.byManifest[filepath.Clean(filepath.Join(pkg.Path, "Cargo.toml"))]
+func (snapshots *cargoManifestSnapshots) root(pkg discovery.Package) *cargoRoleFacts {
+	facts := snapshots.byManifest[filepath.Clean(filepath.Join(pkg.Path, "Cargo.toml"))]
+	if facts == nil {
+		return nil
+	}
+	return facts.roles[pkg.Language]
 }
 
-func (snapshots *cargoManifestSnapshots) cargoName(pkgPath string) string {
-	if facts := snapshots.byManifest[filepath.Clean(filepath.Join(pkgPath, "Cargo.toml"))]; facts != nil {
-		return facts.packageName
+func (snapshots *cargoManifestSnapshots) cargoName(pkg discovery.Package) string {
+	if role := snapshots.root(pkg); role != nil {
+		return role.packageName
 	}
 	return ""
 }
@@ -437,21 +559,23 @@ func reattributeCargoError(err error, manifest string) error {
 }
 
 func (snapshots *cargoManifestSnapshots) closure(target, real, manifest string) ([]cargoEntry, bool, error) {
+	real = filepath.Clean(real)
 	if facts := snapshots.byRealDir[real]; facts != nil {
 		return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
 	}
 	key := filepath.Clean(manifest)
-	if facts := snapshots.byManifest[key]; facts != nil {
+	if facts := snapshots.byManifest[key]; facts != nil && facts.physicalDir == real {
 		return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
 	}
-	data, found, err := snapshots.read(manifest)
+	physicalManifest := filepath.Join(real, "Cargo.toml")
+	data, found, err := snapshots.read(physicalManifest)
 	if err != nil || !found {
-		return nil, found, err
+		return nil, found, reattributeCargoError(err, manifest)
 	}
-	entries, found, err := parseCargoTriggerEntries(manifest, string(data), dependencyTableNames(), false)
+	entries, found, err := parseCargoTriggerEntries(physicalManifest, string(data), dependencyTableNames(), false)
 	facts := &cargoManifestFacts{
-		manifest:       manifest,
-		found:          true,
+		physicalDir:    real,
+		roles:          make(map[string]*cargoRoleFacts),
 		closureEntries: cloneCargoEntries(entries),
 		closureFound:   found,
 		closureErr:     cloneCargoManifestError(err),
@@ -1431,11 +1555,11 @@ func scanCargoConfig(path string, data []byte) error {
 // for a package without a Cargo.toml.
 func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, error) {
 	manifest := filepath.Join(pkg.Path, "Cargo.toml")
-	facts := walk.cargo.root(pkg)
-	if facts == nil {
+	role := walk.cargo.root(pkg)
+	if role == nil {
 		return nil, &CargoManifestError{Path: manifest, Reason: "selected manifest was not admitted"}
 	}
-	if !facts.found {
+	if !role.found {
 		return nil, nil
 	}
 	directory := filepath.Clean(pkg.Path)
@@ -1448,7 +1572,7 @@ func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, erro
 		return nil, err
 	}
 	out := make(map[string]bool)
-	for _, entry := range facts.rootTriggers {
+	for _, entry := range role.rootTriggers {
 		if entry.path == "" {
 			continue
 		}
