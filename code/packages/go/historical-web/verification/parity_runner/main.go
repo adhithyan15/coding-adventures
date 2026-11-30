@@ -1,5 +1,5 @@
-// Command parity_runner exposes the public HWEB06 Go API to the independent
-// Python parity driver through a bounded JSON-in/JSON-out interface.
+// Command parity_runner exposes the public historical-web Go parsers to the
+// Python parity drivers through a bounded JSON-in/JSON-out interface.
 package main
 
 import (
@@ -13,8 +13,9 @@ import (
 )
 
 type inputCase struct {
-	ID     string `json:"id"`
-	Source string `json:"source"`
+	ID      string `json:"id"`
+	Source  string `json:"source"`
+	Profile string `json:"profile,omitempty"`
 }
 
 type errorJSON struct {
@@ -62,15 +63,30 @@ func convertNode(node historicalweb.Node) (any, error) {
 }
 
 func run(input inputCase) (outputCase, error) {
-	tree, err := historicalweb.ParseHTML2Paragraphs1995(input.Source)
+	var tree []historicalweb.Node
+	var err error
+	switch input.Profile {
+	case "", "html2-paragraphs-1995":
+		tree, err = historicalweb.ParseHTML2Paragraphs1995(input.Source)
+	case "html2-lists-1995":
+		tree, err = historicalweb.ParseHTML2Lists1995(input.Source)
+	default:
+		return outputCase{}, fmt.Errorf("unsupported parity profile %q", input.Profile)
+	}
 	if err != nil {
-		parseError, ok := err.(*historicalweb.HTML2ParagraphsError)
-		if !ok {
+		var kind string
+		var offset int
+		switch parseError := err.(type) {
+		case *historicalweb.HTML2ParagraphsError:
+			kind, offset = string(parseError.Kind), parseError.Offset
+		case *historicalweb.HTML2ListsError:
+			kind, offset = string(parseError.Kind), parseError.Offset
+		default:
 			return outputCase{}, fmt.Errorf("unexpected public error type %T: %w", err, err)
 		}
 		return outputCase{
 			ID:    input.ID,
-			Error: &errorJSON{Kind: string(parseError.Kind), Offset: parseError.Offset},
+			Error: &errorJSON{Kind: kind, Offset: offset},
 		}, nil
 	}
 	result := outputCase{ID: input.ID, Tree: make([]any, len(tree))}

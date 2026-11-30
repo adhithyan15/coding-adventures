@@ -64,6 +64,7 @@ package main
 import (
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -172,6 +173,8 @@ var (
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
+	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
+	gmnaaGoReplayPath               = "code/specs/fixtures/gmnaa-batch-monitor-v1/test-adapters/go/replay.go"
 	virtualDeadlineFixturePath      = "code/specs/fixtures/virtual-deadline-queue-v2/timers.json"
 	virtualDeadlinePythonReplayPath = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
 	sleeperWakeupFixturePath        = "code/specs/fixtures/sleeper-wakeup-v1/cases.json"
@@ -189,6 +192,10 @@ var (
 	goRiscvDmemReadyAdapterPath     = "code/specs/fixtures/go-riscv-dmem-ready-v1/test-adapters/go/main.go"
 	goRiscvDmemReadyPackagePaths    = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
 	goRiscvDmemReadyFixturePaths    = goRiscvDmemReadyPackagePaths
+	rustRiscvDmemReadyPaths         = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
+	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
+	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
+	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -371,12 +378,17 @@ var (
 	historicalWebHTML2ParagraphsPath   = "code/specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json"
 	historicalWebHTTP10RequestLinePath = "code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json"
 	historicalWebHTTP10StatusLinePath  = "code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json"
+	historicalWebTwigHTTP09SourcePath  = "code/packages/twig/historical-web/http09.tw"
 	pbtConformanceScriptPath           = "code/scripts/pbt_conformance.py"
 	fuzzConformanceScriptPath          = "code/scripts/fuzz_conformance.py"
 	tls13HkdfLabelCasesPath            = "code/packages/rust/tls13-hkdf-label/tests/fixtures/cases.json"
 	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
 	tlsLimbArithmeticCasesPath         = "code/specs/data/tls-fixed-width-limb-arithmetic/cases.json"
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
+	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
+	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
+	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
+	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -551,6 +563,7 @@ var (
 	// these files must re-run it (that is the gate of VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
+		"code/specs/daw-timeline.warrant",
 		"code/specs/gf256.warrant",
 		"code/specs/wasm-leb128.warrant",
 		"code/specs/logic-gates.warrant",
@@ -603,6 +616,12 @@ var (
 			spec:     "code/specs/indian-music-theory.warrant",
 			fixture:  "code/specs/fixtures/indian-music-theory-warrant-v2",
 			bindings: "code/packages/rust/indian-music-theory/evidence.bindings",
+		},
+		{
+			module:   "daw-timeline",
+			spec:     "code/specs/daw-timeline.warrant",
+			fixture:  "code/specs/fixtures/daw-timeline-warrant-v2",
+			bindings: "code/packages/rust/daw-timeline/evidence.bindings",
 		},
 		{
 			// LG02 section 5 (LGE-S1c): the cross-lane basic-gates corpus has NO bindings: Rust's
@@ -701,6 +720,38 @@ var (
 	}
 )
 
+// pifPreludePifPaths is the committed generator output embedded by
+// rust/pif-prelude's drift test; the generator itself writes this file.
+var pifPreludePifPaths = []string{"code/specs/data/pif/prelude.pif"}
+
+// isPifPreludeInput selects only the generated PIF file embedded by the
+// pif-prelude package's fixture-drift test.
+func isPifPreludeInput(changed string) bool {
+	return changed == pifPreludePifPaths[0]
+}
+
+const rv32iTopologyTypeScriptAdapterPath = "code/specs/fixtures/rv32i-topology-v1/test-adapters/typescript/adapter.test.ts"
+
+const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
+const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json"
+const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json"
+
+var historicalWebPythonInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+	historicalWebHTTP10RequestLinePath,
+	historicalWebHTTP10StatusLinePath,
+	historicalWebHTML2ListsPath,
+	historicalWebHTML2DocumentShellPath,
+	historicalWebHTTP10HeaderFieldLinePath,
+}
+
+var historicalWebGoInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+	historicalWebHTML2ListsPath,
+}
+
 var repositoryInputConsumers = []repositoryInputConsumer{
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -711,12 +762,20 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTls13HkdfLabelInput,
 		paths:   []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath},
 	},
-	// F03c's Rust candidate replays the independent F03b arithmetic corpus.
+	// F03c and F03e3's Rust candidate replays the independent add/sub and
+	// multiplication corpora through the same public limb package.
 	{
 		name: "rust/tls-limb-arithmetic", language: "rust",
-		inputs:  "the pinned TLS limb arithmetic cases and independent Python oracle",
+		inputs:  "the pinned TLS limb arithmetic and multiplication cases and independent Python oracles",
 		matches: isTlsLimbArithmeticInput,
-		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath},
+		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
+	},
+	// F04c's separate Rust field package replays the independent F04b corpus.
+	{
+		name: "rust/tls-p256-field", language: "rust",
+		inputs:  "the pinned P-256 field cases and independent Python oracle",
+		matches: isTlsP256FieldInput,
+		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -725,6 +784,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical D05 RV32I input program",
 		matches: isRustRiscvD05Input,
 		paths:   []string{goRiscvD05FixtureInputPath},
+	},
+	// HOS-D06-RUST: the native Core test reads only the D-MEM program input
+	// and its architectural oracle; the Go cycle trace and verifier are not
+	// Rust inputs.
+	{
+		name: "rust/riscv-simulator", language: "rust",
+		inputs:  "the D-MEM input program and independent architectural oracle",
+		matches: isRustRiscvDmemReadyInput,
+		paths:   rustRiscvDmemReadyPaths,
 	},
 	// HOS-D05-GO4: the Go RISC-V package BUILD replays this exact external
 	// input, captured trace, and public-API adapter. Keep predicate and hash
@@ -744,6 +812,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isGoRiscvDmemReadyFixtureInput,
 		paths:   goRiscvDmemReadyFixturePaths,
 	},
+	// D07: the Go topology adapter reads only the canonical input; the package
+	// BUILD invokes this fixture-side adapter directly from its package root.
+	{
+		name: "go/riscv-simulator", language: "go",
+		inputs:  "the canonical RV32I topology input and Go fixture adapter",
+		matches: isGoRiscvTopologyFixtureInput,
+		paths:   goRiscvTopologyFixturePaths,
+	},
 	// HOS03d: the native Go semantic simulator replays both canonical OS
 	// profiles through its external fixture verifier.
 	{
@@ -751,6 +827,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical OS architecture profiles and Go conformance verifier",
 		matches: isGoOSArchitectureFixtureInput,
 		paths:   []string{osArchitectureProfilesPath, osArchitectureGoConformancePath},
+	},
+	// HOS05: the native Go GM-NAA profile replays its exact source-grounded
+	// teaching trace through the fixture-side adapter. The schema and HOS05
+	// prose are not runtime inputs.
+	{
+		name: "go/gmnaa-io-batch-monitor", language: "go",
+		inputs:  "the canonical GM-NAA batch history and external Go replay adapter",
+		matches: isGoGMNAABatchMonitorFixtureInput,
+		paths:   []string{gmnaaBatchFixturePath, gmnaaGoReplayPath},
 	},
 	// HOS03e: the Python semantic simulator replays the same profiles through
 	// its external verifier. Keep its adapter hash and selector exact.
@@ -807,21 +892,24 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 			osMachineRiscvPath, osMachineRiscvVerifyPath,
 		},
 	},
-	// HOS07b: the TypeScript staged adapter reads only the canonical D05 input
-	// and its fixture-adjacent verifier. The Go expected trace is not an input.
+	// HOS07b/D07: the reusable TypeScript adapter reads only the canonical
+	// D05/D07 inputs and their external verifiers. Go expected traces are not inputs.
 	{
 		name: "typescript/riscv-core-adapter", language: "typescript",
-		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
-		matches: isTypeScriptRiscvD05Input,
-		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
+		inputs:  "the canonical D05 and D07 inputs and external TypeScript verifiers",
+		matches: isTypeScriptRiscvAdapterInput,
+		paths: []string{
+			riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+		},
 	},
-	// HOS07b's workbench directly imports the canonical program input and also
-	// runs the fixture-adjacent adapter test from its BUILD front.
+	// HOS07b's workbench directly imports the canonical D05 input and runs
+	// its fixture-adjacent verifier; D07 adds a direct topology input import.
 	{
 		name: "typescript/programs/unix-history-simulator", language: "typescript",
-		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
-		matches: isTypeScriptRiscvD05Input,
-		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
+		inputs:  "the canonical D05 and D07 inputs and external D05 staged-adapter verifier",
+		matches: isTypeScriptRiscvWorkbenchInput,
+		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
 	},
 	// HOS-002b: each reusable port replays the canonical shared trace. The
 	// helper/build drivers and external adapters are narrower inputs read only
@@ -856,16 +944,16 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, HTTP/1.0 request-line, and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, header-field, and status-line vectors",
 		matches:  isHistoricalWebPythonInput,
-		paths:    []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath},
+		paths:    historicalWebPythonInputPaths,
 	},
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00 and HTML 2.0 paragraph vectors",
+		inputs:   "the shared HWEB-00 and HTML 2.0 paragraph and list vectors",
 		matches:  isHistoricalWebGoInput,
-		paths:    []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath},
+		paths:    historicalWebGoInputPaths,
 	},
 	{
 		name:     "rust/historical-web",
@@ -873,6 +961,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the shared HWEB-00 historical web vectors",
 		matches:  isHistoricalWebVectors,
 		paths:    []string{historicalWebVectorsPath},
+	},
+	{
+		name:     "rust/historical-web-twig",
+		language: "rust",
+		inputs:   "the Twig HWEB-00 HTTP/0.9 source and shared historical web vectors",
+		matches:  isHistoricalWebTwigHTTP09Input,
+		paths:    []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath},
 	},
 	{
 		name:     "typescript/historical-web",
@@ -1061,6 +1156,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    []string{microbenchmarkPairsFixturePath},
 	},
 	{
+		name:     "typescript/rank-statistics",
+		language: "typescript",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
 		name:     "dart/hash-map",
 		language: "dart",
 		inputs:   "the shared DT18 hash-map contract and v1 fixture",
@@ -1145,6 +1247,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    vosGrammarPaths,
 		globs:    vosPublishGlobs,
 	},
+	// PIF-INPUT-001: pif-prelude's generator test embeds the committed output;
+	// it is not a Cargo dependency edge and must be selected directly on edits.
+	{
+		name:     "rust/pif-prelude",
+		language: "rust",
+		inputs:   "the committed PIF prelude that the generator drift test embeds",
+		matches:  isPifPreludeInput,
+		paths:    pifPreludePifPaths,
+	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
@@ -1154,6 +1265,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
 	warrantEvidenceRow("ct-compare"),
+	warrantEvidenceRow("daw-timeline"),
 	warrantEvidenceRow("gf256"),
 	warrantEvidenceRow("hash-functions"),
 	warrantEvidenceRow("indian-music-theory"),
@@ -1179,6 +1291,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:    []string{rustEvidenceBindingsGlob},
 	},
 	vosContractRow("vos-sched-contract"),
+	vosContractRow("vos-thread-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
 		language: "rust",
@@ -2407,6 +2520,10 @@ func isHistoricalWebVectors(changed string) bool {
 	return changed == historicalWebVectorsPath
 }
 
+func isHistoricalWebTwigHTTP09Input(changed string) bool {
+	return changed == historicalWebTwigHTTP09SourcePath || changed == historicalWebVectorsPath
+}
+
 func isPbtConformanceScript(changed string) bool {
 	return changed == pbtConformanceScriptPath
 }
@@ -2416,11 +2533,11 @@ func isFuzzConformanceScript(changed string) bool {
 }
 
 func isHistoricalWebPythonInput(changed string) bool {
-	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath || changed == historicalWebHTTP10RequestLinePath || changed == historicalWebHTTP10StatusLinePath
+	return slices.Contains(historicalWebPythonInputPaths, changed)
 }
 
 func isHistoricalWebGoInput(changed string) bool {
-	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath
+	return slices.Contains(historicalWebGoInputPaths, changed)
 }
 
 func isTls13HkdfLabelInput(changed string) bool {
@@ -2428,7 +2545,12 @@ func isTls13HkdfLabelInput(changed string) bool {
 }
 
 func isTlsLimbArithmeticInput(changed string) bool {
-	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath
+	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath ||
+		changed == tlsLimbMultiplyCasesPath || changed == tlsLimbMultiplyOraclePath
+}
+
+func isTlsP256FieldInput(changed string) bool {
+	return changed == tlsP256FieldCasesPath || changed == tlsP256FieldOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2468,8 +2590,29 @@ func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
 
+func isRustRiscvDmemReadyInput(changed string) bool {
+	for _, path := range rustRiscvDmemReadyPaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
+}
+
 func isTypeScriptRiscvD05Input(changed string) bool {
 	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
+}
+
+func isTypeScriptRv32iTopologyInput(changed string) bool {
+	return changed == goRiscvTopologyInputPath || changed == rv32iTopologyTypeScriptAdapterPath
+}
+
+func isTypeScriptRiscvAdapterInput(changed string) bool {
+	return isTypeScriptRiscvD05Input(changed) || isTypeScriptRv32iTopologyInput(changed)
+}
+
+func isTypeScriptRiscvWorkbenchInput(changed string) bool {
+	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath
 }
 
 func isGoRiscvD05FixtureInput(changed string) bool {
@@ -2490,18 +2633,36 @@ func isGoRiscvDmemReadyFixtureInput(changed string) bool {
 	return false
 }
 
+func isGoGMNAABatchMonitorFixtureInput(changed string) bool {
+	return changed == gmnaaBatchFixturePath || changed == gmnaaGoReplayPath
+}
+
+func isGoRiscvTopologyFixtureInput(changed string) bool {
+	for _, path := range goRiscvTopologyFixturePaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "rust/riscv-simulator" {
-		return []string{goRiscvD05FixtureInputPath}
+		inputs := []string{goRiscvD05FixtureInputPath}
+		return append(inputs, rustRiscvDmemReadyPaths...)
 	}
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
-		return append(inputs, goRiscvDmemReadyPackagePaths...)
+		inputs = append(inputs, goRiscvDmemReadyPackagePaths...)
+		return append(inputs, goRiscvTopologyFixturePaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
+	}
+	if packageName == "go/gmnaa-io-batch-monitor" {
+		return []string{gmnaaBatchFixturePath, gmnaaGoReplayPath}
 	}
 	if packageName == "python/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
@@ -2527,10 +2688,13 @@ func repositoryInputsForPackage(packageName string) []string {
 		}
 	}
 	if packageName == "typescript/riscv-core-adapter" {
-		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+		return []string{
+			riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+		}
 	}
 	if packageName == "typescript/programs/unix-history-simulator" {
-		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+		return []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "elixir/unix_history_simulator" {
 		return []string{
@@ -2582,15 +2746,21 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	switch packageName {
 	case "rust/tls-limb-arithmetic":
-		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
+		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
+	case "rust/tls-p256-field":
+		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath}
+	case "rust/pif-prelude":
+		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
-		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath}
+		return append([]string(nil), historicalWebPythonInputPaths...)
 	case "go/historical-web":
-		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
+		return append([]string(nil), historicalWebGoInputPaths...)
 	case "rust/historical-web":
 		return []string{historicalWebVectorsPath}
+	case "rust/historical-web-twig":
+		return []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath}
 	case "typescript/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "ruby/historical_web":
@@ -2625,7 +2795,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{dartPbtV1CasesPath}
 	case "dart/fuzz":
 		return []string{dartFuzzV1CasesPath}
-	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics":
+	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics", "typescript/rank-statistics":
 		return []string{microbenchmarkPairsFixturePath}
 	case "rust/game-clock":
 		return gameClockInputPaths

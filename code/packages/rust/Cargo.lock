@@ -4979,6 +4979,7 @@ name = "coding_adventures_pif_grammar"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "lean-kernel",
  "lexer",
  "parser",
 ]
@@ -6103,6 +6104,15 @@ version = "0.1.0"
 [[package]]
 name = "daw-time-fx"
 version = "0.1.0"
+
+[[package]]
+name = "daw-timeline"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "debug-sidecar"
@@ -7599,6 +7609,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "historical-web-twig"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "twig-vm",
+]
+
+[[package]]
 name = "host-vm-lowering"
 version = "0.1.0"
 
@@ -8427,6 +8445,10 @@ dependencies = [
  "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
 ]
+
+[[package]]
+name = "indian-percussion"
+version = "0.1.0"
 
 [[package]]
 name = "inout"
@@ -12774,6 +12796,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-nes-ppu"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "palette-indexed",
+ "pixel-container",
+]
+
+[[package]]
 name = "sim-pdp8-ge225-io-bridge"
 version = "0.1.0"
 dependencies = [
@@ -14566,6 +14600,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-physical-granular"
+version = "0.1.0"
+
+[[package]]
 name = "synth-subtractive"
 version = "0.1.0"
 
@@ -14877,8 +14915,20 @@ dependencies = [
 name = "tls-limb-arithmetic"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "serde_json",
+]
+
+[[package]]
+name = "tls-p256-field"
+version = "0.1.0"
+dependencies = [
  "coding_adventures_sha256",
  "serde_json",
+ "tls-limb-arithmetic",
 ]
 
 [[package]]
@@ -16405,6 +16455,10 @@ dependencies = [
  "lexer",
  "parser",
 ]
+
+[[package]]
+name = "vos-thread-contract"
+version = "0.1.0"
 
 [[package]]
 name = "wall-clock"

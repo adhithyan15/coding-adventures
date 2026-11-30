@@ -142,6 +142,8 @@ pub struct D05PreciseMemoryRunResult {
     pub fault: Option<PreciseMemoryFaultOutcome>,
     pub store_receipts: Vec<StoreCommitReceipt>,
     pub l1d_write_observations: u64,
+    pub dmem_request_events: Vec<sim_core::DmemRequestEvent>,
+    pub dmem_wait_cycles: u64,
     pub total_cycles: usize,
 }
 
@@ -152,6 +154,25 @@ pub fn run_d05_precise_memory(
     initial_words: &[D05InitialWord],
     initial_registers: &[(usize, u32)],
     max_cycles: usize,
+) -> Result<D05PreciseMemoryRunResult, D05PipelineError> {
+    run_d05_precise_memory_with_latency(
+        program,
+        ram_bytes,
+        initial_words,
+        initial_registers,
+        max_cycles,
+        1,
+    )
+}
+
+/// Runs bounded D05 RV32I through the opt-in precise D-MEM path.
+pub fn run_d05_precise_memory_with_latency(
+    program: &[u8],
+    ram_bytes: usize,
+    initial_words: &[D05InitialWord],
+    initial_registers: &[(usize, u32)],
+    max_cycles: usize,
+    latency: u64,
 ) -> Result<D05PreciseMemoryRunResult, D05PipelineError> {
     validate_program(program)?;
     if ram_bytes == 0 || program.len() > ram_bytes {
@@ -170,7 +191,7 @@ pub fn run_d05_precise_memory(
     });
     let mut core = Core::new_with_operand_forwarding(config, Box::new(D05RiscVDecoder))
         .map_err(D05PipelineError::CoreConstruction)?;
-    core.enable_precise_memory_accesses()
+    core.enable_precise_memory_accesses_with_latency(latency)
         .map_err(D05PipelineError::CoreConstruction)?;
     core.load_program(program, 0);
 
@@ -194,7 +215,7 @@ pub fn run_d05_precise_memory(
     let mut cycles = Vec::new();
     let mut retired_pcs = Vec::new();
     for _ in 0..max_cycles {
-        let snapshot = core.step_precise_checked().map_err(|error| {
+        let snapshot = core.step_dmem_checked().map_err(|error| {
             D05PipelineError::CoreConstruction(format!("precise fault selection failed: {error:?}"))
         })?;
         if core.precise_memory_fault_outcome().is_none() {
@@ -217,12 +238,14 @@ pub fn run_d05_precise_memory(
             let memory = core.read_memory_bytes(0, ram_bytes)?;
             let terminal_cycle = core.cycle();
             let store_receipts = core.store_commit_receipts();
+            let dmem_request_events = core.dmem_request_events();
+            let dmem_wait_cycles = core.dmem_wait_count();
             let l1d_write_observations = core
                 .stats()
                 .cache_stats
                 .get("L1D")
                 .map_or(0, |stats| stats.writes);
-            core.step_precise_checked().map_err(|error| {
+            core.step_dmem_checked().map_err(|error| {
                 D05PipelineError::CoreConstruction(format!(
                     "terminal precise step failed: {error:?}"
                 ))
@@ -237,6 +260,8 @@ pub fn run_d05_precise_memory(
                 fault,
                 store_receipts,
                 l1d_write_observations,
+                dmem_request_events,
+                dmem_wait_cycles,
                 total_cycles: core.cycle() as usize,
             });
         }

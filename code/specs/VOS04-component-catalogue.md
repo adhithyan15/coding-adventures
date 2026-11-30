@@ -222,7 +222,8 @@ The **Tiers** column names the contract tiers (VOS01 section 2.4): *safety*
 (what every correct implementation must do), *policy* (a deterministic choice
 among the safe outcomes, named in parentheses), *canonical* (a fixed
 representation, so equal abstract states have one concrete form), and *any*
-(the most-general implementation, which exists for every interface).
+(the most-general implementation, which is the default for every interface;
+VOS-D161 records one narrow thread-profile deferral).
 
 ### 2.2 Execution and time
 
@@ -232,7 +233,7 @@ representation, so equal abstract states have one concrete form), and *any*
 | `edf` (sibling; resolves VOS-D048) | ready set plus a per-thread key; `init insert(t,key) remove dispatch` | safety (same shape), policy (minimum key) | `edf-scan`, `edf-any` | S | L3 | T = 3, 2-bit keys, about 8k | PATH per scan step; R2 |
 | `budget` (VOS10 section 13) | per-thread remaining, cap, refill; `init charge(t,ticks) refill_next(now) set` | safety (remaining at most cap; exhausted iff 0), policy (sporadic rule) | `budget-periodic`, `budget-sporadic`, `budget-none`, `any` | S, F, G | L3 | T = 2, 2-bit, about 8k | R1 |
 | `psched` (major frame) | cursor and ticks over a W-window table; `init(cfg) tick(elapsed) current` | safety (a configured partition), policy (exact cyclic order and durations) | `psched-table`, `psched-single`, `any` | F, V (H and S take `-single`) | L4, L12 | W = 3, about 32k, config quantified | REF INV 2S (padded exit); R1 |
-| `thread` (TCB lifecycle) | T slots {Free, Runnable, Blocked, Running} plus priority and partition tag; `init create exit block unblock run(t)` | safety (at most one Running; legal transitions), canonical | `thread-table`, `any`; later `thread-packed` | all (V reuses it in a vcpu slot) | L5, L6 | T = 4 with tag, about 32k | REF INV FRAME; R1. The first table component; forces VOS-D025 |
+| `thread` (TCB lifecycle) | T slots {Free, Runnable, Blocked, Running} plus priority and partition tag; `init create exit block unblock run(target)` with `target = NoSlot | Slot(U8)` in the T = 2 profile | safety (at most one Running; legal transitions), canonical | `thread-table`; `thread-any` deferred only for the first reduced profile by VOS-D161; later `thread-packed` | all (V reuses it in a vcpu slot) | L5, L6 | Future T = 4 target retained; the old about-32k estimate is unvalidated and superseded for complete domains, so T = 4's complete budget remains open. D161 measured T = 2 max 55,512 raw cases per claim with 8 configurations; this does not select shipped T | REF INV FRAME; candidate R1 unproved; D161 is feasibility only. The first table component; forces VOS-D025 |
 | `ctx` (context store, the data plane) | S frames of R words; `save(slot,frame) load(slot)` | safety (load returns the last save; other slots unchanged), canonical | `ctx-rv32` (31 words), `ctx-rv32h` (V), `any` | all | L8 | S = 2, R = 2, 2-bit words, about 8k; real width by property and fuzz | FRAME dominant, STEP; R1 times a concrete copy |
 | `timer` | now plus an armed id -> deadline map; `arm cancel advance(now) expire_next` | safety (fires only armed and due, once; the next deadline is never late), policy (earliest first) | `timer-scan`, `timer-delta` (AGC Waitlist), `timer-wheel`, `any` | all | L3, L4 | N = 2, W = 3-bit time, 65,536 | R2 scan, R1 wheel |
 | `mutex` (priority ceiling; later) | owner and ceiling per lock; `lock unlock` | safety (mutual exclusion), policy (ceiling protocol) | `mutex-pcp`, `any` | H, F | L5 | 2 locks, 3 threads | R1; the spine moves the thread in `sched` |
@@ -436,13 +437,29 @@ H). *Why.* The reduced X1 width wraps where the shipped width does not. A
 at real width. Logged as VOS-D069; it binds `timer`, `budget`, `psched` and
 `sample`.
 
-**Rule 8: static configuration is an `init(cfg)` argument and a binder in X1
-claims.** *Why.* Evidence then covers **every configuration of the reduced
-shape**, not one hand-picked configuration. A partition table with W = 3
-windows is evidenced over all tables, not over the one the flight profile
-happens to use. The mechanism for evidencing one implementation at two
-configurations (a small X1 configuration and the shipped X2 configuration) is
-open: VOS-D068.
+**Rule 8: distinguish shape from static `init(cfg)` input.** The instance's
+shape constants (such as T, the number of thread slots) are fixed by the
+contract instance. Static configuration supplied to `init(cfg)` is a binder in
+X1 claims, so evidence covers **every configuration of that reduced shape**,
+not one hand-picked value. A partition table with W = 3 windows is evidenced
+over all tables, not just the one the flight profile happens to use. For the
+accepted VOS20 reduced thread profile, T = 2 is the shape and `high0`, `tag0`,
+and `tag1` form the eight-value static configuration domain; the lifecycle
+contract also covers every U8 task ID and all 257 `RunTarget` values.
+
+**VOS-D068 decision.** The current `contract.vos` and generator continue to
+produce one exhaustive document for one reduced X1 instance. X2 for an
+implementation is a separate future lane: X1 plus host property/fuzz evidence
+at the actual shipped shape, plus a per-trap monitor for the shipped image, all
+joined to one common source/build and configuration identity. All three are
+required; X1 property/fuzz at a reduced shape is not X2. No shipped shape is
+selected here. The exact identity, fail-closed join, reporting and rerun rules
+are in [VOS01 section 4.1](VOS01-component-contract-model.md#41-one-reduced-x1-instance-and-a-separate-shipped-x2-run-vos-d068).
+This is a future evidence strategy, not existing generic, generator, join,
+shipped-host or monitor support. VOS02 section 10.1 records the current single-
+document checks; VOS-D071 owns instance pins and the profile join, VOS-027 owns
+the monitor, and VOS-035 / VOS22 own the recorded image build. SH17, SH18 and
+SH19 remain required for the present contract and implementation checks.
 
 **Rule 9: degenerate implementations** (kind `production`) instead of optional
 slots (decision 1.2). `vos-budget-none`, `vos-psched-single` and `vos-hm-halt`
@@ -662,7 +679,13 @@ line** as well as on a failing one.
 block (soundness, and coverage with witnesses, VOS01 section 3.3), **no
 canonical block**, the oracle field, and SH16 keeping the crate out of every
 image (VOS02 section 7). `-any` is what the spine's invariants are closed over
-(rule 11), so it is not optional.
+(rule 11), so it is the default required PR-A. The sole current exception is
+`thread-any` for the first deterministic T = 2 reduced profile in
+[VOS20](VOS20-thread-lifecycle-profile.md): its named static model is not a
+universal thread model, and no universal thread-closure theorem may depend on
+it. This exception does not change PR-A for any other interface and must be
+revisited before a profile needs nondeterministic thread transitions or a
+universal thread theorem.
 
 ### 5.3 SAT, honestly
 
@@ -751,9 +774,12 @@ copying it today produce known-bad output, and each has a row that closes it:
 5. **The lemma check was a per-contract crate** (VOS-D049): every contract would have
    copied `vos-sched-contract-check`. **Closed by VOS-039b-1** (section 5.6, "Contract
    crates"): `vos-link check-contract` is generic and the crate is deleted.
-6. **No mechanism evidences one implementation at two configurations**, a
-   reduced X1 configuration and the shipped X2 configuration, because
-   `contract.vos` pins one configuration (VOS-D068).
+6. **No current mechanism joins one implementation's reduced X1 and shipped
+   X2 runs.** `contract.vos` pins one reduced instance and `gen-doc` makes one
+   document for it. VOS-D068 now records the future three-part X2 strategy and
+   its identity rules in VOS01 section 4.1; the shipped-shape host lane, monitor
+   and fail-closed join remain queued under VOS-027, VOS-D071, VOS-035 and
+   VOS22. No X2 claim is available until those gates exist.
 
 The component kit (VOS-039) is the answer to the whole list: after three real
 implementations exist, the kit extracts what they have in common into a
@@ -911,6 +937,8 @@ over its cap) is *no verdict*, exit 2.
 | `CC09` | `bound` rows against the ceilings (VOS-039b-2b, VOS-D055) | see below |
 | `CC10` | The dependencies and build of a contract crate (VOS-D112), kind `contract` only | `Cargo.toml` has an entry in `[dependencies]`, `[build-dependencies]` or any `[target.*.dependencies]` table, a `build` key or a `build.rs`, a `[lib]` `proc-macro` that is not the literal `false`, a `[lib]` `crate-type` naming `proc-macro`, or a top-level `[patch]`, `[replace]` or `[workspace]` table |
 | `CC11` | Oracle preservation (VOS-039c, VOS-D080), kind `any` only | see below |
+| `CC12` | No model-SAT claim from an implementation crate (VOS-040c, VOS31 section 10) | see below |
+| `CC13` | Arithmetic lint root (VOS-D032), every component kind | `src/lib.rs` lacks a direct crate-root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`, or any Rust source under `src/` has `allow`/`warn`/`expect` for this lint or its `clippy::restriction` group; all source files are read through the hardened loader, while comments, `cfg_attr` and nested-module attributes do not satisfy the root requirement |
 
 **CC08, the manifest, bound to the document and the source.** `evidence/test-manifest.json`
 is read by the repository's `bounded-json`. It must have schema `warrant-test-evidence-v1`;
@@ -977,10 +1005,13 @@ compares byte for byte. The table is never parsed.
 files (their correspondence with the `tier` rows is the existing GD03, factored into a shared
 `load_contract`), `warrant/mutants/<lemma>.part` and `warrant/lemmas.table`.
 
-**Evaluation.** A document is assembled in memory: the header, one generated
-`model cfg_<KEY>() -> T = V<t>` per `config KEY V` row of `contract.vos` (T is the smallest of
-U8, U16, U32, U64 that holds V), `contract.part`, then `lemmas.part`. It is parsed and
-type-checked by `warrant-grammar` and each lemma is evaluated by the repository's ground
+**Evaluation.** The admitted `contract.part` is first parsed and type-checked by itself, with no
+generated configuration preamble. This keeps the shared contract models self-contained: a
+configuration helper generated only for `check-contract` cannot become an accidental dependency
+of text that `gen-doc` embeds verbatim. Then the evaluator assembles a document in memory: the
+header, one generated `model cfg_<KEY>() -> T = V<t>` per `config KEY V` row of `contract.vos`
+(T is the smallest of U8, U16, U32, U64 that holds V), `contract.part`, then `lemmas.part`. It is
+parsed and type-checked by `warrant-grammar` and each lemma is evaluated by the repository's ground
 `Evaluator` over every value of its binders (a complete type: `Bool` or `U8`). The odometer is
 the one the retired crate used, returning findings instead of panicking. Workers run on
 `WARRANT_STACK_BYTES` threads, at most 8, and results are collected by index, so the output is
@@ -1022,7 +1053,7 @@ end
 | Code | Check | Fails when |
 |---|---|---|
 | `CK01` | Inputs | the crate directory, `warrant/` or `warrant/mutants/` is a symlink; `vos.toml` kind is not `contract`; a part is not admitted; `contract.vos` does not parse; a required file is missing (tier/part correspondence is the shared GD03) |
-| `CK02` | Type check | `contract.part` + the cfg preamble + `lemmas.part` does not type-check; `lemmas.part` holds anything but claims, or no claim |
+| `CK02` | Type check | `contract.part` does not type-check by itself, or `contract.part` + the cfg preamble + `lemmas.part` does not type-check; `lemmas.part` holds anything but claims, or no claim |
 | `CK03` | Budget and domain | a lemma is not a `forall`; a binder type is not `Bool` or `U8`; the product of the binder domains exceeds **400,000** (VOS04 5.4, VER04h 3); `lemmas.part` holds more than **64** lemmas; no case is admitted by the refinements |
 | `CK04` | The lemma holds | a lemma fails on some case (the first failing binder values are printed), or does not evaluate |
 | `CK05` | Mutant set | the stems of `warrant/mutants/*.part` are not exactly the lemma names |

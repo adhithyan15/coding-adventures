@@ -10,6 +10,74 @@ following RFC 1866's optional paragraph end tag and required H1 end tag rules.
 Unsupported markup raises `ValueError`; it is not a general SGML or browser
 parser.
 
+`parse_html2_lists_1995` adds a second, separately versioned HTML 2.0 slice
+for one text-only `UL` or `OL` list. The root needs a matching end tag and at
+least one `LI`. An item end tag may be explicit or omitted before the next
+item or list end. The scanner recognizes only the six fixed UL/OL/LI tag
+forms, with ASCII case folding and no tag whitespace or attributes. Items
+contain text only, with no nested markup. ASCII separator whitespace outside
+the root is discarded. Item text is preserved without trimming or collapsing,
+CRLF becomes LF, and the archived `&lt;`, `&gt;`, and `&amp;` references decode
+once. Non-string input raises `TypeError`; malformed or unsupported markup
+raises `ValueError`. See the
+[HWEB26 contract](../../../specs/HWEB26-html2-lists-1995.md) for exact tag
+forms, whitespace ownership, and all boundary rules. This narrow profile
+follows [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866) §§5.6.1–5.6.2
+and §9.1's UL/OL/LI tag-minimization rules without changing HWEB00's 1992
+recovery behavior or HWEB06's P/H1 parser.
+
+`parse_html2_document_shell_1995` adds a text-only document-shell profile. It
+requires exactly one explicitly written TITLE while inferring omitted HTML,
+HEAD, and BODY containers. It returns the `html/head/title` and `html/body`
+tree shape, preserves title and body text, normalizes CRLF, and decodes the
+archived entities once. This is a narrow shell demonstration, not full SGML
+conformance or a general HTML parser. Its tag omission rules follow RFC 1866
+[§§5.1–5.3 and §9.1](https://www.rfc-editor.org/rfc/rfc1866).
+
+```python
+from historical_web import parse_html2_document_shell_1995, parse_html_tags_1992
+
+source = "<TITLE>Early Web</TITLE>A &amp; B"
+document = parse_html2_document_shell_1995(source)
+html = document[0]
+head, body = html.children
+title = head.children[0]
+assert (html.tag, head.tag, title.tag, body.tag) == (
+    "html",
+    "head",
+    "title",
+    "body",
+)
+assert title.children == ["Early Web"]
+assert body.children == ["A & B"]
+
+# HWEB00 keeps the title and following text at the top level.
+legacy = parse_html_tags_1992(source)
+assert [(node.tag, node.children) for node in legacy if hasattr(node, "tag")] == [
+    ("title", ["Early Web"])
+]
+assert legacy[-1] == "A & B"
+
+print("shell:", html.tag, head.tag, title.tag, body.tag)
+print("title:", title.children[0])
+print("body:", body.children[0])
+```
+
+Expected output:
+
+```text
+shell: html head title body
+title: Early Web
+body: A & B
+```
+
+The source above is accepted by HWEB28, which infers all three containers.
+HWEB00 returns `[Element('title', children=['Early Web']), 'A & B']` instead.
+XML01 requires explicit, well-formed, matching wrappers: it rejects that
+omitted-shell source and accepts
+`<html><head><title>Early Web</title></head><body>A &amp; B</body></html>`.
+XML01's tree details are distinct from HWEB28's text profile.
+
 ```python
 from historical_web import (
     Http10RequestLine,
@@ -18,6 +86,7 @@ from historical_web import (
     encode_http09_request,
     encode_http10_request_line,
     encode_http10_status_line,
+    parse_html2_lists_1995,
     parse_html2_paragraphs_1995,
     parse_http10_request_line,
     parse_http10_status_line,
@@ -49,10 +118,41 @@ paragraphs = parse_html2_paragraphs_1995(
 )
 assert [node.tag for node in paragraphs] == ["h1", "p", "p"]
 assert paragraphs[1].children == ["First paragraph"]
+
+# HTML 2.0 lists contain LI elements. Their end tags are optional, but the
+# outer UL/OL end tag is required by this profile.
+unordered_source = "<UL><LI>One<LI>Two</UL>"
+unordered = parse_html2_lists_1995(unordered_source)
+assert [item.children for item in unordered[0].children] == [["One"], ["Two"]]
+
+# HWEB00 recognizes UL and implies the first LI's end at the next LI, so this
+# supported unordered-list example has the same Element tree in both profiles.
+assert unordered == parse_html_tags_1992(unordered_source)
+
+ordered_source = "<OL><LI>One<LI>Two</OL>"
+ordered = parse_html2_lists_1995(ordered_source)
+assert ordered[0].tag == "ol"
+assert [item.children for item in ordered[0].children] == [["One"], ["Two"]]
+
+# HWEB00 does not know OL: it skips that tag and keeps the recognized LI roots.
+old_ordered = parse_html_tags_1992(ordered_source)
+assert [node.tag for node in old_ordered] == ["li", "li"]
+
+# The archived entity decoder runs once, so `&amp;lt;` remains the text `&lt;`.
+entity_list = parse_html2_lists_1995("<UL><LI>A&amp;lt;B</UL>")
+assert entity_list[0].children[0].children == ["A&lt;B"]
 ```
 
-Omitted list-item end tags show how early HTML used SGML minimization. In
-XML, the equivalent list needs an end tag for each item. The
+The [HWEB26 list vectors](../../../specs/fixtures/historical-web-html2-lists-v1/vectors.json)
+stay separate from the existing
+[HWEB00 vectors](../../../specs/fixtures/historical-web-v1/vectors.json).
+
+Omitted item end tags show how HTML used SGML minimization. HWEB06 is P/H1-only
+and rejects list markup. Repository [XML01](../../../specs/XML01-xml-parser.md)
+requires case-sensitive, matching explicit end tags: it accepts
+`<ul><li>One</li><li>Two</li></ul>` but rejects HWEB26's omitted-`</LI>`
+example. XML01 also rejects `<ul><LI>One</li></ul>` because the names differ
+in case. The
 [historical specification](../../../specs/HWEB00-historical-web.md) traces
 that relationship and defines the recovery rules for this teaching profile.
 The [HTML 2.0 paragraph slice](../../../specs/HWEB06-html2-paragraph-slice.md)
@@ -68,6 +168,48 @@ parses one exact status line with a required phrase separator and preserves
 reason bytes. On the same ASCII bytes, `decode_http09_response` treats the
 line as opaque HTTP/0.9 response content while `parse_http10_status_line`
 returns status 200 and reason `b"OK"`; profile choice supplies the meaning.
+
+`parse_http10_header_field_line` is a separate, byte-preserving profile for
+exactly one HTTP/1.0 header field line. It returns a frozen
+`Http10HeaderFieldLine(name: bytes, value: bytes)`. The name is a nonempty
+ASCII RFC 1945 token. The value is opaque: permitted whitespace, high bytes,
+and inner colons are preserved exactly, with no decoding or trimming. The
+complete wire line has one terminal CRLF, and malformed input raises
+`ValueError`; non-exact bytes types raise `TypeError`.
+The parser and direct value-object construction require exact built-in `bytes`
+types. Direct construction applies the same field validation, and the value
+object is immutable.
+
+RFC 1945 §§2.2 and 4.2 define the field syntax as `field-name ":"
+[field-value] CRLF`. The colon is adjacent to the optional value in the
+grammar, so `X:word\r\n` is valid even though §4.2's prose says a space
+customarily follows it. If present, the space is data: `X: word\r\n` has the
+value `b" word"`. This profile does not interpret fields or define message
+framing, header blocks, folding, or sockets.
+
+```python
+from historical_web import (
+    decode_http09_response,
+    parse_http10_header_field_line,
+)
+
+# With the 1991 profile, every response byte is opaque body content.
+wire = b"X: word\r\n"
+assert decode_http09_response(wire) == "X: word\r\n"
+
+# With HWEB29, the same bytes are one HTTP/1.0 field line.
+field = parse_http10_header_field_line(wire)
+assert (field.name, field.value) == (b"X", b" word")
+
+# Preserve high bytes, HT, trailing whitespace, and colons in the value.
+opaque = parse_http10_header_field_line(b"X-Test:\xff:\t \r\n")
+assert opaque.name == b"X-Test"
+assert opaque.value == b"\xff:\t "
+```
+
+The profile follows [RFC 1945 §§2.2 and 4.2](https://www.rfc-editor.org/rfc/rfc1945)
+for the one-line grammar and token/octet rules. It does not combine repeated
+fields, parse folded lines, or process headers as a message.
 
 Run `sh BUILD` to check the reference on Unix, or run `BUILD_windows` commands
 in `cmd.exe` on Windows. Future ports can replay the same

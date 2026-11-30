@@ -123,6 +123,12 @@
 
         <section id="core-cycle-panel" aria-labelledby="core-cycle-heading" hidden>
           <h3 id="core-cycle-heading">Live RV32I Core cycles</h3>
+          <label for="core-layout">Program and pipeline</label>
+          <select id="core-layout">
+            <option value="d05">D05 · classic five-stage</option>
+            <option value="d07-four-stage">D07 · register-only four-stage</option>
+            <option value="d07-five-stage">D07 · register-only five-stage</option>
+          </select>
           <p id="core-description" class="module-description">Five-stage teaching Core running the bounded D05 program.</p>
           <div class="controls module-controls">
             <button id="core-step" type="button">Step one cycle</button>

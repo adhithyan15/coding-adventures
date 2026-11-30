@@ -1207,12 +1207,20 @@ func hashPackagesAndDependencies(
 	return packageHashes, depsHashes, "", nil
 }
 
-// cacheHashPackages hashes the execution packages and their transitive
-// providers, avoiding unrelated packages on filtered or sharded runs.
-func cacheHashPackages(execution, universe []discovery.Package, graph *directedgraph.Graph) ([]discovery.Package, error) {
+// cacheHashPackages hashes selected execution roots and their transitive
+// providers. A known affected set bounds the roots, while a nil set retains
+// the full cache-fallback or forced-build behavior.
+func cacheHashPackages(
+	execution, universe []discovery.Package,
+	graph *directedgraph.Graph,
+	affectedSet map[string]bool,
+) ([]discovery.Package, error) {
 	selected := make(map[string]bool)
 	queue := make([]string, 0, len(execution))
 	for _, pkg := range execution {
+		if affectedSet != nil && !affectedSet[pkg.Name] {
+			continue
+		}
 		if !selected[pkg.Name] {
 			selected[pkg.Name] = true
 			queue = append(queue, pkg.Name)
@@ -1298,6 +1306,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	execWrapperFlag := flag.String("exec-wrapper", "", "JSON array of strings: a prefix for every BUILD step's command, run as `wrapper... sh -c <line>` with KILN_ACTION, KILN_STEP and KILN_STEP_COUNT in the wrapper's environment (Kiln tracing; incompatible with -clippy and -prune-leaf-targets)")
 	emitKilnSteps := flag.String("emit-kiln-steps", "", "With -emit-kiln-graph only: also write the kiln-legacy-steps/1 export (the lines executor.EffectiveStepLines returns for this OS, per package) to this path, from the same discovery pass")
 	emitResults := flag.String("emit-results", "", "After the run, write the kiln-legacy-results/1 record (status and step counts per package) to this path")
+	showSuccessOutput := flag.String("show-success-output", "", "Print captured stdout and stderr for one exact package after the report, only when it built successfully")
 
 	commandTimeout := flag.Duration("command-timeout", executor.DefaultCommandTimeout, "Kill any single BUILD command that runs longer than this (Go duration, e.g. 90m); 0 disables. The package fails and the message names the command")
 
@@ -1921,8 +1930,9 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		return detectNeededLanguages(packages, affectedSet, *force, ciToolchains)
 	}
 
-	// Step 6: Hash all packages (needed for cache fallback).
-	hashInputs, err := cacheHashPackages(packages, cachePackages, graph)
+	// Step 6: Hash selected execution roots and their providers for cache
+	// comparison. Unknown or forced builds retain the full execution set.
+	hashInputs, err := cacheHashPackages(packages, cachePackages, graph, affectedSet)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error resolving cache hash closure: %v\n", err)
 		return 2
@@ -1990,6 +2000,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	// Step 10: Print report.
 	reporter.PrintReport(results, nil)
+	reporter.PrintSelectedSuccessOutput(results, *showSuccessOutput, nil)
 
 	if *emitResults != "" {
 		if err := writeKilnResults(packages, repoRoot, results, *emitResults); err != nil {

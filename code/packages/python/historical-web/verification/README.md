@@ -1,5 +1,129 @@
 # Bounded SAT evidence
 
+## HWEB29 HTTP/1.0 header field line
+
+The native receipt is for parser SHA-256
+`248db03e16e5e7f8706041b8fb53c222bfc81882318b1bf698446f3210aa3909`.
+Pinned offline CPython 3.13.17 `bash -e BUILD` passed 132 tests with 99.11%
+package coverage. The parser has 35/35 statements and 14/14 branch outcomes
+covered. Capability analysis and Ruff passed. Fixture coverage includes 15
+positive, 33 negative, and 6 type-error rows.
+
+The assurance suite checks all 256 possible single octets in both field-name
+and field-value positions, all 65,536 two-octet combinations in each position,
+and exact parity between the value-octet rule and HWEB23's RFC TEXT predicate
+over all 256 octets. It also runs 512 raw-wire and 512 constructed-field
+properties. Each of two bounded VER06 campaigns ran 2,048 iterations under
+`sys.monitoring`. The raw-wire campaign reached 63 edges and the constructed
+field campaign reached 71 edges. Both had no crashes, timeouts, or OOMs.
+
+Reproduce the package suite from this package directory with pinned CPython
+3.13.17:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent anchored-regex oracle compared acceptance and exact parsed
+fields for 143,874 complete wires. The parser accepted 60,842, with results
+matching the oracle in pinned CPython normal and optimized modes. An isolated
+wheel import also confirmed that raw field values are preserved.
+
+The source-pinned SAT and public API runner passed in normal and optimized
+CPython 3.13.17 modes. Run from this package directory with the pinned Go and
+Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_header_field_line.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_header_field_line.py
+```
+
+The runner pins the HWEB29 parser and HWEB23 semantic helper source hashes,
+then checks that the package's public parser and value-object aliases refer to
+the pinned module objects. Its source-observed byte-class miters compare
+acceptance of all 256 possible field-name and field-value octets with the
+independent RFC rules. Fifteen fixed candidate-wire controls and seven
+symbolic Go CDCL queries check bounded layouts with 1–4 name bytes and 0–4
+value bytes. The models check the required colon and terminal CRLF, reject
+interior folded CRLF, and use weakened controls for those guards. The replay
+performs 1,045 exact public and direct-construction checks, including the full
+single-octet name/value domains and HWEB23 TEXT parity. This is finite,
+line-scoped evidence, not a proof of HTTP message parsing or framing.
+
+The fixture-only Go build-tool route commit
+`440082e0397038984d45efd1cc3810860d3feab7` selected exactly the Python
+historical-web package on Darwin, Linux, and Windows.
+
+The profile parses one complete `field-name:value CRLF` line into immutable
+byte fields. It preserves original name spelling and all permitted value
+bytes, including whitespace, high bytes, and colons. It does not trim the
+value or implement folding, repeated-field combination, header-block parsing,
+or message framing. See the exact grammar and RFC 1945 §§2.2/4.2 context in
+[`HWEB29-http10-header-field-line.md`](../../../../specs/HWEB29-http10-header-field-line.md).
+The adjacent-colon form is valid under the ABNF even though the RFC prose
+describes a customary space after the colon.
+
+## HWEB28 HTML 2.0 document shell
+
+The native receipt is for commit `ad881a6e`. The HWEB28 parser module has
+SHA-256
+`79959b4ce0b06ea6a10e48eb737dce5d1b460e8c9fdf2bbf844f01580753849b`.
+Pinned offline CPython 3.13.17 `bash -e BUILD` passed 121 tests with 99.06%
+package coverage. The parser has 87/87 statements and 58/58 branches covered,
+and the capability and Ruff checks passed. The suite covers 20 positive, 35
+negative, and 4 wrong-type fixture rows, all 64 presence/omission forms for
+the six optional shell start and end tags, and 271,453 finite token histories.
+It also checks 768 constructive text properties, hostile input types, and
+100,000-character title and body strings.
+
+Each of two bounded VER06 campaigns ran 2,048 iterations. The token campaign
+reached 374 edges and the raw-source campaign reached 357 edges under
+`sys.monitoring`. Both had zero crashes, timeouts, or OOMs. An isolated offline
+wheel install also passed an import and inferred-shell probe.
+
+Reproduce the package suite from this package directory with the pinned
+CPython 3.13.17 installation:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent scratch reference compared 177,156 short inputs, of which 392
+were accepted, and 8,192 constructed inputs covering all 64 shell-tag
+presence/omission forms. Every accepted result matched in pinned CPython
+3.13.17 normal and optimized modes. This temporary comparison harness was not
+committed.
+
+The source-pinned SAT and public API runner passed in normal and optimized
+CPython 3.13.17 modes. From this package directory, run with pinned Go and
+Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_html2_document_shell.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_html2_document_shell.py
+```
+
+The runner pins the parser module and HWEB00 decoder/tree module by hash. It
+checks that the package's public parser name is the exact function object from
+the pinned parser module, so unrelated additions to `__init__.py` do not
+invalidate the receipt. It checks 19 fixed and 5 symbolic bounded Go CDCL
+queries plus all 64 optional-shell-tag combinations. Its public API
+replay checks 80 exact cases: eight ordinary semantics, 64 tag combinations,
+seven refusals, and one wrong-type input. This is bounded structural and finite
+source-linked conformance evidence, not a general SGML proof.
+
+The fixture-only Go build-tool projection at `faf94d2f` selected exactly the
+Python historical-web package for the HWEB28 fixture update.
+
+The profile requires one explicit, closed TITLE and returns the fixed
+`html/head/title` plus `html/body` shape. HTML, HEAD, and BODY starts may be
+omitted and inferred according to the profile contract. Its verification
+scope is limited to the shell tags and text behavior specified in
+[`HWEB28-html2-document-shell-1995.md`](../../../../specs/HWEB28-html2-document-shell-1995.md).
+This subset draws on RFC 1866 §§5.1–5.3 and §9.1 without claiming full SGML or
+HTML conformance. HWEB00 demonstrates a different recovery tree, while XML01
+requires explicit, case-matched tags.
+
 `sat_http09.py` is an isolated proof harness for the narrow HTTP/0.9 request
 contract. For address lengths 0, 1, and 2 it encodes each payload octet as
 eight Boolean bits, asks the repository's Go CDCL solver whether admission can
@@ -53,6 +177,66 @@ proof that the Rust or Python implementation is equivalent to the model. The
 separate exhaustive replay of bounded inputs against the real parser is the
 source-level conformance evidence for the Python source so far; no equivalent
 exhaustive replay has yet been established for Rust.
+
+## HWEB26 list slice
+
+HWEB26 adds one-root, text-only `UL` and `OL` parsing. The tested parser
+module has SHA-256
+`418c7694e427fbd78a0681ef7e0ec7ff81d5ea2fdf2c527c5d873befe43738e9`.
+
+The package's pinned offline build passed 113 tests with 98.86% total package
+coverage. The HWEB26 parser itself reached 69/69 statements and 44/44 branch
+outcomes. The capability check passed. HWEB26 coverage included 14 positive
+and 24 negative fixture rows, 66,430 event-token words of lengths zero
+through five, 768 arbitrary and 768 constructive properties, and two
+2,048-iteration coverage-guided `sys.monitoring` fuzz campaigns, one for token
+traces and one for raw sources. The token campaign reached 291 edges and the
+raw-source campaign reached 305 edges. Neither had crashes, timeouts, or OOMs.
+Additional checks cover 20,000 flat LI
+items, omitted and required closing tags, and non-string proxy rejection. The
+Go build-tool fixture-only projection at
+`ad6cb209` selected `python/historical-web` only for this fixture change.
+Reproduce from this package directory with the project's pinned CPython
+3.13.17 installation:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent temporary regex-grammar harness also matched the public API in
+normal and optimized CPython 3.13.17 modes. Its explicit mismatch checks do not
+depend on Python `assert`. It compared 111,111 bounded event sequences (104
+accepted), plus three longer sources: 85,009 characters before normalization
+for 5,000 flat list items, 60,013 characters rejected at unsupported markup
+inside an item, and 150,013 characters exercising long text with Unicode,
+entity decoding, CRLF normalization, and text preservation. This temporary
+scratch harness was not committed. The `BUILD` command above is the
+reproducible package-suite command.
+
+The verification scope defined by HWEB26 includes required matching list
+closures and at least one item, explicit and implied `LI` end handling, empty
+items, one-root and text-only restrictions, separator whitespace ownership,
+CRLF normalization, one-pass entity decoding, case folding, atomic rejection
+of malformed or unsupported markup, and `TypeError` for non-string input.
+Cross-profile examples should preserve the supported UL tree in HWEB00 while
+showing that HWEB06 rejects list markup, and distinguish HWEB26's ordered OL
+tree from HWEB00's behavior of skipping unknown OL tags. XML01 accepts an
+equivalent explicitly closed, case-matched form while rejecting omitted or
+mismatched end tags. The XML01 comparison was run against its parser API.
+
+The pinned HWEB26 SAT check passed in both normal and optimized CPython 3.13.17
+modes. It checks 14 fixed transition traces and 8 symbolic queries using at
+most seven event slots, plus 12 public API probes tied to the parser hash
+above. The bounded model covers list kind, required nonempty root, LI closure,
+matching required list end, one-root scope, and mutation controls. It abstracts
+text and whitespace tokens, and does not model the scanner, entity values,
+tree construction, or unbounded sources. From this package directory, run
+both modes with pinned Go and Python paths:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_html2_lists_1995.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_html2_lists_1995.py
+```
 
 ## HWEB08 request-line boundary SAT slice
 

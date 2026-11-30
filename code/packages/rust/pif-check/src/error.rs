@@ -21,6 +21,13 @@ pub enum CheckError {
     DigestMismatch { expected: String, actual: String },
     /// The file is larger than the gate's size cap.
     FileTooLarge(String),
+    /// Unsigned proof-side and claim bytes exceed the gate's aggregate allowance.
+    UnsignedChainBytesExceeded {
+        index: usize,
+        role: &'static str,
+        attempted: u128,
+        limit: u64,
+    },
     /// The store entry is not a regular file (a symbolic link, a directory).
     NotRegularFile(String),
     /// Any other I/O failure, with the `std::io::ErrorKind` as text.
@@ -40,7 +47,7 @@ pub enum CheckError {
     PreludeNotFirst,
     /// A `claim` file appears before the last position (E1: the claim file is last).
     ClaimNotLast,
-    /// A role appears out of order (prelude, adl, library, model, axioms, claim).
+    /// A role appears out of order (prelude, adl, library, model, axioms, proof, claim).
     RoleOrder { index: usize },
     /// A role that may appear once appears twice (prelude, model, axioms, claim).
     DuplicateRole { index: usize },
@@ -68,7 +75,7 @@ pub enum CheckError {
     BadGoalsList { line: usize, why: &'static str },
     /// A claim id occurs twice in the goals list (G3).
     DuplicateListedGoal(String),
-    /// A `goal` record in a base file: models and preludes hold definitions only (VER32 9.2).
+    /// A `goal` record appears outside a claim file (VER32 9.2).
     GoalInBaseFile { index: usize },
     /// G4: the digest in the `goal` record is not the digest the gate computed.
     GoalDigestMismatch {
@@ -94,8 +101,7 @@ pub enum CheckError {
     SignedGoalMissing(String),
     /// The sign-off's aggregate (PIF-020) is not the aggregate computed.
     AggregateMismatch { expected: String, actual: String },
-    /// R-GOL-4, checked again by the gate from the stored goal term: the claim file declares
-    /// a constant that occurs in a goal.
+    /// R-GOL-4: a proof-side or claim file declares a constant that occurs in a goal.
     GoalConstantRedeclared(String),
     // ---- footprints ----------------------------------------------------------------------
     /// A constant in a term has no declaration in the environment (the walk cannot be sound).
@@ -120,6 +126,7 @@ impl CheckError {
             CheckError::FileMissing(_) => "FileMissing",
             CheckError::DigestMismatch { .. } => "DigestMismatch",
             CheckError::FileTooLarge(_) => "FileTooLarge",
+            CheckError::UnsignedChainBytesExceeded { .. } => "UnsignedChainBytesExceeded",
             CheckError::NotRegularFile(_) => "NotRegularFile",
             CheckError::Io { .. } => "Io",
             CheckError::BadControlFile { .. } => "BadControlFile",
@@ -163,6 +170,14 @@ impl CheckError {
                 format!("asked for {expected}, the bytes hash to {actual}")
             }
             CheckError::FileTooLarge(d) => format!("file {d} exceeds the size cap"),
+            CheckError::UnsignedChainBytesExceeded {
+                index,
+                role,
+                attempted,
+                limit,
+            } => format!(
+                "file {index} ({role}) would bring unsigned chain bytes to {attempted}, over the {limit}-byte limit"
+            ),
             CheckError::NotRegularFile(d) => format!("store entry {d} is not a regular file"),
             CheckError::Io { digest, kind } => format!("reading {digest}: {kind}"),
             CheckError::BadControlFile { what, line, why } => {
@@ -202,7 +217,7 @@ impl CheckError {
                 format!("claim {c} occurs twice in the goals list")
             }
             CheckError::GoalInBaseFile { index } => {
-                format!("base file {index} holds a goal record")
+                format!("non-claim file {index} holds a goal record")
             }
             CheckError::GoalDigestMismatch {
                 claim,
@@ -242,7 +257,7 @@ impl CheckError {
                 format!("{subject}: printer check failed: {why}")
             }
             CheckError::GoalConstantRedeclared(n) => {
-                format!("the claim file declares {n}, which occurs in a goal")
+                format!("a proof-side or claim file declares {n}, which occurs in a goal")
             }
         }
     }
