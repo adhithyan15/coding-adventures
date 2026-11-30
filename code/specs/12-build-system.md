@@ -285,6 +285,17 @@ Git or acquiring process, environment, or network authority. OCaml remains an
 emerging lane until its promotion gates pass and is therefore not in this
 fifteen-lane denominator.
 
+After the closed snapshot passes all shape, entry-count, and byte-size checks,
+the pure validator may index those in-snapshot BUILD fronts by their exact
+slash-delimited parent directory. For each package root, runnable coverage and
+empty-front diagnostics are resolved independently by walking from the root
+directory toward `code/`, stopping at the nearest ancestor that has a front in
+the requested state. Within one directory, choose the front with the earliest
+rank in the five-name BUILD resolution order, then the lexical path. A nearer
+front in the other state does not stop the search. The index is request-local
+and must not change snapshot rows, diagnostics, byte-exact path matching, or
+their ordering; it never reads or caches live filesystem state.
+
 Haskell packages carry one platform-routing rule. GHC 9.4.8's macOS bindist
 hardcodes a Command Line Tools SDK sysroot; when the runner's default developer
 directory is an older Xcode beside newer Command Line Tools, that Xcode linker
@@ -766,14 +777,32 @@ platform filtering are covered by the Go tool's own tests. Implementations
 that do not offer the policy keep the original contract, in which every
 package-prefix path propagates; that is conservative, never wrong.
 
-### Hash-Based Fallback
+### Cache Hash Preparation
 
-When git diff is unavailable, the build system falls back to SHA256 hashing:
+The cache-based build path uses SHA256 hashing for package inputs and their
+dependencies:
 
-1. For each package, hash all source files (sorted by path for determinism).
-2. Compute a "deps hash" by collecting hashes of all transitive dependencies.
-3. Compare against a cache file (`.build-cache.json`).
-4. If the package hash or deps hash changed, rebuild.
+1. Seed hashing with the packages selected for execution. When the affected
+   set is known (non-null), seed only packages in both the execution list and
+   affected set. A known empty affected set therefore has no hash roots.
+2. Add the transitive provider closure of those roots from the complete
+   platform-specific dependency graph. This closure is not restricted by the
+   language or shard execution filter: an unchanged cross-language provider
+   still contributes to its consumer's dependency hash.
+3. Hash each selected package's source files (sorted by path for determinism).
+4. Compute a "deps hash" by collecting hashes of all transitive dependencies.
+5. For an unknown, non-forced selection, compare against the cache file
+   (`.build-cache.json`) and rebuild when the package hash or deps hash
+   changed. For a known affected set, that selection decides what executes;
+   hashes are recorded with the result. Forced builds ignore prior cache
+   entries.
+
+A nil affected set means selection is unavailable or the invocation is a
+forced/full build; in either case all execution packages seed hashing. Cache
+fallback compares hashes only when the invocation is not forced. Hash
+preparation never removes packages from the executor's package list or
+plan/report metadata. The executor records unaffected packages as skipped
+before reading their package or dependency hashes.
 
 ### Parallel Execution
 

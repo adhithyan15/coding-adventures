@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Add the HTML 2.0 text-only document-shell profile with required TITLE and
+  inferred HTML, HEAD, and BODY containers based on RFC 1866.
+
 ## 0.5.0
 
 - Add the separately versioned `html2-lists-1995` text-only UL/OL profile,

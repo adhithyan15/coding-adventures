@@ -26,6 +26,58 @@ follows [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866) §§5.6.1–5.6.2
 and §9.1's UL/OL/LI tag-minimization rules without changing HWEB00's 1992
 recovery behavior or HWEB06's P/H1 parser.
 
+`parse_html2_document_shell_1995` adds a text-only document-shell profile. It
+requires exactly one explicitly written TITLE while inferring omitted HTML,
+HEAD, and BODY containers. It returns the `html/head/title` and `html/body`
+tree shape, preserves title and body text, normalizes CRLF, and decodes the
+archived entities once. This is a narrow shell demonstration, not full SGML
+conformance or a general HTML parser. Its tag omission rules follow RFC 1866
+[§§5.1–5.3 and §9.1](https://www.rfc-editor.org/rfc/rfc1866).
+
+```python
+from historical_web import parse_html2_document_shell_1995, parse_html_tags_1992
+
+source = "<TITLE>Early Web</TITLE>A &amp; B"
+document = parse_html2_document_shell_1995(source)
+html = document[0]
+head, body = html.children
+title = head.children[0]
+assert (html.tag, head.tag, title.tag, body.tag) == (
+    "html",
+    "head",
+    "title",
+    "body",
+)
+assert title.children == ["Early Web"]
+assert body.children == ["A & B"]
+
+# HWEB00 keeps the title and following text at the top level.
+legacy = parse_html_tags_1992(source)
+assert [(node.tag, node.children) for node in legacy if hasattr(node, "tag")] == [
+    ("title", ["Early Web"])
+]
+assert legacy[-1] == "A & B"
+
+print("shell:", html.tag, head.tag, title.tag, body.tag)
+print("title:", title.children[0])
+print("body:", body.children[0])
+```
+
+Expected output:
+
+```text
+shell: html head title body
+title: Early Web
+body: A & B
+```
+
+The source above is accepted by HWEB28, which infers all three containers.
+HWEB00 returns `[Element('title', children=['Early Web']), 'A & B']` instead.
+XML01 requires explicit, well-formed, matching wrappers: it rejects that
+omitted-shell source and accepts
+`<html><head><title>Early Web</title></head><body>A &amp; B</body></html>`.
+XML01's tree details are distinct from HWEB28's text profile.
+
 ```python
 from historical_web import (
     Http10RequestLine,

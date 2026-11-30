@@ -1,5 +1,6 @@
 """Versioned HTTP wire and HTML parsing profiles for the early Web."""
 
+from .html2_document_shell_1995 import parse_html2_document_shell_1995
 from .html2_lists_1995 import parse_html2_lists_1995
 from .html2_paragraphs_1995 import parse_html2_paragraphs_1995
 from .html_tags_1992 import Element, Node, parse_html_tags_1992
@@ -25,6 +26,7 @@ __all__ = [
     "encode_http10_request_line",
     "encode_http10_status_line",
     "parse_html_tags_1992",
+    "parse_html2_document_shell_1995",
     "parse_html2_paragraphs_1995",
     "parse_html2_lists_1995",
     "parse_http09_request",
