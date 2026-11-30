@@ -1457,10 +1457,11 @@ generator behavior.
 The exact-ID boundary MUST be tested without launching the checker CLI's replay subprocess. A
 single isolated Python child imports the exact repository `code/scripts/warrant_negctl.py` and
 calls its pure `judge` function with the fault child's actual exit code, raw TAP stdout, raw stderr
-decoded with the checker's UTF-8 replacement rule, and the requested ID. The right-ID result is
-accepted only when the normally exiting child returns a strictly parsed bounded empty problem
-list. The wrong-ID result is accepted only when it normally exits with code 1 and returns exactly
-the existing requested-ID/found-zero problem, with no other problems. Import, launch, protocol,
+decoded with the checker's UTF-8 replacement rule, and the requested ID. The Python child itself
+MUST exit normally with code 0 and emit one strictly parsed bounded JSON problem list. The right-ID
+result is accepted only when that list is empty. The wrong-ID result is accepted only when the list
+contains exactly the existing requested-ID/found-zero problem, with no other problems; `judge`
+receives the actual nonzero fault-child status. Import, launch, protocol,
 supervision, or other checker failures are not negative-control credit. Bound each checker child
 to 10 seconds from before spawn and the same per-stream capture cap; include final result parsing
 and the parent decision within that deadline. Use the repository's platform interpreter convention
