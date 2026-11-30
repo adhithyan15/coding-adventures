@@ -387,9 +387,13 @@ class SignatureFormatTests(unittest.TestCase):
 
     def test_ssh_verify_preserves_supplied_utf8_bytes(self) -> None:
         data = b"message\x00with\r\nbytes"
+        namespaces = "git,coding-adventures-statement,coding-adventures-buckets,coding-adventures-signers"
         for signer_eol in ("\n", "\r\n"):
             for signer_terminal_newline in (False, True):
-                signers_text = f"# revision: 1{signer_eol}me {SK} AAAA"
+                signers_text = (
+                    f'# revision: 1{signer_eol}'
+                    f'me NaMeSpAcEs="{namespaces}" {SK} AAAA café'
+                )
                 if signer_terminal_newline:
                     signers_text += signer_eol
                 for signature_eol in ("\n", "\r\n"):
@@ -417,6 +421,7 @@ class SignatureFormatTests(unittest.TestCase):
                         self.assertEqual(captured["allowed"], signers_text.encode("utf-8"))
                         self.assertEqual(captured["signature"], signature.encode("utf-8"))
                         self.assertEqual(captured["stdin"], data)
+                        self.assertEqual(argv[:3], ["ssh-keygen", "-Y", "verify"])
                         self.assertEqual(argv[argv.index("-I") + 1], "me@example")
                         self.assertEqual(argv[argv.index("-n") + 1], "test-ns")
 
