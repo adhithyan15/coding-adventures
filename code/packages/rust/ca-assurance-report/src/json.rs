@@ -60,10 +60,7 @@ impl JsonValue {
         if format!("{number:.0}") == raw {
             JsonValue::Number(number)
         } else {
-            JsonValue::InexactNumber(InexactNumber {
-                value: number,
-                raw,
-            })
+            JsonValue::InexactNumber(InexactNumber { value: number, raw })
         }
     }
 
@@ -525,7 +522,17 @@ impl<'a> JsonParser<'a> {
         let num: f64 = raw
             .parse()
             .map_err(|e| format!("invalid number '{raw}': {e}"))?;
-        if num.fract() == 0.0 && !decimal_matches_integer(&raw, &format!("{num:.0}")) {
+        let retain_exact_token = if num.is_finite() && num.fract() == 0.0 {
+            !decimal_matches_integer(&raw, &format!("{num:.0}"))
+        } else {
+            // A long coefficient and compensating exponent can be an exact
+            // small integer even when the host parser overflows it to infinity.
+            // Keep the token in that case so typed count readers still see the
+            // exact value and the renderer never emits the non-JSON spelling
+            // `inf`. Finite non-integer metrics keep the legacy f64 path.
+            !num.is_finite() || exact_i64_from_decimal(&raw).is_some()
+        };
+        if retain_exact_token {
             Ok(JsonValue::InexactNumber(InexactNumber { value: num, raw }))
         } else {
             Ok(JsonValue::Number(num))
@@ -702,6 +709,19 @@ mod tests {
             JsonValue::parse(&with_fractional_zeroes).unwrap().as_i64(),
             Some(1)
         );
+
+        let overflowing_float = format!("1{}e-999999", "0".repeat(999_999));
+        let exact = JsonValue::parse(&overflowing_float).unwrap();
+        assert_eq!(exact.as_i64(), Some(1));
+        let host_approximation = overflowing_float.parse::<f64>().unwrap();
+        assert_eq!(exact.as_f64(), Some(host_approximation));
+        let rendered = exact.to_pretty_string(0);
+        if host_approximation == 1.0 {
+            assert_eq!(rendered, "1");
+        } else {
+            assert_eq!(rendered, overflowing_float);
+        }
+        assert_eq!(JsonValue::parse(&rendered).unwrap().as_i64(), Some(1));
     }
 
     #[test]

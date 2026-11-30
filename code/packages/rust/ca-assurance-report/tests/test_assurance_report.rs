@@ -14,6 +14,7 @@ use coding_adventures_ca_assurance_report::matrix::{
     WeaknessStatus,
 };
 use coding_adventures_ca_assurance_report::Evidence;
+use coding_adventures_ca_assurance_report::evidence::MAX_COUNT;
 use coding_adventures_ca_assurance_report::registry::WeaknessRegistry;
 use coding_adventures_ca_assurance_report::report::{
     AssuranceReport, ExhaustiveEvidence, FuzzEvidence, ProofEvidence,
@@ -907,6 +908,12 @@ fn typed_report_counts_reject_present_invalid_numbers_and_keep_legacy_defaults()
         );
     }
 
+    let exponent_cancellation = format!("1{}e-999999", "0".repeat(999_999));
+    let json = replace_numeric_field(&baseline, "property", "cases", &exponent_cancellation);
+    let parsed = AssuranceReport::from_json_str(&json)
+        .unwrap_or_else(|error| panic!("exact exponent-cancelled count must parse: {error}"));
+    assert_eq!(parsed.claims[0].property.cases, 1);
+
     let missing_optional_counts = baseline
         .replace("\"cases\": 0,\n", "")
         .replace("\"iterations\": 0,\n", "");
@@ -915,4 +922,29 @@ fn typed_report_counts_reject_present_invalid_numbers_and_keep_legacy_defaults()
     assert_eq!(legacy.claims[0].property.cases, 0);
     assert_eq!(legacy.claims[0].exhaustive.as_ref().unwrap().cases, 0);
     assert_eq!(legacy.claims[0].fuzz.as_ref().unwrap().iterations, 0);
+}
+
+#[test]
+fn lane_count_serialization_keeps_over_limit_and_u64_max_tokens_exact() {
+    let registry = WeaknessRegistry::embedded();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let lane = report
+        .lanes
+        .iter_mut()
+        .find(|lane| !lane.cases_by_label.is_empty())
+        .expect("ct-compare has live lane counts");
+    lane.cases_by_label.clear();
+    lane.cases_by_label.insert("above-limit".into(), MAX_COUNT + 1);
+    lane.cases_by_label.insert("u64-max".into(), u64::MAX);
+
+    let serialized = report.to_json_string();
+    assert!(serialized.contains("\"above-limit\": 9007199254740993"));
+    assert!(serialized.contains("\"u64-max\": 18446744073709551615"));
+
+    let error = AssuranceReport::from_json_str(&serialized).unwrap_err();
+    assert!(
+        error.to_string().contains("cases_by_label.above-limit"),
+        "MAX_COUNT + 1 must not round down into an accepted count: {error}"
+    );
 }
