@@ -1633,9 +1633,9 @@ Two adapter rules carry the soundness of the design:
   Existing panic, hard-cap, cap-latch, timeout, and lost-worker behavior stays
   in force. A hard-cap trip opens the worker scope (`W = 1`) but does not yield
   a valid finalized peak (`H = 0`); its attempted allocation size remains in
-  the existing cap diagnostic and MUST NOT be reported as `max_peak`. A
-  Hard-cap trips, per-point latched refusals, and process worker/held-byte
-  admission refusals are all `allocation-cap` failures. A hard-cap trip has
+  the existing cap diagnostic and MUST NOT be reported as `max_peak`. Hard-cap
+  trips, per-point latched refusals, and process worker/held-byte admission
+  refusals are all `allocation-cap` failures. A hard-cap trip has
   `W = 1, H = 0`; latched and process-admission refusals have `W = H = 0`. A
   host-conversion failure can also have `W = H = 0`. An export panic can have
   `C = 0` and `H = 1`. The existing non-Clone result/drop-glue refusal is the
@@ -1730,8 +1730,11 @@ Two adapter rules carry the soundness of the design:
   deterministic execution order, including simultaneous heap, postcondition,
   and output-bound findings; do not collapse distinct notes to the first
   failure. The registered test id remains the enclosing failure id. Store at
-  most 4096 monitor-failure entries and 1 MiB of their UTF-8 serialized data
-  per manifest. If either limit is exceeded, continue the bounded suite
+  most 4096 monitor-failure entries and 1 MiB per manifest. The byte count
+  is the sum of each complete failure object rendered independently by the
+  shared manifest `Json::render`, including its two-space indentation,
+  trailing newline, and escaped UTF-8 bytes; it excludes enclosing-array or
+  object indentation. If either limit is exceeded, continue the bounded suite
   execution and exact aggregate counting, but refuse to emit an accepted
   observation manifest; partial diagnostics MUST NOT be accepted.
   Assign `allocation-cap`, `observer-refusal`, and preflight kinds from their
