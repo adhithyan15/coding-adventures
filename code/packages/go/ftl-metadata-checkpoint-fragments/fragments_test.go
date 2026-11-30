@@ -281,6 +281,10 @@ func TestUnpackFrameLeavesCodecInterpretationToCaller(t *testing.T) {
 	if _, err := ftlmetadatacheckpointrecord.Decode(got); err != ftlmetadatacheckpointrecord.ErrVersion {
 		t.Fatalf("legacy v1 codec refusal=%v", err)
 	}
+	legacy, err := Unpack(int64(len(v2)), pages)
+	if err != ftlmetadatacheckpointrecord.ErrVersion || legacy != nil {
+		t.Fatalf("legacy Unpack(v2)=%x/%v, want nil/ErrVersion", legacy, err)
+	}
 
 	valid, err := hex.DecodeString(goldenByName(t, readCheckpointGoldens(t), "empty").FrameHex)
 	if err != nil {
@@ -324,6 +328,8 @@ func FuzzPackUnpack(f *testing.F) {
 func FuzzUnpackFrame(f *testing.F) {
 	f.Add(make([]byte, ftlmetadatacheckpointrecord.HeaderSize+ftlmetadatacheckpointrecord.ChecksumSize))
 	f.Add(make([]byte, ftlmetadatacheckpointrecord.MaxFrameSize))
+	f.Add(append([]byte{0, 0}, make([]byte, ftlmetadatacheckpointrecord.HeaderSize+ftlmetadatacheckpointrecord.ChecksumSize-2)...))
+	f.Add(append([]byte{1, 2}, make([]byte, ftlmetadatacheckpointrecord.HeaderSize+ftlmetadatacheckpointrecord.ChecksumSize-2)...))
 	for width := ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize; width <= ftlmetadatacheckpointrecord.MaxFrameSize; width += PayloadSize {
 		f.Add(make([]byte, width))
 	}
@@ -345,7 +351,76 @@ func FuzzUnpackFrame(f *testing.F) {
 		if err != nil || !bytes.Equal(got, independentAssembly(len(frame), pages)) || !bytes.Equal(got, frame) {
 			t.Fatalf("assembly width=%d err=%v", len(frame), err)
 		}
+		mutated := mutatePhysicalInput(frame, pages)
+		wantErr := independentPhysicalRefusal(int64(len(frame)), mutated)
+		got, err = UnpackFrame(int64(len(frame)), mutated)
+		if err != wantErr {
+			t.Fatalf("physical refusal=%v, independent first-refusal model=%v", err, wantErr)
+		}
+		if wantErr != nil && got != nil {
+			t.Fatalf("physical refusal returned bytes %x", got)
+		}
+		if wantErr == nil && !bytes.Equal(got, independentAssembly(len(frame), mutated)) {
+			t.Fatalf("mutated physical assembly differs from independent bytes")
+		}
 	})
+}
+
+func mutatePhysicalInput(frame []byte, pages []nandpageprogramcuts.PageState) []nandpageprogramcuts.PageState {
+	mutated := make([]nandpageprogramcuts.PageState, len(pages))
+	for i, page := range pages {
+		mutated[i] = clonePhysicalPage(page)
+	}
+	selector := byte(0)
+	if len(frame) > 0 {
+		selector = frame[0]
+	}
+	primary := int(selector) % len(mutated)
+	if len(mutated) > 1 {
+		primary %= len(mutated) - 1
+	}
+	if len(frame) > 1 {
+		switch frame[1] & 3 {
+		case 0:
+			mutated[primary].Bytes = mutated[primary].Bytes[:SlotSize-1]
+		case 1:
+			mutated[primary].Bytes[PayloadSize] = 1
+		case 2:
+			mutated[primary].Programmed = false
+		}
+	}
+	if len(mutated) > 1 {
+		last := len(mutated) - 1
+		mutated[last].Bytes = mutated[last].Bytes[:SlotSize-1]
+	}
+	return mutated
+}
+
+func independentPhysicalRefusal(frameBytes int64, pages []nandpageprogramcuts.PageState) error {
+	if frameBytes < 16 || frameBytes > int64(ftlmetadatacheckpointrecord.MaxFrameSize) {
+		return ErrFrameWidth
+	}
+	expected := int((frameBytes + PayloadSize - 1) / PayloadSize)
+	if len(pages) != expected {
+		return ErrPageCount
+	}
+	for i, page := range pages {
+		if len(page.Bytes) != SlotSize {
+			return ErrPageWidth
+		}
+		if !page.Programmed || page.Bytes[PayloadSize] != 0 {
+			return ErrUncommittedFragment
+		}
+		if i == expected-1 {
+			used := int(frameBytes) - i*PayloadSize
+			for _, value := range page.Bytes[used:PayloadSize] {
+				if value != 0xff {
+					return ErrPadding
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func independentAssembly(width int, pages []nandpageprogramcuts.PageState) []byte {
