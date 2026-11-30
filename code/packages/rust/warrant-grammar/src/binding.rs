@@ -41,6 +41,32 @@ pub struct BindingManifest {
     pub bindings: BTreeMap<String, OpBinding>,
 }
 
+/// Closed by-value abstract-state role for D005b2 (VER04m E8a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateRole {
+    Step,
+    Init,
+}
+
+impl StateRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Step => "step",
+            Self::Init => "init",
+        }
+    }
+}
+
+/// Explicit D005b2 role metadata for one direct by-value Warrant operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateRoleBinding {
+    pub role: StateRole,
+    pub invariant: String,
+    /// Optional selected example for an initializer role. Absence is valid and
+    /// means the binding makes no named initialization claim.
+    pub init_example: Option<String>,
+}
+
 /// A host (Rust) type of a bound composite component (VER04j section 4.6).
 ///
 /// ```text
@@ -543,6 +569,8 @@ pub struct EvidenceBindingFile {
     /// lines, by operation name.  Data only: nothing consumes it yet
     /// (ADL-001a is schema and validation); see [`Realization`].
     pub realizations: BTreeMap<String, Realization>,
+    /// D005b2's explicit by-value roles, separate from legacy Mode E `inout`.
+    pub state_roles: BTreeMap<String, StateRoleBinding>,
 }
 
 /// The canonical embeddings a `realizes` binding may select (VER33 section 4.8).
@@ -875,6 +903,7 @@ pub fn parse_evidence_bindings(text: &str) -> Result<EvidenceBindingFile, String
     let mut negctl_fuzz_iterations = None;
     let mut exhaustive_budget = None;
     let mut bindings = BTreeMap::new();
+    let mut state_roles = BTreeMap::new();
     let mut arg_types = BTreeMap::new();
     let mut proofs_not_live = BTreeMap::new();
     let mut hosts = HostSpec::default();
@@ -982,6 +1011,9 @@ pub fn parse_evidence_bindings(text: &str) -> Result<EvidenceBindingFile, String
                 let mut host_errors = None;
                 let mut err_any = None;
                 let mut inout: Vec<(String, InoutForm)> = Vec::new();
+                let mut state_role: Option<StateRole> = None;
+                let mut role_inv: Option<String> = None;
+                let mut init_example: Option<String> = None;
                 let mut realizes_to: Option<(String, String)> = None;
                 let mut embedding: Option<String> = None;
                 for w in words {
@@ -1011,6 +1043,26 @@ pub fn parse_evidence_bindings(text: &str) -> Result<EvidenceBindingFile, String
                             }
                             inout = parse_inout_entries(v)
                                 .map_err(|e| at(format!("W0501: op `{name}`: {e}")))?;
+                        }
+                        "state_role" if !v.is_empty() => {
+                            if state_role.is_some() {
+                                return Err(at(format!("W0501: op `{name}`: `state_role=` appears twice")));
+                            }
+                            state_role = Some(match v {
+                                "step" => StateRole::Step,
+                                "init" => StateRole::Init,
+                                _ => return Err(at(format!("W0501: op `{name}`: unknown `state_role={v}`"))),
+                            });
+                        }
+                        "role_inv" if is_rust_identifier(v) => {
+                            if role_inv.replace(v.to_string()).is_some() {
+                                return Err(at(format!("W0501: op `{name}`: `role_inv=` appears twice")));
+                            }
+                        }
+                        "init_example" if is_rust_identifier(v) => {
+                            if init_example.replace(v.to_string()).is_some() {
+                                return Err(at(format!("W0501: op `{name}`: `init_example=` appears twice")));
+                            }
                         }
                         "realizes" if !v.is_empty() => {
                             let (m, f) = v.split_once('.').ok_or_else(|| {
@@ -1051,6 +1103,21 @@ pub fn parse_evidence_bindings(text: &str) -> Result<EvidenceBindingFile, String
                 }
                 if driver_flag {
                     driver_ops.insert(name.to_string());
+                }
+                let has_role_key = state_role.is_some() || role_inv.is_some() || init_example.is_some();
+                if has_role_key {
+                    let role = state_role.ok_or_else(|| at(format!("W0501: op `{name}` has a role key without `state_role=`")))?;
+                    let invariant = role_inv.ok_or_else(|| at(format!("W0501: op `{name}` role needs `role_inv=`")))?;
+                    if init_example.is_some() && role != StateRole::Init {
+                        return Err(at(format!("W0501: op `{name}`: `init_example=` requires `state_role=init`")));
+                    }
+                    if driver_flag {
+                        return Err(at(format!("W0501: op `{name}`: by-value roles require a direct export, not a driver")));
+                    }
+                    if !inout.is_empty() {
+                        return Err(at(format!("W0501: op `{name}`: by-value roles cannot be combined with `inout=`")));
+                    }
+                    state_roles.insert(name.to_string(), StateRoleBinding { role, invariant, init_example });
                 }
                 match (realizes_to, embedding) {
                     (Some((m, f)), Some(e)) => {
@@ -1270,6 +1337,7 @@ pub fn parse_evidence_bindings(text: &str) -> Result<EvidenceBindingFile, String
         proofs_not_live,
         hosts,
         realizations,
+        state_roles,
     })
 }
 
