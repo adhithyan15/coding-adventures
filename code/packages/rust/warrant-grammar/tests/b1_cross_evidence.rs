@@ -70,6 +70,13 @@ fn mixed_operations_report_distinct_dynamic_call_counts() {
         "observations follow source operation order: {no_calls}"
     );
 
+    let identity = object_with_string(&tests, "id", "warrant/b1_cross/example/tag_identity_honest");
+    assert!(identity.contains("\"verdict\": \"pass\""), "{identity}");
+    assert!(
+        identity.contains("\"operation_observations\": []"),
+        "unmonitored calls keep an empty roster: {identity}"
+    );
+
     let one_call = object_with_string(&tests, "id", "warrant/b1_cross/example/mixed_one_call");
     assert_eq!(
         number(operation(one_call, "tag"), "calls_attempted"),

@@ -9,4 +9,5 @@ negctl_fuzz_iterations 16
 exhaustive_budget 400000
 enum Tag path=b1_cross_subject::Tag ctors=Off,On
 op tag export=tag args=bool ret=Tag faults=wrong-ctor
-op measure export=measure args=bytes,u8 ret=bytes faults=flip-result-bit,drop-last-result-byte
+op measure export=measure args=bytes,u8 ret=bytes faults=flip-result-bit,drop-last-result-byte proofs_not_live=fixture-only-no-proof-run
+op tag_identity export=tag_identity args=Tag ret=Tag faults=wrong-ctor proofs_not_live=fixture-only-no-proof-run
