@@ -118,6 +118,85 @@ class CargoConfigBoundary(unittest.TestCase):
                     target,
                 )
 
+    def test_windows_target_tree_membership_handles_drive_and_unc_roots(self):
+        target = pathlib.PureWindowsPath(r"D:\build\target")
+        self.assertTrue(
+            d174._is_target_tree_path(
+                pathlib.PureWindowsPath(r"D:\build\target\debug\deps"), target
+            )
+        )
+        self.assertFalse(
+            d174._is_target_tree_path(
+                pathlib.PureWindowsPath(r"D:\build\target-cache"), target
+            )
+        )
+        self.assertFalse(
+            d174._is_target_tree_path(
+                pathlib.PureWindowsPath(r"C:\hostedtoolcache\rust\lib"), target
+            )
+        )
+        self.assertFalse(
+            d174._is_target_tree_path(
+                pathlib.PureWindowsPath(r"\\server\share\target\deps"), target
+            )
+        )
+        unc_target = pathlib.PureWindowsPath(r"\\server\share\build\target")
+        self.assertTrue(
+            d174._is_target_tree_path(
+                pathlib.PureWindowsPath(r"\\server\share\build\target\deps"),
+                unc_target,
+            )
+        )
+        self.assertFalse(
+            d174._is_target_tree_path(
+                pathlib.PureWindowsPath(r"\\server\other-share\build\target\deps"),
+                unc_target,
+            )
+        )
+
+    @unittest.skipUnless(
+        os.name == "nt", "native cross-volume containment requires Windows"
+    )
+    def test_native_cross_drive_runtime_pin_is_separate_from_target_membership(self):
+        with tempfile.TemporaryDirectory(dir=d174.PACKAGE) as temporary:
+            target = pathlib.Path(temporary) / "target"
+            deps = target / "debug" / "deps"
+            deps.mkdir(parents=True)
+            runtime = pathlib.Path(sys.executable).resolve(strict=True).parent
+            if (
+                not target.drive
+                or not runtime.drive
+                or target.drive.casefold() == runtime.drive.casefold()
+            ):
+                self.skipTest(
+                    "the Windows runner does not provide distinct target/runtime volumes"
+                )
+
+            target_entry = str(deps)
+            exact_runtime = str(runtime)
+            self.assertTrue(
+                d174._is_target_tree_path(
+                    deps.resolve(strict=True), target.resolve(strict=True)
+                )
+            )
+            self.assertFalse(
+                d174._is_target_tree_path(runtime, target.resolve(strict=True))
+            )
+
+            d174._validate_runner_environment(
+                {"PATH": ""},
+                {"PATH": os.pathsep.join((target_entry, exact_runtime))},
+                target,
+                runtime,
+            )
+            with self.assertRaises(d174.GateError):
+                d174._validate_runner_environment(
+                    {"PATH": ""},
+                    {"PATH": os.pathsep.join((target_entry, str(runtime.parent)))},
+                    target,
+                    runtime,
+                )
+
     def test_profile_debug_uses_test_then_inherited_dev_settings(self):
         config = {"profile": {"dev": {"debug": "line-tables-only"}}}
         self.assertEqual(d174._debug_value(config, {}, {}), "line-tables-only")

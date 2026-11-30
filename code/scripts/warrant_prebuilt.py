@@ -116,6 +116,11 @@ def _check_path(path: pathlib.Path, *, expect: str | None = None) -> os.stat_res
     return last
 
 
+def _is_target_tree_path(resolved: pathlib.PurePath, target: pathlib.PurePath) -> bool:
+    """Return false for another drive/share instead of raising during containment."""
+    return resolved.is_relative_to(target)
+
+
 def _check_existing_ancestors(path: pathlib.Path) -> None:
     absolute = path.absolute()
     if any(component in {".", ".."} for component in absolute.parts[1:]):
@@ -2271,9 +2276,9 @@ def _validate_runner_environment(
         if any(not part for part in (*original_parts, *actual_parts)):
             raise GateError("empty path entry in the Cargo runner search environment")
 
-        # Cargo may prepend its private target/deps directories. The original
-        # path entries must remain byte-identical and in order; every extra
-        # entry must be a real non-reparse directory under this target tree.
+        # Cargo may prepend target/deps and exact pinned runtime directories.
+        # The original entries remain byte-identical and ordered; other entries
+        # must match one of those independent, closed allowances.
         unmatched: list[str] = []
         cursor = 0
         for item in actual_parts:
@@ -2292,9 +2297,7 @@ def _validate_runner_environment(
             try:
                 _check_path(candidate, expect="dir")
                 resolved = candidate.resolve(strict=True)
-                target_match = os.path.commonpath(
-                    (os.path.normcase(str(target)), os.path.normcase(str(resolved)))
-                ) == os.path.normcase(str(target))
+                target_match = _is_target_tree_path(resolved, target)
                 runtime_match = (
                     runtime_libdir is not None
                     and resolved == runtime_libdir.resolve(strict=True)
