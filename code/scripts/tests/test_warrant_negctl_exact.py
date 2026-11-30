@@ -1,0 +1,113 @@
+"""Tests for D174's opt-in strict direct-executable TAP mode."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import pathlib
+import sys
+import unittest
+import unittest.mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+import warrant_negctl as negctl
+
+
+TARGET = "warrant/vos_sched_fp_bitmap/exhaustive/canon_init"
+GOOD = f"TAP version 14\n1..2\nok 1 - sibling\nnot ok 2 - {TARGET}\n".encode()
+
+
+class ExactGeneratedJudge(unittest.TestCase):
+    def judge(self, text: bytes = GOOD, code: int = 1, stderr: bytes = b""):
+        return negctl.judge_exact_generated(code, text, stderr, TARGET)
+
+    def test_exact_failure_with_complete_plan_passes(self):
+        self.assertEqual(self.judge(), [])
+
+    def test_only_normal_tf01_failure_exit_is_accepted(self):
+        for code in (0, 2, 70, -9, 101):
+            with self.subTest(code=code):
+                self.assertTrue(any("exit status 1" in p for p in self.judge(code=code)))
+
+    def test_expected_point_must_be_exact_non_todo_failure(self):
+        for text in (
+            f"1..1\nok 1 - {TARGET}\n".encode(),
+            f"1..1\nnot ok 1 - {TARGET} # TODO\n".encode(),
+            f"1..1\nnot ok 1 - {TARGET} # SKIP unavailable\n".encode(),
+            b"1..1\nnot ok 1 - sibling\n",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(self.judge(text))
+
+    def test_rejects_bailout_in_either_stream(self):
+        self.assertTrue(self.judge(stderr=b"diagnostic Bail out!\n"))
+        self.assertTrue(self.judge(text=GOOD + b"Bail out!\n"))
+
+    def test_rejects_incomplete_duplicate_and_misnumbered_points(self):
+        cases = (
+            b"1..2\nnot ok 1 - x\n",
+            b"1..2\nnot ok 1 - x\nok 1 - y\n",
+            f"1..2\nnot ok 1 - x\nnot ok 2 - {TARGET}\nok 3 - extra\n".encode(),
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertTrue(self.judge(text))
+
+    def test_unbounded_or_noncanonical_numbers_are_rejected_before_integer_work(self):
+        huge = b"9" * 20_000
+        self.assertTrue(self.judge(b"1.." + huge + b"\n"))
+        self.assertTrue(self.judge(b"1..1\nnot ok 0001 - " + TARGET.encode() + b"\n"))
+        self.assertTrue(self.judge(b"1..1\nnot ok +1 - " + TARGET.encode() + b"\n"))
+
+    def test_line_and_count_caps_precede_parsing(self):
+        too_long = b"x" * (negctl._EXACT_LINE_MAX_BYTES + 1)
+        self.assertTrue(any("line exceeds" in p for p in self.judge(b"1..1\n" + too_long)))
+        too_many = b"\n" * (negctl._EXACT_LINE_MAX_COUNT + 1)
+        self.assertTrue(any("65,536 lines" in p for p in self.judge(too_many)))
+
+
+class ExactGeneratedRunner(unittest.TestCase):
+    def main(self, output: bytes, code: int = 1):
+        child = [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write(" + repr(output) + "); sys.exit(" + str(code) + ")",
+        ]
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            status = negctl.main(["--exact-generated", "--expect-failure-id", TARGET, "--", *child])
+        return status, stdout.getvalue()
+
+    def test_direct_child_and_exact_mode_succeed(self):
+        status, output = self.main(GOOD)
+        self.assertEqual(status, 0, output)
+
+    def test_exit_zero_is_not_a_detection(self):
+        status, output = self.main(GOOD, 0)
+        self.assertEqual(status, 1)
+        self.assertIn("exit status 1", output)
+
+    def test_capture_limit_kills_and_rejects_child(self):
+        old_limit = negctl._EXACT_STREAM_MAX_BYTES
+        negctl._EXACT_STREAM_MAX_BYTES = 128
+        try:
+            status, output = self.main(b"x" * 4096)
+        finally:
+            negctl._EXACT_STREAM_MAX_BYTES = old_limit
+        self.assertEqual(status, 1)
+        self.assertIn("64 MiB stream limit", output)
+
+    def test_exact_mode_requires_expected_id(self):
+        with self.assertRaises(SystemExit) as caught:
+            negctl.main(["--exact-generated", "--", sys.executable, "-c", "pass"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_exact_mode_ignores_legacy_timeout_override(self):
+        with unittest.mock.patch.dict("os.environ", {"WARRANT_NEGCTL_TIMEOUT_SECS": "0.01"}):
+            status, output = self.main(GOOD)
+        self.assertEqual(status, 0, output)
+
+
+if __name__ == "__main__":
+    unittest.main()

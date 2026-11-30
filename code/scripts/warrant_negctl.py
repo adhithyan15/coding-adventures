@@ -158,9 +158,11 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import threading
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
@@ -176,6 +178,15 @@ _EXPECTED_ID = re.compile(
     r"([A-Za-z0-9_-]+)\Z"
 )
 _EXPECTED_ID_MAX_BYTES = 255
+
+# VOS-D174 exact-generated controls have a deliberately small, known TAP
+# surface.  Keep these limits local to the opt-in mode; the legacy checker has
+# its own compatibility contract and no arbitrary suite-size cap.
+_EXACT_STREAM_MAX_BYTES = 64 * 1024 * 1024
+_EXACT_LINE_MAX_BYTES = 1024 * 1024
+_EXACT_LINE_MAX_COUNT = 65_536
+_EXACT_POINT_MAX = 73
+_EXACT_DECIMAL_MAX_BYTES = 3
 
 _BAIL = "Bail out!"
 
@@ -276,6 +287,123 @@ def judge(
                 f"but the run reported {numbers[:20]}"
                 f"{'...' if len(numbers) > 20 else ''} (cut short or malformed)"
             )
+    return problems
+
+
+def _bounded_lines(data: bytes) -> tuple[list[bytes] | None, str | None]:
+    """Validate exact-mode byte/line bounds before constructing its line list."""
+    if len(data) > _EXACT_STREAM_MAX_BYTES:
+        return None, "captured TAP stream exceeds 64 MiB"
+    lines: list[bytes] = []
+    start = 0
+    for end in range(len(data)):
+        if data[end] != 0x0A:
+            continue
+        line_end = end - 1 if end > start and data[end - 1] == 0x0D else end
+        if line_end - start > _EXACT_LINE_MAX_BYTES:
+            return None, "TAP line exceeds 1 MiB"
+        lines.append(data[start:line_end])
+        if len(lines) > _EXACT_LINE_MAX_COUNT:
+            return None, "TAP stream exceeds 65,536 lines"
+        start = end + 1
+    line_end = len(data) - 1 if len(data) > start and data[-1] == 0x0D else len(data)
+    if line_end - start > _EXACT_LINE_MAX_BYTES:
+        return None, "TAP line exceeds 1 MiB"
+    if start < len(data):
+        lines.append(data[start:line_end])
+    if len(lines) > _EXACT_LINE_MAX_COUNT:
+        return None, "TAP stream exceeds 65,536 lines"
+    return lines, None
+
+
+_EXACT_PLAN = re.compile(rb"1\.\.([0-9]+)[ \t]*\Z")
+_EXACT_POINT = re.compile(rb"(not ok|ok) ([0-9]+)(.*)")
+_EXACT_DIRECTIVE = re.compile(rb"#\s*(TODO|SKIP)\b", re.IGNORECASE)
+
+
+def _exact_number(token: bytes, *, allow_zero: bool = False) -> int | None:
+    if (
+        not token
+        or len(token) > _EXACT_DECIMAL_MAX_BYTES
+        or any(byte < ord("0") or byte > ord("9") for byte in token)
+        or (len(token) > 1 and token[0] == ord("0"))
+    ):
+        return None
+    value = int(token)
+    if value > _EXACT_POINT_MAX or (value == 0 and not allow_zero):
+        return None
+    return value
+
+
+def judge_exact_generated(
+    returncode: int,
+    stdout: bytes,
+    stderr: bytes,
+    expected_failure_id: str,
+) -> list[str]:
+    """Strict TF01 judge for D174's generated direct-executable controls."""
+    problems: list[str] = []
+    if returncode != 1:
+        problems.append(f"expected normal TF01 failed-suite exit status 1, got {returncode}")
+    if _BAIL.encode("ascii") in stdout or _BAIL.encode("ascii") in stderr:
+        problems.append("output contains 'Bail out!': the harness gave up")
+    for label, stream in (("stdout", stdout), ("stderr", stderr)):
+        if len(stream) > _EXACT_STREAM_MAX_BYTES:
+            problems.append(f"captured {label} exceeds 64 MiB")
+    lines, line_error = _bounded_lines(stdout)
+    if line_error is not None:
+        problems.append(line_error)
+        lines = None
+    if lines is None:
+        return problems
+    plans: list[int] = []
+    points: list[tuple[bytes, int, bytes]] = []
+    for line in lines:
+        plan = _EXACT_PLAN.fullmatch(line)
+        if plan:
+            number = _exact_number(plan.group(1), allow_zero=True)
+            if number is None:
+                problems.append("TAP plan has a non-canonical or oversized point count")
+            else:
+                plans.append(number)
+            continue
+        point = _EXACT_POINT.match(line)
+        if point is None:
+            continue
+        number = _exact_number(point.group(2))
+        if number is None:
+            problems.append("TAP point has a non-canonical or oversized number")
+            continue
+        points.append((point.group(1), number, point.group(3)))
+
+    if len(plans) != 1:
+        problems.append(f"expected exactly one TAP plan, found {len(plans)}")
+    if len(plans) == 1 and plans[0] != len(points):
+        problems.append(f"plan says {plans[0]} points but TAP reported {len(points)}")
+    if len(points) > _EXACT_POINT_MAX:
+        problems.append("TAP has more than 73 points")
+    if any(number != index for index, (_kind, number, _tail) in enumerate(points, 1)):
+        problems.append("TAP points are not the complete in-order sequence 1..N")
+    if any(_EXACT_DIRECTIVE.search(tail) for _kind, _number, tail in points):
+        problems.append("TAP contains a TODO or SKIP directive")
+
+    try:
+        expected = expected_failure_id.encode("ascii")
+    except UnicodeEncodeError:
+        expected = b""
+    target: list[tuple[bytes, bytes | None]] = []
+    for kind, _number, raw_tail in points:
+        tail = raw_tail.strip()
+        if tail.startswith(b"- "):
+            tail = tail[2:].lstrip()
+        directive = _EXACT_DIRECTIVE.search(tail)
+        description = tail[: directive.start()].rstrip() if directive else tail
+        if description == expected:
+            target.append((kind, directive.group(1).upper() if directive else None))
+    if len(target) != 1:
+        problems.append(f"expected exactly one point named {expected_failure_id!r}, found {len(target)}")
+    elif target[0][0] != b"not ok" or target[0][1] is not None:
+        problems.append("the exact registered target must be a non-TODO/non-SKIP 'not ok' point")
     return problems
 
 
@@ -419,6 +547,104 @@ def run_command(
     )
 
 
+def run_command_bounded(
+    argv: Sequence[str], timeout: float
+) -> tuple[int, bytes, bytes, str | None, bool, bool, bool]:
+    """Capture a direct child into fixed-size buffers and enforce its deadline.
+
+    The final two booleans are output-overflow and cleanup-complete. This is
+    used only by the opt-in generated mode; legacy callers retain their
+    established capture and acceptance behavior.
+    """
+    chunks: tuple[list[bytes], list[bytes]] = ([], [])
+    sizes = [0, 0]
+    overflow = threading.Event()
+    streams: tuple[object, object]
+    try:
+        proc = subprocess.Popen(
+            list(argv),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=os.environ.copy(),
+            start_new_session=(os.name != "nt"),
+        )
+    except (OSError, ValueError) as error:
+        return -1, b"", b"", f"cannot run {argv[0]!r}: {error}", False, False, True
+    assert proc.stdout is not None and proc.stderr is not None
+    streams = (proc.stdout, proc.stderr)
+
+    def drain(index: int, stream) -> None:
+        while True:
+            block = stream.read(64 * 1024)
+            if not block:
+                return
+            remaining = _EXACT_STREAM_MAX_BYTES - sizes[index]
+            if remaining > 0:
+                kept = block[:remaining]
+                chunks[index].append(kept)
+                sizes[index] += len(kept)
+            if len(block) > remaining:
+                overflow.set()
+                # Stop retaining bytes, but continue draining until the parent
+                # notices overflow and kills the process tree.
+
+    readers = [
+        threading.Thread(target=drain, args=(index, stream), daemon=True)
+        for index, stream in enumerate(streams)
+    ]
+    for reader in readers:
+        reader.start()
+    deadline = time.monotonic() + timeout
+    timed_out = False
+    cleanup_complete = True
+    while proc.poll() is None:
+        if overflow.is_set():
+            _kill_tree(proc)
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            _kill_tree(proc)
+            break
+        try:
+            proc.wait(timeout=min(0.05, remaining))
+        except subprocess.TimeoutExpired:
+            pass
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        cleanup_complete = False
+        _kill_tree(proc)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            cleanup_complete = False
+    for reader in readers:
+        reader.join(timeout=30)
+        if reader.is_alive():
+            cleanup_complete = False
+    if not cleanup_complete:
+        _kill_tree(proc)
+        for stream in streams:
+            stream.close()
+        for reader in readers:
+            reader.join(timeout=30)
+            if reader.is_alive():
+                cleanup_complete = False
+    for stream in streams:
+        stream.close()
+    return (
+        proc.returncode if proc.returncode is not None else -1,
+        b"".join(chunks[0]),
+        b"".join(chunks[1]),
+        None,
+        timed_out,
+        overflow.is_set(),
+        cleanup_complete,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="warrant_negctl.py",
@@ -433,6 +659,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="ID",
         help="require exactly one matching non-TODO/non-SKIP failing TAP point",
     )
+    parser.add_argument(
+        "--exact-generated",
+        action="store_true",
+        help="apply strict bounded TF01 rules to a generated direct-executable control",
+    )
     supplied = list(sys.argv[1:] if argv is None else argv)
     if "--" not in supplied:
         # Preserve argparse's ordinary standalone --help behavior while still
@@ -446,6 +677,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if len(targets) > 1:
         parser.error("--expect-failure-id may be supplied only once")
     expected_failure_id = targets[0] if targets else None
+    if parsed.exact_generated and expected_failure_id is None:
+        parser.error("--exact-generated requires --expect-failure-id")
     if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
         parser.error(
             "invalid --expect-failure-id (expected warrant/<module>/<tier>/<name>, "
@@ -460,11 +693,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     if reconfigure is not None:
         reconfigure(errors="replace")
 
-    bound = timeout_secs(os.environ.get("WARRANT_NEGCTL_TIMEOUT_SECS"))
-    code, stdout, stderr, launch_error, timed_out = run_command(rest, bound)
-    if launch_error is not None:
-        problems = [launch_error]
+    if parsed.exact_generated:
+        bound = float(DEFAULT_TIMEOUT_SECS)
+        code, stdout_bytes, stderr_bytes, launch_error, timed_out, overflow, cleanup = (
+            run_command_bounded(rest, bound)
+        )
+        stdout = stdout_bytes.decode("utf-8", errors="replace")
+        stderr = stderr_bytes.decode("utf-8", errors="replace")
+        problems = []
+        if launch_error is not None:
+            problems.append(launch_error)
+        else:
+            problems.extend(
+                judge_exact_generated(code, stdout_bytes, stderr_bytes, expected_failure_id)
+            )
+        if overflow:
+            problems.insert(0, "captured output exceeded the 64 MiB stream limit")
+        if not cleanup:
+            problems.insert(0, "process-tree cleanup could not be verified")
+        if timed_out:
+            problems.insert(
+                0,
+                f"the direct command did not exit within {bound:g} s; process-tree "
+                "termination was requested (a hang is never a detection)",
+            )
     else:
+        bound = timeout_secs(os.environ.get("WARRANT_NEGCTL_TIMEOUT_SECS"))
+        code, stdout, stderr, launch_error, timed_out = run_command(rest, bound)
+        problems = []
+    if launch_error is not None:
+        if not parsed.exact_generated:
+            problems = [launch_error]
+    elif not parsed.exact_generated:
         problems = judge(code, stdout, stderr, expected_failure_id)
         if timed_out:
             problems.insert(
