@@ -34,12 +34,14 @@ these groups.
 
 This inventory is six definitions plus fifteen theorems. Every equation is the immediate
 constructor or defining equation in its helper's reviewed ABI specification. The groups do not
-state or prove comparator reflection. In particular, `Adl.Bool.beq_spec` is a separate proof-side obligation; its private preparation
-was reviewed in historical revision `3f141994898a17fba12204fe9deaa7c6da7baa10`, which this manifest
-does not include or make a prerequisite. The three generic comparator groups accept arbitrary callbacks
+state or prove comparator reflection. In particular, `Adl.Bool.beq_spec` is a separate
+proof-side obligation; its private-only preparation specification was reviewed in historical
+revision `3f141994898a17fba12204fe9deaa7c6da7baa10`. Neither that specification nor an
+implementation is included or made a prerequisite here. The three generic comparator groups
+accept arbitrary callbacks
 and do not imply equality reflection for `Option`, `Pif.Result`, or `Prod`. The transient theorem
-`AdlProof.Bool.beq_spec_both` belongs only to that separate proof-side preparation. It is not a B8
-declaration. An eventual local Claim uses `Adl.Bool.beq_spec` with goal id
+`AdlProof.Bool.beq_spec_both` is described only by that separate proof-side specification. It is
+not a B8 declaration. An eventual local Claim uses `Adl.Bool.beq_spec` with goal id
 `adl.bool.beq_spec`; any proof-side bytes and evidence adopted with B8 must be regenerated and
 rechecked against the full B8 base.
 

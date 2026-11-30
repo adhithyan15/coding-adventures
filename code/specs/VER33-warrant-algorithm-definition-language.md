@@ -735,7 +735,7 @@ the kernel, not only by review.
 | unary `-a` for `Int` or `Nat` | `Adl.Int.neg ι(a)`; result type `Int` |
 | `a + b`, `a - b`, `a * b` for `Int` and/or `Nat` operands | `Adl.Int.add ι(a) ι(b)`, `Adl.Int.sub ι(a) ι(b)`, `Adl.Int.mul ι(a) ι(b)` respectively; each result type is `Int` |
 | `len`, `at`, `concat`, `div`, `fixed<N>` | the prelude function of the same name |
-| `fold(range(n), init, f)` | `Adl.foldRange ⟦n⟧ ⟦init⟧ ⟦f⟧`; `foldRange 0 a f = a`, `foldRange (k+1) a f = f (foldRange k a f) k` (the order of VER04k 2.7) |
+| `fold(range(n), init, f)` | `Adl.foldRange count ⟦init⟧ ⟦f⟧`, where `count = ⟦n⟧` for source type `Nat`, and for source type `Int`, `count = Int.rec.{1} (fun _ : Int => Nat) (fun k : Nat => k) (fun _ : Nat => Nat.zero) ⟦n⟧`; `foldRange 0 a f = a`, `foldRange (Nat.succ k) a f = f (foldRange k a f) k` (VER04k 2.7) |
 | `forall x: T \| p. q` (claims) | `∀ x : ⟦T⟧, Eq Bool ⟦p⟧ true → Eq Bool ⟦q⟧ true` |
 | `exists x: T \| p. q` (claims) | `Exists (fun x => And (Eq Bool ⟦p⟧ true) (Eq Bool ⟦q⟧ true))` |
 
@@ -743,8 +743,11 @@ the kernel, not only by review.
 
 The reviewed `Adl.foldRange` ABI is
 `Adl.foldRange.{u} {alpha : Type u} (n : Nat) (init : alpha)
-(step : alpha → Nat → alpha) : alpha`, with implicit default `{alpha : Type u}` followed by
-explicit default `n`, `init`, and `step` binders, and result `alpha`. Its body is
+(step : alpha → Nat → alpha) : alpha`, with the first carrier binder `{alpha : Type u}`
+`Implicit`, followed by explicit/default `n`, `init`, and `step` binders, and result `alpha`. The
+carrier binder is `Implicit` in the helper telescope, its corresponding lambda/type builders,
+the equation telescopes, and their proof lambdas; ordinary data and callback binders are
+`Default`. Do not describe the carrier flag as "implicit default." Its body is
 `Nat.rec.{succ u}` with motive `fun _ : Nat => alpha`, base `init`, successor minor
 `fun k acc => step acc k`, and major `n`, in that order. It has exactly two immediate equations:
 `Adl.foldRange_zero` and `Adl.foldRange_succ`, with exact universal types:
@@ -760,10 +763,18 @@ Adl.foldRange_succ.{u} {A : Type u}
       (step (Adl.foldRange.{u} A k init step) k)
 ```
 
-Here `{A : Type u}` is implicit/default and all subsequent binders are explicit/default. The
-raw helper applications therefore supply `A` first; the successor theorem arguments are ordered
-`k`, `init`, `step`. The callback receives the accumulated value first and the zero-based index
-second.
+Here `{A : Type u}` has `Implicit` binder info and all subsequent data binders have `Default`
+binder info. The raw helper applications therefore supply `A` first; the successor theorem
+arguments are ordered `k`, `init`, `step`. The callback receives the accumulated value first and
+the zero-based index second.
+
+For a future WX-D2 `fold(range(n), init, step)`, the fold count and callback index have type
+`Nat`. A signed `Int` bound lowers inline to
+`Int.rec.{1} (fun _ : Int => Nat) (fun k : Nat => k) (fun _ : Nat => Nat.zero) n` before
+calling `Adl.foldRange`; its negative-constructor branch is `Nat.zero`, matching `range(n)` for
+nonpositive bounds. An already-`Nat` count passes through unchanged. Do not add a named clamp
+helper. This is a future lowering rule only: WX-D2 remains refused with W0202 until its separate
+implementation is reviewed.
 
 For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
 when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
