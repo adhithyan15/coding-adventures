@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { webExtensionPlugin, buildManifests } from "../src/vite-plugin";
-import type { ManifestV3 } from "../src/manifest-transformer";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { webExtensionPlugin, buildManifests } from "../src/vite-plugin.js";
+import type { ManifestV3 } from "../src/manifest-transformer.js";
 
 /**
  * Vite Plugin Tests

@@ -4,7 +4,9 @@ mod common;
 
 use common::*;
 use pif_check::cli::{parse_args, run, Args};
-use pif_check::control::{effective_chain, parse_chain, parse_signoff, Role};
+use pif_check::control::{
+    check_shape, effective_chain, parse_allow, parse_chain, parse_signoff, ChainEntry, Role,
+};
 use pif_check::json::Json;
 use pif_check::{CheckError, Digest};
 
@@ -354,6 +356,90 @@ fn signoff_parsing_and_effective_chain() {
     assert_eq!(
         parse_chain(&format!("pif-chain 1\n{many}")).err(),
         Some(CheckError::ChainTooLong)
+    );
+}
+
+#[test]
+fn proof_role_is_in_the_chain_suffix_but_never_in_signed_control_files() {
+    let (base_digest, proof_digest, claim_digest, different_base) = (
+        Digest::of(b"base").hex(),
+        Digest::of(b"proof").hex(),
+        Digest::of(b"claim").hex(),
+        Digest::of(b"different base").hex(),
+    );
+    let signoff = parse_signoff(&format!(
+        "pif-signoff 1\nbase prelude sha256:{base_digest}\nbase-environment {base_digest}\ngoal a {claim_digest}\ngoals-sha256 {claim_digest}\n"
+    ))
+    .unwrap();
+    let proof_claim = parse_chain(&format!(
+        "pif-chain 1\nproof sha256:{proof_digest}\nclaim sha256:{claim_digest}\n"
+    ))
+    .unwrap();
+    let expected = vec![
+        ChainEntry {
+            role: Role::Prelude,
+            digest: Digest::parse(&base_digest).unwrap(),
+        },
+        proof_claim[0],
+        proof_claim[1],
+    ];
+    assert_eq!(
+        effective_chain(proof_claim, Some(&signoff)).unwrap(),
+        expected
+    );
+
+    let repeated_base = parse_chain(&format!(
+        "pif-chain 1\nprelude sha256:{base_digest}\nproof sha256:{proof_digest}\nclaim sha256:{claim_digest}\n"
+    ))
+    .unwrap();
+    assert_eq!(
+        effective_chain(repeated_base, Some(&signoff)).unwrap(),
+        expected
+    );
+    let mismatched_base = parse_chain(&format!(
+        "pif-chain 1\nprelude sha256:{different_base}\nproof sha256:{proof_digest}\nclaim sha256:{claim_digest}\n"
+    ))
+    .unwrap();
+    assert_eq!(
+        effective_chain(mismatched_base, Some(&signoff)),
+        Err(CheckError::SignoffChainMismatch)
+    );
+
+    // A later base role stays in the suffix so shape validation rejects it; the gate never
+    // repairs malformed user input by moving it ahead of the proof side.
+    let malformed_suffix = parse_chain(&format!(
+        "pif-chain 1\nproof sha256:{proof_digest}\nadl sha256:{claim_digest}\nclaim sha256:{different_base}\n"
+    ))
+    .unwrap();
+    let expanded = effective_chain(malformed_suffix, Some(&signoff)).unwrap();
+    assert_eq!(
+        check_shape(&expanded),
+        Err(CheckError::RoleOrder { index: 2 })
+    );
+
+    assert_eq!(
+        parse_signoff(&format!(
+            "pif-signoff 1\nbase proof sha256:{proof_digest}\n"
+        ))
+        .err()
+        .map(|e| e.code()),
+        Some("BadControlFile")
+    );
+    assert_eq!(
+        parse_signoff(&format!(
+            "pif-signoff 1\nbase claim sha256:{claim_digest}\n"
+        )),
+        Err(CheckError::ClaimNotLast)
+    );
+    assert_eq!(
+        parse_allow(&format!("pif-allow 1\nproof sha256:{proof_digest}\n"))
+            .err()
+            .map(|e| e.code()),
+        Some("BadControlFile")
+    );
+    assert_eq!(
+        parse_allow(&format!("pif-allow 1\nclaim sha256:{claim_digest}\n")),
+        Err(CheckError::ClaimNotLast)
     );
 }
 

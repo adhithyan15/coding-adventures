@@ -619,9 +619,22 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 
 | Layer | Contents | Needed by |
 |---|---|---|
-| L1 `adl.core` | `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}` and `add`, ..., `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, generic `beq` combinators | every model |
-| L2 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
-| L3 `adl.fixed` (K1) | native fixed-width words (no `Init`), `Vec`, bytes | K1 models |
+| L1 `adl.core` | `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, generic `beq` combinators | every model |
+| L2 `adl.int-additive` | signed natural difference, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, and their constructor equations (5.4) | models using Int/Nat `+`, `-`, or unary `-` |
+| L3 `adl.int-multiplicative` | `Adl.Nat.mul`, `Adl.Int.mul`, and their constructor equations (5.4) | models using Int/Nat `*` |
+| L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
+| L5 `adl.fixed` (K1) | native fixed-width words (no `Init`), `Vec`, bytes | K1 models |
+
+**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned
+initial prefix is the ordered set of physical files
+`[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
+`adl-int-additive.pif` that imports those four exact files, then one
+`adl-int-multiplicative.pif` that imports those five exact files. The former contains the signed
+natural difference, negation, addition and subtraction; the latter contains natural and signed
+multiplication. Keep the four existing files byte-for-byte unchanged. This specifies two planned
+append-only files, not one permanent file per helper; the files, generated outputs, role pins and
+signatures are not supplied by this specification change. The earlier `.4a` implementation is
+not on current `main`, and no unsigned proof file is a base prerequisite for these definitions.
 
 **Ordering rule (finding R2).** VER32 E2 makes a file's `import`s the digests of **everything
 before it**, so a layer used under two different prefixes is **two files with two
@@ -672,10 +685,57 @@ the kernel, not only by review.
 | `a == b` | `Adl.beq_T ⟦a⟧ ⟦b⟧` where a top-level claim `==` is stated as `Eq T` (5.10); the elaborator **derives** `beq_T` per declared type |
 | `a < b`, `<=`, `>`, `>=`, `==` on `Int` | **`Adl.Int.lt`, `Adl.Int.le`, `Adl.Int.beq`** (there is no `Int.ble` or `Int.blt` in the prelude). `a > b` is `Adl.Int.lt ⟦b⟧ ⟦a⟧` and `a >= b` is `Adl.Int.le ⟦b⟧ ⟦a⟧` (the arguments are swapped, no extra constant) |
 | `a < b`, `<=`, `==` on `Nat` | **`Adl.Nat.blt`, `Adl.Nat.ble`, `Adl.Nat.beq`**, with `>` and `>=` by swapping, as for `Int` |
+| unary `-a` for `Int` or `Nat` | `Adl.Int.neg ι(a)`; result type `Int` |
+| `a + b`, `a - b`, `a * b` for `Int` and/or `Nat` operands | `Adl.Int.add ι(a) ι(b)`, `Adl.Int.sub ι(a) ι(b)`, `Adl.Int.mul ι(a) ι(b)` respectively; each result type is `Int` |
 | `len`, `at`, `concat`, `div`, `fixed<N>` | the prelude function of the same name |
 | `fold(range(n), init, f)` | `Adl.foldRange ⟦n⟧ ⟦init⟧ ⟦f⟧`; `foldRange 0 a f = a`, `foldRange (k+1) a f = f (foldRange k a f) k` (the order of VER04k 2.7) |
 | `forall x: T \| p. q` (claims) | `∀ x : ⟦T⟧, Eq Bool ⟦p⟧ true → Eq Bool ⟦q⟧ true` |
 | `exists x: T \| p. q` (claims) | `Exists (fun x => And (Eq Bool ⟦p⟧ true) (Eq Bool ⟦q⟧ true))` |
+
+For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
+when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
+when both source operands are `Nat`. Thus unary negation, addition, subtraction and multiplication
+all return `Int` for both `Int` and `Nat` source operands, as required by VER04/VER04d. The mapping
+applies unchanged to the full-Int `ref_not`, `ref_and`, `ref_or` and `ref_xor` specifications in
+the ADL-002 gate model; it does not specialize those oracles to bits. It does not add fixed-width
+arithmetic or a K0 fallback.
+
+The following universally quantified constructor equations are the immediate specifications for
+the planned arithmetic helpers. Write `P n = Int.ofNat n`, `N n = Int.negSucc n`, `S n = Nat.succ
+n`, and `A m n = Pif.Nat.add m n`. The pinned `Pif.Nat.add` recurses on its second operand and
+satisfies `A m 0 = m` and `A m (S n) = S (A m n)`. Define
+`D = Adl.Int.subNatNat : Nat → Nat → Int` and `M = Adl.Nat.mul : Nat → Nat → Nat` by:
+
+```text
+D 0 0 = P 0
+D 0 (S n) = N n
+D (S m) 0 = P (S m)
+D (S m) (S n) = D m n
+
+Adl.Int.neg (P 0) = P 0
+Adl.Int.neg (P (S n)) = N n
+Adl.Int.neg (N n) = P (S n)
+
+Adl.Int.add (P m) (P n) = P (A m n)
+Adl.Int.add (P m) (N n) = D m (S n)
+Adl.Int.add (N m) (P n) = D n (S m)
+Adl.Int.add (N m) (N n) = N (S (A m n))
+Adl.Int.sub x y = Adl.Int.add x (Adl.Int.neg y)
+
+M m 0 = 0
+M m (S n) = A (M m n) m
+Adl.Int.mul (P m) (P n) = P (M m n)
+Adl.Int.mul (P m) (N n) = Adl.Int.neg (P (M m (S n)))
+Adl.Int.mul (N m) (P n) = Adl.Int.neg (P (M (S m) n))
+Adl.Int.mul (N m) (N n) = P (M (S m) (S n))
+```
+
+In each equation, quantify every displayed Nat variable over `Nat` and `x`, `y` over `Int`; state
+the equality at the result type (`Int` for `D`, `neg`, `add`, `sub`, and `Int.mul`; `Nat` for
+`M`). In particular, the mixed-sign multiplication equations use `Adl.Int.neg`, whose zero case
+is fixed above. The signed-difference equations use no Nat comparison or truncated subtraction.
+These constructor equations do not discharge the additional algebraic laws deferred to
+ADL-008a, including commutativity/associativity of addition and `sub a a = 0`.
 
 **Pattern compilation (finding 21).** Warrant matching is **first-match** (VER04j 4.5), with
 `_` wildcards in v1. The K0 elaborator accepts only **flat** matches: each arm a single
@@ -949,7 +1009,7 @@ anything.
 | Condition | Statement |
 |---|---|
 | **`beq` specification** | for every constant **found by the reserved name `…beq` only** (its name ends in `beq`; discovery never looks at how a constant is defined), whose type must be `T → T → Bool`, and for every derived `beq_T`: `beq_T a b = true ↔ a = b` (`<module>.<T>.beq_spec`), **emitted as an `And` of the two implications** `And (beq_T a b = true → a = b) (a = b → beq_T a b = true)`: the PIF prelude has **no `Iff`** (`Iff` appears only through the `iff` role of an axioms file, VER32 3.5). The same holds for every `↔` in this section and in 4.4. **A goal uses `Eq T` wherever the claim is a top-level `==`**, and `beq_T` only nested inside a Bool expression |
-| **Helper specifications** | `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.Option.isSome`, `fdiv`, `get?` and each other helper against its stated specification, in its prelude layer. **Deferred from `adl.core` to ADL-008a** (the first layer ships the definitions and the specifications it can prove at once): `Int` order against `add`, `add` commutative and associative, `sub a a = 0`, `Nat.sub` against `add`, and `beq_spec` for `Option`, `Result` and `Prod` |
+| **Helper specifications** | `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.Option.isSome`, `fdiv`, `get?` and each other helper against its stated specification, in its prelude layer. The immediate universal constructor equations for `Adl.Int.subNatNat`, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, `Adl.Nat.mul` and `Adl.Int.mul` are mandatory helper-specification goals (5.4). **Deferred from the arithmetic layers to ADL-008a**: addition commutative and associative, `sub a a = 0`, `Nat.sub` against `add`, `Int` order against `add`, and `beq_spec` for `Option`, `Result` and `Prod`. The immediate equations do not close these algebraic laws or G4. |
 | **Non-vacuity (i)** | for **every `claim` goal with a binder**, `(Π Γ. False) → False`: the telescope of the goal is inhabited. This replaces the earlier `Exists x, hypothesis x = true`, which needed the gate to find the hypothesis inside the goal (a detector; I1) |
 | **Non-vacuity (ii)** | **outcome witnesses for every `Result` model in the module**: one input returning `ok` and one returning `err`, whatever goals mention the model. This replaces the per-goal wording, which let a goal with no recognisable `Result` skip the witness |
 | **Run witness** | **unchanged**: for every claim with a hypothesis, one concrete run (`Eq.refl`) at closed values the goal displays, for the hypotheses and for the conclusion |
