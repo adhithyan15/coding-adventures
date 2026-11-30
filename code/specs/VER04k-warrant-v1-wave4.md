@@ -1634,8 +1634,15 @@ Two adapter rules carry the soundness of the design:
   in force. A hard-cap trip opens the worker scope (`W = 1`) but does not yield
   a valid finalized peak (`H = 0`); its attempted allocation size remains in
   the existing cap diagnostic and MUST NOT be reported as `max_peak`. A
-  latched refusal or host-conversion failure can have `W = H = 0`; an export
-  panic can have `C = 0` and `H = 1`. Timeout or lost worker produces no
+  hard-cap trips, per-point latched refusals, and process worker/held-byte
+  admission refusals are all `allocation-cap` failures. A hard-cap trip has
+  `W = 1, H = 0`; latched and process-admission refusals have `W = H = 0`. A
+  host-conversion failure can also have `W = H = 0`. An export panic can have
+  `C = 0` and `H = 1`. The existing non-Clone result/drop-glue refusal is the
+  only `observer-refusal`: preserve its current diagnostic and original
+  payload, with `C = R = 0`; it is not an allocation-cap outcome and does not
+  erase valid W/H observations or a simultaneous soft heap-bound finding.
+  Timeout or lost worker produces no
   accepted/complete manifest. This profile adds no typed by-value state roles,
   closure or initialization evidence, hidden-state coverage, or subject-strength
   entitlement; those remain D005b2 and later adopter work.
@@ -1713,7 +1720,7 @@ Two adapter rules carry the soundness of the design:
   failed instance. An entry identifies its one-based `call_index` (the dynamic
   invocation ordinal for this operation within this registered test), a
   monitor kind (`heap-bound`, `heap-bound-preflight`, `allocation-cap`,
-  `postcondition`, `heap-bound-unevaluable`, `output-bound`,
+  `observer-refusal`, `postcondition`, `heap-bound-unevaluable`, `output-bound`,
   `output-bound-preflight`, or `output-unevaluable`), optional one-based
   postcondition `row`, and existing diagnostic `note`. Retain every applicable
   failure for a call in
