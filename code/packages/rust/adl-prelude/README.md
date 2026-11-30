@@ -13,13 +13,15 @@ committed `adl-int.pif` candidate is the exact three-file B3 output and has a
 byte-for-byte regeneration test. It does not claim universal
 `Adl.Int.beq_spec` reflection.
 
-The package has a `#[cfg(test)]` Stage A1 preparation for `Adl.Int.subNatNat` and
-`Adl.Int.neg` with their seven immediate constructor equations. Tests build an
-ephemeral file over the exact B4 prefix and check it with the ordinary reader
-and kernel. This preparation has no public arithmetic API or stable PIF file;
-the complete additive layer is emitted only after `add` and `sub` are included.
-It remains local preparation: no producer or artifact is published before the
-exact B4 members are integrated and the checks are rerun against them.
+The complete additive candidate is available in memory from
+`generate_int_additive`, which takes exactly four ordered B4 byte slices and
+emits the definitions for `Adl.Int.subNatNat`, `Adl.Int.neg`, `Adl.Int.add`,
+and `Adl.Int.sub`, together with their twelve immediate equations. The D/neg
+builders first existed as the private, test-only A1 preparation; A2 enables
+those same builders and adds addition and subtraction. Tests independently
+check all equations with the reader and kernel. No stable additive PIF fixture
+or CLI mode is published by this producer stage; publication waits until the
+exact B4 members are integrated and the checks pass against them.
 
 Each generator accepts the exact bytes of the preceding prefix files and hashes
 them into ordered imports. The repository CLI retains its one-path mode for

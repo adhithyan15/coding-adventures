@@ -32,9 +32,6 @@
 use coding_adventures_sha256::sha256_hex;
 use pif_writer::{BinderInfo, Expr, Hint, Level, Name, Writer};
 
-// Stage A1 keeps the first arithmetic helpers private until the complete B5
-// producer is reviewed. The same module is enabled for production in A2.
-#[cfg(test)]
 mod int_arithmetic;
 
 /// The reader permits at most 64 imports in one PIF file (VER32 §3.7).
@@ -49,6 +46,8 @@ pub enum LayerInputError {
     EmptyPrefixFile { index: usize },
     /// The prefix would exceed the reader's per-file import limit.
     TooManyImports { count: usize, maximum: usize },
+    /// The complete additive layer requires exactly the four-file B4 prefix.
+    WrongArithmeticPrefixLength { count: usize, expected: usize },
 }
 
 /// A writer with shortcuts for the few PIF terms used in this definition.
@@ -135,8 +134,42 @@ pub fn generate_int(base_prefix: &[&[u8]]) -> Result<String, LayerInputError> {
     Ok(g.writer.to_text())
 }
 
+/// Generate the complete Int additive candidate over the exact four-file B4 prefix.
+///
+/// The producer hashes opaque caller bytes in order; ordinary PIF reading
+/// against B4 checks whether they identify the intended base. No partial
+/// arithmetic file is emitted.
+pub fn generate_int_additive(base_prefix: &[&[u8]]) -> Result<String, LayerInputError> {
+    validate_int_additive_prefix(base_prefix)?;
+    let fixed_prefix = [
+        base_prefix[0],
+        base_prefix[1],
+        base_prefix[2],
+        base_prefix[3],
+    ];
+    Ok(int_arithmetic::generate(fixed_prefix))
+}
+
+/// Validate an additive prefix before the producer constructs a writer or hashes any bytes.
+fn validate_int_additive_prefix(base_prefix: &[&[u8]]) -> Result<(), LayerInputError> {
+    validate_prefix_shape(base_prefix)?;
+    if base_prefix.len() != 4 {
+        return Err(LayerInputError::WrongArithmeticPrefixLength {
+            count: base_prefix.len(),
+            expected: 4,
+        });
+    }
+    Ok(())
+}
+
 /// Validate the caller's prefix before hashing or emitting any import.
 fn writer_with_prefix(base_prefix: &[&[u8]], profile: &str) -> Result<Writer, LayerInputError> {
+    validate_prefix_shape(base_prefix)?;
+    Ok(writer_with_validated_prefix(base_prefix, profile))
+}
+
+/// Apply common PIF-chain arity/content bounds without reading or hashing bytes.
+fn validate_prefix_shape(base_prefix: &[&[u8]]) -> Result<(), LayerInputError> {
     if base_prefix.is_empty() {
         return Err(LayerInputError::MissingBasePrefix);
     }
@@ -151,7 +184,11 @@ fn writer_with_prefix(base_prefix: &[&[u8]], profile: &str) -> Result<Writer, La
             return Err(LayerInputError::EmptyPrefixFile { index });
         }
     }
+    Ok(())
+}
 
+/// Build an import writer after its caller has validated the bounded prefix shape.
+fn writer_with_validated_prefix(base_prefix: &[&[u8]], profile: &str) -> Writer {
     let mut writer = Writer::new("native", profile).expect("valid generated PIF profile");
     for file in base_prefix {
         let digest = sha256_hex(file);
@@ -159,7 +196,7 @@ fn writer_with_prefix(base_prefix: &[&[u8]], profile: &str) -> Result<Writer, La
             .import(&digest)
             .expect("SHA-256 always has the canonical lowercase PIF spelling");
     }
-    Ok(writer)
+    writer
 }
 
 /// Define recursive equality by structural recursion over the first Nat.
