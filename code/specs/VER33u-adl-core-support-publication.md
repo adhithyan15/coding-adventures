@@ -198,9 +198,10 @@ and its own authorized goals under VER32.
 These cases are the portable semantics inventory for the six independent full-B8 proof files.
 `false` and `true` name the Bool constructors. `C(x,y) = x ∧ ¬y`, `E(x,y) = y ∧ ¬x`,
 `C2(x,y) = ¬x ∧ y`, `Cleft(x,y) = x`, `Czero(x,y) = false`, and
-`Ctrue(x,y) = true`. `Eopt` returns false on `Option.none` and true on `Option.some(_)`. In the
-Result rows, `C` is the success comparator and `E` is the error comparator; in Prod rows `C` is
-the first-component comparator and `C2` the second. All callback definitions are total
+`Ctrue(x,y) = true`. `Eopt(left,right) = isSome(left)`, ignoring `right`. For the plain
+Bool/Bool Result rows, `C` is the success comparator and `E` is the error comparator; for the
+plain Bool/Bool Prod rows, `C` is the first-component comparator and `C2` the second. Explicit
+alternate callbacks in other rows take precedence. All callback definitions are total
 functions; none is assumed to reflect equality. `Type0` means `Sort 1`. Each row is a theorem
 asserting the listed result for the named helper application.
 
@@ -244,7 +245,7 @@ asserting the listed result for the named helper application.
 | Result.beqBy / `Checks.Result.option_some_none` | `A=Bool,E=Option.{1} Type0,u=0,v=1`; `err (some Bool)`, `err none`; callbacks `Cleft,Eopt` | true |
 | Result.beqBy / `Checks.Result.option_mixed_ok_err` | `A=Bool,E=Option.{1} Type0,u=0,v=1`; `ok true`, `err none`; callbacks `Cleft,Eopt` | false |
 | Result.beqBy / `Checks.Result.option_mixed_err_ok` | `A=Bool,E=Option.{1} Type0,u=0,v=1`; `err none`, `ok true`; callbacks `Cleft,Eopt` | false |
-| Result.beqBy / `Checks.Result.type0_ok_bool` | `A=Type0,E=Bool,u=1,v=0`; `ok Bool`, `ok Bool`; callbacks `Czero,E` | false |
+| Result.beqBy / `Checks.Result.type0_ok_bool` | `A=Type0,E=Bool,u=1,v=0`; `ok Bool`, `ok Bool`; callbacks `Czero,C` | false |
 | Result.beqBy / `Checks.Result.bool_err_true_false` | `A=Type0,E=Bool,u=1,v=0`; `err true`, `err false`; callbacks `Czero,C` | true |
 | Prod.beqBy / `Checks.Prod.true_true` | `A=Bool,B=Bool,u=0,v=0`; `(true,false)`, `(false,true)`; callbacks `C,C2` | true |
 | Prod.beqBy / `Checks.Prod.only_ca_false` | `A=Bool,B=Bool,u=0,v=0`; `(false,false)`, `(true,true)`; callbacks `C,C2` | false |
