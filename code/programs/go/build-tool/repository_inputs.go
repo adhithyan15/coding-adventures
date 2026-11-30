@@ -729,6 +729,7 @@ func isPifPreludeInput(changed string) bool {
 }
 
 const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
+const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -736,6 +737,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10RequestLinePath,
 	historicalWebHTTP10StatusLinePath,
 	historicalWebHTML2ListsPath,
+	historicalWebHTML2DocumentShellPath,
 }
 
 var historicalWebGoInputPaths = []string{
@@ -926,7 +928,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph and list, and HTTP/1.0 request-line and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line and status-line vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
