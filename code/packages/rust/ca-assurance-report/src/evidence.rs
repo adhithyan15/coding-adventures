@@ -372,6 +372,16 @@ fn text(v: &JsonValue, key: &str) -> String {
 /// number (an `f64`) carries exactly.
 pub const MAX_COUNT: u64 = 1 << 53;
 
+/// Longest B1 test id emitted by the generated Warrant suite names: the
+/// fixed `warrant/<module>/exhaustive/<claim>/output-bound` form, with both
+/// identifiers at the Warrant v1 128-byte limit. Validate it before copying
+/// the id into each observation row.
+const MAX_OBSERVATION_TEST_ID_BYTES: usize = "warrant/".len()
+    + coding_adventures_warrant_grammar::checker::MAX_IDENTIFIER_BYTES
+    + "/exhaustive/".len()
+    + coding_adventures_warrant_grammar::checker::MAX_IDENTIFIER_BYTES
+    + "/output-bound".len();
+
 /// A count field: absent is 0, but a present value must be a non-negative
 /// integer no larger than [`MAX_COUNT`].  Negative, fractional, non-numeric
 /// or oversized values fail closed (audit N3) instead of being clamped.
@@ -1599,6 +1609,17 @@ impl Evidence {
             .ok_or_else(|| EvidenceError("test manifest has no tests".into()))?
         {
             let what = "test manifest";
+            if t.get("operation_observations").is_some() {
+                let raw_id = t
+                    .get("id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| EvidenceError("test manifest: `id` must be a string".into()))?;
+                if raw_id.len() > MAX_OBSERVATION_TEST_ID_BYTES {
+                    return err(format!(
+                        "test manifest observation id exceeds the {MAX_OBSERVATION_TEST_ID_BYTES}-byte generated-id limit"
+                    ));
+                }
+            }
             let id = req_text(t, "id", what)?;
             claim_id(&mut seen, &id, what)?;
             record_pinned(t, &id, &mut pinned)?;

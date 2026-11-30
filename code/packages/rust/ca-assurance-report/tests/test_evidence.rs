@@ -259,6 +259,52 @@ fn bounded_report_writer_refuses_escaped_repeated_id_amplification() {
 }
 
 #[test]
+fn oversized_test_id_is_rejected_before_observation_id_cloning() {
+    let sb = Sandbox::new("mixed-observations-oversized-id");
+    install_synthetic_mixed_observations(&sb);
+    let mut manifest = JsonValue::parse(&sb.read("evidence/test-manifest.json")).unwrap();
+    let JsonValue::Object(root) = &mut manifest else {
+        panic!("manifest object")
+    };
+    let JsonValue::Array(tests) = root.get_mut("tests").unwrap() else {
+        panic!("tests array")
+    };
+    let test = tests
+        .iter_mut()
+        .find_map(|test| {
+            let JsonValue::Object(test) = test else {
+                return None;
+            };
+            let is_example = test
+                .get("id")
+                .and_then(JsonValue::as_str)
+                .is_some_and(|id| id.starts_with("warrant/ct_compare/example/"));
+            if is_example {
+                Some(test)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    let id = "x".repeat(1024 * 1024);
+    test.insert("id".into(), JsonValue::String(id));
+    let JsonValue::Array(observations) = test.get_mut("operation_observations").unwrap() else {
+        panic!("operation observations array")
+    };
+    let template = observations[0].clone();
+    observations.resize(100, template);
+    sb.write(
+        "evidence/test-manifest.json",
+        &(manifest.to_pretty_string(2) + "\n"),
+    );
+
+    let error = Evidence::load(&sb.pkg).expect_err("oversized generated test id must be refused");
+    assert!(error
+        .to_string()
+        .contains("observation id exceeds the 289-byte"));
+}
+
+#[test]
 fn mixed_observation_manifest_requires_explicit_zero_counts() {
     let sb = Sandbox::new("mixed-observations-explicit-zero");
     install_synthetic_mixed_observations(&sb);
