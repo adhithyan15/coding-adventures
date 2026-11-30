@@ -924,29 +924,16 @@ impl AssuranceReport {
                                 ReportError::Validation(format!("model lemma missing '{key}'"))
                             })
                     };
-                    let cases = row
-                        .get("cases")
-                        .and_then(|v| v.as_i64())
-                        .and_then(|n| u64::try_from(n).ok())
-                        .ok_or_else(|| {
-                            ReportError::Validation(
-                                "model lemma cases must be a nonnegative integer".into(),
-                            )
-                        })?;
                     let count = |key: &str| {
-                        row.get(key)
-                            .and_then(|v| v.as_i64())
-                            .and_then(|n| u64::try_from(n).ok())
-                            .ok_or_else(|| {
-                                ReportError::Validation(format!(
-                                    "model lemma {key} must be a nonnegative integer"
-                                ))
-                            })
+                        let value = row.get(key).ok_or_else(|| {
+                            ReportError::Validation(format!("model lemma missing '{key}'"))
+                        })?;
+                        report_count(Some(value), &format!("model lemma.{key}"))
                     };
                     Ok(ModelLemmaEvidence {
                         id: text("id")?,
                         name: text("name")?,
-                        cases,
+                        cases: count("cases")?,
                         discarded: count("discarded")?,
                         admitted: count("admitted")?,
                         verdict: text("verdict")?,
