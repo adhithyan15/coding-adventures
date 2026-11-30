@@ -595,6 +595,13 @@ fn expected_test_operations(
         .collect())
 }
 
+/// Match an operation-bearing diagnostic template in either plain source
+/// notation or the Warrant renderer's backtick-quoted identifier notation.
+fn operation_note_starts_with(note: &str, prefix: &str, op: &str, suffix: &str) -> bool {
+    note.starts_with(&format!("{prefix}{op}{suffix}"))
+        || note.starts_with(&format!("{prefix}`{op}`{suffix}"))
+}
+
 fn check_operation_observation_shape(
     test: &TestEntry,
     observation: &OperationObservation,
@@ -760,45 +767,65 @@ fn check_operation_observation_shape(
             )));
         }
         let note_matches = match failure.kind.as_str() {
-            "heap-bound" => failure
-                .note
-                .starts_with(&format!("bound-heap-exceeded: {} reached ", observation.op)),
-            "heap-bound-preflight" => failure.note.starts_with(&format!(
-                "bound-negative: the heap bound of {} ",
-                observation.op
-            )),
+            "heap-bound" => operation_note_starts_with(
+                &failure.note,
+                "bound-heap-exceeded: ",
+                &observation.op,
+                " reached ",
+            ),
+            "heap-bound-preflight" => operation_note_starts_with(
+                &failure.note,
+                "bound-negative: the heap bound of ",
+                &observation.op,
+                " ",
+            ),
             "allocation-cap" => [
                 format!("bound-heap-exceeded: {} asked for ", observation.op),
+                format!("bound-heap-exceeded: `{}` asked for ", observation.op),
                 format!("bound-heap-exceeded: {} not run, ", observation.op),
+                format!("bound-heap-exceeded: `{}` not run, ", observation.op),
             ]
             .iter()
             .any(|prefix| failure.note.starts_with(prefix)),
             "observer-refusal" => failure.note
                 == "bound-heap-exceeded: the export's result type has drop glue and is not Clone, so its drop cannot be observed",
             "postcondition" => match failure.row {
-                Some(row) => [
-                    format!("postcondition-violated: {} row {row}", observation.op),
-                    format!("postcondition-unevaluable: {} row {row}", observation.op),
-                ]
-                .iter()
-                .any(|prefix| failure.note.starts_with(prefix)),
-                None => failure.note.starts_with(&format!(
-                    "postcondition-refinement-unevaluable: {}",
-                    observation.op
-                )),
+                Some(row) => ["postcondition-violated: ", "postcondition-unevaluable: "]
+                    .iter()
+                    .any(|prefix| {
+                        operation_note_starts_with(
+                            &failure.note,
+                            prefix,
+                            &observation.op,
+                            &format!(" row {row}"),
+                        )
+                    }),
+                None => operation_note_starts_with(
+                    &failure.note,
+                    "postcondition-refinement-unevaluable: ",
+                    &observation.op,
+                    "",
+                ),
             },
-            "heap-bound-unevaluable" => failure.note.starts_with(&format!(
-                "heap-bound-unevaluable: {}",
-                observation.op
-            )),
+            "heap-bound-unevaluable" => operation_note_starts_with(
+                &failure.note,
+                "heap-bound-unevaluable: ",
+                &observation.op,
+                "",
+            ),
             "output-bound" => failure.note.starts_with("output-bound-exceeded:"),
-            "output-bound-preflight" => failure.note.starts_with(&format!(
-                "bound-negative: the output bound of {} ",
-                observation.op
-            )),
-            "output-unevaluable" => failure
-                .note
-                .starts_with(&format!("output-unevaluable: {} ", observation.op)),
+            "output-bound-preflight" => operation_note_starts_with(
+                &failure.note,
+                "bound-negative: the output bound of ",
+                &observation.op,
+                " ",
+            ),
+            "output-unevaluable" => operation_note_starts_with(
+                &failure.note,
+                "output-unevaluable: ",
+                &observation.op,
+                " ",
+            ),
             _ => false,
         };
         if !note_matches {
@@ -3437,6 +3464,21 @@ mod operation_observation_tests {
     #[test]
     fn combined_zero_peak_observation_satisfies_all_success_equations() {
         let test = test_entry(observation(), "pass");
+        let obs = test.operation_observations.as_ref().unwrap()[0].clone();
+        check_operation_observation_shape(&test, &obs, &op()).unwrap();
+    }
+
+    #[test]
+    fn backtick_quoted_generated_operation_notes_match_the_typed_failure_kind() {
+        let mut obs = observation();
+        obs.heap_bound_violations = Some(1);
+        obs.monitor_failures.push(crate::report::MonitorFailure {
+            call_index: 1,
+            kind: "heap-bound".into(),
+            row: None,
+            note: "bound-heap-exceeded: `step` reached 128 bytes against a heap bound of 64".into(),
+        });
+        let test = test_entry(obs, "fail");
         let obs = test.operation_observations.as_ref().unwrap()[0].clone();
         check_operation_observation_shape(&test, &obs, &op()).unwrap();
     }
