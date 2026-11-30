@@ -67,7 +67,7 @@ fn refused(message: impl Into<String>, span: (usize, usize)) -> CodegenError {
     }
 }
 
-fn raw_span<'a>(source: &'a str, span: (usize, usize)) -> Result<&'a [u8], String> {
+fn raw_span(source: &str, span: (usize, usize)) -> Result<&[u8], String> {
     if span.0 > span.1 {
         return Err("reversed source span".into());
     }

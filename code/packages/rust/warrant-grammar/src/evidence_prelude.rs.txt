@@ -1602,6 +1602,24 @@ struct MixedFailure {
     note: String,
 }
 
+//@if state_roles
+#[derive(Clone, Debug)]
+struct MixedRoleObservation {
+    role: &'static str,
+    role_inv: &'static str,
+    state_type: &'static str,
+    closure_row: Option<u64>,
+    closure_row_sha256: Option<&'static str>,
+    init_example: Option<&'static str>,
+    init_example_sha256: Option<&'static str>,
+    init_config_sha256: Option<&'static str>,
+    init_config_type: Option<&'static str>,
+    selected_init_example: bool,
+    true_antecedent_satisfied: u64,
+    init_admitted_completed: u64,
+}
+//@endif
+
 struct MixedFailurePayload {
     original: Box<dyn std::any::Any + Send>,
 }
@@ -1614,6 +1632,9 @@ struct MixedWorkerRefusal {
 #[derive(Clone, Debug, Default)]
 struct MixedOpStats {
     op: String,
+//@if state_roles
+    role: Option<MixedRoleObservation>,
+//@endif
     has_observer: bool,
     has_heap: bool,
     post_rows: Vec<MixedPostRow>,
@@ -1669,6 +1690,9 @@ thread_local! {
     static MIXED_BUILD_FILTER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static MIXED_BUILD_SOURCE_SHA256: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static MIXED_CASE_FAILED: Cell<bool> = const { Cell::new(false) };
+//@if state_roles
+    static MIXED_INIT_EXAMPLE: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+//@endif
 }
 
 static MIXED_STATS: Mutex<BTreeMap<String, MixedTestStats>> = Mutex::new(BTreeMap::new());
@@ -1847,6 +1871,25 @@ fn mixed_begin_test(
         };
         records.push(MixedOpStats {
             op: (*op).to_string(),
+//@if state_roles
+            role: STATE_ROLE_OPS.iter().find(|(name, ..)| *name == op).map(|(_, role, inv, state_type, closure_row, closure_sha, init_example, init_sha, config_sha, config_type)| {
+                let selected = init_example.is_some_and(|name| id == format!("warrant/{MODULE}/example/{name}"));
+                MixedRoleObservation {
+                    role,
+                    role_inv: inv,
+                    state_type,
+                    closure_row: *closure_row,
+                    closure_row_sha256: *closure_sha,
+                    init_example: selected.then_some(*init_example).flatten(),
+                    init_example_sha256: selected.then_some(*init_sha).flatten(),
+                    init_config_sha256: selected.then_some(*config_sha).flatten(),
+                    init_config_type: selected.then_some(*config_type).flatten(),
+                    selected_init_example: selected,
+                    true_antecedent_satisfied: 0,
+                    init_admitted_completed: 0,
+                }
+            }),
+//@endif
             has_observer: *observed,
             has_heap: *heap,
             post_rows: vec![MixedPostRow::default(); *post_rows as usize],
@@ -1983,6 +2026,59 @@ fn mixed_attempt(op: &str) -> u64 {
 fn mixed_complete(op: &str) {
     mixed_op_mut(op, |stats| stats.calls_completed += 1);
 }
+
+//@if state_roles
+fn mixed_begin_init_example(op: &str, example: &str) -> MixedInitExampleScope {
+    MIXED_INIT_EXAMPLE.with(|current| *current.borrow_mut() = Some((op.to_string(), example.to_string())));
+    MixedInitExampleScope
+}
+
+struct MixedInitExampleScope;
+impl Drop for MixedInitExampleScope {
+    fn drop(&mut self) {
+        mixed_end_init_example();
+    }
+}
+
+fn mixed_end_init_example() {
+    MIXED_INIT_EXAMPLE.with(|current| *current.borrow_mut() = None);
+}
+
+fn mixed_init_example_active(op: &str) -> bool {
+    MIXED_INIT_EXAMPLE.with(|current| current.borrow().as_ref().is_some_and(|(active, _)| active == op))
+}
+
+fn mixed_init_admitted_completed(op: &str) {
+    mixed_op_mut(op, |stats| {
+        if let Some(role) = stats.role.as_mut().filter(|role| role.selected_init_example) {
+            if let Some(next) = role.init_admitted_completed.checked_add(1) {
+                role.init_admitted_completed = next;
+            } else {
+                MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        } else {
+            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+}
+
+fn mixed_true_antecedent_satisfied(op: &str, row: usize) {
+    mixed_op_mut(op, |stats| {
+        let role_row = stats.role.as_ref().and_then(|role| role.closure_row);
+        if role_row == Some(row as u64) {
+            if let Some(role) = stats.role.as_mut() {
+                if let Some(next) = role.true_antecedent_satisfied.checked_add(1) {
+                    role.true_antecedent_satisfied = next;
+                } else {
+                    MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+        } else {
+            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+}
+//@endif
 
 fn mixed_unreachable(op: &str) {
     mixed_op_mut(op, |stats| stats.host_unreachable += 1);
@@ -2210,6 +2306,14 @@ fn mixed_observation_json(stats: &[MixedOpStats]) -> Json {
     Json::Arr(
         stats
             .iter()
+//@if state_roles
+            .filter(|stats| {
+                stats.has_observer
+                    || stats.has_heap
+                    || stats.output_suite
+                    || !stats.post_rows.is_empty()
+            })
+//@endif
             .map(|stats| {
                 let mut item = BTreeMap::new();
                 item.insert("op".into(), Json::Str(stats.op.clone()));
@@ -2276,6 +2380,89 @@ fn mixed_observation_json(stats: &[MixedOpStats]) -> Json {
             .collect(),
     )
 }
+//@if state_roles
+// State-role observations reuse the same completed call and selected closure
+// row as the B1 operation counters; they are a separate wire group.
+fn mixed_state_role_observation_json(stats: &[MixedOpStats]) -> Json {
+    Json::Arr(
+        stats
+            .iter()
+            .filter_map(|stats| {
+                let role = stats.role.as_ref()?;
+                let mut item = BTreeMap::new();
+                item.insert("op".into(), Json::Str(stats.op.clone()));
+                item.insert("role".into(), Json::Str(role.role.into()));
+                item.insert("role_inv".into(), Json::Str(role.role_inv.into()));
+                item.insert("state_type".into(), Json::Str(role.state_type.into()));
+                item.insert("calls_attempted".into(), Json::Num(stats.calls_attempted));
+                item.insert("calls_completed".into(), Json::Num(stats.calls_completed));
+                if stats.calls_completed > stats.calls_attempted {
+                    MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                if role.role == "step" {
+                    item.insert("closure_row".into(), role.closure_row.map_or(Json::Null, Json::Num));
+                    if let (Some(row_number), Some(row_sha)) =
+                        (role.closure_row, role.closure_row_sha256)
+                    {
+                        item.insert("closure_row_sha256".into(), Json::Str(row_sha.into()));
+                        item.insert("post_outside_refinement".into(), Json::Num(stats.post_outside_refinement));
+                        item.insert("post_refinement_unavailable".into(), Json::Num(stats.post_refinement_unavailable));
+                        let row = row_number.checked_sub(1).and_then(|index| stats.post_rows.get(index as usize));
+                        let Some(row) = row else {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                            return Some(Json::Obj(item));
+                        };
+                        let reached = row.satisfied.checked_add(row.violated).and_then(|n| n.checked_add(row.unevaluable));
+                        let eligible = stats.calls_completed
+                            .checked_sub(stats.post_outside_refinement)
+                            .and_then(|count| count.checked_sub(stats.post_refinement_unavailable));
+                        let previous_satisfied = if row_number == 1 {
+                            eligible
+                        } else {
+                            row_number.checked_sub(2).and_then(|index| stats.post_rows.get(index as usize)).map(|previous| previous.satisfied)
+                        };
+                        if reached.is_none() || eligible.is_none() || reached != previous_satisfied {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        if role.true_antecedent_satisfied > row.satisfied {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        item.insert("closure_reached".into(), Json::Num(reached.unwrap_or(0)));
+                        item.insert("closure_satisfied".into(), Json::Num(row.satisfied));
+                        item.insert("closure_violated".into(), Json::Num(row.violated));
+                        item.insert("closure_unevaluable".into(), Json::Num(row.unevaluable));
+                        item.insert("closure_not_reached".into(), Json::Num(eligible.unwrap_or(0).saturating_sub(reached.unwrap_or(0))));
+                        item.insert("true_antecedent_satisfied".into(), Json::Num(role.true_antecedent_satisfied));
+                    }
+                } else if role.selected_init_example {
+                    if stats.calls_attempted > 1
+                        || stats.calls_completed > 1
+                        || role.init_admitted_completed > stats.calls_completed
+                        || role.init_admitted_completed > 1
+                    {
+                        MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    let (Some(name), Some(example_sha), Some(config_sha), Some(config_type)) = (
+                        role.init_example,
+                        role.init_example_sha256,
+                        role.init_config_sha256,
+                        role.init_config_type,
+                    ) else {
+                        MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                        return Some(Json::Obj(item));
+                    };
+                    item.insert("init_example".into(), Json::Str(name.into()));
+                    item.insert("init_example_sha256".into(), Json::Str(example_sha.into()));
+                    item.insert("init_config_sha256".into(), Json::Str(config_sha.into()));
+                    item.insert("init_config_type".into(), Json::Str(config_type.into()));
+                    item.insert("init_admitted_completed".into(), Json::Num(role.init_admitted_completed));
+                }
+                Some(Json::Obj(item))
+            })
+            .collect(),
+    )
+}
+//@endif
 //@endif
 
 fn obs_begin_test(id: &str) {
@@ -4315,7 +4502,7 @@ fn write_manifest(outcomes: &[Outcome]) {
         && !publication.publishing
         && !MIXED_OVERFLOW.load(std::sync::atomic::Ordering::SeqCst)
         && outcomes_match
-        && records_match;
+        && records_match//@@STATE_ROLE_PUBLICATION_GUARD@@
     if !valid_publication {
         publication.poisoned = true;
         eprintln!("refusing mixed-monitor telemetry without one complete honest suite publication");
@@ -4459,7 +4646,7 @@ fn write_manifest(outcomes: &[Outcome]) {
             }
         }
 //@endif
-//@if mixed
+//@if b1mixed
         if matches!(m.kind, "example" | "table" | "exhaustive" | "property" | "fuzz") {
             let observations = match mixed_stats.get(&mixed_id) {
                 Some(stats)
@@ -4470,6 +4657,18 @@ fn write_manifest(outcomes: &[Outcome]) {
                 }
             };
             e.insert("operation_observations".into(), observations);
+        }
+//@endif
+//@if state_roles
+        if matches!(m.kind, "example" | "table" | "exhaustive" | "property" | "fuzz") {
+            let observations = match mixed_stats.get(&mixed_id) {
+                Some(stats) if stats.ticket == mixed_ticket => mixed_state_role_observation_json(&stats.operations),
+                _ => {
+                    MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Json::Arr(Vec::new())
+                }
+            };
+            e.insert("state_role_observations".into(), observations);
         }
 //@endif
         tests.push(Json::Obj(e));
@@ -4491,6 +4690,12 @@ fn write_manifest(outcomes: &[Outcome]) {
         ("evidence_seed", Json::Str(EVIDENCE_SEED.to_string())),
         ("tests", Json::Arr(tests)),
     ]);
+//@if state_roles
+    let mut doc = doc;
+    if let Json::Obj(top) = &mut doc {
+        top.insert("state_role_bindings_sha256".into(), Json::Str(STATE_ROLE_BINDINGS_SHA256.into()));
+    }
+//@endif
 //@if driver
     let mut doc = doc;
     let ops = driver_ops_json();
