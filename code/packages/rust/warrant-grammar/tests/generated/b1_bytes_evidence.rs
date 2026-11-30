@@ -41,7 +41,6 @@ use coding_adventures_test_bootstrap::run::{self, Outcome, Suite};
 use coding_adventures_test_bootstrap::Verdict;
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard};
 
@@ -1331,11 +1330,14 @@ struct MixedRegistration {
     operations: Vec<String>,
     started: bool,
     finalized: bool,
+    passed: Option<bool>,
 }
 
 #[derive(Default)]
 struct MixedPublication {
     ticket: Option<u64>,
+    source_sha256: String,
+    registration_complete: bool,
     allowed: bool,
     poisoned: bool,
     publishing: bool,
@@ -1347,6 +1349,7 @@ thread_local! {
     static MIXED_TEST: std::cell::RefCell<Option<MixedTestStats>> = const { std::cell::RefCell::new(None) };
     static MIXED_BUILD_TICKET: Cell<u64> = const { Cell::new(0) };
     static MIXED_BUILD_FILTER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static MIXED_BUILD_SOURCE_SHA256: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static MIXED_CASE_FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -1356,12 +1359,44 @@ static MIXED_OVERFLOW: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 static MIXED_NEXT_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static MIXED_PUBLICATION: Mutex<MixedPublication> = Mutex::new(MixedPublication {
     ticket: None,
+    source_sha256: String::new(),
+    registration_complete: false,
     allowed: false,
     poisoned: false,
     publishing: false,
     consumed: false,
     registered: BTreeMap::new(),
 });
+
+#[cfg(test)]
+static MIXED_TEST_WRITE_BARRIER: Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
+    Mutex::new(None);
+
+#[cfg(test)]
+pub fn mixed_test_set_write_barrier(barrier: Option<std::sync::Arc<std::sync::Barrier>>) {
+    *lock_or_recover(&MIXED_TEST_WRITE_BARRIER) = barrier;
+}
+
+#[cfg(test)]
+fn mixed_test_pause_writer() {
+    if let Some(barrier) = lock_or_recover(&MIXED_TEST_WRITE_BARRIER).clone() {
+        barrier.wait();
+        barrier.wait();
+    }
+}
+
+#[cfg(test)]
+pub fn mixed_test_publication_lock_busy() -> bool {
+    matches!(
+        MIXED_PUBLICATION.try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    )
+}
+
+#[cfg(test)]
+pub fn mixed_test_begin_unfinished_registration_window() {
+    let _ticket = mixed_run_start(true, None);
+}
 
 fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
     let ticket = match MIXED_NEXT_TICKET.try_update(
@@ -1375,9 +1410,13 @@ fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
             return 0;
         }
     };
+    let source_sha256 = MIXED_BUILD_SOURCE_SHA256.with(|digest| {
+        std::mem::take(&mut *digest.borrow_mut())
+    });
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
-    let available = publication.ticket.is_none()
-        || (publication.consumed && !publication.poisoned && !publication.publishing);
+    // Outcome carries no run token, so a later same-ID run cannot be
+    // distinguished from stale outcomes after the first publication.
+    let available = publication.ticket.is_none();
     if available {
         *lock_or_recover(&MIXED_STATS) = BTreeMap::new();
         *lock_or_recover(&MIXED_FAILURE_BUDGET) = (0, 0);
@@ -1387,6 +1426,8 @@ fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
         MIXED_OVERFLOW.store(false, std::sync::atomic::Ordering::SeqCst);
         *publication = MixedPublication {
             ticket: Some(ticket),
+            source_sha256,
+            registration_complete: false,
             allowed,
             poisoned: false,
             publishing: false,
@@ -1403,27 +1444,52 @@ fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
     ticket
 }
 
-fn mixed_register_test(ticket: u64, id: &str, positive: bool, operations: &[String]) {
+fn mixed_run_finish(ticket: u64) {
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
-    if publication.ticket != Some(ticket) || publication.consumed || publication.publishing {
+    if publication.ticket == Some(ticket)
+        && !publication.consumed
+        && !publication.publishing
+    {
+        publication.registration_complete = true;
+    } else {
         publication.poisoned = true;
-        return;
     }
-    if publication
-        .registered
-        .insert(
-            id.to_string(),
-            MixedRegistration {
-                positive,
-                operations: operations.to_vec(),
-                started: false,
-                finalized: false,
-            },
-        )
-        .is_some()
+}
+
+fn mixed_set_source_digest_for_next_suite(digest: &str) {
+    MIXED_BUILD_SOURCE_SHA256.with(|slot| *slot.borrow_mut() = digest.to_string());
+}
+
+fn mixed_register_test(
+    ticket: u64,
+    id: &str,
+    positive: bool,
+    operations: &[String],
+) -> Option<MutexGuard<'static, MixedPublication>> {
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    if publication.ticket != Some(ticket)
+        || publication.consumed
+        || publication.publishing
+        || publication.registration_complete
     {
         publication.poisoned = true;
+        return None;
     }
+    if publication.registered.contains_key(id) {
+        publication.poisoned = true;
+        return None;
+    }
+    publication.registered.insert(
+        id.to_string(),
+        MixedRegistration {
+            positive,
+            operations: operations.to_vec(),
+            started: false,
+            finalized: false,
+            passed: None,
+        },
+    );
+    Some(publication)
 }
 
 fn mixed_begin_test(
@@ -1432,43 +1498,41 @@ fn mixed_begin_test(
     operations: &[String],
     output_suite: bool,
     clean_at_execution: bool,
-) {
+) -> bool {
     let mut records = Vec::new();
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     let registration_valid = publication.registered.get(id).is_some_and(|entry| {
         entry.positive && !entry.started && !entry.finalized && entry.operations == operations
     });
     let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
         && !publication.consumed
         && !publication.publishing
-        && !publication.poisoned
-        && publication.allowed
-        && clean_at_execution
         && registration_valid;
     if !valid {
         publication.poisoned = true;
-    } else {
-        if let Some(entry) = publication.registered.get_mut(id) {
-            entry.started = true;
-        }
-        for op in operations {
-            let Some((_, observed, heap, post_rows, output)) =
-                MIXED_OPS.iter().find(|(name, ..)| *name == op)
-            else {
-                publication.poisoned = true;
-                continue;
-            };
-            records.push(MixedOpStats {
-                op: (*op).to_string(),
-                has_observer: *observed,
-                has_heap: *heap,
-                post_rows: vec![MixedPostRow::default(); *post_rows as usize],
-                output_suite: output_suite && *output,
-                ..MixedOpStats::default()
-            });
-        }
+        return false;
     }
-    drop(publication);
+    if !publication.allowed || !clean_at_execution || publication.poisoned {
+        publication.poisoned = true;
+    }
+    publication.registered.get_mut(id).unwrap().started = true;
+    for op in operations {
+        let Some((_, observed, heap, post_rows, output)) =
+            MIXED_OPS.iter().find(|(name, ..)| *name == op)
+        else {
+            publication.poisoned = true;
+            continue;
+        };
+        records.push(MixedOpStats {
+            op: (*op).to_string(),
+            has_observer: *observed,
+            has_heap: *heap,
+            post_rows: vec![MixedPostRow::default(); *post_rows as usize],
+            output_suite: output_suite && *output,
+            ..MixedOpStats::default()
+        });
+    }
     MIXED_TEST.with(|current| {
         *current.borrow_mut() = Some(MixedTestStats {
             id: id.to_string(),
@@ -1476,53 +1540,111 @@ fn mixed_begin_test(
             operations: records,
         });
     });
+    true
 }
 
-fn mixed_end_test(ticket: u64, id: &str) {
-    let finished = MIXED_TEST.with(|current| current.borrow_mut().take());
-    let Some(finished) = finished else {
-        lock_or_recover(&MIXED_PUBLICATION).poisoned = true;
-        return;
-    };
+fn mixed_begin_nonpositive(ticket: u64, id: &str, clean_at_execution: bool) -> bool {
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
         && !publication.consumed
-        && !publication.poisoned
+        && !publication.publishing
         && publication.registered.get(id).is_some_and(|registration| {
-            registration.positive
-                && registration.started
-                && !registration.finalized
-                && finished.ticket == ticket
-                && finished.id == id
-                && publication.allowed
+            !registration.positive && !registration.started && !registration.finalized
         });
+    if !valid {
+        publication.poisoned = true;
+        false
+    } else {
+        if !publication.allowed || !clean_at_execution || publication.poisoned {
+            publication.poisoned = true;
+        }
+        publication.registered.get_mut(id).unwrap().started = true;
+        true
+    }
+}
+
+fn mixed_end_test(ticket: u64, id: &str, positive: bool, passed: bool) {
+    let finished = if positive {
+        MIXED_TEST.with(|current| current.borrow_mut().take())
+    } else {
+        None
+    };
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let registration_valid = publication.registered.get(id).is_some_and(|registration| {
+        registration.positive == positive && registration.started && !registration.finalized
+    });
+    let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
+        && !publication.consumed
+        && !publication.publishing
+        && !publication.poisoned
+        && publication.allowed
+        && registration_valid;
     if !valid {
         publication.poisoned = true;
         return;
     }
-    if let Some(registration) = publication.registered.get_mut(id) {
-        registration.finalized = true;
+    if positive {
+        let Some(finished) = finished.filter(|finished| {
+            finished.ticket == ticket && finished.id == id
+        }) else {
+            publication.poisoned = true;
+            return;
+        };
+        lock_or_recover(&MIXED_STATS).insert(finished.id.clone(), finished);
     }
-    drop(publication);
-    lock_or_recover(&MIXED_STATS).insert(finished.id.clone(), finished);
+    let registration = publication.registered.get_mut(id).unwrap();
+    registration.finalized = true;
+    registration.passed = Some(passed);
 }
 
 struct MixedTestFinalizer {
     ticket: u64,
     id: String,
+    positive: bool,
+    passed: Option<bool>,
 }
 
 impl Drop for MixedTestFinalizer {
     fn drop(&mut self) {
-        mixed_end_test(self.ticket, &self.id);
+        let passed = self
+            .passed
+            .take()
+            .unwrap_or(false);
+        mixed_end_test(self.ticket, &self.id, self.positive, passed);
     }
 }
 
 fn mixed_op_mut(op: &str, f: impl FnOnce(&mut MixedOpStats)) {
+    let context = MIXED_TEST.with(|current| {
+        current.borrow().as_ref().and_then(|test| {
+            test.operations
+                .iter()
+                .any(|stats| stats.op == op)
+                .then(|| (test.ticket, test.id.clone()))
+        })
+    });
+    let Some((ticket, id)) = context else { return };
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let valid = publication.ticket == Some(ticket)
+        && publication.allowed
+        && !publication.poisoned
+        && !publication.consumed
+        && !publication.publishing
+        && publication.registered.get(&id).is_some_and(|entry| {
+            entry.positive && entry.started && !entry.finalized
+        });
+    if !valid {
+        publication.poisoned = true;
+        return;
+    }
     MIXED_TEST.with(|current| {
         if let Some(test) = current.borrow_mut().as_mut() {
-            if let Some(stats) = test.operations.iter_mut().find(|stats| stats.op == op) {
-                f(stats);
+            if test.ticket == ticket && test.id == id {
+                if let Some(stats) = test.operations.iter_mut().find(|stats| stats.op == op) {
+                    f(stats);
+                }
             }
         }
     });
@@ -1586,6 +1708,14 @@ fn mixed_failure_json(failure: &MixedFailure) -> Json {
 }
 
 fn mixed_record_failure(op: &str, call_index: u64, kind: &str, row: Option<u64>, note: &str) {
+    let context = MIXED_TEST.with(|current| {
+        current.borrow().as_ref().and_then(|test| {
+            test.operations
+                .iter()
+                .any(|stats| stats.op == op)
+                .then(|| (test.ticket, test.id.clone()))
+        })
+    });
     let failure = MixedFailure {
         call_index,
         kind: kind.to_string(),
@@ -1593,27 +1723,35 @@ fn mixed_record_failure(op: &str, call_index: u64, kind: &str, row: Option<u64>,
         note: note.to_string(),
     };
     let bytes = mixed_failure_json(&failure).render().len() as u64;
-    let active_positive_record = MIXED_TEST.with(|current| {
-        current.borrow().as_ref().is_some_and(|test| {
-            test.operations.iter().any(|stats| stats.op == op)
-                && {
-                    let publication = lock_or_recover(&MIXED_PUBLICATION);
-                    publication.ticket == Some(test.ticket)
-                        && publication.allowed
-                        && !publication.poisoned
-                        && !publication.consumed
-                        && publication.registered.get(&test.id).is_some_and(|entry| entry.positive)
-                }
-        })
-    });
-    if active_positive_record {
-        let mut budget = lock_or_recover(&MIXED_FAILURE_BUDGET);
-        if budget.0 >= 4096 || budget.1.saturating_add(bytes) > 1024 * 1024 {
-            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some((ticket, id)) = context {
+        let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+        let active_positive_record = publication.ticket == Some(ticket)
+            && publication.allowed
+            && !publication.poisoned
+            && !publication.consumed
+            && !publication.publishing
+            && publication.registered.get(&id).is_some_and(|entry| {
+                entry.positive && entry.started && !entry.finalized
+            });
+        if active_positive_record {
+            let mut budget = lock_or_recover(&MIXED_FAILURE_BUDGET);
+            if budget.0 >= 4096 || budget.1.saturating_add(bytes) > 1024 * 1024 {
+                MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                budget.0 += 1;
+                budget.1 += bytes;
+                MIXED_TEST.with(|current| {
+                    if let Some(test) = current.borrow_mut().as_mut() {
+                        if test.ticket == ticket && test.id == id {
+                            if let Some(stats) = test.operations.iter_mut().find(|stats| stats.op == op) {
+                                stats.monitor_failures.push(failure);
+                            }
+                        }
+                    }
+                });
+            }
         } else {
-            budget.0 += 1;
-            budget.1 += bytes;
-            mixed_op_mut(op, |stats| stats.monitor_failures.push(failure));
+            publication.poisoned = true;
         }
     }
     MIXED_CASE_FAILED.with(|failed| failed.set(true));
@@ -1926,6 +2064,9 @@ fn obs_observe_mixed(
         }
         Exec::Tripped(peak) => {
             mixed_worker_result(op, call_index, true, None);
+            // Preserve the legacy WX-H attempted-trip aggregate. Mixed
+            // finalized-peak telemetry deliberately keeps H=0/max_peak=null.
+            obs_record(peak, heap);
             OBS_AGG.with(|a| a.borrow_mut().latched = true);
             let note = format!(
                 "bound-heap-exceeded: `{op}` asked for {peak} bytes; the allocation cap is {OBSERVER_CAP_BYTES}"
@@ -3179,7 +3320,6 @@ static META: Mutex<Vec<Meta>> = Mutex::new(Vec::new());
 static STATS: Mutex<BTreeMap<String, (Stats, String)>> = Mutex::new(BTreeMap::new());
 /// SHA-256 of the crate source the target was built against (`run_main`'s
 /// argument), recorded so a checker can detect a manifest older than the source.
-static SOURCE_SHA256: Mutex<String> = Mutex::new(String::new());
 
 fn reg(
     suite: &mut Suite,
@@ -3195,7 +3335,12 @@ fn reg(
         return;
     }
     let mixed_positive = matches!(meta.kind, "example" | "table" | "exhaustive" | "property" | "fuzz");
-    mixed_register_test(mixed_ticket, &meta.id, mixed_positive, &meta.operations);
+    let _mixed_registration = match
+        mixed_register_test(mixed_ticket, &meta.id, mixed_positive, &meta.operations)
+    {
+        Some(publication) => publication,
+        None => return,
+    };
     let mixed_operations = meta.operations.clone();
     let mixed_output_suite = meta.claim.ends_with("/output-bound");
     let id = meta.id.clone();
@@ -3203,30 +3348,36 @@ fn reg(
     let observed = meta.kind != "negctl";
     lock_or_recover(&META).push(meta);
     suite.add(id.clone(), move |_ctx| {
-        obs_begin_test(&id);
-        let _mixed_finalizer = if mixed_enabled {
-            let clean_at_execution = std::env::var_os("WARRANT_EVIDENCE_FAULT").is_none()
+        let clean_at_execution = std::env::var_os("WARRANT_EVIDENCE_FAULT").is_none()
                 && std::env::var_os("WARRANT_EVIDENCE_FILTER").is_none()
                 && std::env::var_os("WARRANT_EVIDENCE_ATTACK").is_none();
+        let mixed_started = if mixed_enabled {
             mixed_begin_test(
                 mixed_ticket,
                 &id,
                 &mixed_operations,
                 mixed_output_suite,
                 clean_at_execution,
-            );
-            Some(MixedTestFinalizer {
-                ticket: mixed_ticket,
-                id: id.clone(),
-            })
+            )
         } else {
-            None
+            mixed_begin_nonpositive(mixed_ticket, &id, clean_at_execution)
         };
+        let mut _mixed_finalizer = MixedTestFinalizer {
+            ticket: mixed_ticket,
+            id: id.clone(),
+            positive: mixed_enabled,
+            passed: None,
+        };
+        if !mixed_started {
+            return Verdict::fail("corpus-mismatch", "callback is outside its registered suite window");
+        }
+        obs_begin_test(&id);
         let (verdict, stats, note) = body();
         let agg = obs_end_test();
         let verdict = if observed { obs_annotate(verdict, &agg.note) } else { verdict };
         lock_or_recover(&OBS_STATS).insert(id.clone(), agg);
         lock_or_recover(&STATS).insert(id.clone(), (stats, note));
+        _mixed_finalizer.passed = Some(matches!(&verdict, Verdict::Pass));
         verdict
     });
 }
@@ -3257,14 +3408,17 @@ fn write_manifest(outcomes: &[Outcome]) {
         eprintln!("refusing to write an evidence manifest from a sabotaged or filtered run");
         return;
     }
-    let mixed_stats = lock_or_recover(&MIXED_STATS).clone();
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     let outcomes_match = {
-        let mut outcome_ids = BTreeSet::new();
-        outcomes.iter().all(|outcome| outcome_ids.insert(outcome.id.clone()))
-            && outcome_ids.len() == publication.registered.len()
-            && publication.registered.keys().all(|id| outcome_ids.contains(id))
+        let mut by_id = BTreeMap::new();
+        outcomes.iter().all(|outcome| by_id.insert(outcome.id.clone(), outcome.passed()).is_none())
+            && by_id.len() == publication.registered.len()
+            && publication.registered.iter().all(|(id, registration)| {
+                registration.finalized
+                    && registration.passed == by_id.get(id).copied()
+            })
     };
+    let mixed_stats = lock_or_recover(&MIXED_STATS).clone();
     let records_match = publication.registered.iter().all(|(id, registration)| {
         if !registration.positive {
             return !mixed_stats.contains_key(id);
@@ -3279,6 +3433,9 @@ fn write_manifest(outcomes: &[Outcome]) {
             })
     });
     let valid_publication = publication.ticket.is_some()
+        && publication.registration_complete
+        && !publication.registered.is_empty()
+        && publication.registered.values().any(|registration| registration.positive)
         && publication.allowed
         && !publication.poisoned
         && !publication.consumed
@@ -3293,7 +3450,8 @@ fn write_manifest(outcomes: &[Outcome]) {
     }
     publication.publishing = true;
     let mixed_ticket = publication.ticket.unwrap();
-    drop(publication);
+    #[cfg(test)]
+    mixed_test_pause_writer();
     let metas = lock_or_recover(&META).clone();
     let stats = lock_or_recover(&STATS).clone();
     let obs_stats = lock_or_recover(&OBS_STATS).clone();
@@ -3388,23 +3546,23 @@ fn write_manifest(outcomes: &[Outcome]) {
         ("module", Json::str(MODULE)),
         ("spec", Json::str(SPEC_PATH)),
         ("spec_sha256", Json::str(SPEC_SHA256)),
-        ("source_sha256", Json::Str(lock_or_recover(&SOURCE_SHA256).clone())),
+        ("source_sha256", Json::Str(publication.source_sha256.clone())),
         ("evidence_seed", Json::Str(EVIDENCE_SEED.to_string())),
         ("tests", Json::Arr(tests)),
     ]);
     if MIXED_OVERFLOW.load(std::sync::atomic::Ordering::SeqCst) {
         eprintln!("refusing an evidence manifest after mixed-monitor diagnostic or counter overflow");
+        publication.poisoned = true;
+        publication.publishing = false;
         return;
     }
     match manifest::write(&path, &doc) {
         Err(e) => {
             eprintln!("cannot write evidence manifest: {e}");
-            let mut publication = lock_or_recover(&MIXED_PUBLICATION);
             publication.poisoned = true;
             publication.publishing = false;
         }
         Ok(()) => {
-            let mut publication = lock_or_recover(&MIXED_PUBLICATION);
             if publication.ticket == Some(mixed_ticket) && publication.publishing {
                 publication.consumed = true;
                 publication.publishing = false;
@@ -3460,13 +3618,13 @@ pub fn require_tests(count: usize, filter: Option<&str>) -> Result<(), String> {
 /// by `manifest::frame_sources`, goes into the manifest as `source_sha256`, the
 /// same definition the proof and bench manifests and the checker use.
 pub fn run_main(src_dir: &std::path::Path) -> i32 {
-    match manifest::source_tree_framing(src_dir) {
-        Ok(framed) => *lock_or_recover(&SOURCE_SHA256) = sha256_hex(&framed),
+    let source_sha256 = match manifest::source_tree_framing(src_dir) {
+        Ok(framed) => sha256_hex(&framed),
         Err(e) => {
             eprintln!("cannot bind evidence to {}: {e}", src_dir.display());
             return 2;
         }
-    }
+    };
     std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
@@ -3477,6 +3635,7 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     };
+    mixed_set_source_digest_for_next_suite(&source_sha256);
     let suite = build_suite(fault);
     let registered = lock_or_recover(&META).len();
     if let Err(msg) = require_tests(registered, filter_var.as_deref()) {
@@ -3916,7 +4075,7 @@ pub fn build_suite(fault: Fault) -> Suite {
         && std::env::var_os("WARRANT_EVIDENCE_FAULT").is_none()
         && mixed_filter.is_none()
         && std::env::var_os("WARRANT_EVIDENCE_ATTACK").is_none();
-    mixed_run_start(mixed_allowed, mixed_filter);
+    let mixed_ticket = mixed_run_start(mixed_allowed, mixed_filter);
     let mut suite = Suite::new();
     reg(&mut suite, Meta::new("warrant/b1_bytes/example/transform_honest", "example", "transform", "").with_operations(&["transform"]), move || {
         (example_verdict(example_transform_honest(fault)), Stats::default(), String::new())
@@ -4009,5 +4168,6 @@ pub fn build_suite(fault: Fault) -> Suite {
         let caught: Vec<&str> = attacking("transform", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
+    mixed_run_finish(mixed_ticket);
     suite
 }

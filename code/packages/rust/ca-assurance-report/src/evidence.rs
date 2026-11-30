@@ -960,10 +960,8 @@ fn check_operation_observation_shape(
             "example" | "table" if a != c => {
                 return Err(fail("a passing example/table must satisfy A = C".into()));
             }
-            "exhaustive" | "property" | "fuzz" => {
-                if a - c != r {
-                    return Err(fail("a passing claim suite must satisfy A - C = R".into()));
-                }
+            "exhaustive" | "property" | "fuzz" if a - c != r => {
+                return Err(fail("a passing claim suite must satisfy A - C = R".into()));
             }
             _ => {}
         }
