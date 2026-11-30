@@ -167,6 +167,10 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             }
         )
         env["EVENT_NAME"] = "workflow_dispatch"
+        # The workflow always wires this detector output into the gate. Keep
+        # ordinary harness cases explicit rather than inheriting a missing
+        # Actions value into a `set -u` shell.
+        env["PR_SHARDED"] = "false"
         cases = [
             ("true", "success", True),
             ("false", "skipped", True),
@@ -184,6 +188,43 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             with self.subTest(required=required, result=result):
                 env.update(
                     NEURAL_FRAMEWORK_REQUIRED=required, NEURAL_FRAMEWORK_RESULT=result
+                )
+                completed = subprocess.run(  # nosec B603: fixed shell, checked-in script
+                    [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    completed.returncode == 0,
+                    accepted,
+                    completed.stdout + completed.stderr,
+                )
+
+        # An adaptive partition requires a successful aggregate build even
+        # though the ordinary aggregate permits a skipped build. Exercise the
+        # selected branch against every result shape while keeping the neural
+        # framework gate itself in its valid optional state.
+        build_cases = (
+            ("false", "success", True),
+            ("false", "skipped", True),
+            ("false", "failure", False),
+            ("true", "success", True),
+            ("true", "failure", False),
+            ("true", "cancelled", False),
+            ("true", "skipped", False),
+            ("true", "", False),
+            ("true", "pending", False),
+        )
+        for pr_sharded, build_result, accepted in build_cases:
+            with self.subTest(pr_sharded=pr_sharded, build=build_result):
+                env.update(
+                    PR_SHARDED=pr_sharded,
+                    BUILD_RESULT=build_result,
+                    NEURAL_FRAMEWORK_REQUIRED="false",
+                    NEURAL_FRAMEWORK_RESULT="skipped",
                 )
                 completed = subprocess.run(  # nosec B603: fixed shell, checked-in script
                     [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
