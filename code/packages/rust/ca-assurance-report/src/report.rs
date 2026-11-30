@@ -1534,7 +1534,7 @@ pub(crate) fn observation_from_json(
     })
 }
 
-const MAX_STATE_ROLE_TEST_ID_BYTES: usize = 2048;
+const MAX_STATE_ROLE_TEST_ID_BYTES: usize = crate::evidence::MAX_OBSERVATION_TEST_ID_BYTES;
 
 fn role_count(
     value: Option<&JsonValue>,

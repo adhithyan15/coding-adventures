@@ -376,7 +376,7 @@ pub const MAX_COUNT: u64 = 1 << 53;
 /// fixed `warrant/<module>/exhaustive/<claim>/output-bound` form, with both
 /// identifiers at the Warrant v1 128-byte limit. Validate it before copying
 /// the id into each observation row.
-const MAX_OBSERVATION_TEST_ID_BYTES: usize = "warrant/".len()
+pub(crate) const MAX_OBSERVATION_TEST_ID_BYTES: usize = "warrant/".len()
     + coding_adventures_warrant_grammar::checker::MAX_IDENTIFIER_BYTES
     + "/exhaustive/".len()
     + coding_adventures_warrant_grammar::checker::MAX_IDENTIFIER_BYTES
