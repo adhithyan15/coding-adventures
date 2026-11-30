@@ -931,6 +931,15 @@ Focused and full resolver tests plus `go vet ./internal/resolver` pass locally,
 including with `TMPDIR` set to a symlink. The new native run for this head is
 still pending; the previous Windows run's one-second test itself passed.
 
+D204 fixes three OCaml bootstrap mutation cases that had used a global last
+textual match after D199 added a later Go job with duplicate checkout literals.
+The tests now select the owning job and step, retain attacks against both the
+generic `build` and `ocaml-capability-gate` jobs, and prove the later Go job is
+unchanged while all three build mutations still fail validation. The complete
+OCaml toolchain-lock suite passes 60/60 locally; D199 selector, registry,
+roll-up, and Go gate tests also pass. Current-head native macOS/Windows CI is
+pending.
+
 ## How it fits in the stack
 
 This is a **program** (not a library). It uses the `directed-graph` package from `code/packages/go/directed-graph` for dependency graph operations (topological sort, independent groups, transitive dependents).
