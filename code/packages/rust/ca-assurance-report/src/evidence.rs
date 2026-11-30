@@ -935,16 +935,17 @@ pub fn validate_host_snapshot(
     {
         return err("host manifest may not supply derived summaries");
     }
+    let source_tree = parse_warrant_source_frame(input.source_frame)
+        .map_err(|e| EvidenceError(format!("host source frame: {e}")))?;
+    // Keep the validated parse live through this check so malformed framing
+    // cannot be reduced to a digest-only identity. In particular, check its
+    // 128 MiB frame cap before hashing a caller-supplied source slice.
+    let _validated_source_file_count = source_tree.files.len();
     let (source_sha256, spec_sha256, bindings_sha256) = (
         sha256_hex(input.source_frame),
         sha256_hex(input.spec_bytes),
         input.bindings_bytes.map(sha256_hex),
     );
-    let source_tree = parse_warrant_source_frame(input.source_frame)
-        .map_err(|e| EvidenceError(format!("host source frame: {e}")))?;
-    // Keep the validated parse live through this check so malformed framing
-    // cannot be reduced to a digest-only identity.
-    let _validated_source_file_count = source_tree.files.len();
 
     for (name, got, expected) in [
         ("spec", spec_sha256.as_str(), input.expected.spec_sha256),
@@ -1030,7 +1031,7 @@ pub fn validate_host_snapshot(
     if let Some(plan) = &plan {
         validate_host_parent_verdict_consistency(
             &spec,
-            &plan.state_role_plan().cloned(),
+            plan.state_role_plan(),
             &parsed.tests,
             &parsed.state_role_observations,
         )?;
@@ -1327,23 +1328,27 @@ fn validate_host_registration_details(
 /// this stricter check is specific to returning an opaque validated host view.
 fn validate_host_parent_verdict_consistency(
     spec: &SpecFacts,
-    role_plan: &Option<CheckedStateRolePlan>,
+    role_plan: Option<&CheckedStateRolePlan>,
     tests: &[TestEntry],
     by_test: &BTreeMap<String, Option<Vec<StateRoleObservation>>>,
 ) -> Result<(), EvidenceError> {
     let Some(role_plan) = role_plan else {
         return Ok(());
     };
+    let roles_by_op: BTreeMap<&str, &CheckedStateRole> = role_plan
+        .roles
+        .iter()
+        .map(|role| (role.op.as_str(), role))
+        .collect();
     for test in tests {
         let rows = by_test.get(&test.id).and_then(Option::as_ref);
         let Some(rows) = rows else {
             continue;
         };
         for observation in rows {
-            let role = role_plan
-                .roles
-                .iter()
-                .find(|role| role.op == observation.op)
+            let role = roles_by_op
+                .get(observation.op.as_str())
+                .copied()
                 .ok_or_else(|| EvidenceError("validated role row has no checked role".into()))?;
             match role.role {
                 coding_adventures_warrant_grammar::binding::StateRole::Step => {

@@ -188,19 +188,24 @@ fn negative_control_fault_and_target_are_source_bound() {
         );
     }
 
-    let mut value = manifest_value();
-    let rows = match object_mut(&mut value).get_mut("tests").unwrap() {
-        JsonValue::Array(rows) => rows,
-        _ => unreachable!(),
-    };
-    let positive_index = rows
-        .iter()
-        .position(|row| row.get("kind").and_then(JsonValue::as_str) == Some("example"))
-        .expect("fixture has a positive example");
-    object_mut(&mut rows[positive_index])
-        .insert("target".into(), JsonValue::String("example".into()));
-    let changed = value.to_pretty_string(2);
-    assert!(try_validate(changed.as_bytes(), &source).is_err());
+    for field in ["fault", "target"] {
+        let mut value = manifest_value();
+        let rows = match object_mut(&mut value).get_mut("tests").unwrap() {
+            JsonValue::Array(rows) => rows,
+            _ => unreachable!(),
+        };
+        let positive_index = rows
+            .iter()
+            .position(|row| row.get("kind").and_then(JsonValue::as_str) == Some("example"))
+            .expect("fixture has a positive example");
+        object_mut(&mut rows[positive_index])
+            .insert(field.into(), JsonValue::String("unexpected".into()));
+        let changed = value.to_pretty_string(2);
+        assert!(
+            try_validate(changed.as_bytes(), &source).is_err(),
+            "{field}"
+        );
+    }
 }
 
 #[test]
