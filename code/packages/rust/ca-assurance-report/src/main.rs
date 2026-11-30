@@ -431,7 +431,13 @@ fn main() {
             exit(1);
         }
 
-        let json_str = report.to_json_string();
+        let json_str = match report.to_json_string_bounded() {
+            Ok(json) => json,
+            Err(e) => {
+                eprintln!("Generated report exceeds the --check reader limit: {e}");
+                exit(1);
+            }
+        };
         if let Err(e) = fs::write(&target_file, format!("{json_str}\n")) {
             eprintln!("Error writing {}: {e}", target_file.display());
             exit(2);
