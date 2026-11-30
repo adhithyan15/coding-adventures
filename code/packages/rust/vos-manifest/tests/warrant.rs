@@ -953,13 +953,15 @@ fn an_alias_of_something_that_is_not_the_state_is_not_one() {
 #[test]
 fn only_the_checked_natural_pair_signature_gets_the_additive_shape_fact() {
     let doc = ops_doc(
-        "  model State = Impl\n  model ResultPair = (U8, State)\n  record Wrapped(s: Impl)\n  op exact(s: State, value: U8) -> ResultPair\n  op wrong_slot(s: State, value: U8) -> (State, U8)\n  op nested(s: State) -> ((U8, Impl), Impl)\n  op wrapped_first(s: State) -> (Wrapped, State)\n  op extra_state(s: State, other: Impl) -> (U8, State)\n  op other_slot(value: U8, s: State) -> (U8, State)\n  op by_reference(s: inout State) -> (U8, State)\n",
+        "  model State = Impl\n  model ResultPair = (U8, State)\n  record Wrapped(s: Impl)\n  op exact(s: State, value: U8) -> ResultPair\n  op wrong_slot(s: State, value: U8) -> (State, U8)\n  op nested(s: State) -> ((U8, Impl), Impl)\n  op nested_nonstate(s: State) -> ((U8, Bool), Impl)\n  op wrapped_first(s: State) -> (Wrapped, State)\n  op extra_state(s: State, other: Impl) -> (U8, State)\n  op other_slot(value: U8, s: State) -> (U8, State)\n  op by_reference(s: inout State) -> (U8, State)\n",
     );
     let fact = |name: &str| op_fact(&doc, name).exact_natural_pair;
     assert!(fact("exact"), "aliases should resolve through CheckedOp");
+    assert!(op_fact(&doc, "exact").natural_pair_fault_eligible);
     for name in [
         "wrong_slot",
         "nested",
+        "nested_nonstate",
         "wrapped_first",
         "extra_state",
         "other_slot",
@@ -974,5 +976,17 @@ fn only_the_checked_natural_pair_signature_gets_the_additive_shape_fact() {
     // natural-pair lookalikes: they are still state successors where their signatures mention it.
     assert!(op_fact(&doc, "wrong_slot").returns_state);
     assert!(op_fact(&doc, "nested").returns_state);
+    assert!(op_fact(&doc, "nested_nonstate").returns_state);
     assert!(op_fact(&doc, "extra_state").returns_state);
+}
+
+#[test]
+fn a_natural_pair_with_one_numeric_state_field_is_not_fault_eligible() {
+    let doc = "warrant t v1\n  record M(a: Bool)\n  record Impl(x: U8)\n  model build(m: M) -> Impl = (Impl(if m.a then 1u8 else 0u8))\n  op step(s: Impl) -> (Bool, Impl)\n  labels step:\n    s public\n";
+    let step = op_fact(doc, "step");
+    assert!(step.exact_natural_pair);
+    assert!(
+        !step.natural_pair_fault_eligible,
+        "CC11 must not admit a fault that the evidence writer refuses"
+    );
 }

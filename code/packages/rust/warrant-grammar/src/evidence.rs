@@ -473,6 +473,24 @@ pub fn type_mentions(file: &WarrantFile<'_>, t: &TypeExpr<'_>, target: &str) -> 
     mentions_in(&env, t, target, 0, &mut seen)
 }
 
+/// Whether the generated `tuple1-field-flip-last` mutation is eligible for this checked
+/// operation's resolved return type. CC11 uses this same predicate when it admits a natural-pair
+/// successor, so the component checker cannot promise a fault that the writer will reject.
+pub fn tuple1_field_flip_last_eligible(file: &WarrantFile<'_>, op: &OpDecl<'_>) -> bool {
+    let env = TyEnv::new(file);
+    let v1 = file.version == Version::V1;
+    ty_of_type(&op.return_type, &env, v1, op.span, 0)
+        .is_ok_and(|ty| tuple1_last_numeric_eligible(&ty))
+}
+
+fn tuple1_last_numeric_eligible(full: &Ty) -> bool {
+    matches!(full, Ty::Tuple(cs)
+        if cs.len() == 2
+            && matches!(&cs[1], Ty::Data { record: true, ctors, .. }
+                if ctors.len() == 1
+                    && ctors[0].1.iter().filter(|ty| is_numeric(ty)).count() >= 2))
+}
+
 fn mentions_in<'a>(
     env: &TyEnv<'a>,
     t: &TypeExpr<'a>,
@@ -2616,7 +2634,7 @@ fn composite_adapter<'file, 'context>(
             "tuple1-wrong-ctor" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some()),
             "tuple1-field-zero" | "tuple1-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric))),
             "tuple1-bool-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bool)))),
-            "tuple1-field-flip-last" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().filter(|t| is_numeric(t)).count() >= 2)),
+            "tuple1-field-flip-last" => tuple1_last_numeric_eligible(&full),
             "record-change" => record_change(&full).is_some(),
             "tuple1-record-change" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && record_change(&cs[1]).is_some()),
             "drop-state-update" => drop_state_update_applies(checked_op),

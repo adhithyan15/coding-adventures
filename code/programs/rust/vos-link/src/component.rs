@@ -851,6 +851,7 @@ fn oracle_rule(cx: &mut Ctx, g: &GenInputs) -> Result<(), NoVerdict> {
                 build: &d.build,
                 successors: &d.successors,
                 natural_pairs: &d.natural_pairs,
+                ineligible_natural_pairs: &d.ineligible_natural_pairs,
                 last_field: d.last_field.as_deref(),
                 unclassified: &d.unclassified,
                 owned: &owned,

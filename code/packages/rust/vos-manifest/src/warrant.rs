@@ -39,7 +39,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use coding_adventures_warrant_grammar::checker::{check_warrant, CheckedOp, Type as CheckedType};
-use coding_adventures_warrant_grammar::evidence::type_mentions;
+use coding_adventures_warrant_grammar::evidence::{tuple1_field_flip_last_eligible, type_mentions};
 use coding_adventures_warrant_grammar::layout::{
     capture_layout, LayoutLimits, LayoutToken, LayoutTokenKind, TokenSpan,
 };
@@ -124,6 +124,9 @@ pub struct OpFact {
     /// a non-state-bearing first component. This is additive metadata; the conservative
     /// `returns_state`/`state_params`/`inout_state` census above is unchanged.
     pub exact_natural_pair: bool,
+    /// The generated writer accepts `tuple1-field-flip-last` for this operation's result.
+    /// Meaningful only when `exact_natural_pair` is true.
+    pub natural_pair_fault_eligible: bool,
 }
 
 /// What the Warrant tools found in a document that type-checked.
@@ -658,6 +661,8 @@ pub fn analyze_document_with_budget(text: &str, budget: u64) -> Result<Analysis,
                 }
                 Declaration::Op(o) => {
                     let checked_op = checked.operations.get(o.name);
+                    let exact_natural_pair = checked_op
+                        .is_some_and(|checked_op| exact_natural_pair(file, o, checked_op));
                     a.ops.push(OpFact {
                         name: o.name.to_string(),
                         returns_state: type_mentions(file, &o.return_type, "Impl"),
@@ -670,8 +675,9 @@ pub fn analyze_document_with_budget(text: &str, budget: u64) -> Result<Analysis,
                             .params
                             .iter()
                             .any(|p| p.inout && type_mentions(file, &p.param_type, "Impl")),
-                        exact_natural_pair: checked_op
-                            .is_some_and(|checked_op| exact_natural_pair(file, o, checked_op)),
+                        exact_natural_pair,
+                        natural_pair_fault_eligible: exact_natural_pair
+                            && tuple1_field_flip_last_eligible(file, o),
                     })
                 }
                 Declaration::Model(m) if m.name == "build" => {
@@ -712,6 +718,8 @@ fn exact_natural_pair(
     };
     returned.len() == 2
         && matches!(&returned[1], CheckedType::Adt(name) if name == "Impl")
+        && !matches!(&returned[0], CheckedType::Tuple(_))
+        && !matches!(out_source, TypeExpr::Tuple { .. })
         && !type_mentions(file, out_source, "Impl")
 }
 

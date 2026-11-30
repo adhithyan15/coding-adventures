@@ -15,6 +15,11 @@ fn no_natural_pairs() -> &'static BTreeSet<String> {
     EMPTY.get_or_init(BTreeSet::new)
 }
 
+fn no_ineligible_natural_pairs() -> &'static BTreeSet<String> {
+    static EMPTY: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(BTreeSet::new)
+}
+
 fn entry(claim: &str) -> PlanEntry {
     PlanEntry {
         tier: "exhaustive".into(),
@@ -65,6 +70,7 @@ fn a_compliant_crate_has_no_finding() {
         build: &b,
         successors: &s,
         natural_pairs: no_natural_pairs(),
+        ineligible_natural_pairs: no_ineligible_natural_pairs(),
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -88,6 +94,7 @@ fn a_cone_walk_that_cannot_decide_fails_closed() {
             build: &shape,
             successors: &s,
             natural_pairs: no_natural_pairs(),
+            ineligible_natural_pairs: no_ineligible_natural_pairs(),
             last_field: Some("U8"),
             unclassified: &[],
             owned: &owned(),
@@ -109,6 +116,7 @@ fn a_constructor_with_no_field_is_refused_not_a_panic() {
         build: &shape,
         successors: &s,
         natural_pairs: no_natural_pairs(),
+        ineligible_natural_pairs: no_ineligible_natural_pairs(),
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -130,6 +138,7 @@ fn a_flip_fault_that_is_not_the_oracle_fault_does_not_count() {
         build: &b,
         successors: &s,
         natural_pairs: no_natural_pairs(),
+        ineligible_natural_pairs: no_ineligible_natural_pairs(),
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -150,6 +159,7 @@ struct NaturalPairFacts {
     faults: BTreeMap<String, Vec<String>>,
     plan: Vec<PlanEntry>,
     calls: Vec<(String, Vec<String>)>,
+    ineligible: BTreeSet<String>,
 }
 
 fn natural_pair_facts() -> NaturalPairFacts {
@@ -164,6 +174,7 @@ fn natural_pair_facts() -> NaturalPairFacts {
         faults: faults(&[("step", &[NATURAL_PAIR_FAULT])]),
         plan: vec![plan],
         calls: vec![("c1".to_string(), vec!["step".to_string()])],
+        ineligible: BTreeSet::new(),
     }
 }
 
@@ -175,6 +186,7 @@ fn a_natural_pair_requires_its_exact_tuple_fault_and_attack_selector() {
         build: &source.build,
         successors: &source.successors,
         natural_pairs: &natural_pairs,
+        ineligible_natural_pairs: &source.ineligible,
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -216,6 +228,32 @@ fn a_natural_pair_requires_its_exact_tuple_fault_and_attack_selector() {
 }
 
 #[test]
+fn an_ineligible_natural_pair_cannot_fall_back_to_the_legacy_fault() {
+    let mut source = natural_pair_facts();
+    source.ineligible.insert("step".into());
+    source
+        .faults
+        .insert("step".into(), vec![ORACLE_FAULT.into()]);
+    source.plan[0].fault = ORACLE_FAULT.into();
+    source.plan[0].attack = None;
+    let natural_pairs = ["step".to_string()].into_iter().collect();
+    let out = judge(&Facts {
+        build: &source.build,
+        successors: &source.successors,
+        natural_pairs: &natural_pairs,
+        ineligible_natural_pairs: &source.ineligible,
+        last_field: Some("U8"),
+        unclassified: &[],
+        owned: &owned(),
+        faults: &source.faults,
+        plan: &source.plan,
+        calls: &source.calls,
+    });
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(out[0].contains("not eligible for `tuple1-field-flip-last`"));
+}
+
+#[test]
 fn a_natural_pair_claim_cannot_borrow_a_sibling_successor() {
     let mut source = natural_pair_facts();
     source.successors.insert("sibling".into());
@@ -230,6 +268,7 @@ fn a_natural_pair_claim_cannot_borrow_a_sibling_successor() {
         build: &source.build,
         successors: &source.successors,
         natural_pairs: &natural_pairs,
+        ineligible_natural_pairs: &source.ineligible,
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -253,6 +292,7 @@ fn a_natural_pair_claim_cannot_borrow_a_sibling_successor() {
         build: &source.build,
         successors: &only_step,
         natural_pairs: &only_step,
+        ineligible_natural_pairs: &source.ineligible,
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -272,6 +312,7 @@ fn op(name: &str, returns_state: bool, state_params: usize, inout_state: bool) -
         state_params,
         inout_state,
         exact_natural_pair: false,
+        natural_pair_fault_eligible: false,
     }
 }
 
@@ -307,6 +348,7 @@ fn judged_with<'a>(
         build: b,
         successors: s,
         natural_pairs: no_natural_pairs(),
+        ineligible_natural_pairs: no_ineligible_natural_pairs(),
         last_field: Some("U8"),
         unclassified,
         owned,
@@ -412,6 +454,7 @@ fn a_document_with_no_state_to_state_operation_fails() {
             build: &b,
             successors: &none,
             natural_pairs: no_natural_pairs(),
+            ineligible_natural_pairs: no_ineligible_natural_pairs(),
             last_field: Some("U8"),
             unclassified: &[],
             owned: &o,

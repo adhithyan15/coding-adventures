@@ -110,6 +110,8 @@ pub struct Facts<'a> {
     pub successors: &'a BTreeSet<String>,
     /// The exact checked natural-pair successors, a subset of `successors`.
     pub natural_pairs: &'a BTreeSet<String>,
+    /// Exact natural-pair shapes for which the generated tuple-last fault is ineligible.
+    pub ineligible_natural_pairs: &'a BTreeSet<String>,
     /// The type name of the last field of `Impl` (`""` for a composite), `None` without one.
     pub last_field: Option<&'a str>,
     /// The bound operations that are no `op` of the document (see [`DocFacts`]).
@@ -209,6 +211,13 @@ pub fn judge(f: &Facts<'_>) -> Vec<String> {
         } else {
             ORACLE_FAULT
         };
+        if f.ineligible_natural_pairs.contains(op) {
+            out.push(format!(
+                "oracle: natural-pair successor {} is not eligible for `{NATURAL_PAIR_FAULT}`; its tuple slot 1 must be a one-constructor record with at least two numeric fields",
+                esc(op)
+            ));
+            continue;
+        }
         // (b) The fault is bound, so the harness can attack the operation.
         let listed = f
             .faults
@@ -256,6 +265,8 @@ pub struct DocFacts {
     pub successors: BTreeSet<String>,
     /// The exact checked natural-pair successor operations.
     pub natural_pairs: BTreeSet<String>,
+    /// Exact natural-pair operations for which the tuple-last mutation is ineligible.
+    pub ineligible_natural_pairs: BTreeSet<String>,
     /// The type name of the last field of `Impl`.
     pub last_field: Option<String>,
     /// The bound operations that are no `op` of the document.
@@ -293,6 +304,12 @@ pub fn load(bindings: &str, document: String) -> Result<Result<DocFacts, String>
                     .ops
                     .iter()
                     .filter(|op| op.exact_natural_pair)
+                    .map(|op| op.name.clone())
+                    .collect(),
+                ineligible_natural_pairs: a
+                    .ops
+                    .iter()
+                    .filter(|op| op.exact_natural_pair && !op.natural_pair_fault_eligible)
                     .map(|op| op.name.clone())
                     .collect(),
                 last_field: a.impl_last_field_type,
