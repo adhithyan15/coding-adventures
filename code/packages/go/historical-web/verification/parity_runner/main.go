@@ -4,7 +4,9 @@ package main
 
 import (
 	"bufio"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +18,7 @@ type inputCase struct {
 	ID      string `json:"id"`
 	Source  string `json:"source"`
 	Profile string `json:"profile,omitempty"`
+	WireHex string `json:"wire_hex,omitempty"`
 }
 
 type errorJSON struct {
@@ -29,10 +32,41 @@ type elementJSON struct {
 	Children   []any          `json:"children"`
 }
 
+type http10RequestLineJSON struct {
+	Method string `json:"method"`
+	Target string `json:"target"`
+}
+
+type http10StatusLineJSON struct {
+	StatusCode int    `json:"status_code"`
+	ReasonHex  string `json:"reason_hex"`
+}
+
+type http10HeaderFieldLineJSON struct {
+	NameHex  string `json:"name_hex"`
+	ValueHex string `json:"value_hex"`
+}
+
+type http10HeaderBlockFieldJSON struct {
+	NameHex  string `json:"name_hex"`
+	ValueHex string `json:"value_hex"`
+}
+
+type http10ResponseHeadJSON struct {
+	StatusCode int                          `json:"status_code"`
+	ReasonHex  string                       `json:"reason_hex"`
+	Headers    []http10HeaderBlockFieldJSON `json:"headers"`
+}
+
 type outputCase struct {
-	ID    string     `json:"id"`
-	Tree  []any      `json:"tree"`
-	Error *errorJSON `json:"error"`
+	ID           string                        `json:"id"`
+	Tree         []any                         `json:"tree"`
+	Error        *errorJSON                    `json:"error"`
+	RequestLine  *http10RequestLineJSON        `json:"request_line,omitempty"`
+	StatusLine   *http10StatusLineJSON         `json:"status_line,omitempty"`
+	HeaderLine   *http10HeaderFieldLineJSON    `json:"header_field_line,omitempty"`
+	HeaderBlock  *[]http10HeaderBlockFieldJSON `json:"header_block,omitempty"`
+	ResponseHead *http10ResponseHeadJSON       `json:"response_head,omitempty"`
 }
 
 func convertNode(node historicalweb.Node) (any, error) {
@@ -63,6 +97,92 @@ func convertNode(node historicalweb.Node) (any, error) {
 }
 
 func run(input inputCase) (outputCase, error) {
+	if input.Profile == "http-1.0-response-head-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity response-head hex: %w", err)
+		}
+		head, err := historicalweb.ParseHTTP10ResponseHead(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10ResponseHead) {
+				return outputCase{}, fmt.Errorf("unexpected response-head error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		headers := make([]http10HeaderBlockFieldJSON, len(head.Headers))
+		for index, field := range head.Headers {
+			headers[index] = http10HeaderBlockFieldJSON{
+				NameHex: hex.EncodeToString([]byte(field.Name)), ValueHex: hex.EncodeToString([]byte(field.Value)),
+			}
+		}
+		return outputCase{ID: input.ID, ResponseHead: &http10ResponseHeadJSON{
+			StatusCode: head.StatusLine.StatusCode,
+			ReasonHex:  hex.EncodeToString([]byte(head.StatusLine.Reason)),
+			Headers:    headers,
+		}}, nil
+	}
+	if input.Profile == "http-1.0-header-block-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity header-block hex: %w", err)
+		}
+		fields, err := historicalweb.ParseHTTP10HeaderBlock(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10HeaderBlock) {
+				return outputCase{}, fmt.Errorf("unexpected header-block error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		result := make([]http10HeaderBlockFieldJSON, len(fields))
+		for index, field := range fields {
+			result[index] = http10HeaderBlockFieldJSON{
+				NameHex: hex.EncodeToString([]byte(field.Name)), ValueHex: hex.EncodeToString([]byte(field.Value)),
+			}
+		}
+		return outputCase{ID: input.ID, HeaderBlock: &result}, nil
+	}
+	if input.Profile == "http-1.0-header-field-line-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity header field-line hex: %w", err)
+		}
+		field, err := historicalweb.ParseHTTP10HeaderFieldLine(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10HeaderFieldLine) {
+				return outputCase{}, fmt.Errorf("unexpected header field-line error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		return outputCase{ID: input.ID, HeaderLine: &http10HeaderFieldLineJSON{NameHex: hex.EncodeToString([]byte(field.Name)), ValueHex: hex.EncodeToString([]byte(field.Value))}}, nil
+	}
+	if input.Profile == "http-1.0-status-line-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity status-line hex: %w", err)
+		}
+		status, err := historicalweb.ParseHTTP10StatusLine(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10StatusLine) {
+				return outputCase{}, fmt.Errorf("unexpected status-line error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		return outputCase{ID: input.ID, StatusLine: &http10StatusLineJSON{StatusCode: status.StatusCode, ReasonHex: hex.EncodeToString([]byte(status.Reason))}}, nil
+	}
+	if input.Profile == "http-1.0-request-line-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity wire hex: %w", err)
+		}
+		request, err := historicalweb.ParseHTTP10RequestLine(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10RequestLine) {
+				return outputCase{}, fmt.Errorf("unexpected request-line error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		return outputCase{ID: input.ID, RequestLine: &http10RequestLineJSON{Method: request.Method, Target: request.Target}}, nil
+	}
 	var tree []historicalweb.Node
 	var err error
 	switch input.Profile {

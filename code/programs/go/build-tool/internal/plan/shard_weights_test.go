@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -202,6 +203,187 @@ func TestWeightedPlatformShardsColocatePlatformOnlyWork(t *testing.T) {
 	native := shardContaining(t, shards, "rust/native")
 	if len(host) != 1 || !reflect.DeepEqual(host, native) {
 		t.Fatalf("windows-only work must sit with its prerequisite: host=%v native=%v %#v", host, native, shards)
+	}
+}
+
+func adaptivePRPlan(count int, duration float64) (*BuildPlan, *ShardWeights) {
+	packages := make([]PackageEntry, 0, count)
+	affected := make([]string, 0, count)
+	durations := make(map[string]float64, count)
+	for i := 0; i < count; i++ {
+		name := fmt.Sprintf("go/p%02d", i)
+		packages = append(packages, PackageEntry{Name: name, Language: "go", BuildCommands: []string{"go test"}})
+		affected = append(affected, name)
+		durations[name] = duration
+	}
+	return &BuildPlan{Packages: packages, AffectedPackages: affected}, &ShardWeights{
+		Schema: ShardWeightsSchema, Unit: "seconds", Durations: durations,
+	}
+}
+
+func TestAdaptivePRShardingIsOptInByWorkloadAndMeasuredWeights(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*BuildPlan, **ShardWeights)
+		want   bool
+	}{
+		{name: "small", mutate: func(bp *BuildPlan, _ **ShardWeights) { bp.AffectedPackages = bp.AffectedPackages[:63] }},
+		{name: "empty", mutate: func(bp *BuildPlan, _ **ShardWeights) { bp.AffectedPackages = []string{} }},
+		{name: "null", mutate: func(bp *BuildPlan, _ **ShardWeights) { bp.AffectedPackages = nil }},
+		{name: "forced", mutate: func(bp *BuildPlan, _ **ShardWeights) { bp.Force = true }},
+		{name: "no weights", mutate: func(_ *BuildPlan, weights **ShardWeights) { *weights = nil }},
+		{name: "no measured overlap", mutate: func(_ *BuildPlan, weights **ShardWeights) {
+			*weights = &ShardWeights{Schema: ShardWeightsSchema, Unit: "seconds", Durations: map[string]float64{"rust/elsewhere": 100}}
+		}},
+		{name: "balanced", want: true, mutate: func(*BuildPlan, **ShardWeights) {}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bp, weights := adaptivePRPlan(64, 100)
+			tt.mutate(bp, &weights)
+			shards, selected, err := ComputeAdaptivePRShards(bp, weights)
+			if err != nil {
+				t.Fatalf("ComputeAdaptivePRShards: %v", err)
+			}
+			if selected != tt.want {
+				t.Fatalf("selected=%v, want %v (shards=%#v)", selected, tt.want, shards)
+			}
+			if tt.want && (len(shards) < 2 || len(shards) > adaptivePRMaxShards) {
+				t.Fatalf("selected invalid shard count: %#v", shards)
+			}
+		})
+	}
+}
+
+func TestAdaptivePRShardingRejectsNoBenefitAndCapsWorkReplication(t *testing.T) {
+	bp, weights := adaptivePRPlan(64, 1)
+	weights.Durations[bp.AffectedPackages[0]] = 2500
+	shards, selected, err := ComputeAdaptivePRShards(bp, weights)
+	if err != nil || selected || len(shards) != 0 {
+		t.Fatalf("unbalanced no-benefit case selected=%v shards=%#v err=%v", selected, shards, err)
+	}
+
+	bp, weights = adaptivePRPlan(64, 100)
+	shared := PackageEntry{Name: "go/shared", Language: "go", BuildCommands: []string{"go test"}}
+	bp.Packages = append(bp.Packages, shared)
+	bp.AffectedPackages = append(bp.AffectedPackages, shared.Name)
+	weights.Durations[shared.Name] = 4000
+	bp.DependencyEdges = make([][2]string, 0, len(bp.AffectedPackages))
+	for _, name := range bp.AffectedPackages {
+		bp.DependencyEdges = append(bp.DependencyEdges, [2]string{shared.Name, name})
+	}
+	baseline := ComputePlatformShardsWithWeights(bp, 1, weights)
+	candidate := ComputePlatformShardsWithWeights(bp, 2, weights)
+	work, occurrences := 0, 0
+	union := map[string]bool{}
+	largest := 0
+	for _, shard := range candidate {
+		work += shard.EstimatedCost
+		occurrences += len(shard.PackageNames)
+		if shard.EstimatedCost > largest {
+			largest = shard.EstimatedCost
+		}
+		for _, name := range shard.PackageNames {
+			union[name] = true
+		}
+	}
+	if len(baseline) != 1 || len(candidate) != 2 ||
+		float64(largest) >= .8*float64(baseline[0].EstimatedCost) ||
+		float64(work) <= 1.3*float64(baseline[0].EstimatedCost) ||
+		occurrences*10 > len(union)*13 {
+		t.Fatalf("fixture must isolate weighted duplication: baseline=%#v candidate=%#v work=%d occurrences=%d union=%d", baseline, candidate, work, occurrences, len(union))
+	}
+	shards, selected, err = ComputeAdaptivePRShards(bp, weights)
+	if err != nil {
+		t.Fatalf("ComputeAdaptivePRShards: %v", err)
+	}
+	if selected {
+		t.Fatalf("high duplication should retain one Linux worker: %#v", shards)
+	}
+}
+
+func TestAdaptivePRShardingIsDeterministicAndKeepsPlatformPartitionsSeparate(t *testing.T) {
+	bp, weights := adaptivePRPlan(64, 100)
+	bp.Packages = append(bp.Packages, PackageEntry{Name: "go/windows-only", Language: "go"})
+	bp.PlatformOverrides = map[string]PlatformState{
+		"linux":   {AffectedPackages: append([]string(nil), bp.AffectedPackages...)},
+		"windows": {AffectedPackages: []string{"go/windows-only"}},
+	}
+	weights.Durations["go/windows-only"] = 10000
+	first, selected, err := ComputeAdaptivePRShards(bp, weights)
+	if err != nil || !selected {
+		t.Fatalf("selected=%v err=%v", selected, err)
+	}
+	for i := 0; i < 10; i++ {
+		again, againSelected, err := ComputeAdaptivePRShards(bp, weights)
+		if err != nil || !againSelected || !reflect.DeepEqual(first, again) {
+			t.Fatalf("run %d changed result: selected=%v err=%v\n%#v\n%#v", i, againSelected, err, first, again)
+		}
+	}
+	for _, shard := range first {
+		for _, name := range shard.PackageNames {
+			if name == "go/windows-only" {
+				t.Fatal("Linux PR shard included a Windows-only affected package")
+			}
+		}
+	}
+
+	if err := ValidatePRShardPlan(&BuildPlan{
+		SchemaVersion:      CurrentSchemaVersion,
+		PRShardingSelected: true,
+		PRShards:           first,
+		Packages:           bp.Packages,
+		AffectedPackages:   bp.AffectedPackages,
+		PlatformOverrides:  bp.PlatformOverrides,
+	}); err != nil {
+		t.Fatalf("valid PR shard plan rejected: %v", err)
+	}
+	bad := *bp
+	bad.PRShardingSelected = true
+	bad.PRShards = append([]ShardEntry(nil), first...)
+	bad.PRShards[1].Index = 0
+	if err := ValidatePRShardPlan(&bad); err == nil {
+		t.Fatal("non-contiguous PR shard index accepted")
+	}
+}
+
+func TestValidatePRShardPlanRejectsAffectedPackageWithoutItsPrerequisite(t *testing.T) {
+	bp := &BuildPlan{
+		SchemaVersion:      CurrentSchemaVersion,
+		PRShardingSelected: true,
+		Packages: []PackageEntry{
+			{Name: "go/base", Language: "go"},
+			{Name: "go/a", Language: "go"},
+			{Name: "go/b", Language: "go"},
+		},
+		PlatformOverrides: map[string]PlatformState{
+			"linux": {
+				AffectedPackages: []string{"go/a", "go/b"},
+				DependencyEdges:  [][2]string{{"go/base", "go/a"}},
+			},
+		},
+		PRShards: []ShardEntry{
+			{Index: 0, AssignedPackages: []string{"go/a"}, PackageNames: []string{"go/a", "go/base"}},
+			{Index: 1, AssignedPackages: []string{"go/b"}, PackageNames: []string{"go/b"}},
+		},
+	}
+	if err := ValidatePRShardPlan(bp); err == nil || !strings.Contains(err.Error(), "without prerequisite") {
+		t.Fatalf("non-closed affected set error = %v", err)
+	}
+}
+
+func TestOrdinaryPlanSerializationOmitsPRShardFields(t *testing.T) {
+	bp, _ := adaptivePRPlan(1, 1)
+	path := filepath.Join(t.TempDir(), "plan.json")
+	if err := Write(bp, path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "pr_shard") {
+		t.Fatalf("ordinary plan changed bytes with opt-in fields: %s", data)
 	}
 }
 

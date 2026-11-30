@@ -304,8 +304,8 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
                 "          $BT \\\n            -root . \\\n            -jobs=1 \\",
             ),
             self.mutate(
-                "          PLAN_FLAG=\"\"\n",
-                "          job_flags=(-jobs 1)\n          PLAN_FLAG=\"\"\n",
+                "          PLAN_FLAG=()\n",
+                "          job_flags=(-jobs 1)\n          PLAN_FLAG=()\n",
             ),
             # And both must still invoke the build tool at all.
             self.mutate("          $BT -root . -plan-file", "          ./other -root . -plan-file"),
