@@ -932,19 +932,23 @@ control after the command runs. The rest of the existing pass rules (exit status
 single plan, no bailout and complete in-order point sequence) still apply.
 
 **Exact prebuilt supervision (VOS-D174; first slice).** For `vos-sched-fp-bitmap`
-only, both BUILD variants run the existing `ghost` full positive invocation once,
-then its 17 generated controls serially against the exact test executable Cargo
-launched. The positive run and all controls occupy the same single BUILD command
-line and existing 90-minute timer. There is no `--no-run`, second build, extra
-build timer, or extension of the existing 1200-second negative-control timeout.
-The normal Linux coverage line remains outside this orchestration and
-`check-component` remains the final BUILD line.
+only, Linux `BUILD` and Windows `BUILD_windows` run the existing `ghost` full
+positive invocation once, then its 17 generated controls serially against the
+exact test executable Cargo launched. The positive run and all controls occupy
+the same single BUILD command line and existing 90-minute timer. There is no
+`--no-run`, second build, extra build timer, or extension of the existing
+1200-second negative-control timeout. The normal Linux coverage line remains
+outside this orchestration and `check-component` remains the final BUILD line.
+On Darwin, the generated Unix BUILD explicitly keeps the previous positive Cargo
+command and its 17 existing D165 Cargo/negctl controls; they keep their existing
+acceptance and deadlines. The exact prebuilt runner is scoped to native Linux
+and Windows. Unsupported hosts fail closed instead of silently skipping it.
 
-The positive Cargo invocation emits machine-readable JSON and configures one
-allowlisted, positive-only Cargo target runner for the active `rustc -vV` host
-triple. It must use Cargo's default host target: no `--target`, `CARGO_BUILD_TARGET`,
-or Cargo `build.target` override is permitted. The exact runner config and
-executable command are part of the invocation receipt. The runner records the
+On Linux and Windows, the positive Cargo invocation emits machine-readable JSON
+and configures one allowlisted, positive-only Cargo target runner for the active
+`rustc -vV` host triple. It must use Cargo's default host target: no `--target`,
+`CARGO_BUILD_TARGET`, or Cargo `build.target` override is permitted. The exact
+runner config and executable command are part of the invocation receipt. The runner records the
 actual executable path and argv, cwd, and approved child environment; it clears
 inherited child variables except for the fixed allowlist, captures stdout/TAP
 and stderr separately, and forwards the child's exact exit status. It never
