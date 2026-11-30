@@ -2,3 +2,6 @@ GOTOOLCHAIN=local go test -count=1 ./... -cover
 GOTOOLCHAIN=local go vet ./...
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2MarkerWords$' -fuzztime=2500x -parallel=1 .
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2RawSource$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2ListsTokenWords$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2ListsRawSource$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2ListsConstructedText$' -fuzztime=2500x -parallel=1 .
