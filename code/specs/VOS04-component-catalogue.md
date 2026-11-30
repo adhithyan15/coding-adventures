@@ -1163,6 +1163,41 @@ eventually exits. Emit observed total/active counts in bounded refusal
 diagnostics. No counts were captured for the earlier Windows refusal, so this
 rule does not attribute that historical event to accounting lag.
 
+**Refusal-only Job diagnostics (VOS-D201).** After the existing Windows Job
+enforcement path has refused a nonzero initial accounting snapshot, it may take
+one best-effort, fixed-capacity `JobObjectBasicProcessIdList` snapshot before
+ordinary bounded cleanup. It must preserve the refusal and original counts; the
+snapshot has no effect on acceptance, retry, cleanup policy, or the five-second
+cleanup bound. Use one pre-sized buffer for at most 16 PIDs. Validate
+`NumberOfAssignedProcesses`, `NumberOfProcessIdsInList`, required size, and
+arithmetic before reading entries. Do not resize or re-query to discover more
+members. Report an explicit truncation indicator and an omitted count only when
+that count is safely known; otherwise report it as unavailable.
+
+Check the existing absolute command deadline before the query, after it, and
+before each member inspection. If it has expired, omit remaining diagnostics;
+do not wait, retry, retain handles, or extend any deadline. For each listed PID,
+make at most one `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)`
+attempt. Report only the PID, an executable basename, zero-time
+signalled/running state, and membership in the owned Job; each fact may be
+`unavailable`. A root label/basename may be reported when available from its
+owned handle. Close every diagnostic process handle before returning, including
+error paths. Never emit full paths, command lines, arguments, environment, user
+identity, or arbitrary exception details. Query failure, inaccessible members,
+truncation, or deadline exhaustion remains a refusal and must not interrupt the
+existing cleanup path. This is a raceable diagnostic snapshot, not a complete
+process-tree proof or an explanation of the historical extra member.
+
+The exact-generated `warrant_negctl.py` report must print
+`exit status: unavailable` when `launch_error` cannot establish whether the
+child started or whether its exit code is reliable. Do not infer `not started`
+from that shared error field or a sentinel return code, and do not change the
+runner tuple or acceptance decision. Preserve captured child TAP and report a
+reliable child status separately when one is available. The Windows stream
+overflow fixture must keep its child alive after flushing excess output so the
+existing supervisor, rather than fixture self-exit, terminates it within the
+unchanged test and cleanup bounds.
+
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
 only; it is not VOS target evidence or Windows runtime validation. The generic
