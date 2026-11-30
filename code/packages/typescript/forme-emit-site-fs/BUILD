@@ -12,6 +12,8 @@ cd ../forme-errors && npm ci --silent
 cd ../forme-capability && npm ci --silent
 cd ../forme-stage && npm ci --silent
 cd ../forme-pipeline-config && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../blake2b && npm ci --silent
 cd ../sha512 && npm ci --silent
 cd ../ed25519 && npm ci --silent

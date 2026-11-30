@@ -308,6 +308,13 @@ pub fn evaluation_document(
     )
 }
 
+/// Assemble only the shared contract block.  In particular, this document has no generated
+/// `cfg_` declarations: `gen-doc` embeds the contract block without the evaluator preamble.
+fn shared_contract_document(contract: &Contract, contract_text: &str) -> String {
+    let name = document_name(&contract.package).unwrap_or_else(|_| "vos_contract".to_string());
+    format!("warrant {name} v1\n{contract_text}")
+}
+
 /// `contract_text` with the byte range `start..end` replaced by `with`.
 pub fn splice(contract_text: &str, start: usize, end: usize, with: &str) -> String {
     format!("{}{with}{}", &contract_text[..start], &contract_text[end..])
@@ -401,7 +408,7 @@ fn evaluate_lemma(file: &WarrantFile, lemma: &str) -> Run {
                 return Run::Refused(format!(
                     "binder `{}` has no complete domain here (only Bool and U8 are enumerated)",
                     b.name
-                ))
+                ));
             }
         }
     }
@@ -583,6 +590,19 @@ pub fn check_inputs(inp: &ContractInputs) -> Result<Checked, NoVerdict> {
     let mut out = Checked::default();
     let contract_text = inp.contract_part.text();
     let lemmas_text = inp.lemmas_part.text();
+
+    // --- CK02: shared models type-check without evaluator-only configuration ---------------
+    let shared = shared_contract_document(&inp.contract, contract_text);
+    if let Err(e) = on_big_stack(|| type_check(&shared))? {
+        out.find(
+            "CK02",
+            format!(
+                "warrant/contract.part does not type-check by itself: {}",
+                esc(&e)
+            ),
+        );
+        return Ok(out);
+    }
 
     // --- CK02: the lemmas part is claims only, at least one -------------------------------
     let lemma_names: Vec<String> = match claims_of_block(lemmas_text) {
