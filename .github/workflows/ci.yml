@@ -1009,6 +1009,7 @@ jobs:
           python3 code/scripts/lessons.py validate
           python3 -m unittest discover -s code/scripts/tests -p 'test_lessons.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
           # on must exist, match its package.json and name only registry
           # URLs with integrity hashes.
@@ -5443,14 +5444,19 @@ jobs:
         timeout-minutes: 105
         run: |
           set -euo pipefail
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p mosaic-app-conformance
+          /bin/bash code/scripts/tests/kiln_timing_shell_contract.sh
+          TIMEFORMAT='KILN_TIMING cargo_build package=mosaic-app-conformance real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p mosaic-app-conformance
           runtime_library="$(pwd)/code/packages/rust/target/debug/libmosaic_app_conformance.dylib"
 
           bundled_output="$RUNNER_TEMP/mosaic-swift-bundled-conformance"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-app-conformance/package --backend swiftui --output "$bundled_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=conformance_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-app-conformance/package --backend swiftui --output "$bundled_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0)' "$bundled_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$bundled_output/swiftui"
-          swift_bin="$(swift build --package-path "$bundled_output/swiftui" --show-bin-path)"
+          TIMEFORMAT='KILN_TIMING swift_build project=conformance real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$bundled_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_show_bin_path project=conformance real_s=%R user_s=%U sys_s=%S'
+          swift_bin="$(time swift build --package-path "$bundled_output/swiftui" --show-bin-path)"
           installed_runtime="$(find "$swift_bin" -type f -path '*/Runtime/libmosaic_app.dylib' -print -quit)"
           test -n "$installed_runtime"
           cmp "$runtime_library" "$installed_runtime"
@@ -5464,12 +5470,15 @@ jobs:
 
           state_path="$RUNNER_TEMP/mosaic-swift-runtime-state.json"
           rm -f "$state_path" "$state_path.corrupt" "$state_path.tmp"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_fresh real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
             swift run --package-path "$harness" Conformance --library "$installed_runtime"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" MOSAIC_EXPECT_RESTORED=1 \
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_restored real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" MOSAIC_EXPECT_RESTORED=1 \
             swift run --package-path "$harness" Conformance --library "$installed_runtime"
           printf '{}' > "$state_path"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_rejected real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
             MOSAIC_EXPECT_PERSISTENCE_WARNING=1 \
             swift run --package-path "$harness" Conformance --library "$installed_runtime"
 
@@ -5477,16 +5486,21 @@ jobs:
           # gets MosaicPlatformEffects.swift, and this drives its open/save
           # logic, limits and routing with a fake host and fake panels.
           cp "$bundled_output/swiftui/Sources/App/MosaicPlatformEffects.swift" "$harness/Sources/Conformance/MosaicPlatformEffects.swift"
-          swift run --package-path "$harness" -Xswiftc -DMOSAIC_PLATFORM_EFFECTS Conformance --platform-effects
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_platform_effects real_s=%R user_s=%U sys_s=%S'
+          time swift run --package-path "$harness" -Xswiftc -DMOSAIC_PLATFORM_EFFECTS Conformance --platform-effects
 
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p task-mosaic-app
+          TIMEFORMAT='KILN_TIMING cargo_build package=task-mosaic-app real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p task-mosaic-app
           task_runtime_library="$(pwd)/code/packages/rust/target/debug/libtask_mosaic_app.dylib"
           taskapp_output="$RUNNER_TEMP/mosaic-swift-taskapp"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$taskapp_output" --emit-project --profile native-complete --runtime-library "$task_runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=taskapp_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$taskapp_output" --emit-project --profile native-complete --runtime-library "$task_runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0)' "$taskapp_output/swiftui/mosaic-degradations.json"
           python3 code/scripts/taskapp_native_control_contract.py --backend swiftui --generated-dir "$taskapp_output/swiftui"
-          swift build --package-path "$taskapp_output/swiftui"
-          taskapp_bin="$(swift build --package-path "$taskapp_output/swiftui" --show-bin-path)"
+          TIMEFORMAT='KILN_TIMING swift_build project=taskapp real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$taskapp_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_show_bin_path project=taskapp real_s=%R user_s=%U sys_s=%S'
+          taskapp_bin="$(time swift build --package-path "$taskapp_output/swiftui" --show-bin-path)"
           installed_taskapp_runtime="$(find "$taskapp_bin" -type f -path '*/Runtime/libmosaic_app.dylib' -print -quit)"
           test -n "$installed_taskapp_runtime"
           cmp "$task_runtime_library" "$installed_taskapp_runtime"
@@ -5525,9 +5539,11 @@ jobs:
           cp "$taskapp_output/swiftui/Sources/CMosaicRuntime/include/CMosaicRuntime.h" "$task_harness/Sources/CMosaicRuntime/include/CMosaicRuntime.h"
           task_state_path="$RUNNER_TEMP/mosaic-swift-taskapp-state.json"
           rm -f "$task_state_path" "$task_state_path.corrupt" "$task_state_path.tmp"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" \
+          TIMEFORMAT='KILN_TIMING swift_run case=taskapp_fresh real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" \
             swift run --package-path "$task_harness" Conformance --library "$installed_taskapp_runtime"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" MOSAIC_EXPECT_RESTORED=1 \
+          TIMEFORMAT='KILN_TIMING swift_run case=taskapp_restored real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" MOSAIC_EXPECT_RESTORED=1 \
             swift run --package-path "$task_harness" Conformance --library "$installed_taskapp_runtime"
           taskapp_log="$RUNNER_TEMP/mosaic-swift-taskapp-launch.log"
           diagnose_taskapp_crash() {
@@ -5586,11 +5602,13 @@ jobs:
           #
           # `.dylib`, not `.so`: this block is macOS-gated, the inverse of the
           # Qt lane, which runs on Linux.
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p engram-mosaic-app
+          TIMEFORMAT='KILN_TIMING cargo_build package=engram-mosaic-app real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p engram-mosaic-app
           engram_swift_runtime="$(pwd)/code/packages/rust/target/debug/libengram_mosaic_app.dylib"
           test -f "$engram_swift_runtime"
           engram_swift_output="$RUNNER_TEMP/mosaic-swiftui-engram"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_swift_output" --emit-project --profile native-complete --runtime-library "$engram_swift_runtime"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=engram_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_swift_output" --emit-project --profile native-complete --runtime-library "$engram_swift_runtime"
 
           # Pinned empty, exactly as the Qt lane pins it: SwiftUI's
           # `MosaicHost.swift` override is retired, and a package that starts
@@ -5638,27 +5656,33 @@ jobs:
           PY
 
           # The gate: it builds.
-          swift build --package-path "$engram_swift_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=engram real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$engram_swift_output/swiftui"
 
           # ---- Journal: emit and BUILD on SwiftUI (J5b, #14416). -------------
           # The strict standard binding (native-complete + runtime library), no
           # replaced generated files, zero degradations, and the package builds.
           # Journal raises no effects, so there is no handler to grep for.
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p journal-mosaic-app
+          TIMEFORMAT='KILN_TIMING cargo_build package=journal-mosaic-app real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p journal-mosaic-app
           journal_swift_runtime="$(pwd)/code/packages/rust/target/debug/libjournal_mosaic_app.dylib"
           test -f "$journal_swift_runtime"
           journal_swift_output="$RUNNER_TEMP/mosaic-swiftui-journal"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_swift_output" --emit-project --profile native-complete --runtime-library "$journal_swift_runtime"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=journal_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_swift_output" --emit-project --profile native-complete --runtime-library "$journal_swift_runtime"
           jq -e '.replacedGeneratedFiles == []' "$journal_swift_output/swiftui/mosaic-degradations.json"
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$journal_swift_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$journal_swift_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=journal real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$journal_swift_output/swiftui"
 
           ios_output="$RUNNER_TEMP/mosaic-swift-taskapp-ios-source"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_output" --emit-project
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=taskapp_ios_source real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_output" --emit-project
           jq -e '.nativeComplete == false and ([.degradations[].code] == ["runtime.sample-fallback"])' "$ios_output/swiftui/mosaic-degradations.json"
           (
             cd "$ios_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-taskapp-ios" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=taskapp_source_ios real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-taskapp-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
           # iOS and iPadOS with the REAL runtime linked in (UI89 §2.1): the
@@ -5669,18 +5693,22 @@ jobs:
           # not merely that the link succeeded.
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
           ios_runtime="$RUNNER_TEMP/TaskAppRuntime.xcframework"
-          bash code/scripts/build-mosaic-xcframework.sh task-mosaic-app "$ios_runtime"
+          TIMEFORMAT='KILN_TIMING build_xcframework app=taskapp real_s=%R user_s=%U sys_s=%S'
+          time bash code/scripts/build-mosaic-xcframework.sh task-mosaic-app "$ios_runtime"
           ios_linked_output="$RUNNER_TEMP/mosaic-swift-taskapp-ios-linked"
           # Trestle's XCUITest (UI89 §4.4) goes into the iOS project as a UI
           # test bundle with a shared scheme; it runs on the iPad below.
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_linked_output" --emit-project --profile native-complete --runtime-library "$ios_runtime" --ios-ui-test code/packages/rust/task-mosaic-app/conformance/swiftui-ios/TrestleUiTests.swift
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=taskapp_ios_trestle real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_linked_output" --emit-project --profile native-complete --runtime-library "$ios_runtime" --ios-ui-test code/packages/rust/task-mosaic-app/conformance/swiftui-ios/TrestleUiTests.swift
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$ios_linked_output/swiftui/mosaic-degradations.json"
           grep -q 'cSettings: \[.define("MOSAIC_RUNTIME_STATIC")\]' "$ios_linked_output/swiftui/Package.swift"
           ios_linked_data="$RUNNER_TEMP/mosaic-swift-taskapp-ios-linked-dd"
           (
             cd "$ios_linked_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=taskapp_linked_simulator real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=taskapp_linked_device real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
           )
           # nm writes to a file before grep reads it: `nm | grep -q` under
           # pipefail fails whenever grep exits at its first match while nm is
@@ -5699,7 +5727,8 @@ jobs:
           ios_app_build="$RUNNER_TEMP/mosaic-taskapp-ios-app"
           (
             cd "$ios_linked_output/swiftui/iOS"
-            xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$ios_app_build" build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=trestle_ios_app real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$ios_app_build" build
           )
           ios_app="$ios_app_build/Debug-iphonesimulator/App.app"
           nm -gU "$ios_app/App" > "$RUNNER_TEMP/mosaic-ios-app-symbols.txt"
@@ -5768,7 +5797,8 @@ jobs:
           trestle_ui_test_log="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.log"
           (
             cd "$ios_linked_output/swiftui/iOS"
-            xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
+            TIMEFORMAT='KILN_TIMING xcodebuild_test app=trestle real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
           )
           # The count, not just the exit status, as for Journal below.
           grep -q 'Executed 1 test, with 0 failures' "$trestle_ui_test_log"
@@ -5783,18 +5813,21 @@ jobs:
           # quarantined, and a third quarantines a seeded `{}` and starts
           # fresh. The same .app then runs on the iPad simulator.
           journal_ios_runtime="$RUNNER_TEMP/JournalAppRuntime.xcframework"
-          bash code/scripts/build-mosaic-xcframework.sh journal-mosaic-app "$journal_ios_runtime"
+          TIMEFORMAT='KILN_TIMING build_xcframework app=journalapp real_s=%R user_s=%U sys_s=%S'
+          time bash code/scripts/build-mosaic-xcframework.sh journal-mosaic-app "$journal_ios_runtime"
           journal_ios_output="$RUNNER_TEMP/mosaic-swift-journal-ios-linked"
           # Journal's XCUITest (UI89 §4.3) goes into the project as a UI test
           # bundle with a shared scheme; it runs on the iPad below.
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_ios_output" --emit-project --profile native-complete --runtime-library "$journal_ios_runtime" --ios-ui-test code/packages/rust/journal-mosaic-app/conformance/swiftui-ios/JournalUiTests.swift
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=journal_ios real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_ios_output" --emit-project --profile native-complete --runtime-library "$journal_ios_runtime" --ios-ui-test code/packages/rust/journal-mosaic-app/conformance/swiftui-ios/JournalUiTests.swift
           jq -e '.replacedGeneratedFiles == []' "$journal_ios_output/swiftui/mosaic-degradations.json"
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$journal_ios_output/swiftui/mosaic-degradations.json"
           test -f "$journal_ios_output/swiftui/iOS/App.xcodeproj/project.pbxproj"
           journal_ios_build="$RUNNER_TEMP/mosaic-journal-ios-app"
           (
             cd "$journal_ios_output/swiftui/iOS"
-            xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$journal_ios_build" build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=journal_ios_app real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$journal_ios_build" build
           )
           journal_ios_app="$journal_ios_build/Debug-iphonesimulator/App.app"
           nm -gU "$journal_ios_app/App" > "$RUNNER_TEMP/mosaic-journal-ios-app-symbols.txt"
@@ -5834,7 +5867,8 @@ jobs:
             xcodebuild -showdestinations -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator || true
             # -sdk as the app build above passes it: the destination is a
             # simulator, so the SDK is the simulator's.
-            xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-journal-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$journal_ui_test_log"
+            TIMEFORMAT='KILN_TIMING xcodebuild_test app=journal real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-journal-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$journal_ui_test_log"
           )
           # The count, not just the exit status: a test that was never compiled
           # in, or was filtered out, would leave xcodebuild green.
@@ -5849,9 +5883,11 @@ jobs:
           # bundle; with it, the Debug build compiles the fake picker the
           # test selects with -MosaicUITestPicker.
           engram_ios_runtime="$RUNNER_TEMP/EngramAppRuntime.xcframework"
-          bash code/scripts/build-mosaic-xcframework.sh engram-mosaic-app "$engram_ios_runtime"
+          TIMEFORMAT='KILN_TIMING build_xcframework app=engramapp real_s=%R user_s=%U sys_s=%S'
+          time bash code/scripts/build-mosaic-xcframework.sh engram-mosaic-app "$engram_ios_runtime"
           engram_ios_output="$RUNNER_TEMP/mosaic-swift-engram-ios-linked"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_ios_output" --emit-project --profile native-complete --runtime-library "$engram_ios_runtime" --ios-ui-test code/programs/mosaic/engram-app/conformance/swiftui-ios/EngramUiTests.swift
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=engram_ios real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_ios_output" --emit-project --profile native-complete --runtime-library "$engram_ios_runtime" --ios-ui-test code/programs/mosaic/engram-app/conformance/swiftui-ios/EngramUiTests.swift
           jq -e '.replacedGeneratedFiles == []' "$engram_ios_output/swiftui/mosaic-degradations.json"
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$engram_ios_output/swiftui/mosaic-degradations.json"
           test -f "$engram_ios_output/swiftui/iOS/App.xcodeproj/project.pbxproj"
@@ -5861,7 +5897,8 @@ jobs:
           engram_ios_build="$RUNNER_TEMP/mosaic-engram-ios-app"
           (
             cd "$engram_ios_output/swiftui/iOS"
-            xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$engram_ios_build" build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=engram_ios_app real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$engram_ios_build" build
           )
           engram_ios_app="$engram_ios_build/Debug-iphonesimulator/App.app"
           nm -gU "$engram_ios_app/App" > "$RUNNER_TEMP/mosaic-engram-ios-app-symbols.txt"
@@ -5889,31 +5926,40 @@ jobs:
           engram_ui_test_log="$RUNNER_TEMP/mosaic-engram-ios-ui-test.log"
           (
             cd "$engram_ios_output/swiftui/iOS"
-            xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-engram-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$engram_ui_test_log"
+            TIMEFORMAT='KILN_TIMING xcodebuild_test app=engram real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-engram-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$engram_ui_test_log"
           )
           grep -q 'Executed 1 test, with 0 failures' "$engram_ui_test_log"
           xcrun simctl shutdown "$ipad"
 
           toolkit_output="$RUNNER_TEMP/mosaic-swift-toolkit"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/mosaic/mosaic-pkg-toolkit --backend swiftui --output "$toolkit_output" --emit-project
-          swift build --package-path "$toolkit_output/swiftui"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=toolkit real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/mosaic/mosaic-pkg-toolkit --backend swiftui --output "$toolkit_output" --emit-project
+          TIMEFORMAT='KILN_TIMING swift_build project=toolkit real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$toolkit_output/swiftui"
 
           slider_output="$RUNNER_TEMP/mosaic-swift-host-slider"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-slider --backend swiftui --output "$slider_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=host_slider real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-slider --backend swiftui --output "$slider_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0)' "$slider_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$slider_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=host_slider real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$slider_output/swiftui"
           (
             cd "$slider_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-slider-ios" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=host_slider_ios real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-slider-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
           navigation_split_output="$RUNNER_TEMP/mosaic-swift-host-navigation-split"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-navigation-split --backend swiftui --output "$navigation_split_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=host_navigation_split real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-navigation-split --backend swiftui --output "$navigation_split_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0) and (.behaviorDegradations | length == 0)' "$navigation_split_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$navigation_split_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=host_navigation_split real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$navigation_split_output/swiftui"
           (
             cd "$navigation_split_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-navigation-split-ios" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=host_navigation_split_ios real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-navigation-split-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
       # UI89 §7 (steps 3 and 4): Trestle, Journal and Engram through the
@@ -5939,13 +5985,16 @@ jobs:
             phone_runtime="$RUNNER_TEMP/mosaic-$name-flutter-ios-runtime"
             rm -rf "$phone_runtime"
             echo "::group::$name (Flutter, iOS)"
-            bash code/scripts/build-mosaic-ios-dylibs.sh "$crate" "$phone_runtime"
+            TIMEFORMAT="KILN_TIMING phase=flutter_ios_dylibs app=$name real_s=%R user_s=%U sys_s=%S"
+            time bash code/scripts/build-mosaic-ios-dylibs.sh "$crate" "$phone_runtime"
             output="$RUNNER_TEMP/mosaic-flutter-$name-ios"
-            bash code/scripts/build-mosaic-flutter-phone-app.sh ios "$program" "$phone_runtime" "$output" dev.codingadventures "$name"
+            TIMEFORMAT="KILN_TIMING phase=flutter_phone_build app=$name real_s=%R user_s=%U sys_s=%S"
+            time bash code/scripts/build-mosaic-flutter-phone-app.sh ios "$program" "$phone_runtime" "$output" dev.codingadventures "$name"
             xcrun simctl boot "$simulator" || true
             xcrun simctl bootstatus "$simulator" -b
             xcrun simctl uninstall "$simulator" "dev.codingadventures.$name" || true
-            bash code/scripts/mosaic-ios-simulator-gate.sh "$output/flutter/build/ios/iphonesimulator/Runner.app" "dev.codingadventures.$name" "$application_id" "$simulator"
+            TIMEFORMAT="KILN_TIMING phase=flutter_simulator_gate app=$name real_s=%R user_s=%U sys_s=%S"
+            time bash code/scripts/mosaic-ios-simulator-gate.sh "$output/flutter/build/ios/iphonesimulator/Runner.app" "dev.codingadventures.$name" "$application_id" "$simulator"
             xcrun simctl shutdown "$simulator"
             echo "::endgroup::"
           done 3<<EOF
@@ -6500,7 +6549,8 @@ jobs:
             $PLAN_FLAG \
             -validate-build-files \
             -clippy \
-            -language all
+            -language all \
+            -show-success-output go/programs/build-tool
 
       # ── Force full build on main ──────────────────────────────
       # Same bounded-hang rationale as "Build and test affected packages"
