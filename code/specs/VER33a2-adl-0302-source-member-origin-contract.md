@@ -16,17 +16,22 @@ governed by [VER32](VER32-proof-interchange-format.md) §§3.1, 4.1, 5.3, and 7.
 
 The verifier receives `A` through ADL-030.1's independent artifact selector and receives the
 required profile set from independently governed policy. For each profile, the reviewed lane
-selection and checked package rules determine which canonical source-member paths are interpreted.
-The producer does not provide or prune a member list. A selected path `p` must resolve to exactly
-one regular-file member already present in `A`, with the checked source disposition for that
-profile. Path resolution never consults a checkout, current directory, archive extraction tree,
-package cache, or a second acquisition.
+selection and checked package rules derive a provisional candidate set `C(A,profile)` of canonical
+source-member paths. The producer does not nominate, add, or prune this set. Each candidate `p`
+must resolve to exactly one regular-file member already present in `A`; candidate selection is not
+itself a final source disposition. Path resolution never consults a checkout, current directory,
+archive extraction tree, package cache, or a second acquisition.
 
 The following value and origin checks precede source-term use. They do not select `A`, decide a
 profile, prove that the source is grammatical, resolve exports, or establish noninterference.
-Every checked disposition and complete profile export map must still be derived from the actual
-source under the later ADL-031/032 contracts; only then may ADL-030.1 finalize `S`. No `S` value,
-digest, or report may be an input to selecting `A`, `p`, a profile, or a source term.
+The later checked parser and package rules must derive the complete final per-profile disposition
+table and export map from the actual members. The final set of `parsed-source` paths must equal
+`C(A,profile)` exactly; every candidate must be represented and checked, and no noncandidate may
+become `parsed-source`. Every member in `A` must still receive exactly one final disposition. An
+omitted candidate, extra source path, incomplete table, or selection that can only be determined
+from an unverified term refuses before `S`. Only after these dispositions and exports are checked
+may ADL-030.1 finalize `S`. No `S` value, digest, or report may feed back into selecting `A`, `p`, a
+profile, or a source term.
 
 This contract concerns source members only. A member classified as non-source data by ADL-030.1
 remains arbitrary exact bytes and is governed by that contract; it is not forced through UTF-8 or
@@ -49,22 +54,25 @@ strip comments, or reconstruct text from tokens. The exact raw bytes remain the 
 normalizing parse view needs a separate reviewed contract with a checked raw-origin mapping; this
 shard does not authorize one.
 
-The PIF-side value is decoded by the existing canonical `estr`/`lits` rules and compared as a
+The PIF-side `estr` value is decoded by the existing canonical `lits` rules and compared as a
 `String` value with the complete `sourceString`. Compare the decoded literal value, never the
 escaped spelling or raw PIF record bytes. The canonical encoder must reproduce the same PIF value.
 A language-level string literal found inside that source is a separate parsed value: decode its
-source escapes under the reviewed lane grammar and compare the resulting `String` value, not its
-source spelling or any escaped PIF record bytes. Two source spellings may denote equal literal
-values while their complete source-member strings and origins remain distinct. This introduces no
-new PIF role, feature, record form, or encoding. Existing role/class checks and wire, record,
-display, binding-CTE, and report byte budgets remain controlling. If one complete
+source escapes only under reviewed lane semantics and compare the resulting `String` value, not its
+source spelling or escaped PIF record bytes. Two source spellings may denote equal semantic
+literal values while their complete source-member strings and origins remain distinct. This
+introduces no new PIF role, feature, record form, or encoding. Existing `lits`/`String` role
+bindings and file-class gates remain required; wire, record, display, binding-CTE, and report byte
+budgets remain controlling. If one complete
 escaped source-member record exceeds an existing bound, refuse it; do not split, chunk, truncate,
 or hash-substitute the value to fit.
 
 ## 3. Raw origin references
 
 A source-origin reference is the semantic tuple `Origin(A, p, start, end)`. This notation states
-identity only; it does not prescribe a PIF declaration or a serialization schema.
+identity only; it does not prescribe a PIF declaration or a serialization schema. Any source
+context or origin reference is checked against the exact retained `(A,p)` and is independent of
+`S`; it is never resolved through `S`.
 
 * `A` is the exact selected artifact identity from ADL-030.1; `p` is its canonical member path.
 * `start` and `end` are checked, zero-based offsets into the raw member bytes, with half-open
@@ -79,30 +87,37 @@ identity only; it does not prescribe a PIF declaration or a serialization schema
 
 A reference to identical bytes at another path is a different origin. An origin never changes the
 member inventory or `A`, and a matching path or byte digest alone cannot establish that a parsed
-term came from those bytes. Any source/context reference must likewise be scoped to the exact `(A,p)`
-and checked against the retained snapshot; it cannot resolve by path alone or through `S`. The
-verifier checks every range against the retained `raw` member.
+term came from those bytes. The verifier checks every range against the retained `raw` member.
 
 ## 4. Whole-member leaf accounting
 
-For each nonempty selected source member, its checked source representation supplies an ordered
-sequence of positive-width leaves. Leaves are exactly lane-grammar terminals and explicitly
-classified grammar-trivia leaves; they all use `Origin(A,p,...)`. In increasing raw-byte order,
-these leaves are pairwise disjoint and partition `[0, raw.len())` exactly once: the first starts at
-zero, each next start equals the prior end, and the last ends at `raw.len()`. No byte is skipped,
-covered twice, silently discarded, or attributed to another member. Only these leaves participate
-in the partition rule.
+For each selected source member, the checked parser must return one ordered consumed yield over the
+complete `sourceString`, followed by exactly one consumed EOF event at raw offset `raw.len()`. EOF
+is required for empty and nonempty members; a prefix marker or parser stop before it is not EOF.
+For a nonempty member, the yield's leaves are exactly its lane-grammar terminals and explicitly
+classified grammar-trivia leaves. Each leaf carries a captured raw spelling that is byte-equal to
+the exact retained slice `raw[start..end]`, not merely a length that happens to cover it. Each
+leaf has positive width and `Origin(A,p,...)`. In increasing raw-byte order, these leaves are
+pairwise disjoint and partition `[0, raw.len())` exactly once: the first starts at zero, each next
+start equals the prior end, and the last ends at `raw.len()`. No byte is skipped, covered twice,
+silently discarded, or attributed to another member. Only these leaves participate in the partition
+rule; the EOF event is not a leaf.
 
-A nested CST node, item, declaration, or other nonleaf has a checked origin in the same member and
-contains every child origin: `parent.start <= child.start <= child.end <= parent.end`. Ancestor and
-descendant ranges may overlap by containment; that is not a second byte contribution. This rule
-does not require siblings' enclosing spans to partition the file. The parser and lane contract must
-still explain the whole source through its leaves and later whole-unit rules.
+A nested CST node, item, declaration, or other nonleaf has an origin in the same member derived
+from the checked parser's ordered contiguous consumed yield and the exact grammar-owned
+delimiters/trivia assigned to that production. Its interval is the exact raw interval of that
+attributed yield, not an arbitrary containing range. It contains every child origin:
+`parent.start <= child.start <= child.end <= parent.end`. Ancestor and descendant nodes may
+legitimately have identical spans when their checked yields attribute the same interval. Unrelated
+sibling items cannot copy one another's span or claim the same significant leaves; their intervals
+follow parser-yield order and may have trivia gaps. Sibling spans are not required to partition the
+file; the leaves do. The parser and lane contract must still explain the whole source through its
+leaves and later whole-unit rules.
 
-An empty source member has zero positive-width leaves and, if the grammar admits that empty unit,
-an explicit EOF boundary at offset zero. Whether an empty unit is grammatical is decided by its
-reviewed lane grammar; origin validation cannot make an inadmissible unit valid. Zero-width origins
-at other positions, including synthetic tokens that claim to represent skipped source, refuse.
+An empty source member has zero positive-width leaves and exactly one consumed EOF event at offset
+zero. Whether an empty unit is grammatical is decided by its reviewed lane grammar; origin
+validation cannot make an inadmissible unit valid. Zero-width origins at other positions,
+including synthetic tokens that claim to represent skipped source, refuse.
 
 These invariants prevent gaps, overlaps, mid-scalar positions, foreign-member references, and
 out-of-range spans. They do not attest that an untrusted forest is the output of the reviewed
@@ -116,9 +131,10 @@ A future implementation's positive and negative corpus must include at least:
 
 | Case | Required result |
 |---|---|
-| Complete UTF-8 source with LF and CRLF physical line endings, escaped CR/LF in a string, and multibyte scalar values | Exact complete source-string round trip; offsets after CRLF count both raw bytes, and offsets after multibyte scalars count their UTF-8 bytes. |
-| Composed and decomposed Unicode spellings | Preserve and compare distinct code-point sequences; perform no Unicode normalization. |
-| Equivalent decoded string values with a literal spelling and a backslash-escape spelling | Compare decoded `String` values, while retaining their distinct source bytes and origins. |
+| Tiny explicit test-classification for raw bytes `61 0d 0a c3 a9` (`a`, CRLF, `é`) | Complete source value is `a\r\né`; canonical PIF `estr` string token is `"a\u{d}\u{a}\u{e9}"` (literal backslashes). Test leaves `[0,1)`, `[1,3)`, `[3,5)` and one consumed EOF `[5,5)`. These are byte/encoding vectors only, not a lane-lexing claim. |
+| Raw LF byte `0a` versus raw backslash-plus-`n` bytes `5c 6e` | Distinct complete source values and canonical PIF tokens `"\u{a}"` versus `"\\n"`; do not translate a raw newline into two source bytes or unescape source transport. |
+| Composed UTF-8 `c3 a9` versus decomposed `65 cc 81` | Preserve and compare distinct code-point sequences; perform no Unicode normalization. |
+| Equivalent decoded source-language literal values with a literal spelling and a backslash-escape spelling | Compare semantic `String` values only when reviewed lane semantics define that escape; retain their distinct complete source bytes and origins. |
 | Identical member bytes under two distinct canonical paths in the same `A` | The two origin references remain distinct because `p` differs. |
 | Invalid UTF-8, replacement decoding, unknown encoding, BOM stripping, newline rewriting, or failed encode/decode round trip | Refuse before source-term use. |
 | Oversized escaped source record | Refuse at the existing bound; no chunking or truncation. |
@@ -140,8 +156,10 @@ profile-selection mechanism, source report, or new resource allowance. It create
 signature, certificate, authorization, or release workflow. It does not close ADL-030, ADL-031,
 ADL-032, ADL-033, ADL-035, A3-source, or any WIR/evidence rung.
 
-The existing ADL-031 shared grammar interpreter, ADL-032 whole-unit/profile/export framework,
-PIF-009, KRN-016, and KRN-019 remain gates where applicable. ADL-030.1's independent artifact
-selector and complete member inventory remain prerequisites. A later proof of source-value or
-origin consistency cannot waive those gates, create source semantics, or turn an untrusted origin
-forest into a checked source derivation.
+The VER33 §8.0 K1 gates remain: the `lits` feature and bound `String` roles must be admitted under
+the existing PIF role/class policy. This shard makes no K2/`Init` decision. The ADL-031 shared
+grammar interpreter, ADL-032 whole-unit/profile/export framework, PIF-009, KRN-016, and KRN-019
+remain gates where applicable. ADL-030.1's independent artifact selector and complete member
+inventory remain prerequisites. A later proof of source-value or origin consistency cannot waive
+those gates, create source semantics, or turn an untrusted origin forest into a checked source
+derivation.
