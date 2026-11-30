@@ -28,7 +28,19 @@ finite numbers, strings, arrays, and plain records with string keys. Functions,
 undefined values, symbols, class instances, accessors, and non-finite numbers
 are rejected. A value is limited to 64 nested levels, 100,000 nodes, and one
 million UTF-16 code units per string or key. These limits bound recursive
-normalization and cloning work. The profile owns operating-system policy and
+normalization and cloning work. Each serialized snapshot is one such JSON
+value: enforce depth and node limits over the complete envelope, including
+its root, metadata, state, pending array and stimuli, and history array and
+stimuli. The fixed snapshot structure contributes six nodes outside the
+state, pending stimuli, and history stimuli: the root object, three scalar
+metadata values, and the two array roots. Object keys are subject to the
+per-key length limit but do not count as value nodes. The snapshot root is
+depth zero; direct field values are depth one, and stimuli in either array
+are depth two. Each string and key is limited individually; HOS03 defines
+no aggregate text limit. An implementation may document and enforce additional
+resource budgets, but those are implementation-specific rather than shared
+fixture acceptance limits; a rejected operation must still leave machine state
+unchanged. The profile owns operating-system policy and
 guest vocabulary: job queues, tasks, scheduling, protection checks, or IPC may
 live there. The engine records effects with the current tick and a profile
 identifier; it does not interpret them as syscalls, PIDs, interrupts, or
@@ -40,7 +52,11 @@ to `run(1)`; both consume the oldest queued stimulus or synthesize one
 `clock.tick` when the queue is empty. The engine also runs a caller-selected
 bounded number of transitions and serializes snapshots as JSON. A snapshot contains
 the schema version, profile ID, logical tick, opaque profile state, queued
-stimuli, and processed stimulus history. Restoring requires the matching
+stimuli, and processed stimulus history. A machine validates and captures
+its nonempty, bounded profile ID when created; events and snapshots use that
+captured identity even if the caller later mutates the profile object.
+Restore validates the supplied profile ID under the same string bound and
+requires it to match the snapshot before replay. Restoring requires the matching
 profile and deterministically replays the history before accepting the queued
 stimuli. An invalid profile, schema, history, or run budget is an explicit
 error; a failed transition does not partially advance the machine. The same
@@ -63,7 +79,11 @@ operating systems. Shared portable JSON cases provide profile IDs, stimuli,
 run budgets, and expected ordered effects. Tests cover public single-step parity with `run(1)`, budget
 boundaries, nested JSON payloads, rejection without partial transition, snapshot/restore, replay,
 and the fact that one profile's state and vocabulary do not leak into the
-other.
+other. Snapshot conformance checks include exact-limit acceptance and
+one-over rejection for the complete envelope, state growth, pending input,
+history growth, and nested depth; rejected mutations preserve the prior
+machine state. Tests also verify that a profile-ID mutation cannot change
+an existing machine's event or snapshot identity.
 
 ## Fidelity boundaries and evolution
 

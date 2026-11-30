@@ -19,7 +19,11 @@ Profiles and callers exchange finite JSON payloads, including nested records,
 arrays, numeric values, booleans, and null. The core copies and sorts records,
 rejects accessors and unsupported JavaScript objects, and limits each JSON value
 to 64 nested levels, 100,000 nodes, and one million code units per string or
-key, and ten million code units across all strings and keys in one value.
+key, and ten million code units across all strings and keys in one value. HOS03
+defines the individual string/key, node, and depth limits, but no aggregate text
+budget; the 10-million-unit cap is this implementation's additional per-value
+normalization budget, not a shared fixture acceptance rule. The full snapshot
+envelope aggregates node/depth counts but is not subject to that text total.
 `Machine.step()` advances exactly one transition and returns that
 transition's effects; it has the same behavior as `Machine.run(1)`, including
 the synthesized `clock.tick` when there is no queued input. The reducer itself
