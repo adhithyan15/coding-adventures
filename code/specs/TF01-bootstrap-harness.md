@@ -283,6 +283,19 @@ if all of these hold:
 4. no `Bail out!` appears anywhere in stdout or stderr (unanchored); and
 5. the test points (`ok <n>` / `not ok <n>` at column 0) are numbered exactly 1..N in order.
 
+Rule 5 is checked against the points that were actually observed: the external
+checker compares the mathematical value of the plan count with the number of
+parsed points, then compares each point number with its one-based position.
+It MUST NOT allocate or iterate a sequence sized by the untrusted declared
+count. This rule adds no maximum suite count; a plan can pass only when the
+corresponding ordered points are present. Numeric comparison must not depend
+on an implementation-specific limit for converting an arbitrarily long
+decimal token to an integer. The generic `warrant_negctl.py` checker continues
+to accept its existing leading-zero and Unicode decimal spellings as numeric
+values. These checks bound work by observed numeric tokens and points, not by
+the plan declaration. They do not bound the bytes of child output captured by
+the checker; that is a separate resource boundary.
+
 The runner writes the plan before running any test, so a crash part-way
 through leaves a plan with too few points, and a harness that never started
 leaves none. A filtered run prints the plan of the filtered suite, which is
