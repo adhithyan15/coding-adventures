@@ -11,7 +11,7 @@ use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 const SPEC: &str = r"warrant role_demo v1
   record State(flag: Bool)
   model invariant(s: State) -> Bool = s.flag == true
-  op make(config: Bool) -> State
+  op make(config: Option<Bool>) -> State
   labels make:
     config public
   op step(pre: State, input: Bool) -> (Bool, State)
@@ -21,7 +21,7 @@ const SPEC: &str = r"warrant role_demo v1
   ensures step:
     invariant(pre) => invariant(result.1)
   example initial_witness:
-    invariant(make(true)) == true
+    invariant(make(Some(true))) == true
 ";
 
 fn bindings(init_example: &str) -> String {
@@ -84,7 +84,7 @@ fn derives_typed_roles_and_exact_source_span_identities() {
     assert_eq!(init.state_type, "State");
     let init_example = init.init_example.as_ref().unwrap();
     assert_eq!(init_example.name, "initial_witness");
-    assert_eq!(init_example.config_type, "Bool");
+    assert_eq!(init_example.config_type, "Option<Bool>");
     let step = &plan.roles[1];
     assert_eq!(step.op, "step");
     assert_eq!(step.role, StateRole::Step);
@@ -111,6 +111,17 @@ fn source_or_binding_bytes_cannot_be_swapped_after_parsing() {
     )
     .unwrap_err();
     assert!(format!("{err:?}").contains("do not match the supplied raw bytes"));
+
+    let mut passed_without_roles = parse_evidence_bindings(&raw_bindings).unwrap();
+    passed_without_roles.state_roles.clear();
+    let err = derive_with_parsed(
+        raw_spec,
+        raw_bindings.as_bytes(),
+        &passed_without_roles,
+        &sha256_hex(raw_spec),
+    )
+    .unwrap_err();
+    assert!(format!("{err:?}").contains("do not match the supplied raw bytes"));
 }
 
 #[test]
@@ -124,4 +135,54 @@ fn closed_role_keys_and_init_selector_are_validated_by_the_parser() {
 
     let wrong_role_selector = base.replace("state_role=init role_inv=invariant init_example=initial_witness", "state_role=step role_inv=invariant init_example=initial_witness");
     assert!(parse_evidence_bindings(&wrong_role_selector).is_err());
+}
+
+#[test]
+fn initializer_ground_values_include_signed_and_error_values_but_not_calls() {
+    for (parameter, value, expected_type) in [
+        ("I8", "-1i8", "I8"),
+        ("Result<Bool, E>", "Err(E.BAD)", "Result<Bool, E>"),
+    ] {
+        let spec = format!(
+            r"warrant role_ground v1
+  error E = BAD | OTHER
+  record State(flag: Bool)
+  model invariant(s: State) -> Bool = s.flag == true
+  op make(config: {parameter}) -> State
+  labels make:
+    config public
+  example witness:
+    invariant(make({value})) == true
+"
+        );
+        let raw_bindings = b"package role_ground\nrevision 0.0.0\nspec code/specs/role_ground.warrant\noutput code/packages/rust/role_ground/tests/generated/role_ground.rs\nseed 1\nproperty_cases 1\nfuzz_iterations 1\nnegctl_fuzz_iterations 1\nop make export=make faults=bad state_role=init role_inv=invariant init_example=witness\n";
+        let plan = derive(spec.as_bytes(), raw_bindings, &sha256_hex(spec.as_bytes())).unwrap();
+        assert_eq!(plan.roles[0].init_example.as_ref().unwrap().config_type, expected_type);
+    }
+
+    let call_config = r"warrant role_ground v1
+  record State(flag: Bool)
+  model invariant(s: State) -> Bool = s.flag == true
+  op make(config: Option<Bool>) -> State
+  labels make:
+    config public
+  op helper(value: Bool) -> Option<Bool>
+  labels helper:
+    value public
+  example witness:
+    invariant(make(helper(true))) == true
+";
+    let raw_bindings = b"package role_ground\nrevision 0.0.0\nspec code/specs/role_ground.warrant\noutput code/packages/rust/role_ground/tests/generated/role_ground.rs\nseed 1\nproperty_cases 1\nfuzz_iterations 1\nnegctl_fuzz_iterations 1\nop make export=make faults=bad state_role=init role_inv=invariant init_example=witness\n";
+    assert!(derive(call_config.as_bytes(), raw_bindings, &sha256_hex(call_config.as_bytes())).is_err());
+}
+
+#[test]
+fn role_binding_must_name_a_source_operation() {
+    let raw_spec = SPEC.as_bytes();
+    let raw_bindings = format!(
+        "{}op ghost export=ghost faults=bad state_role=step role_inv=invariant\n",
+        bindings("initial_witness")
+    );
+    let err = derive(raw_spec, raw_bindings.as_bytes(), &sha256_hex(raw_spec)).unwrap_err();
+    assert!(format!("{err:?}").contains("absent from the checked Warrant source"));
 }
