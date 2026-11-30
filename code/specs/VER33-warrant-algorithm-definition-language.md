@@ -619,7 +619,7 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 
 | Layer | Contents | Needed by |
 |---|---|---|
-| L1 `adl.core` | Intended helpers: `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}` and `add`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, and generic `beq` combinators. The finite initial prefix is specified below; the remaining helpers are pending. | every model |
+| L1 `adl.core` | Intended helpers: `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, and generic `beq` combinators. The finite initial prefix is specified below; the remaining helpers are pending. | every model |
 | L2 `adl.int-additive` | signed natural difference, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, and their constructor equations (5.4) | models using Int/Nat `+`, `-`, or unary `-` |
 | L3 `adl.int-multiplicative` | `Adl.Nat.mul`, `Adl.Int.mul`, and their constructor equations (5.4) | models using Int/Nat `*` |
 | L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |

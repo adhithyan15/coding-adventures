@@ -9,18 +9,21 @@ change. This document splits their producer checks from stable fixture publicati
 
 ## 1. Scope and placement
 
-The third physical member of the initial, incomplete L1 sequence is
-`code/specs/data/pif/adl-int.pif`. Its ordered base is B3:
+The planned third physical member of the initial, incomplete L1 sequence is
+`code/specs/data/pif/adl-int.pif`. Its intended ordered base is B3:
 
 ```text
 prelude.pif, adl-core.pif, adl-nat.pif
 ```
 
-`adl-core.pif` and `adl-nat.pif` retain their committed bytes. The new file
-imports the SHA-256 digests of all three preceding byte strings, in that order,
-as required by VER32 E2. It follows `adl-nat.pif`; it does not insert a missing
-helper before an existing member or alter the later additive/multiplicative
-layout in VER33 §5.2. The resulting four-file physical prefix, including this
+The reviewed local candidates for `adl-core.pif` and `adl-nat.pif` are the B3
+inputs, but neither file is present on current `main`. This docs-only publication
+adds neither those files nor the candidate Int output and admits no prefix. When
+produced after B3 is refreshed from landed parents, the Int file imports the
+SHA-256 digests of all three preceding byte strings, in that order, as required
+by VER32 E2. It follows `adl-nat.pif`; it does not insert a missing helper
+before an existing member or alter the later additive/multiplicative layout in
+VER33 §5.2. The resulting intended four-file physical prefix, including this
 candidate, is B4.
 
 This is one definition file with its mandatory immediate equations, not an
@@ -77,8 +80,9 @@ not introduce or alias a proof-layer error family for this API.
 ## 4. Stage A — in-memory definition and proof checks
 
 The first bounded implementation change adds or restores the producer and
-tests it with the exact current B3 byte strings in memory. It emits no stable
-PIF fixture and no CLI mode. Acceptance requires all of the following:
+tests it with the exact reviewed local B3 candidate bytes in memory, after the
+core and Nat parents land and B3 is revalidated from current `main`. It emits
+no stable PIF fixture and no CLI mode. Acceptance requires all of the following:
 
 1. The generated text has exactly the ordered three B3 imports and the five
    declarations above. Each declaration's full expected type is constructed
@@ -121,8 +125,9 @@ bounded reader and emits bytes identical to `generate_int` over the same
 inputs. Reject wrong argument counts before opening any path. In particular,
 bare `--int` with no paths must be a usage error even if a regular file named
 `--int` exists in the current directory; it must not fall through to the
-legacy one-path mode. Preserve existing `--nat` behavior and legacy one-path
-support for unknown bare filenames and explicit paths such as `./--int`.
+legacy one-path mode. Preserve the `--nat` behavior from the landed Nat parent
+and legacy one-path support for unknown bare filenames and explicit paths such
+as `./--int`.
 Tests cover the reserved token, `./--int` file input, an unknown-name positive
 case, and invalid `--int` path counts of zero, one, two and four, using missing
 paths to prove rejection happens before file access.
@@ -132,10 +137,10 @@ The new fixture path is an exact external input for the Rust
 route, fallback/hash-input coverage, and negative lookalike/language-filter
 tests in the same publication change. Tests must identify the literal fixture
 path independently of the production route table so deleting the registry row
-cannot erase its own positive assertion. The committed fixture must be
+cannot erase its own positive assertion. The future committed fixture must be
 byte-identical to newly generated CLI output and retain the complete B3
 imports. Both outputs must also equal the bytes from the accepted reviewed
-candidate at `ae6539565abedd6c78222378973813096e7932f6`, whose independent
+local candidate at `ae6539565abedd6c78222378973813096e7932f6`, whose independent
 SHA-256 known-answer value is
 `683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac`.
 This is a regeneration regression test, not a governed pin or admission rule.
