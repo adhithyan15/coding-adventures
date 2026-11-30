@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **VOS-D171b foundation:** add a library API that validates D171a once, derives checked role metadata and a bounded Rust-token view from the same snapshot bytes, and can capture sibling contract metadata through the bounded path reader. Dependency digests are fingerprinted, while configuration remains unlabelled until a reviewed getter/example join. No CLI command or evidence-manifest wire change is added.
+- **VOS-D171b foundation:** add a library API that validates D171a once, derives checked role metadata and a bounded Rust-token view from the same snapshot bytes, and captures sibling contract metadata through the bounded path reader. Dependency digests are fingerprinted. No CLI command or evidence-manifest wire change is added.
+- **VOS-D171b paired fixture:** add a generated natural `(Out, State)` writer fixture and a closed descriptor that pins its Warrant roles, exact trait-wrapper source tokens, and contract configuration. A successful descriptor match labels only the fixture's `B = 8` getter/example; the base snapshot stays unlabelled and existing split-wrapper adopters remain unsupported.
 - **VOS-D173:** The Windows CC08 junction test passes paths through typed environment values to a fixed `cmd.exe` tail, reports creation diagnostics, and verifies the resulting reparse point. The scratch path includes shell metacharacters to exercise quoting.
 - **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
 

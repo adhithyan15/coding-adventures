@@ -85,3 +85,7 @@ path = "tests/sat_lane.rs"
 [[test]]
 name = "d171b_snapshot"
 path = "tests/d171b_snapshot.rs"
+
+[[test]]
+name = "d171b_paired_writer"
+path = "tests/d171b_paired_writer.rs"

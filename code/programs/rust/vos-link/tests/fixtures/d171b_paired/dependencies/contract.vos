@@ -1,0 +1,7 @@
+vos-contract 1
+name d171b-paired-contract
+iface paired
+tier safety
+config B 8
+ceiling advance steps 16
+end
