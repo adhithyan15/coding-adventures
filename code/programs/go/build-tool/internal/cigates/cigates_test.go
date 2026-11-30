@@ -1147,6 +1147,38 @@ func TestCryptoSourceChangeFiresWithoutAnyGraphEdge(t *testing.T) {
 	}
 }
 
+func TestADJStdlibDirectInputsFireWithoutAnyAffectedPackage(t *testing.T) {
+	reg := loadRealRegistry(t)
+	// These files are read directly by the ADJ report/manifest/provenance
+	// commands or by Cargo itself. They can map to no build-tool package, so
+	// the path clause must select the gate even when the affected closure is
+	// empty.
+	for _, path := range []string{
+		"code/specs/data/adj-stdlib-provenance/cas/objects/sha256/example.json",
+		"code/specs/data/adj-stdlib-coverage/manifest.json",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/Cargo.lock",
+		".cargo/config.toml",
+	} {
+		t.Run(path, func(t *testing.T) {
+			got := mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)
+			if !got["contracts-adj-stdlib"] {
+				t.Errorf("contracts-adj-stdlib must fire for direct input %s with an empty affected closure", path)
+			}
+		})
+	}
+}
+
+func TestADJStdlibNearMissDoesNotFire(t *testing.T) {
+	reg := loadRealRegistry(t)
+	got := mustEvaluate(t, reg, map[string]bool{}, []string{
+		"code/specs/data/adj-stdlib-provenance-notes/README.md",
+	}, false)
+	if got["contracts-adj-stdlib"] {
+		t.Fatal("ADJ stdlib gate fired for a sibling path outside its declared inputs")
+	}
+}
+
 func TestRealRegistryDeclaresBothClausesForEveryJobGate(t *testing.T) {
 	// A job gate with no path clause cannot see fixture, grammar, spec or script
 	// edits, because those map to zero packages. Enforce the invariant rather

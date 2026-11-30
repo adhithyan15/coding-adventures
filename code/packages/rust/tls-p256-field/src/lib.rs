@@ -1,6 +1,6 @@
-//! Canonical P-256 field elements and modular add/subtract.
+//! Canonical P-256 field elements and modular add/subtract/multiply.
 //!
-//! This module implements only the repository-owned F04a field contract.
+//! This module implements the repository-owned F04a and F04d field contracts.
 //! Values use a private four-limb little-endian adapter, while the public byte
 //! boundary is exactly 32-byte big-endian. It is not a point or scalar type.
 
@@ -9,7 +9,7 @@
 use core::cmp::Ordering;
 use core::fmt;
 
-use tls_limb_arithmetic::{add_with_carry, sub_with_borrow, Bit, LimbWidth};
+use tls_limb_arithmetic::{add_with_carry, multiply_accumulate, sub_with_borrow, Bit, LimbWidth};
 
 const MODULUS: [u64; 4] = [
     0xffff_ffff_ffff_ffff,
@@ -127,6 +127,89 @@ impl P256FieldElement {
         }
         Self { limbs }
     }
+
+    /// Return the canonical product in the P-256 coordinate field.
+    #[must_use]
+    pub fn mul(&self, rhs: &Self) -> Self {
+        let product = schoolbook_product(&self.limbs, &rhs.limbs);
+        let limbs = reduce_product(&product);
+        Self { limbs }
+    }
+}
+
+/// Build the exact eight-limb product using four schoolbook rows.
+///
+/// Each cell is `a[i] * b[j] + t[i+j] + carry`. The limb package's MAC
+/// helper returns the entire outgoing carry limb, which can be far larger
+/// than one bit and is required by the next cell.
+fn schoolbook_product(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
+    let mut product = [0u64; 8];
+    for (i, &a_limb) in a.iter().enumerate() {
+        let mut carry = 0;
+        for (j, &b_limb) in b.iter().enumerate() {
+            let cell = multiply_accumulate(LimbWidth::W64, a_limb, b_limb, product[i + j], carry)
+                .expect("canonical limbs and full-limb carries fit width 64");
+            product[i + j] = cell.lo;
+            carry = cell.carry_out;
+        }
+
+        // No earlier row reaches beyond i+3, so this final carry has a fresh
+        // limb. Refuse to truncate or overwrite any unexpected contribution.
+        assert_eq!(
+            product[i + 4],
+            0,
+            "schoolbook row has an untouched carry limb"
+        );
+        product[i + 4] = carry;
+    }
+    product
+}
+
+/// Reduce the eight-limb product by p with the F04d fixed 512-step recurrence.
+fn reduce_product(product: &[u64; 8]) -> [u64; 4] {
+    let mut remainder = [0u64; 4];
+
+    for bit_index in (0..512).rev() {
+        let input_bit = (product[bit_index / 64] >> (bit_index % 64)) & 1;
+        remainder = reducer_step(&remainder, input_bit).0;
+    }
+
+    debug_assert_eq!(compare_limbs(&remainder, &MODULUS), Ordering::Less);
+    remainder
+}
+
+/// Process one bit of a binary long division, preserving the 257th bit.
+fn reducer_step(remainder: &[u64; 4], bit: u64) -> ([u64; 4], bool) {
+    debug_assert!(bit <= 1);
+    debug_assert_eq!(compare_limbs(remainder, &MODULUS), Ordering::Less);
+
+    let mut low = [0u64; 4];
+    let mut shifted_bit = bit;
+    for (index, &limb) in remainder.iter().enumerate() {
+        low[index] = (limb << 1) | shifted_bit;
+        shifted_bit = limb >> 63;
+    }
+    let top_bit = shifted_bit;
+
+    // A nonzero top bit makes the 257-bit value greater than p even when its
+    // low four limbs compare below p.
+    let should_subtract = top_bit != 0 || compare_limbs(&low, &MODULUS) != Ordering::Less;
+
+    if !should_subtract {
+        assert_eq!(top_bit, 0, "a value below p fits four limbs");
+        return (low, false);
+    }
+
+    let (result, borrow) = subtract_modulus(&low);
+
+    // Account for subtraction borrow against the fifth input limb before
+    // returning only the low four canonical result limbs.
+    let high_after_subtract = top_bit
+        .checked_sub(u64::from(borrow.value()))
+        .expect("a reducer borrow is covered by the preserved top bit");
+    assert_eq!(high_after_subtract, 0, "u-p is below p and fits four limbs");
+    debug_assert_eq!(compare_limbs(&result, &MODULUS), Ordering::Less);
+    (result, true)
 }
 
 fn compare_limbs(left: &[u64; 4], right: &[u64; 4]) -> Ordering {
@@ -162,3 +245,7 @@ fn add_modulus(input: &[u64; 4]) -> ([u64; 4], Bit) {
     }
     (output, carry)
 }
+
+#[cfg(test)]
+#[path = "multiplication_tests.rs"]
+mod multiplication_tests;
