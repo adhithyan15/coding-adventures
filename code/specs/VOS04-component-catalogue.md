@@ -1438,8 +1438,9 @@ kill, reap, drain and reader-thread completion. The exact-ID checker invocation 
 decision arrives after its deadline even when the process eventually reports success. stdout and
 stderr MUST be drained independently; no unbounded wait, pipe read, or thread join is allowed.
 Timeout or cap breach MUST kill and reap the child within the cleanup deadline. Parse exactly one
-well-formed counter record per observed execution ordinal and counter kind; missing, duplicate,
-malformed, overflowed, or out-of-roster records fail. Keep raw TAP bytes separate from diagnostics.
+well-formed sentinel containing one transition/abstraction counter pair per observed execution
+ordinal; missing, duplicate, malformed, overflowed, or out-of-roster records fail. Keep raw TAP
+bytes separate from diagnostics.
 Healthy and duplicate TAP transcripts MUST each contain one complete plan whose count equals the
 independently derived full roster, exactly one in-order point for each registered ID, no TODO/SKIP
 directive, no `Bail out!`, and no extra or incomplete points; the selected exhaustive claim point
