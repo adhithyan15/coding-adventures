@@ -798,6 +798,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isRustRiscvDmemReadyInput,
 		paths:   rustRiscvDmemReadyPaths,
 	},
+	// HOS-D07-RUST: the native Rust topology test reads the shared input;
+	// its architectural result remains independently checked in that test.
+	{
+		name: "rust/riscv-simulator", language: "rust",
+		inputs:  "the canonical RV32I pipeline-topology input",
+		matches: isRustRiscvD07TopologyInput,
+		paths:   []string{goRiscvTopologyInputPath},
+	},
 	// HOS-D05-GO4: the Go RISC-V package BUILD replays this exact external
 	// input, captured trace, and public-API adapter. Keep predicate and hash
 	// inputs limited to the three files the adapter reads or is run from.
@@ -2604,6 +2612,10 @@ func isRustRiscvDmemReadyInput(changed string) bool {
 	return false
 }
 
+func isRustRiscvD07TopologyInput(changed string) bool {
+	return changed == goRiscvTopologyInputPath
+}
+
 func isTypeScriptRiscvD05Input(changed string) bool {
 	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
 }
@@ -2656,7 +2668,8 @@ func isGoRiscvTopologyFixtureInput(changed string) bool {
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "rust/riscv-simulator" {
 		inputs := []string{goRiscvD05FixtureInputPath}
-		return append(inputs, rustRiscvDmemReadyPaths...)
+		inputs = append(inputs, rustRiscvDmemReadyPaths...)
+		return append(inputs, goRiscvTopologyInputPath)
 	}
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
