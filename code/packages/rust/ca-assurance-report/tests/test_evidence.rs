@@ -8,18 +8,253 @@ mod common;
 
 use common::Sandbox;
 
-use coding_adventures_ca_assurance_report::evidence::{MEMORY_SAFETY_CWES, label_rank};
+use coding_adventures_ca_assurance_report::evidence::{label_rank, MEMORY_SAFETY_CWES};
+use coding_adventures_ca_assurance_report::json::JsonValue;
 use coding_adventures_ca_assurance_report::{
-    AssuranceReport, Evidence, EvidenceCheckError as E, WeaknessRegistry, WeaknessStatus,
-    derive_claims, generate_ct_compare_report, verify_evidence,
+    derive_claims, generate_ct_compare_report, verify_evidence, AssuranceReport, Evidence,
+    EvidenceCheckError as E, WeaknessRegistry, WeaknessStatus,
 };
 use coding_adventures_sha256::sha256_hex;
+use std::collections::BTreeMap;
 
 fn build(sb: &Sandbox) -> (AssuranceReport, Evidence) {
     let ev = Evidence::load(&sb.pkg).expect("evidence loads");
     let report = generate_ct_compare_report("c0ffee", &WeaknessRegistry::embedded(), &ev)
         .expect("report derives from evidence");
     (report, ev)
+}
+
+fn zero_observation(op: &str, heap: bool, heap_bound: bool, post_rows: usize) -> JsonValue {
+    let mut row = BTreeMap::from([
+        ("op".into(), JsonValue::String(op.into())),
+        ("calls_attempted".into(), JsonValue::Number(0.0)),
+        ("calls_completed".into(), JsonValue::Number(0.0)),
+        ("host_unreachable".into(), JsonValue::Number(0.0)),
+        ("monitor_failures".into(), JsonValue::Array(vec![])),
+    ]);
+    if heap {
+        row.insert("worker_entered".into(), JsonValue::Number(0.0));
+        row.insert("heap_measurements".into(), JsonValue::Number(0.0));
+        row.insert("max_peak".into(), JsonValue::Null);
+    }
+    if heap_bound {
+        row.insert("heap_bound_checks".into(), JsonValue::Number(0.0));
+        row.insert("heap_bound_violations".into(), JsonValue::Number(0.0));
+    }
+    if post_rows > 0 {
+        row.insert("post_outside_refinement".into(), JsonValue::Number(0.0));
+        row.insert("post_refinement_unavailable".into(), JsonValue::Number(0.0));
+        row.insert(
+            "post_rows".into(),
+            JsonValue::Array(
+                (1..=post_rows)
+                    .map(|row| {
+                        JsonValue::Object(BTreeMap::from([
+                            ("row".into(), JsonValue::Number(row as f64)),
+                            ("satisfied".into(), JsonValue::Number(0.0)),
+                            ("violated".into(), JsonValue::Number(0.0)),
+                            ("unevaluable".into(), JsonValue::Number(0.0)),
+                            ("not_reached".into(), JsonValue::Number(0.0)),
+                        ]))
+                    })
+                    .collect(),
+            ),
+        );
+    }
+    JsonValue::Object(row)
+}
+
+fn install_synthetic_mixed_observations(sb: &Sandbox) {
+    let (_, base) = build(sb);
+    let old_spec = std::fs::read_to_string(sb.spec()).unwrap();
+    let v1_spec = old_spec.replacen("warrant ct_compare\n", "warrant ct_compare v1\n", 1);
+    let new_spec = format!("{v1_spec}\n  ensures eq:\n    result == result\n");
+    std::fs::write(sb.spec(), &new_spec).unwrap();
+    let digest = sha256_hex(new_spec.as_bytes());
+    for path in [
+        "evidence/test-manifest.json",
+        "evidence/proof-manifest.json",
+    ] {
+        let manifest = sb.read(path);
+        let updated = manifest.replace(&sha256_hex(old_spec.as_bytes()), &digest);
+        assert_ne!(updated, manifest, "{path} has the original spec digest");
+        sb.write(path, &updated);
+    }
+
+    let mut manifest = JsonValue::parse(&sb.read("evidence/test-manifest.json")).unwrap();
+    let JsonValue::Object(root) = &mut manifest else {
+        panic!("manifest object")
+    };
+    let JsonValue::Array(tests) = root.get_mut("tests").unwrap() else {
+        panic!("tests array")
+    };
+    let has_output = base
+        .spec
+        .claims
+        .iter()
+        .any(|claim| claim.0.contains("output-bound"));
+    assert!(!has_output, "ct-compare fixture is heap-only for this test");
+    for test in tests.iter_mut() {
+        let JsonValue::Object(test_obj) = test else {
+            panic!("test object")
+        };
+        let id = test_obj
+            .get("id")
+            .and_then(JsonValue::as_str)
+            .unwrap()
+            .to_string();
+        let kind = test_obj
+            .get("kind")
+            .and_then(JsonValue::as_str)
+            .unwrap()
+            .to_string();
+        let claim = test_obj
+            .get("claim")
+            .and_then(JsonValue::as_str)
+            .unwrap_or("")
+            .to_string();
+        let called: Vec<String> = if kind == "example" {
+            let name = id.strip_prefix("warrant/ct_compare/example/").unwrap();
+            base.spec
+                .example_operations
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap()
+                .1
+                .clone()
+        } else if ["exhaustive", "property", "fuzz"].contains(&kind.as_str())
+            && claim.ends_with("/post")
+        {
+            vec!["eq".into()]
+        } else if ["exhaustive", "property", "fuzz"].contains(&kind.as_str()) {
+            base.spec
+                .claim_operations
+                .iter()
+                .find(|(n, _)| n == &claim)
+                .unwrap()
+                .1
+                .clone()
+        } else if kind == "table" {
+            let name = id.strip_prefix("warrant/ct_compare/table/").unwrap();
+            base.spec
+                .table_operations
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap()
+                .1
+                .clone()
+        } else {
+            test_obj.remove("operation_observations");
+            continue;
+        };
+        let mut observations = Vec::new();
+        for op in &base.spec.ops {
+            if called.iter().any(|name| name == &op.name)
+                && (op.has_heap_bound
+                    || op.has_output_bound
+                    || op.has_postcondition
+                    || op.name == "eq")
+            {
+                observations.push(zero_observation(
+                    &op.name,
+                    op.has_heap_bound || op.has_output_bound,
+                    op.has_heap_bound,
+                    usize::from(op.name == "eq"),
+                ));
+            }
+        }
+        test_obj.insert(
+            "operation_observations".into(),
+            JsonValue::Array(observations),
+        );
+    }
+    for kind in ["exhaustive", "property", "fuzz"] {
+        let id = format!("warrant/ct_compare/{kind}/eq/post");
+        tests.push(JsonValue::Object(BTreeMap::from([
+            ("cases".into(), JsonValue::Number(1.0)),
+            ("claim".into(), JsonValue::String("eq/post".into())),
+            ("discarded".into(), JsonValue::Number(0.0)),
+            ("id".into(), JsonValue::String(id)),
+            ("kind".into(), JsonValue::String(kind.into())),
+            ("op".into(), JsonValue::String("eq".into())),
+            ("verdict".into(), JsonValue::String("pass".into())),
+            (
+                "operation_observations".into(),
+                JsonValue::Array(vec![zero_observation("eq", true, true, 1)]),
+            ),
+        ])));
+    }
+    sb.write(
+        "evidence/test-manifest.json",
+        &(manifest.to_pretty_string(2) + "\n"),
+    );
+}
+
+#[test]
+fn mixed_observations_derive_report_roundtrip_and_reject_report_tampering() {
+    let sb = Sandbox::new("mixed-observations-report-roundtrip");
+    install_synthetic_mixed_observations(&sb);
+    let (report, evidence) = build(&sb);
+    let observations = report
+        .operation_observations
+        .as_ref()
+        .expect("mixed profile reports observations");
+    assert!(!observations.is_empty());
+
+    let encoded = report.to_json_string();
+    let decoded = AssuranceReport::from_json_str(&encoded).expect("generated report parses");
+    verify_evidence(&decoded, &evidence).expect("generated report matches manifest");
+
+    let mut tampered = decoded;
+    tampered.operation_observations.as_mut().unwrap().remove(0);
+    assert!(matches!(
+        verify_evidence(&tampered, &evidence),
+        Err(E::EvidenceMismatch(message)) if message.contains("operation_observations")
+    ));
+}
+
+#[test]
+fn mixed_observation_manifest_requires_explicit_zero_counts() {
+    let sb = Sandbox::new("mixed-observations-explicit-zero");
+    install_synthetic_mixed_observations(&sb);
+    let mut manifest = JsonValue::parse(&sb.read("evidence/test-manifest.json")).unwrap();
+    let JsonValue::Object(root) = &mut manifest else {
+        panic!("manifest object")
+    };
+    let JsonValue::Array(tests) = root.get_mut("tests").unwrap() else {
+        panic!("tests array")
+    };
+    let test = tests
+        .iter_mut()
+        .find_map(|test| {
+            let JsonValue::Object(test) = test else {
+                return None;
+            };
+            let id = test.get("id").and_then(JsonValue::as_str).unwrap_or("");
+            if id.starts_with("warrant/ct_compare/example/") {
+                Some(test)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    let JsonValue::Array(observations) = test.get_mut("operation_observations").unwrap() else {
+        panic!("operation observations array")
+    };
+    let JsonValue::Object(observation) = observations.first_mut().unwrap() else {
+        panic!("operation observation object")
+    };
+    observation.remove("heap_bound_violations");
+    sb.write(
+        "evidence/test-manifest.json",
+        &(manifest.to_pretty_string(2) + "\n"),
+    );
+
+    let error = Evidence::load(&sb.pkg).expect_err("applicable zero counter is mandatory");
+    assert!(
+        error.to_string().contains("partial heap-bound field group"),
+        "{error}"
+    );
 }
 
 fn edit_manifest_row(manifest: &str, id: &str, edit: impl FnOnce(&str) -> String) -> String {
@@ -139,6 +374,13 @@ fn declared_postcondition_suite_rows_remain_valid_claim_suites() {
     let sb = Sandbox::new("post-suite-row");
     let old_spec = std::fs::read_to_string(sb.spec()).unwrap();
     let v1_spec = old_spec.replacen("warrant ct_compare\n", "warrant ct_compare v1\n", 1);
+    // Keep this compatibility test post-only. Mixed WX-H/WX-G manifests now
+    // require runtime observation telemetry, which is covered separately.
+    let v1_spec = v1_spec
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("heap <="))
+        .collect::<Vec<_>>()
+        .join("\n");
     let new_spec = format!("{v1_spec}\n  ensures eq:\n    result == result\n");
     std::fs::write(sb.spec(), &new_spec).unwrap();
     let digest = sha256_hex(new_spec.as_bytes());
@@ -164,12 +406,12 @@ fn declared_postcondition_suite_rows_remain_valid_claim_suites() {
     sb.write("evidence/test-manifest.json", &manifest);
 
     let ev = Evidence::load(&sb.pkg).expect("postcondition is checked from source");
-    assert!(
-        ev.spec
-            .ops
-            .iter()
-            .any(|op| op.name == "eq" && op.has_postcondition)
-    );
+    assert!(ev
+        .spec
+        .ops
+        .iter()
+        .any(|op| op.name == "eq" && op.has_postcondition));
+    assert!(ev.operation_observations_for_report().is_none());
     let report = generate_ct_compare_report("c0ffee", &WeaknessRegistry::embedded(), &ev).unwrap();
     verify_evidence(&report, &ev).expect("declared post suites are not orphan claim rows");
 }
@@ -679,10 +921,9 @@ fn a_no_unsafe_claim_contradicts_a_declared_unsafe_exception() {
         .filter(|w| MEMORY_SAFETY_CWES.contains(&w.cwe))
     {
         assert_ne!(w.status, WeaknessStatus::Excluded, "CWE-{}", w.cwe);
-        assert!(
-            !w.evidence
-                .contains(&"analyzer::no-unsafe-or-ffi".to_string())
-        );
+        assert!(!w
+            .evidence
+            .contains(&"analyzer::no-unsafe-or-ffi".to_string()));
     }
     // The old report's claim is rejected with the dedicated error.
     let mut lie = report.clone();
@@ -777,12 +1018,10 @@ fn generation_refuses_incomplete_or_failing_evidence() {
         "{\"schema\": \"other\"}",
     )
     .unwrap();
-    assert!(
-        Evidence::load(&sb.pkg)
-            .unwrap_err()
-            .to_string()
-            .contains("schema")
-    );
+    assert!(Evidence::load(&sb.pkg)
+        .unwrap_err()
+        .to_string()
+        .contains("schema"));
 
     // An operation whose obligations vanished.
     let sb = Sandbox::new("gen-noproof");
@@ -848,12 +1087,11 @@ fn context_flags_come_from_manifests() {
         "the unsafe exception must flow into the context"
     );
     assert_eq!(ctx.evidence.hw_counters, ev.hw_instruction_counters);
-    assert!(
-        ctx.evidence
-            .ct_proof_ids
-            .iter()
-            .all(|id| id.contains("/proof/"))
-    );
+    assert!(ctx
+        .evidence
+        .ct_proof_ids
+        .iter()
+        .all(|id| id.contains("/proof/")));
     // Flip every fuzz verdict: the flag must drop.
     let t = sb.read("evidence/test-manifest.json");
     let mut out = String::new();
@@ -881,11 +1119,10 @@ fn context_flags_come_from_manifests() {
 // ===========================================================================
 
 use coding_adventures_ca_assurance_report::evidence::{
-    MAX_CERTIFICATE_BYTES, MAX_MANIFEST_BYTES, TRIVIAL_MARK, certificate_kind, has_unsafe_token,
-    is_unsafe_bearing, read_capped, scan_unsafe_sources,
+    certificate_kind, has_unsafe_token, is_unsafe_bearing, read_capped, scan_unsafe_sources,
+    MAX_CERTIFICATE_BYTES, MAX_MANIFEST_BYTES, TRIVIAL_MARK,
 };
-use coding_adventures_ca_assurance_report::json::JsonValue;
-use coding_adventures_ca_assurance_report::{CheckError, verify_assurance_report};
+use coding_adventures_ca_assurance_report::{verify_assurance_report, CheckError};
 
 /// Replace the text of one manifest entry: `edit(entry_text) -> new_entry_text`.
 /// An entry is the `{ ... }` object holding `"id": "<id>"` (entries are flat, so
@@ -1271,11 +1508,9 @@ fn b4b_trivial_certificates_are_marked_and_the_mark_is_required() {
         "ct_eq's miter collapses to a constant"
     );
     assert_eq!(eq.proof.as_ref().unwrap().certificate_kind, TRIVIAL_MARK);
-    assert!(
-        report
-            .to_json_string()
-            .contains("\"certificate_kind\": \"trivial-miter\"")
-    );
+    assert!(report
+        .to_json_string()
+        .contains("\"certificate_kind\": \"trivial-miter\""));
     // Presenting it as an ordinary miter (or saying nothing) fails --check.
     for presented in ["miter", ""] {
         let mut r = report.clone();
@@ -1300,12 +1535,10 @@ fn b4b_trivial_certificates_are_marked_and_the_mark_is_required() {
         "\"kind\": \"trivial-miter-collapsed\"",
         "\"kind\": \"mystery\"",
     );
-    assert!(
-        Evidence::load(&sb.pkg)
-            .unwrap_err()
-            .0
-            .contains("unknown certificate kind")
-    );
+    assert!(Evidence::load(&sb.pkg)
+        .unwrap_err()
+        .0
+        .contains("unknown certificate kind"));
 }
 
 #[test]
@@ -1445,12 +1678,10 @@ fn b7_duplicate_and_reserved_ids_are_rejected() {
         "warrant/ct_compare/example/eq_one_diff",
         "warrant/ct_compare/example/eq_empty",
     );
-    assert!(
-        Evidence::load(&sb.pkg)
-            .unwrap_err()
-            .0
-            .contains("duplicate evidence id")
-    );
+    assert!(Evidence::load(&sb.pkg)
+        .unwrap_err()
+        .0
+        .contains("duplicate evidence id"));
     // Across manifests: a bench entry reusing a test id.
     let sb = Sandbox::new("b7-dup-cross");
     sb.edit(
@@ -1458,12 +1689,10 @@ fn b7_duplicate_and_reserved_ids_are_rejected() {
         "bench/ct_eq/16_bytes",
         "warrant/ct_compare/example/eq_empty",
     );
-    assert!(
-        Evidence::load(&sb.pkg)
-            .unwrap_err()
-            .0
-            .contains("duplicate evidence id")
-    );
+    assert!(Evidence::load(&sb.pkg)
+        .unwrap_err()
+        .0
+        .contains("duplicate evidence id"));
     // A manifest entry may not take an attestation id, nor an `unverified::` one.
     for reserved in [
         "analyzer::no-unsafe-or-ffi",
@@ -1486,11 +1715,9 @@ fn b7_duplicate_and_reserved_ids_are_rejected() {
 
 #[test]
 fn b7_duplicate_json_keys_are_rejected() {
-    assert!(
-        JsonValue::parse(r#"{"a": 1, "a": 2}"#)
-            .unwrap_err()
-            .contains("duplicate key")
-    );
+    assert!(JsonValue::parse(r#"{"a": 1, "a": 2}"#)
+        .unwrap_err()
+        .contains("duplicate key"));
     assert!(JsonValue::parse(r#"{"o": {"k": 1, "k": 1}}"#).is_err());
     assert!(JsonValue::parse(r#"{"a": 1, "b": 2}"#).is_ok());
     // The second `verdict` would have silently won, flipping a failure to a pass.
@@ -1500,12 +1727,10 @@ fn b7_duplicate_json_keys_are_rejected() {
         "\"verdict\": \"pass\"",
         "\"verdict\": \"fail\", \"verdict\": \"pass\"",
     );
-    assert!(
-        Evidence::load(&sb.pkg)
-            .unwrap_err()
-            .0
-            .contains("duplicate key")
-    );
+    assert!(Evidence::load(&sb.pkg)
+        .unwrap_err()
+        .0
+        .contains("duplicate key"));
 }
 
 // ---- B8: the no-unsafe contradiction is judged on structured fields ---------------------

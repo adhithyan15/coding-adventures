@@ -44,25 +44,25 @@ use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{
-    ClaimKind, classify_claims, find_operation_in_expr,
+    classify_claims, find_operation_in_expr, ClaimKind,
 };
-use coding_adventures_warrant_grammar::layout::{LayoutLimits, capture_layout};
+use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
-    Declaration, ParserLimits, WarrantFile, parse_document,
+    parse_document, Declaration, ParserLimits, WarrantFile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 use crate::assumptions::{
-    AssumptionCheckError, BASELINE_RUNG, HOST_STACK, check_assumptions, derive_claim_assumptions,
-    op_claim_kinds, remaining_by_layer,
+    check_assumptions, derive_claim_assumptions, op_claim_kinds, remaining_by_layer,
+    AssumptionCheckError, BASELINE_RUNG, HOST_STACK,
 };
 use crate::catalogue::CatalogueSet;
 use crate::json::JsonValue;
 use crate::matrix::{AuditEvidence, LanguageSafetyProfile, PackageAuditContext, WeaknessStatus};
 use crate::profile::AuditProfile;
 use crate::report::{
-    AssuranceReport, ClaimEvidence, ExhaustiveEvidence, FuzzEvidence, ProofEvidence,
-    PropertyEvidence, RungsSummary,
+    AssuranceReport, ClaimEvidence, ExhaustiveEvidence, FuzzEvidence, OperationObservation,
+    ProofEvidence, PropertyEvidence, RungsSummary,
 };
 
 /// Why evidence could not be loaded or derived.
@@ -94,6 +94,7 @@ pub struct TestEntry {
     pub verdict: String,
     pub cases: u64,
     pub discarded: u64,
+    pub unreachable_by_type: u64,
     pub iterations: u64,
     pub admitted: u64,
     pub equal_cases: u64,
@@ -103,6 +104,9 @@ pub struct TestEntry {
     pub max_observed_heap: Option<u64>,
     /// WX-H: the `heap` bound evaluated at the instance that peaked.
     pub bound_at_max: Option<u64>,
+    /// Present only in the source-derived mixed WX-H/WX-G profile. `Some([])`
+    /// is distinct from a missing field and means no monitored op was callable.
+    pub operation_observations: Option<Vec<OperationObservation>>,
 }
 
 #[derive(Clone, Debug)]
@@ -222,6 +226,10 @@ pub struct SpecFacts {
     /// Model-only claims, separate from subject evidence and strength.
     pub model_lemmas: Vec<String>,
     pub examples: Vec<(String, String)>,
+    /// Complete checked operation-call set for each example, in source order.
+    pub example_operations: Vec<(String, Vec<String>)>,
+    /// Complete checked operation-call set for each vectors table, in source order.
+    pub table_operations: Vec<(String, Vec<String>)>,
     /// Operations in document order with their evidence obligations.
     pub ops: Vec<OpFacts>,
 }
@@ -239,6 +247,7 @@ pub struct OpFacts {
     pub has_heap_bound: bool,
     /// The document declares an `ensures` postcondition for this operation.
     pub has_postcondition: bool,
+    pub postcondition_rows: usize,
     /// Every parameter of the operation has a `labels` row naming it (or one
     /// of its projections), and no row of the operation is `secret`.  An
     /// unlabelled parameter is *unclassified*, not public, so it leaves this
@@ -445,6 +454,26 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
             Declaration::Example(ex) => {
                 let op = find_operation_in_expr(&ex.body, &names_set).unwrap_or("");
                 facts.examples.push((ex.name.to_string(), op.to_string()));
+                facts.example_operations.push((
+                    ex.name.to_string(),
+                    coding_adventures_warrant_grammar::codegen::find_all_operations_in_expr(
+                        &ex.body, &names_set,
+                    )
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                ));
+            }
+            Declaration::Vectors(v) => {
+                facts.table_operations.push((
+                    v.name.to_string(),
+                    coding_adventures_warrant_grammar::codegen::find_all_operations_in_expr(
+                        &v.holds, &names_set,
+                    )
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                ));
             }
             Declaration::Op(o) => {
                 let has_secret = file.declarations.iter().any(|x| {
@@ -463,6 +492,16 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
                 let has_postcondition = file.declarations.iter().any(
                     |decl| matches!(decl, Declaration::Ensures(ensures) if ensures.op == o.name),
                 );
+                let postcondition_rows = file
+                    .declarations
+                    .iter()
+                    .find_map(|decl| match decl {
+                        Declaration::Ensures(ensures) if ensures.op == o.name => {
+                            Some(ensures.rows.len())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(0);
                 let labelled = |param: &str| {
                     file.declarations.iter().any(|x| {
                         matches!(x, Declaration::Labels(l) if l.name == o.name
@@ -477,6 +516,7 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
                     has_output_bound,
                     has_heap_bound,
                     has_postcondition,
+                    postcondition_rows,
                     labelled_public,
                 });
             }
@@ -484,6 +524,519 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
         }
     }
     Ok(facts)
+}
+
+fn mixed_observation_profile(spec: &SpecFacts) -> bool {
+    spec.ops.iter().any(|op| op.has_postcondition)
+        && spec
+            .ops
+            .iter()
+            .any(|op| op.has_heap_bound || op.has_output_bound)
+}
+
+fn expected_test_operations(
+    test: &TestEntry,
+    spec: &SpecFacts,
+) -> Result<Vec<String>, EvidenceError> {
+    let prefix = format!("warrant/{}/", spec.module);
+    let id_suffix = test.id.strip_prefix(&prefix).ok_or_else(|| {
+        EvidenceError(format!(
+            "{} is outside the Warrant module namespace",
+            test.id
+        ))
+    })?;
+    let called = match test.kind.as_str() {
+        "example" => spec
+            .example_operations
+            .iter()
+            .find(|(name, _)| id_suffix == format!("example/{name}"))
+            .map(|(_, ops)| ops.clone())
+            .ok_or_else(|| EvidenceError(format!("{} has no checked example call set", test.id)))?,
+        "table" => spec
+            .table_operations
+            .iter()
+            .find(|(name, _)| id_suffix == format!("table/{name}"))
+            .map(|(_, ops)| ops.clone())
+            .ok_or_else(|| EvidenceError(format!("{} has no checked table call set", test.id)))?,
+        "exhaustive" | "property" | "fuzz" if test.claim.ends_with("/post") => {
+            vec![test.op.clone()]
+        }
+        "exhaustive" | "property" | "fuzz" if test.claim.ends_with("/output-bound") => {
+            vec![test.op.clone()]
+        }
+        "exhaustive" | "property" | "fuzz" => spec
+            .claim_operations
+            .iter()
+            .find(|(name, _)| name == &test.claim)
+            .map(|(_, ops)| ops.clone())
+            .ok_or_else(|| EvidenceError(format!("{} has no checked claim call set", test.id)))?,
+        _ => return err(format!("{} is not a positive registered test", test.id)),
+    };
+
+    let called: BTreeSet<&str> = called.iter().map(String::as_str).collect();
+    Ok(spec
+        .ops
+        .iter()
+        .filter(|op| {
+            called.contains(op.name.as_str())
+                && (op.has_heap_bound || op.has_output_bound || op.has_postcondition)
+        })
+        .map(|op| op.name.clone())
+        .collect())
+}
+
+fn check_operation_observation_shape(
+    test: &TestEntry,
+    observation: &OperationObservation,
+    op: &OpFacts,
+) -> Result<(), EvidenceError> {
+    let label = format!("{} operation `{}`", test.id, observation.op);
+    let fail = |message: String| EvidenceError(format!("{label}: {message}"));
+    let a = observation.calls_attempted;
+    let c = observation.calls_completed;
+    let r = observation.host_unreachable;
+    if c > a || r > a - c {
+        return Err(fail("requires 0 <= C <= A and 0 <= R <= A-C".into()));
+    }
+
+    let observed_heap = op.has_heap_bound || op.has_output_bound;
+    if observation.worker_entered.is_some() != observed_heap
+        || observation.heap_measurements.is_some() != observed_heap
+        || observation.max_peak.is_some() != observed_heap
+    {
+        return Err(fail(
+            "heap observation fields do not match the source declaration".into(),
+        ));
+    }
+    if let Some(w) = observation.worker_entered {
+        let h = observation.heap_measurements.expect("checked as a group");
+        let peak = observation.max_peak.expect("checked as a group");
+        if h > w || w > a || (h == 0 && peak.is_some()) || (h > 0 && peak.is_none()) {
+            return Err(fail(
+                "requires H <= W <= A and max_peak is null iff H is zero".into(),
+            ));
+        }
+    }
+    if observation.heap_bound_checks.is_some() != op.has_heap_bound
+        || observation.heap_bound_violations.is_some() != op.has_heap_bound
+    {
+        return Err(fail(
+            "heap comparison fields do not match the declared heap bound".into(),
+        ));
+    }
+    if let Some(checks) = observation.heap_bound_checks {
+        let violations = observation.heap_bound_violations.unwrap();
+        if Some(checks) != observation.heap_measurements || violations > checks {
+            return Err(fail(
+                "requires every finalized peak to be checked and V <= B = H".into(),
+            ));
+        }
+    }
+
+    if observation.post_outside_refinement.is_some() != op.has_postcondition
+        || observation.post_refinement_unavailable.is_some() != op.has_postcondition
+        || observation.post_rows.is_some() != op.has_postcondition
+    {
+        return Err(fail(
+            "postcondition fields do not match the source declaration".into(),
+        ));
+    }
+    if let Some(outside) = observation.post_outside_refinement {
+        let unavailable = observation.post_refinement_unavailable.unwrap();
+        let eligible = c
+            .checked_sub(outside)
+            .and_then(|n| n.checked_sub(unavailable));
+        let eligible = eligible.ok_or_else(|| fail("F + U exceeds C".into()))?;
+        let rows = observation.post_rows.as_ref().unwrap();
+        if rows.len() != op.postcondition_rows {
+            return Err(fail(
+                "post_rows length differs from the checked source rows".into(),
+            ));
+        }
+        let mut previous_satisfied = eligible;
+        for (index, row) in rows.iter().enumerate() {
+            let expected_index = index as u64 + 1;
+            if row.row != expected_index {
+                return Err(fail(
+                    "post_rows are not indexed in source order from one".into(),
+                ));
+            }
+            let reached = row
+                .satisfied
+                .checked_add(row.violated)
+                .and_then(|n| n.checked_add(row.unevaluable))
+                .ok_or_else(|| fail("post row count overflow".into()))?;
+            if reached != previous_satisfied
+                || row.not_reached.checked_add(reached) != Some(eligible)
+            {
+                return Err(fail(format!(
+                    "post row {} has inconsistent reached counts",
+                    row.row
+                )));
+            }
+            previous_satisfied = row.satisfied;
+        }
+    }
+
+    let output_row = ["exhaustive", "property", "fuzz"].contains(&test.kind.as_str())
+        && test.claim == format!("{}/output-bound", op.name);
+    if observation.output_checks.is_some() != output_row
+        || observation.output_passed.is_some() != output_row
+        || observation.output_violations.is_some() != output_row
+        || observation.output_unevaluable.is_some() != output_row
+    {
+        return Err(fail(
+            "output fields are present only on the designated output-bound row".into(),
+        ));
+    }
+    if output_row && !op.has_output_bound {
+        return Err(fail(
+            "output-bound telemetry is not declared by the checked source".into(),
+        ));
+    }
+    if let Some(checks) = observation.output_checks {
+        let passed = observation.output_passed.unwrap();
+        let violations = observation.output_violations.unwrap();
+        let unevaluable = observation.output_unevaluable.unwrap();
+        if passed
+            .checked_add(violations)
+            .and_then(|n| n.checked_add(unevaluable))
+            != Some(checks)
+            || checks != c
+        {
+            return Err(fail("requires Q = P + X + Y = C".into()));
+        }
+    }
+
+    let mut previous_failure: Option<u64> = None;
+    let mut seen_failures = BTreeSet::new();
+    for failure in &observation.monitor_failures {
+        if failure.call_index == 0 || failure.call_index > a || failure.note.trim().is_empty() {
+            return Err(fail(
+                "monitor failure has an invalid call index or empty note".into(),
+            ));
+        }
+        if let Some(call) = previous_failure {
+            if failure.call_index < call {
+                return Err(fail("monitor failures are not in execution order".into()));
+            }
+        }
+        previous_failure = Some(failure.call_index);
+        if (failure.row.is_some() && failure.kind != "postcondition")
+            || failure
+                .row
+                .is_some_and(|row| row == 0 || row as usize > op.postcondition_rows)
+        {
+            return Err(fail(
+                "monitor failure row is absent or invalid for its kind".into(),
+            ));
+        }
+        if ![
+            "heap-bound",
+            "heap-bound-preflight",
+            "allocation-cap",
+            "observer-refusal",
+            "postcondition",
+            "heap-bound-unevaluable",
+            "output-bound",
+            "output-bound-preflight",
+            "output-unevaluable",
+        ]
+        .contains(&failure.kind.as_str())
+        {
+            return Err(fail(format!(
+                "unknown monitor failure kind `{}`",
+                failure.kind
+            )));
+        }
+        let note_matches = match failure.kind.as_str() {
+            "heap-bound" => failure
+                .note
+                .starts_with(&format!("bound-heap-exceeded: {} reached ", observation.op)),
+            "heap-bound-preflight" => failure.note.starts_with(&format!(
+                "bound-negative: the heap bound of {} ",
+                observation.op
+            )),
+            "allocation-cap" => [
+                format!("bound-heap-exceeded: {} asked for ", observation.op),
+                format!("bound-heap-exceeded: {} not run, ", observation.op),
+            ]
+            .iter()
+            .any(|prefix| failure.note.starts_with(prefix)),
+            "observer-refusal" => failure.note
+                == "bound-heap-exceeded: the export's result type has drop glue and is not Clone, so its drop cannot be observed",
+            "postcondition" => match failure.row {
+                Some(row) => [
+                    format!("postcondition-violated: {} row {row}", observation.op),
+                    format!("postcondition-unevaluable: {} row {row}", observation.op),
+                ]
+                .iter()
+                .any(|prefix| failure.note.starts_with(prefix)),
+                None => failure.note.starts_with(&format!(
+                    "postcondition-refinement-unevaluable: {}",
+                    observation.op
+                )),
+            },
+            "heap-bound-unevaluable" => failure.note.starts_with(&format!(
+                "heap-bound-unevaluable: {}",
+                observation.op
+            )),
+            "output-bound" => failure.note.starts_with("output-bound-exceeded:"),
+            "output-bound-preflight" => failure.note.starts_with(&format!(
+                "bound-negative: the output bound of {} ",
+                observation.op
+            )),
+            "output-unevaluable" => failure
+                .note
+                .starts_with(&format!("output-unevaluable: {} ", observation.op)),
+            _ => false,
+        };
+        if !note_matches {
+            return Err(fail(format!(
+                "{} monitor note does not match its kind and operation",
+                failure.kind
+            )));
+        }
+        let has_matching_outcome = match failure.kind.as_str() {
+            "heap-bound" => observation.heap_bound_violations.unwrap_or(0) > 0,
+            "heap-bound-preflight" => a > c,
+            "allocation-cap" => observation
+                .worker_entered
+                .zip(observation.heap_measurements)
+                .is_some_and(|(w, h)| w >= h),
+            "observer-refusal" => observation
+                .worker_entered
+                .zip(observation.heap_measurements)
+                .is_some_and(|(w, h)| w >= h),
+            "postcondition" => match failure.row {
+                Some(row) => observation.post_rows.as_ref().is_some_and(|rows| {
+                    rows.iter()
+                        .any(|r| r.row == row && (r.violated > 0 || r.unevaluable > 0))
+                }),
+                None => observation.post_refinement_unavailable.unwrap_or(0) > 0,
+            },
+            "heap-bound-unevaluable" => observation
+                .heap_bound_checks
+                .zip(observation.heap_bound_violations)
+                .is_some_and(|(b, v)| b > v),
+            "output-bound" => observation.output_violations.unwrap_or(0) > 0,
+            "output-bound-preflight" => observation.output_checks.is_some_and(|q| a > q),
+            "output-unevaluable" => observation.output_unevaluable.unwrap_or(0) > 0,
+            _ => false,
+        };
+        if !has_matching_outcome {
+            return Err(fail(format!(
+                "{} failure has no corresponding nonzero monitor outcome",
+                failure.kind
+            )));
+        }
+        let key = (failure.call_index, failure.kind.as_str(), failure.row);
+        if !seen_failures.insert(key) {
+            return Err(fail(
+                "duplicate monitor failure for the same call and outcome".into(),
+            ));
+        }
+    }
+
+    let failures_of = |kind: &str| {
+        observation
+            .monitor_failures
+            .iter()
+            .filter(|failure| failure.kind == kind)
+            .count() as u64
+    };
+    if observation.heap_bound_violations.unwrap_or(0) != failures_of("heap-bound")
+        || observation.output_violations.unwrap_or(0) != failures_of("output-bound")
+        || observation.output_unevaluable.unwrap_or(0) != failures_of("output-unevaluable")
+    {
+        return Err(fail(
+            "monitor failure notes do not match violation counters".into(),
+        ));
+    }
+    let heap_unevaluable = failures_of("heap-bound-unevaluable");
+    let cap_or_refusal = failures_of("allocation-cap") + failures_of("observer-refusal");
+    let mut terminal_calls = BTreeSet::new();
+    for failure in observation
+        .monitor_failures
+        .iter()
+        .filter(|failure| failure.kind == "allocation-cap" || failure.kind == "observer-refusal")
+    {
+        if !terminal_calls.insert(failure.call_index) {
+            return Err(fail(
+                "a call has two mutually exclusive observer terminal failures".into(),
+            ));
+        }
+    }
+    let mut no_result_monitor_calls = terminal_calls.clone();
+    for failure in observation.monitor_failures.iter().filter(|failure| {
+        failure.kind == "heap-bound-preflight" || failure.kind == "output-bound-preflight"
+    }) {
+        if terminal_calls.contains(&failure.call_index) {
+            return Err(fail(
+                "a call cannot have both a preflight and terminal observer refusal".into(),
+            ));
+        }
+        no_result_monitor_calls.insert(failure.call_index);
+    }
+    let hard_cap_trips = observation
+        .monitor_failures
+        .iter()
+        .filter(|failure| failure.kind == "allocation-cap" && failure.note.contains(" asked for "))
+        .count() as u64;
+    if heap_unevaluable
+        > observation
+            .heap_bound_checks
+            .unwrap_or(0)
+            .saturating_sub(observation.heap_bound_violations.unwrap_or(0))
+        || failures_of("heap-bound-preflight") > a.saturating_sub(c)
+        || failures_of("observer-refusal") > observation.heap_measurements.unwrap_or(0)
+        || cap_or_refusal > a.saturating_sub(c).saturating_sub(r)
+        || failures_of("output-bound-preflight")
+            > a.saturating_sub(observation.output_checks.unwrap_or(0))
+        || no_result_monitor_calls.len() as u64 > a.saturating_sub(c).saturating_sub(r)
+        || hard_cap_trips
+            != observation
+                .worker_entered
+                .unwrap_or(0)
+                .saturating_sub(observation.heap_measurements.unwrap_or(0))
+    {
+        return Err(fail(
+            "monitor failure count exceeds its aggregate opportunity".into(),
+        ));
+    }
+    if let Some(rows) = &observation.post_rows {
+        for row in rows {
+            let failures = observation
+                .monitor_failures
+                .iter()
+                .filter(|failure| failure.kind == "postcondition" && failure.row == Some(row.row))
+                .count() as u64;
+            if row.violated.saturating_add(row.unevaluable) != failures {
+                return Err(fail(format!(
+                    "post row {} monitor failures do not match violated/unevaluable counts",
+                    row.row
+                )));
+            }
+        }
+    }
+    if observation.post_refinement_unavailable.unwrap_or(0)
+        != observation
+            .monitor_failures
+            .iter()
+            .filter(|failure| failure.kind == "postcondition" && failure.row.is_none())
+            .count() as u64
+    {
+        return Err(fail(
+            "post-refinement-unavailable count does not match rowless postcondition failures"
+                .into(),
+        ));
+    }
+    let failed_outcome = !observation.monitor_failures.is_empty()
+        || observation.heap_bound_violations.unwrap_or(0) > 0
+        || observation.post_refinement_unavailable.unwrap_or(0) > 0
+        || observation.post_rows.as_ref().is_some_and(|rows| {
+            rows.iter()
+                .any(|row| row.violated > 0 || row.unevaluable > 0)
+        })
+        || observation.output_violations.unwrap_or(0) > 0
+        || observation.output_unevaluable.unwrap_or(0) > 0;
+    if failed_outcome && test.verdict == "pass" {
+        return Err(fail(
+            "a recorded monitor failure contradicts a passing parent test".into(),
+        ));
+    }
+    if test.verdict == "pass" {
+        match test.kind.as_str() {
+            "example" | "table" if a != c => {
+                return Err(fail("a passing example/table must satisfy A = C".into()));
+            }
+            "exhaustive" | "property" | "fuzz" => {
+                if a - c != r {
+                    return Err(fail("a passing claim suite must satisfy A - C = R".into()));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_mixed_observations(spec: &SpecFacts, tests: &[TestEntry]) -> Result<(), EvidenceError> {
+    let mixed = mixed_observation_profile(spec);
+    let ops: BTreeMap<&str, &OpFacts> = spec.ops.iter().map(|op| (op.name.as_str(), op)).collect();
+    let mut failure_bytes = 0usize;
+    let mut failure_count = 0usize;
+    for test in tests {
+        let positive =
+            ["example", "table", "exhaustive", "property", "fuzz"].contains(&test.kind.as_str());
+        let Some(observations) = &test.operation_observations else {
+            if mixed && positive {
+                return err(format!(
+                    "{} is missing required operation_observations",
+                    test.id
+                ));
+            }
+            continue;
+        };
+        if !mixed || !positive {
+            return err(format!(
+                "{} carries operation_observations outside the mixed positive profile",
+                test.id
+            ));
+        }
+        let expected = expected_test_operations(test, spec)?;
+        let actual: Vec<&str> = observations.iter().map(|o| o.op.as_str()).collect();
+        let expected_refs: Vec<&str> = expected.iter().map(String::as_str).collect();
+        if actual != expected_refs {
+            return err(format!(
+                "{} operation_observations roster is {actual:?}, expected checked call set {expected_refs:?}",
+                test.id
+            ));
+        }
+        for observation in observations {
+            let op = ops.get(observation.op.as_str()).ok_or_else(|| {
+                EvidenceError(format!(
+                    "{} names unknown operation `{}`",
+                    test.id, observation.op
+                ))
+            })?;
+            check_operation_observation_shape(test, observation, op)?;
+            failure_count = failure_count.saturating_add(observation.monitor_failures.len());
+            for failure in &observation.monitor_failures {
+                failure_bytes = failure_bytes.saturating_add(monitor_failure_entry_bytes(failure));
+            }
+        }
+        if ["exhaustive", "property", "fuzz"].contains(&test.kind.as_str())
+            && test.verdict == "pass"
+        {
+            let skips = observations.iter().try_fold(0u64, |sum, observation| {
+                sum.checked_add(observation.host_unreachable)
+            });
+            if skips.is_none_or(|skips| skips > test.unreachable_by_type) {
+                return err(format!(
+                    "{} host-unreachable count exceeds unreachable_by_type",
+                    test.id
+                ));
+            }
+        }
+    }
+    if failure_count > 4096 || failure_bytes > 1024 * 1024 {
+        return err("operation monitor failures exceed the 1 MiB manifest limit");
+    }
+    Ok(())
+}
+
+fn monitor_failure_entry_bytes(failure: &crate::report::MonitorFailure) -> usize {
+    use coding_adventures_test_bootstrap::manifest::Json;
+    let mut fields = BTreeMap::from([
+        ("call_index".to_string(), Json::Num(failure.call_index)),
+        ("kind".to_string(), Json::Str(failure.kind.clone())),
+        ("note".to_string(), Json::Str(failure.note.clone())),
+    ]);
+    if let Some(row) = failure.row {
+        fields.insert("row".into(), Json::Num(row));
+    }
+    Json::Obj(fields).render().len()
 }
 
 /// Does an exception name `unsafe` or foreign-function code?  Any construct
@@ -1011,6 +1564,23 @@ fn claim_id(seen: &mut BTreeSet<String>, id: &str, what: &str) -> Result<(), Evi
 }
 
 impl Evidence {
+    /// The source-derived mixed-profile telemetry in report order. A `None`
+    /// result deliberately preserves the legacy report shape for documents
+    /// that use only WX-G or only WX-H.
+    pub fn operation_observations_for_report(&self) -> Option<Vec<OperationObservation>> {
+        if !mixed_observation_profile(&self.spec) {
+            return None;
+        }
+        let mut observations: Vec<OperationObservation> = self
+            .tests
+            .iter()
+            .filter_map(|test| test.operation_observations.as_ref())
+            .flat_map(|rows| rows.iter().cloned())
+            .collect();
+        observations.sort_by(|a, b| a.test_id.cmp(&b.test_id));
+        Some(observations)
+    }
+
     /// Load every manifest under `<package_dir>/evidence`.
     pub fn load(package_dir: &Path) -> Result<Evidence, EvidenceError> {
         let dir = package_dir.join("evidence");
@@ -1048,6 +1618,29 @@ impl Evidence {
             let cases = required_lemma_count("cases")?;
             let discarded = required_lemma_count("discarded")?;
             let admitted = required_lemma_count("admitted")?;
+            let operation_observations = match t.get("operation_observations") {
+                None => None,
+                Some(value) => {
+                    let rows = value
+                        .as_array()
+                        .filter(|rows| rows.len() <= 4096)
+                        .ok_or_else(|| EvidenceError(format!(
+                            "test manifest `{id}` operation_observations must be an array of at most 4096 rows"
+                        )))?;
+                    let mut parsed = Vec::with_capacity(rows.len());
+                    for row in rows {
+                        let mut observation = crate::report::observation_from_json(row, false)
+                            .map_err(|e| {
+                                EvidenceError(format!(
+                                    "test manifest `{id}` operation observation: {e}"
+                                ))
+                            })?;
+                        observation.test_id = id.clone();
+                        parsed.push(observation);
+                    }
+                    Some(parsed)
+                }
+            };
             tests.push(TestEntry {
                 id,
                 kind,
@@ -1056,12 +1649,14 @@ impl Evidence {
                 verdict: req_text(t, "verdict", what)?,
                 cases,
                 discarded,
+                unreachable_by_type: num(t, "unreachable_by_type")?,
                 iterations: num(t, "iterations")?,
                 admitted,
                 equal_cases: num(t, "equal_cases")?,
                 caught_by: text(t, "caught_by"),
                 max_observed_heap: opt_num(t, "max_observed_heap")?,
                 bound_at_max: opt_num(t, "bound_at_max")?,
+                operation_observations,
             });
         }
         let spec_rel = req_text(&tv, "spec", "test manifest")?;
@@ -1179,6 +1774,7 @@ impl Evidence {
         }
         let spec_path = find_spec(package_dir, &want_spec)?;
         let spec = load_spec(&spec_path)?;
+        check_mixed_observations(&spec, &tests)?;
         for (who, v) in [
             ("test", Some(&tv)),
             ("proof", Some(&pv)),
@@ -1817,7 +2413,11 @@ pub fn certificate_kind(ev: &Evidence, op: &str) -> &'static str {
         .proof_obligations(op)
         .flat_map(|p| p.certificates.iter())
         .any(|c| c.kind == TRIVIAL_CERT_KIND);
-    if trivial { TRIVIAL_MARK } else { MITER_MARK }
+    if trivial {
+        TRIVIAL_MARK
+    } else {
+        MITER_MARK
+    }
 }
 
 /// Derive one claim per Warrant operation from the manifests.
@@ -2055,6 +2655,16 @@ pub fn verify_evidence(
             "report is for {} but the evidence is for {}",
             report.package, ev.package_id
         )));
+    }
+
+    // B1: this is copied from the parsed test manifest only after its roster,
+    // counters and monitor outcomes have been checked against the complete
+    // source-derived call sets. Comparing the typed values rejects omitted,
+    // added, reordered or changed report rows.
+    if report.operation_observations != ev.operation_observations_for_report() {
+        return Err(E::EvidenceMismatch(
+            "operation_observations differ from the validated test manifest".into(),
+        ));
     }
 
     // 0b. The audit profile the report was generated under is the file on disk.
@@ -2687,7 +3297,7 @@ pub fn verify_evidence(
 
     // Lane rungs: re-derived from the registry and the lane artifacts, never
     // from the Rust manifests above (VER04i 8.3).
-    use crate::lane_report::{LaneDiff, compare_lane_rungs};
+    use crate::lane_report::{compare_lane_rungs, LaneDiff};
     match compare_lane_rungs(&report.lanes, &ev.lanes) {
         Ok(()) => {}
         Err(LaneDiff::Mismatch(m)) => return Err(E::LaneMismatch(m)),
@@ -2745,4 +3355,228 @@ pub fn package_version(cargo_toml: &str) -> Result<String, EvidenceError> {
         return err("Cargo.toml [package] has a malformed `version`".to_string());
     }
     err("Cargo.toml has no `version = \"...\"` in its [package] table".to_string())
+}
+
+#[cfg(test)]
+mod operation_observation_tests {
+    use super::*;
+
+    fn op() -> OpFacts {
+        OpFacts {
+            name: "step".into(),
+            has_output_bound: true,
+            has_heap_bound: true,
+            has_postcondition: true,
+            postcondition_rows: 1,
+            ..OpFacts::default()
+        }
+    }
+
+    fn observation() -> OperationObservation {
+        OperationObservation {
+            test_id: "warrant/b1/property/step/output-bound".into(),
+            op: "step".into(),
+            calls_attempted: 1,
+            calls_completed: 1,
+            host_unreachable: 0,
+            worker_entered: Some(1),
+            heap_measurements: Some(1),
+            max_peak: Some(Some(0)),
+            heap_bound_checks: Some(1),
+            heap_bound_violations: Some(0),
+            post_outside_refinement: Some(0),
+            post_refinement_unavailable: Some(0),
+            post_rows: Some(vec![crate::report::PostRowObservation {
+                row: 1,
+                satisfied: 1,
+                violated: 0,
+                unevaluable: 0,
+                not_reached: 0,
+            }]),
+            output_checks: Some(1),
+            output_passed: Some(1),
+            output_violations: Some(0),
+            output_unevaluable: Some(0),
+            monitor_failures: vec![],
+        }
+    }
+
+    fn test_entry(observation: OperationObservation, verdict: &str) -> TestEntry {
+        TestEntry {
+            id: observation.test_id.clone(),
+            kind: "property".into(),
+            op: "step".into(),
+            claim: "step/output-bound".into(),
+            verdict: verdict.into(),
+            cases: 1,
+            unreachable_by_type: 0,
+            operation_observations: Some(vec![observation]),
+            ..TestEntry::default()
+        }
+    }
+
+    #[test]
+    fn combined_zero_peak_observation_satisfies_all_success_equations() {
+        let test = test_entry(observation(), "pass");
+        let obs = test.operation_observations.as_ref().unwrap()[0].clone();
+        check_operation_observation_shape(&test, &obs, &op()).unwrap();
+    }
+
+    #[test]
+    fn missing_explicit_zero_feature_counts_refuse() {
+        let mut obs = observation();
+        obs.heap_bound_violations = None;
+        let test = test_entry(obs, "pass");
+        let obs = test.operation_observations.as_ref().unwrap()[0].clone();
+        let error = check_operation_observation_shape(&test, &obs, &op()).unwrap_err();
+        assert!(error.0.contains("heap comparison fields"));
+    }
+
+    #[test]
+    fn a_recorded_post_failure_cannot_become_a_passing_parent() {
+        let mut obs = observation();
+        obs.post_rows.as_mut().unwrap()[0].satisfied = 0;
+        obs.post_rows.as_mut().unwrap()[0].violated = 1;
+        obs.monitor_failures.push(crate::report::MonitorFailure {
+            call_index: 1,
+            kind: "postcondition".into(),
+            row: Some(1),
+            note: "postcondition-violated: step row 1".into(),
+        });
+        let test = test_entry(obs, "pass");
+        let obs = test.operation_observations.as_ref().unwrap()[0].clone();
+        let error = check_operation_observation_shape(&test, &obs, &op()).unwrap_err();
+        assert!(error.0.contains("contradicts a passing parent"));
+    }
+
+    #[test]
+    fn a_post_violation_without_its_note_is_rejected_even_on_a_failed_parent() {
+        let mut obs = observation();
+        obs.post_rows.as_mut().unwrap()[0].satisfied = 0;
+        obs.post_rows.as_mut().unwrap()[0].violated = 1;
+        let test = test_entry(obs, "fail");
+        let obs = test.operation_observations.as_ref().unwrap()[0].clone();
+        let error = check_operation_observation_shape(&test, &obs, &op()).unwrap_err();
+        assert!(error.0.contains("post row 1 monitor failures"));
+    }
+
+    #[test]
+    fn host_unreachable_is_only_a_valid_passing_skip_with_matching_suite_count() {
+        let mut obs = observation();
+        obs.calls_attempted = 2;
+        obs.calls_completed = 1;
+        obs.host_unreachable = 1;
+        obs.worker_entered = Some(1);
+        obs.heap_measurements = Some(1);
+        obs.heap_bound_checks = Some(1);
+        obs.post_rows.as_mut().unwrap()[0].satisfied = 1;
+        obs.output_checks = Some(1);
+        obs.output_passed = Some(1);
+        let mut test = test_entry(obs, "pass");
+        test.unreachable_by_type = 1;
+        let spec = SpecFacts {
+            module: "b1".into(),
+            ops: vec![op()],
+            ..SpecFacts::default()
+        };
+        check_mixed_observations(&spec, std::slice::from_ref(&test)).unwrap();
+        test.unreachable_by_type = 0;
+        assert!(check_mixed_observations(&spec, &[test])
+            .unwrap_err()
+            .0
+            .contains("unreachable_by_type"));
+    }
+
+    #[test]
+    fn mixed_profile_requires_the_exact_checked_positive_operation_roster() {
+        let obs = observation();
+        let mut test = test_entry(obs, "pass");
+        let spec = SpecFacts {
+            module: "b1".into(),
+            claim_operations: vec![("step/output-bound".into(), vec!["step".into()])],
+            ops: vec![op()],
+            ..SpecFacts::default()
+        };
+        check_mixed_observations(&spec, std::slice::from_ref(&test)).unwrap();
+
+        test.operation_observations = None;
+        assert!(check_mixed_observations(&spec, &[test.clone()])
+            .unwrap_err()
+            .0
+            .contains("missing required operation_observations"));
+
+        test.operation_observations = Some(vec![observation(), {
+            let mut extra = observation();
+            extra.op = "other".into();
+            extra
+        }]);
+        assert!(check_mixed_observations(&spec, &[test])
+            .unwrap_err()
+            .0
+            .contains("roster"));
+    }
+
+    #[test]
+    fn repeated_monitor_failures_cannot_exceed_aggregate_opportunities() {
+        let mut obs = observation();
+        obs.calls_attempted = 2;
+        obs.calls_completed = 1;
+        obs.worker_entered = Some(1);
+        obs.heap_measurements = Some(1);
+        obs.heap_bound_checks = Some(1);
+        obs.monitor_failures = vec![
+            crate::report::MonitorFailure {
+                call_index: 1,
+                kind: "heap-bound-unevaluable".into(),
+                row: None,
+                note: "heap-bound-unevaluable: step heap expression".into(),
+            },
+            crate::report::MonitorFailure {
+                call_index: 2,
+                kind: "heap-bound-unevaluable".into(),
+                row: None,
+                note: "heap-bound-unevaluable: step heap expression".into(),
+            },
+        ];
+        let test = test_entry(obs, "fail");
+        let obs = test.operation_observations.as_ref().unwrap()[0].clone();
+        let error = check_operation_observation_shape(&test, &obs, &op()).unwrap_err();
+        assert!(error.0.contains("aggregate opportunity"));
+    }
+
+    #[test]
+    fn failure_budget_matches_the_manifest_entry_renderer_at_the_boundary() {
+        const LIMIT: usize = 1024 * 1024;
+        let mut failure = crate::report::MonitorFailure {
+            call_index: 1,
+            kind: "allocation-cap".into(),
+            row: None,
+            note: String::new(),
+        };
+        let empty_len = monitor_failure_entry_bytes(&failure);
+        failure.note = "x".repeat(LIMIT - empty_len);
+        assert_eq!(monitor_failure_entry_bytes(&failure), LIMIT);
+        failure.note.push('x');
+        assert_eq!(monitor_failure_entry_bytes(&failure), LIMIT + 1);
+
+        failure.note = "a\u{0085}b\n\"\\".into();
+        let actual = monitor_failure_entry_bytes(&failure);
+        let expected = coding_adventures_test_bootstrap::manifest::Json::obj([
+            (
+                "call_index",
+                coding_adventures_test_bootstrap::manifest::Json::Num(1),
+            ),
+            (
+                "kind",
+                coding_adventures_test_bootstrap::manifest::Json::Str("allocation-cap".into()),
+            ),
+            (
+                "note",
+                coding_adventures_test_bootstrap::manifest::Json::Str(failure.note.clone()),
+            ),
+        ])
+        .render()
+        .len();
+        assert_eq!(actual, expected);
+    }
 }

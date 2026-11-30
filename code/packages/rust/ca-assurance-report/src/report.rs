@@ -100,6 +100,52 @@ pub struct ModelLemmaEvidence {
     pub verdict: String,
 }
 
+/// One checked Warrant operation's aggregate observation for one registered
+/// positive test. Optional field groups are present only for the features the
+/// source declares; within a present group, zero is an observed value and is
+/// never represented by omission.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OperationObservation {
+    pub test_id: String,
+    pub op: String,
+    pub calls_attempted: u64,
+    pub calls_completed: u64,
+    pub host_unreachable: u64,
+    pub worker_entered: Option<u64>,
+    pub heap_measurements: Option<u64>,
+    /// `None` means the heap feature is absent; `Some(None)` means it was
+    /// declared but no valid peak was finalized; `Some(Some(0))` is a real
+    /// measured zero-byte peak.
+    pub max_peak: Option<Option<u64>>,
+    pub heap_bound_checks: Option<u64>,
+    pub heap_bound_violations: Option<u64>,
+    pub post_outside_refinement: Option<u64>,
+    pub post_refinement_unavailable: Option<u64>,
+    pub post_rows: Option<Vec<PostRowObservation>>,
+    pub output_checks: Option<u64>,
+    pub output_passed: Option<u64>,
+    pub output_violations: Option<u64>,
+    pub output_unevaluable: Option<u64>,
+    pub monitor_failures: Vec<MonitorFailure>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PostRowObservation {
+    pub row: u64,
+    pub satisfied: u64,
+    pub violated: u64,
+    pub unevaluable: u64,
+    pub not_reached: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorFailure {
+    pub call_index: u64,
+    pub kind: String,
+    pub row: Option<u64>,
+    pub note: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RungsSummary {
     pub e0: String,
@@ -161,6 +207,9 @@ pub struct AssuranceReport {
     /// Model-only Warrant claims, serialized only when nonempty for legacy
     /// report stability.
     pub model_lemmas: Vec<ModelLemmaEvidence>,
+    /// Mixed WX-H/WX-G monitor telemetry, present only for source declarations
+    /// that activate both profiles. Empty in legacy, single-feature reports.
+    pub operation_observations: Option<Vec<OperationObservation>>,
     pub rungs: RungsSummary,
     /// One rung per language lane the consumer registry lists (VER04i 8.3).
     /// Isolated from every Rust-only field of the report, and never part of
@@ -366,6 +415,18 @@ impl AssuranceReport {
                 })
                 .collect();
             map.insert("model_lemmas".into(), JsonValue::Array(rows));
+        }
+
+        if let Some(observations) = &self.operation_observations {
+            map.insert(
+                "operation_observations".into(),
+                JsonValue::Array(
+                    observations
+                        .iter()
+                        .map(|observation| observation_to_json(observation, true))
+                        .collect(),
+                ),
+            );
         }
 
         // Rungs
@@ -794,6 +855,23 @@ impl AssuranceReport {
                 .collect::<Result<Vec<_>, ReportError>>()?,
         };
 
+        let operation_observations = match obj.get("operation_observations") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_array()
+                    .filter(|items| items.len() <= MAX_REPORT_LIST)
+                    .ok_or_else(|| {
+                        ReportError::Validation(format!(
+                        "'operation_observations' must be a list of at most {MAX_REPORT_LIST} rows"
+                    ))
+                    })?
+                    .iter()
+                    .map(|item| observation_from_json(item, true))
+                    .collect::<Result<Vec<_>, ReportError>>()?,
+            ),
+        };
+
         let r_obj = obj
             .get("rungs")
             .and_then(|v| v.as_object())
@@ -929,6 +1007,7 @@ impl AssuranceReport {
             weaknesses,
             claims,
             model_lemmas,
+            operation_observations,
             rungs,
             lanes,
             public_symbols_without_claims,
@@ -992,6 +1071,345 @@ fn exact_keys(
     Ok(())
 }
 
+pub(crate) fn observation_to_json(
+    value: &OperationObservation,
+    include_test_id: bool,
+) -> JsonValue {
+    let mut m = BTreeMap::new();
+    if include_test_id {
+        m.insert("test_id".into(), JsonValue::String(value.test_id.clone()));
+    }
+    m.insert("op".into(), JsonValue::String(value.op.clone()));
+    let count = |n: u64| JsonValue::Number(n as f64);
+    m.insert("calls_attempted".into(), count(value.calls_attempted));
+    m.insert("calls_completed".into(), count(value.calls_completed));
+    m.insert("host_unreachable".into(), count(value.host_unreachable));
+    for (key, v) in [
+        ("worker_entered", value.worker_entered),
+        ("heap_measurements", value.heap_measurements),
+    ] {
+        if let Some(v) = v {
+            m.insert(key.into(), count(v));
+        }
+    }
+    if let Some(peak) = value.max_peak {
+        m.insert(
+            "max_peak".into(),
+            peak.map(count).unwrap_or(JsonValue::Null),
+        );
+    }
+    for (key, v) in [
+        ("heap_bound_checks", value.heap_bound_checks),
+        ("heap_bound_violations", value.heap_bound_violations),
+        ("post_outside_refinement", value.post_outside_refinement),
+        (
+            "post_refinement_unavailable",
+            value.post_refinement_unavailable,
+        ),
+        ("output_checks", value.output_checks),
+        ("output_passed", value.output_passed),
+        ("output_violations", value.output_violations),
+        ("output_unevaluable", value.output_unevaluable),
+    ] {
+        if let Some(v) = v {
+            m.insert(key.into(), count(v));
+        }
+    }
+    if let Some(rows) = &value.post_rows {
+        m.insert(
+            "post_rows".into(),
+            JsonValue::Array(
+                rows.iter()
+                    .map(|row| {
+                        JsonValue::Object(BTreeMap::from([
+                            ("row".into(), count(row.row)),
+                            ("satisfied".into(), count(row.satisfied)),
+                            ("violated".into(), count(row.violated)),
+                            ("unevaluable".into(), count(row.unevaluable)),
+                            ("not_reached".into(), count(row.not_reached)),
+                        ]))
+                    })
+                    .collect(),
+            ),
+        );
+    }
+    m.insert(
+        "monitor_failures".into(),
+        JsonValue::Array(
+            value
+                .monitor_failures
+                .iter()
+                .map(|failure| {
+                    let mut f = BTreeMap::from([
+                        ("call_index".into(), count(failure.call_index)),
+                        ("kind".into(), JsonValue::String(failure.kind.clone())),
+                        ("note".into(), JsonValue::String(failure.note.clone())),
+                    ]);
+                    if let Some(row) = failure.row {
+                        f.insert("row".into(), count(row));
+                    }
+                    JsonValue::Object(f)
+                })
+                .collect(),
+        ),
+    );
+    JsonValue::Object(m)
+}
+
+pub(crate) fn observation_from_json(
+    value: &JsonValue,
+    require_test_id: bool,
+) -> Result<OperationObservation, ReportError> {
+    let m = value
+        .as_object()
+        .ok_or_else(|| ReportError::Validation("operation observation must be an object".into()))?;
+    let allowed = [
+        "test_id",
+        "op",
+        "calls_attempted",
+        "calls_completed",
+        "host_unreachable",
+        "worker_entered",
+        "heap_measurements",
+        "max_peak",
+        "heap_bound_checks",
+        "heap_bound_violations",
+        "post_outside_refinement",
+        "post_refinement_unavailable",
+        "post_rows",
+        "output_checks",
+        "output_passed",
+        "output_violations",
+        "output_unevaluable",
+        "monitor_failures",
+    ];
+    exact_keys(m, &allowed, "operation observation")?;
+    if require_test_id && !m.contains_key("test_id") {
+        return Err(ReportError::Validation(
+            "operation observation is missing 'test_id'".into(),
+        ));
+    }
+    if !require_test_id && m.contains_key("test_id") {
+        return Err(ReportError::Validation(
+            "manifest operation observation must not have 'test_id'".into(),
+        ));
+    }
+    let text = |key: &str, required: bool| -> Result<String, ReportError> {
+        match m.get(key) {
+            Some(JsonValue::String(s)) => Ok(s.clone()),
+            Some(_) => Err(ReportError::Validation(format!(
+                "operation observation.{key} must be a string"
+            ))),
+            None if required => Err(ReportError::Validation(format!(
+                "operation observation is missing '{key}'"
+            ))),
+            None => Ok(String::new()),
+        }
+    };
+    let count = |key: &str, required: bool| -> Result<Option<u64>, ReportError> {
+        match m.get(key) {
+            Some(v) => v
+                .as_i64()
+                .and_then(|n| u64::try_from(n).ok())
+                .filter(|n| *n <= crate::evidence::MAX_COUNT)
+                .map(Some)
+                .ok_or_else(|| {
+                    ReportError::Validation(format!(
+                        "operation observation.{key} must be a nonnegative exact JSON integer"
+                    ))
+                }),
+            None if required => Err(ReportError::Validation(format!(
+                "operation observation is missing '{key}'"
+            ))),
+            None => Ok(None),
+        }
+    };
+    let group = |keys: &[&str], name: &str| -> Result<bool, ReportError> {
+        let present = keys.iter().filter(|key| m.contains_key(**key)).count();
+        if present != 0 && present != keys.len() {
+            return Err(ReportError::Validation(format!(
+                "operation observation has a partial {name} field group"
+            )));
+        }
+        Ok(present != 0)
+    };
+    let test_id = text("test_id", require_test_id)?;
+    let op = text("op", true)?;
+    let calls_attempted = count("calls_attempted", true)?.unwrap();
+    let calls_completed = count("calls_completed", true)?.unwrap();
+    let host_unreachable = count("host_unreachable", true)?.unwrap();
+
+    let has_heap = group(&["worker_entered", "heap_measurements", "max_peak"], "heap")?;
+    let worker_entered = count("worker_entered", has_heap)?;
+    let heap_measurements = count("heap_measurements", has_heap)?;
+    let max_peak = if has_heap {
+        Some(match m.get("max_peak") {
+            Some(JsonValue::Null) => None,
+            Some(v) => Some(
+                v.as_i64()
+                    .and_then(|n| u64::try_from(n).ok())
+                    .filter(|n| *n <= crate::evidence::MAX_COUNT)
+                    .ok_or_else(|| ReportError::Validation(
+                        "operation observation.max_peak must be null or a nonnegative exact JSON integer".into(),
+                    ))?,
+            ),
+            None => unreachable!("group checked"),
+        })
+    } else {
+        None
+    };
+    let has_heap_bound = group(
+        &["heap_bound_checks", "heap_bound_violations"],
+        "heap-bound",
+    )?;
+    let heap_bound_checks = count("heap_bound_checks", has_heap_bound)?;
+    let heap_bound_violations = count("heap_bound_violations", has_heap_bound)?;
+    let has_post = group(
+        &[
+            "post_outside_refinement",
+            "post_refinement_unavailable",
+            "post_rows",
+        ],
+        "postcondition",
+    )?;
+    let post_outside_refinement = count("post_outside_refinement", has_post)?;
+    let post_refinement_unavailable = count("post_refinement_unavailable", has_post)?;
+    let post_rows = if has_post {
+        let rows = m["post_rows"]
+            .as_array()
+            .filter(|rows| rows.len() <= 32)
+            .ok_or_else(|| {
+                ReportError::Validation(
+                    "operation observation.post_rows must be an array of at most 32 rows".into(),
+                )
+            })?;
+        Some(
+            rows.iter()
+                .map(|row| {
+                    let row = row.as_object().ok_or_else(|| {
+                        ReportError::Validation("post_rows entries must be objects".into())
+                    })?;
+                    exact_keys(
+                        row,
+                        &["row", "satisfied", "violated", "unevaluable", "not_reached"],
+                        "post_rows entry",
+                    )?;
+                    let n = |key: &str| -> Result<u64, ReportError> {
+                        row.get(key)
+                            .and_then(JsonValue::as_i64)
+                            .and_then(|n| u64::try_from(n).ok())
+                            .filter(|n| *n <= crate::evidence::MAX_COUNT)
+                            .ok_or_else(|| {
+                                ReportError::Validation(format!(
+                                    "post_rows.{key} must be a nonnegative exact JSON integer"
+                                ))
+                            })
+                    };
+                    Ok(PostRowObservation {
+                        row: n("row")?,
+                        satisfied: n("satisfied")?,
+                        violated: n("violated")?,
+                        unevaluable: n("unevaluable")?,
+                        not_reached: n("not_reached")?,
+                    })
+                })
+                .collect::<Result<Vec<_>, ReportError>>()?,
+        )
+    } else {
+        None
+    };
+    let has_output = group(
+        &[
+            "output_checks",
+            "output_passed",
+            "output_violations",
+            "output_unevaluable",
+        ],
+        "output-bound",
+    )?;
+    let output_checks = count("output_checks", has_output)?;
+    let output_passed = count("output_passed", has_output)?;
+    let output_violations = count("output_violations", has_output)?;
+    let output_unevaluable = count("output_unevaluable", has_output)?;
+    let failures = m
+        .get("monitor_failures")
+        .and_then(JsonValue::as_array)
+        .filter(|items| items.len() <= 4096)
+        .ok_or_else(|| {
+            ReportError::Validation(
+                "operation observation.monitor_failures must be an array of at most 4096 entries"
+                    .into(),
+            )
+        })?;
+    let monitor_failures = failures
+        .iter()
+        .map(|failure| {
+            let f = failure.as_object().ok_or_else(|| {
+                ReportError::Validation("monitor_failures entries must be objects".into())
+            })?;
+            exact_keys(f, &["call_index", "kind", "row", "note"], "monitor failure")?;
+            let n = |key: &str| -> Result<u64, ReportError> {
+                f.get(key)
+                    .and_then(JsonValue::as_i64)
+                    .and_then(|n| u64::try_from(n).ok())
+                    .filter(|n| *n <= crate::evidence::MAX_COUNT)
+                    .ok_or_else(|| {
+                        ReportError::Validation(format!(
+                            "monitor failure.{key} must be a nonnegative exact JSON integer"
+                        ))
+                    })
+            };
+            let kind = f.get("kind").and_then(JsonValue::as_str).ok_or_else(|| {
+                ReportError::Validation("monitor failure.kind must be a string".into())
+            })?;
+            let note = f.get("note").and_then(JsonValue::as_str).ok_or_else(|| {
+                ReportError::Validation("monitor failure.note must be a string".into())
+            })?;
+            let row = match f.get("row") {
+                None => None,
+                Some(v) => Some(
+                    v.as_i64()
+                        .and_then(|n| u64::try_from(n).ok())
+                        .filter(|n| *n <= crate::evidence::MAX_COUNT)
+                        .ok_or_else(|| {
+                            ReportError::Validation(
+                                "monitor failure.row must be a nonnegative exact JSON integer"
+                                    .into(),
+                            )
+                        })?,
+                ),
+            };
+            Ok(MonitorFailure {
+                call_index: n("call_index")?,
+                kind: kind.to_string(),
+                row,
+                note: note.to_string(),
+            })
+        })
+        .collect::<Result<Vec<_>, ReportError>>()?;
+
+    Ok(OperationObservation {
+        test_id,
+        op,
+        calls_attempted,
+        calls_completed,
+        host_unreachable,
+        worker_entered,
+        heap_measurements,
+        max_peak,
+        heap_bound_checks,
+        heap_bound_violations,
+        post_outside_refinement,
+        post_refinement_unavailable,
+        post_rows,
+        output_checks,
+        output_passed,
+        output_violations,
+        output_unevaluable,
+        monitor_failures,
+    })
+}
+
 fn discharged_to_json(d: &DischargedAssumption) -> JsonValue {
     let mut m = BTreeMap::new();
     m.insert("id".into(), JsonValue::String(d.id.clone()));
@@ -1040,4 +1458,106 @@ fn discharged_from_json(v: &JsonValue) -> Result<DischargedAssumption, ReportErr
             Some(s) => strict_text(Some(s), "proof.discharged.scope")?,
         },
     })
+}
+
+#[cfg(test)]
+mod operation_observation_tests {
+    use super::*;
+
+    fn valid() -> OperationObservation {
+        OperationObservation {
+            test_id: "warrant/b1/exhaustive/step/output-bound".into(),
+            op: "step".into(),
+            calls_attempted: 1,
+            calls_completed: 1,
+            host_unreachable: 0,
+            worker_entered: Some(1),
+            heap_measurements: Some(1),
+            max_peak: Some(Some(0)),
+            heap_bound_checks: Some(1),
+            heap_bound_violations: Some(0),
+            post_outside_refinement: Some(0),
+            post_refinement_unavailable: Some(0),
+            post_rows: Some(vec![PostRowObservation {
+                row: 1,
+                satisfied: 1,
+                violated: 0,
+                unevaluable: 0,
+                not_reached: 0,
+            }]),
+            output_checks: Some(1),
+            output_passed: Some(1),
+            output_violations: Some(0),
+            output_unevaluable: Some(0),
+            monitor_failures: vec![],
+        }
+    }
+
+    #[test]
+    fn flat_combined_observation_roundtrips_zero_peak_and_explicit_zeroes() {
+        let original = valid();
+        let json = observation_to_json(&original, true).to_pretty_string(2);
+        let decoded = JsonValue::parse(&json).unwrap();
+        assert_eq!(observation_from_json(&decoded, true).unwrap(), original);
+        assert!(json.contains("\"max_peak\": 0"));
+        assert!(json.contains("\"heap_bound_violations\": 0"));
+        assert!(json.contains("\"monitor_failures\": []"));
+    }
+
+    #[test]
+    fn zero_peak_null_and_absent_heap_feature_are_distinct() {
+        let mut unobserved = valid();
+        unobserved.worker_entered = None;
+        unobserved.heap_measurements = None;
+        unobserved.max_peak = None;
+        unobserved.heap_bound_checks = None;
+        unobserved.heap_bound_violations = None;
+        unobserved.test_id.clear();
+        let json = observation_to_json(&unobserved, false).to_pretty_string(2);
+        let decoded = JsonValue::parse(&json).unwrap();
+        assert_eq!(observation_from_json(&decoded, false).unwrap(), unobserved);
+
+        let mut no_peak = valid();
+        no_peak.heap_measurements = Some(0);
+        no_peak.max_peak = Some(None);
+        no_peak.heap_bound_checks = Some(0);
+        no_peak.test_id.clear();
+        let json = observation_to_json(&no_peak, false).to_pretty_string(2);
+        let decoded = JsonValue::parse(&json).unwrap();
+        assert_eq!(observation_from_json(&decoded, false).unwrap(), no_peak);
+    }
+
+    #[test]
+    fn incomplete_groups_unknown_fields_and_missing_required_counters_refuse() {
+        let base = observation_to_json(&valid(), false);
+        let mut missing = base.clone();
+        let JsonValue::Object(ref mut row) = missing else {
+            panic!("object")
+        };
+        row.remove("calls_attempted");
+        assert!(observation_from_json(&missing, false)
+            .unwrap_err()
+            .to_string()
+            .contains("calls_attempted"));
+
+        let mut partial = base.clone();
+        let JsonValue::Object(ref mut row) = partial else {
+            panic!("object")
+        };
+        row.remove("heap_measurements");
+        assert!(observation_from_json(&partial, false)
+            .unwrap_err()
+            .to_string()
+            .contains("partial heap"));
+
+        let mut unknown = base;
+        let JsonValue::Object(ref mut row) = unknown else {
+            panic!("object")
+        };
+        row.insert("heap_observed_calls".into(), JsonValue::Number(1.0));
+        assert!(observation_from_json(&unknown, false)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field"));
+    }
 }
