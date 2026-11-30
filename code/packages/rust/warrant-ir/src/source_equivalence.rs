@@ -6,13 +6,8 @@
 
 use crate::lower_source_file;
 use crate::rust_subset::{parse_rust_file, Lexer, Token, TokenKind};
+use crate::source_frame::parse_warrant_source_frame;
 
-const FRAME_MAGIC: &[u8] = b"warrant-src-v1\0";
-const MAX_FRAME_FILES: usize = 4096;
-const MAX_SOURCE_FILE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_SOURCE_TREE_BYTES: usize = 64 * 1024 * 1024;
-const MAX_FRAME_BYTES: usize = 128 * 1024 * 1024;
-const MAX_FRAME_PATH_BYTES: usize = 16 * 1024;
 pub const MAX_CARGO_MANIFEST_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,95 +16,17 @@ pub enum FrontendOutcome {
     Accepted,
 }
 
-fn u64_at(bytes: &[u8], pos: &mut usize) -> Result<u64, String> {
-    let end = pos.checked_add(8).ok_or("source frame offset overflow")?;
-    let raw = bytes
-        .get(*pos..end)
-        .ok_or("truncated source frame length")?;
-    *pos = end;
-    Ok(u64::from_le_bytes(
-        raw.try_into().expect("eight-byte slice"),
-    ))
-}
-
+/// Return the default Cargo crate-root `src/lib.rs` content from a validated
+/// source frame. This frontend-specific wrapper requires a nonempty crate-root
+/// source file; the generic snapshot parser allows a valid empty source tree.
 pub fn crate_root_source_from_snapshot(frame: &[u8]) -> Result<&str, String> {
-    if frame.len() > MAX_FRAME_BYTES {
-        return Err("source frame exceeds supported byte limit".into());
-    }
-    if !frame.starts_with(FRAME_MAGIC) {
-        return Err("source frame has an unsupported header".into());
-    }
-    let mut pos = FRAME_MAGIC.len();
-    let count = usize::try_from(u64_at(frame, &mut pos)?)
-        .map_err(|_| "source frame file count is too large")?;
-    if count == 0 || count > MAX_FRAME_FILES {
-        return Err("source frame file count is outside supported limits".into());
-    }
-    let mut previous: Option<&[u8]> = None;
-    let mut found = None;
-    let mut total_content = 0usize;
-    let mut total_paths = 0usize;
-    for _ in 0..count {
-        let path_len = usize::try_from(u64_at(frame, &mut pos)?)
-            .map_err(|_| "source frame path length is too large")?;
-        if path_len > MAX_FRAME_PATH_BYTES {
-            return Err("source frame path exceeds supported length".into());
-        }
-        total_paths = total_paths
-            .checked_add(path_len)
-            .ok_or("source frame path size overflow")?;
-        if total_paths > MAX_SOURCE_TREE_BYTES {
-            return Err("source frame exceeds aggregate path limit".into());
-        }
-        let path_end = pos
-            .checked_add(path_len)
-            .ok_or("source frame offset overflow")?;
-        let path = frame
-            .get(pos..path_end)
-            .ok_or("truncated source frame path")?;
-        pos = path_end;
-        let path_text = std::str::from_utf8(path).map_err(|_| "source frame path is not UTF-8")?;
-        if path_text.is_empty()
-            || path_text.starts_with('/')
-            || path_text.contains('\\')
-            || path_text.contains(':')
-            || path_text
-                .split('/')
-                .any(|part| part.is_empty() || part == "." || part == "..")
-            || !path_text.ends_with(".rs")
-        {
-            return Err("source frame contains an invalid Rust source path".into());
-        }
-        if previous.is_some_and(|old| old >= path) {
-            return Err("source frame paths are not strictly sorted and unique".into());
-        }
-        previous = Some(path);
-        let content_len = usize::try_from(u64_at(frame, &mut pos)?)
-            .map_err(|_| "source frame content length is too large")?;
-        if content_len > MAX_SOURCE_FILE_BYTES {
-            return Err("source frame contains an oversized Rust file".into());
-        }
-        total_content = total_content
-            .checked_add(content_len)
-            .ok_or("source frame content size overflow")?;
-        if total_content > MAX_SOURCE_TREE_BYTES {
-            return Err("source frame exceeds aggregate content limit".into());
-        }
-        let content_end = pos
-            .checked_add(content_len)
-            .ok_or("source frame offset overflow")?;
-        let content = frame
-            .get(pos..content_end)
-            .ok_or("truncated source frame content")?;
-        pos = content_end;
-        if path == b"lib.rs" {
-            found = Some(content);
-        }
-    }
-    if pos != frame.len() {
-        return Err("source frame has trailing bytes".into());
-    }
-    let bytes = found.ok_or("source frame has no crate-root lib.rs")?;
+    let snapshot = parse_warrant_source_frame(frame)?;
+    let bytes = snapshot
+        .files
+        .iter()
+        .find(|file| file.path == "lib.rs")
+        .map(|file| file.contents)
+        .ok_or("source frame has no crate-root lib.rs")?;
     std::str::from_utf8(bytes).map_err(|_| "crate-root lib.rs is not UTF-8".into())
 }
 
@@ -492,12 +409,38 @@ pub fn reproduce_refusal_from_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source_frame::parse_warrant_source_frame;
     use coding_adventures_test_bootstrap::manifest::frame_sources;
 
     const CARGO: &[u8] = b"[package]\nname='probe'\nversion='0.1.0'\nedition='2021'\n";
     fn frame(source: &str) -> Vec<u8> {
         frame_sources(&[("lib.rs".into(), source.as_bytes().to_vec())])
     }
+
+    #[test]
+    fn generic_snapshot_allows_empty_tree_and_borrows_exact_records() {
+        let empty = frame_sources(&[]);
+        assert!(parse_warrant_source_frame(&empty).unwrap().files.is_empty());
+        assert!(crate_root_source_from_snapshot(&empty).is_err());
+
+        let bytes = frame_sources(&[("nested/state.rs".into(), b"pub struct S;".to_vec())]);
+        let parsed = parse_warrant_source_frame(&bytes).unwrap();
+        assert_eq!(parsed.files.len(), 1);
+        assert_eq!(parsed.files[0].path, "nested/state.rs");
+        assert_eq!(parsed.files[0].contents, b"pub struct S;");
+    }
+
+    #[test]
+    fn generic_snapshot_rejects_nonportable_paths() {
+        for path in ["C:/drive.rs", "dir\\name.rs", "../escape.rs", "a//b.rs"] {
+            let bytes = frame_sources(&[(path.into(), b"".to_vec())]);
+            assert!(
+                parse_warrant_source_frame(&bytes).is_err(),
+                "accepted {path:?}"
+            );
+        }
+    }
+
     fn selected(source: &str) -> Result<String, String> {
         direct_export(source, "run")
     }
