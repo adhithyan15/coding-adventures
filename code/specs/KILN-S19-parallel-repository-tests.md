@@ -9,10 +9,11 @@ dropping repository coverage, combining assertions, caching repository reads, or
 substituting a synthetic package inventory. S18 profiled the complete legacy Go
 module on Linux at `e4d48eacf1cc78bed98fcad766d948b9fe3235d9` with Go 1.26.1,
 `GOMAXPROCS=4`, and the ordinary `go test -timeout=15m -count=1 -json ./...`
-command. The attempt with the required PowerShell path present passed all 1,783
-test events (1,783 pass, 0 fail, 2 Windows-only skips) in 76.926 seconds of
-subprocess wall time. It is a warm/mixed compile-cache Linux observation, not a
-cold build or a Windows/macOS timing claim.
+command. The attempt with the required PowerShell path present had 1,785
+terminal test outcomes: 1,783 passed, 0 failed, and 2 Windows-only tests were
+skipped, in 76.926 seconds of subprocess wall time. It is a warm/mixed
+compile-cache Linux observation, not a cold build or a Windows/macOS timing
+claim.
 
 The largest observed tests were:
 
@@ -59,21 +60,21 @@ Before timing, run the focused race check against the two candidates and the
 snapshot isolation test, using the real checkout:
 
 ```sh
-go test -race -count=1 -parallel=2 -run '^(TestDSPFiltersBootstrapChangesSelectTheirConsumers|TestTwigHistoricalWebHTTP09SourceAndVectorsAreExactInputs|TestRepositoryTriggerSnapshotReturnsIsolatedCopies)$' .
+go test -race -count=2 -parallel=2 -shuffle=20261130 -run '^(TestDSPFiltersBootstrapChangesSelectTheirConsumers|TestTwigHistoricalWebHTTP09SourceAndVectorsAreExactInputs|TestRepositoryTriggerSnapshotReturnsIsolatedCopies)$' .
 ```
 
 Also run this focused scheduling probe and retain its stdout, JSON events, and
 shuffle seed:
 
 ```sh
-go test -count=2 -parallel=2 -shuffle=on -json -run '^(TestDSPFiltersBootstrapChangesSelectTheirConsumers|TestTwigHistoricalWebHTTP09SourceAndVectorsAreExactInputs)$' .
+go test -count=2 -parallel=2 -shuffle=20261130 -json -run '^(TestDSPFiltersBootstrapChangesSelectTheirConsumers|TestTwigHistoricalWebHTTP09SourceAndVectorsAreExactInputs)$' .
 ```
 
 Verify from the events that both tests execute twice, that the parallel tests
 pause and resume as expected, and that their running intervals overlap. Run
-the same focused probe with `-count=1 -parallel=1 -shuffle=off` to confirm both
-tests and results under the serial scheduler. These probes are safety evidence,
-not performance measurements.
+the same focused probe with `-count=1 -parallel=1 -shuffle=20261130` to confirm
+both tests and results under the serial scheduler. These probes are safety
+evidence, not performance measurements.
 
 If the race check fails, either probe omits a candidate, their JSON events do
 not show actual overlap at `-parallel=2`, or any test outcome changes, stop and
@@ -113,12 +114,15 @@ memory current/peak and OOM event deltas where available, and all artifacts
 under `/tmp/kiln-s19-parallel-repo-tests/`. Do not purge caches between arms,
 change heap/worker settings, or remove generated test behavior.
 
-For every arm, compare the exact package and test event inventories, outcomes,
-skip names and skip reasons against the other arms. Require zero failures,
-zero missing/extra events, and unchanged package outcomes. Confirm from JSON
-timestamps that the two candidate tests overlap in B. Record each arm's
-whole-module wall time; do not substitute the two test durations or sum package
-times for the module's elapsed time.
+For every arm, compare normalized terminal outcomes: the multiset of package
+and test names with pass/fail/skip status, exact skip reasons, and final package
+outcomes. Require zero failures, zero missing/extra terminal outcomes, and
+unchanged package outcomes. Do not compare raw JSON event counts: `pause`,
+`cont`, elapsed-time, and output events can intentionally differ when these
+tests run concurrently. Separately confirm from JSON timestamps that the two
+candidate tests overlap in B. Record each arm's whole-module wall time; do not
+substitute the two test durations or sum package times for the module's elapsed
+time.
 
 ## 5. Decision rule and limits
 
