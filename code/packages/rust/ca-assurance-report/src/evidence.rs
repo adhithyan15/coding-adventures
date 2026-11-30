@@ -41,7 +41,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use coding_adventures_sha256::sha256_hex;
-use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
+use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, EvidenceBindingFile};
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{
     classify_claims, find_operation_in_expr, ClaimKind,
@@ -49,11 +49,15 @@ use coding_adventures_warrant_grammar::codegen::{
 use coding_adventures_warrant_grammar::evidence::state_roles::{
     derive_checked_state_roles, CheckedStateRole, CheckedStateRolePlan, EvidenceSourceContext,
 };
+use coding_adventures_warrant_grammar::evidence::{
+    plan_evidence_registrations, EvidenceOptions, EvidenceRegistrationPlan, RegistrationCredit,
+};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
     parse_document, Declaration, ParserLimits, WarrantFile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
+use coding_adventures_warrant_ir::source_frame::parse_warrant_source_frame;
 
 use crate::assumptions::{
     check_assumptions, derive_claim_assumptions, op_claim_kinds, remaining_by_layer,
@@ -110,6 +114,127 @@ pub struct TestEntry {
     /// Present only in the source-derived mixed WX-H/WX-G profile. `Some([])`
     /// is distinct from a missing field and means no monitored op was callable.
     pub operation_observations: Option<Vec<OperationObservation>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ParsedTestEntries {
+    tests: Vec<TestEntry>,
+    state_role_observations: BTreeMap<String, Option<Vec<StateRoleObservation>>>,
+}
+
+/// Parse test rows from one already parsed manifest. The full Evidence loader
+/// and the bounded host-snapshot API share this path so absent observation
+/// arrays and count-field rules cannot drift between their validators.
+fn parse_test_entries(
+    manifest: &JsonValue,
+    seen: &mut BTreeSet<String>,
+    pinned: &mut BTreeMap<String, BTreeMap<String, String>>,
+) -> Result<ParsedTestEntries, EvidenceError> {
+    let rows = manifest
+        .get("tests")
+        .and_then(JsonValue::as_array)
+        .ok_or_else(|| EvidenceError("test manifest has no tests".into()))?;
+    let mut parsed_entries = ParsedTestEntries::default();
+    for t in rows {
+        let what = "test manifest";
+        if t.get("operation_observations").is_some() || t.get("state_role_observations").is_some() {
+            let raw_id = t
+                .get("id")
+                .and_then(JsonValue::as_str)
+                .ok_or_else(|| EvidenceError("test manifest: `id` must be a string".into()))?;
+            if raw_id.len() > MAX_OBSERVATION_TEST_ID_BYTES {
+                return err(format!(
+                    "test manifest observation id exceeds the {MAX_OBSERVATION_TEST_ID_BYTES}-byte generated-id limit"
+                ));
+            }
+        }
+        let id = req_text(t, "id", what)?;
+        claim_id(seen, &id, what)?;
+        record_pinned(t, &id, pinned)?;
+        let kind = req_text(t, "kind", what)?;
+        let op = if kind == "lemma" {
+            req_text(t, "op", what)?
+        } else {
+            text(t, "op")
+        };
+        let required_lemma_count = |field| {
+            if kind == "lemma" {
+                req_num(t, field, &format!("{what} lemma `{id}`"))
+            } else {
+                num(t, field)
+            }
+        };
+        let cases = required_lemma_count("cases")?;
+        let discarded = required_lemma_count("discarded")?;
+        let admitted = required_lemma_count("admitted")?;
+        let operation_observations = match t.get("operation_observations") {
+            None => None,
+            Some(value) => {
+                let rows = value
+                    .as_array()
+                    .filter(|rows| rows.len() <= 4096)
+                    .ok_or_else(|| EvidenceError(format!(
+                        "test manifest `{id}` operation_observations must be an array of at most 4096 rows"
+                    )))?;
+                let mut parsed = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let mut observation = crate::report::observation_from_json(row, false)
+                        .map_err(|e| {
+                            EvidenceError(format!(
+                                "test manifest `{id}` operation observation: {e}"
+                            ))
+                        })?;
+                    observation.test_id = id.clone();
+                    parsed.push(observation);
+                }
+                Some(parsed)
+            }
+        };
+        let state_role_observations = match t.get("state_role_observations") {
+            None => None,
+            Some(value) => {
+                let rows = value
+                    .as_array()
+                    .filter(|rows| rows.len() <= 4096)
+                    .ok_or_else(|| EvidenceError(format!(
+                        "test manifest `{id}` state_role_observations must be an array of at most 4096 rows"
+                    )))?;
+                let mut parsed = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let mut observation = crate::report::state_role_observation_from_json(
+                        row, false,
+                    )
+                    .map_err(|e| {
+                        EvidenceError(format!("test manifest `{id}` state role observation: {e}"))
+                    })?;
+                    observation.test_id = id.clone();
+                    parsed.push(observation);
+                }
+                Some(parsed)
+            }
+        };
+        parsed_entries
+            .state_role_observations
+            .insert(id.clone(), state_role_observations);
+        parsed_entries.tests.push(TestEntry {
+            id,
+            kind,
+            op,
+            claim: text(t, "claim"),
+            verdict: req_text(t, "verdict", what)?,
+            cases,
+            discarded,
+            unreachable_by_type: num(t, "unreachable_by_type")?,
+            iterations: num(t, "iterations")?,
+            admitted,
+            equal_cases: num(t, "equal_cases")?,
+            caught_by: text(t, "caught_by"),
+            max_observed_heap: opt_num(t, "max_observed_heap")?,
+            bound_at_max: opt_num(t, "bound_at_max")?,
+            operation_observations,
+        });
+    }
+    Ok(parsed_entries)
 }
 
 #[derive(Clone, Debug)]
@@ -311,6 +436,130 @@ pub struct Evidence {
     pub pinned: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+/// Caller-trusted expectations for the exact files represented by one host
+/// snapshot. These are comparison inputs, not signatures or proof of who ran
+/// the tests.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HostSnapshotExpectations<'a> {
+    pub spec_sha256: Option<&'a str>,
+    pub bindings_sha256: Option<&'a str>,
+    pub source_frame_sha256: Option<&'a str>,
+    pub test_manifest_sha256: Option<&'a str>,
+}
+
+/// Exact bounded bytes for the small host-evidence API. The package identity
+/// and logical Warrant path are supplied by the trusted caller; no path is
+/// selected by JSON. This API currently supports the lexical identity profile
+/// `rust/<package-directory>` where replacing `-` with `_` yields the
+/// `evidence.bindings` manifest package name. It does not resolve aliases from
+/// Cargo metadata. Filesystem adapters must obtain these snapshots with the
+/// repository's checked path readers before constructing this value.
+#[derive(Clone, Copy, Debug)]
+pub struct HostSnapshotInput<'a> {
+    pub package_id: &'a str,
+    pub expected_spec_path: &'a str,
+    pub spec_bytes: &'a [u8],
+    pub bindings_bytes: Option<&'a [u8]>,
+    pub source_frame: &'a [u8],
+    pub test_manifest: &'a [u8],
+    pub expected: HostSnapshotExpectations<'a>,
+}
+
+/// One source-registered point from a validated host run. Fields are private
+/// so consumers cannot turn a constructed row into a validated point.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidatedHostPoint {
+    id: String,
+    kind: String,
+    claim: String,
+    op: String,
+    verdict: String,
+    calls: Vec<String>,
+    credit: RegistrationCredit,
+}
+
+impl ValidatedHostPoint {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn kind(&self) -> &str {
+        &self.kind
+    }
+    pub fn claim(&self) -> &str {
+        &self.claim
+    }
+    pub fn op(&self) -> &str {
+        &self.op
+    }
+    pub fn verdict(&self) -> &str {
+        &self.verdict
+    }
+    pub fn calls(&self) -> &[String] {
+        &self.calls
+    }
+    pub fn registration_credit(&self) -> RegistrationCredit {
+        self.credit
+    }
+}
+
+/// An opaque, internally consistent view of one exact host evidence
+/// snapshot. Its digest identifies the supplied bytes; it does not attest that
+/// a test process executed them.
+#[derive(Clone, Debug)]
+pub struct ValidatedHostRun {
+    package_id: String,
+    spec_path: String,
+    spec_sha256: String,
+    bindings_sha256: Option<String>,
+    source_frame_sha256: String,
+    test_manifest_sha256: String,
+    fingerprint: String,
+    points: Option<Vec<ValidatedHostPoint>>,
+    operation_observations: Option<Vec<OperationObservation>>,
+    state_role_observations: Option<Vec<StateRoleObservation>>,
+    state_role_summaries: Option<Vec<crate::report::StateRoleSummary>>,
+}
+
+impl ValidatedHostRun {
+    pub fn package_id(&self) -> &str {
+        &self.package_id
+    }
+    pub fn spec_path(&self) -> &str {
+        &self.spec_path
+    }
+    pub fn spec_sha256(&self) -> &str {
+        &self.spec_sha256
+    }
+    pub fn bindings_sha256(&self) -> Option<&str> {
+        self.bindings_sha256.as_deref()
+    }
+    pub fn source_frame_sha256(&self) -> &str {
+        &self.source_frame_sha256
+    }
+    pub fn test_manifest_sha256(&self) -> &str {
+        &self.test_manifest_sha256
+    }
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+    /// `None` means no authoritative registration plan could be reconstructed
+    /// (legacy bindings absent); it is not an empty passing roster.
+    pub fn points(&self) -> Option<&[ValidatedHostPoint]> {
+        self.points.as_deref()
+    }
+    /// `None` means the producer profile did not activate this telemetry.
+    pub fn operation_observations(&self) -> Option<&[OperationObservation]> {
+        self.operation_observations.as_deref()
+    }
+    /// `None` means no checked by-value roles were declared.
+    pub fn state_role_observations(&self) -> Option<&[StateRoleObservation]> {
+        self.state_role_observations.as_deref()
+    }
+    pub fn state_role_summaries(&self) -> Option<&[crate::report::StateRoleSummary]> {
+        self.state_role_summaries.as_deref()
+    }
+}
+
 /// Read `path` as bytes, refusing anything larger than `cap`.  The limit is
 /// enforced on the bytes actually read (`take(cap + 1)`), not on a metadata
 /// length that could change between the check and the read.
@@ -339,11 +588,23 @@ fn parse(path: &Path) -> Result<JsonValue, EvidenceError> {
 /// digest always describes what was read (no second read can differ).
 fn parse_with_digest(path: &Path) -> Result<(JsonValue, String), EvidenceError> {
     let bytes = read_capped(path, MAX_MANIFEST_BYTES)?;
-    let digest = sha256_hex(&bytes);
-    let text = String::from_utf8(bytes)
-        .map_err(|_| EvidenceError(format!("{} is not UTF-8", path.display())))?;
-    let v = JsonValue::parse(&text)
-        .map_err(|e| EvidenceError(format!("{} is not valid JSON: {e}", path.display())))?;
+    parse_json_snapshot(&path.display().to_string(), &bytes)
+}
+
+/// Parse an exact in-memory JSON snapshot and hash the same bytes. The host
+/// validator uses this path so parsed content and its fingerprint cannot come
+/// from separate reads.
+fn parse_json_snapshot(label: &str, bytes: &[u8]) -> Result<(JsonValue, String), EvidenceError> {
+    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return err(format!(
+            "{label} is larger than the {MAX_MANIFEST_BYTES}-byte limit"
+        ));
+    }
+    let digest = sha256_hex(bytes);
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| EvidenceError(format!("{label} is not UTF-8")))?;
+    let v = JsonValue::parse(text)
+        .map_err(|e| EvidenceError(format!("{label} is not valid JSON: {e}")))?;
     Ok((v, digest))
 }
 
@@ -451,7 +712,35 @@ fn schema(v: &JsonValue, want: &str, path: &Path) -> Result<(), EvidenceError> {
 
 fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, EvidenceError> {
     let source = read_capped(path, MAX_MANIFEST_BYTES)?;
-    let doc = SourceDocument::admit(&source, SourceLimits::default())
+    load_spec_bytes(&source, binding_bytes)
+}
+
+fn load_spec_bytes(
+    source: &[u8],
+    binding_bytes: Option<&[u8]>,
+) -> Result<SpecFacts, EvidenceError> {
+    load_spec_bytes_inner(source, binding_bytes, None)
+}
+
+fn load_spec_bytes_with_checked_roles(
+    source: &[u8],
+    binding_bytes: Option<&[u8]>,
+    role_plan: Option<CheckedStateRolePlan>,
+) -> Result<SpecFacts, EvidenceError> {
+    load_spec_bytes_inner(source, binding_bytes, Some(role_plan))
+}
+
+fn load_spec_bytes_inner(
+    source: &[u8],
+    binding_bytes: Option<&[u8]>,
+    checked_roles: Option<Option<CheckedStateRolePlan>>,
+) -> Result<SpecFacts, EvidenceError> {
+    if source.len() as u64 > MAX_MANIFEST_BYTES {
+        return err(format!(
+            "Warrant snapshot exceeds the {MAX_MANIFEST_BYTES}-byte limit"
+        ));
+    }
+    let doc = SourceDocument::admit(source, SourceLimits::default())
         .map_err(|e| EvidenceError(format!("spec admission: {e:?}")))?;
     let layout = capture_layout(&doc, LayoutLimits::default())
         .map_err(|e| EvidenceError(format!("spec layout: {e:?}")))?;
@@ -461,7 +750,7 @@ fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, Evi
         check_warrant(&file).map_err(|e| EvidenceError(format!("spec typecheck: {e:?}")))?;
     let mut facts = SpecFacts {
         module: file.name.to_string(),
-        sha256: sha256_hex(&source),
+        sha256: sha256_hex(source),
         ..SpecFacts::default()
     };
     if let Some(binding_bytes) = binding_bytes {
@@ -470,17 +759,29 @@ fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, Evi
         let bindings = parse_evidence_bindings(binding_text)
             .map_err(|e| EvidenceError(format!("evidence.bindings: {e}")))?;
         if !bindings.state_roles.is_empty() {
-            let plan = derive_checked_state_roles(
-                &file,
-                &checked,
-                &bindings,
-                EvidenceSourceContext {
-                    warrant: &doc,
-                    bindings: binding_bytes,
-                },
-                &facts.sha256,
-            )
-            .map_err(|e| EvidenceError(format!("checked by-value roles: {e}")))?;
+            let plan = match checked_roles {
+                Some(Some(plan)) => plan,
+                Some(None) => {
+                    return err("source-checked planner omitted declared state roles");
+                }
+                None => derive_checked_state_roles(
+                    &file,
+                    &checked,
+                    &bindings,
+                    EvidenceSourceContext {
+                        warrant: &doc,
+                        bindings: binding_bytes,
+                    },
+                    &facts.sha256,
+                )
+                .map_err(|e| EvidenceError(format!("checked by-value roles: {e}")))?,
+            };
+            if plan.roles.is_empty()
+                || plan.spec_sha256 != facts.sha256
+                || plan.bindings_sha256 != sha256_hex(binding_bytes)
+            {
+                return err("source-checked role plan identity does not match exact inputs");
+            }
             if plan.roles.len() > crate::report::MAX_REPORT_LIST {
                 return err(format!(
                     "checked by-value role count exceeds the {}-row report limit",
@@ -488,6 +789,8 @@ fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, Evi
                 ));
             }
             facts.state_roles = Some(plan);
+        } else if checked_roles.is_some_and(|roles| roles.is_some()) {
+            return err("source-checked planner returned roles absent from exact bindings");
         }
     }
     let op_names: BTreeSet<&str> = file
@@ -588,6 +891,449 @@ fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, Evi
         }
     }
     Ok(facts)
+}
+
+/// Validate one immutable host-evidence snapshot without loading the full
+/// assurance sidecars. This returns only source-registered points and the
+/// bounded diagnostics described by the supplied manifest; it does not
+/// authenticate execution or publish assurance strength.
+pub fn validate_host_snapshot(
+    input: HostSnapshotInput<'_>,
+) -> Result<ValidatedHostRun, EvidenceError> {
+    let package_name = input
+        .package_id
+        .strip_prefix("rust/")
+        .filter(|name| {
+            !name.is_empty()
+                && name.len() <= 255
+                && !name.contains('/')
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        })
+        .ok_or_else(|| EvidenceError("host package identity must be rust/<package>".into()))?;
+    let canonical_spec_path = format!("code/specs/{package_name}.warrant");
+    if input.expected_spec_path != canonical_spec_path {
+        return err("host logical spec path is not the canonical package assembly");
+    }
+    if input.spec_bytes.len() as u64 > MAX_MANIFEST_BYTES
+        || input
+            .bindings_bytes
+            .is_some_and(|b| b.len() as u64 > MAX_MANIFEST_BYTES)
+    {
+        return err("host spec or bindings snapshot exceeds the 16 MiB limit");
+    }
+    let (manifest, manifest_sha256) =
+        parse_json_snapshot("host test manifest", input.test_manifest)?;
+    schema(
+        &manifest,
+        "warrant-test-evidence-v1",
+        Path::new("host test manifest"),
+    )?;
+    if manifest.get("state_role_summaries").is_some()
+        || manifest.get("operation_summaries").is_some()
+    {
+        return err("host manifest may not supply derived summaries");
+    }
+    let (source_sha256, spec_sha256, bindings_sha256) = (
+        sha256_hex(input.source_frame),
+        sha256_hex(input.spec_bytes),
+        input.bindings_bytes.map(sha256_hex),
+    );
+    let source_tree = parse_warrant_source_frame(input.source_frame)
+        .map_err(|e| EvidenceError(format!("host source frame: {e}")))?;
+    // Keep the validated parse live through this check so malformed framing
+    // cannot be reduced to a digest-only identity.
+    let _validated_source_file_count = source_tree.files.len();
+
+    for (name, got, expected) in [
+        ("spec", spec_sha256.as_str(), input.expected.spec_sha256),
+        (
+            "source frame",
+            source_sha256.as_str(),
+            input.expected.source_frame_sha256,
+        ),
+        (
+            "test manifest",
+            manifest_sha256.as_str(),
+            input.expected.test_manifest_sha256,
+        ),
+    ] {
+        if expected.is_some_and(|want| !is_sha256(want)) {
+            return err(format!("trusted host {name} digest is malformed"));
+        }
+        if expected.is_some_and(|want| want != got) {
+            return err(format!(
+                "host {name} digest does not match trusted expectation"
+            ));
+        }
+    }
+    match (bindings_sha256.as_deref(), input.expected.bindings_sha256) {
+        (Some(_), Some(expected)) if !is_sha256(expected) => {
+            return err("trusted host bindings digest is malformed");
+        }
+        (Some(got), Some(expected)) if got != expected => {
+            return err("host bindings digest does not match trusted expectation");
+        }
+        (None, Some(_)) => return err("trusted bindings digest supplied without bindings bytes"),
+        _ => {}
+    }
+
+    let spec_path = req_text(&manifest, "spec", "host test manifest")?;
+    if spec_path != input.expected_spec_path
+        || !portable_logical_spec_path(input.expected_spec_path)
+    {
+        return err("host manifest does not name the caller-trusted logical Warrant path");
+    }
+    if req_text(&manifest, "spec_sha256", "host test manifest")? != spec_sha256 {
+        return err("host test manifest spec_sha256 does not match the exact Warrant snapshot");
+    }
+    if req_text(&manifest, "source_sha256", "host test manifest")? != source_sha256 {
+        return err("host test manifest source_sha256 does not match the exact source frame");
+    }
+    let manifest_module = req_text(&manifest, "module", "host test manifest")?;
+    let plan = match input.bindings_bytes {
+        Some(raw_bindings) => Some(host_registration_plan(
+            input.package_id,
+            input.expected_spec_path,
+            input.spec_bytes,
+            raw_bindings,
+        )?),
+        None => None,
+    };
+    let spec = if let Some(plan) = &plan {
+        load_spec_bytes_with_checked_roles(
+            input.spec_bytes,
+            input.bindings_bytes,
+            plan.state_role_plan().cloned(),
+        )?
+    } else {
+        load_spec_bytes(input.spec_bytes, input.bindings_bytes)?
+    };
+    if manifest_module != spec.module {
+        return err("host test manifest module does not match the checked Warrant module");
+    }
+
+    let mut seen = BTreeSet::new();
+    let mut pinned = BTreeMap::new();
+    let parsed = parse_test_entries(&manifest, &mut seen, &mut pinned)?;
+    if let Some(plan) = &plan {
+        validate_host_registration_details(&manifest, plan)?;
+    }
+    check_mixed_observations(&spec, &parsed.tests)?;
+    check_state_role_observations(
+        &spec,
+        &parsed.tests,
+        &parsed.state_role_observations,
+        mixed_observation_profile(&spec),
+    )?;
+
+    let state_role_bindings_sha256 = opt_sha256(
+        &manifest,
+        "state_role_bindings_sha256",
+        "host test manifest",
+    )?;
+    let derived_bindings_sha256 = spec
+        .state_roles
+        .as_ref()
+        .map(|plan| plan.bindings_sha256.as_str());
+    if state_role_bindings_sha256.as_deref() != derived_bindings_sha256 {
+        return err("host state_role_bindings_sha256 does not match checked raw bindings");
+    }
+
+    let points = if let Some(plan) = &plan {
+        if parsed.tests.len() != plan.registrations().len() {
+            return err(format!(
+                "host test manifest has {} rows; source registration plan requires {}",
+                parsed.tests.len(),
+                plan.registrations().len()
+            ));
+        }
+        let mut points = Vec::with_capacity(parsed.tests.len());
+        for (test, registration) in parsed.tests.iter().zip(plan.registrations()) {
+            if test.id != registration.id()
+                || test.kind != registration.kind()
+                || test.claim != registration.claim()
+                || test.op != registration.op()
+            {
+                return err(format!(
+                    "host test row `{}` does not match its source registration",
+                    test.id
+                ));
+            }
+            if test.verdict != "pass" && test.verdict != "fail" {
+                return err(format!("host test row `{}` has invalid verdict", test.id));
+            }
+            if test.kind == "example" && test.cases != 1 {
+                return err(format!(
+                    "host example `{}` must record its single registered case",
+                    test.id
+                ));
+            }
+            let calls = plan
+                .source_calls(registration)
+                .ok_or_else(|| EvidenceError("registration plan has an invalid call set".into()))?
+                .iter()
+                .map(|index| {
+                    plan.operation_names()
+                        .get(*index as usize)
+                        .cloned()
+                        .ok_or_else(|| {
+                            EvidenceError("registration plan has an invalid call index".into())
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            points.push(ValidatedHostPoint {
+                id: test.id.clone(),
+                kind: test.kind.clone(),
+                claim: test.claim.clone(),
+                op: test.op.clone(),
+                verdict: test.verdict.clone(),
+                calls,
+                credit: registration.credit(),
+            });
+        }
+        Some(points)
+    } else {
+        // Legacy manifests without bindings have no authoritative selector for
+        // registered controls or generated profile options. They are retained
+        // as NoRoles metadata only, never exposed as validated points.
+        None
+    };
+
+    let operation_observations = if points.is_some() {
+        if !mixed_observation_profile(&spec) {
+            None
+        } else {
+            let mut rows: Vec<_> = parsed
+                .tests
+                .iter()
+                .filter_map(|test| test.operation_observations.as_ref())
+                .flat_map(|rows| rows.iter().cloned())
+                .collect();
+            rows.sort_by(|a, b| a.test_id.cmp(&b.test_id));
+            Some(rows)
+        }
+    } else {
+        None
+    };
+    let (state_role_observations, state_role_summaries) = if points.is_some() {
+        if let Some(role_plan) = &spec.state_roles {
+            let mut observations: Vec<_> = parsed
+                .state_role_observations
+                .values()
+                .filter_map(Option::as_ref)
+                .flat_map(|rows| rows.iter().cloned())
+                .collect();
+            observations.sort_by(|a, b| a.test_id.cmp(&b.test_id));
+            let by_test = parsed
+                .state_role_observations
+                .iter()
+                .filter_map(|(id, rows)| rows.as_ref().map(|rows| (id.clone(), rows.clone())))
+                .collect();
+            let summaries = role_plan
+                .roles
+                .iter()
+                .map(|role| derive_state_role_summary(role, &parsed.tests, &by_test, &spec.module))
+                .collect();
+            (Some(observations), Some(summaries))
+        } else {
+            (None, None)
+        }
+    } else {
+        (None, None)
+    };
+
+    let fingerprint = host_snapshot_fingerprint(
+        input.package_id,
+        input.expected_spec_path,
+        &spec_sha256,
+        bindings_sha256.as_deref(),
+        &source_sha256,
+        &manifest_sha256,
+    );
+    Ok(ValidatedHostRun {
+        package_id: input.package_id.to_string(),
+        spec_path: input.expected_spec_path.to_string(),
+        spec_sha256,
+        bindings_sha256,
+        source_frame_sha256: source_sha256,
+        test_manifest_sha256: manifest_sha256,
+        fingerprint,
+        points,
+        operation_observations,
+        state_role_observations,
+        state_role_summaries,
+    })
+}
+
+fn portable_logical_spec_path(path: &str) -> bool {
+    path.len() <= 16 * 1024
+        && path.starts_with("code/specs/")
+        && path.ends_with(".warrant")
+        && !path.contains('\\')
+        && !path.contains(':')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn host_registration_plan(
+    package_id: &str,
+    expected_spec_path: &str,
+    spec_bytes: &[u8],
+    raw_bindings: &[u8],
+) -> Result<EvidenceRegistrationPlan, EvidenceError> {
+    let warrant = SourceDocument::admit(spec_bytes, SourceLimits::default())
+        .map_err(|e| EvidenceError(format!("spec admission: {e:?}")))?;
+    let layout = capture_layout(&warrant, LayoutLimits::default())
+        .map_err(|e| EvidenceError(format!("spec layout: {e:?}")))?;
+    let file: WarrantFile<'_> = parse_document(&layout, &warrant, ParserLimits::default())
+        .map_err(|e| EvidenceError(format!("spec parse: {e:?}")))?;
+    let checked =
+        check_warrant(&file).map_err(|e| EvidenceError(format!("spec typecheck: {e:?}")))?;
+    let raw_bindings_text = std::str::from_utf8(raw_bindings)
+        .map_err(|_| EvidenceError("evidence.bindings is not UTF-8".into()))?;
+    let bindings: EvidenceBindingFile = parse_evidence_bindings(raw_bindings_text)
+        .map_err(|e| EvidenceError(format!("evidence.bindings: {e}")))?;
+    let package_dir_name = package_id
+        .strip_prefix("rust/")
+        .ok_or_else(|| EvidenceError("host package identity must be rust/<package>".into()))?;
+    let rust_crate_name = package_dir_name.replace('-', "_");
+    if bindings.manifest.package != rust_crate_name {
+        return err("host package identity does not match parsed evidence.bindings");
+    }
+    if bindings.spec != expected_spec_path {
+        return err("host expected spec path does not match parsed evidence.bindings");
+    }
+    let options = EvidenceOptions {
+        package_crate: bindings.manifest.package.clone(),
+        spec_path: bindings.spec.clone(),
+        spec_sha256: sha256_hex(spec_bytes),
+        seed: bindings.seed,
+        property_cases: bindings.property_cases,
+        fuzz_iterations: bindings.fuzz_iterations,
+        negctl_fuzz_iterations: bindings.negctl_fuzz_iterations,
+        exhaustive_budget: bindings.exhaustive_budget,
+        arg_types: bindings.arg_types.clone(),
+        hosts: bindings.hosts.clone(),
+    };
+    plan_evidence_registrations(
+        &file,
+        &checked,
+        &bindings,
+        &options,
+        EvidenceSourceContext {
+            warrant: &warrant,
+            bindings: raw_bindings,
+        },
+    )
+    .map_err(|e| EvidenceError(format!("source registration plan: {e:?}")))
+}
+
+/// Validate registration metadata that the legacy `TestEntry` projection
+/// intentionally omits.  The writer records the selected fault and target on
+/// negative-control rows; keeping this check on the raw snapshot prevents a
+/// mutated or stripped control selector from being mistaken for the
+/// source-derived registration.
+fn validate_host_registration_details(
+    manifest: &JsonValue,
+    plan: &EvidenceRegistrationPlan,
+) -> Result<(), EvidenceError> {
+    let rows = manifest
+        .get("tests")
+        .and_then(JsonValue::as_array)
+        .ok_or_else(|| EvidenceError("host test manifest has no tests array".into()))?;
+    if rows.len() != plan.registrations().len() {
+        return err("host raw test rows do not match the source registration count");
+    }
+    for (row, registration) in rows.iter().zip(plan.registrations()) {
+        for (field, expected) in [
+            ("id", registration.id()),
+            ("kind", registration.kind()),
+            ("claim", registration.claim()),
+            ("op", registration.op()),
+        ] {
+            if row.get(field).and_then(JsonValue::as_str) != Some(expected) {
+                return err(format!(
+                    "host test row `{}` has missing or mismatched string `{field}`",
+                    registration.id()
+                ));
+            }
+        }
+        let fault = row.get("fault");
+        let target = row.get("target");
+        if registration.kind() == "negctl" {
+            let expected_fault = registration.fault().ok_or_else(|| {
+                EvidenceError("negative-control registration has no fault".into())
+            })?;
+            let expected_target = registration.control_target().ok_or_else(|| {
+                EvidenceError("negative-control registration has no target".into())
+            })?;
+            if fault.and_then(JsonValue::as_str) != Some(expected_fault)
+                || target.and_then(JsonValue::as_str) != Some(expected_target)
+            {
+                return err(format!(
+                    "host negative-control row `{}` does not match its source fault and target",
+                    registration.id()
+                ));
+            }
+        } else if registration.kind() == "driver" {
+            // The current driver writer does not emit these fields, but if a
+            // future wire revision includes them, they must still agree with
+            // the exact planned obligation.
+            if let Some(value) = fault {
+                if value.as_str() != registration.fault() {
+                    return err(format!(
+                        "host driver row `{}` has a fault outside its source registration",
+                        registration.id()
+                    ));
+                }
+            }
+            if let Some(value) = target {
+                if value.as_str() != registration.control_target() {
+                    return err(format!(
+                        "host driver row `{}` has a target outside its source registration",
+                        registration.id()
+                    ));
+                }
+            }
+        } else if fault.is_some() || target.is_some() {
+            return err(format!(
+                "host non-control row `{}` has unexpected fault or target metadata",
+                registration.id()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn host_snapshot_fingerprint(
+    package_id: &str,
+    spec_path: &str,
+    spec_sha256: &str,
+    bindings_sha256: Option<&str>,
+    source_sha256: &str,
+    manifest_sha256: &str,
+) -> String {
+    let fields = [
+        package_id,
+        spec_path,
+        spec_sha256,
+        bindings_sha256.unwrap_or(""),
+        source_sha256,
+        manifest_sha256,
+    ];
+    let mut bytes = b"ca-host-run-v1\0".to_vec();
+    for field in fields {
+        bytes.extend_from_slice(&(field.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(field.as_bytes());
+    }
+    sha256_hex(&bytes)
 }
 
 fn mixed_observation_profile(spec: &SpecFacts) -> bool {
@@ -2155,113 +2901,9 @@ impl Evidence {
         schema(&tv, "warrant-test-evidence-v1", &tpath)?;
         let state_role_bindings_sha256 =
             opt_sha256(&tv, "state_role_bindings_sha256", "test manifest")?;
-        let mut tests = Vec::new();
-        let mut state_role_test_observations = BTreeMap::new();
-        for t in tv
-            .get("tests")
-            .and_then(|x| x.as_array())
-            .ok_or_else(|| EvidenceError("test manifest has no tests".into()))?
-        {
-            let what = "test manifest";
-            if t.get("operation_observations").is_some()
-                || t.get("state_role_observations").is_some()
-            {
-                let raw_id = t
-                    .get("id")
-                    .and_then(JsonValue::as_str)
-                    .ok_or_else(|| EvidenceError("test manifest: `id` must be a string".into()))?;
-                if raw_id.len() > MAX_OBSERVATION_TEST_ID_BYTES {
-                    return err(format!(
-                        "test manifest observation id exceeds the {MAX_OBSERVATION_TEST_ID_BYTES}-byte generated-id limit"
-                    ));
-                }
-            }
-            let id = req_text(t, "id", what)?;
-            claim_id(&mut seen, &id, what)?;
-            record_pinned(t, &id, &mut pinned)?;
-            let kind = req_text(t, "kind", what)?;
-            let op = if kind == "lemma" {
-                req_text(t, "op", what)?
-            } else {
-                text(t, "op")
-            };
-            let required_lemma_count = |field| {
-                if kind == "lemma" {
-                    req_num(t, field, &format!("{what} lemma `{id}`"))
-                } else {
-                    num(t, field)
-                }
-            };
-            let cases = required_lemma_count("cases")?;
-            let discarded = required_lemma_count("discarded")?;
-            let admitted = required_lemma_count("admitted")?;
-            let operation_observations = match t.get("operation_observations") {
-                None => None,
-                Some(value) => {
-                    let rows = value
-                        .as_array()
-                        .filter(|rows| rows.len() <= 4096)
-                        .ok_or_else(|| EvidenceError(format!(
-                            "test manifest `{id}` operation_observations must be an array of at most 4096 rows"
-                        )))?;
-                    let mut parsed = Vec::with_capacity(rows.len());
-                    for row in rows {
-                        let mut observation = crate::report::observation_from_json(row, false)
-                            .map_err(|e| {
-                                EvidenceError(format!(
-                                    "test manifest `{id}` operation observation: {e}"
-                                ))
-                            })?;
-                        observation.test_id = id.clone();
-                        parsed.push(observation);
-                    }
-                    Some(parsed)
-                }
-            };
-            let state_role_observations = match t.get("state_role_observations") {
-                None => None,
-                Some(value) => {
-                    let rows = value
-                        .as_array()
-                        .filter(|rows| rows.len() <= 4096)
-                        .ok_or_else(|| EvidenceError(format!(
-                            "test manifest `{id}` state_role_observations must be an array of at most 4096 rows"
-                        )))?;
-                    let mut parsed = Vec::with_capacity(rows.len());
-                    for row in rows {
-                        let mut observation = crate::report::state_role_observation_from_json(
-                            row, false,
-                        )
-                        .map_err(|e| {
-                            EvidenceError(format!(
-                                "test manifest `{id}` state role observation: {e}"
-                            ))
-                        })?;
-                        observation.test_id = id.clone();
-                        parsed.push(observation);
-                    }
-                    Some(parsed)
-                }
-            };
-            state_role_test_observations.insert(id.clone(), state_role_observations);
-            tests.push(TestEntry {
-                id,
-                kind,
-                op,
-                claim: text(t, "claim"),
-                verdict: req_text(t, "verdict", what)?,
-                cases,
-                discarded,
-                unreachable_by_type: num(t, "unreachable_by_type")?,
-                iterations: num(t, "iterations")?,
-                admitted,
-                equal_cases: num(t, "equal_cases")?,
-                caught_by: text(t, "caught_by"),
-                max_observed_heap: opt_num(t, "max_observed_heap")?,
-                bound_at_max: opt_num(t, "bound_at_max")?,
-                operation_observations,
-            });
-        }
+        let parsed_tests = parse_test_entries(&tv, &mut seen, &mut pinned)?;
+        let tests = parsed_tests.tests;
+        let state_role_test_observations = parsed_tests.state_role_observations;
         let spec_rel = req_text(&tv, "spec", "test manifest")?;
 
         // The proof manifest is required: every package's Warrant document
@@ -4602,13 +5244,7 @@ negctl_fuzz_iterations 1
 op make export=make faults=bad state_role=init role_inv=invariant init_example=initial_witness
 op step export=step faults=bad state_role=step role_inv=invariant
 "#;
-        let path = std::env::temp_dir().join(format!(
-            "ca-assurance-report-role-source-{}.warrant",
-            std::process::id()
-        ));
-        std::fs::write(&path, SPEC).unwrap();
-        let spec = load_spec(&path, Some(bindings.as_bytes())).unwrap();
-        let _ = std::fs::remove_file(path);
+        let spec = load_spec_bytes(SPEC.as_bytes(), Some(bindings.as_bytes())).unwrap();
 
         let plan = spec.state_roles.as_ref().unwrap();
         assert_eq!(plan.spec_sha256, sha256_hex(SPEC.as_bytes()));
