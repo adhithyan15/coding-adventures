@@ -1000,7 +1000,8 @@ sysroot's `lib` directory to `LD_LIBRARY_PATH`, in addition to the target-tree
 and target-libdir entries. Preserve the existing target-tree and exact native
 target-libdir allowances. After those existing allowances and the original
 loader baseline entries are matched, the Linux preflight may admit at most one
-additional unmatched `LD_LIBRARY_PATH` entry, and only when it is the exact
+additional unmatched `LD_LIBRARY_PATH` entry under this exception, beyond the
+existing target-tree and exact target-libdir allowances, and only when it is the exact
 absolute lexical path `<observed rustc sysroot>/lib`. Obtain the sysroot and target-libdir together
 with one guarded `rustc --print sysroot --print target-libdir --target <host>`
 query, replacing the existing target-libdir-only query; retain the same overall
