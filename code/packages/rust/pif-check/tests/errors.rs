@@ -81,6 +81,7 @@ fn every_variant_has_a_distinct_code_and_a_one_line_detail() {
             actual: s("b"),
         },
         CheckError::GoalConstantRedeclared(s("n")),
+        CheckError::DependencyClosureRefused("work fuel exhausted"),
         CheckError::UnknownConstant(s("n")),
         CheckError::GoalNames {
             claim: s("c"),
