@@ -1,5 +1,72 @@
 # Bounded SAT evidence
 
+## HWEB30 HTTP/1.0 header block
+
+On release head `d8d81da488f539dc3d15e293099b045331da095c`, pinned CPython
+3.13.17 `UV_OFFLINE=1 bash -e BUILD` passed all 141 tests with 99.14% package
+coverage. The HWEB30 parser module from rebased native commit `e402b5ff8f` has
+SHA-256
+`2b9fa8b7c09bf59074db2d6d4e20663be3037e4698b2dc8586ff11b4fbd9fe0b`.
+The parser has 19/19 statements and 8/8 branch outcomes covered. Capability
+analysis and Ruff passed. The shared fixture contains 12 valid and 24 invalid
+rows, plus 6 type-error rows. Accepted fixture fields match the HWEB29 parser
+line by line.
+
+The assurance suite checks 37,449 short physical-row histories, all 256 value
+octets, 512 final-terminator substitutions, and 256 suffix bytes after the
+block terminator. It also checks 512 raw-block and 512 constructed-record
+properties, plus a 20,000-field ordered stress block. Each of two bounded VER06
+campaigns ran 2,048 iterations under `sys.monitoring`. The raw-block campaign
+reached 108 edges and the row-history campaign reached 97 edges. Both had no
+crashes, timeouts, or OOMs.
+
+Reproduce the package suite from this package directory with pinned CPython
+3.13.17:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent anchored-regex comparison checked 185,348 bounded and composed
+wires, with 4,259 accepted. Every result matched the public API in pinned
+CPython 3.13.17 normal and optimized modes. A separate stress case parsed
+20,000 fields.
+
+The source-pinned SAT and API runner passed in normal and optimized modes.
+Run from this package directory with pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_header_block.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_header_block.py
+```
+
+The HWEB28, HWEB29, and HWEB30 source-pinned proof runners passed in normal and
+optimized modes on this release head. The HWEB30 runner pins HWEB30, HWEB29,
+and HWEB23 semantic helper sources and checks
+the public parser aliases. Its Go CDCL model checks 11 fixed and 10 symbolic
+queries over up to four abstract `FIELD`, `BLANK`, or `BAD` atoms followed by
+EOF, including weakened SAT witnesses. The model abstracts each HWEB29 line as
+one atom. It does not model field bytes, start lines, entity bodies, or message
+framing. The exact-source public API replay checks 13 cases covering empty,
+ordered and duplicate fields, opaque values, invalid boundaries, and input
+types. These are finite, bounded checks rather than whole-parser proof.
+
+On the exact release head, the exact uncached pinned Go BUILD passed all 16
+packages and `go vet` passed. The Windows amd64 driver cross-compiled on Linux.
+For fixture routing, a temporary detached one-commit change modified
+only the HWEB30 vectors. The top-level route and Darwin, Linux, and Windows
+overrides each selected exactly `python/historical-web`. The Go route change
+is at rebased commit `fbd2c71ac2`. An isolated HWEB30 wheel install also
+parsed an ordered block with duplicate fields.
+
+HWEB30 parses zero or more complete HWEB29 field lines followed by one empty
+CRLF line. The profile covers ordered duplicate fields, original names and
+opaque values, the empty block, exact final-line handling, malformed-line
+refusal, and atomic errors. Start-line and entity-body parsing, field
+combination, and message framing belong to later profiles. The contract is in
+[`HWEB30-http10-header-block.md`](../../../../specs/HWEB30-http10-header-block.md)
+and its grammar follows RFC 1945 §§4.1–4.2.
+
 ## HWEB29 HTTP/1.0 header field line
 
 The native receipt is for parser SHA-256
