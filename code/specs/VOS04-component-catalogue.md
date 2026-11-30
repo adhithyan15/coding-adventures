@@ -1178,8 +1178,12 @@ Check the existing absolute command deadline before the query, after it, and
 before each member inspection. If it has expired, omit remaining diagnostics;
 do not wait, retry, retain handles, or extend any deadline. For each listed PID,
 make at most one `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)`
-attempt. Report only the PID, an executable basename, zero-time
-signalled/running state, and membership in the owned Job; each fact may be
+attempt. Query `IsProcessInJob` on that handle before querying its image name or
+state. Only if the same handle is confirmed to belong to the owned Job may its
+basename and zero-time signalled/running state be reported as a Job member. If
+membership is false or unavailable, do not associate an image name or state with
+the listed PID; a raced or unrelated process must remain unidentified. Report
+only the PID, confirmed basename/state and Job-membership result; each may be
 `unavailable`. A root label/basename may be reported when available from its
 owned handle. Close every diagnostic process handle before returning, including
 error paths. Never emit full paths, command lines, arguments, environment, user
