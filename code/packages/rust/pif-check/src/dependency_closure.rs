@@ -1,8 +1,8 @@
 //! Test-only graph phase for ADL-020.3b checked-goal dependency closure.
 //!
 //! This phase starts only from a kernel-checked goal in the final Claim file. It follows the
-//! actual environment's type and declaration edges. Its first provenance stage resolves names
-//! to accepted records and verifies identity; inductive-family validation is a later stage.
+//! actual environment's type and declaration edges. Its provenance stage resolves names to
+//! accepted records, verifies identity, and validates reached inductive-family metadata.
 
 use crate::chain::Loaded;
 use crate::control::Role;
@@ -390,7 +390,7 @@ pub(crate) fn reachable_names(
 }
 
 /// Resolve graph names to accepted records and verify identity, preserving physical chain order.
-/// This first provenance stage does not yet establish inductive-family metadata consistency.
+/// Validate the metadata and declaration order for each reached inductive family.
 pub(crate) fn provenance_refs(
     loaded: &Loaded,
     goal: &CheckedGoal,
