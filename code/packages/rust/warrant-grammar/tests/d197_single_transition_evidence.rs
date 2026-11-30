@@ -904,7 +904,10 @@ fn verify_internal_fuzz_entries(result: &ChildResult) {
         } else {
             entries.transition
         };
-        assert!(count > 0, "{id} did not enter its native target: {entries:?}");
+        assert!(
+            count > 0,
+            "{id} did not enter its native target: {entries:?}"
+        );
     }
 }
 
