@@ -638,6 +638,28 @@ signatures are not supplied by this specification change. The earlier `.4a` impl
 its files are not on current `main`, and no unsigned proof file is a base prerequisite for these
 definitions.
 
+**Reviewed helper member contracts.** The following exact ABIs and immediate equations restore
+reviewed member specifications; this subsection does not adopt a complete core-support inventory
+or authorize a combined artifact.
+
+- `Adl.Option.isSome.{u}` has implicit `{alpha : Sort (succ u)}` followed by explicit
+  `(o : Option.{u} alpha)`, and returns `Bool`. Raw PIF applications supply `alpha` as the first
+  term argument. Its body is `Option.rec` with levels `[result = 1, payload = u]` and arguments
+  `alpha`, `fun _ => Bool`, `false`, `(fun (_ : alpha) => true)`, and `o`, in that order. Its
+  complete type is `Π {alpha : Sort (succ u)}, Π (o : Option.{u} alpha), Bool`. Its exact two
+  universal `Eq.{1} Bool` equations, in order, are `Adl.Option.isSome_none`, for every implicit
+  `alpha`, `@isSome.{u} alpha (@Option.none.{u} alpha) = false`; and `Adl.Option.isSome_some`,
+  for every implicit `alpha` and explicit `x : alpha`,
+  `@isSome.{u} alpha (@Option.some.{u} alpha x) = true`. The implicit `alpha` and explicit
+  `o`/`x` wire binder flags are part of the ABI.
+- `Adl.Bool.beq (a : Bool) (b : Bool) : Bool` has two explicit default binders in that order
+  and no universe parameters. Its body is
+  `Bool.rec.{1} (fun (_ : Bool) => Bool) (Pif.not b) b a`, with the `false` branch first. Its
+  exact two universal `Eq.{1} Bool` equations, in order, are
+  `Adl.Bool.beq_false_left : beq Bool.false b = Pif.not b` and
+  `Adl.Bool.beq_true_left : beq Bool.true b = b`, each with one explicit default `b : Bool`
+  binder and no universe parameters.
+
 **Candidate initial L1 sequence.** Reviewed local candidate bytes define the incomplete
 initial L1 sequence as `[adl-core.pif, adl-nat.pif, adl-int.pif]`, in that order after the PIF
 prelude. The local B3 candidates for `adl-core.pif` and `adl-nat.pif` are prerequisites for the
@@ -706,7 +728,8 @@ the kernel, not only by review.
 | `not a`, `a and b`, `a or b`, `a => b` | `Pif.not`, `Pif.and`, `Pif.or` (defined by `Bool.rec`, hence lazy); `a => b` is `Pif.or (Pif.not a) b` |
 | `match e with ...` | the type's recursor with a non-dependent motive, **after pattern compilation** (below) |
 | call `g(a, b)` | `g ⟦a⟧ ⟦b⟧` |
-| `a == b` | `Adl.beq_T ⟦a⟧ ⟦b⟧` where a top-level claim `==` is stated as `Eq T` (5.10); the elaborator **derives** `beq_T` per declared type |
+| `a == b` | If this is the whole top-level claim conclusion, state `Eq T` (5.10), including when `T` is `Bool` or `Pif.Result`. Otherwise choose the comparator from the operands' common type: `Adl.Bool.beq` for Bool, `Adl.Nat.beq` for Nat, `Adl.Int.beq` for Int after any required Nat-to-Int widening, and the derived comparator for another supported type |
+| `a != b` | `Pif.not` applied to the same comparator selected from the operands' common type: `Adl.Bool.beq`, `Adl.Nat.beq`, or `Adl.Int.beq` (after any required Nat-to-Int widening), or the derived comparator for another supported type. This is a Bool-valued expression, not a top-level disequality obligation |
 | `a < b`, `<=`, `>`, `>=`, `==` on `Int` | **`Adl.Int.lt`, `Adl.Int.le`, `Adl.Int.beq`** (there is no `Int.ble` or `Int.blt` in the prelude). `a > b` is `Adl.Int.lt ⟦b⟧ ⟦a⟧` and `a >= b` is `Adl.Int.le ⟦b⟧ ⟦a⟧` (the arguments are swapped, no extra constant) |
 | `a < b`, `<=`, `==` on `Nat` | **`Adl.Nat.blt`, `Adl.Nat.ble`, `Adl.Nat.beq`**, with `>` and `>=` by swapping, as for `Int` |
 | unary `-a` for `Int` or `Nat` | `Adl.Int.neg ι(a)`; result type `Int` |
@@ -715,6 +738,32 @@ the kernel, not only by review.
 | `fold(range(n), init, f)` | `Adl.foldRange ⟦n⟧ ⟦init⟧ ⟦f⟧`; `foldRange 0 a f = a`, `foldRange (k+1) a f = f (foldRange k a f) k` (the order of VER04k 2.7) |
 | `forall x: T \| p. q` (claims) | `∀ x : ⟦T⟧, Eq Bool ⟦p⟧ true → Eq Bool ⟦q⟧ true` |
 | `exists x: T \| p. q` (claims) | `Exists (fun x => And (Eq Bool ⟦p⟧ true) (Eq Bool ⟦q⟧ true))` |
+
+#### ADL-004a.7c — `foldRange` member contract
+
+The reviewed `Adl.foldRange` ABI is
+`Adl.foldRange.{u} {alpha : Type u} (n : Nat) (init : alpha)
+(step : alpha → Nat → alpha) : alpha`, with implicit default `{alpha : Type u}` followed by
+explicit default `n`, `init`, and `step` binders, and result `alpha`. Its body is
+`Nat.rec.{succ u}` with motive `fun _ : Nat => alpha`, base `init`, successor minor
+`fun k acc => step acc k`, and major `n`, in that order. It has exactly two immediate equations:
+`Adl.foldRange_zero` and `Adl.foldRange_succ`, with exact universal types:
+
+```text
+Adl.foldRange_zero.{u} {A : Type u}
+    (init : A) (step : A → Nat → A) :
+    Eq.{succ u} A (Adl.foldRange.{u} A Nat.zero init step) init
+Adl.foldRange_succ.{u} {A : Type u}
+    (k : Nat) (init : A) (step : A → Nat → A) :
+    Eq.{succ u} A
+      (Adl.foldRange.{u} A (Nat.succ k) init step)
+      (step (Adl.foldRange.{u} A k init step) k)
+```
+
+Here `{A : Type u}` is implicit/default and all subsequent binders are explicit/default. The
+raw helper applications therefore supply `A` first; the successor theorem arguments are ordered
+`k`, `init`, `step`. The callback receives the accumulated value first and the zero-based index
+second.
 
 For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
 when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
