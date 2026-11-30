@@ -3,12 +3,15 @@ warrant b1_cross v1
   variant Tag = Off | On
   op tag(value: Bool) -> Tag
   op measure(data: Bytes, mode: U8) -> Bytes
+  op tag_identity(value: Tag) -> Tag
 
   labels tag:
     value public
   labels measure:
     data public
     mode public
+  labels tag_identity:
+    value public
 
   bound measure:
     heap <= 4 * len(data) + 64
@@ -16,7 +19,6 @@ warrant b1_cross v1
 
   ensures tag:
     result == (if value then On else Off)
-
   example mixed_no_calls:
     if false then tag(true) == On and measure(b"", 0u8) == b"" else true
   example mixed_one_call:
@@ -24,6 +26,12 @@ warrant b1_cross v1
   example mixed_repeated_calls:
     (tag(true) == On and tag(true) == On and
       measure(b"6162", 0u8) == b"6162" and measure(b"6162", 0u8) == b"6162")
+  example measure_honest:
+    measure(b"6162", 0u8) == b"6162"
+  example tag_identity_honest:
+    tag_identity(On) == On
 
   claim mixed_calls_are_honest:
     forall enabled: Bool, value: Bool, data: Bytes. if enabled then tag(value) == (if value then On else Off) and measure(data, 0u8) == data else true
+  claim tag_identity_is_identity:
+    forall value: Tag. tag_identity(value) == value
