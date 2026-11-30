@@ -3509,6 +3509,12 @@ pub fn compile_rust_evidence_harness_with_tables(
     options: &EvidenceOptions,
     tables: &TableSet<'_>,
 ) -> Result<String, CodegenError> {
+    if !bindings.state_roles.is_empty() {
+        return Err(unsupported(
+            "D005b2 role bindings require the source-pinned generation entry point",
+            file.span,
+        ));
+    }
     validate_bindings(checked, &bindings.manifest).map_err(|e| CodegenError {
         code: DiagnosticCode::W0704,
         kind: CodegenErrorKind::MissingBinding(format!("{:?}", e.kind)),
@@ -3562,6 +3568,88 @@ pub fn compile_rust_evidence_harness_with_tables(
         options,
         tables,
         Some(checked),
+        None,
+    )
+}
+
+/// Compile a role-enabled harness from the exact immutable source buffers used
+/// by the caller's parser and binding loader. All adapter and generation
+/// options must agree with the parsed binding snapshot.
+pub fn compile_rust_evidence_harness_with_source_context(
+    file: &WarrantFile<'_>,
+    checked: &CheckedWarrantModule,
+    bindings: &EvidenceBindingFile,
+    options: &EvidenceOptions,
+    tables: &TableSet<'_>,
+    context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
+) -> Result<String, CodegenError> {
+    if bindings.state_roles.is_empty() {
+        return compile_rust_evidence_harness_with_tables(file, checked, bindings, options, tables);
+    }
+    let matches_bindings = options.package_crate == bindings.manifest.package
+        && options.spec_path == bindings.spec
+        && options.seed == bindings.seed
+        && options.property_cases == bindings.property_cases
+        && options.fuzz_iterations == bindings.fuzz_iterations
+        && options.negctl_fuzz_iterations == bindings.negctl_fuzz_iterations
+        && options.exhaustive_budget == bindings.exhaustive_budget
+        && options.arg_types == bindings.arg_types
+        && options.hosts == bindings.hosts;
+    if !matches_bindings {
+        return Err(unsupported(
+            "D005b2 generation options do not match the parsed evidence binding snapshot",
+            file.span,
+        ));
+    }
+    let plan = crate::evidence::state_roles::derive_checked_state_roles(
+        file,
+        checked,
+        bindings,
+        context,
+        &options.spec_sha256,
+    )?;
+    validate_bindings(checked, &bindings.manifest).map_err(|e| CodegenError {
+        code: DiagnosticCode::W0704,
+        kind: CodegenErrorKind::MissingBinding(format!("{:?}", e.kind)),
+        span: e.span,
+    })?;
+    validate_driver_consistency(file, bindings).map_err(|e| {
+        let detail = format!("{:?}", e.kind);
+        let (code, kind) = match e.code {
+            CheckerCode::W0711 => (
+                DiagnosticCode::W0711,
+                CodegenErrorKind::DriverInconsistency(detail),
+            ),
+            CheckerCode::W0502 => (
+                DiagnosticCode::W0502,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            CheckerCode::W0701 => (
+                DiagnosticCode::W0701,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            CheckerCode::W0601 => (
+                DiagnosticCode::W0601,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            _ => (
+                DiagnosticCode::W0704,
+                CodegenErrorKind::MissingBinding(detail),
+            ),
+        };
+        CodegenError {
+            code,
+            kind,
+            span: e.span,
+        }
+    })?;
+    generate_evidence_harness_with_tables_checked(
+        file,
+        &bindings.manifest,
+        options,
+        tables,
+        Some(checked),
+        Some(&plan),
     )
 }
 
@@ -3583,7 +3671,7 @@ pub fn generate_evidence_harness_with_tables(
     options: &EvidenceOptions,
     table_set: &TableSet<'_>,
 ) -> Result<String, CodegenError> {
-    generate_evidence_harness_with_tables_checked(file, manifest, options, table_set, None)
+    generate_evidence_harness_with_tables_checked(file, manifest, options, table_set, None, None)
 }
 
 fn generate_evidence_harness_with_tables_checked(
@@ -3592,7 +3680,9 @@ fn generate_evidence_harness_with_tables_checked(
     options: &EvidenceOptions,
     table_set: &TableSet<'_>,
     checked: Option<&CheckedWarrantModule>,
+    state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
 ) -> Result<String, CodegenError> {
+    let _ = state_role_plan;
     // Everything spliced into generated Rust source as code must be an
     // identifier; the spec path lands inside a string literal and must not be
     // able to close it.  The bindings parser checks the same things, but a
@@ -3806,7 +3896,14 @@ fn generate_evidence_harness_with_tables_checked(
         }
     }
     let obs = !obs_ops.is_empty();
-    let mixed_monitors = has_post && obs;
+    let b1_mixed_monitors = has_post && obs;
+    let state_roles = state_role_plan.map_or(&[][..], |plan| plan.roles.as_slice());
+    let role_enabled = !state_roles.is_empty();
+    let mixed_monitors = b1_mixed_monitors || role_enabled;
+    let role_by_op: BTreeMap<&str, &crate::evidence::state_roles::CheckedStateRole> = state_roles
+        .iter()
+        .map(|role| (role.op.as_str(), role))
+        .collect();
 
     let mut models = HashSet::new();
     let mut errors = HashSet::new();
@@ -3852,6 +3949,12 @@ fn generate_evidence_harness_with_tables_checked(
         features.insert("mixed");
     } else {
         features.insert("obs_legacy");
+    }
+    if role_enabled {
+        features.insert("state_roles");
+    }
+    if b1_mixed_monitors {
+        features.insert("b1mixed");
     }
     if !table_decls.is_empty() {
         features.insert("vec");
@@ -3902,7 +4005,7 @@ fn generate_evidence_harness_with_tables_checked(
                     e.span,
                 ));
             };
-            if obs_ops.contains_key(e.op) && !mixed_monitors {
+            if obs_ops.contains_key(e.op) && !b1_mixed_monitors {
                 return Err(unsupported(
                     format!(
                         "operation `{}` has both an `ensures` block and an observed `bound`",
@@ -3911,7 +4014,7 @@ fn generate_evidence_harness_with_tables_checked(
                     o.span,
                 ));
             }
-            let generated_post = if mixed_monitors {
+            let generated_post = if b1_mixed_monitors || role_by_op.contains_key(e.op) {
                 inout::post_monitor_mixed(
                     o,
                     e,
@@ -3920,17 +4023,14 @@ fn generate_evidence_harness_with_tables_checked(
                     &errors,
                     &env.ctors,
                     &mut widths,
+                    role_by_op
+                        .get(e.op)
+                        .filter(|role| role.role == crate::binding::StateRole::Step)
+                        .and_then(|role| role.closure.as_ref())
+                        .and_then(|row| usize::try_from(row.row).ok()),
                 )?
             } else {
-                inout::post_monitor(
-                    o,
-                    e,
-                    &models,
-                    &ops,
-                    &errors,
-                    &env.ctors,
-                    &mut widths,
-                )?
+                inout::post_monitor(o, e, &models, &ops, &errors, &env.ctors, &mut widths)?
             };
             body.push_str(&generated_post);
             ensures_of.insert(e.op, e);
@@ -3962,6 +4062,21 @@ fn generate_evidence_harness_with_tables_checked(
                 .iter()
                 .map(|s| s.to_string())
                 .collect();
+            let init_scope = role_by_op.values().find_map(|role| {
+                (role.role == crate::binding::StateRole::Init
+                    && role
+                        .init_example
+                        .as_ref()
+                        .is_some_and(|identity| identity.name == ex.name)
+                    && all_ops.iter().any(|called| called == &role.op))
+                .then(|| role.op.as_str())
+            });
+            let init_scope_begin = init_scope.map_or_else(String::new, |op| {
+                format!("    mixed_begin_init_example({op:?}, {:?});\n", ex.name)
+            });
+            let init_scope_end = init_scope.map_or_else(String::new, |_| {
+                "    mixed_end_init_example();\n".to_string()
+            });
             let mut cx = Cx {
                 binders: HashSet::new(),
                 models: &models,
@@ -3977,9 +4092,11 @@ fn generate_evidence_harness_with_tables_checked(
                 // expression can finish and every applicable monitor can run.
                 let _ = write!(
                     body,
-                    "#[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n",
+                    "#[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    mixed_reset_case();\n{init_scope_begin}    let result = match catch_unwind(AssertUnwindSafe(|| {}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }};\n{init_scope_end}    result && !mixed_case_failed()\n}}\n\n",
                     ex.name,
-                    emit(&ex.body, &mut cx)?
+                    emit(&ex.body, &mut cx)?,
+                    init_scope_begin = init_scope_begin,
+                    init_scope_end = init_scope_end,
                 );
             } else if obs {
                 // An observed instance that the observer fails is a failed
@@ -4217,7 +4334,7 @@ fn generate_evidence_harness_with_tables_checked(
                     .iter()
                     .map(|p| format!("b_{}.clone()", p.name))
                     .collect();
-                if mixed_monitors {
+                if b1_mixed_monitors {
                     format!(
                         "V::Bool(mixed_output_suite(\"{op}\", || op_{op}_output(env), |call_index| op_{op}_mixed_invoke(&[], &[{}], fault, call_index)))",
                         args.join(", ")
@@ -4476,6 +4593,57 @@ fn generate_evidence_harness_with_tables_checked(
     let mut adapters = String::new();
     for op in &op_decls {
         let binding = &manifest.bindings[op.name];
+        let mixed_role = role_by_op.get(op.name).copied();
+        let selected_init = mixed_role.filter(|role| {
+            role.role == crate::binding::StateRole::Init && role.init_example.is_some()
+        });
+        let mut role_init_admission_fn = String::new();
+        if selected_init.is_some() {
+            let mut init_cx = Cx {
+                binders: op
+                    .params
+                    .iter()
+                    .map(|param| param.name.to_string())
+                    .collect(),
+                models: &models,
+                ops: &ops,
+                errors: &errors,
+                allow_ops: false,
+                widths: &mut widths,
+                v1,
+                ctors: &env.ctors,
+            };
+            let binds: String = op
+                .params
+                .iter()
+                .enumerate()
+                .map(|(index, param)| {
+                    format!("    let b_{} = args[{index}].clone();\n", param.name)
+                })
+                .collect();
+            let refinements: Vec<String> = op
+                .params
+                .iter()
+                .filter_map(|param| param.refinement.as_ref())
+                .map(|refinement| emit(refinement, &mut init_cx))
+                .collect::<Result<_, _>>()?;
+            let admitted = if refinements.is_empty() {
+                "true".to_string()
+            } else {
+                format!(
+                    "catch_unwind(AssertUnwindSafe(|| {})).unwrap_or(false)",
+                    refinements
+                        .iter()
+                        .map(|expr| format!("({expr}).truthy()"))
+                        .collect::<Vec<_>>()
+                        .join(" && ")
+                )
+            };
+            role_init_admission_fn = format!(
+                "#[allow(unused_variables)]\nfn op_{}_role_init_admitted(args: &[V]) -> bool {{\n{binds}    {admitted}\n}}\n\n",
+                op.name,
+            );
+        }
         // WX-F slice 4: driven operations generate a driver adapter. Both
         // fields set, or neither, is refused (the entry gate catches these
         // first; this is defense in depth for direct callers).
@@ -4694,22 +4862,29 @@ fn generate_evidence_harness_with_tables_checked(
             );
         }
         let mixed_obs = mixed_monitors.then(|| obs_ops.get(op.name)).flatten();
-        let mixed_post = mixed_monitors && ensures_of.contains_key(op.name);
-        if mixed_monitors && (mixed_obs.is_some() || mixed_post) {
+        let mixed_post = (b1_mixed_monitors || role_by_op.contains_key(op.name))
+            && ensures_of.contains_key(op.name);
+        if mixed_monitors && (mixed_obs.is_some() || mixed_post || mixed_role.is_some()) {
             let emitted = adapters.split_off(adapters_before);
             let from = format!("fn op_{}(", op.name);
             let raw_name = format!("op_{}_mixed_raw", op.name);
             let to = format!("fn {raw_name}(");
             if !emitted.contains(&from) {
                 return Err(unsupported(
-                    format!("operation `{}` has no adapter for mixed monitoring", op.name),
+                    format!(
+                        "operation `{}` has no adapter for mixed monitoring",
+                        op.name
+                    ),
                     op.span,
                 ));
             }
             let emitted = if mixed_obs.is_some() && shape != Shape::Driver {
                 scope_export_calls(&emitted, export).ok_or_else(|| {
                     unsupported(
-                        format!("the adapter of `{}` has no call of `{}` to observe", op.name, export),
+                        format!(
+                            "the adapter of `{}` has no call of `{}` to observe",
+                            op.name, export
+                        ),
                         op.span,
                     )
                 })?
@@ -4726,7 +4901,10 @@ fn generate_evidence_harness_with_tables_checked(
                     String::new()
                 };
                 let heap = if rows.heap.is_some() {
-                    format!("    let heap = Some(match catch_unwind(AssertUnwindSafe(|| op_{}_heap(args))) {{ Ok(bound) => bound, Err(payload) => mixed_raise_obs_failure(\"{}\", call_index, \"heap-bound-preflight\", payload), }});\n", op.name, op.name)
+                    format!(
+                        "    let heap = Some(match catch_unwind(AssertUnwindSafe(|| op_{}_heap(args))) {{ Ok(bound) => bound, Err(payload) => mixed_raise_obs_failure(\"{}\", call_index, \"heap-bound-preflight\", payload), }});\n",
+                        op.name, op.name
+                    )
                 } else {
                     "    let heap: Option<i128> = None;\n".to_string()
                 };
@@ -4742,17 +4920,33 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 format!("{core}(w, args, fault)")
             };
+            let init_probe = if selected_init.is_some() {
+                format!(
+                    "    let role_init_admitted = mixed_init_example_active(\"{}\") && op_{}_role_init_admitted(args);\n",
+                    op.name, op.name,
+                )
+            } else {
+                String::new()
+            };
+            let init_credit = if selected_init.is_some() {
+                format!(
+                    " if role_init_admitted {{ mixed_init_admitted_completed(\"{}\"); }}",
+                    op.name
+                )
+            } else {
+                String::new()
+            };
             let invoke_name = format!("op_{}_mixed_invoke", op.name);
             if mixed_post {
                 let _ = writeln!(
                     adapters,
-                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\"); post_{}(args, &value, call_index); value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
+                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{init_probe}    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\");{init_credit} post_{}(args, &value, call_index); value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
                     op.name, op.name, op.name, op.name, op.name,
                 );
             } else {
                 let _ = writeln!(
                     adapters,
-                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\"); value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
+                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{init_probe}    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\");{init_credit} value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
                     op.name, op.name, op.name, op.name,
                 );
             }
@@ -4801,7 +4995,9 @@ fn generate_evidence_harness_with_tables_checked(
                 "#[allow(unused_variables)]\nfn op_{n}(w: &[u64], args: &[V], fault: Fault) -> V {{\n{resolve}{heap}    let (w, a) = (w.to_vec(), args.to_vec());\n    obs_observe(\"{n}\", heap, move || op_{n}_raw(&w, &a, fault))\n}}\n\n"
             );
         }
-        if ensures_of.contains_key(op.name) && !mixed_monitors {
+        if ensures_of.contains_key(op.name)
+            && !(b1_mixed_monitors || role_by_op.contains_key(op.name))
+        {
             // WX-G: every call of a monitored operation goes through the wrapper.
             let emitted = adapters.split_off(adapters_before);
             let from = format!("fn op_{}(", op.name);
@@ -4815,6 +5011,7 @@ fn generate_evidence_harness_with_tables_checked(
             adapters.push_str(&emitted.replacen(&from, &to, 1));
             adapters.push_str(&inout::post_wrapper(op.name));
         }
+        adapters.push_str(&role_init_admission_fn);
         for (n, _) in &op_faults[op.name] {
             used_faults.insert(n.clone());
         }
@@ -4839,22 +5036,82 @@ fn generate_evidence_harness_with_tables_checked(
             .filter_map(|op| {
                 let observed = obs_ops.get(op.name);
                 let post = ensures_of.get(op.name);
-                (observed.is_some() || post.is_some()).then(|| {
-                    format!(
-                        "(\"{}\", {}, {}, {}, {})",
-                        op.name,
-                        observed.is_some(),
-                        observed.is_some_and(|rows| rows.heap.is_some()),
-                        post.map_or(0, |ensures| ensures.rows.len()),
-                        observed.is_some_and(|rows| rows.output.is_some()),
-                    )
-                })
+                (observed.is_some() || post.is_some() || role_by_op.contains_key(op.name)).then(
+                    || {
+                        format!(
+                            "(\"{}\", {}, {}, {}, {})",
+                            op.name,
+                            observed.is_some(),
+                            observed.is_some_and(|rows| rows.heap.is_some()),
+                            post.map_or(0, |ensures| ensures.rows.len()),
+                            observed.is_some_and(|rows| rows.output.is_some()),
+                        )
+                    },
+                )
             })
             .collect();
         let _ = writeln!(
             adapters,
-            "/// Operations covered by the mixed WX-G/WX-H telemetry profile.\nconst MIXED_OPS: &[(&str, bool, bool, u64, bool)] = &[{}];\n",
-            monitored.join(", ")
+            "/// Operations registered in the shared honest telemetry window.\nconst MIXED_OPS: &[(&str, bool, bool, u64, bool)] = &[{}];\n",
+            monitored.join(", "),
+        );
+    }
+    if role_enabled {
+        let static_roles: Vec<String> = state_roles
+            .iter()
+            .map(|role| {
+                let optional = |value: Option<&str>| {
+                    value.map_or_else(|| "None".to_string(), |value| format!("Some({value:?})"))
+                };
+                let closure_row = role
+                    .closure
+                    .as_ref()
+                    .map_or_else(|| "None".to_string(), |row| format!("Some({})", row.row));
+                let closure_sha = optional(
+                    role.closure
+                        .as_ref()
+                        .map(|row| row.expression_sha256.as_str()),
+                );
+                let init = optional(
+                    role.init_example
+                        .as_ref()
+                        .map(|example| example.name.as_str()),
+                );
+                let init_sha = optional(
+                    role.init_example
+                        .as_ref()
+                        .map(|example| example.expression_sha256.as_str()),
+                );
+                let config_sha = optional(
+                    role.init_example
+                        .as_ref()
+                        .map(|example| example.config_sha256.as_str()),
+                );
+                let config_type = optional(
+                    role.init_example
+                        .as_ref()
+                        .map(|example| example.config_type.as_str()),
+                );
+                format!(
+                    "({:?}, {:?}, {:?}, {:?}, {}, {}, {}, {}, {}, {})",
+                    role.op,
+                    role.role.as_str(),
+                    role.role_inv,
+                    role.state_type,
+                    closure_row,
+                    closure_sha,
+                    init,
+                    init_sha,
+                    config_sha,
+                    config_type,
+                )
+            })
+            .collect();
+        let _ = writeln!(
+            adapters,
+            "const STATE_ROLE_BINDINGS_SHA256: &str = {:?};\nconst STATE_ROLE_OPS: &[(&str, &str, &str, &str, Option<u64>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, Option<&str>)] = &[{}];\n",
+            state_role_plan.expect("role plan present").bindings_sha256,
+            static_roles.join(", "),
         );
     }
 
@@ -4866,7 +5123,9 @@ fn generate_evidence_harness_with_tables_checked(
             .iter()
             .filter(|op| {
                 called.contains(op.name)
-                    && (obs_ops.contains_key(op.name) || ensures_of.contains_key(op.name))
+                    && (obs_ops.contains_key(op.name)
+                        || ensures_of.contains_key(op.name)
+                        || role_by_op.contains_key(op.name))
             })
             .map(|op| op.name)
             .collect();
@@ -4940,18 +5199,34 @@ fn generate_evidence_harness_with_tables_checked(
         let property_meta = if mixed_monitors {
             format!(
                 "Meta::new(\"{id2}\", \"property\", \"{op}\", \"{label}\").with_operations({operations})",
-                id2 = id("property", &c.name), op = c.op, label = c.name, operations = operations,
+                id2 = id("property", &c.name),
+                op = c.op,
+                label = c.name,
+                operations = operations,
             )
         } else {
-            format!("Meta::new(\"{}\", \"property\", \"{}\", \"{}\")", id("property", &c.name), c.op, c.name)
+            format!(
+                "Meta::new(\"{}\", \"property\", \"{}\", \"{}\")",
+                id("property", &c.name),
+                c.op,
+                c.name
+            )
         };
         let fuzz_meta = if mixed_monitors {
             format!(
                 "Meta::new(\"{id3}\", \"fuzz\", \"{op}\", \"{label}\").with_operations({operations})",
-                id3 = id("fuzz", &c.name), op = c.op, label = c.name, operations = operations,
+                id3 = id("fuzz", &c.name),
+                op = c.op,
+                label = c.name,
+                operations = operations,
             )
         } else {
-            format!("Meta::new(\"{}\", \"fuzz\", \"{}\", \"{}\")", id("fuzz", &c.name), c.op, c.name)
+            format!(
+                "Meta::new(\"{}\", \"fuzz\", \"{}\", \"{}\")",
+                id("fuzz", &c.name),
+                c.op,
+                c.name
+            )
         };
         let _ = write!(
             suite,

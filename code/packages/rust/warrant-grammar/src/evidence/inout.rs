@@ -79,24 +79,28 @@ fn carrier_of(
         w0704(
             op.name,
             op.params[idx].span,
-            format!("host form `{}` cannot carry the type of inout parameter `{name}`: {why}", form.text()),
+            format!(
+                "host form `{}` cannot carry the type of inout parameter `{name}`: {why}",
+                form.text()
+            ),
         )
     };
     let host = match (form, ty) {
         (InoutForm::Slice, Ty::Bytes | Ty::BytesN(_)) => HostTy::Bytes,
         (InoutForm::Vec, Ty::Bytes) => HostTy::Bytes,
-        (InoutForm::Vec, Ty::List(c)) => {
-            HostTy::List(Box::new(default_host(c).map_err(&no)?))
-        }
+        (InoutForm::Vec, Ty::List(c)) => HostTy::List(Box::new(default_host(c).map_err(&no)?)),
         (InoutForm::Array, Ty::BytesN(n)) => HostTy::BytesN(*n),
         (InoutForm::Int(ht), Ty::Fx(f)) if f.suffix() == ht => HostTy::Int(ht.clone()),
         (InoutForm::Int(ht), Ty::Nat | Ty::NatCount) if ht.starts_with('u') => {
             HostTy::Int(ht.clone())
         }
         (InoutForm::Bool, Ty::Bool) => HostTy::Bool,
-        (InoutForm::Struct(n), Ty::Data { name: tn, ctors, .. }) if n == tn && ctors.len() == 1 => {
-            HostTy::Named(n.clone())
-        }
+        (
+            InoutForm::Struct(n),
+            Ty::Data {
+                name: tn, ctors, ..
+            },
+        ) if n == tn && ctors.len() == 1 => HostTy::Named(n.clone()),
         (
             InoutForm::Returned
             | InoutForm::SliceOfStruct(_)
@@ -111,7 +115,7 @@ fn carrier_of(
                     "host form `{}` of inout parameter `{name}` is not yet implemented (VER04k section 4.13 item 3)",
                     form.text()
                 ),
-            ))
+            ));
         }
         _ => return Err(no(format!("the parameter is {ty:?}"))),
     };
@@ -161,23 +165,26 @@ pub(super) fn inout_adapter<'a>(
     let n = op.name;
     let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
     if !op.static_params.is_empty() {
-        return Err(bad("static widths are not supported on an inout operation".into()));
+        return Err(bad(
+            "static widths are not supported on an inout operation".into()
+        ));
     }
-    let host = options
-        .hosts
-        .ops
-        .get(n)
-        .ok_or_else(|| {
-            let names: Vec<&str> = op.params.iter().filter(|p| p.inout).map(|p| p.name).collect();
-            w0501(
-                n,
-                op.span,
-                format!(
-                    "has inout parameter(s) {} and no `inout=` entry in its binding",
-                    names.join(", ")
-                ),
-            )
-        })?;
+    let host = options.hosts.ops.get(n).ok_or_else(|| {
+        let names: Vec<&str> = op
+            .params
+            .iter()
+            .filter(|p| p.inout)
+            .map(|p| p.name)
+            .collect();
+        w0501(
+            n,
+            op.span,
+            format!(
+                "has inout parameter(s) {} and no `inout=` entry in its binding",
+                names.join(", ")
+            ),
+        )
+    })?;
 
     // The bindings name exactly the inout parameters: a stray entry is refused
     // first (it is usually a typo for a parameter that then looks "missing").
@@ -204,7 +211,10 @@ pub(super) fn inout_adapter<'a>(
             return Err(w0501(
                 n,
                 p.span,
-                format!("inout parameter `{}` has no host form (write `inout={}:<form>`)", p.name, p.name),
+                format!(
+                    "inout parameter `{}` has no host form (write `inout={}:<form>`)",
+                    p.name, p.name
+                ),
             ));
         };
         carriers.push(carrier_of(op, i, &ptys[i], form)?);
@@ -220,7 +230,7 @@ pub(super) fn inout_adapter<'a>(
                 "args= has {} entries for {} non-inout parameters",
                 a.len(),
                 plain.len()
-            )))
+            )));
         }
         None => plain
             .iter()
@@ -256,7 +266,9 @@ pub(super) fn inout_adapter<'a>(
                 carriers.iter().any(|c| c.faultable_by(other))
             }
             other => {
-                return Err(bad(format!("fault `{other}` is not an inout-operation fault")));
+                return Err(bad(format!(
+                    "fault `{other}` is not an inout-operation fault"
+                )));
             }
         };
         if !applies {
@@ -282,7 +294,8 @@ pub(super) fn inout_adapter<'a>(
     }
     for c in &carriers {
         // Pre-state isolation: the subject's buffer is a copy of `args[idx]`.
-        let v = to_host(&c.ty, &c.host, &format!("args[{}]", c.idx), false, &mut hc).map_err(bad)?;
+        let v =
+            to_host(&c.ty, &c.host, &format!("args[{}]", c.idx), false, &mut hc).map_err(bad)?;
         if matches!(c.host, HostTy::Bytes) {
             let _ = writeln!(s, "    let mut h{}: Vec<u8> = {v};", c.idx);
         } else {
@@ -295,7 +308,11 @@ pub(super) fn inout_adapter<'a>(
             None => format!("p{i}"),
         })
         .collect();
-    let call = format!("{}::{export}({})", options.package_crate, arglist.join(", "));
+    let call = format!(
+        "{}::{export}({})",
+        options.package_crate,
+        arglist.join(", ")
+    );
 
     // The post-state of one parameter, read back from the buffer the subject
     // was given and then rewritten by the faults that attack it.
@@ -309,13 +326,22 @@ pub(super) fn inout_adapter<'a>(
             let arm = match f.as_str() {
                 "stale-post" => format!("Fault::StalePost => args[{}].clone(), ", c.idx),
                 "skip-last-write" => {
-                    format!("Fault::SkipLastWrite => fault_skip_last_write(raw, &args[{}]), ", c.idx)
+                    format!(
+                        "Fault::SkipLastWrite => fault_skip_last_write(raw, &args[{}]), ",
+                        c.idx
+                    )
                 }
                 "drop-last-push" => {
-                    format!("Fault::DropLastPush => fault_drop_last_push(raw, &args[{}]), ", c.idx)
+                    format!(
+                        "Fault::DropLastPush => fault_drop_last_push(raw, &args[{}]), ",
+                        c.idx
+                    )
                 }
                 "clobber-prefix" => {
-                    format!("Fault::ClobberPrefix => fault_clobber_prefix(raw, &args[{}]), ", c.idx)
+                    format!(
+                        "Fault::ClobberPrefix => fault_clobber_prefix(raw, &args[{}]), ",
+                        c.idx
+                    )
                 }
                 _ => "Fault::CursorOffByOne => fault_cursor_off_by_one(raw), ".to_string(),
             };
@@ -364,7 +390,13 @@ pub(super) fn inout_adapter<'a>(
     let r_pat = match rem.len() {
         0 => "()".to_string(),
         1 => "r".to_string(),
-        k => format!("({})", (0..k).map(|j| format!("r{j}")).collect::<Vec<_>>().join(", ")),
+        k => format!(
+            "({})",
+            (0..k)
+                .map(|j| format!("r{j}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     };
     parts.extend(post_srcs.iter().cloned());
     let built = match slot {
@@ -391,7 +423,11 @@ pub(super) fn inout_adapter<'a>(
         if let Some(case) = host.err_any.as_deref() {
             // WX-N `err_any=CASE`: every `Err(_)` is the one Warrant case.
             let declared = env_cases_of(&op.return_type, env);
-            let n_cases = if declared.is_empty() { cases.len() } else { declared.len() };
+            let n_cases = if declared.is_empty() {
+                cases.len()
+            } else {
+                declared.len()
+            };
             if n_cases != 1 || !declared.contains(&case.to_string()) {
                 return Err(CodegenError {
                     code: DiagnosticCode::W0704,
@@ -414,7 +450,9 @@ pub(super) fn inout_adapter<'a>(
             let decl_cases = env_cases_of(&op.return_type, env);
             for (_, case) in &he.map {
                 if !cases.contains(case) && !decl_cases.contains(case) {
-                    return Err(bad(format!("errors= names `{case}`, which is not an error case")));
+                    return Err(bad(format!(
+                        "errors= names `{case}`, which is not an error case"
+                    )));
                 }
             }
             let _ = writeln!(s, "    let v: V = match {call} {{");
@@ -442,7 +480,11 @@ pub(super) fn inout_adapter<'a>(
             // returns the remaining components directly; a panic is `Err` and
             // carries no post-state.
             let case = err_case.ok_or_else(|| {
-                w0704(n, op.span, "binding has neither error normalization nor errors= nor err_any=")
+                w0704(
+                    n,
+                    op.span,
+                    "binding has neither error normalization nor errors= nor err_any=",
+                )
             })?;
             let some_pat = format!("Some({r_pat})");
             let _ = writeln!(s, "    let v: V = match contained(|| {call}) {{");
@@ -572,7 +614,9 @@ pub(super) fn post_monitor<'a>(
     let n = op.name;
     if !op.static_params.is_empty() {
         return Err(unsupported(
-            format!("operation `{n}`: an `ensures` block on an operation with static widths is not supported"),
+            format!(
+                "operation `{n}`: an `ensures` block on an operation with static widths is not supported"
+            ),
             ens.span,
         ));
     }
@@ -631,11 +675,14 @@ pub(super) fn post_monitor_mixed<'a>(
     errors: &HashSet<String>,
     ctors: &HashMap<String, (String, usize, usize)>,
     widths: &mut BTreeMap<String, BTreeSet<u64>>,
+    witness_row: Option<usize>,
 ) -> Result<String, CodegenError> {
     let n = op.name;
     if !op.static_params.is_empty() {
         return Err(unsupported(
-            format!("operation `{n}`: an `ensures` block on an operation with static widths is not supported"),
+            format!(
+                "operation `{n}`: an `ensures` block on an operation with static widths is not supported"
+            ),
             ens.span,
         ));
     }
@@ -659,13 +706,22 @@ pub(super) fn post_monitor_mixed<'a>(
     }
 
     let mut body = String::from("#[allow(unused_variables, unused_mut)]\n");
-    let _ = writeln!(body, "fn post_{n}(args: &[V], result: &V, call_index: u64) {{");
+    let _ = writeln!(
+        body,
+        "fn post_{n}(args: &[V], result: &V, call_index: u64) {{"
+    );
     for (i, p) in op.params.iter().enumerate() {
         let _ = writeln!(body, "    let b_{} = args[{i}].clone();", p.name);
     }
-    let _ = writeln!(body, "    let admitted = catch_unwind(AssertUnwindSafe(|| {{");
+    let _ = writeln!(
+        body,
+        "    let admitted = catch_unwind(AssertUnwindSafe(|| {{"
+    );
     for refinement in &refinements {
-        let _ = writeln!(body, "        if !({refinement}.truthy()) {{ return false; }}");
+        let _ = writeln!(
+            body,
+            "        if !({refinement}.truthy()) {{ return false; }}"
+        );
     }
     body.push_str("        true\n    }));\n    match admitted {\n");
     body.push_str(&format!(
@@ -674,6 +730,40 @@ pub(super) fn post_monitor_mixed<'a>(
     body.push_str("    let b_result = result.clone();\n");
     let _ = writeln!(body, "    post_count(\"{n}\");");
     for (i, row) in ens.rows.iter().enumerate() {
+        if witness_row == Some(i + 1) {
+            let mut ungrouped = row;
+            while let Expression::Grouped { inner, .. } = ungrouped {
+                ungrouped = inner;
+            }
+            let Expression::Binary {
+                op: BinaryOp::Implies,
+                left,
+                right,
+                ..
+            } = ungrouped
+            else {
+                return Err(unsupported(
+                    "checked state-role closure row is no longer an implication",
+                    ens.span,
+                ));
+            };
+            let antecedent = emit(left, &mut cx)?;
+            let consequent = emit(right, &mut cx)?;
+            let k = i + 1;
+            let _ = writeln!(
+                body,
+                r#"    match catch_unwind(AssertUnwindSafe(|| {antecedent}.truthy())) {{
+        Ok(false) => mixed_post_row_satisfied("{n}", call_index, {k}),
+        Ok(true) => match catch_unwind(AssertUnwindSafe(|| {consequent}.truthy())) {{
+            Ok(true) => {{ mixed_post_row_satisfied("{n}", call_index, {k}); mixed_true_antecedent_satisfied("{n}", {k}); }},
+            Ok(false) => {{ mixed_post_row_failed("{n}", call_index, {k}, false); return; }},
+            Err(_) => {{ mixed_post_row_failed("{n}", call_index, {k}, true); return; }},
+        }},
+        Err(_) => {{ mixed_post_row_failed("{n}", call_index, {k}, true); return; }},
+    }}"#
+            );
+            continue;
+        }
         let r = emit(row, &mut cx)?;
         let k = i + 1;
         let _ = writeln!(
@@ -714,7 +804,9 @@ pub(super) fn check_examples_against_ensures<'a>(
     }
     let mut ev = Evaluator::new(file, CodegenLimits::default());
     for d in &file.declarations {
-        let Declaration::Example(ex) = d else { continue };
+        let Declaration::Example(ex) = d else {
+            continue;
+        };
         let Ok(case) = extract_example_case(ex.name, &ex.body, &mut ev) else {
             continue;
         };

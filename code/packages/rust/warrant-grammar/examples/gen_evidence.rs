@@ -19,12 +19,15 @@ use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::{is_package_dir_name, parse_evidence_bindings};
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::evidence::{
-    compile_rust_evidence_harness_with_tables, load_document_tables, EvidenceOptions, TableSet,
+    compile_rust_evidence_harness_with_source_context, load_document_tables, EvidenceOptions,
+    TableSet,
 };
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
-use coding_adventures_warrant_grammar::vectors::{ensure_no_symlinks, read_fixture, FIXTURES_ROOT, MAX_TABLE_FILE_BYTES};
+use coding_adventures_warrant_grammar::vectors::{
+    ensure_no_symlinks, read_fixture, FIXTURES_ROOT, MAX_TABLE_FILE_BYTES,
+};
 
 /// Every file this driver reads is read through the loader's capped, symlink-safe
 /// reader: at most 64 MiB (a generated harness is a few MiB), no symlinked
@@ -35,13 +38,20 @@ const MAX_DRIVER_READ: u64 = 4 * MAX_TABLE_FILE_BYTES;
 /// repository root `root`.  `pub(crate)` only so that
 /// `tests/gen_evidence_driver.rs` can drive this exact function on a scratch
 /// repository; the example's own `main` is its only other caller.
-pub(crate) fn generate_one(root: &std::path::Path, package: &str, check: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn generate_one(
+    root: &std::path::Path,
+    package: &str,
+    check: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     // The package name is joined into filesystem paths: refuse anything but a
     // plain directory name before it is used.
     if !is_package_dir_name(package) {
         return Err(format!("package `{package}` must match [A-Za-z0-9][A-Za-z0-9_-]*").into());
     }
-    let bindings_path = root.join("code/packages/rust").join(package).join("evidence.bindings");
+    let bindings_path = root
+        .join("code/packages/rust")
+        .join(package)
+        .join("evidence.bindings");
     let bindings_rel = format!("code/packages/rust/{package}/evidence.bindings");
     let bindings_text = read_fixture(root, &bindings_rel, MAX_DRIVER_READ)?;
     let b = parse_evidence_bindings(std::str::from_utf8(&bindings_text)?)
@@ -51,9 +61,11 @@ pub(crate) fn generate_one(root: &std::path::Path, package: &str, check: bool) -
     b.validate_paths(package)
         .map_err(|e| format!("{}: {e}", bindings_path.display()))?;
     let spec = read_fixture(root, &b.spec, MAX_DRIVER_READ)?;
-    let doc = SourceDocument::admit(&spec, SourceLimits::default()).map_err(|e| format!("{e:?}"))?;
+    let doc =
+        SourceDocument::admit(&spec, SourceLimits::default()).map_err(|e| format!("{e:?}"))?;
     let layout = capture_layout(&doc, LayoutLimits::default()).map_err(|e| format!("{e:?}"))?;
-    let file = parse_document(&layout, &doc, ParserLimits::default()).map_err(|e| format!("{e:?}"))?;
+    let file =
+        parse_document(&layout, &doc, ParserLimits::default()).map_err(|e| format!("{e:?}"))?;
     let checked = check_warrant(&file).map_err(|e| format!("{e:?}"))?;
     let options = EvidenceOptions {
         package_crate: b.manifest.package.clone(),
@@ -78,18 +90,33 @@ pub(crate) fn generate_one(root: &std::path::Path, package: &str, check: bool) -
     // no symlinks, every row decoded) and let the harness embed its copy.  A
     // package's tables always live next to its harness (`validate_paths` pins
     // the output to `tests/generated/`).
-    let tables = load_document_tables(&file, &root.join(FIXTURES_ROOT)).map_err(|e| format!("{e}"))?;
+    let tables =
+        load_document_tables(&file, &root.join(FIXTURES_ROOT)).map_err(|e| format!("{e}"))?;
     let set = TableSet {
         dir: "tests/generated/tables",
         tables: &tables,
     };
-    let text = compile_rust_evidence_harness_with_tables(&file, &checked, &b, &options, &set)
-        .map_err(|e| format!("{e}"))?;
+    let text = compile_rust_evidence_harness_with_source_context(
+        &file,
+        &checked,
+        &b,
+        &options,
+        &set,
+        coding_adventures_warrant_grammar::evidence::state_roles::EvidenceSourceContext {
+            warrant: &doc,
+            bindings: &bindings_text,
+        },
+    )
+    .map_err(|e| format!("{e}"))?;
     let package_dir = root.join("code/packages/rust").join(package);
     for (rel, bytes) in set.files() {
         let copy = package_dir.join(&rel);
         if check {
-            if read_fixture(&package_dir, &rel, MAX_DRIVER_READ).ok().as_deref() != Some(bytes) {
+            if read_fixture(&package_dir, &rel, MAX_DRIVER_READ)
+                .ok()
+                .as_deref()
+                != Some(bytes)
+            {
                 return Err(format!(
                     "generated table copy drift: {rel} of {package} is stale; run gen_evidence {package}"
                 )
