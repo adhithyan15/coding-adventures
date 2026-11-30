@@ -1382,7 +1382,9 @@ constructors and an image record with exactly (or at minimum) two numeric fields
 field, so the existing `tuple0-wrong-ctor`, `tuple1-field-flip-last`, and
 `tuple1-bool-field-flip` faults are applicable and non-inert. The bound abstraction operation
 MUST have a separately counted native entry; a suitable bound result shape MUST make its
-operation-targeted corruption control applicable.
+operation-targeted corruption control applicable. Its numeric result MUST have a nonzero expected
+value and the test MUST target it with existing `field-zero`, making the abstraction control
+applicable and non-inert.
 
 The test subject MUST increment a process-wide atomic counter at the concrete trait method entry,
 below the generated adapter, and a separate counter at the native abstraction-operation entry.
@@ -1399,19 +1401,27 @@ isolated child. The child receives no command-line arguments, uses a private tes
 test thread, resets both counters immediately before `run_main`, and emits counter sentinels on a
 separate diagnostic stream. Every other test in the integration-test binary MUST return early only
 when that private child marker is set. Child startup, execution, output capture and teardown MUST
-have a monotonic deadline and finite output caps; stdout and stderr MUST be drained independently,
-and timeout or cap breach MUST kill and reap the child. Parse exactly one well-formed counter
-sentinel of each expected kind; missing, duplicate, malformed, or unexpected sentinels fail.
-Keep raw TAP bytes separate from diagnostics. The selected positive TAP transcript MUST contain
-exactly one plan item whose full ID equals the registered claim ID. Each fault run uses a fresh
-child and the same exact claim filter: `tuple0-wrong-ctor`, `tuple1-field-flip-last`,
-`tuple1-bool-field-flip`, and the bound abstraction operation's applicable targeted fault MUST
-make that exact point fail while the trait entry count remains one. Because the claim checks the
-answer and whole image before abstraction, output/image faults MUST not increment the abstraction
-counter; an abstraction-targeted fault MUST increment it once. The duplicate-call run MUST retain
-one abstraction entry while its two trait entries make the one-transition acceptance predicate
-fail. The external `warrant_negctl.py --expect-failure-id` check MUST accept each raw fault
-transcript with the exact registered positive ID and refuse a wrong ID. These controls and
+have monotonic deadlines and finite output caps: 30 seconds from before spawn for each fixture
+child, 1 MiB per captured stream, and a separate 5-second cleanup deadline after timeout or cap
+breach for kill, reap, drain and reader-thread completion. The exact-ID checker invocation has a
+separate 10-second deadline, also begun before spawn, with the same per-stream cap. Reject a result
+if the decision arrives after its deadline even when the process eventually reports success.
+stdout and stderr MUST be drained independently; no unbounded wait, pipe read, or thread join is
+allowed. Timeout or cap breach MUST kill and reap the child within the cleanup deadline. Parse
+exactly one well-formed counter sentinel of each expected kind; missing, duplicate, malformed, or
+unexpected sentinels fail. Keep raw TAP bytes separate from diagnostics. The selected positive
+TAP transcript MUST contain one plan for exactly one item, exactly one in-order `ok` point whose
+full ID equals the registered claim ID, no TODO/SKIP directive, no `Bail out!`, and no extra or
+incomplete points. Each fault transcript MUST preserve the same complete one-point plan and ID
+with that point `not ok`, without TODO/SKIP or bailout. Each fault run uses a fresh child and the
+same exact claim filter: `tuple0-wrong-ctor`, `tuple1-field-flip-last`,
+`tuple1-bool-field-flip`, and `field-zero` targeted at the bound abstraction operation MUST make
+that exact point fail while the trait entry count remains one. Because the claim checks the answer
+and whole image before abstraction, output/image faults MUST not increment the abstraction
+counter; the abstraction `field-zero` fault MUST increment it once. The duplicate-call run MUST
+retain one abstraction entry while its two trait entries make the one-transition acceptance
+predicate fail. The external `warrant_negctl.py --expect-failure-id` check MUST accept each raw
+fault transcript with the exact registered positive ID and refuse a wrong ID. These controls and
 counters remain fixture-local; they do not change the Warrant manifest schema or production
 generator behavior.
 
