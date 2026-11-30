@@ -18,10 +18,11 @@ prelude.pif, adl-core.pif, adl-nat.pif
 
 The reviewed local candidates for `adl-core.pif` and `adl-nat.pif` are the B3
 inputs, but neither file is present on current `main`. This docs-only publication
-adds neither those files nor the candidate Int output and admits no prefix. When
-produced after B3 is refreshed from landed parents, the Int file imports the
-SHA-256 digests of all three preceding byte strings, in that order, as required
-by VER32 E2. It follows `adl-nat.pif`; it does not insert a missing helper
+adds neither those files nor the candidate Int output and admits no prefix. The
+local producer candidate imports the SHA-256 digests of all three preceding B3
+byte strings, in that order, as required by VER32 E2. For publication, repeat
+the producer checks after B3 is refreshed from the landed parents. The file
+follows `adl-nat.pif`; it does not insert a missing helper
 before an existing member or alter the later additive/multiplicative layout in
 VER33 §5.2. The resulting intended four-file physical prefix, including this
 candidate, is B4.
@@ -80,9 +81,10 @@ not introduce or alias a proof-layer error family for this API.
 ## 4. Stage A — in-memory definition and proof checks
 
 The first bounded implementation change adds or restores the producer and
-tests it with the exact reviewed local B3 candidate bytes in memory, after the
-core and Nat parents land and B3 is revalidated from current `main`. It emits
-no stable PIF fixture and no CLI mode. Acceptance requires all of the following:
+tests it with the exact reviewed local B3 candidate bytes in memory. Before the
+producer PR lands, repeat those checks against B3 refreshed from the landed core
+and Nat parents. This stage emits no stable PIF fixture and no CLI mode.
+Acceptance requires all of the following:
 
 1. The generated text has exactly the ordered three B3 imports and the five
    declarations above. Each declaration's full expected type is constructed
