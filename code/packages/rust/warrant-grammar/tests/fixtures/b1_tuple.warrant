@@ -5,7 +5,7 @@ warrant b1_tuple v1
   record State(flag: Bool)
   record Raw(value: U8)
 
-  op step(s: State, mode: U8, divisor: U8 | divisor + 1u8 == 1u8) -> (U8, State)
+  op step(s: State, mode: U8, divisor: U8 | divisor + 1u8 > 0u8 and divisor <= 1u8) -> (U8, State)
   op narrow(s: State, x: U16) -> (U16, State)
   op raw(k: U8) -> Raw
 
@@ -36,11 +36,11 @@ warrant b1_tuple v1
     result.value == k
 
   example step_honest:
-    step(State(false), 0u8, 1u8) == (0u8, State(true))
+    step(State(false), 0u8, 0u8) == (0u8, State(true))
   example step_heap_only:
     step(State(false), 1u8, 1u8) == (1u8, State(true))
   example step_post_only:
-    step(State(false), 2u8, 1u8) == (2u8, State(true))
+    step(State(false), 2u8, 0u8) == (2u8, State(true))
   example step_heap_and_post:
     step(State(false), 3u8, 1u8) == (3u8, State(true))
   example step_input_refinement_false:
@@ -48,9 +48,9 @@ warrant b1_tuple v1
   example step_input_refinement_unevaluable:
     step(State(false), 0u8, 255u8) == (0u8, State(true))
   example step_panics_without_a_result:
-    step(State(false), 4u8, 1u8) == (4u8, State(true))
+    step(State(false), 4u8, 0u8) == (4u8, State(true))
   example step_crosses_the_observer_cap:
-    step(State(false), 5u8, 1u8) == (5u8, State(true))
+    step(State(false), 5u8, 0u8) == (5u8, State(true))
   example narrow_honest:
     narrow(State(false), 7u16) == (7u16, State(true))
   example narrow_host_unreachable:
