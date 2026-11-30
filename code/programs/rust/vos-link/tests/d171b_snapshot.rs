@@ -1,8 +1,10 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use coding_adventures_ca_assurance_report::evidence::{
     HostSnapshotExpectations, HostSnapshotInput,
 };
+use coding_adventures_sha256::sha256_hex;
 use coding_adventures_test_bootstrap::manifest::source_tree_framing;
 use vos_link::adopter::{validate_vos_adapter_snapshot, VOSAdapterSnapshotInput};
 
@@ -85,4 +87,59 @@ fn d171b_capture_refuses_a_different_source_frame() {
         validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::from_host_snapshot(input(&frame,)))
             .is_err()
     );
+}
+
+#[test]
+fn roleless_real_writer_snapshot_with_bindings_remains_no_roles() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../")
+        .canonicalize()
+        .expect("workspace root");
+    let package = root.join("code/packages/rust/vos-sched-rr");
+    let spec = fs::read(root.join("code/specs/vos-sched-rr.warrant")).unwrap();
+    let bindings = fs::read(package.join("evidence.bindings")).unwrap();
+    let manifest = fs::read(package.join("evidence/test-manifest.json")).unwrap();
+    let frame = source_tree_framing(&package.join("src")).unwrap();
+    let run = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::from_host_snapshot(
+        HostSnapshotInput {
+            package_id: "rust/vos-sched-rr",
+            expected_spec_path: "code/specs/vos-sched-rr.warrant",
+            spec_bytes: &spec,
+            bindings_bytes: Some(&bindings),
+            source_frame: &frame,
+            test_manifest: &manifest,
+            expected: HostSnapshotExpectations::default(),
+        },
+    ))
+    .expect("the current real scheduler writer snapshot has valid roleless bindings");
+    assert!(run.state_roles().is_none());
+    assert!(run.host_run().state_role_summaries().is_none());
+}
+
+#[test]
+fn absent_legacy_bindings_do_not_create_a_role_plan() {
+    let spec = b"warrant legacy_empty v1\n  model truth() -> Bool = true\n";
+    let frame = [b"warrant-src-v1\0".as_slice(), &0u64.to_le_bytes()].concat();
+    let manifest = format!(
+        "{{\"schema\":\"warrant-test-evidence-v1\",\"module\":\"legacy_empty\",\
+\"spec\":\"code/specs/legacy-empty.warrant\",\"spec_sha256\":\"{}\",\
+\"source_sha256\":\"{}\",\"tests\":[]}}",
+        sha256_hex(spec),
+        sha256_hex(&frame)
+    );
+    let run = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::from_host_snapshot(
+        HostSnapshotInput {
+            package_id: "rust/legacy-empty",
+            expected_spec_path: "code/specs/legacy-empty.warrant",
+            spec_bytes: spec,
+            bindings_bytes: None,
+            source_frame: &frame,
+            test_manifest: manifest.as_bytes(),
+            expected: HostSnapshotExpectations::default(),
+        },
+    ))
+    .expect("the legacy D171a no-bindings envelope remains roleless");
+    assert!(run.state_roles().is_none());
+    assert!(run.host_run().points().is_none());
+    assert!(run.host_run().state_role_summaries().is_none());
 }

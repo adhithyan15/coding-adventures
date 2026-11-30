@@ -157,18 +157,17 @@ pub fn validate_vos_adapter_snapshot<'a>(
                 warrant: &source_doc,
                 bindings: raw_bindings,
             };
-            Some(
-                derive_checked_state_roles(
-                    &warrant,
-                    &checked,
-                    &bindings,
-                    context,
-                    host.spec_sha256(),
-                )
-                .map_err(|error| {
-                    AdapterInputError::new(format!("D171b source role derivation: {error}"))
-                })?,
+            let plan = derive_checked_state_roles(
+                &warrant,
+                &checked,
+                &bindings,
+                context,
+                host.spec_sha256(),
             )
+            .map_err(|error| {
+                AdapterInputError::new(format!("D171b source role derivation: {error}"))
+            })?;
+            (!plan.roles.is_empty()).then_some(plan)
         }
     };
 
