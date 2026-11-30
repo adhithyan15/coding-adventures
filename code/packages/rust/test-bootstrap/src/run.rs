@@ -393,6 +393,34 @@ impl Suite {
         options: &Options,
         out: &mut dyn Write,
     ) -> io::Result<(Summary, Vec<Outcome>)> {
+        self.run_recorded_inner(options, out, None::<fn() -> io::Result<()>>)
+    }
+
+    /// [`Suite::run_recorded`] with an opt-in finalizer immediately before the
+    /// last TAP result (TF01 §5.2.1). A failed finalizer leaves the plan
+    /// incomplete and returns an error, so callers cannot publish outcomes or
+    /// an evidence manifest for a run that did not retire its resources.
+    pub fn run_recorded_with_preterminal<F>(
+        &self,
+        options: &Options,
+        out: &mut dyn Write,
+        before_terminal_result: F,
+    ) -> io::Result<(Summary, Vec<Outcome>)>
+    where
+        F: FnOnce() -> io::Result<()>,
+    {
+        self.run_recorded_inner(options, out, Some(before_terminal_result))
+    }
+
+    fn run_recorded_inner<F>(
+        &self,
+        options: &Options,
+        out: &mut dyn Write,
+        mut before_terminal_result: Option<F>,
+    ) -> io::Result<(Summary, Vec<Outcome>)>
+    where
+        F: FnOnce() -> io::Result<()>,
+    {
         let mut outcomes = Vec::new();
         writeln!(out, "TAP version 14")?;
         writeln!(out, "# tf-lane: {LANE}")?;
@@ -423,6 +451,11 @@ impl Suite {
         // still leaves "1..N" behind for a supervisor to compare against.
         out.write_all(format!("1..{}\n", order.len()).as_bytes())?;
         out.flush()?;
+        if order.is_empty() {
+            if let Some(finalize) = before_terminal_result.take() {
+                finalize()?;
+            }
+        }
         for (index, id) in order.iter().enumerate() {
             let body = bodies[id.as_str()];
             let ctx = Ctx {
@@ -439,10 +472,15 @@ impl Suite {
                 id: id.clone(),
                 verdict: verdict.clone(),
             });
-            match verdict {
+            if index + 1 == order.len() {
+                if let Some(finalize) = before_terminal_result.take() {
+                    finalize()?;
+                }
+            }
+            let point_write = match verdict {
                 Verdict::Pass => {
                     summary.passed += 1;
-                    writeln!(out, "ok {number} - {id}")?;
+                    writeln!(out, "ok {number} - {id}")
                 }
                 Verdict::Fail {
                     failure_id,
@@ -452,17 +490,28 @@ impl Suite {
                     // convenience constructor: callbacks can build Fail directly.
                     // A fixed bail-out reveals neither the bad ID nor its message.
                     if !verdict::is_registered_failure_id(failure_id) {
+                        if let Some(finalize) = before_terminal_result.take() {
+                            finalize()?;
+                        }
                         writeln!(out, "Bail out! invalid failure id")?;
                         summary.bailed = true;
                         return Ok((summary, outcomes));
                     }
                     summary.failed += 1;
-                    writeln!(out, "not ok {number} - {id}")?;
-                    writeln!(out, "  ---")?;
-                    writeln!(out, "  failure_id: {}", yaml_quote(failure_id))?;
-                    writeln!(out, "  message: {}", yaml_quote(&message))?;
-                    writeln!(out, "  ...")?;
+                    (|| {
+                        writeln!(out, "not ok {number} - {id}")?;
+                        writeln!(out, "  ---")?;
+                        writeln!(out, "  failure_id: {}", yaml_quote(failure_id))?;
+                        writeln!(out, "  message: {}", yaml_quote(&message))?;
+                        writeln!(out, "  ...")
+                    })()
                 }
+            };
+            if let Err(write_error) = point_write {
+                if let Some(finalize) = before_terminal_result.take() {
+                    finalize()?;
+                }
+                return Err(write_error);
             }
         }
         Ok((summary, outcomes))
@@ -490,6 +539,31 @@ pub fn main(suite: &Suite) -> i32 {
 /// command line is rejected or stdout closes early, because no complete run
 /// exists to record then.
 pub fn main_recorded(suite: &Suite, finish: impl FnOnce(&[Outcome])) -> i32 {
+    main_recorded_inner(suite, finish, None::<fn() -> io::Result<()>>)
+}
+
+/// [`main_recorded`] with an opt-in finalizer before the terminal TAP result.
+/// The callback runs only after valid command-line/output setup; on its error,
+/// the final TAP point and `finish` callback are both withheld.
+pub fn main_recorded_with_preterminal<F>(
+    suite: &Suite,
+    finish: impl FnOnce(&[Outcome]),
+    before_terminal_result: F,
+) -> i32
+where
+    F: FnOnce() -> io::Result<()>,
+{
+    main_recorded_inner(suite, finish, Some(before_terminal_result))
+}
+
+fn main_recorded_inner<F>(
+    suite: &Suite,
+    finish: impl FnOnce(&[Outcome]),
+    before_terminal_result: Option<F>,
+) -> i32
+where
+    F: FnOnce() -> io::Result<()>,
+{
     let mut args = Vec::new();
     for arg in std::env::args_os().skip(1) {
         match arg.into_string() {
@@ -516,10 +590,11 @@ pub fn main_recorded(suite: &Suite, finish: impl FnOnce(&[Outcome])) -> i32 {
     }
     let stdout = io::stdout();
     let mut out = stdout.lock();
-    match suite
-        .run_recorded(&options, &mut out)
-        .and_then(|s| out.flush().map(|()| s))
-    {
+    let run = match before_terminal_result {
+        Some(finalize) => suite.run_recorded_with_preterminal(&options, &mut out, finalize),
+        None => suite.run_recorded(&options, &mut out),
+    };
+    match run.and_then(|s| out.flush().map(|()| s)) {
         Ok((summary, outcomes)) => {
             finish(&outcomes);
             summary.exit_code()
@@ -586,9 +661,154 @@ mod tests {
         let mut dup = Suite::new();
         dup.add("x", |_| Verdict::Pass);
         dup.add("x", |_| Verdict::Pass);
-        let (summary, outcomes) = dup.run_recorded(&Options::default(), &mut Vec::new()).unwrap();
+        let (summary, outcomes) = dup
+            .run_recorded(&Options::default(), &mut Vec::new())
+            .unwrap();
         assert!(summary.bailed);
         assert!(outcomes.is_empty());
+    }
+
+    struct FinalizerOrderWriter {
+        bytes: Vec<u8>,
+        pending: Vec<u8>,
+        points: usize,
+        finalized: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Write for FinalizerOrderWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.bytes.extend_from_slice(bytes);
+            for byte in bytes {
+                if *byte == b'\n' {
+                    if self.pending.starts_with(b"ok ") || self.pending.starts_with(b"not ok ") {
+                        self.points += 1;
+                        if self.points == 2 {
+                            assert!(self.finalized.load(std::sync::atomic::Ordering::SeqCst));
+                        }
+                    }
+                    self.pending.clear();
+                } else {
+                    self.pending.push(*byte);
+                }
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct FailingPointWriter {
+        bytes: Vec<u8>,
+        failed: bool,
+    }
+
+    impl Write for FailingPointWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if !self.failed && (bytes.starts_with(b"ok ") || bytes.starts_with(b"not ok ")) {
+                self.failed = true;
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed TAP sink"));
+            }
+            self.bytes.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn preterminal_finalizer_runs_after_bodies_before_last_result_without_byte_drift() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let completed = Arc::new(AtomicUsize::new(0));
+        let finalized = Arc::new(AtomicBool::new(false));
+        let mut suite = Suite::new();
+        for id in ["first", "last"] {
+            let completed = Arc::clone(&completed);
+            suite.add(id, move |_| {
+                completed.fetch_add(1, Ordering::SeqCst);
+                Verdict::Pass
+            });
+        }
+        let expected = output(&suite, &Options::default()).0;
+        completed.store(0, Ordering::SeqCst);
+        let mut writer = FinalizerOrderWriter {
+            bytes: Vec::new(),
+            pending: Vec::new(),
+            points: 0,
+            finalized: Arc::clone(&finalized),
+        };
+        let (_, outcomes) = suite
+            .run_recorded_with_preterminal(&Options::default(), &mut writer, || {
+                assert_eq!(completed.load(Ordering::SeqCst), 2);
+                finalized.store(true, Ordering::SeqCst);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(outcomes.len(), 2);
+        assert_eq!(writer.points, 2);
+        assert_eq!(writer.bytes, expected.as_bytes());
+    }
+
+    #[test]
+    fn failed_preterminal_finalizer_withholds_last_point_even_for_empty_suite() {
+        let mut suite = Suite::new();
+        suite.add("only", |_| Verdict::Pass);
+        let mut output = Vec::new();
+        let result = suite.run_recorded_with_preterminal(&Options::default(), &mut output, || {
+            Err(io::Error::other("retirement was not verified"))
+        });
+        assert!(result.is_err());
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("1..1\n"));
+        assert!(!text
+            .lines()
+            .any(|line| line.starts_with("ok ") || line.starts_with("not ok ")));
+
+        let empty = Suite::new();
+        let mut output = Vec::new();
+        let result = empty.run_recorded_with_preterminal(&Options::default(), &mut output, || {
+            Err(io::Error::other("retirement was not verified"))
+        });
+        assert!(result.is_err());
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("1..0\n"));
+        assert!(!text
+            .lines()
+            .any(|line| line.starts_with("ok ") || line.starts_with("not ok ")));
+    }
+
+    #[test]
+    fn a_result_write_error_after_execution_still_runs_the_finalizer() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let bodies = Arc::new(AtomicUsize::new(0));
+        let finalized = Arc::new(AtomicBool::new(false));
+        let mut suite = Suite::new();
+        for id in ["one", "two"] {
+            let bodies = Arc::clone(&bodies);
+            suite.add(id, move |_| {
+                bodies.fetch_add(1, Ordering::SeqCst);
+                Verdict::Pass
+            });
+        }
+        let mut writer = FailingPointWriter {
+            bytes: Vec::new(),
+            failed: false,
+        };
+        let result = suite.run_recorded_with_preterminal(&Options::default(), &mut writer, || {
+            finalized.store(true, Ordering::SeqCst);
+            Ok(())
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(bodies.load(Ordering::SeqCst), 1);
+        assert!(finalized.load(Ordering::SeqCst));
+        assert!(String::from_utf8(writer.bytes).unwrap().contains("1..2\n"));
     }
 
     #[test]
