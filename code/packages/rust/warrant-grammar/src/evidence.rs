@@ -5610,7 +5610,7 @@ fn generate_evidence_harness_with_tables_checked(
         bbudget = DOMAIN_BYTES_BUDGET,
         maxw = MAX_FIXED_WIDTH,
         vo = VALUE_OVERHEAD,
-        obs_cap = if obs {
+        obs_cap = if obs || mixed_monitors {
             format!("pub const OBSERVER_CAP_BYTES: u64 = {OBSERVER_CAP_BYTES};\n")
         } else {
             String::new()

@@ -243,11 +243,10 @@ fn source_or_binding_bytes_cannot_be_swapped_after_parsing() {
 
 #[test]
 fn role_only_document_keeps_the_shared_mixed_runtime_without_legacy_monitors() {
-    let spec = SPEC
-        .replace(
-            "  ensures step:\n    invariant(pre) => invariant(result.1)\n",
-            "",
-        );
+    let spec = SPEC.replace(
+        "  ensures step:\n    invariant(pre) => invariant(result.1)\n",
+        "",
+    );
     let raw_spec = spec.as_bytes();
     let raw_bindings = bindings("initial_witness");
     let parsed_bindings = parse_evidence_bindings(&raw_bindings).unwrap();
@@ -284,10 +283,12 @@ fn role_only_document_keeps_the_shared_mixed_runtime_without_legacy_monitors() {
         "fn mixed_run_start(",
         "fn mixed_state_role_observation_json(",
         "fn mixed_reset_case()",
+        "pub const OBSERVER_CAP_BYTES",
     ] {
         assert!(generated.contains(expected), "missing {expected}");
     }
     assert!(!generated.contains("operation_observations"));
+    assert!(!generated.contains("POST_NOTE"));
 }
 
 #[test]
