@@ -485,6 +485,20 @@ impl AssuranceReport {
         self.to_json_value().to_pretty_string(2)
     }
 
+    /// Serialize for the CLI writer, refusing output that its `--check` reader
+    /// would reject under the shared 16 MiB manifest/report byte budget. The
+    /// newline written by the CLI is included in the size check.
+    pub fn to_json_string_bounded(&self) -> Result<String, ReportError> {
+        let json = self.to_json_string();
+        if json.len().saturating_add(1) > crate::evidence::MAX_MANIFEST_BYTES as usize {
+            return Err(ReportError::Validation(format!(
+                "serialized assurance report exceeds the {} byte report limit",
+                crate::evidence::MAX_MANIFEST_BYTES
+            )));
+        }
+        Ok(json)
+    }
+
     pub fn from_json_str(s: &str) -> Result<Self, ReportError> {
         let val = JsonValue::parse(s).map_err(ReportError::JsonParse)?;
         Self::from_json_value(&val)

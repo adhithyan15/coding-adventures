@@ -233,6 +233,32 @@ fn flattened_mixed_report_accepts_more_than_four_thousand_rows() {
 }
 
 #[test]
+fn bounded_report_writer_refuses_escaped_repeated_id_amplification() {
+    let sb = Sandbox::new("mixed-observations-output-budget");
+    install_synthetic_mixed_observations(&sb);
+    let (mut report, _) = build(&sb);
+    let observations = report.operation_observations.as_mut().unwrap();
+    let template = observations[0].clone();
+    observations.clear();
+    let escaped_id = "quote\"slash\\\\".repeat(1_000);
+    for index in 0..1_300 {
+        let mut row = template.clone();
+        row.test_id = format!("{escaped_id}{index}");
+        observations.push(row);
+    }
+
+    let serialized = report.to_json_string();
+    assert!(
+        serialized.len() + 1
+            > coding_adventures_ca_assurance_report::evidence::MAX_MANIFEST_BYTES as usize
+    );
+    let error = report
+        .to_json_string_bounded()
+        .expect_err("writer must not emit a report that --check cannot read");
+    assert!(error.to_string().contains("exceeds the"));
+}
+
+#[test]
 fn mixed_observation_manifest_requires_explicit_zero_counts() {
     let sb = Sandbox::new("mixed-observations-explicit-zero");
     install_synthetic_mixed_observations(&sb);
