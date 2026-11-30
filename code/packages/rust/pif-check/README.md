@@ -136,11 +136,15 @@ for its scope and remaining certificate requirements.
 ### Dependency-closure test support (ADL-020.3b)
 
 The test-only `dependency_closure_fixture` module builds a real prelude/library/proof/claim
-chain for the reviewed closure-diagnostic acceptance tests. The graph traversal in
-`dependency_closure` is also under `cfg(test)` and walks a kernel-checked goal's declaration
-dependencies. Provenance, family checks, summaries, and CLI/report exposure remain later stages.
-The public `CheckError` enum includes `DependencyClosureRefused`, but there is no production
-closure computation, command, report field, or certificate behavior. See
+chain for the reviewed closure-diagnostic acceptance tests. The graph traversal is also kept
+under `cfg(test)` and walks a kernel-checked goal's declaration dependencies. A following
+`cfg(test)` stage resolves reached names to unique accepted records and checks those records
+against the kernel environment. A further bounded `cfg(test)` stage checks inductive-family
+constructor/recursor metadata and declaration order. A final bounded `cfg(test)` stage builds an
+internal zero-inclusive count summary by loaded file and declaration kind. CLI/report exposure
+remains a later stage. The public `CheckError` enum includes `DependencyClosureRefused` for that
+diagnostic category, but no production closure computation or command is available. This does
+not change certificate behavior. See
 [the VER33d specification](../../../specs/VER33d-adl-020-3b-dependency-closure-diagnostic.md)
 for the diagnostic's bounded scope and limits.
 
