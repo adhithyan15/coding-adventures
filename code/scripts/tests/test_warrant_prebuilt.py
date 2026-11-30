@@ -791,7 +791,21 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     def test_diagnostic_retention_copies_only_bounded_outputs_not_handoff_receipts(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
-            (root / ".git").mkdir()
+            common = root / ".git"
+            if os.name == "nt":
+                import warrant_lease_windows as windows_lease
+
+                native = windows_lease._Native()
+                user = native.user_sid()
+                with native.creation_security(user) as security:
+                    native.mkdir(common, security, exclusive=True)
+                common_handle = native.open(common, directory=True)
+                try:
+                    windows_lease._common_policy(native.security(common_handle), user)
+                finally:
+                    native.close_handle(common_handle)
+            else:
+                common.mkdir()
             package = root / "component"
             package.mkdir()
             lease = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
