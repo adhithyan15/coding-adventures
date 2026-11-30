@@ -43,16 +43,17 @@ warrant b2_roles v1
   example advance_false_antecedent:
     advance(State(false, 0u8), 0u8) == (0u8, State(false, 0u8))
   example advance_closure_failure:
-    advance(State(true, 0u8), 1u8) == (0u8, State(false, 0u8))
+    advance(State(true, 0u8), 1u8) == (0u8, State(true, 0u8))
   example advance_closure_unavailable:
-    advance(State(true, 0u8), 2u8) == (0u8, State(true, 255u8))
-  example advance_antecedent_unavailable:
-    advance(State(true, 255u8), 0u8) == (0u8, State(true, 255u8))
+    advance(State(true, 0u8), 2u8) == (0u8, State(true, 0u8))
   example advance_prior_row_false:
-    advance(State(true, 0u8), 3u8) == (1u8, State(true, 0u8))
+    advance(State(true, 0u8), 3u8) == (0u8, State(true, 0u8))
   example advance_dead_branch:
     if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else true
   example marker_empty_role_roster:
     marker(7u8) == 7u8
   example advance_dead_branch_with_ordinary_call:
     if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else marker(1u8) == 1u8
+
+  claim advance_antecedent_unavailable:
+    forall gate: Bool. (gate or advance(State(true, 255u8), 0u8) == (0u8, State(true, 255u8)))
