@@ -1659,7 +1659,19 @@ Two adapter rules carry the soundness of the design:
   the same actual operation entry, usable result and `ensures` evaluation; neither
   may call the export, invariant or row a second time to manufacture evidence.
 
-  For each fault-free registered positive test point and each role-bearing
+  A B2-only run uses the same sealed, source-owned one-window publication
+  discipline as the mixed profile: capture the exact registered positive ID set
+  and each callback's actual verdict, finalize one observation or explicit empty
+  roster per positive registration, and write atomically only after exact-set and verdict
+  reconciliation. Duplicate, stale, unregistered, overlapping, or second-window
+  publication refuses. When B1 and B2 coexist, they share one ticket/window and
+  one finalized callback set, not parallel publication windows. For every
+  operation/point present in both profiles, the reader MUST require exact equality
+  of A/C, input-refinement F/U, and the overlapping same-source-row counters; a
+  mismatch refuses even if each record independently satisfies its arithmetic.
+
+  For each registered, unfiltered, unfaulted positive test point—including a
+  point whose actual verdict is Fail—and each role-bearing
   operation in that point's complete checked applied-call set, the manifest MUST
   emit one source-derived `state_role_observations` record with `calls_attempted`
   (`A`) and `calls_completed` (`C`), including zero counts when the operation is
@@ -1667,7 +1679,8 @@ Two adapter rules carry the soundness of the design:
   has an explicit empty roster. `init_admitted_completed` is present as 0 or 1
   only on the selected `init_example` point; it is absent on other points and
   everywhere when no initializer example is selected. Other calls of the init
-  operation cannot witness its selected example. The
+  operation cannot witness its selected example. On the selected point it MUST
+  satisfy `0 <= init_admitted_completed <= C <= A <= 1`. The
   report MUST rederive the complete roster and reject missing, duplicate,
   reordered, mismatched, or identity-inconsistent records. Every record joins the
   test ID/kind and operation, exact Warrant spec/source identity, the
@@ -1689,18 +1702,25 @@ Two adapter rules carry the soundness of the design:
   additional counter increments only during that row's actual evaluation, for
   one input-admitted usable call whose antecedent and consequent both evaluated
   true. Calls outside the input refinement or with unavailable admission do not
-  count. Any failed, unevaluable, or contradictory evaluation of the selected
-  row in the accepted positive run prevents `closure: evidenced`; a passing call
-  cannot erase a failure elsewhere. No per-call execution trace is required.
+  count. `closure: evidenced` additionally requires `true_antecedent_satisfied > 0`
+  on a point whose registered parent verdict is Pass. Any failed, unevaluable, or
+  contradictory evaluation of the selected row anywhere in the honest positive
+  run prevents `closure: evidenced`; retain those observations and the parent
+  verdict, so a passing call cannot erase a failure elsewhere. No per-call
+  execution trace is required.
 
   An init-role record exists for its named `init_example` and binds the exact
   example expression/configuration. It records the actual initializer attempt,
   usable completion and input-refinement admission. `init: evidenced` requires
   the exact expression and type checks of VER04m E8a, exactly one applied
   initializer call, one usable completion, admitted ground configuration and a
-  passing registered example. No initializer `ensures` row is required. A missing
-  key or runtime witness is `init: not stated`; a present reference contradicted
-  by source, types, identities or the registered result refuses. Role records are
+  passing registered example, with `A = C = init_admitted_completed = 1` on that
+  example. An honest failing selected example remains a valid diagnostic and
+  yields `init: not stated`; the report MUST preserve its parent verdict. No
+  initializer `ensures` row is required. A missing key or runtime witness is
+  `init: not stated`; a present reference contradicted by source, types, identities
+  or the registered result, or an evidence status inconsistent with that verdict,
+  refuses. Role records are
   bounded by the existing manifest/report resource and exact-integer ceilings;
   they do not add unbounded per-call traces or change WX-G/WX-H counters.
 
@@ -1955,8 +1975,11 @@ type, and `result` is bound only inside `ensures` rows.
   missing/duplicate/swapped role-observation records or counts. The report must
   derive the full positive test/operation roster, including empty and zero-call
   entries, while documents without B2 roles retain their pre-B2 bytes. Exercise
-  real generated-manifest load, report generation and `--check`; do not treat
-  these witnesses as compiled proofs, all-state closure, or VOS00 strength.
+  the B2-only sealed ticket/finalization/write path and B1+B2 shared-window
+  equality checks for overlapping counters. A failing selected init example is a
+  valid diagnostic with `init: not stated`; a forged evidenced status is refused.
+  Exercise real generated-manifest load, report generation and `--check`; do not
+  treat these witnesses as compiled proofs, all-state closure, or VOS00 strength.
 * **Every fault** of 4.8 yields `not ok` under `WARRANT_EVIDENCE_FAULT`.
 * **Conversion pilot:** `zeroize`: `zeroize_bytes` (`slice`), the `[u8; 32]` and
   `u64` trait impls (`array`, `int:u64`), with `stale-post` and `skip-last-write`

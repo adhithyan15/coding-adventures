@@ -397,9 +397,10 @@ or inferred projection is stripped. The operation's `ensures` block MAY contain 
 row `M(param0) => M(result.1)`. The report records its one-based source row index
 and a digest of that row's checked source expression only when the exact row
 exists. If multiple rows match, the selected row is the first exact match in
-source order; an artifact cannot choose a later match. Parentheses do not change
-the AST; other wrappers, equivalent rewrites, or a different tuple slot do not
-match. An absent row or nonmatching row leaves closure open; it does not
+source order; an artifact cannot choose a later match. For matching only, the
+parser's `Grouped` nodes for parentheses are ignored; the digest still covers the
+original source span. Other wrappers, equivalent rewrites, or a different tuple
+slot do not match. An absent row or nonmatching row leaves closure open; it does not
 invalidate otherwise well-typed role metadata. The role observation then reports
 `closure_row: null` and omits row-only counters. If a report names a row or digest
 that disagrees with checked source, generation or checking refuses. The row
@@ -408,7 +409,8 @@ parser span within the hash-pinned Warrant file, not a pretty-printed AST digest
 
 Finding that row in source is not a closure witness. At least one registered,
 unfaulted positive call of the bound operation MUST actually visit the row with a
-true antecedent and a satisfied consequent. The witness is observed during that
+true antecedent and a satisfied consequent, and that call's parent registered
+test point MUST have verdict Pass. The witness is observed during that
 row's one actual evaluation; the implementation MUST NOT call the model or native
 operation a second time to create a witness. Only input-admitted, usable calls
 count. Calls outside input refinements and calls with unavailable refinement do
@@ -424,8 +426,10 @@ index/digest, and the matching actual row antecedent/result observation.
 Keep counts tied to one registered positive test point, one operation, and its one
 selected row; do not combine different operations, rows, or tests to manufacture
 a witness. Closure is
-`evidenced` only with at least one true-antecedent satisfied visit and no failed,
-unevaluable, or contradictory visit for that row in the accepted positive run.
+`evidenced` only with at least one true-antecedent satisfied visit under a passing
+parent and no failed, unevaluable, or contradictory visit for that row anywhere
+in the honest positive run. All contrary row observations are retained, including
+observations attached to a failing parent; they cannot be cherry-picked away.
 Missing row or runtime witness is `closure: open`; a missing identity is
 open/not stated; malformed or contradictory evidence is rejected.
 
@@ -449,9 +453,11 @@ half-open parser span within the hash-pinned Warrant file; the configuration
 identity also includes its checked alias-resolved parameter type. This
 states only the named configuration witness; it does not assert that all initial
 configurations satisfy `M`, or that any other `S` value is reachable. If
-`init_example` is omitted or no usable completion exists, initialization is
-open/not stated; a present name that is missing, malformed, or contradicted by
-checked source/types is rejected.
+`init_example` is omitted, or the selected honest example fails or has no usable
+completion/admission, initialization is open/not stated; its diagnostic and
+verdict are preserved. A present name that is missing or malformed, missing
+required identity/counter fields, or a report that claims evidence contrary to
+the recorded example outcome is rejected.
 
 These fields are evidence about the checked model and observed witness only. E8a
 does not establish hidden-state coverage, complete state-space reachability,
@@ -1692,8 +1698,8 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   complete applied-operation discovery and negative-control membership, bounded full-domain lemma
   evaluation, one manifest entry per lemma, and fail-closed report reconciliation. No new Warrant
   source syntax or by-value E8 behavior is specified here; the separate D005b gate owns the latter.
-* D005b2 (2026-11-30): E8a specifies explicit, typed by-value `step` and `init_example` roles;
-  exact AST closure and named-configuration initializer witnesses; per-call runtime witness
+* D005b2 (2026-11-30): E8a specifies explicit, typed by-value `step` and `init` roles;
+  exact AST closure and named-configuration initializer witnesses; same-evaluation witness
   reconciliation; and fail-closed identity handling. This adds no broader state-space, hidden-state,
   functional-equivalence, or subject-strength entitlement. The binding parser and report consumer
   implementation, malformed/tamper controls, and real generated-manifest integration remain
