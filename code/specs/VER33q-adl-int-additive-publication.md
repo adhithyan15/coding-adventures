@@ -23,8 +23,8 @@ remain byte-for-byte unchanged.
 The docs-only contract may land independently. `.5b` and `.5c` local preparation may use the reviewed B4 candidate.
 Under the standalone route, publish their source slices only after Core, Nat, and Int are on main and checks are rerun
 against refreshed B4. Under [VER33s](VER33s-adl-complete-prefix-delivery.md), separately attributable `.5b` and `.5c`
-source commits may instead be included with the complete B3..B6 suffix in one fresh-main PR after Core is verified on
-main; rerun the tests at each commit and on the final PR tree. Four caller-supplied nonempty buffers are hashed in order;
+source commits may instead be included in the selected contiguous missing suffix in one fresh-main
+PR after Core is verified on main; rerun the tests at each owning content commit and on the final PR tree. Four caller-supplied nonempty buffers are hashed in order;
 hash binding does not establish B4 membership or authorization. A reordered prefix may be hashed, but the ordinary
 reader must reject it at the intended B4 import boundary. The PR is the landing boundary, not a substitute for the
 reviewable source-commit boundaries.
@@ -125,9 +125,10 @@ kernel, printer, and independent expected-type machinery stay in development tes
 
 ## 4. Stage B — atomic fixture and consumer publication
 
-Only after A2 has passed review, publish the candidate as one atomic change. The standalone route requires refreshed B4
-on main; VER33s also permits the complete B3..B6 suffix to land in one fresh-main PR, with this artifact commit after its
-reviewed B4/B5 source commits and checks repeated at the final PR head:
+Only after A2 has passed review and the exact earlier B4 bytes are available, publish the candidate as one atomic
+fixture/CLI/consumer-route change. The standalone route requires refreshed B4 on main. Under VER33s, B4 may instead be
+an earlier owned-content commit in the selected contiguous suffix in one fresh-main PR. Run each
+suite at the commit introducing its content and rerun all applicable checks at the final PR head:
 
 1. Commit `code/specs/data/pif/adl-int-additive.pif` as the exact API output.
 It has 258 lines, the complete B4 imports, and the SHA-256 answer above. Assert every B4 file remains byte-identical
@@ -138,16 +139,19 @@ input files in order and emits bytes identical to the API and fixture. Wrong arg
 paths; preserve existing `--nat`, `--int`, and legacy one-path behavior, including explicit `./--int-additive` paths.
 Reserve only the exact bare `--int-additive` token before legacy one-path fallback, even if a valid file with that name
 exists in the current directory. Test that `./--int-additive` remains a legacy path and that unknown or unshipped future
-mode names remain legacy one-path inputs.
+mode names remain legacy one-path inputs at this stage. When a later stage ships a mode, replace that token's legacy
+positive with the shipped mode's success and arity controls.
 3. Add the fifth literal external-input path
 `code/specs/data/pif/adl-int-additive.pif` for `rust/adl-prelude` in the Go repository-input registry. Test the literal
 path independently of the production route table, exact consumer selection, language filtering, missing-consumer
 failure, fallback hash inputs, Kiln export, and lookalike-path refusal.
 
-At each candidate source commit, run its own candidate-owned suite; the fixture publication also runs the actual binary on
-a private temporary directory, proves byte equality and the known digest, tests named-file collisions and invalid arities
-before file access, and preserves prior fixture hashes. Under the standalone route, rerun the full
-reader/kernel/printer/type/footprint/ground/forgery checks against B4 on main. Under VER33s, run those checks at the B4
-source commit and again against the complete prefix at the final PR head. B5 is one physical file after the complete
-prefix; no partial arithmetic file is admitted. This work proves definitions and immediate equations only. The
-algebraic laws deferred to ADL-008a and G4, plus any allow-list entry or signature, remain separate work.
+Run A1 helper checks at the content commit introducing those helpers, A2 generator checks over exact B4 at the commit
+introducing the complete producer, and fixture/CLI/consumer checks in the atomic B publication commit. That fixture
+publication runs the actual binary, proves byte equality and the known digest, tests named-file collisions and invalid
+arities before file access, and preserves prior fixture hashes. Run reader/kernel/printer/type/footprint/ground/forgery
+checks for the candidate at the commit introducing that candidate; rerun all applicable checks over the complete available
+prefix at the final PR head. Do not require later helper or fixture checks at an earlier commit where that content is
+absent. B5 is one physical file after the complete prefix; no partial arithmetic file is admitted.
+This work proves definitions and immediate equations only. The algebraic laws deferred to ADL-008a
+and G4, plus any allow-list entry or signature, remain separate work.

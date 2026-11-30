@@ -1,91 +1,103 @@
 # VER33s — complete-prefix delivery for the initial ADL arithmetic layers
 
-**Status:** repository source and candidate-fixture delivery procedure. This document changes only
-when reviewed arithmetic source and its unsigned candidate fixtures may land. It does not change
-VER32 PIF bytes or semantics, VER33 equations, producer APIs, proof obligations, or authority.
+**Status:** procedure for delivering reviewed arithmetic source and unsigned candidate fixtures.
+It changes no VER32 PIF bytes or semantics, VER33 equations, producer API, proof obligations, or
+authority requirement.
 
 **Parents:** [VER33](VER33-warrant-algorithm-definition-language.md) §5.2, §5.4, §5.5 and §5.10;
 [VER32](VER32-proof-interchange-format.md) §3.7 and E2; [VER33p](VER33p-adl-int-beq-publication.md),
 [VER33q](VER33q-adl-int-additive-publication.md), and
-[VER33r](VER33r-adl-int-multiplicative-publication.md). The standalone contracts retain their
-original parent-on-main publication conditions. This is an additional, bounded route for delivering
-the initial arithmetic prefix without waiting for later unrelated layers.
+[VER33r](VER33r-adl-int-multiplicative-publication.md). Those standalone contracts keep their
+original main-parent timing. This specification adds a bounded delivery route for the initial
+arithmetic prefix.
 
 ## 1. Eligibility and scope
 
-The route becomes usable only after this VER33s specification is adopted on `main`, Core #20406 is
-verified on `main`, and normative arithmetic mapping `.5a` is on `main`. All other lane dependencies
-and release conditions still apply,
-including ADL-001a, complete ADL-004a before ADL-003a, VER31 §13 owner adoption, PIF-020, and the
-applicable PIF role/rules pins. This route does not supply or waive those conditions.
+This route is usable only after VER33s itself is adopted on `main`, Core #20406 is verified on
+`main`, and normative arithmetic mapping `.5a` is on `main`. These are the only eligibility
+conditions introduced by this delivery amendment for this source/fixture path. Each stage must also
+pass the candidate-owned checks at its content commit, and the final PR head must pass the full
+checks in §2. These conditions do not waive or defer independent gates:
+ADL-003a still requires ADL-001a and full ADL-004a; PIF-020 remains subject to its own VER31 §13
+owner-adoption gate; later admission still requires its applicable role/rules pins, real keys,
+signatures and G4 evidence. These independent gates are not new repository-source eligibility
+conditions.
 
-The target is the complete physical prefix through either B5 or B6:
+The layer sequence is B3 input prefix `[prelude.pif, adl-core.pif, adl-nat.pif]`, then B4 after
+`adl-int.pif`, B5 after `adl-int-additive.pif`, and B6 after `adl-int-multiplicative.pif`. A delivery
+is one **contiguous missing suffix** extending the byte-verified prefix already on `main`; it ends
+at B5 or B6. Define that selected missing suffix once; there are no gaps or skipped layers. The
+earlier files needed for it must already be verified byte-for-byte on `main` or be introduced by
+earlier, separately attributable owned-content commits in the same fresh-main PR. The selected
+endpoint is the maximal complete reviewed prefix available: B6 when complete and reviewed,
+otherwise B5. Do not wait for future B6 work when B5 is ready.
 
-- **B3 input prefix:** `prelude.pif`, `adl-core.pif`, `adl-nat.pif`.
-- **B4:** B3 plus the single complete `adl-int.pif`.
-- **B5:** B4 plus the single complete `adl-int-additive.pif`.
-- **B6:** B5 plus the single complete `adl-int-multiplicative.pif`.
+A same-PR candidate must contain only the reviewed owned content needed for this suffix. Do not
+merge old warehouse ancestry, use blanket checkout/reset operations, mass-delete or shadow-copy
+unrelated files, or replace whole registries. No partial stable PIF or CLI mode may precede the content commit that adds that
+physical file together with its exact CLI/consumer route. Preserve all canonical predecessor bytes,
+full ordered imports and the immutable base.
 
-A candidate's earlier prefix files must either already be verified byte-for-byte on `main`, or be
-introduced as earlier, separately attributable source/test commits in the same fresh-main PR. For
-the latter case, the PR includes only the reviewed owned content needed for this arithmetic prefix;
-it does not merge an old warehouse branch or its ancestry, mass-delete or copy unrelated files, or
-replace whole registries. Each source/test commit remains individually reviewable and records its
-candidate digest, candidate-owned test result, and the exact prefix it consumed. No partial stable
-PIF file or CLI mode may precede the same commit that adds that file with its exact consumer route.
-
-This is a repository-source and unsigned-fixture path only. It does not create role pins, rules
-pins, signatures, certificates, sign-off, model authorization, G4, faithfulness, or release
-admission. The fixture bytes, ordered full imports, immutable base and all prior canonical PIF
-bytes remain exactly as specified by VER32 and the parent contracts.
+This is repository source and unsigned-fixture delivery only. It adds no role pin, rules pin,
+signature, certificate, sign-off, model authorization, G4, faithfulness result, or admission.
 
 ## 2. Review commits and landing PR are different boundaries
 
-Use the separately attributable review stages already specified by the parent contracts:
+Keep the existing, separately attributable stage boundaries:
 
-1. **Nat A/B:** reviewed Nat producer/equations and tests, then its complete fixture with the
-   corresponding CLI/consumer route.
-2. **Int A/B:** `.4a.1` producer/equation checks, then `.4a.2` complete fixture with its CLI and
-   consumer route.
-3. **Add A1/A2/B:** `.5b` test-only helpers/checks, `.5c` complete in-memory producer, then the
-   complete additive fixture with its CLI and route.
-4. **Mul A/B:** complete in-memory multiplicative producer/checks, then the complete multiplicative
-   fixture with its CLI and route.
+1. **Nat `.2`:** the existing atomic producer/equation plus fixture/CLI/consumer-route item. Keep
+   it as that single reviewed item; do not split it into new Nat A and B milestones.
+2. **Int `.4a.1/.4a.2`:** producer/equation checks, then the complete fixture with CLI and consumer
+   route.
+3. **Add `.5b/.5c`:** A1 test-only helpers/checks, A2 complete in-memory producer, then the complete
+   additive fixture with its CLI and route.
+4. **Mul `.5d`:** complete in-memory producer/checks, then the complete multiplicative fixture with
+   its CLI and route.
 
-These commits are review boundaries, not separate landing PRs. Each commit must build on the exact
-preceding candidate bytes and run its own candidate-owned suite at that commit. The later CLI stage
-reserves only the mode token it introduces; an unshipped future mode remains an ordinary legacy
-filename until its own fixture-and-route commit. The existing `./--mode` legacy path behavior,
-invalid-arity-before-open behavior, and all prior CLI behavior remain required.
+These are reviewable source/test content commits, not separate landing PRs. Each check runs at the
+content commit that introduces it and consumes the exact earlier prefix available there: for
+example, A1 helper tests run when A1 is introduced, the complete additive generator checks run when
+A2 is introduced over the exact B4 bytes, and fixture/CLI/route tests run with their atomic Stage B
+content. Do not require a check for a later helper or file at an earlier commit where it does not
+yet exist. Later commits rerun checks applicable to their expanded prefix; the final PR head reruns
+all applicable complete-prefix checks.
 
-A single fresh-main PR may contain the complete reviewed B3..B6 suffix. Its ordered content
-commits must preserve each stage's source and test provenance; the artifact commit for each layer
-must include its exact PIF and matching CLI/consumer route atomically. At final PR head, rerun the
-whole available prefix: reader/printer and kernel checks for every declaration, independent
-expected types, ground and forgery controls, footprints, import order, byte KATs, CLI behavior,
-Go consumer routing, registry/sync and corpus checks. Reconcile any intervening main changes with a
-normal merge and rerun affected checks and reviews. The root owns one delivery PR and records the
-mapping from stage commit/tree/hash/test ledger to actual merged HEAD/tree/bytes, including any
-squash mapping.
+At every stage, record a provenance tuple: the exact non-merge owned-content commit SHA and tree,
+exact ordered input-file digests, candidate output digest where applicable (including the ephemeral
+A1 output),
+and the candidate-owned commands/results. For fixture commits, record the stable output hash and
+consumer route tests too. The delivery ledger maps each non-merge owned content commit/tree and its
+test tuple to the landing PR commit/tree and, after merge, actual main HEAD/tree and fixture bytes.
+Only main refreshes use normal merges; do not carry warehouse branch ancestry. A later source commit
+must not replace the provenance record for its earlier prefix.
 
-## 3. Select the largest complete reviewed prefix
+A single fresh-main PR may contain the selected contiguous missing suffix defined in §1. Each
+fixture commit remains atomic with its associated route. Test the mode token introduced at its
+own stage: an unshipped future bare token is a legacy filename then; when a later stage introduces
+that mode, its own tests replace the earlier “unknown filename” expectation. The final CLI suite
+checks all shipped modes and does not require a shipped token to remain a legacy path. Preserve the
+explicit `./--mode` path and invalid-arity-before-open behavior.
 
-Deliver B6 if its producer and atomic fixture/CLI/consumer stage are complete, reviewed, and pass
-all required checks. Otherwise deliver the maximal complete B5 prefix. Do not delay a ready B5
-release waiting for later multiplicative work. Never publish an incomplete physical file or split
-a layer's fixture from its consumer route to claim an earlier prefix.
+At the final PR head, rerun the whole available prefix: reader/printer and kernel checks for every
+declaration, independent expected types, ground and forgery controls, footprints, import order,
+byte KATs, CLI behavior, Go consumer routing, registry/sync and corpus checks. If main advances,
+refresh it with a normal merge, preserve both reviewed intents, and rerun affected checks and
+reviews. One root delivery owner coordinates the PR. Independent technical and security review of
+the exact final head must pass before push; after push, all protected CI must pass on that same head
+before landing. Any changed head requires affected checks and exact-head reviews again.
+After merge, verify actual main HEAD/tree and fixture bytes against the provenance ledger, including
+any squash mapping.
 
-The actual landing PR must be based on freshly fetched current `main`. If main advances during
-preparation, merge it normally, preserve both reviewed intents, then rerun the affected checks and
-exact-head review. Before publication, independent technical and security review plus all
-protected CI checks apply to the exact final PR head. After merge, verify the actual main commit and
-tree against the reviewed stage records and fixture hashes; a successful local candidate test is
-not a merge, pin, admission, or release receipt.
+## 3. Complete-prefix choice
+
+Deliver B6 only if its producer, atomic fixture/CLI/consumer commit, and required checks are complete
+and reviewed. Otherwise deliver the maximal complete B5 prefix. Never publish an incomplete
+physical file or separate a layer's fixture from its route to claim an earlier prefix.
 
 ## 4. Boundaries remain unchanged
 
 This route does not alter VER32 wire format, byte ordering, import roles, aggregate or fold rules;
 VER33 definitions or equations; any public API, error precedence, or proof construction; or any
-existing authorization/signature requirement. It is limited to the initial ADL arithmetic layers
-listed in §1. It grants no generic exception for B7/B8, ADL-020, later helpers, or any other
-candidate prefix. Any broader delivery rule requires a separately reviewed specification change.
+existing authorization/signature requirement. It is limited to the initial ADL arithmetic sequence
+in §1. It grants no generic exception for B7/B8, ADL-020, later helpers, or any other candidate
+prefix. Any broader delivery rule requires separate review.

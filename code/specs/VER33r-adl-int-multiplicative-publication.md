@@ -47,9 +47,9 @@ After this contract is reviewed, local preparation may run against the exact rev
 bytes, even before the additive file lands on main. Under the standalone route, publish Stage A only
 after the complete additive prefix is on main and checks are repeated against its exact five files.
 Under [VER33s](VER33s-adl-complete-prefix-delivery.md), Stage A may instead be an individually
-reviewable source commit in the complete B3..B6 suffix PR after Core is verified on main; run its
-candidate-owned checks at that commit and again at the final PR tree. The PR is the landing boundary,
-not a substitute for a reviewable source commit.
+reviewable source commit in the selected contiguous missing suffix after Core
+is verified on main; run its candidate-owned checks at that commit and again at the final PR tree.
+The PR is the landing boundary, not a substitute for a reviewable source commit.
 
 The sole new public Rust producer signature is:
 
@@ -140,11 +140,11 @@ or any other kernel failure does not satisfy either negative control.
 ## 5. Fixture and CLI publication (Stage B)
 
 After Stage A is reviewed, local Stage B preparation may check the artifact and CLI against the
-reviewed B5 bytes. Under the standalone route, publish Stage B only after Stage A is on main and
-checks are repeated against the exact B6 producer and B5 inputs. Under VER33s, the atomic fixture and
-CLI may be the final content commit in the same B3..B6 suffix PR after the reviewed Stage A and all
-prefix files; rerun candidate-owned suites at those commits and the complete suite at the final PR
-tree.
+reviewed B5 bytes. For standalone publication, publish Stage B only after Stage A is on main and
+checks are repeated against the exact B6 producer and B5 inputs. Under VER33s, Stage A and earlier
+prefix files may be earlier owned-content commits in the selected contiguous suffix PR. Add the
+fixture, CLI and route together in the Stage B content commit. Run each suite at the content commit
+that introduces its checks and rerun all applicable checks at the final PR tree.
 
 Commit one 175-line, 3,487-byte fixture at
 `code/specs/data/pif/adl-int-multiplicative.pif`, SHA-256
@@ -160,7 +160,8 @@ A recognized mode token with wrong arity must exit with usage status 2 and empty
 opening any operands. Test this with a valid PIF file named `--int-multiplicative` in a per-test
 child working directory, without changing process-global CWD. The explicit relative path
 `./--int-multiplicative` remains a legacy file input; unknown or not-yet-shipped bare names remain
-legacy inputs, and future mode names are not reserved before introduction. Preserve prior modes.
+legacy inputs, and future mode names are not reserved before introduction. These legacy-positive checks are stage-local:
+when a later mode ships, its mode/arity tests replace the legacy expectation. Preserve prior modes.
 
 Route the new fixture as the sixth literal ADL PIF input in the Go build-tool consumer. Verify the
 real selector and filter behavior, plus the missing-required-consumer control: with Rust enabled,
