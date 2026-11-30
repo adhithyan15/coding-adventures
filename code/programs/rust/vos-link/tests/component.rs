@@ -311,9 +311,9 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
         "--example gen_evidence -- --check vos-fix-comp\n",
         "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
         "WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
-        "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
-        "WARRANT_EVIDENCE_FILTER=/example/e1 python3 ",
-        "WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=g WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- ",
+        "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c1 -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
+        "WARRANT_EVIDENCE_FILTER=/example/e1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/example/e1 -- ",
+        "WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=g WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c1 -- ",
         "if [ \"$(uname)\" = \"Linux\" ]; then cargo tarpaulin -p vos-fix-comp --features ghost --lib --test behaviour --ignore-tests --engine llvm --include-files 'vos-fix-comp/src/*' --fail-under 95 --skip-clean; fi\n",
         "Cargo.toml -- check-component .\n",
         MARKER,
@@ -327,6 +327,51 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
     }
     assert!(b.contains("# needs-toolchain: python\n"));
     assert!(b.ends_with(&format!("{MARKER}\n")));
+}
+
+#[test]
+fn gen_build_uses_the_parsed_warrant_module_for_both_platforms() {
+    let r = good("gb-header-module", PROD, "production", false);
+    let doc_path = format!("code/specs/{PROD}.warrant");
+    let doc =
+        r.read(&doc_path)
+            .replacen("warrant vos_fix_comp v1", "warrant header_identity v1", 1);
+    r.write(&doc_path, doc);
+    assert!(gen_build(&r.pkg(PROD), None).unwrap().findings.is_empty());
+
+    for (name, expected) in [
+        (
+            "BUILD",
+            "--expect-failure-id warrant/header_identity/exhaustive/c1",
+        ),
+        (
+            "BUILD_windows",
+            "--expect-failure-id warrant/header_identity/exhaustive/c1",
+        ),
+    ] {
+        let contents = r.read(&p(PROD, name));
+        assert!(contents.contains(expected), "{name}: {contents}");
+        assert!(
+            !contents.contains("--expect-failure-id warrant/vos_fix_comp/"),
+            "{name}: generated target followed the crate name instead of the parsed Warrant header"
+        );
+    }
+}
+
+#[test]
+fn check_component_requires_the_exact_target_option_in_generated_builds() {
+    let r = good("gb-exact-target-required", PROD, "production", false);
+    let build_path = p(PROD, "BUILD");
+    let build = r.read(&build_path).replace(
+        "--expect-failure-id warrant/vos_fix_comp/exhaustive/c1 ",
+        "",
+    );
+    r.write(&build_path, build);
+    only(
+        &run(&r, PROD),
+        "CC03",
+        "the file does not begin with the region `vos-link gen-build` writes",
+    );
 }
 
 #[test]
@@ -447,7 +492,7 @@ fn the_windows_build_has_set_lines_python_and_no_coverage_gate() {
     // Both generated variants use the same fixed-target, link-checked cleanup command.
     assert!(w.contains("\ncargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\nset WARRANT_EVIDENCE_OUT"));
     assert!(w.contains("\nset WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n"));
-    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c1&& python ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
+    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c1&& python ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c1 -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
     assert!(!w.contains("python3"));
 }
 
@@ -1540,6 +1585,7 @@ fn m1_every_interpolated_value_is_checked_in_one_place() {
     };
     let base = GenInputs {
         krate: "vos-x".into(),
+        document_module: "vos_x".into(),
         features: vec!["ghost".into()],
         floor: 95,
         excused: vec![Excuse {
@@ -1566,6 +1612,7 @@ fn m1_every_interpolated_value_is_checked_in_one_place() {
     };
     with("crate name", &|g| g.krate = "x; rm".into());
     with("crate name case", &|g| g.krate = "Vos".into());
+    with("Warrant module", &|g| g.document_module = "x; rm".into());
     with("feature text", &|g| g.features = vec!["ghost #".into()]);
     with("feature list", &|g| g.features = vec!["nolisted".into()]);
     with("plan tier", &|g| g.plan[0].tier = "x y".into());
