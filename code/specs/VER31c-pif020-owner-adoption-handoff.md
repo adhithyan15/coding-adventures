@@ -34,25 +34,29 @@ base-role order and each PIF import order remain enforced by their existing cont
 signer/date field is not added to v1; that requires a separately specified version.
 
 This handoff concerns authentication and complete rechecking, not whether a model or source
-is faithful. The sign-off does not sign proof-side or claim-file bytes; it signs the immutable
-base and the whole control record. A valid sign-off can close only the applicable bucket-(b)
-ids listed by VER31 §13.1. It never closes bucket-(c) ids or substitutes for a proof.
+is faithful. The detached signature covers the exact complete sign-off bytes; its
+`base_environment_sha256` binds the ordered base fold. Neither the base files nor proof-side or
+Claim-file bytes are signed by that detached signature. A valid sign-off can close only the
+applicable bucket-(b) ids listed by VER31 §13.1. It never closes bucket-(c) ids or substitutes
+for a proof.
 
-## 2. Owner decisions required before implementation
+## 2. Owner decisions and timing
 
-The owner must make and record these decisions against the exact proposed text and its digest.
-None is inferred from this proposal, a passing test, an unsigned file, or a prior branch result.
+Before implementation, the owner must adopt the amendment and signer-authority mechanism in
+items 1–2 through the governed process. Items 3–4 apply to a concrete release attempt and do
+not block verifier coding. None is inferred from this proposal, a passing test, an unsigned file,
+or a prior branch result.
 
 1. **Governed adoption.** Adopt/revise/defer the precise VER31 §13 amendments by approving the
    governed amendment PR as described in §13.8. If only §13.1 is adopted, record that exact
    scope in a governed amendment;
    do not infer adoption of §13.2–13.7. Any changed sign-off bytes, namespace, or signer field
    needs its own reviewed spec change before implementation. Keep v1's no-signer/no-date rule.
-2. **Trust authority.** Confirm the existing current-main `.github/release-signers` history and
-   signed transitions as the authority for the adopted namespace. Confirm its active key is the
-   owner's authorized FIDO2 key. Do not create another PIF ACL when adopting this existing chain.
-   This confirms an implementation dependency; a live hardware signing exercise is required for
-   release admission, not to start coding the verifier.
+2. **Trust authority.** Adopt the existing current-main `.github/release-signers` history and
+   signed-transition mechanism as authority for the existing namespace. Do not create another
+   PIF ACL when adopting this chain. The current snapshot may have no usable signer during
+   implementation; the verifier must fail closed in that state. A current owner-authorized
+   FIDO2 key in the trusted policy is an admission prerequisite, not a coding prerequisite.
 3. **Admission artifacts.** For a release attempt, the owner selects and reviews the immutable
    base, eligible role-qualified allow-list, `pif-rules 2`, profile, goals, Claim/proof bytes, and
    related review artifacts. A particular package, B8 rules base, signature, or bucket revision
@@ -78,22 +82,25 @@ runtime refusal does not undo adoption or completed implementation.
 | Slice | Outcome | Required acceptance |
 |---|---|---|
 | A. Canonical sign-off input | Reuse `parse_signoff_control_binding` and the existing immutable-byte resolver; add only missing PIF-020 integration | Enforce the existing v1 syntax, completeness, and byte bounds. Do not create a second parser, invent goal-row order, reject arbitrary valid control order, or duplicate semantic digest validation. Syntax/completeness errors stop here; semantic staleness is judged later. |
-| B. Authenticated owner identity | Verify the detached signature over the exact resolved sign-off bytes | Read the trusted-main signer history/policy snapshot independently of the candidate snapshot. Run exactly `ssh-keygen -Y find-principals -s <same-signature> -f <same-trusted-snapshot>` and require exactly one original, nonempty literal principal (no trimming, normalization, alias, cache, or first-success selection). Then verify with `ssh-keygen -Y verify -f <same-trusted-snapshot> -I <principal> -n <adopted-namespace> -s <same-signature>`, passing the raw sign-off bytes on stdin. Require the adopted key type, UP (`0x01`) and UV (`0x04`), and a current non-revoked principal. Missing anchor, policy, or tool fails closed. |
-| C. Independent gate recheck | Rerun the full accepted gate on retained, resolved bytes and one immutable commit | Require a separately implemented/reviewed `pif-rules 2`/profile executor, pinned lemma provenance, and independently derived required-goal set. Refuse if any is absent; a `.3a` header/hash or incomplete B8 rules base is not an executor. Use the same `Loaded` value/prefix. Check imports/folds, each goal's binding CTE and digest by ID, required-list ↔ Claim ↔ signed-goal equality in both directions, and the sorted aggregate. Record base full-fold and Claim digest separately. Retain the exact control, proof, and Claim bytes used. A diagnostic report is never an executor. |
-| D. PIF-020 evidence/report | Implement only the adopted certificate and model-theorem reporting behavior | Preserve claim rung vs model-theorem category/link status. Implement checker identity and withdrawal behavior only in the adopted certificate path and only to its stated requirements. Keep bucket-file adoption separate. A release attempt must sign the real current policy and pass the independent rerun; runtime failure means refusal, not admission. |
+| B. Authenticated owner identity | Verify the detached signature over the exact resolved sign-off bytes | Read the trusted-main signer history/policy snapshot independently of the candidate snapshot. Run exactly `ssh-keygen -Y find-principals -s <same-signature> -f <same-trusted-snapshot>` and require exactly one original, nonempty literal principal (no trimming, normalization, alias, cache, or first-success selection). Then verify with `ssh-keygen -Y verify -f <same-trusted-snapshot> -I <principal> -n <adopted-namespace> -s <same-signature>`, passing the raw sign-off bytes on stdin. Require the currently authorized key type, UP (`0x01`) and UV (`0x04`), and a current non-revoked principal. Missing/empty policy, anchor, or tool fails closed. |
+| C. Independent gate recheck | Rerun the full accepted gate on retained, resolved bytes and one immutable commit | Require a separately implemented/reviewed `pif-rules 2`/profile executor, pinned lemma provenance, and independently derived required-goal set. Refuse if any is absent; a `.3a` header/hash or incomplete B8 rules base is not an executor. Use the same `Loaded` value/prefix. Check imports/folds, each goal's binding CTE and digest by ID, required-list ↔ Claim ↔ signed-goal equality in both directions, and the sorted aggregate. Record the three distinct values: signed `base_environment_sha256` (ordered base only), computed `environment_sha256` (base plus unsigned suffix), and final Claim `file_sha256`. Retain the exact control, proof, and Claim bytes used. A diagnostic report is never an executor. |
+| D. PIF-020 evidence/report | Implement only the adopted certificate and model-theorem reporting behavior | Preserve claim rung vs model-theorem category/link status. Implement checker identity and withdrawal behavior only in the adopted certificate path and only to its stated requirements. Keep bucket-file adoption separate. The detached signature covers the exact complete `pif-signoff 1` bytes; trusted-main policy authorizes its principal but is not the signed PIF payload. Admission requires a valid signature and independent rerun against current policy; runtime failure means refusal, not admission. |
 
 Implementation acceptance may use generated test-only keys and fixtures, clearly labeled as
 such. Release admission additionally requires a real authorized owner hardware-key signature
-over the final reviewed current policy and a successful independent rerun. Retain and resolve the
-same immutable base, control, proof, and Claim bytes used in that verification; do not rely on a
-mutable checkout or an earlier diagnostic. The trusted-main key-policy snapshot is a separate
-input from the candidate snapshot. The unsigned suffix need not come from the policy commit and
-is not itself signed. Keep the base full-fold and Claim digest as separate recorded values.
+over the exact complete sign-off bytes and a successful independent rerun under current policy.
+Retain and resolve the same immutable base, control, proof, and Claim bytes used in that check;
+do not rely on a mutable checkout or an earlier diagnostic. The trusted-main key-policy
+snapshot is separate from the candidate snapshot. The unsigned suffix need not come from the
+policy commit and is not itself signed. A different valid unsigned proof may pass a fresh rerun
+under the same signature when the signed base and goals are unchanged; recompute the three
+values above and issue a fresh report rather than reusing a stale one.
 
 ## 4. Required refusal vectors
 
-The tests must show that each of these conditions refuses the candidate and leaves PIF-020
-unstarted or the applicable sign-off invalid:
+These refusal vectors reject the affected candidate or release attempt. A refusal does not
+undo governed adoption or implementation, and a runtime mismatch does not invalidate an
+otherwise genuine unchanged sign-off signature:
 
 - no sign-off, missing signature, changed signed byte, stale semantic base/rules/goal digest, or
   an incomplete `pif-signoff 1` record;
@@ -109,8 +116,9 @@ unstarted or the applicable sign-off invalid:
 - the required rules/profile executor or independent goal derivation is absent; a weaker goal is
   rehashed and signed, or a valid profile inconsistent with the selected policy is signed;
 - a prior report/certificate is reused after an alternate unsigned proof with the same base/goals
-  changes the full fold or Claim digest; the verifier must detect the stale binding and refuse
-  that report rather than treating the sign-off as a signature over proof or Claim bytes;
+  changes `environment_sha256` or Claim `file_sha256`; the verifier must detect the stale
+  binding and refuse that report rather than treating the sign-off as a signature over proof or
+  Claim bytes (a fresh successful rerun/report remains possible);
 - the only purported success is a diagnostic report, an incomplete or unapproved B8
   rules-base, a self-consistent report without independent gate rechecking, or an unsigned
   bucket/catalogue change.
@@ -123,6 +131,7 @@ turn one of these refusals into admission.
 Until the owner adopts the exact amendment through the governed trust-root process, VER31 §13
 stays **proposed / pending owner signature**, VER31 sections 1–12 remain the rule, and the
 production PIF-020 gate stays **UNSTARTED**. After adoption, implementation can proceed, but
-release admission still requires current owner policy/signature, the real verifier, and every
-independent recheck. This proposal is not owner approval, a signing request, a signature, a
-bucket decision, implementation authorization before adoption, or a release claim.
+release admission still requires an authorized current signer, a valid signature over the exact
+complete sign-off bytes, the real verifier, and every independent recheck. This proposal is not
+owner approval, a signing request, a signature, a bucket decision, implementation authorization
+before adoption, or a release claim.
