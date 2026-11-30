@@ -1,0 +1,62 @@
+-- D005b1: a natural by-value tuple operation with heap and post monitors.
+-- This compiled fixture exercises observer composition only; it makes no
+-- typed-state, closure, or initialization claim.
+warrant b1_tuple v1
+  record State(flag: Bool)
+  record Raw(value: U8)
+
+  op step(s: State, mode: U8, divisor: U8 | divisor + 1u8 == 1u8) -> (U8, State)
+  op narrow(s: State, x: U16) -> (U16, State)
+  op raw(k: U8) -> Raw
+
+  labels step:
+    s public
+    mode public
+    divisor public
+  labels narrow:
+    s public
+    x public
+  labels raw:
+    k public
+
+  bound step:
+    heap <= 0
+  bound narrow:
+    heap <= 0
+  bound raw:
+    heap <= 0
+
+  ensures step:
+    result.0 == mode
+    result.1.flag == not s.flag
+  ensures narrow:
+    result.0 == x
+    result.1.flag == not s.flag
+  ensures raw:
+    result.value == k
+
+  example step_honest:
+    step(State(false), 0u8, 1u8) == (0u8, State(true))
+  example step_heap_only:
+    step(State(false), 1u8, 1u8) == (1u8, State(true))
+  example step_post_only:
+    step(State(false), 2u8, 1u8) == (2u8, State(true))
+  example step_heap_and_post:
+    step(State(false), 3u8, 1u8) == (3u8, State(true))
+  example step_input_refinement_false:
+    step(State(false), 0u8, 2u8) == (0u8, State(true))
+  example step_input_refinement_unevaluable:
+    step(State(false), 0u8, 255u8) == (0u8, State(true))
+  example step_panics_without_a_result:
+    step(State(false), 4u8, 1u8) == (4u8, State(true))
+  example step_crosses_the_observer_cap:
+    step(State(false), 5u8, 1u8) == (5u8, State(true))
+  example narrow_honest:
+    narrow(State(false), 7u16) == (7u16, State(true))
+  example narrow_host_unreachable:
+    narrow(State(false), 256u16) == (256u16, State(true))
+  example raw_dropglue_nonclone_is_refused:
+    raw(7u8) == Raw(7u8)
+
+  claim step_tuple_is_returned:
+    forall s: State, mode: U8, divisor: U8 | mode < 4u8 and divisor <= 1u8. step(s, mode, divisor) == (mode, State(not s.flag))
