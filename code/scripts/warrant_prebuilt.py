@@ -2367,7 +2367,7 @@ def _windows_guard():
     return _WindowsKillJob()
 
 
-def _job_active_count(job: Any) -> int:
+def _job_process_counts(job: Any) -> tuple[int, int]:
     class BasicAccounting(ctypes.Structure):
         _fields_ = [
             ("total_user_time", ctypes.c_longlong),
@@ -2388,7 +2388,62 @@ def _job_active_count(job: Any) -> int:
         job._handle, 1, ctypes.byref(record), ctypes.sizeof(record), None
     ):
         raise OSError(ctypes.get_last_error(), "QueryInformationJobObject failed")
-    return int(record.active_processes)
+    return int(record.total_processes), int(record.active_processes)
+
+
+def _job_active_count(job: Any) -> int:
+    # Cleanup callers only need the live count; normal completion uses both
+    # fields to distinguish an accounting lag for the sole owned process.
+    return _job_process_counts(job)[1]
+
+
+class _WindowsJobCompletion:
+    """Fail-closed classification of the first signalled-root Job snapshot."""
+
+    def __init__(self) -> None:
+        self.initial: tuple[int, int] | None = None
+        self.mode: str | None = None
+        self.released_root = False
+
+    def observe_initial(self, total: int, active: int) -> str:
+        if self.initial is not None:
+            raise GateError("Windows Job completion snapshot was already classified")
+        self.initial = (total, active)
+        if total < 1 or active < 0 or active > total:
+            raise GateError(
+                f"invalid Windows Job accounting counts: total={total} active={active}"
+            )
+        if active == 0:
+            self.mode = "normal"
+            return self.mode
+        if (total, active) == (1, 1):
+            self.mode = "root-only-lag"
+            return self.mode
+        raise GateError(
+            "Windows Job had additional active processes when its root exited: "
+            f"total={total} active={active}"
+        )
+
+    def release_root(self) -> None:
+        if self.mode != "root-only-lag" or self.released_root:
+            raise GateError("invalid Windows root-handle release state")
+        self.released_root = True
+
+    def observe_after_release(self, total: int, active: int) -> bool:
+        if self.mode != "root-only-lag" or not self.released_root:
+            raise GateError("Windows Job lag recheck occurred before root-handle release")
+        if total < 1 or active < 0 or active > total:
+            raise GateError(
+                f"invalid Windows Job accounting counts: total={total} active={active}"
+            )
+        if (total, active) == (1, 1):
+            return False
+        if (total, active) == (1, 0):
+            return True
+        raise GateError(
+            "Windows Job accounting changed while settling the sole root: "
+            f"total={total} active={active}"
+        )
 
 
 def _run_windows(
@@ -2413,11 +2468,15 @@ def _run_windows(
     overflow = False
     timed_out = False
     cleanup_complete = True
+    completion_refused = False
     failure: str | None = None
     stdout_stream = None
     stderr_stream = None
     code = -1
     cleanup_deadline: float | None = None
+    completion = _WindowsJobCompletion()
+    root_handle_released = False
+    completion_settled = False
 
     def read_available(stream) -> tuple[bytes, bool]:
         import msvcrt
@@ -2464,6 +2523,43 @@ def _run_windows(
         while True:
             if time.monotonic() >= deadline:
                 timed_out = True
+                if completion.mode == "root-only-lag":
+                    completion_refused = True
+                    cleanup_complete = False
+                break
+            # Classify the first accounting snapshot immediately after the
+            # owned root signals, before pipe draining can hide a live child.
+            process_code = process.poll()
+            if process_code is not None and completion.initial is None:
+                try:
+                    total, active = _job_process_counts(job)
+                    completion.observe_initial(total, active)
+                except BaseException:
+                    completion_refused = True
+                    cleanup_complete = False
+                    raise
+                code = process_code
+            if completion.mode == "root-only-lag" and stdout_eof and stderr_eof:
+                if not root_handle_released:
+                    try:
+                        process.release_signalled_process_handle()
+                        completion.release_root()
+                    except BaseException:
+                        completion_refused = True
+                        cleanup_complete = False
+                        raise
+                    root_handle_released = True
+                try:
+                    total, active = _job_process_counts(job)
+                    settled = completion.observe_after_release(total, active)
+                except BaseException:
+                    completion_refused = True
+                    cleanup_complete = False
+                    raise
+                if settled:
+                    completion_settled = True
+                    break
+            elif completion.mode == "normal" and stdout_eof and stderr_eof:
                 break
             progressed = False
             if not stdout_eof:
@@ -2488,14 +2584,6 @@ def _run_windows(
                         overflow = True
                         break
                     stderr_chunks.append(block)
-            if process.poll() is not None:
-                active = _job_active_count(job)
-                if active != 0:
-                    cleanup_complete = False
-                    failure = "child process remained in the Windows Job after harness exit"
-                    break
-                if stdout_eof and stderr_eof:
-                    break
             if on_stdout is not None and not progressed:
                 on_stdout(b"")
             if not progressed:
@@ -2594,6 +2682,13 @@ def _run_windows(
             job.close()
         except OSError:
             cleanup_complete = False
+    if completion_refused or (
+        completion.mode == "root-only-lag" and not completion_settled
+    ):
+        # Cleanup can prove that the tree is now empty, but it cannot revoke a
+        # completion-boundary refusal, an uncertain accounting transition, or
+        # an interrupted sole-root settling sequence.
+        cleanup_complete = False
     if time.monotonic() > deadline:
         timed_out = True
     return (

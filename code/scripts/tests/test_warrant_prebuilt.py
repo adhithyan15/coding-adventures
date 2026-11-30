@@ -1207,5 +1207,210 @@ class WindowsLaunchFailure(unittest.TestCase):
         self.assertTrue(job.closed)
 
 
+class WindowsJobCompletion(unittest.TestCase):
+    def run_windows_with_counts(
+        self, counts, *, release_error=None, stream_error=None, duration=2
+    ):
+        class Stream:
+            closed = False
+
+            def fileno(self):
+                return 3
+
+            def close(self):
+                self.closed = True
+
+        class PipeKernel:
+            class Peek:
+                def __call__(self, _handle, _buffer, _size, _read, available, _total):
+                    if stream_error is not None:
+                        raise stream_error
+                    available._obj.value = 0
+                    return False
+
+            def __init__(self):
+                self.PeekNamedPipe = self.Peek()
+
+        class Job:
+            _handle = 7
+            _kernel32 = PipeKernel()
+
+            def __init__(self):
+                self.closed = False
+                self.terminated = False
+
+            def terminate(self):
+                self.terminated = True
+
+            def close(self):
+                self.closed = True
+
+        class Process:
+            def __init__(self):
+                self.stdout = Stream()
+                self.stderr = Stream()
+                self.returncode = 0
+                self.released = False
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+            def kill(self):
+                pass
+
+            def release_signalled_process_handle(self):
+                if release_error is not None:
+                    raise release_error
+                self.released = True
+
+            def close(self):
+                self.stdout.close()
+                self.stderr.close()
+
+        job = Job()
+        process = Process()
+        observed = iter(counts)
+        last = counts[-1] if counts and isinstance(counts[-1], tuple) else (1, 0)
+
+        def query(_job):
+            try:
+                result = next(observed)
+            except StopIteration:
+                result = last
+            if isinstance(result, BaseException):
+                raise result
+            return result
+
+        fake_msvcrt = type("Msvcrt", (), {"get_osfhandle": staticmethod(lambda fd: fd)})
+        fake_process_module = mock.Mock(spawn_in_job=mock.Mock(return_value=process))
+        cwd = pathlib.Path.cwd()
+        with (
+            mock.patch.object(d174.os, "name", "nt"),
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "msvcrt": fake_msvcrt,
+                    "warrant_process_windows": fake_process_module,
+                },
+            ),
+            mock.patch.object(d174.ctypes, "get_last_error", return_value=109, create=True),
+            mock.patch.object(d174, "_windows_guard", return_value=job),
+            mock.patch.object(d174, "_job_process_counts", side_effect=query),
+        ):
+            result = d174._run_windows(
+                [sys.executable],
+                cwd=cwd,
+                env={},
+                deadline=d174.time.monotonic() + duration,
+            )
+        return result, job, process
+
+    def test_initial_quiescent_snapshot_allows_prior_completed_children(self):
+        completion = d174._WindowsJobCompletion()
+        self.assertEqual(completion.observe_initial(3, 0), "normal")
+
+    def test_initial_live_additional_process_is_never_rescued_by_later_exit(self):
+        completion = d174._WindowsJobCompletion()
+        with self.assertRaisesRegex(d174.GateError, "total=2 active=1"):
+            completion.observe_initial(2, 1)
+        # Classification is sticky; a later zero count cannot erase the
+        # evidence that a second process was live at the root's exit boundary.
+        self.assertEqual(completion.initial, (2, 1))
+        self.assertIsNone(completion.mode)
+
+    def test_sole_root_accounting_lag_requires_release_then_real_zero(self):
+        completion = d174._WindowsJobCompletion()
+        self.assertEqual(completion.observe_initial(1, 1), "root-only-lag")
+        with self.assertRaisesRegex(d174.GateError, "before root-handle release"):
+            completion.observe_after_release(1, 0)
+        completion.release_root()
+        self.assertFalse(completion.observe_after_release(1, 1))
+        self.assertTrue(completion.observe_after_release(1, 0))
+
+    def test_changed_or_invalid_settling_counts_refuse(self):
+        for total, active in ((2, 0), (2, 1), (0, 0), (1, 2)):
+            with self.subTest(total=total, active=active):
+                completion = d174._WindowsJobCompletion()
+                completion.observe_initial(1, 1)
+                completion.release_root()
+                with self.assertRaises(d174.GateError):
+                    completion.observe_after_release(total, active)
+
+    def test_timeout_or_query_error_cannot_become_success(self):
+        completion = d174._WindowsJobCompletion()
+        completion.observe_initial(1, 1)
+        completion.release_root()
+        with self.assertRaises(d174.GateError):
+            completion.observe_after_release(1, 2)
+        self.assertEqual(completion.mode, "root-only-lag")
+
+    def test_initial_live_descendant_refusal_stays_uncertain_after_cleanup(self):
+        result, job, _process = self.run_windows_with_counts([(2, 1), (2, 0), (2, 0)])
+        self.assertIn("total=2 active=1", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_changed_settling_counts_stay_uncertain_after_cleanup(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 1), (2, 0), (2, 0), (2, 0)]
+        )
+        self.assertIn("total=2 active=0", result[3] or "")
+        self.assertTrue(process.released)
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_accounting_query_error_stays_uncertain_after_cleanup(self):
+        result, job, _process = self.run_windows_with_counts(
+            [OSError("accounting query failed"), (1, 0), (1, 0)]
+        )
+        self.assertIn("accounting query failed", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_root_handle_release_error_stays_uncertain_after_cleanup(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 1), (1, 0), (1, 0)], release_error=OSError("root close failed")
+        )
+        self.assertIn("root close failed", result[3] or "")
+        self.assertFalse(process.released)
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_previously_completed_job_children_follow_normal_eof_path(self):
+        result, _job, _process = self.run_windows_with_counts([(3, 0)])
+        self.assertEqual(result[0], 0)
+        self.assertIsNone(result[3])
+        self.assertTrue(result[6])
+
+    def test_root_only_lag_settles_to_zero_after_handle_release(self):
+        result, _job, process = self.run_windows_with_counts(
+            [(1, 1), (1, 1), (1, 0)]
+        )
+        self.assertEqual(result[0], 0)
+        self.assertTrue(process.released)
+        self.assertIsNone(result[3])
+        self.assertTrue(result[6])
+
+    def test_timeout_while_root_lag_settles_stays_uncertain(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 1), *([(1, 1)] * 100), (1, 0), (1, 0)], duration=0.2
+        )
+        self.assertTrue(result[4])
+        self.assertTrue(process.released)
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_stream_error_during_root_lag_stays_uncertain_after_cleanup(self):
+        result, job, _process = self.run_windows_with_counts(
+            [(1, 1), (1, 0), (1, 0)], stream_error=OSError("pipe query failed")
+        )
+        self.assertIn("pipe query failed", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+
 if __name__ == "__main__":
     unittest.main()

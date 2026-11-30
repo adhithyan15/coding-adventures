@@ -227,6 +227,22 @@ class _Process:
                 return
             raise OSError(None, "TerminateProcess failed", None, error)
 
+    def release_signalled_process_handle(self):
+        """Close only a process handle whose real exit code was already cached.
+
+        Keep stdout and stderr open so the owner can continue draining them and
+        query the containing Job after Windows updates its active-process count.
+        """
+        if self.returncode is None:
+            raise ValueError("cannot release an unsignalled process handle")
+        if self._handle is None:
+            return
+        self._api.check(
+            self._api.CloseHandle(self._handle),
+            "CloseHandle(signalled process)",
+        )
+        self._handle = None
+
     def _close_initial_thread(self):
         if self._initial_thread is not None:
             self._api.check(

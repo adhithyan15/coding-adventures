@@ -28,6 +28,7 @@ class Kernel:
         self.launches = []
         self.killed = []
         self.signaled = False
+        self.exit_code = 259
 
     def check(self, success, operation):
         if not success:
@@ -101,7 +102,7 @@ class Kernel:
 
     def GetExitCodeProcess(self, handle, code):
         assert handle == 40 and self.signaled
-        code._obj.value = 259  # Legal exit code, despite the STILL_ACTIVE alias.
+        code._obj.value = self.exit_code  # 259 is legal despite the STILL_ACTIVE alias.
         return True
 
     def TerminateProcess(self, handle, code):
@@ -152,6 +153,48 @@ class CreationContract(unittest.TestCase):
         self.assertTrue(process.stdout.closed and process.stderr.closed)
         self.assertEqual(kernel.closed, [30, 40])
         self.assertEqual(process.poll(), 259)
+
+    def test_signalled_process_handle_release_keeps_pipe_readers_alive(self):
+        kernel = Kernel()
+        process = self.launch(kernel)
+        with self.assertRaisesRegex(ValueError, "unsignalled"):
+            process.release_signalled_process_handle()
+        self.assertEqual(kernel.closed, [30])
+        kernel.signaled = True
+        kernel.exit_code = 0
+        self.assertEqual(process.poll(), 0)
+        process.release_signalled_process_handle()
+        process.release_signalled_process_handle()
+        self.assertIsNone(process._handle)
+        self.assertEqual(process.poll(), 0)
+        self.assertFalse(process.stdout.closed)
+        self.assertFalse(process.stderr.closed)
+        self.assertEqual(kernel.closed, [30, 40])
+        process.close()
+        self.assertTrue(process.stdout.closed and process.stderr.closed)
+        self.assertEqual(kernel.closed, [30, 40])
+
+    def test_signalled_process_handle_close_failure_preserves_ownership(self):
+        kernel = Kernel()
+        process = self.launch(kernel)
+        kernel.signaled = True
+        self.assertEqual(process.poll(), 259)
+        close = kernel.CloseHandle
+
+        def fail_process(handle):
+            if handle == 40:
+                return False
+            return close(handle)
+
+        kernel.CloseHandle = fail_process
+        with self.assertRaisesRegex(OSError, "CloseHandle\\(signalled process\\)"):
+            process.release_signalled_process_handle()
+        self.assertEqual(process._handle, 40)
+        self.assertFalse(process.stdout.closed)
+        self.assertFalse(process.stderr.closed)
+        kernel.CloseHandle = close
+        process.close()
+        self.assertEqual(kernel.closed, [30, 40])
 
     def test_missing_job_or_attribute_support_refuses_before_launch(self):
         for stage in [
@@ -249,6 +292,28 @@ class CreationContract(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "requires native Windows Job support")
 class NativeWindows(unittest.TestCase):
+    def test_signalled_process_handle_release_preserves_streams_and_exit_code(self):
+        from adj_stdlib_provenance import _WindowsKillJob
+
+        job = _WindowsKillJob()
+        self.addCleanup(job.close)
+        with tempfile.TemporaryDirectory() as work:
+            child = wp.spawn_in_job(
+                job._handle,
+                [sys.executable, "-I", "-S", "-c", "import sys; print('out'); print('err', file=sys.stderr)"],
+                cwd=work,
+                env={"SystemRoot": os.environ["SystemRoot"]},
+            )
+            try:
+                self.assertEqual(child.wait(10), 0)
+                child.release_signalled_process_handle()
+                self.assertEqual(child.poll(), 0)
+                self.assertEqual(child.stdout.read().strip(), b"out")
+                self.assertEqual(child.stderr.read().strip(), b"err")
+            finally:
+                job.terminate()
+                child.close()
+
     def test_child_job_membership_streams_argv_and_environment(self):
         from adj_stdlib_provenance import _WindowsKillJob
 
