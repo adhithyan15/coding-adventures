@@ -8,7 +8,7 @@
  *   4. All 25 opcodes are present
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { IrOp, opToString, parseOp } from "../src/opcodes.js";
 
 // The complete set of (enum value, canonical name) pairs.
