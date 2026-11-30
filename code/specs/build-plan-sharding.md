@@ -195,7 +195,12 @@ keeps the existing single Linux job. The matrix is built from the persisted
 `pr_shards`, with contiguous unique indexes and non-empty assigned and closure
 sets checked before it is emitted. A worker row carries `pr_shard: true` and
 its index; it does not set the full-build `sharded` marker, so the main-build
-OCaml/toolchain setup rules remain unchanged. The worker must load the plan in
+OCaml/toolchain setup rules remain unchanged. The unsharded Windows PR row
+remains on `windows-2025` with `sharded: false`, `pr_shard: false`, and
+`shard_index: -1`. Repository metadata validation pins these matrix fields
+together with the runner and must reject a missing or changed `pr_shard` value;
+adding this field must not relax its other runner, setup-action, or SDK
+assertions. The worker must load the plan in
 strict PR-shard mode, require its assigned index, and fail on missing or
 malformed plan data instead of falling back to discovery or silently running
 no packages. Each worker uses the normal incremental build options
