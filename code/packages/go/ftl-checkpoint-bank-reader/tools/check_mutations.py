@@ -32,8 +32,8 @@ def main() -> None:
     digest = hashlib.sha256(original).hexdigest()
     try:
         run("clean-bank-identity-control", "TestBankAndDeclaredWidthAreCheckedBeforeFragments", "wrong bank authority", True)
-        old = b"if authority.Bank != uint8(bank) {"
-        new = b"if false && authority.Bank != uint8(bank) {"
+        old = b"if binding.Authority.Bank != uint8(bank) {"
+        new = b"if false && binding.Authority.Bank != uint8(bank) {"
         mutated = original.replace(old, new, 1)
         if mutated == original:
             raise SystemExit("bank identity mutation anchor not found")
@@ -42,8 +42,8 @@ def main() -> None:
         SOURCE.write_bytes(original)
 
         run("clean-checksum-binding-control", "TestTrailerAndMixedSequenceBinding", "equal-width trailer substitution", True)
-        old = b"if trailer != authority.CheckpointChecksum {"
-        new = b"if false && trailer != authority.CheckpointChecksum {"
+        old = b"if trailer != binding.Authority.CheckpointChecksum {"
+        new = b"if false && trailer != binding.Authority.CheckpointChecksum {"
         mutated = original.replace(old, new, 1)
         if mutated == original:
             raise SystemExit("checkpoint checksum mutation anchor not found")
@@ -52,8 +52,8 @@ def main() -> None:
         SOURCE.write_bytes(original)
 
         run("clean-predecessor-evidence-control", "TestVersionedCandidateIncludesPredecessorEvidence", "versioned candidate =", True)
-        old = b"PredecessorGeneration: binding.PredecessorGeneration,"
-        new = b"PredecessorGeneration: 0,"
+        old = b"Candidate:             Candidate{Authority: authority, Checkpoint: checkpoint},\n\t\tPredecessorGeneration: binding.PredecessorGeneration,"
+        new = b"Candidate:             Candidate{Authority: authority, Checkpoint: checkpoint},\n\t\tPredecessorGeneration: 0,"
         mutated = original.replace(old, new, 1)
         if mutated == original:
             raise SystemExit("predecessor evidence mutation anchor not found")
