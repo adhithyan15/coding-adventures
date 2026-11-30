@@ -5,8 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use vos_link::build_gen::PlanEntry;
-use vos_link::oracle::{is_numeric_type, judge, load, successor_ops, Facts, ORACLE_FAULT};
+use vos_link::oracle::{
+    is_numeric_type, judge, load, successor_ops, Facts, NATURAL_PAIR_FAULT, ORACLE_FAULT,
+};
 use vos_manifest::warrant::{BuildShape, OpFact};
+
+fn no_natural_pairs() -> &'static BTreeSet<String> {
+    static EMPTY: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(BTreeSet::new)
+}
 
 fn entry(claim: &str) -> PlanEntry {
     PlanEntry {
@@ -57,6 +64,7 @@ fn a_compliant_crate_has_no_finding() {
     assert!(judge(&Facts {
         build: &b,
         successors: &s,
+        natural_pairs: no_natural_pairs(),
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -79,6 +87,7 @@ fn a_cone_walk_that_cannot_decide_fails_closed() {
         let out = judge(&Facts {
             build: &shape,
             successors: &s,
+            natural_pairs: no_natural_pairs(),
             last_field: Some("U8"),
             unclassified: &[],
             owned: &owned(),
@@ -99,6 +108,7 @@ fn a_constructor_with_no_field_is_refused_not_a_panic() {
     let out = judge(&Facts {
         build: &shape,
         successors: &s,
+        natural_pairs: no_natural_pairs(),
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -119,6 +129,7 @@ fn a_flip_fault_that_is_not_the_oracle_fault_does_not_count() {
     let out = judge(&Facts {
         build: &b,
         successors: &s,
+        natural_pairs: no_natural_pairs(),
         last_field: Some("U8"),
         unclassified: &[],
         owned: &owned(),
@@ -133,12 +144,134 @@ fn a_flip_fault_that_is_not_the_oracle_fault_does_not_count() {
     );
 }
 
+struct NaturalPairFacts {
+    build: BuildShape,
+    successors: BTreeSet<String>,
+    faults: BTreeMap<String, Vec<String>>,
+    plan: Vec<PlanEntry>,
+    calls: Vec<(String, Vec<String>)>,
+}
+
+fn natural_pair_facts() -> NaturalPairFacts {
+    let mut plan = entry("c1");
+    plan.fault = NATURAL_PAIR_FAULT.into();
+    plan.attack = Some("step".into());
+    NaturalPairFacts {
+        build: BuildShape::Constructor {
+            in_cone: vec![true, false],
+        },
+        successors: ["step".to_string()].into_iter().collect(),
+        faults: faults(&[("step", &[NATURAL_PAIR_FAULT])]),
+        plan: vec![plan],
+        calls: vec![("c1".to_string(), vec!["step".to_string()])],
+    }
+}
+
+#[test]
+fn a_natural_pair_requires_its_exact_tuple_fault_and_attack_selector() {
+    let source = natural_pair_facts();
+    let natural_pairs = ["step".to_string()].into_iter().collect();
+    let facts = Facts {
+        build: &source.build,
+        successors: &source.successors,
+        natural_pairs: &natural_pairs,
+        last_field: Some("U8"),
+        unclassified: &[],
+        owned: &owned(),
+        faults: &source.faults,
+        plan: &source.plan,
+        calls: &source.calls,
+    };
+    assert!(judge(&facts).is_empty());
+
+    let mut wrong_faults = source.faults.clone();
+    wrong_faults.insert("step".into(), vec![ORACLE_FAULT.into()]);
+    let wrong_fault = judge(&Facts {
+        faults: &wrong_faults,
+        ..facts
+    });
+    assert!(wrong_fault
+        .iter()
+        .any(|finding| finding.contains(NATURAL_PAIR_FAULT)));
+
+    let mut wrong_plan_fault = source.plan.clone();
+    wrong_plan_fault[0].fault = ORACLE_FAULT.into();
+    let wrong_plan = judge(&Facts {
+        plan: &wrong_plan_fault,
+        ..facts
+    });
+    assert!(wrong_plan
+        .iter()
+        .any(|finding| finding.contains("no `exhaustive/<claim> tuple1-field-flip-last`")));
+
+    let mut missing_attack = source.plan.clone();
+    missing_attack[0].attack = None;
+    let wrong_attack = judge(&Facts {
+        plan: &missing_attack,
+        ..facts
+    });
+    assert!(wrong_attack
+        .iter()
+        .any(|finding| finding.contains("attack=\"step\"")));
+}
+
+#[test]
+fn a_natural_pair_claim_cannot_borrow_a_sibling_successor() {
+    let mut source = natural_pair_facts();
+    source.successors.insert("sibling".into());
+    source
+        .faults
+        .insert("sibling".into(), vec![NATURAL_PAIR_FAULT.into()]);
+    source.calls[0].1.push("sibling".into());
+    let natural_pairs = ["step".to_string(), "sibling".to_string()]
+        .into_iter()
+        .collect();
+    let out = judge(&Facts {
+        build: &source.build,
+        successors: &source.successors,
+        natural_pairs: &natural_pairs,
+        last_field: Some("U8"),
+        unclassified: &[],
+        owned: &owned(),
+        faults: &source.faults,
+        plan: &source.plan,
+        calls: &source.calls,
+    });
+    assert_eq!(
+        out.len(),
+        2,
+        "one claim calling two successors credits neither: {out:?}"
+    );
+    assert!(out
+        .iter()
+        .all(|finding| finding.contains("no other state-producing operation")));
+
+    // The exact plan must also target the contract-owned claim, not a matching implementation claim.
+    source.plan[0].name = "impl_own".into();
+    let only_step = ["step".to_string()].into_iter().collect();
+    let out = judge(&Facts {
+        build: &source.build,
+        successors: &only_step,
+        natural_pairs: &only_step,
+        last_field: Some("U8"),
+        unclassified: &[],
+        owned: &owned(),
+        faults: &source.faults,
+        plan: &source.plan,
+        calls: &source.calls,
+    });
+    assert!(out
+        .iter()
+        .any(|finding| finding.contains("no `exhaustive/<claim> tuple1-field-flip-last`")));
+}
+
 fn op(name: &str, returns_state: bool, state_params: usize, inout_state: bool) -> OpFact {
     OpFact {
         name: name.into(),
         returns_state,
         state_params,
         inout_state,
+        exact_natural_pair: false,
     }
 }
 
@@ -173,6 +306,7 @@ fn judged_with<'a>(
     let mut facts = Facts {
         build: b,
         successors: s,
+        natural_pairs: no_natural_pairs(),
         last_field: Some("U8"),
         unclassified,
         owned,
@@ -277,6 +411,7 @@ fn a_document_with_no_state_to_state_operation_fails() {
         judge(&Facts {
             build: &b,
             successors: &none,
+            natural_pairs: no_natural_pairs(),
             last_field: Some("U8"),
             unclassified: &[],
             owned: &o,

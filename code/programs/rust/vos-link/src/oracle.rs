@@ -29,6 +29,10 @@
 //!   CC11 (b)  every successor operation lists `field-flip-last`
 //!   CC11 (c)  every successor operation has a plan entry `exhaustive/<claim> field-flip-last`
 //!             on a CONTRACT-OWNED claim that calls that successor and no other one
+//!
+//! D189 adds an exact, separately checked natural-pair class `(Out, Impl)`: it keeps the broad
+//! census above unchanged, but requires `tuple1-field-flip-last` and an exact `attack=<op>` plan
+//! selector for that successor. Other shapes stay on the legacy `field-flip-last` path.
 //! ```
 //!
 //! ## Where the successors come from (VOS-039c security review F1)
@@ -83,6 +87,8 @@ use crate::fsio::esc;
 /// The fault that corrupts the oracle: the lowest bit of the last numeric field of a record
 /// result (VER04j 4.8).  A test reads VOS04 5.6 and asserts this constant is the one it names.
 pub const ORACLE_FAULT: &str = "field-flip-last";
+/// The tuple result fault required for an exact natural-pair successor.
+pub const NATURAL_PAIR_FAULT: &str = "tuple1-field-flip-last";
 
 /// The Warrant record every implementation's state is.
 const STATE_TYPE: &str = "Impl";
@@ -96,11 +102,14 @@ pub fn is_numeric_type(name: &str) -> bool {
 }
 
 /// What CC11 needs, all of it already parsed.
+#[derive(Clone, Copy)]
 pub struct Facts<'a> {
     /// The shape of `model build` of the generated document.
     pub build: &'a BuildShape,
     /// The operations that produce a new state from a state (see [`successor_ops`]).
     pub successors: &'a BTreeSet<String>,
+    /// The exact checked natural-pair successors, a subset of `successors`.
+    pub natural_pairs: &'a BTreeSet<String>,
     /// The type name of the last field of `Impl` (`""` for a composite), `None` without one.
     pub last_field: Option<&'a str>,
     /// The bound operations that are no `op` of the document (see [`DocFacts`]).
@@ -195,15 +204,20 @@ pub fn judge(f: &Facts<'_>) -> Vec<String> {
     }
 
     for op in f.successors {
+        let required_fault = if f.natural_pairs.contains(op) {
+            NATURAL_PAIR_FAULT
+        } else {
+            ORACLE_FAULT
+        };
         // (b) The fault is bound, so the harness can attack the operation.
         let listed = f
             .faults
             .get(op)
-            .is_some_and(|fs| fs.iter().any(|x| x == ORACLE_FAULT));
+            .is_some_and(|fs| fs.iter().any(|x| x == required_fault));
         if !listed {
             out.push(format!(
-                "oracle: operation {} produces a state from a state but does not list `{ORACLE_FAULT}` in `faults=`, so nothing can corrupt the oracle it must keep",
-                esc(op)
+                "oracle: operation {} produces a state from a state but does not list `{required_fault}` in `faults=`, so nothing can corrupt the oracle it must keep",
+                esc(op),
             ));
         }
         // (c) A plan entry on a contract-owned claim that calls this successor and no other
@@ -211,7 +225,8 @@ pub fn judge(f: &Facts<'_>) -> Vec<String> {
         // a claim of the implementation's own is not the contract's preservation claim.
         let attacked = f.plan.iter().any(|e| {
             e.tier == "exhaustive"
-                && e.fault == ORACLE_FAULT
+                && e.fault == required_fault
+                && (!f.natural_pairs.contains(op) || e.attack.as_deref() == Some(op))
                 && f.owned.contains(&e.name)
                 && f.calls.iter().any(|(claim, called)| {
                     *claim == e.name
@@ -223,8 +238,9 @@ pub fn judge(f: &Facts<'_>) -> Vec<String> {
         });
         if !attacked {
             out.push(format!(
-                "oracle: no `exhaustive/<claim> {ORACLE_FAULT}` entry of the sabotage plan names a claim of the contract's `any` tier that calls {} and no other state-producing operation, so a regression that overwrites the oracle is not shown to fail any claim",
-                esc(op)
+                "oracle: no `exhaustive/<claim> {required_fault}` entry of the sabotage plan names a claim of the contract's `any` tier that calls {} and no other state-producing operation{}; a regression that overwrites the oracle is not shown to fail any claim",
+                esc(op),
+                if f.natural_pairs.contains(op) { format!(" with `attack={}`", esc(op)) } else { String::new() },
             ));
         }
     }
@@ -238,6 +254,8 @@ pub struct DocFacts {
     pub build: BuildShape,
     /// The successor operations (see [`successor_ops`]).
     pub successors: BTreeSet<String>,
+    /// The exact checked natural-pair successor operations.
+    pub natural_pairs: BTreeSet<String>,
     /// The type name of the last field of `Impl`.
     pub last_field: Option<String>,
     /// The bound operations that are no `op` of the document.
@@ -271,6 +289,12 @@ pub fn load(bindings: &str, document: String) -> Result<Result<DocFacts, String>
             Ok(DocFacts {
                 build: a.build,
                 successors: successor_ops(&a.ops),
+                natural_pairs: a
+                    .ops
+                    .iter()
+                    .filter(|op| op.exact_natural_pair)
+                    .map(|op| op.name.clone())
+                    .collect(),
                 last_field: a.impl_last_field_type,
                 unclassified,
                 claims: a.claims,

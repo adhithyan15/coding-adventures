@@ -38,13 +38,13 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use coding_adventures_warrant_grammar::checker::check_warrant;
+use coding_adventures_warrant_grammar::checker::{check_warrant, CheckedOp, Type as CheckedType};
 use coding_adventures_warrant_grammar::evidence::type_mentions;
 use coding_adventures_warrant_grammar::layout::{
     capture_layout, LayoutLimits, LayoutToken, LayoutTokenKind, TokenSpan,
 };
 use coding_adventures_warrant_grammar::parser::{
-    parse_document, AssumptionsDecl, BinaryOp, Declaration, Expression, Literal, ModelDecl,
+    parse_document, AssumptionsDecl, BinaryOp, Declaration, Expression, Literal, ModelDecl, OpDecl,
     ParserLimits, TypeExpr,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
@@ -119,6 +119,11 @@ pub struct OpFact {
     pub state_params: usize,
     /// A parameter that mentions `Impl` is `inout`: the operation mutates a state in place.
     pub inout_state: bool,
+    /// The exact D189 natural pair shape: parameter 0 is by-value `Impl`, no other parameter
+    /// mentions `Impl` or is `inout`, and the resolved return is exactly `(Out, Impl)` with
+    /// a non-state-bearing first component. This is additive metadata; the conservative
+    /// `returns_state`/`state_params`/`inout_state` census above is unchanged.
+    pub exact_natural_pair: bool,
 }
 
 /// What the Warrant tools found in a document that type-checked.
@@ -602,7 +607,7 @@ pub fn analyze_document(text: &str) -> Result<Analysis, WarrantFailure> {
 /// one to exercise the give-up path).
 pub fn analyze_document_with_budget(text: &str, budget: u64) -> Result<Analysis, WarrantFailure> {
     with_parsed(text, |file, tokens, norm| {
-        check_warrant(file)
+        let checked = check_warrant(file)
             .map_err(|e| refuse(WarrantStage::Check, text, format!("{e:?}"), None))?;
         let models: HashMap<&str, &ModelDecl<'_>> = file
             .declarations
@@ -651,19 +656,24 @@ pub fn analyze_document_with_budget(text: &str, budget: u64) -> Result<Analysis,
                         _ => String::new(),
                     });
                 }
-                Declaration::Op(o) => a.ops.push(OpFact {
-                    name: o.name.to_string(),
-                    returns_state: type_mentions(file, &o.return_type, "Impl"),
-                    state_params: o
-                        .params
-                        .iter()
-                        .filter(|p| type_mentions(file, &p.param_type, "Impl"))
-                        .count(),
-                    inout_state: o
-                        .params
-                        .iter()
-                        .any(|p| p.inout && type_mentions(file, &p.param_type, "Impl")),
-                }),
+                Declaration::Op(o) => {
+                    let checked_op = checked.operations.get(o.name);
+                    a.ops.push(OpFact {
+                        name: o.name.to_string(),
+                        returns_state: type_mentions(file, &o.return_type, "Impl"),
+                        state_params: o
+                            .params
+                            .iter()
+                            .filter(|p| type_mentions(file, &p.param_type, "Impl"))
+                            .count(),
+                        inout_state: o
+                            .params
+                            .iter()
+                            .any(|p| p.inout && type_mentions(file, &p.param_type, "Impl")),
+                        exact_natural_pair: checked_op
+                            .is_some_and(|checked_op| exact_natural_pair(file, o, checked_op)),
+                    })
+                }
                 Declaration::Model(m) if m.name == "build" => {
                     a.build =
                         build_shape(&taint, m.params.first().map(|p| p.name), m.body.as_ref());
@@ -673,6 +683,60 @@ pub fn analyze_document_with_budget(text: &str, budget: u64) -> Result<Analysis,
         }
         Ok(a)
     })
+}
+
+/// D189's narrow signature classification. The type checker supplies the alias-resolved
+/// signature. The source AST is consulted only for `inout` mode and for proving that the
+/// first tuple component does not contain `Impl` through a record or alias.
+fn exact_natural_pair(
+    file: &coding_adventures_warrant_grammar::parser::WarrantFile<'_>,
+    source: &OpDecl<'_>,
+    checked: &CheckedOp,
+) -> bool {
+    if source.params.len() != checked.params.len()
+        || source.params.is_empty()
+        || source.params.iter().any(|parameter| parameter.inout)
+        || !matches!(checked.params.first().map(|(_, ty)| ty), Some(CheckedType::Adt(name)) if name == "Impl")
+        || source.params[1..]
+            .iter()
+            .any(|parameter| type_mentions(file, &parameter.param_type, "Impl"))
+    {
+        return false;
+    }
+
+    let Some(out_source) = tuple_first_component(file, &source.return_type, 0) else {
+        return false;
+    };
+    let CheckedType::Tuple(returned) = &checked.return_type else {
+        return false;
+    };
+    returned.len() == 2
+        && matches!(&returned[1], CheckedType::Adt(name) if name == "Impl")
+        && !type_mentions(file, out_source, "Impl")
+}
+
+/// Follow only checked, nullary type aliases whose target ultimately resolves to a tuple.
+/// The result tuple's arity and component types are independently confirmed by `CheckedOp`.
+fn tuple_first_component<'f, 'src>(
+    file: &'f coding_adventures_warrant_grammar::parser::WarrantFile<'src>,
+    ty: &'f TypeExpr<'src>,
+    depth: usize,
+) -> Option<&'f TypeExpr<'src>> {
+    if depth >= 64 {
+        return None;
+    }
+    match ty {
+        TypeExpr::Tuple { elems, .. } if elems.len() == 2 => Some(&elems[0]),
+        TypeExpr::Named { name, .. } => file.declarations.iter().find_map(|declaration| {
+            let Declaration::Model(alias) = declaration else {
+                return None;
+            };
+            (alias.name == *name && alias.params.is_empty() && alias.body.is_none())
+                .then(|| tuple_first_component(file, &alias.target_type, depth + 1))
+                .flatten()
+        }),
+        _ => None,
+    }
 }
 
 /// The facts the taint walk needs: the document's `model` declarations (to see through a

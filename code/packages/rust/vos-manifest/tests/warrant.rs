@@ -949,3 +949,30 @@ fn an_alias_of_something_that_is_not_the_state_is_not_one() {
     let f = op_fact(&doc, "f");
     assert!(!f.returns_state && f.state_params == 0);
 }
+
+#[test]
+fn only_the_checked_natural_pair_signature_gets_the_additive_shape_fact() {
+    let doc = ops_doc(
+        "  model State = Impl\n  model ResultPair = (U8, State)\n  record Wrapped(s: Impl)\n  op exact(s: State, value: U8) -> ResultPair\n  op wrong_slot(s: State, value: U8) -> (State, U8)\n  op nested(s: State) -> ((U8, Impl), Impl)\n  op wrapped_first(s: State) -> (Wrapped, State)\n  op extra_state(s: State, other: Impl) -> (U8, State)\n  op other_slot(value: U8, s: State) -> (U8, State)\n  op by_reference(s: inout State) -> (U8, State)\n",
+    );
+    let fact = |name: &str| op_fact(&doc, name).exact_natural_pair;
+    assert!(fact("exact"), "aliases should resolve through CheckedOp");
+    for name in [
+        "wrong_slot",
+        "nested",
+        "wrapped_first",
+        "extra_state",
+        "other_slot",
+        "by_reference",
+    ] {
+        assert!(
+            !fact(name),
+            "{name} must remain on the conservative legacy path"
+        );
+    }
+    // The existing conservative state-producing census remains unchanged for the rejected
+    // natural-pair lookalikes: they are still state successors where their signatures mention it.
+    assert!(op_fact(&doc, "wrong_slot").returns_state);
+    assert!(op_fact(&doc, "nested").returns_state);
+    assert!(op_fact(&doc, "extra_state").returns_state);
+}

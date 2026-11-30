@@ -2428,6 +2428,44 @@ fn cc11_the_passing_any_fixture_is_clean() {
 }
 
 #[test]
+fn cc11_accepts_a_contract_owned_exact_natural_pair_tuple_fault() {
+    let natural_doc = |d: &str| {
+        d.replace(
+            "op f(s: Impl, t: U8) -> Impl",
+            "op f(s: Impl) -> (U8, Impl)",
+        )
+        .replace(
+            "f(Impl(1u8, 2u8), 3u8).c == 2u8",
+            "f(Impl(1u8, 2u8)).1.c == 2u8",
+        )
+        .replace(
+            "  labels f:\n    s public\n    t public\n",
+            "  labels f:\n    s public\n",
+        )
+    };
+    let natural_bindings = |b: &str| {
+        b.replace(
+            "args=Impl,u8 ret=Impl faults=field-zero,wrong-ctor,field-flip-last",
+            "args=Impl ret=(u8,Impl) faults=field-zero,wrong-ctor,tuple1-field-flip-last",
+        )
+    };
+    let natural_plan = |p: &str| {
+        p.replace(
+            "exhaustive/c1 field-flip-last\n",
+            "exhaustive/c1 tuple1-field-flip-last attack=f\n",
+        )
+    };
+
+    let accepted = any_with(
+        "cc11-natural-pair-pass",
+        natural_doc,
+        natural_bindings,
+        natural_plan,
+    );
+    assert!(accepted.findings.is_empty(), "{}", show(&accepted));
+}
+
+#[test]
 fn cc11_a_state_producing_operation_without_the_fault_fails() {
     // `f` loses the fault; `g` takes it, so the bound fault stays attacked and the plan is valid.
     let o = any_with(

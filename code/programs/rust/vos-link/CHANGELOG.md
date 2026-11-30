@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **VOS-D189:** CC11 recognizes only a checked natural `(Out, Impl)` successor as eligible for `tuple1-field-flip-last`; it requires the exact fault and a contract-owned exhaustive claim with `attack=<same operation>`. The legacy successor census and `field-flip-last` rule remain unchanged for every other successor shape.
 - **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
 - **VOS-D173:** The Windows CC08 junction test uses a fixed cmd.exe tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
 
