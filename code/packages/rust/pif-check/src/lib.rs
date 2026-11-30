@@ -56,6 +56,8 @@ pub mod report;
 pub mod resolver;
 
 #[cfg(test)]
+pub(crate) mod dependency_closure;
+#[cfg(test)]
 pub(crate) mod dependency_closure_fixture;
 
 pub use digest::Digest;

@@ -5,3 +5,5 @@ set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTML2RawSource$" -fuzztime
 set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTML2ListsTokenWords$" -fuzztime=2500x -parallel=1 .
 set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTML2ListsRawSource$" -fuzztime=2500x -parallel=1 .
 set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTML2ListsConstructedText$" -fuzztime=2500x -parallel=1 .
+set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTML2DocumentShellMarkerWords$" -fuzztime=2500x -parallel=1 .
+set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTML2DocumentShellRawSource$" -fuzztime=2500x -parallel=1 .
