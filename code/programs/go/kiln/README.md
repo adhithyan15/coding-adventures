@@ -88,7 +88,17 @@ a soak.
 go build -o kiln .
 ./kiln version                                   # kiln 0.1.0 (key schema 1)
 ./kiln verify-vectors ../../../specs/fixtures/kiln/key-vectors-v1.json
+./kiln plan --root /path/to/repository --package code/packages/go/example
 ```
+
+`kiln plan` accepts one `kiln 1` one-off BUILD file and emits an
+`unresolved-structural` JSON plan. It uses the shared grammar lexer/parser,
+matches source files through `Source`, and never resolves or executes tools.
+The initial profile supports `inputs`, `test-inputs`, `tools`, `outputs`,
+`build`, `test`, and the `copy`, `mkdir`, `remove`, and `write` built-ins.
+Rules, overlays, interpolation, fetch, shell blocks, and action keys are not
+part of this bootstrap profile. See
+[`KILN05`](../../../specs/KILN05-native-bootstrap.md) for its exact limits.
 
 ```go
 k, err := key.Key(action)   // [32]byte
@@ -532,8 +542,10 @@ when it exits (it is PID 1) the kernel kills everything left behind.
 - The pure parts (configuration, mount plan, BPF program, privilege-drop
   sequence) are tested on every OS. The end-to-end tests are Linux-only and
   skip when namespaces are unavailable.
-- CI: the required `kiln-sandbox` job runs `KILN_REQUIRE_SANDBOX=1 go test -run
-  Sandbox` (a skip is a failure) including a run under the real `strace`.
+- CI: the required `kiln-sandbox` job runs one `-count=1` full Sandbox suite
+  on every affected PR (a skip is a failure), including real `strace`, the
+  grammar cross-check and G1 throughput gate. Repeated probe, restart, signal
+  and dying-thread stress runs remain enabled on scheduled and manual full builds.
 - Exit status: the step's; 125 when the sandbox could not be built; 127 when the
   step's command was not found.
 

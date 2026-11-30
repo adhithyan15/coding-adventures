@@ -1,5 +1,6 @@
 # needs-toolchain: python
 python3 ../../../specs/data/tls-fixed-width-limb-arithmetic/oracle.py --check
+python3 ../../../specs/data/tls-fixed-width-limb-multiply/oracle.py --check
 cargo test --locked -p tls-limb-arithmetic -- --nocapture
 cargo clippy --locked -p tls-limb-arithmetic --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked -p tls-limb-arithmetic --no-deps

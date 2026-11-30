@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
+
 All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
@@ -13,6 +17,11 @@ All notable changes to this package are documented here.
 ### Changed (VOS-D163)
 
 - Generated full positive evidence, filtered sabotage, and tolerance-script commands use the command-scoped Cargo test profile `--config profile.test.opt-level=3` in both BUILD templates. Unit, behavior, doc, and coverage commands retain their existing profiles; the test profile's default debug assertions and overflow checks remain enabled.
+
+### Added (VOS-D158, common-part isolation slice)
+
+- `check-contract` and `gen-contract` independently type-check `warrant/contract.part` without generated `cfg_<KEY>` models before running the existing combined contract-and-lemmas check. An unused reference to an evaluator-only config helper now fails with CK02, matching the fact that `gen-doc` embeds the shared part without that preamble. The config-dependent lemmas and their V-1/V+1 checks remain unchanged. This does not type-check operation-bound tier obligation parts; reusable declaration contexts for those remain queued.
+- Regression: `ck02_contract_part_cannot_depend_on_the_generated_config_preamble` verifies both commands reject an unused `cfg_N()` reference and that a failed generation leaves `warrant/lemmas.table` unchanged.
 
 ### Added (VOS-040c, VOS31 section 10)
 
