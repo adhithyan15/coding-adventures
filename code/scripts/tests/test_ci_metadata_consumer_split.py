@@ -1,0 +1,219 @@
+"""Pin the required, split metadata-consumer job in the real CI workflow."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import textwrap
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+CI = ROOT / ".github/workflows/ci.yml"
+ADJ_FLAG = "run_contracts_adj_stdlib"
+CONFORMANCE_FLAG = "run_contracts_build_tool_conformance"
+
+
+def job(source: str, name: str) -> str:
+    """Return one job block by its exact two-space key."""
+    start = source.index(f"\n  {name}:\n") + 1
+    match = re.search(r"^  [a-z0-9][a-z0-9-]*:$", source[start + len(name) + 4 :], re.MULTILINE)
+    end = start + len(name) + 4 + match.start() if match else len(source)
+    return source[start:end]
+
+
+def step(source: str, name: str) -> str:
+    marker = f"      - name: {name}\n"
+    start = source.index(marker)
+    following = re.search(r"^      - name:", source[start + len(marker) :], re.MULTILINE)
+    end = start + len(marker) + following.start() if following else len(source)
+    return source[start:end]
+
+
+def shell_block(step_source: str) -> str:
+    marker = "        run: |\n"
+    return textwrap.dedent(step_source.split(marker, 1)[1])
+
+
+class MetadataConsumerSplitTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ci = CI.read_text(encoding="utf-8")
+        cls.consumer = job(cls.ci, "consumer-validation")
+        cls.contracts = job(cls.ci, "contracts")
+        cls.rollup = job(cls.ci, "ci-gate")
+
+    def test_consumer_job_is_selected_with_a_read_only_sparse_checkout(self) -> None:
+        self.assertIn("needs: detect", self.consumer)
+        self.assertIn(
+            f"if: needs.detect.outputs.{ADJ_FLAG} == 'true' || needs.detect.outputs.{CONFORMANCE_FLAG} == 'true'",
+            self.consumer,
+        )
+        self.assertIn("runs-on: ubuntu-latest", self.consumer)
+        self.assertIn("permissions:\n      contents: read", self.consumer)
+        checkout = step(self.consumer, "Checkout consumer inputs")
+        self.assertIn("fetch-depth: 1", checkout)
+        self.assertIn("sparse-checkout-cone-mode: false", checkout)
+        self.assertIn("filter: blob:none", checkout)
+        self.assertIn("!/code/learning/human-languages/", checkout)
+        for path in (
+            "/code/learning/human-languages/_fonts/",
+            "/code/learning/human-languages/core/grammar-slots.json",
+            "/code/learning/human-languages/data/generate_grammar_cells.py",
+            "/code/learning/human-languages/spanish/grammar-cells.json",
+        ):
+            self.assertIn(path, checkout)
+
+    def test_consumer_setup_is_pinned_and_does_not_add_cache_writers(self) -> None:
+        for exact in (
+            "python-version: '3.13.17'",
+            "go-version: '1.26.1'",
+            "node-version: '22.23.5'",
+            'version: "0.13.7"',
+            "jsonschema==4.26.0",
+            'toolchain: "1.100.0"',
+            "java-version: '21'",
+            "sdk: '3.12.2'",
+            "cache: false",
+            "cache-read-only: true",
+            "pub-cache: false",
+        ):
+            with self.subTest(setting=exact):
+                self.assertIn(exact, self.consumer)
+        self.assertIn("distribution: 'temurin'", self.consumer)
+        self.assertIn("needs.detect.outputs." + ADJ_FLAG + " == 'true'", self.consumer)
+        self.assertIn(
+            "needs.detect.outputs." + CONFORMANCE_FLAG + " == 'true'", self.consumer
+        )
+
+    def test_original_metadata_job_keeps_its_full_tree_and_other_checks(self) -> None:
+        checkout = step(self.contracts, "Checkout")
+        self.assertIn("fetch-depth: 0", checkout)
+        self.assertIn("filter: blob:none", checkout)
+        self.assertNotIn("sparse-checkout:", checkout)
+        for setup in (
+            "Set up Go",
+            "Set up JDK 21 for native build-tool contract consumers",
+            "Set up Gradle for native build-tool contract consumers",
+            "Set up Dart for native build-tool contract consumers",
+            "Set up Rust for ADJ and capability-cage contracts",
+            "Install uv for the Python pin check",
+        ):
+            self.assertIn(f"- name: {setup}", self.contracts)
+        self.assertIn("Verify repo-wide metadata contracts", self.contracts)
+        self.assertIn("Verify capability cage contracts", self.contracts)
+        self.assertNotIn("Verify ADJ stdlib contracts", self.contracts)
+        self.assertNotIn("Verify build-tool conformance corpus", self.contracts)
+
+    def test_moved_step_commands_and_cgroup_lifecycle_remain_intact(self) -> None:
+        adj = step(self.consumer, "Verify ADJ stdlib contracts")
+        conformance = step(self.consumer, "Verify build-tool conformance corpus")
+        self.assertIn("id: adj-stdlib", adj)
+        self.assertIn("id: build-tool-conformance", conformance)
+        self.assertIn(f"if: needs.detect.outputs.{ADJ_FLAG} == 'true'", adj)
+        self.assertIn(
+            f"if: needs.detect.outputs.{CONFORMANCE_FLAG} == 'true'", conformance
+        )
+        for command in (
+            "cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-inventory",
+            "cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-audit",
+            "python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_report.py'",
+            "python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_manifest.py'",
+            "python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_provenance.py'",
+            "python3 code/scripts/adj_stdlib_report.py --format json --fail-on-unreferenced-tests",
+            "python3 code/scripts/adj_stdlib_manifest.py --validate-json-schema",
+            "python3 code/scripts/adj_stdlib_provenance.py verify",
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, adj)
+        for required in (
+            'trap cleanup_adj_cgroup EXIT',
+            'cleanup_adj_cgroup\n          trap - EXIT',
+            'unset ADJ_PROVENANCE_CGROUP_ROOT',
+            '/tmp/adj-stdlib-report.json',
+            '/tmp/adj-stdlib-manifest.json',
+            '/tmp/adj-stdlib-provenance.json',
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, adj)
+        for command in (
+            "test_build_tool_conformance_schema.py",
+            "test_build_tool_conformance_runner.py",
+            "test_build_tool_boundary_sync.py",
+            "test_build_tool_conformance_execution_schema.py",
+            "test_build_tool_conformance_execution_runner.py",
+            "test_build_tool_conformance_authority.py",
+            "test_build_tool_conformance_backend_loader.py",
+            "test_build_tool_conformance_capability_broker.py",
+            "test_build_tool_conformance_linux_oci.py",
+            "build_tool_conformance.py validate-corpus",
+            "build_tool_conformance_execution.py validate-contract",
+            "gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check",
+            "-Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check",
+            "dart pub get && dart analyze --fatal-infos && dart test",
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, conformance)
+
+    @unittest.skipUnless(shutil.which("bash"), "consumer outcome check uses Bash")
+    def test_consumer_outcome_check_fails_closed(self) -> None:
+        verifier = step(self.consumer, "Verify selected consumer steps ran")
+        self.assertIn("if: always()", verifier)
+        script = shell_block(verifier)
+        cases = (
+            ("false", "skipped", "false", "skipped", True),
+            ("true", "success", "false", "skipped", True),
+            ("false", "skipped", "true", "success", True),
+            ("true", "success", "true", "success", True),
+            ("true", "skipped", "false", "skipped", False),
+            ("true", "failure", "false", "skipped", False),
+            ("false", "success", "false", "skipped", False),
+            ("false", "skipped", "true", "cancelled", False),
+            ("", "skipped", "false", "skipped", False),
+            ("true", "success", "malformed", "skipped", False),
+            ("true", "", "false", "skipped", False),
+        )
+        for adj_required, adj_result, conformance_required, conformance_result, accepted in cases:
+            with self.subTest(
+                adj=(adj_required, adj_result),
+                conformance=(conformance_required, conformance_result),
+            ):
+                env = os.environ.copy()
+                env.update(
+                    ADJ_REQUIRED=adj_required,
+                    ADJ_RESULT=adj_result,
+                    CONFORMANCE_REQUIRED=conformance_required,
+                    CONFORMANCE_RESULT=conformance_result,
+                )
+                completed = subprocess.run(
+                    [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    completed.returncode == 0,
+                    accepted,
+                    completed.stdout + completed.stderr,
+                )
+
+    def test_required_rollup_depends_on_consumer_and_checks_both_selectors(self) -> None:
+        needs = self.rollup.split("if: always()", 1)[0]
+        self.assertIn("consumer-validation", needs)
+        for exact in (
+            "ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}",
+            "BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}",
+            "CONSUMER_VALIDATION_RESULT: ${{ needs['consumer-validation'].result }}",
+        ):
+            with self.subTest(binding=exact):
+                self.assertIn(exact, self.rollup)
+        self.assertIn("false:false:skipped", self.rollup)
+        self.assertIn("true:true:success", self.rollup)
+
+
+if __name__ == "__main__":
+    unittest.main()
