@@ -171,6 +171,22 @@ class PortableLeaseTests(unittest.TestCase):
                 self.assertEqual(self.kernel.handles, {})
                 self.assertEqual(self.kernel.locks, set())
 
+    def test_nul_in_either_path_refuses_before_any_native_open(self):
+        for common, package in (
+            (self.root / "meta\0suffix", self.package),
+            (self.common, self.root / "package\0suffix"),
+        ):
+            with (
+                self.subTest(common=common, package=package),
+                self.assertRaisesRegex(
+                    ValueError, "invalid Windows lease directory path"
+                ),
+            ):
+                lease.WindowsPackageLease(
+                    common, package, deadline=time.monotonic() + 10
+                )
+        lease._Native.assert_not_called()
+
     def test_deadline_and_durability_error_block_dispatch(self):
         with self.assertRaises(TimeoutError):
             lease.WindowsPackageLease(

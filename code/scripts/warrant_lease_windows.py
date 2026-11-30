@@ -3,6 +3,9 @@
 The persistent two-byte file contains a lock range followed by the crash fence.
 Only this module creates lease objects. Existing objects must already have the
 same protected current-user security policy as a newly created object.
+The common Git directory may also trust LocalSystem and Administrators with
+namespace modification. The private directory and lock file grant only the
+current token user access.
 """
 
 from __future__ import annotations
@@ -338,6 +341,15 @@ class WindowsPackageLease:
 
     def __init__(self, common_dir, package, *, deadline):
         _check_deadline(deadline)
+        common_dir, package = Path(common_dir), Path(package)
+        for target in (common_dir, package):
+            if (
+                "\0" in os.fspath(target)
+                or not target.is_absolute()
+                or ".." in target.parts
+                or len(os.fsencode(target)) > 16 * 1024
+            ):
+                raise ValueError("invalid Windows lease directory path")
         self._api = api = _Native()
         self._deadline = deadline
         self._owned = ExitStack()
@@ -346,13 +358,7 @@ class WindowsPackageLease:
             rollback.callback(self.close)
             sid = api.user_sid()
             pinned = {}
-            for target in (Path(common_dir), Path(package)):
-                if (
-                    not target.is_absolute()
-                    or ".." in target.parts
-                    or len(os.fsencode(target)) > 16 * 1024
-                ):
-                    raise ValueError("invalid Windows lease directory path")
+            for target in (common_dir, package):
                 for part in (*reversed(target.parents), target):
                     _check_deadline(deadline)
                     # Case-sensitive NTFS directories exist. Share an open only
@@ -363,13 +369,13 @@ class WindowsPackageLease:
                             handle,
                             api.identity(handle, directory=True),
                         )
-            common = pinned[str(Path(common_dir))][0]
+            common = pinned[str(common_dir)][0]
             _common_policy(api.security(common), sid)
-            package_id = pinned[str(Path(package))][1]
+            package_id = pinned[str(package)][1]
             self.key = hashlib.sha256(
                 b"vos-d174-package-lease-windows-id-v1\0" + package_id
             ).hexdigest()
-            directory = Path(common_dir) / "vos-d174-locks"
+            directory = common_dir / "vos-d174-locks"
             self.path = directory / (self.key + ".lock")
             with api.creation_security(sid) as attributes:
                 api.mkdir(directory, attributes)
