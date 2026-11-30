@@ -352,6 +352,19 @@ pub fn derive_checked_state_roles(
             roles: Vec::new(),
         });
     }
+    let mut postconditions = std::collections::HashMap::new();
+    let mut examples = std::collections::HashMap::new();
+    for declaration in &file.declarations {
+        match declaration {
+            Declaration::Ensures(e) => {
+                postconditions.insert(e.op, e);
+            }
+            Declaration::Example(e) => {
+                examples.insert(e.name, e);
+            }
+            _ => {}
+        }
+    }
     let constructors = constructors(file);
     let mut roles = Vec::with_capacity(bindings.state_roles.len());
     for declaration in &file.declarations {
@@ -431,10 +444,7 @@ pub fn derive_checked_state_roles(
                         op.span,
                     ));
                 }
-                if let Some(ensures) = file.declarations.iter().find_map(|decl| match decl {
-                    Declaration::Ensures(ensures) if ensures.op == source_op.name => Some(ensures),
-                    _ => None,
-                }) {
+                if let Some(ensures) = postconditions.get(source_op.name) {
                     let arg0 = source_op
                         .params
                         .first()
@@ -468,27 +478,14 @@ pub fn derive_checked_state_roles(
                     }
                 });
                 if let Some(example_name) = &role_binding.init_example {
-                    let example = file
-                        .declarations
-                        .iter()
-                        .find_map(|decl| match decl {
-                            Declaration::Example(example) if example.name == example_name => {
-                                Some(example)
-                            }
-                            _ => None,
-                        })
-                        .ok_or_else(|| {
-                            refused(
-                                format!("selected init example `{example_name}` is missing"),
-                                op.span,
-                            )
-                        })?;
+                    let example = examples.get(example_name.as_str()).ok_or_else(|| {
+                        refused(format!("selected init example `{example_name}` is missing"), op.span)
+                    })?;
                     let selected_argument = exact_init_example(
                         &example.body,
                         &role_binding.invariant,
                         source_op.name,
-                    )
-                    .ok_or_else(|| {
+                    ).ok_or_else(|| {
                         refused(
                             "selected init example does not have the exact D005b2 expression shape",
                             span(&example.body),

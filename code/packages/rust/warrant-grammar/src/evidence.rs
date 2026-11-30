@@ -1746,7 +1746,7 @@ fn validate_fault_shape_eligibility(
     faults: &[String],
 ) -> Result<(), CodegenError> {
     for fault in faults {
-        if fault_variant(fault).is_none() {
+        if shape.scoped() && fault_variant(fault).is_none() {
             return Err(unsupported(
                 format!("unknown fault `{fault}` for `{}`", op.name),
                 op.span,
@@ -1838,6 +1838,20 @@ fn ty_of_op_param<'a>(p: &Parameter<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Ty
     }
 }
 
+fn select_error_case<'a>(
+    op: &OpDecl<'_>,
+    err_case: Option<&'a str>,
+) -> Result<&'a str, CodegenError> {
+    err_case.ok_or_else(|| CodegenError {
+        code: DiagnosticCode::W0704,
+        kind: CodegenErrorKind::MissingBinding(format!(
+            "binding for `{}` has no error normalization",
+            op.name
+        )),
+        span: op.span,
+    })
+}
+
 fn adapter(
     op: &OpDecl<'_>,
     shape: Shape,
@@ -1908,13 +1922,7 @@ fn adapter(
             );
         }
         Shape::Select => {
-            let case = err_case.ok_or_else(|| CodegenError {
-                code: DiagnosticCode::W0704,
-                kind: CodegenErrorKind::MissingBinding(format!(
-                    "binding for `{n}` has no error normalization"
-                )),
-                span: op.span,
-            })?;
+            let case = select_error_case(op, err_case)?;
             let _ = write!(
                 s,
                 "fn op_{n}(_w: &[u64], args: &[V], fault: Fault) -> V {{\n\
@@ -1947,6 +1955,52 @@ fn adapter(
         }
     }
     Ok(s)
+}
+
+fn scalar_v1_argument_types(
+    op: &OpDecl<'_>,
+    options: &EvidenceOptions,
+    faults: &[String],
+) -> Result<Vec<String>, CodegenError> {
+    let n = op.name;
+    let tys: Vec<Ty> = op
+        .params
+        .iter()
+        .map(|p| ty_of_op_param(p, true, &TyEnv::default()))
+        .collect::<Result<_, _>>()?;
+    let given = options.arg_types.get(n);
+    if let Some(g) = given {
+        if g.len() != tys.len() {
+            return Err(unsupported(
+                format!(
+                    "operation `{n}` arg_types has {} entries for {} parameters",
+                    g.len(),
+                    tys.len()
+                ),
+                op.span,
+            ));
+        }
+    }
+    let rts = tys
+        .iter()
+        .enumerate()
+        .map(|(i, ty)| {
+            rust_arg_type(ty, given.map(|g| g[i].as_str()))
+                .map_err(|bad| unsupported(format!("argument type `{bad}` of `{n}`"), op.span))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !rts.iter().any(|rt| rt.starts_with('i')) {
+        if let Some(fault) = faults
+            .iter()
+            .find(|f| matches!(v1_fault(f), Some(V1Fault::PreAll(_))))
+        {
+            return Err(unsupported(
+                format!("fault `{fault}` needs a signed argument, `{n}` has none"),
+                op.span,
+            ));
+        }
+    }
+    Ok(rts)
 }
 
 /// Adapter for a scalar-parameter operation returning `U8` or `Result<U8, E>`.
@@ -2282,36 +2336,15 @@ fn scalar_adapter_v1(
     options: &EvidenceOptions,
 ) -> Result<String, CodegenError> {
     let n = op.name;
-    let tys: Vec<Ty> = op
-        .params
-        .iter()
-        .map(|p| ty_of_op_param(p, true, &TyEnv::default()))
-        .collect::<Result<_, _>>()?;
-    let given = options.arg_types.get(n);
-    if let Some(g) = given {
-        if g.len() != tys.len() {
-            return Err(unsupported(
-                format!(
-                    "operation `{n}` arg_types has {} entries for {} parameters",
-                    g.len(),
-                    tys.len()
-                ),
-                op.span,
-            ));
-        }
-    }
+    let rts = scalar_v1_argument_types(op, options, faults)?;
     let mut conv = String::new();
     let mut names = Vec::new();
-    let mut rts = Vec::new();
-    for (i, t) in tys.iter().enumerate() {
-        let rt = rust_arg_type(t, given.map(|g| g[i].as_str()))
-            .map_err(|bad| unsupported(format!("argument type `{bad}` of `{n}`"), op.span))?;
+    for (i, rt) in rts.iter().enumerate() {
         let _ = writeln!(
             conv,
             "    let p{i} = {rt}::try_from(args[{i}].int()).expect(\"argument {i} of {n} fits {rt}\");"
         );
         names.push(format!("p{i}"));
-        rts.push(rt);
     }
     let arglist = names.join(", ");
     let t0 = rts[0].clone();
@@ -2346,7 +2379,7 @@ fn scalar_adapter_v1(
     let mut replace_arms = String::new();
     let mut post_arms = String::new();
     let mut missing = false;
-    let last = tys.len() - 1;
+    let last = rts.len() - 1;
     for f in faults {
         if f == "missing-error" {
             if !matches!(ret, RetV1::Res(_)) {
@@ -2383,23 +2416,15 @@ fn scalar_adapter_v1(
                 );
             }
             V1Fault::PreAll(t) => {
-                let mut any = false;
                 for (i, rt) in rts.iter().enumerate() {
                     if !rt.starts_with('i') {
                         continue;
                     }
-                    any = true;
                     let body = subst(t).replace("{pt}", rt);
                     let _ = writeln!(
                         pre,
                         "    let p{i} = if fault == Fault::{variant} {{ let p = p{i}; {body} }} else {{ p{i} }};"
                     );
-                }
-                if !any {
-                    return Err(unsupported(
-                        format!("fault `{f}` needs a signed argument, `{n}` has none"),
-                        op.span,
-                    ));
                 }
             }
         }
@@ -2826,6 +2851,11 @@ fn first_value_expr(t: &Ty, depth: usize) -> Option<String> {
     })
 }
 
+fn has_predecessor_values(t: &Ty) -> bool {
+    matches!(t, Ty::Data { record: false, ctors, .. } if ctors.len() >= 2)
+        && supported_predecessor_payload(t, 0)
+}
+
 fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
     let Ty::Data {
         name,
@@ -2835,7 +2865,7 @@ fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
     else {
         return None;
     };
-    if ctors.len() < 2 || !supported_predecessor_payload(t, 0) {
+    if !has_predecessor_values(t) {
         return None;
     }
     ctors
@@ -2858,7 +2888,7 @@ fn fault_source_values(t: &Ty) -> String {
     predecessor_values(t).unwrap_or_default().join(", ")
 }
 
-fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
+fn record_change(t: &Ty) -> Option<(usize, RecordChange, Option<&Ty>)> {
     let Ty::Data {
         ctors,
         record: true,
@@ -2872,13 +2902,17 @@ fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
     };
     for (i, field) in fields.iter().enumerate() {
         if matches!(field, Ty::Bool) {
-            return Some((i, RecordChange::Bool, Vec::new()));
+            return Some((i, RecordChange::Bool, None));
         }
         if is_numeric(field) {
-            return Some((i, RecordChange::Numeric, Vec::new()));
+            return Some((i, RecordChange::Numeric, None));
         }
         if matches!(field, Ty::Data { record: false, ctors, .. } if ctors.len() >= 2) {
-            return Some((i, RecordChange::Variant, predecessor_values(field)?));
+            return has_predecessor_values(field).then_some((
+                i,
+                RecordChange::Variant,
+                Some(field),
+            ));
         }
     }
     None
@@ -2891,20 +2925,30 @@ fn drop_state_update_applies(checked_op: Option<&CheckedOp>) -> bool {
     })
 }
 
+#[derive(Clone, Copy)]
 struct CompositeTypeContext<'file, 'context> {
     env: &'context TyEnv<'file>,
     checked_op: Option<&'context CheckedOp>,
 }
 
-fn composite_adapter<'file, 'context>(
+struct CompositeMetadata {
+    ptys: Vec<Ty>,
+    hargs: Vec<HostTy>,
+    full: Ty,
+    payload: Ty,
+    cases: Vec<String>,
+    is_result: bool,
+    hret: HostTy,
+    core: Ty,
+}
+
+fn composite_metadata<'file, 'context>(
     op: &OpDecl<'file>,
     types: CompositeTypeContext<'file, 'context>,
-    export: &str,
-    err_case: Option<&str>,
     faults: &[String],
     options: &EvidenceOptions,
     limit: Option<usize>,
-) -> Result<String, CodegenError> {
+) -> Result<CompositeMetadata, CodegenError> {
     let CompositeTypeContext { env, checked_op } = types;
     let n = op.name;
     let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
@@ -2958,10 +3002,10 @@ fn composite_adapter<'file, 'context>(
     for f in faults {
         let ok = match f.as_str() {
             "tuple0-wrong-ctor" => {
-                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[0]).is_some())
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && has_predecessor_values(&cs[0]))
             }
             "tuple1-wrong-ctor" => {
-                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some())
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && has_predecessor_values(&cs[1]))
             }
             "tuple1-field-zero" | "tuple1-field-flip" => {
                 matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric)))
@@ -3020,6 +3064,44 @@ fn composite_adapter<'file, 'context>(
             )));
         }
     }
+    if limit.is_some_and(|index| !matches!(hargs.get(index), Some(HostTy::Int(_)))) {
+        return Err(bad("the limit parameter needs an integer host type".into()));
+    }
+    Ok(CompositeMetadata {
+        ptys,
+        hargs,
+        full,
+        payload,
+        cases,
+        is_result,
+        hret,
+        core,
+    })
+}
+
+fn composite_adapter<'file, 'context>(
+    op: &OpDecl<'file>,
+    types: CompositeTypeContext<'file, 'context>,
+    export: &str,
+    err_case: Option<&str>,
+    faults: &[String],
+    options: &EvidenceOptions,
+    limit: Option<usize>,
+) -> Result<String, CodegenError> {
+    let CompositeMetadata {
+        ptys,
+        hargs,
+        full,
+        payload,
+        cases,
+        is_result,
+        hret,
+        core,
+    } = composite_metadata(op, types, faults, options, limit)?;
+    let env = types.env;
+    let n = op.name;
+    let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
+    let host = options.hosts.ops.get(n);
     let mut hc = HostCx {
         op: n.to_string(),
         spec: &options.hosts,
@@ -3199,8 +3281,9 @@ fn composite_adapter<'file, 'context>(
                     };
                     (&cs[1], "Some(1)")
                 };
-                let (field, mode, values) =
+                let (field, mode, variant) =
                     record_change(t).expect("validated record-change shape");
+                let values = variant.and_then(predecessor_values).unwrap_or_default();
                 let mode = match mode {
                     RecordChange::Bool => 0,
                     RecordChange::Numeric => 1,
@@ -4062,9 +4145,11 @@ impl EvidenceRegistrationPlanBuilder {
 /// The returned rows are ordered exactly as `build_suite` registers them.
 fn build_evidence_registration_plan(
     file: &WarrantFile<'_>,
+    checked: Option<&CheckedWarrantModule>,
     manifest: &BindingManifest,
     options: &EvidenceOptions,
     state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
+    prerequisite_work: usize,
 ) -> Result<EvidenceRegistrationPlan, CodegenError> {
     let module = file.name;
     let v1 = file.version == Version::V1;
@@ -4076,6 +4161,7 @@ fn build_evidence_registration_plan(
         .declarations
         .len()
         .checked_mul(8)
+        .and_then(|units| units.checked_add(prerequisite_work))
         .filter(|units| *units <= MAX_EVIDENCE_REGISTRATION_WORK_UNITS)
         .ok_or_else(|| {
             registration_plan_error(
@@ -4132,7 +4218,7 @@ fn build_evidence_registration_plan(
     op_names.extend(op_decls.iter().map(|op| op.name));
 
     let mut bound_ops = vec![false; op_decls.len()];
-    let mut output_bound_by_op = vec![false; op_decls.len()];
+    let mut output_bound_by_op = vec![None; op_decls.len()];
     let mut ensure_ops = vec![false; op_decls.len()];
     let mut ensures_by_op = vec![None; op_decls.len()];
     let mut has_output_bound = false;
@@ -4148,7 +4234,7 @@ fn build_evidence_registration_plan(
                             bound_ops[index as usize] = true;
                         }
                         if row.name == "output" {
-                            output_bound_by_op[index as usize] = true;
+                            output_bound_by_op[index as usize] = Some(&row.bound);
                             has_output_bound = true;
                         }
                     }
@@ -4307,7 +4393,7 @@ fn build_evidence_registration_plan(
         if claim_names.contains(&output_claim_name) {
             continue;
         }
-        if !has_output_bound || !output_bound_by_op[op_index] {
+        if !has_output_bound || output_bound_by_op[op_index].is_none() {
             continue;
         }
         if !op.static_params.is_empty() {
@@ -4479,7 +4565,7 @@ fn build_evidence_registration_plan(
 
     let mut shape_by_op = BTreeMap::new();
     let mut faults_by_op: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for op in &op_decls {
+    for (op_number, op) in op_decls.iter().enumerate() {
         let binding = &manifest.bindings[op.name];
         let shape = if binding.driver.is_some() {
             Shape::Driver
@@ -4487,6 +4573,40 @@ fn build_evidence_registration_plan(
             shape_of(op, v1, &env)?
         };
         validate_fault_shape_eligibility(op, shape, &binding.negative_controls)?;
+        match shape {
+            Shape::Composite => {
+                let limit = output_bound_by_op[op_number]
+                    .map(|expr| limit_param(op, expr, v1, &env))
+                    .transpose()?
+                    .flatten();
+                composite_metadata(
+                    op,
+                    CompositeTypeContext {
+                        env: &env,
+                        checked_op: checked.and_then(|m| m.operations.get(op.name)),
+                    },
+                    &binding.negative_controls,
+                    options,
+                    limit,
+                )?;
+            }
+            Shape::Inout => {
+                inout::inout_metadata(op, &env, &binding.negative_controls, options)?;
+            }
+            Shape::ScalarV1(_) => {
+                scalar_v1_argument_types(op, options, &binding.negative_controls)?;
+            }
+            Shape::Select => {
+                select_error_case(
+                    op,
+                    binding
+                        .error_normalization
+                        .as_ref()
+                        .map(|e| e.error_case.as_str()),
+                )?;
+            }
+            _ => {}
+        }
         shape_by_op.insert(op.name.to_string(), shape);
         let faults = if shape.faults().is_empty() {
             binding.negative_controls.clone()
@@ -4610,6 +4730,27 @@ fn build_evidence_registration_plan(
     Ok(builder.finish())
 }
 
+// The source has already passed the parser's node, size and depth caps. Charge
+// one source traversal for authentication/role indexing and an upper bound
+// of two document traversals (labels/bounds, then exercise) per driver.
+fn prerequisite_scan_work(
+    bytes: usize,
+    drivers: usize,
+    span: (usize, usize),
+) -> Result<usize, CodegenError> {
+    drivers
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(1))
+        .and_then(|passes| passes.checked_mul(bytes))
+        .filter(|units| *units <= MAX_EVIDENCE_REGISTRATION_WORK_UNITS)
+        .ok_or_else(|| {
+            registration_plan_error(
+                "driver prerequisites exceed the deterministic work budget",
+                span,
+            )
+        })
+}
+
 /// Derive the complete static registration roster for a checked Warrant and
 /// its parsed evidence-binding snapshot.
 ///
@@ -4624,6 +4765,17 @@ pub fn plan_evidence_registrations(
     options: &EvidenceOptions,
     context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
 ) -> Result<EvidenceRegistrationPlan, CodegenError> {
+    // Driver exercise checks can visit every expression once per driven operation.
+    // The raw source size bounds the number of tokens/nodes visited in each scan.
+    // Charge those scans before performing the first one, including on error paths.
+    let driver_count = bindings
+        .manifest
+        .bindings
+        .values()
+        .filter(|b| b.driver.is_some())
+        .count();
+    let prerequisite_work =
+        prerequisite_scan_work(context.warrant.original().len(), driver_count, file.span)?;
     if options.package_crate != bindings.manifest.package
         || options.spec_path != bindings.spec
         || options.seed != bindings.seed
@@ -4639,12 +4791,30 @@ pub fn plan_evidence_registrations(
             file.span,
         ));
     }
+    let role_plan = crate::evidence::state_roles::derive_checked_state_roles(
+        file,
+        checked,
+        bindings,
+        context,
+        &options.spec_sha256,
+    )?;
     validate_bindings(checked, &bindings.manifest).map_err(|e| CodegenError {
         code: DiagnosticCode::W0704,
         kind: CodegenErrorKind::MissingBinding(format!("{:?}", e.kind)),
         span: e.span,
     })?;
-    validate_driver_consistency(file, bindings).map_err(|e| {
+    let evaluator_work = crate::driver::validate_driver_consistency_bounded(
+        file,
+        bindings,
+        MAX_EVIDENCE_REGISTRATION_WORK_UNITS - prerequisite_work,
+    )
+    .map_err(|e| {
+        if e.code == CheckerCode::W0602 {
+            return registration_plan_error(
+                "driver evaluations exceed the registration work budget",
+                e.span,
+            );
+        }
         let detail = format!("{:?}", e.kind);
         let (code, kind) = match e.code {
             CheckerCode::W0711 => (
@@ -4674,14 +4844,14 @@ pub fn plan_evidence_registrations(
             span: e.span,
         }
     })?;
-    let role_plan = crate::evidence::state_roles::derive_checked_state_roles(
+    build_evidence_registration_plan(
         file,
-        checked,
-        bindings,
-        context,
-        &options.spec_sha256,
-    )?;
-    build_evidence_registration_plan(file, &bindings.manifest, options, Some(&role_plan))
+        Some(checked),
+        &bindings.manifest,
+        options,
+        Some(&role_plan),
+        prerequisite_work + evaluator_work,
+    )
 }
 
 /// The shape of values a column of generator type `t` carries in a TFV row.
@@ -6423,7 +6593,7 @@ fn generate_evidence_harness_with_tables_checked(
     // call attribution, and telemetry ordering; this emitter only supplies the
     // executable closure for each already planned row.
     let registration_plan =
-        build_evidence_registration_plan(file, manifest, options, state_role_plan)?;
+        build_evidence_registration_plan(file, checked, manifest, options, state_role_plan, 0)?;
     let mut registration_cursor = RegistrationPlanCursor::new(&registration_plan);
     let id = |kind: &str, rest: &str| format!("warrant/{module}/{kind}/{rest}");
     let mut suite = String::new();
@@ -6966,6 +7136,18 @@ mod scope_tests {
             ctors: vec![("Record".into(), fields)],
             record: true,
         }
+    }
+
+    #[test]
+    fn prerequisite_scans_refuse_before_driver_expansion() {
+        use super::prerequisite_scan_work;
+        let bytes = 16_384;
+        assert_eq!(
+            prerequisite_scan_work(bytes, 127, (0, 0)).unwrap(),
+            255 * bytes
+        );
+        assert!(prerequisite_scan_work(bytes, 128, (0, 0)).is_err());
+        assert!(prerequisite_scan_work(usize::MAX, usize::MAX, (0, 0)).is_err());
     }
 
     #[test]

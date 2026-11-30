@@ -354,11 +354,6 @@ pub(crate) fn driver_adapter(
     let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
     validate_driver_record_strings(record)
         .map_err(|m| unsupported(format!("operation `{n}`: {m}"), op.span))?;
-    for f in faults {
-        if !crate::driver::DRIVER_FAULTS.contains(&f.as_str()) && f != "missing-error" {
-            return Err(bad(format!("fault `{f}` is not a driver-operation fault")));
-        }
-    }
     // Types, re-derived defensively: `generate_*` callers bypass validation.
     // Shared with the obligations through `DriveCx` so the two cannot diverge.
     let (cx, fallible_step) = drive_cx(op, env, record, &options.hosts, faults)?;
@@ -683,6 +678,11 @@ fn drive_cx<'a>(
     faults: &[String],
 ) -> Result<(DriveCx<'a>, bool), CodegenError> {
     let bad = |m: String| unsupported(format!("operation `{}`: {m}", op.name), op.span);
+    for f in faults {
+        if !crate::driver::DRIVER_FAULTS.contains(&f.as_str()) && f != "missing-error" {
+            return Err(bad(format!("fault `{f}` is not a driver-operation fault")));
+        }
+    }
     let drive_index = op
         .params
         .iter()

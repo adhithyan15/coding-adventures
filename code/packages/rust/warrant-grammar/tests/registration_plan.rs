@@ -6,8 +6,8 @@ use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, Eviden
 use coding_adventures_warrant_grammar::checker::{check_warrant, CheckedWarrantModule};
 use coding_adventures_warrant_grammar::evidence::state_roles::EvidenceSourceContext;
 use coding_adventures_warrant_grammar::evidence::{
-    compile_rust_evidence_harness, plan_evidence_registrations, EvidenceOptions,
-    EvidenceRegistrationPlan, RegistrationCredit,
+    compile_rust_evidence_harness_with_source_context, plan_evidence_registrations,
+    EvidenceOptions, EvidenceRegistrationPlan, RegistrationCredit, TableSet,
 };
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits, WarrantFile};
@@ -73,7 +73,7 @@ fn names<'a>(plan: &'a EvidenceRegistrationPlan, indexes: &[u32]) -> Vec<&'a str
         .collect()
 }
 
-fn assert_plan_rejected(spec: &str, binding_text: &str) {
+fn assert_fault_refusal(spec: &str, binding_text: &str, expected_reason: &str) {
     let source = SourceDocument::admit(spec.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&source, LayoutLimits::default()).expect("layout");
     let file = parse_document(&layout, &source, ParserLimits::default()).expect("parse");
@@ -91,18 +91,27 @@ fn assert_plan_rejected(spec: &str, binding_text: &str) {
         arg_types: bindings.arg_types.clone(),
         hosts: bindings.hosts.clone(),
     };
-    assert!(plan_evidence_registrations(
+    let context = EvidenceSourceContext {
+        warrant: &source,
+        bindings: binding_text.as_bytes(),
+    };
+    let planner = plan_evidence_registrations(&file, &checked, &bindings, &options, context)
+        .expect_err("the static registration plan accepted an inapplicable fault");
+    let producer = compile_rust_evidence_harness_with_source_context(
         &file,
         &checked,
         &bindings,
         &options,
-        EvidenceSourceContext {
-            warrant: &source,
-            bindings: binding_text.as_bytes(),
-        },
+        &TableSet::NONE,
+        context,
     )
-    .is_err());
-    assert!(compile_rust_evidence_harness(&file, &checked, &bindings, &options).is_err());
+    .expect_err("the Rust producer accepted an inapplicable fault");
+    assert_eq!(planner.kind, producer.kind);
+    assert_eq!(planner.code, producer.code);
+    assert!(
+        format!("{:?}", planner.kind).contains(expected_reason),
+        "{planner:?}"
+    );
 }
 
 #[test]
@@ -211,6 +220,11 @@ exhaustive_budget 400000
 op digest_chunks driver faults=drop-last-chunk,reorder-chunks,duplicate-last-chunk,early-finish,reset-per-step
 driver digest_chunks state=d171_driver::Digest new=new() drive=chunks step=update(mut,elem:bytes) finish=sum1(ref)->bytes result=finish
 "#;
+    assert_fault_refusal(
+        spec,
+        &bindings.replace("reset-per-step\n", "reset-per-step,invert\n"),
+        "not a driver-operation fault",
+    );
     with_plan(spec, bindings, |_, _, _, _, plan| {
         let drivers: Vec<_> = plan
             .registrations()
@@ -232,7 +246,57 @@ driver digest_chunks state=d171_driver::Digest new=new() drive=chunks step=updat
 fn planner_rejects_tuple_only_fault_on_scalar_shape() {
     let bad_bindings = include_str!("fixtures/v9_lemmas.bindings")
         .replace("faults=saturate-add", "faults=tuple1-field-flip");
-    assert_plan_rejected(include_str!("fixtures/v9_lemmas.warrant"), &bad_bindings);
+    assert_fault_refusal(
+        include_str!("fixtures/v9_lemmas.warrant"),
+        &bad_bindings,
+        "composite-adapter operation",
+    );
+}
+
+#[test]
+fn planner_and_emitter_use_typed_fault_eligibility() {
+    let b2 = include_str!("fixtures/b2_roles.bindings");
+    for (binding, reason) in [
+        (
+            b2.replace(
+                "op marker export=marker args=u8 ret=State faults=record-change",
+                "op marker export=marker args=u8 ret=State faults=tuple1-field-flip",
+            ),
+            "does not apply to the result type",
+        ),
+        (
+            b2.replace(
+                "tuple1-field-flip,drop-state-update",
+                "tuple1-field-flip-last,drop-state-update",
+            ),
+            "does not apply to the result type",
+        ),
+        (
+            b2.replace(
+                "tuple1-field-flip,drop-state-update",
+                "ignore-limit,drop-state-update",
+            ),
+            "does not apply to the result type",
+        ),
+    ] {
+        assert_fault_refusal(include_str!("fixtures/b2_roles.warrant"), &binding, reason);
+    }
+    let inout = include_str!("fixtures/wxg.bindings").replace(
+        "flag:bool faults=stale-post",
+        "flag:bool faults=skip-last-write",
+    );
+    assert_fault_refusal(
+        include_str!("fixtures/wxg.warrant"),
+        &inout,
+        "does not apply to the inout parameters",
+    );
+    let unsigned = include_str!("fixtures/v9_lemmas.bindings")
+        .replace("faults=saturate-add", "faults=sign-confuse");
+    assert_fault_refusal(
+        include_str!("fixtures/v9_lemmas.warrant"),
+        &unsigned,
+        "needs a signed argument",
+    );
 }
 
 #[test]
