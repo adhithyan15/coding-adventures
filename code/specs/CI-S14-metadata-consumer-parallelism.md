@@ -2,11 +2,12 @@
 
 ## Status
 
-Implemented locally in `2817a687badcc1e2dc6008846f7a5fd5067a1d94`; exact
-full-versus-projection parity and hosted required-check validation remain
-pending. This specification describes one bounded change to the required
-pull-request workflow. It does not change the full-tree metadata contract
-inventory or promise that the whole workflow is under ten minutes.
+Implemented locally with the required Windows bootstrap baseline in
+`ede2f68bbdbfda5ade97865c691fc7e0fe3d1b3e`; exact full-versus-projection parity
+and hosted required-check validation remain pending. This specification
+describes one bounded change to the required pull-request workflow. It does not
+change the full-tree metadata contract inventory or promise that the whole
+workflow is under ten minutes.
 
 ## Evidence and objective
 
