@@ -247,6 +247,31 @@ contracts and the platform acceptance wiring checks. The workflow is a shared
 contract input, so passing only the first validator does not establish that its
 other exact job, command, or action consumers still agree.
 
+### Integration with later CI gates
+
+When merging this pilot with newer CI workflow changes, keep the adaptive PR
+shard detector output, strict plan validation, Linux worker rows, and selected
+`build` success requirement alongside the newer selected-consumer result
+requirement. The full-tree metadata `contracts` job and the conditional
+`consumer-validation` job are separate contracts; preserve both jobs, their
+selection conditions, setup, inputs, and failure behavior. The actual roll-up
+must check the superseded-head result first, then fail closed when either the
+PR-shard build or a selected consumer job is unsuccessful.
+
+The roll-up test fixture keeps the existing selected-shard result cases and
+ordinary neural-gate cases, and adds consumer-selection/result cases in a
+separate test. Ordinary fixtures explicitly set `PR_SHARDED=false`; shard
+fixtures default consumer selections to false and the consumer result to
+`skipped`. These are harness defaults only. Do not add a production default
+that could hide missing detector output, and do not broaden or weaken the
+selected-result predicates.
+
+The workflow contract has two independent OCaml pins: the reviewed
+`Plan build matrix` digest and the bootstrap-probe digest. Keep both, preserve
+the serial-plan negative mutation at its current command site, and run the
+matrix, bootstrap, consumer-split, selected-output, S0 worker/matrix, and
+actual-shell roll-up contracts after a workflow merge.
+
 ### Cross-OS daily full build
 
 The 6-hourly and `ci-full-build` runs are Linux-only. One scheduled run a day
