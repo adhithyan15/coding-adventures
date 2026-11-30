@@ -1,11 +1,13 @@
 # KILN-S21: Verify the Go test cache boundary for repository inputs
 
-**Status:** specification draft; no test run, fixture mutation, or benchmark has been performed.
+**Status:** correctness witness and local A/B observations complete at the pinned source; the narrow BUILD change below awaits acceptance. No production source or BUILD file has been changed.
 
 ## 1. Source evidence
 
-This audit is pinned to repository commit `8ecadde5e4c219a3356d145e87abead85bba1597`
-and Go `1.26.1 linux/amd64`. The owning module's absolute path in this
+The measured Go source is unchanged from repository commit
+`8ecadde5e4c219a3356d145e87abead85bba1597`; the actual experiment ran from
+documentation-only HEAD `61bdba1a7d460c0110231e20bafbc9aa88f2cd01`. It used Go
+`1.26.1 linux/amd64`. The owning module's absolute path in this
 worktree is
 `/workspace/coding-adventures/.codex/worktrees/kiln-go-test-cache/code/programs/go/build-tool`.
 From that directory, `go list -f
@@ -23,9 +25,9 @@ go test -timeout=15m ./... -v
 ```
 
 The test command is package-list mode (`./...`) and has no `-count=1`. In Go
-1.26.1, `-timeout` and `-v` are documented cacheable test flags. This proposal
-will verify actual cache behavior with the exact command shape; it does not
-assume that the absence of `-count` alone proves a hit.
+1.26.1, `-timeout` and `-v` are documented cacheable test flags. The experiment
+below verified actual cache behavior with the exact command shape; the absence
+of `-count` alone was not treated as proof of a cache hit.
 
 Go's `cmd/go/internal/test/test.go` records runtime `open` and `stat` events
 from the test binary. During `computeTestInputsID`, it resolves relative paths
@@ -58,16 +60,15 @@ bound, not a complete dynamic input inventory.
 
 If a successful package result is cached, will Go reuse it after an external
 repository file read by the test changes, while a fresh `-count=1` run detects
-the changed input and fails? A positive result would establish a stale-result
-risk for these repository-reading Go tests. It would not justify a cache-key
-rewrite or a generic external-input parser.
+the changed input and fails? At the pinned source, the answer was yes. This
+establishes a stale-result risk for these repository-reading Go tests. It does
+not justify a cache-key rewrite or a generic external-input parser.
 
-All execution described below is blocked until root and independent
-architecture review accept this specification. Use only a dedicated,
-experiment-owned `GOCACHE` at a fixed path. Never delete, clear, or repurpose
-the user's shared Go cache. Preserve exact source bytes and restore every
-temporary fixture mutation in a `finally`/trap. No repository code, test
-assertion, or BUILD command is changed by the experiment.
+Execution was released after root and independent architecture review accepted
+this specification. The experiment used only dedicated, owned `GOCACHE`
+directories; it did not delete, clear, or repurpose the shared Go cache. It
+preserved and restored exact fixture bytes and metadata. No repository source,
+test assertion, or BUILD command changed during the experiment.
 
 ## 3. Cache-contract controls
 
@@ -154,9 +155,10 @@ observed result; do not broaden the fixture mutation.
 
 ## 5. Full-module A/B cost check
 
-Only if the real witness confirms the cache boundary, measure the cost of
-disabling test-result caching without replacing real repository inputs. Use a
-separate dedicated `GOCACHE` and a fixed full-source checkout. Before running
+After the real witness confirmed the cache boundary, the experiment measured
+the cost of disabling test-result caching without replacing real repository
+inputs. It used a separate dedicated `GOCACHE` and a fixed full-source checkout.
+Before running
 `go build -o build-tool .`, record whether that output already exists; preserve
 and restore any pre-existing bytes and metadata instead of overwriting or
 removing an unowned binary. Run the following from the absolute module path
@@ -211,16 +213,76 @@ parser.
 
 ## 6. Decision limits and artifacts
 
-The targeted stale-cache counterexample is a correctness result; report it
-separately from timing. The initial full-module pair is only a screen for
-material cost. If the six arms run, report all three paired values and retain
-the complete test/package outcome inventories. Make no Windows/macOS timing
-claim from this local experiment and no memory claim from the S19 process-tree
-sampler. Keep artifacts under `/tmp/kiln-s21-go-test-cache/` and preserve the
-source-clean worktree after restoring the temporary files.
+The targeted stale-cache counterexample is a correctness result, separate from
+the local timing observations. Keep the paired observations and all outcome
+inventories distinct from the single-environment protocol claim. Make no
+Windows/macOS timing claim from this local experiment and no memory claim from
+the S19 process-tree sampler. Keep artifacts under
+`/tmp/kiln-s21-go-test-cache/` and preserve the source-clean worktree after
+restoring temporary files.
 
-This commit records the proposal only. Root and independent architecture
-review must accept it before creating temporary fixture source, mutating the
-external BUILD file, running the cache witness, or starting any timing arm.
-Any production adjustment, such as changing the BUILD command, requires a
-separate specification and review after these measurements.
+## 7. Results and bounded production change
+
+The synthetic in-root control produced an unchanged cached replay, then a
+fresh failure after changing the file's size and mtime. The synthetic
+outside-root control produced an unchanged cached replay; after changing its
+external file, the default command still passed from cache, while `-count=1`
+executed and failed.
+
+The real witness produced the same behavior. A fresh run and an unchanged
+cached replay passed. After removing only the topology replay line from the
+sibling `BUILD_windows`, the default command passed from cache with the same
+cached output; the `-count=1` run executed and failed on that missing assertion.
+Restoring the BUILD bytes and metadata followed by `-count=1` passed. The
+generic and Windows BUILD files were both restored to SHA-256
+`1aedbfeedceec8a5710b3a68c5369d2099aaa56d1f00e37ba3900239948fd26f`; the
+worktree ended clean and the module-local build output remained absent.
+
+The full-module arms used Go 1.26.1, PowerShell 7.7.0, `GOMAXPROCS=4`,
+`GOTOOLCHAIN=local`, unset `GOFLAGS`, and a 1,611-file / 102,779,553-byte
+compile-only seed with SHA-256
+`ca5858cdc1edfea8be8906149d97a47f47e86a1a1917f70d6a622a0bdb5100db`. Each arm
+reset the same active cache path from that seed. All six commands passed and
+had identical package/test/skip outcomes: 16 packages, 1,785 passes, 2 skips,
+zero failures, and zero cached package results. Exact skip output/reasons also
+matched. Stderr was empty. Cgroup `oom`, `oom_kill`, and `oom_group_kill`
+counters did not change; no RSS claim was collected.
+
+| Pair | Order | A wall | B wall | A − B | Difference vs A |
+|---|---|---:|---:|---:|---:|
+| 1 | A-B | 119.893492723s | 61.703542533s | +58.189950190s | 48.5347% |
+| 2 | B-A | 119.909401878s | 64.884078853s | +55.025323025s | 45.8891% |
+| 3 | A-B | 122.925554894s | 68.146876632s | +54.778678262s | 44.5625% |
+
+The first pair was the compliant initial screen. Pairs 2 and 3 ran in a
+separate helper launch: the complete environment digest differed from the first
+pair (`a9e8cd5e95b0069bb8cdea6787ac09b77c146805fb010dca784d45046edd468f` for
+pair 1, `16122ec86e0755061e828cc9453b689c2e8483b1f494fda021b64be68c530d24`
+for pairs 2 and 3). The recorded safe Go settings, source/ref identities, seed
+digest, GOCACHE path, and Go-test command forms matched. The differing
+environment variable was not identified. Therefore, pairs 2 and 3 are
+within-environment corroborating observations, not part of a claimed
+single-environment six-arm protocol. The median observed A−B gain was
+55.025323025s (45.8891% of the corresponding A wall); this is local evidence,
+not a Windows/macOS or current-main timing claim. No savings are attributed to
+one particular Go cache implementation detail.
+
+After the run, `origin/main` advanced to
+`b9ec0b92a0f0f6ee0ed53a86856d2373ebb164d9`. Its Go BUILD command and targeted
+witness file are unchanged, but it adds `main.go` and `main_test.go` changes;
+the suite timing/counts above are pinned to the earlier `61bd...` source and do
+not describe the updated suite.
+
+The bounded production change proposed for separate review is to add only
+`-count=1` to `code/programs/go/build-tool/BUILD`:
+
+```sh
+go build -o build-tool .
+go test -timeout=15m -count=1 ./... -v
+```
+
+This preserves the package set, timeout, verbosity, build command, compiler
+cache, and all tests while disabling only Go's successful test-result reuse.
+It keeps repository integration assertions fresh when they read inputs outside
+the Go module root. No BUILD edit or production implementation is included in
+this spec amendment; root review is required before code changes.
