@@ -181,3 +181,34 @@ func PrintReport(results map[string]executor.BuildResult, w io.Writer) {
 	report := FormatReport(results)
 	fmt.Fprint(w, report)
 }
+
+// PrintSelectedSuccessOutput writes the captured output for one selected,
+// successfully built package. It is opt-in so the default report remains
+// unchanged. Both streams go to the same writer as the report; section
+// boundaries are outside the captured payload bytes.
+func PrintSelectedSuccessOutput(results map[string]executor.BuildResult, packageName string, w io.Writer) {
+	if packageName == "" {
+		return
+	}
+	result, ok := results[packageName]
+	if !ok || result.Status != "built" {
+		return
+	}
+	if w == nil {
+		w = os.Stdout
+	}
+
+	fmt.Fprintf(w, "\n--- SUCCESS OUTPUT: %s stdout ---\n", packageName)
+	writePayloadSection(w, result.Stdout)
+	fmt.Fprintf(w, "--- SUCCESS OUTPUT: %s stderr ---\n", packageName)
+	writePayloadSection(w, result.Stderr)
+}
+
+// writePayloadSection writes payload without trimming or normalizing it, then
+// adds a separator newline when needed so the following header starts cleanly.
+func writePayloadSection(w io.Writer, payload string) {
+	_, _ = io.WriteString(w, payload)
+	if !strings.HasSuffix(payload, "\n") {
+		_, _ = io.WriteString(w, "\n")
+	}
+}

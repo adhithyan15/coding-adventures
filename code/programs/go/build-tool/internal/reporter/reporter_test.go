@@ -172,6 +172,51 @@ func TestPrintReportToWriter(t *testing.T) {
 	}
 }
 
+func TestPrintSelectedSuccessOutputPreservesCapturedStreams(t *testing.T) {
+	results := map[string]executor.BuildResult{
+		"go/programs/build-tool": {
+			PackageName: "go/programs/build-tool",
+			Status:      "built",
+			Stdout:      "test line\n  trailing spaces stay \n",
+			Stderr:      "compiler note",
+		},
+	}
+	var buf bytes.Buffer
+	PrintSelectedSuccessOutput(results, "go/programs/build-tool", &buf)
+
+	want := "\n--- SUCCESS OUTPUT: go/programs/build-tool stdout ---\n" +
+		"test line\n  trailing spaces stay \n" +
+		"--- SUCCESS OUTPUT: go/programs/build-tool stderr ---\n" +
+		"compiler note\n"
+	if got := buf.String(); got != want {
+		t.Fatalf("selected output = %q, want %q", got, want)
+	}
+}
+
+func TestPrintSelectedSuccessOutputOnlyShowsBuiltExactTarget(t *testing.T) {
+	results := map[string]executor.BuildResult{
+		"go/built":   {PackageName: "go/built", Status: "built", Stdout: "must not leak"},
+		"go/failed":  {PackageName: "go/failed", Status: "failed", Stdout: "already in failure report"},
+		"go/skipped": {PackageName: "go/skipped", Status: "skipped", Stdout: "must not leak"},
+		"go/dry":     {PackageName: "go/dry", Status: "would-build", Stdout: "must not leak"},
+	}
+	for _, selected := range []string{"", "go/absent", "go/failed", "go/skipped", "go/dry"} {
+		t.Run(selected, func(t *testing.T) {
+			var buf bytes.Buffer
+			PrintSelectedSuccessOutput(results, selected, &buf)
+			if got := buf.String(); got != "" {
+				t.Fatalf("output for selected %q = %q, want empty", selected, got)
+			}
+		})
+	}
+
+	var buf bytes.Buffer
+	PrintSelectedSuccessOutput(results, "go/built", &buf)
+	if got := strings.Count(buf.String(), "must not leak"); got != 1 {
+		t.Fatalf("selected built payload count = %d, want 1; output=%q", got, buf.String())
+	}
+}
+
 func TestFormatReportHeader(t *testing.T) {
 	results := map[string]executor.BuildResult{
 		"python/pkg-a": {PackageName: "python/pkg-a", Status: "built"},

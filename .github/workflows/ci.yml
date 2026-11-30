@@ -6608,7 +6608,8 @@ jobs:
             $PLAN_FLAG \
             -validate-build-files \
             -clippy \
-            -language all
+            -language all \
+            -show-success-output go/programs/build-tool
 
       # ── Force full build on main ──────────────────────────────
       # Same bounded-hang rationale as "Build and test affected packages"

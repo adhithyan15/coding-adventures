@@ -1,0 +1,5 @@
+- Add the opt-in `-show-success-output <package>` selector for CI diagnostics.
+  When the exact selected package builds successfully, print its already
+  captured stdout and stderr after the normal report. The default report and
+  failure output remain unchanged; the option does not alter package
+  selection, execution, or exit status.
