@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -93,28 +92,206 @@ def _constrain_event(
     formula.clause(slots[index][event])
 
 
-def _addition_boundary_model(*, candidate_overflow: bool, weakened_guard: bool) -> CNF:
-    """Finite MaxInt miter for cursor + relative + CRLF width.
+class _GoIntCNF(CNF):
+    """Bit-blasted arithmetic for nonnegative signed Go int magnitudes."""
 
-    Candidate tuples are checked from the invariant `cursor+remaining <= MAX`
-    and the observed subtraction guard `relative <= remaining-2`. The last
-    tuple violates the relative-width guard and would make next exceed MAX.
+    def _false(self) -> int:
+        value = self.var()
+        self.clause(value)
+        return -value
+
+    def and_gate(self, *inputs: int) -> int:
+        output = self.var()
+        for item in inputs:
+            self.clause(-output, item)
+        self.clause(output, *(-item for item in inputs))
+        return output
+
+    def or_gate(self, *inputs: int) -> int:
+        output = self.var()
+        for item in inputs:
+            self.clause(-item, output)
+        self.clause(-output, *inputs)
+        return output
+
+    def xor_gate(self, left: int, right: int) -> int:
+        output = self.var()
+        self.clause(-left, -right, -output)
+        self.clause(left, right, -output)
+        self.clause(left, -right, output)
+        self.clause(-left, right, output)
+        return output
+
+    def add(self, left: list[int], right: list[int]) -> tuple[list[int], int]:
+        carry = self._false()
+        result: list[int] = []
+        for a, b in zip(left, right):
+            result.append(self.xor_gate(self.xor_gate(a, b), carry))
+            next_carry = self.var()
+            # Six-clause majority relation for carry-out.
+            self.clause(-a, -b, next_carry)
+            self.clause(-a, -carry, next_carry)
+            self.clause(-b, -carry, next_carry)
+            self.clause(a, b, -next_carry)
+            self.clause(a, carry, -next_carry)
+            self.clause(b, carry, -next_carry)
+            carry = next_carry
+        return result, carry
+
+    def add_two(self, bits: list[int]) -> tuple[list[int], int]:
+        result = [bits[0]]
+        inverted = self.var()
+        self.clause(-inverted, -bits[1])
+        self.clause(inverted, bits[1])
+        result.append(inverted)
+        carry = bits[1]
+        for bit in bits[2:]:
+            result.append(self.xor_gate(bit, carry))
+            carry = self.and_gate(bit, carry)
+        return result, carry
+
+    def subtract_two(self, bits: list[int]) -> tuple[list[int], int]:
+        """Return low bits and borrow/sign bit of signed `bits - 2`."""
+        result = [bits[0]]
+        inverted = self.var()
+        self.clause(-inverted, -bits[1])
+        self.clause(inverted, bits[1])
+        result.append(inverted)
+        borrow = -bits[1]
+        for bit in bits[2:]:
+            result.append(self.xor_gate(bit, borrow))
+            borrow = self.and_gate(borrow, -bit)
+        return result, borrow
+
+    def less_than(self, left: list[int], right: list[int]) -> int:
+        """Unsigned comparison from the borrow bit of left - right."""
+        borrow = self._false()
+        for a, b in zip(left, right):
+            # borrow-out is majority(~a, b, borrow).
+            x, y, z = -a, b, borrow
+            next_borrow = self.var()
+            self.clause(-x, -y, next_borrow)
+            self.clause(-x, -z, next_borrow)
+            self.clause(-y, -z, next_borrow)
+            self.clause(x, y, -next_borrow)
+            self.clause(x, z, -next_borrow)
+            self.clause(y, z, -next_borrow)
+            borrow = next_borrow
+        return borrow
+
+    def leq(self, left: list[int], right: list[int]) -> int:
+        return -self.less_than(right, left)
+
+    def pin(self, bits: list[int], value: int) -> None:
+        if value < 0 or value >= 1 << len(bits):
+            raise ValueError("constant outside bit-vector width")
+        for index, bit in enumerate(bits):
+            self.clause(bit if value >> index & 1 else -bit)
+
+
+def _go_int_model(
+    int_width: int,
+    query: str,
+    *,
+    source_guard: bool = True,
+    index_contract: bool = False,
+) -> _GoIntCNF:
+    """Model the source's signed-int cursor operations at Go int width.
+
+    Cursor, remaining, and a successful Index offset are nonnegative signed
+    ints; `relative_negative` represents the separate -1 search-miss class.
     """
-    maximum = sys.maxsize
-    cases = (
-        (maximum - 2, 2, 0),  # next == MAX, exact two-byte tail
-        (maximum - 3, 3, 1),  # next == MAX, one preceding byte
-        (maximum - 3, 3, 2),  # next == MAX+1, rejected by width guard
-    )
-    formula = CNF()
-    choices = tuple(formula.var() for _ in cases)
-    formula.clause(*choices)
-    for index, left in enumerate(choices):
-        for right in choices[index + 1 :]:
-            formula.clause(-left, -right)
-    formula.clause(choices[2 if candidate_overflow else 0])
-    if not weakened_guard:
-        formula.clause(-choices[2])
+    if int_width not in (32, 64):
+        raise ValueError("Go int width must be 32 or 64 bits")
+    width = int_width - 1  # sign bit is zero for nonnegative input domains
+    maximum = (1 << width) - 1
+    formula = _GoIntCNF()
+    cursor = [formula.var() for _ in range(width)]
+    remaining = [formula.var() for _ in range(width)]
+    relative = [formula.var() for _ in range(width)]
+    relative_negative = formula.var()
+
+    # The slice invariant is encoded as an actual length vector, not merely an
+    # assumption that the addition has no carry.
+    length, length_carry = formula.add(cursor, remaining)
+    formula.clause(-length_carry)
+
+    guard_ok = None
+    if source_guard:
+        rem_minus_two, borrow = formula.subtract_two(remaining)
+        guard_ok = formula.and_gate(
+            -relative_negative, -borrow, formula.leq(relative, rem_minus_two)
+        )
+        formula.clause(guard_ok)
+
+    if index_contract:
+        # Successful bytes.Index means the exact two-byte match fits in the
+        # suffix: relative >= 0 and relative+2 <= remaining.
+        rel_plus_two, rel_carry = formula.add_two(relative)
+        remaining_ge_two = formula.or_gate(*remaining[1:])
+        index_ok = formula.and_gate(
+            -relative_negative,
+            -rel_carry,
+            remaining_ge_two,
+            formula.leq(rel_plus_two, remaining),
+        )
+        formula.clause(index_ok)
+    elif not source_guard:
+        # This is only used by the weakened-guard control with an impossible
+        # successful Index result; it retains the nonnegative branch.
+        formula.clause(-relative_negative)
+
+    if query == "next_outside_slice_reduced":
+        # `len = cursor + remaining` is the length output above; source code
+        # advances `cursor + relative + 2`. With all checked additions
+        # nonoverflowing, cancellation of their common cursor reduces the
+        # counterexample exactly to relative+2 > remaining.
+        rel_plus_two, rel_carry = formula.add_two(relative)
+        wider = formula.less_than(remaining, rel_plus_two)
+        formula.clause(formula.or_gate(rel_carry, wider))
+        return formula
+
+    line_end, first_carry = formula.add(cursor, relative)
+    next_cursor, second_carry = formula.add_two(line_end)
+    overflow = formula.or_gate(first_carry, second_carry)
+
+    if query == "overflow":
+        formula.clause(overflow)
+    elif query == "line_end_before_cursor":
+        formula.clause(-first_carry)
+        line_before = formula.less_than(line_end, cursor)
+        formula.clause(line_before)
+    elif query == "next_not_progress":
+        formula.clause(-first_carry)
+        formula.clause(-second_carry)
+        formula.clause(formula.leq(next_cursor, cursor))
+    elif query == "max_boundary":
+        formula.pin(cursor, maximum - 2)
+        formula.pin(remaining, 2)
+        formula.pin(relative, 0)
+        formula.pin(length, maximum)
+        formula.clause(-first_carry)
+        formula.clause(-second_carry)
+        formula.pin(next_cursor, maximum)
+    elif query == "short_tail_accepted":
+        formula.pin(cursor, maximum - 1)
+        formula.pin(remaining, 1)
+        formula.pin(relative, 0)
+        if guard_ok is None:
+            raise RuntimeError("source guard must be enabled for rejection control")
+    elif query == "negative_relative_accepted":
+        formula.clause(relative_negative)
+        if guard_ok is None:
+            raise RuntimeError("source guard must be enabled for negative control")
+    elif query == "weakened_short_tail_overflow":
+        if source_guard or index_contract:
+            raise RuntimeError("mutant witness must relax guard and Index contract")
+        formula.pin(cursor, maximum - 1)
+        formula.pin(remaining, 1)
+        formula.pin(relative, 0)
+        formula.clause(overflow)
+    else:
+        raise ValueError(query)
     return formula
 
 
@@ -249,6 +426,7 @@ def _solve(formula: CNF) -> str:
 
 
 def _expect(label: str, formula: CNF, expected: str) -> None:
+    print(f"SAT {label} ...", flush=True)
     actual = _solve(formula)
     if actual != expected:
         raise RuntimeError(f"{label}: solver returned {actual}, expected {expected}")
@@ -297,28 +475,63 @@ def run() -> None:
     _constrain_event(formula, slots, 0, "BLANK")
     _expect("empty block excluded when field required", formula, "UNSAT")
 
-    _expect(
-        "MaxInt-relative CRLF boundary",
-        _addition_boundary_model(candidate_overflow=False, weakened_guard=False),
-        "SAT",
-    )
-    _expect(
-        "relative width guard excludes MaxInt+1",
-        _addition_boundary_model(candidate_overflow=True, weakened_guard=False),
-        "UNSAT",
-    )
-    _expect(
-        "weakened relative width guard admits overflow witness",
-        _addition_boundary_model(candidate_overflow=True, weakened_guard=True),
-        "SAT",
-    )
+    for width in (32, 64):
+        arithmetic = (
+            ("source guard blocks overflow", "overflow", "UNSAT", True, False),
+            ("Index contract alone blocks overflow", "overflow", "UNSAT", False, True),
+            (
+                "next cursor beyond length (canceled common prefix)",
+                "next_outside_slice_reduced",
+                "UNSAT",
+                True,
+                False,
+            ),
+            (
+                "line end does not precede cursor",
+                "line_end_before_cursor",
+                "UNSAT",
+                True,
+                False,
+            ),
+            ("next cursor makes progress", "next_not_progress", "UNSAT", True, False),
+            ("exact MaxInt boundary", "max_boundary", "SAT", True, False),
+            (
+                "short-tail relative rejected",
+                "short_tail_accepted",
+                "UNSAT",
+                True,
+                False,
+            ),
+            (
+                "negative relative rejected",
+                "negative_relative_accepted",
+                "UNSAT",
+                True,
+                False,
+            ),
+            (
+                "weakened guard overflow witness",
+                "weakened_short_tail_overflow",
+                "SAT",
+                False,
+                False,
+            ),
+        )
+        for label, query, expected, guard, index_contract in arithmetic:
+            _expect(
+                f"Go int{width} {label}",
+                _go_int_model(
+                    width, query, source_guard=guard, index_contract=index_contract
+                ),
+                expected,
+            )
 
     print(f"Exact-source Go probe passed {replay_count} checks.")
     print(
-        "Bounded symbolic trace model passed 10 structural queries and 3 finite MaxInt boundary queries, including overflow mutant witnesses."
+        "Bounded symbolic trace model passed 10 structural queries plus 18 fixed-width signed Go-int queries at 32 and 64 bits."
     )
     print(
-        "The model abstracts field-line validity and bounds traces to four slots; exact HWEB35 delegation is separately probed against the pinned Go source."
+        "The model abstracts field-line validity and bounds traces to four slots. Arithmetic models nonnegative signed ints, the actual len=cursor+remaining output, exact remaining-2 guard, both cursor additions, cursor interval/progress, and a deliberately impossible Index mutant witness. With checked additions, the next-cursor <= length counterexample reduces by common-cursor cancellation to relative+2 > remaining; this is bounded arithmetic evidence, not arbitrary-length parser equivalence."
     )
 
 
