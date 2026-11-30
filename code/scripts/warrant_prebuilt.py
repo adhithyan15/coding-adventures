@@ -148,6 +148,13 @@ def _file_identity_from_fd(fd: int) -> tuple[int, bytes | int]:
     return info.st_dev, info.st_ino
 
 
+def _open_binary_descriptor(
+    path: pathlib.Path, flags: int, mode: int = 0o600
+) -> int:
+    """Open a raw-byte descriptor in binary mode on Windows."""
+    return os.open(path, flags | getattr(os, "O_BINARY", 0), mode)
+
+
 def _basic_file_identity_from_fd(fd: int) -> tuple[int, int]:
     """Read a regular-file identity without imposing manifest-only link rules."""
     info = os.fstat(fd)
@@ -166,7 +173,7 @@ def _read_file_with_identity(
     if metadata.st_size > limit:
         raise GateError(f"file exceeds {limit} bytes: {path}")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags)
+    fd = _open_binary_descriptor(path, flags)
     try:
         opened = os.fstat(fd)
         if not os.path.samestat(metadata, opened):
@@ -1623,7 +1630,7 @@ def _write_private_bytes(directory: pathlib.Path, name: str, raw: bytes) -> None
         raise GateError("invalid D174 private output name")
     _check_path(directory, expect="dir")
     path = directory / name
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = _open_binary_descriptor(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.set_inheritable(fd, False)
     try:
         view = memoryview(raw)
@@ -2792,7 +2799,7 @@ def _supervise_locked(
             if time.monotonic() >= deadline:
                 raise GateError("D174 deadline expired during diagnostic initialization")
             private_run.verify_name()
-            cargo_log_fd = os.open(
+            cargo_log_fd = _open_binary_descriptor(
                 private_dir / "cargo.jsonl",
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL,
                 0o600,

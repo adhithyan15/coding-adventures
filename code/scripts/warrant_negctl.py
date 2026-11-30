@@ -723,7 +723,9 @@ def _write_d174_timing(
     raw = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
     if len(raw) > 4096:
         raise ValueError("D174 control timing receipt exceeds 4 KiB")
-    descriptor = os.open(path_text, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    descriptor = os.open(
+        path_text, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
+    )
     try:
         with os.fdopen(descriptor, "wb", closefd=False) as stream:
             stream.write(raw)

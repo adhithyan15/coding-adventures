@@ -1125,6 +1125,46 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                 child.communicate(timeout=5)
 
 
+class RawByteDescriptors(unittest.TestCase):
+    RAW = b"LF\nCRLF\r\nNUL\0CTRLZ\x1aHIGH\xff"
+
+    def test_identity_reader_preserves_physical_bytes_and_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = pathlib.Path(temporary) / "source.bin"
+            path.write_bytes(self.RAW)
+            data, _identity = d174._read_file_with_identity(path, len(self.RAW))
+            self.assertEqual(data, self.RAW)
+            self.assertEqual(path.stat().st_size, len(self.RAW))
+
+    def test_private_writer_preserves_bytes_and_physical_size_cap(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = pathlib.Path(temporary)
+            path = directory / "control-01.tap"
+            with mock.patch.object(d174, "MAX_DIAGNOSTIC_BYTES", len(self.RAW)):
+                d174._write_diagnostic_handoff_bytes(directory, path.name, self.RAW)
+            self.assertEqual(path.stat().st_size, len(self.RAW))
+            self.assertEqual(path.read_bytes(), self.RAW)
+
+    def test_cargo_jsonl_append_preserves_bytes_and_physical_size_cap(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = pathlib.Path(temporary)
+            path = directory / "cargo.jsonl"
+            expected = self.RAW + b"\n"
+            with mock.patch.object(d174, "MAX_DIAGNOSTIC_BYTES", len(expected)):
+                descriptor = d174._open_binary_descriptor(
+                    path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+                )
+                try:
+                    d174._append_diagnostic_cargo_record(
+                        descriptor, directory, self.RAW
+                    )
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+            self.assertEqual(path.stat().st_size, len(expected))
+            self.assertEqual(path.read_bytes(), expected)
+
+
 class WindowsLaunchFailure(unittest.TestCase):
     def test_windows_supervisor_uses_atomic_job_spawner_and_fails_closed(self):
         class Stream:
