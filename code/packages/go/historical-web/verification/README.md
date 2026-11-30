@@ -393,12 +393,34 @@ HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_header_bloc
 HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_header_block.py
 ```
 
-The runner pins HWEB36, HWEB35, and HWEB34 source hashes. Its exact Go API
+The runner source SHA-256 is
+`e9488813a838057a201371700356e0cabf8ed1a0f0221afd0c785bc41898453d`. It pins
+HWEB36, HWEB35, and HWEB34 source hashes. In each Python mode, its exact Go API
 probe passed 283 checks. The bounded structural model passed 10 fixed and
-symbolic queries over four abstract event slots, with weakened controls. Three
-additional queries checked the `MaxInt` cursor-addition guard. This is finite
-structural and arithmetic evidence, not a proof of arbitrary-length parser
-equivalence.
+symbolic queries over four abstract event slots, with weakened controls.
+
+Its arithmetic model runs nine queries at each signed Go `int` width, 32 and
+64 bits. It encodes nonnegative `cursor`, `remaining`, and successful `Index`
+`relative` values, plus the separate negative search-miss case. The slice
+invariant is represented as `len = cursor + remaining` with carry excluded.
+Queries show that the source guard and the successful two-byte `Index` range
+contract each exclude overflow (UNSAT). The reduced inequality
+`relative + 2 > remaining` is also UNSAT. The model encodes
+`lineEnd = cursor + relative` and `nextCursor = lineEnd + 2` as separate
+bit-vector additions, then checks both carry bits, that `lineEnd` does not
+precede `cursor`, and that `nextCursor` makes progress. With both additions
+nonwrapping, substituting `len = cursor + remaining` and
+`nextCursor = cursor + relative + 2` cancels the common `cursor`. The
+`nextCursor > len` counterexample reduces to `relative + 2 > remaining`.
+
+At each width, `cursor = MaxInt - 2`, `remaining = 2`, and `relative = 0`
+produce `len = nextCursor = MaxInt` (SAT). A short-tail row is rejected by the
+source guard (UNSAT). The synthetic Index-contract-relaxed
+control removes both the source guard and the successful-Index range contract,
+then admits `cursor = MaxInt - 1`, `remaining = 1`, `relative = 0` as an
+overflow witness (SAT). These 18 fixed-width queries support the checked
+arithmetic cases and bounded relation above. The result is scoped to these
+fixed-width arithmetic models and the four-slot structural model.
 
 The full pinned Go overlay and `go vet` passed. The exact fixture-only shared
 route selected Python and Go on Linux, macOS, and Windows. HWEB36 consumes
