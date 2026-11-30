@@ -1009,6 +1009,7 @@ jobs:
           python3 code/scripts/lessons.py validate
           python3 -m unittest discover -s code/scripts/tests -p 'test_lessons.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
           # on must exist, match its package.json and name only registry
           # URLs with integrity hashes.
@@ -6500,7 +6501,8 @@ jobs:
             $PLAN_FLAG \
             -validate-build-files \
             -clippy \
-            -language all
+            -language all \
+            -show-success-output go/programs/build-tool
 
       # ── Force full build on main ──────────────────────────────
       # Same bounded-hang rationale as "Build and test affected packages"

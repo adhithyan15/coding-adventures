@@ -211,6 +211,44 @@ The profile follows [RFC 1945 §§2.2 and 4.2](https://www.rfc-editor.org/rfc/rf
 for the one-line grammar and token/octet rules. It does not combine repeated
 fields, parse folded lines, or process headers as a message.
 
+`parse_http10_header_block` composes HWEB29 field-line parsing for one complete
+HTTP/1.0 header block. It returns an ordered tuple of immutable
+`Http10HeaderFieldLine` records. Duplicate names, original name spelling, and
+raw value bytes remain separate and unchanged. The block ends at exactly one
+empty CRLF line. The empty block is `b"\r\n"`; missing or extra terminators,
+malformed lines, and trailing body bytes are rejected atomically. This profile
+does not parse a start line or entity body, combine fields, or interpret
+message framing.
+
+```python
+from historical_web import (
+    Http10HeaderFieldLine,
+    decode_http09_response,
+    parse_http10_header_block,
+)
+
+assert parse_http10_header_block(b"\r\n") == ()
+
+block = (
+    b"Warning: first\r\n"
+    b"warning: second: detail \t\r\n"
+    b"\r\n"
+)
+fields = parse_http10_header_block(block)
+assert fields == (
+    Http10HeaderFieldLine(b"Warning", b" first"),
+    Http10HeaderFieldLine(b"warning", b" second: detail \t"),
+)
+
+# HWEB00 treats these exact bytes as an HTTP/0.9 response body.
+assert decode_http09_response(block) == block.decode("ascii")
+```
+
+RFC 1945 §§4.1–4.2 describe the header block's position after a start line
+and before an optional entity body, with each field using its own field-line
+grammar. HWEB30 parses only that block and its final empty line. See the
+[HWEB30 contract](../../../specs/HWEB30-http10-header-block.md).
+
 Run `sh BUILD` to check the reference on Unix, or run `BUILD_windows` commands
 in `cmd.exe` on Windows. Future ports can replay the same
 [language-neutral vectors](../../../specs/fixtures/historical-web-v1/vectors.json).
