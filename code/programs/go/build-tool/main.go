@@ -1207,12 +1207,20 @@ func hashPackagesAndDependencies(
 	return packageHashes, depsHashes, "", nil
 }
 
-// cacheHashPackages hashes the execution packages and their transitive
-// providers, avoiding unrelated packages on filtered or sharded runs.
-func cacheHashPackages(execution, universe []discovery.Package, graph *directedgraph.Graph) ([]discovery.Package, error) {
+// cacheHashPackages hashes selected execution roots and their transitive
+// providers. A known affected set bounds the roots, while a nil set retains
+// the full cache-fallback or forced-build behavior.
+func cacheHashPackages(
+	execution, universe []discovery.Package,
+	graph *directedgraph.Graph,
+	affectedSet map[string]bool,
+) ([]discovery.Package, error) {
 	selected := make(map[string]bool)
 	queue := make([]string, 0, len(execution))
 	for _, pkg := range execution {
+		if affectedSet != nil && !affectedSet[pkg.Name] {
+			continue
+		}
 		if !selected[pkg.Name] {
 			selected[pkg.Name] = true
 			queue = append(queue, pkg.Name)
@@ -1922,8 +1930,9 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		return detectNeededLanguages(packages, affectedSet, *force, ciToolchains)
 	}
 
-	// Step 6: Hash all packages (needed for cache fallback).
-	hashInputs, err := cacheHashPackages(packages, cachePackages, graph)
+	// Step 6: Hash selected execution roots and their providers for cache
+	// comparison. Unknown or forced builds retain the full execution set.
+	hashInputs, err := cacheHashPackages(packages, cachePackages, graph, affectedSet)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error resolving cache hash closure: %v\n", err)
 		return 2

@@ -161,6 +161,12 @@ sentinel digest or printing an uncontrolled stack trace. Executor regressions
 exercise hostile FIFO manifests on POSIX hosts; Windows builds use a
 build-tagged helper and explicitly skip only that unavailable POSIX primitive.
 
+When change detection provides a known affected set, cache hashing starts from
+only those selected execution packages and includes their complete transitive
+provider closure, including providers in other languages. This limits source
+reads without changing the package list reported to the executor. A missing
+affected set and forced builds keep hashing the full execution set.
+
 ## Process-free graph and diff selection
 
 `internal/graphdiff` is the typed, host-authority-free core for graph planning

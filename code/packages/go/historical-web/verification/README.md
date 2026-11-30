@@ -1,4 +1,6 @@
-# HWEB22 verification runners
+# Historical Web (Go) verification
+
+## HWEB22 verification runners
 
 These isolated checks exercise the HWEB06 Go parser without changing its
 runtime, package tests, or dependencies. Run them from the Go package directory
@@ -32,3 +34,78 @@ parser behavior.
 The runners need Python 3 and Go. The temporary probe uses standard-library Go
 packages, and SAT uses the
 existing `code/packages/python/historical-web/verification/go_sat` bridge.
+
+## HWEB27 HTML 2.0 list profile
+
+The reviewed parser source is commit
+`ec3cd3430c27b83cc3383ec502007b683816729e`, SHA-256
+`48b9b4180b57fcb71b22734ea218aedf15af9fae2179f7ada08943d375f73eed`.
+An independent, temporary scratch comparison (not a committed or reproducible
+repository runner) compared 115,207 valid-UTF-8 inputs with HWEB26. It included
+111,111 token histories and 4,096 constructed Unicode, markup, and entity
+cases. Of those, 4,200 were accepted, and all accepted trees matched exactly.
+The same scratch check confirmed seven original-byte diagnostic offsets and
+preservation of all 256 possible byte values in item text, representing a
+literal `<` via the recognized `&lt;` entity.
+
+The reproducible source/SAT runner passed in standard and optimized Python
+modes with the pinned Go toolchain and repository CDCL bridge. Run from this
+package directory with Python 3 and Go available:
+
+```sh
+python3 verification/sat_html2_go_lists.py
+python3 -O verification/sat_html2_go_lists.py
+```
+
+The runner verifies its source hash, probes all 63 reachable state/root/event
+contexts and rejects 65,501 out-of-domain enum pairs. It checks truncated tags,
+negative, past-end, and `MaxInt` offsets, then queries bounded structural
+controls and fixed-width offset guards at widths 4 and 5, including a weakened
+length-only control. The independent pinned Python 3.13.17 normal-mode run also
+matched. These are finite transition and arithmetic models, not a proof of the
+whole parser.
+
+The pinned Go 1.26.1 `bash -e BUILD` run passed with 97.1% package statement
+coverage and 100% statement coverage for every HWEB27 function. Its HWEB27
+assurance cases covered 66,430 token words and all 65,793 byte payloads of
+length zero through two inside list items. `go vet` and the race-enabled package
+suite passed. The HWEB26 shared fixture hash was
+`f8e73cf3529f8044d1cb88b86b9c6a0b20d3efdd3c316bdd6d50c98737bb26c5`.
+
+Each build front end also ran 2,500 iterations with one worker for each of
+`FuzzHTML2ListsTokenWords`, `FuzzHTML2ListsRawSource`, and
+`FuzzHTML2ListsConstructedText`. All three campaigns passed and recorded 1, 3,
+and 2 new interesting cases, respectively. Windows amd64 cross-compilation
+passed. The fixture-only Go build-tool route selected exactly the Python and Go
+historical-web packages in its Linux, Windows, and macOS projections.
+
+The reproducible public API comparison passed against Python HWEB26. From this
+package directory, run with the pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go /path/to/pinned/python verification/parity_html2_lists_go.py
+```
+
+It compared 69,031 cases: 41 shared fixture and profile-comparison rows,
+66,430 token words, 2,048 crafted markup/text inputs, and 512 constructed
+valid lists. All 707 accepted inputs returned identical complete trees, and
+all 68,324 rejected inputs were rejected by both parsers. The runner checks
+acceptance and trees for this corpus; byte-offset diagnostics are checked by
+the Go assurance tests and the scoped source-probe receipt above.
+
+The independent Go assurance suite also checks 768 seeded mixed valid/invalid
+histories against its transition oracle and 768 constructed valid lists,
+including equivalence after removing optional `LI` end tags. Boundary tests
+cover every byte value in item text, exact offsets, and atomic failures. Large
+input checks parse 30,000 flat items and one MiB of item text, and ensure an
+unclosed list returns no partial tree. These are bounded test domains, not
+unbounded complexity or security guarantees.
+
+The profile contract is in
+[`HWEB27-html2-lists-go.md`](../../../../specs/HWEB27-html2-lists-go.md). It
+requires a single `UL` or `OL` root, one or more text-only `LI` children, and a
+matching explicit list end tag. Go diagnostics report zero-based byte offsets
+in the original input, including after CRLF and multibyte UTF-8 source. For
+valid UTF-8 inputs, the Go parser matches Python HWEB26 tree semantics on the
+bounded parity corpus and shared vectors at
+[`historical-web-html2-lists-v1/vectors.json`](../../../../specs/fixtures/historical-web-html2-lists-v1/vectors.json).
