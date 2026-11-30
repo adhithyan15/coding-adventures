@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-cell-block-history",
+  "capabilities": [],
+  "justification": "This test-only package composes pure in-memory NAND models and has no external I/O."
+}
