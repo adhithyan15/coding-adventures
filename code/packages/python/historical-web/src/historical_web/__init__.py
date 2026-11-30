@@ -15,6 +15,7 @@ from .http10_request_line import (
     encode_http10_request_line,
     parse_http10_request_line,
 )
+from .http10_response_head import Http10ResponseHead, parse_http10_response_head
 from .http10_status_line import (
     Http10StatusLine,
     encode_http10_status_line,
@@ -25,6 +26,7 @@ __all__ = [
     "Element",
     "Http10HeaderFieldLine",
     "Http10RequestLine",
+    "Http10ResponseHead",
     "Http10StatusLine",
     "Node",
     "decode_http09_response",
@@ -40,4 +42,5 @@ __all__ = [
     "parse_http10_status_line",
     "parse_http10_header_block",
     "parse_http10_header_field_line",
+    "parse_http10_response_head",
 ]
