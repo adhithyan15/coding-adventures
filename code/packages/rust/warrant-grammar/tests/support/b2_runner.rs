@@ -16,6 +16,7 @@ pub struct Run {
 pub fn run_suite(
     module: &str,
     package: &str,
+    artifact_key: &str,
     spec: &str,
     bindings: &str,
     subject_source: &[u8],
@@ -23,7 +24,14 @@ pub fn run_suite(
     build_suite: impl FnOnce() -> Suite,
     write_manifest: impl FnOnce(&[Outcome]),
 ) -> Run {
-    let package_dir = prepare_fixture_package(module, package, spec, bindings, subject_source);
+    let package_dir = prepare_fixture_package(
+        module,
+        package,
+        artifact_key,
+        spec,
+        bindings,
+        subject_source,
+    );
     let manifest_path = package_dir.join("evidence/test-manifest.json");
     std::fs::create_dir_all(manifest_path.parent().expect("manifest parent"))
         .expect("create evidence directory");
@@ -77,6 +85,7 @@ pub fn run_suite(
 pub fn prepare_fixture_package(
     module: &str,
     package: &str,
+    artifact_key: &str,
     spec: &str,
     bindings: &str,
     subject_source: &[u8],
@@ -85,7 +94,7 @@ pub fn prepare_fixture_package(
         .canonicalize()
         .expect("canonical task temporary directory")
         .join("vos-d005b2-packages")
-        .join(module);
+        .join(artifact_key);
     let _ = std::fs::remove_dir_all(&root);
     let package_dir = root.join("code/packages/rust").join(package);
     let source_dir = package_dir.join("src");
@@ -241,4 +250,18 @@ pub fn number(object: &str, key: &str) -> u64 {
     digits
         .parse()
         .unwrap_or_else(|_| panic!("invalid number {key}: {rest}"))
+}
+
+pub fn state_role<'a>(entry: &'a str, op: &str) -> Option<&'a str> {
+    let needle = format!("\"op\": \"{op}\"");
+    objects_in_array(entry, "state_role_observations")
+        .into_iter()
+        .find(|observation| observation.contains(&needle))
+}
+
+pub fn operation_observation<'a>(entry: &'a str, op: &str) -> Option<&'a str> {
+    let needle = format!("\"op\": \"{op}\"");
+    objects_in_array(entry, "operation_observations")
+        .into_iter()
+        .find(|observation| observation.contains(&needle))
 }

@@ -55,7 +55,10 @@ fn parse_and_check(name: &str, spec: &str, bindings: &str) {
     assert_eq!(plan.roles[1].op, "advance");
     assert_eq!(plan.roles[1].role, StateRole::Step);
     assert_eq!(plan.roles[1].state_type, "State");
-    assert_eq!(plan.roles[1].closure.as_ref().map(|row| row.row), Some(2));
+    assert_eq!(
+        plan.roles[1].closure.as_ref().map(|row| row.row),
+        Some(if name == "positive" { 3 } else { 2 })
+    );
 }
 
 #[test]

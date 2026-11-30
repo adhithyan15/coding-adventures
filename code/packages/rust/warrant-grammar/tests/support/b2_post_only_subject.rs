@@ -23,11 +23,10 @@ pub fn advance(state: State, mode: u8) -> (u8, State) {
     (u8::from(mode == 1), state)
 }
 
-pub fn marker(value: u8) -> u8 {
+pub fn marker(value: u8) -> State {
     MARKER_CALLS.fetch_add(1, Ordering::Relaxed);
-    if value == 1 {
-        2
-    } else {
-        value
+    State {
+        live: value != 1,
+        code: value,
     }
 }

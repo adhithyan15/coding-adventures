@@ -4,12 +4,11 @@
 warrant b2_positive v1
   record State(live: Bool, code: U8)
 
-  model wide_square(x: Int) -> Int = x * x
-  model cfg_admitted(cfg: U8) -> Bool = wide_square(wide_square(wide_square(wide_square(to_int(cfg))))) <= 65536
-  model state_ok(s: State) -> Bool = s.live and cfg_admitted(s.code)
+  model state_ok(s: State) -> Bool = s.live
+  model next_code(mode: Bool) -> U8 = if mode then 1u8 else 0u8
 
-  op start(cfg: U8 | cfg_admitted(cfg)) -> State
-  op advance(s: State, mode: U8) -> (U8, State)
+  op start(cfg: U8) -> State
+  op advance(s: State, mode: Bool) -> (U8, State)
   op marker(value: U8) -> State
 
   labels start:
@@ -25,6 +24,7 @@ warrant b2_positive v1
 
   ensures advance:
     result.0 == 0u8
+    result.1.code == next_code(mode)
     state_ok(s) => state_ok(result.1)
 
   example start_honest:
@@ -32,15 +32,15 @@ warrant b2_positive v1
   example start_other_config_honest:
     state_ok(start(2u8)) == true
   example advance_true_antecedent_satisfied:
-    advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8))
+    advance(State(true, 0u8), true) == (0u8, State(true, 1u8))
   example advance_false_antecedent:
-    advance(State(false, 0u8), 0u8) == (0u8, State(false, 0u8))
+    advance(State(false, 0u8), true) == (0u8, State(false, 1u8))
   example advance_dead_branch:
-    if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else true
+    if false then advance(State(true, 0u8), false) == (0u8, State(true, 0u8)) else true
   example marker_empty_role_roster:
     marker(7u8) == State(true, 7u8)
   example advance_dead_branch_with_ordinary_call:
-    if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else marker(1u8) == State(true, 1u8)
+    if false then advance(State(true, 0u8), false) == (0u8, State(true, 0u8)) else marker(1u8) == State(true, 1u8)
 
   claim bool_identity:
     forall flag: Bool. flag == flag
