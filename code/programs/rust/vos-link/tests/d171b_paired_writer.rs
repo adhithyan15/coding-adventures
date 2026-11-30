@@ -5,6 +5,7 @@ extern crate self as d171b_paired_fixture;
 
 use std::path::{Path, PathBuf};
 
+use coding_adventures_bounded_json::{parse as parse_json, serialize as serialize_json, JsonValue};
 use coding_adventures_ca_assurance_report::evidence::{
     HostSnapshotExpectations, HostSnapshotInput,
 };
@@ -74,6 +75,43 @@ fn dependency_snapshot_is_valid(root: &Path, host: HostSnapshotInput<'_>) -> boo
         &dependencies,
     ))
     .is_ok()
+}
+
+fn manifest_mutation(manifest: &[u8], mutate: impl FnOnce(&mut JsonValue)) -> Vec<u8> {
+    let mut value = parse_json(std::str::from_utf8(manifest).unwrap()).unwrap();
+    mutate(&mut value);
+    serialize_json(&value).unwrap().into_bytes()
+}
+
+fn object_mut(value: &mut JsonValue) -> &mut Vec<(String, JsonValue)> {
+    match value {
+        JsonValue::Object(fields) => fields,
+        _ => panic!("fixture manifest object expected"),
+    }
+}
+
+fn field_mut<'a>(fields: &'a mut [(String, JsonValue)], name: &str) -> &'a mut JsonValue {
+    fields
+        .iter_mut()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
+        .unwrap_or_else(|| panic!("fixture manifest field {name} expected"))
+}
+
+fn find_test_mut<'a>(root: &'a mut JsonValue, id: &str) -> Option<&'a mut JsonValue> {
+    let fields = object_mut(root);
+    let tests = field_mut(fields, "tests");
+    let JsonValue::Array(tests) = tests else {
+        panic!("fixture tests array expected");
+    };
+    tests.iter_mut().find(|test| {
+        let JsonValue::Object(fields) = test else {
+            return false;
+        };
+        fields.iter().any(|(key, value)| {
+            key == "id" && matches!(value, JsonValue::String(value) if value == id)
+        })
+    })
 }
 
 #[test]
@@ -235,18 +273,123 @@ fn paired_transition_uses_one_real_writer_publication() {
     let regular_dependency_table = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n";
     std::fs::write(&component_cargo_path, regular_dependency_table).unwrap();
     assert!(dependency_snapshot_is_valid(&root, host));
-    for invalid_cargo in [
+    for (index, invalid_cargo) in [
         b"[[package]]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
         b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[[dependencies.d171b-paired-contract]]\npath = \"../d171b-paired-contract\"\n".as_slice(),
         b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../wrong-contract\"\n[[bin]]\nname = \"unrelated\"\npath = \"src/main.rs\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
-    ] {
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[[dependencies]]\nd171b-paired-contract = { path = \"../d171b-paired-contract\" }\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\nd171b-paired-contract = { path = \"../d171b-paired-contract\" }\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\nd171b-paired-contract = { path = \"../d171b-paired-contract\" }\n[[bin]]\nname = \"unrelated\"\npath = \"src/main.rs\"\n[dependencies]\nd171b-paired-contract.path = \"../d171b-paired-contract\"\n".as_slice(),
+        b"dependencies = false\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[[package]]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\nd171b-paired-contract = { path = \"../d171b-paired-contract\" }\n[[bin]]\nname = \"unrelated\"\npath = \"src/main.rs\"\n[dependencies]\nd171b-paired-contract.path = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n[[bin]]\nname = \"unrelated\"\npath = \"src/main.rs\"\n[dependencies]\nd171b-paired-contract.path = \"../d171b-paired-contract\"\n".as_slice(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         std::fs::write(&component_cargo_path, invalid_cargo).unwrap();
         assert!(
             !dependency_snapshot_is_valid(&root, host),
-            "ambiguous or array-table Cargo identity should be refused"
+            "ambiguous or array-table Cargo identity should be refused (case {index}): {}",
+            std::str::from_utf8(invalid_cargo).unwrap()
         );
     }
     std::fs::write(&component_cargo_path, COMPONENT_CARGO).unwrap();
+
+    let getter_id = "warrant/d171b_paired_fixture/example/cfg_b_is_eight";
+    let failed_getter_manifest = manifest_mutation(&manifest, |root| {
+        let point = find_test_mut(root, getter_id).expect("getter point exists");
+        let fields = object_mut(point);
+        *field_mut(fields, "verdict") = JsonValue::String("fail".into());
+    });
+    let failed_getter_host = HostSnapshotInput {
+        test_manifest: &failed_getter_manifest,
+        ..host
+    };
+    let failed_getter = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
+        failed_getter_host,
+        &dependencies,
+    ))
+    .expect("a coherent unsigned failing getter remains a diagnostic host run");
+    assert_eq!(failed_getter.configuration_label(), None);
+    assert!(failed_getter
+        .match_reviewed_descriptor("d171b-paired-fixture-v1")
+        .is_err());
+    let failed_summaries = failed_getter.host_run().state_role_summaries().unwrap();
+    assert_eq!(failed_summaries[0].init.as_deref(), Some("evidenced"));
+    assert_eq!(failed_summaries[1].closure.as_deref(), Some("evidenced"));
+
+    let missing_getter_manifest = manifest_mutation(&manifest, |root| {
+        let fields = object_mut(root);
+        let JsonValue::Array(tests) = field_mut(fields, "tests") else {
+            panic!("fixture tests array expected");
+        };
+        tests.retain(|test| {
+            let JsonValue::Object(fields) = test else {
+                return true;
+            };
+            !fields.iter().any(|(key, value)| {
+                key == "id" && matches!(value, JsonValue::String(value) if value == getter_id)
+            })
+        });
+    });
+    assert!(
+        validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
+            HostSnapshotInput {
+                test_manifest: &missing_getter_manifest,
+                ..host
+            },
+            &dependencies,
+        ))
+        .is_err()
+    );
+
+    let bindings_mismatch = [BINDINGS, b"\n"].concat();
+    assert!(
+        validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
+            HostSnapshotInput {
+                bindings_bytes: Some(&bindings_mismatch),
+                ..host
+            },
+            &dependencies,
+        ))
+        .is_err()
+    );
+
+    for (index, (old, new)) in [
+        ("const B: u8 = 8;", "const B: u8 = 9;"),
+        ("code: mode,", "code: state.code,"),
+        ("pub code: u8,", "pub code: u16,"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source_dir = root.join(format!("source-mutation-{index}"));
+        std::fs::create_dir(&source_dir).unwrap();
+        let source_text = std::fs::read_to_string(fixture_source().join("lib.rs")).unwrap();
+        assert!(source_text.contains(old), "source mutation anchor exists");
+        std::fs::write(source_dir.join("lib.rs"), source_text.replacen(old, new, 1)).unwrap();
+        let changed_frame = source_tree_framing(&source_dir).unwrap();
+        let changed_manifest = manifest_mutation(&manifest, |root| {
+            let fields = object_mut(root);
+            *field_mut(fields, "source_sha256") = JsonValue::String(sha256_hex(&changed_frame));
+        });
+        let changed_host = HostSnapshotInput {
+            source_frame: &changed_frame,
+            test_manifest: &changed_manifest,
+            ..host
+        };
+        let changed = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
+            changed_host,
+            &dependencies,
+        ))
+        .expect("coherently repinned source mutation remains host evidence");
+        assert!(changed
+            .match_reviewed_descriptor("d171b-paired-fixture-v1")
+            .is_err());
+        assert_eq!(changed.configuration_label(), None);
+    }
     let contract_path = root.join("code/packages/rust/d171b-paired-contract/contract.vos");
     let mismatched_contract = String::from_utf8(CONTRACT_VOS.to_vec())
         .unwrap()

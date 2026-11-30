@@ -776,13 +776,9 @@ fn reject_array_table_prefix(
     label: &str,
 ) -> Result<(), AdapterInputError> {
     if cargo.headers.iter().any(|header| {
+        let path = header.path.iter().map(String::as_str).collect::<Vec<_>>();
         header.kind == CargoHeaderKind::ArrayTable
-            && header
-                .path
-                .iter()
-                .map(String::as_str)
-                .take(prefix.len())
-                .eq(prefix.iter().copied())
+            && (path.starts_with(prefix) || prefix.starts_with(path.as_slice()))
     }) {
         return Err(AdapterInputError::new(format!(
             "Cargo.toml {label} is declared beneath an array-of-tables header"
@@ -796,17 +792,69 @@ fn reject_duplicate_table_header(
     path: &[&str],
     label: &str,
 ) -> Result<(), AdapterInputError> {
-    let mut count = cargo.headers.iter().filter(|header| {
-        header
-            .path
-            .iter()
-            .map(String::as_str)
-            .eq(path.iter().copied())
-    });
-    if count.next().is_some() && count.next().is_some() {
-        return Err(AdapterInputError::new(format!(
-            "Cargo.toml has duplicate {label} table headers"
-        )));
+    for prefix_len in 1..=path.len() {
+        let prefix = &path[..prefix_len];
+        let mut count = cargo.headers.iter().filter(|header| {
+            header
+                .path
+                .iter()
+                .map(String::as_str)
+                .eq(prefix.iter().copied())
+        });
+        if count.next().is_some() && count.next().is_some() {
+            return Err(AdapterInputError::new(format!(
+                "Cargo.toml has duplicate {label} table headers"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn reject_inline_table_extension(
+    cargo: &ParsedCargo,
+    required_path: &[&str],
+    label: &str,
+) -> Result<(), AdapterInputError> {
+    for header in &cargo.headers {
+        let header_path = header.path.iter().map(String::as_str).collect::<Vec<_>>();
+        if !header_path.starts_with(required_path) {
+            continue;
+        }
+        let has_inline_ancestor = cargo.entries.iter().any(|entry| {
+            if !matches!(entry.value, CargoValue::Table) || entry.line == header.line {
+                return false;
+            }
+            let entry_path = entry.path.iter().map(String::as_str).collect::<Vec<_>>();
+            entry_path.len() <= header_path.len() && header_path.starts_with(&entry_path)
+        });
+        if has_inline_ancestor {
+            return Err(AdapterInputError::new(format!(
+                "Cargo.toml {label} mixes an inline table with an explicit table extension"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn reject_non_table_ancestor(
+    cargo: &ParsedCargo,
+    required_path: &[&str],
+    label: &str,
+) -> Result<(), AdapterInputError> {
+    for prefix_len in 1..required_path.len() {
+        let prefix = &required_path[..prefix_len];
+        if cargo.entries.iter().any(|entry| {
+            entry
+                .path
+                .iter()
+                .map(String::as_str)
+                .eq(prefix.iter().copied())
+                && !matches!(entry.value, CargoValue::Table)
+        }) {
+            return Err(AdapterInputError::new(format!(
+                "Cargo.toml {label} has a non-table ancestor"
+            )));
+        }
     }
     Ok(())
 }
@@ -853,6 +901,7 @@ fn validate_dependency_files(
         parse_cargo_entries(&captured.component_cargo_toml, "component Cargo.toml")?;
     reject_array_table_prefix(&component_entries, &["package"], "package identity")?;
     reject_duplicate_table_header(&component_entries, &["package"], "package")?;
+    reject_non_table_ancestor(&component_entries, &["package", "name"], "package identity")?;
     if cargo_string(&component_entries.entries, &["package", "name"])? != captured.component_package
     {
         return Err(AdapterInputError::new(
@@ -862,10 +911,15 @@ fn validate_dependency_files(
     let dependency_prefix = ["dependencies", captured.contract_package.as_str()];
     reject_array_table_prefix(&component_entries, &dependency_prefix, "direct dependency")?;
     reject_duplicate_table_header(&component_entries, &dependency_prefix, "dependency")?;
-    let dependency_path = cargo_string(
-        &component_entries.entries,
-        &["dependencies", captured.contract_package.as_str(), "path"],
+    reject_non_table_ancestor(&component_entries, &dependency_prefix, "direct dependency")?;
+    reject_inline_table_extension(&component_entries, &dependency_prefix, "direct dependency")?;
+    let dependency_path_key = ["dependencies", captured.contract_package.as_str(), "path"];
+    reject_non_table_ancestor(
+        &component_entries,
+        &dependency_path_key,
+        "direct dependency",
     )?;
+    let dependency_path = cargo_string(&component_entries.entries, &dependency_path_key)?;
     if dependency_path != format!("../{}", captured.contract_package) {
         return Err(AdapterInputError::new(
             "component Cargo.toml does not use the exact sibling contract path",
@@ -930,6 +984,7 @@ fn validate_dependency_files(
         let entries = parse_cargo_entries(contract_cargo, "contract Cargo.toml")?;
         reject_array_table_prefix(&entries, &["package"], "package identity")?;
         reject_duplicate_table_header(&entries, &["package"], "package")?;
+        reject_non_table_ancestor(&entries, &["package", "name"], "package identity")?;
         if cargo_string(&entries.entries, &["package", "name"])? != captured.contract_package {
             return Err(AdapterInputError::new(
                 "contract Cargo.toml package name differs from contract.vos",
