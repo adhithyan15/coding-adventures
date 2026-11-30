@@ -1634,14 +1634,17 @@ Two adapter rules carry the soundness of the design:
   in force. A hard-cap trip opens the worker scope (`W = 1`) but does not yield
   a valid finalized peak (`H = 0`); its attempted allocation size remains in
   the existing cap diagnostic and MUST NOT be reported as `max_peak`. A
-  hard-cap trips, per-point latched refusals, and process worker/held-byte
+  Hard-cap trips, per-point latched refusals, and process worker/held-byte
   admission refusals are all `allocation-cap` failures. A hard-cap trip has
   `W = 1, H = 0`; latched and process-admission refusals have `W = H = 0`. A
   host-conversion failure can also have `W = H = 0`. An export panic can have
   `C = 0` and `H = 1`. The existing non-Clone result/drop-glue refusal is the
-  only `observer-refusal`: preserve its current diagnostic and original
-  payload, with `C = R = 0`; it is not an allocation-cap outcome and does not
-  erase valid W/H observations or a simultaneous soft heap-bound finding.
+  only `observer-refusal`: preserve its current diagnostic and typed harness
+  payload through panic containment/normalization; that invocation contributes
+  `C = R = 0`. It is not an allocation-cap outcome and does not erase valid
+  W/H observations or a simultaneous soft heap-bound finding. These are
+  per-invocation contributions, not a claim that earlier calls of the same
+  operation have zero C/R.
   Timeout or lost worker produces no
   accepted/complete manifest. This profile adds no typed by-value state roles,
   closure or initialization evidence, hidden-state coverage, or subject-strength
@@ -1727,6 +1730,13 @@ Two adapter rules carry the soundness of the design:
   per manifest. If either limit is exceeded, continue the bounded suite
   execution and exact aggregate counting, but refuse to emit an accepted
   observation manifest; partial diagnostics MUST NOT be accepted.
+  Assign `allocation-cap`, `observer-refusal`, and preflight kinds from their
+  typed source site/tag, never by parsing the shared human-readable note
+  prefix. An allocation-cap refusal and observer-refusal are mutually exclusive
+  terminal outcomes for one call, though a soft heap-bound finding may coexist
+  with an observer-refusal. No call index may carry both terminal kinds, and
+  the number of distinct call indices carrying either terminal kind MUST be at
+  most `A - C - R`.
 
   The test-manifest schema remains `warrant-test-evidence-v1`; the telemetry is
   required only for the mixed profile. The assurance report MUST preserve it
