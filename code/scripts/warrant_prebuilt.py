@@ -2401,7 +2401,9 @@ def _safe_process_basename(image_path: str) -> str | None:
     tail = image_path.replace("/", "\\").rsplit("\\", 1)[-1]
     if not tail:
         return None
-    safe = "".join(ch if ch.isascii() and ch.isprintable() else "?" for ch in tail)
+    safe = "".join(
+        ch if ch.isascii() and (ch.isalnum() or ch in "._-") else "_" for ch in tail
+    )
     if not safe:
         return None
     if len(safe) > MAX_JOB_DIAGNOSTIC_BASENAME:
@@ -2441,13 +2443,20 @@ def _job_process_diagnostic(job: Any, *, root_pid: int | None, deadline: float) 
         query.restype = ctypes.c_int
         record = BasicProcessIdList()
         returned = ctypes.c_uint32(0)
-        if not query(
+        query_succeeded = query(
             job._handle,
             3,  # JobObjectBasicProcessIdList
             ctypes.byref(record),
             ctypes.sizeof(record),
             ctypes.byref(returned),
-        ):
+        )
+        if not query_succeeded:
+            try:
+                error = ctypes.get_last_error()
+            except Exception:  # noqa: BLE001 - diagnostics cannot replace the refusal.
+                error = None
+            if error == 234:  # ERROR_MORE_DATA: the fixed buffer was insufficient.
+                return "Job members=truncated=true omitted=unknown"
             return "Job members=unavailable"
         if time.monotonic() >= deadline:
             return "Job members=omitted(deadline)"
@@ -2693,14 +2702,14 @@ def _run_windows(
     diagnostic_requested = False
     diagnostic: str | None = None
 
-    def refusal_diagnostic() -> str:
+    def refusal_diagnostic(diagnostic_deadline: float) -> str:
         nonlocal diagnostic
         if diagnostic is None:
             try:
                 diagnostic = _job_process_diagnostic(
                     job,
                     root_pid=None if process is None else getattr(process, "pid", None),
-                    deadline=deadline,
+                    deadline=min(deadline, diagnostic_deadline),
                 )
             except Exception:  # noqa: BLE001 - diagnostics cannot replace the refusal.
                 diagnostic = "Job members=unavailable"
@@ -2797,16 +2806,26 @@ def _run_windows(
             # owned root signals, before pipe draining can hide a live child.
             process_code = poll_process()
             if process_code is not None and completion.initial is None:
-                diagnostic_requested = True
                 try:
                     total, active = _job_process_counts(job)
-                    completion.observe_initial(total, active)
                 except BaseException:
                     completion_refused = True
                     cleanup_complete = False
-                    if cleanup_deadline is None:
-                        cleanup_deadline = time.monotonic() + 5.0
-                    refusal_diagnostic()
+                    raise
+                try:
+                    completion.observe_initial(total, active)
+                except GateError:
+                    completion_refused = True
+                    cleanup_complete = False
+                    if total > 1 and 0 < active <= total:
+                        diagnostic_requested = True
+                        if cleanup_deadline is None:
+                            cleanup_deadline = time.monotonic() + 5.0
+                        refusal_diagnostic(cleanup_deadline)
+                    raise
+                except BaseException:
+                    completion_refused = True
+                    cleanup_complete = False
                     raise
                 code = process_code
             if completion.mode == "root-only-lag" and stdout_eof and stderr_eof:
@@ -2825,10 +2844,6 @@ def _run_windows(
                 except BaseException:
                     completion_refused = True
                     cleanup_complete = False
-                    diagnostic_requested = True
-                    if cleanup_deadline is None:
-                        cleanup_deadline = time.monotonic() + 5.0
-                    refusal_diagnostic()
                     raise
                 if settled:
                     if time.monotonic() >= deadline:

@@ -1318,6 +1318,7 @@ class WindowsJobCompletion(unittest.TestCase):
         late_after_poll=None,
         late_offset=0,
         duration=2,
+        clock_holder=None,
     ):
         class Stream:
             closed = False
@@ -1393,7 +1394,9 @@ class WindowsJobCompletion(unittest.TestCase):
         query_calls = 0
         original_monotonic = d174.time.monotonic
         run_deadline = original_monotonic() + duration
-        clock = {"late": False}
+        self.last_run_start = original_monotonic()
+        self.last_run_deadline = run_deadline
+        clock = clock_holder if clock_holder is not None else {"late": False}
 
         def query(_job):
             nonlocal query_calls
@@ -1520,7 +1523,7 @@ class WindowsJobCompletion(unittest.TestCase):
 
         def query_image(handle, _flags, buffer, length):
             calls.append(("image", handle))
-            value = "C:\\private\\worker.exe"
+            value = "C:\\private\\worker ; pid=999 member=yes image=spoof.exe"
             for index, char in enumerate(value):
                 buffer[index] = char
             buffer[len(value)] = "\0"
@@ -1551,7 +1554,11 @@ class WindowsJobCompletion(unittest.TestCase):
 
         self.assertIn("root_pid=99; truncated=false", report)
         self.assertIn("pid=111 member=no image=unavailable state=unavailable", report)
-        self.assertIn("pid=222 member=yes image=worker.exe state=signalled", report)
+        self.assertIn(
+            "pid=222 member=yes image=worker___pid_999_member_yes_image_spoof.exe state=signalled",
+            report,
+        )
+        self.assertNotIn(" ; pid=999", report)
         self.assertEqual(
             [call for call in calls if call[0] in ("image", "state")],
             [("image", 1222), ("state", 1222)],
@@ -1596,12 +1603,117 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertIn("truncated=true omitted=1", report)
         self.assertEqual(kernel.OpenProcess.call_count, d174.MAX_JOB_DIAGNOSTIC_PIDS)
 
+    def test_member_snapshot_reports_more_data_without_reusing_partial_ids(self):
+        kernel = type(
+            "Kernel",
+            (),
+            {
+                "QueryInformationJobObject": mock.Mock(return_value=0),
+                "OpenProcess": mock.Mock(),
+            },
+        )()
+        job = type("Job", (), {"_handle": 7, "_kernel32": kernel})()
+        with mock.patch.object(d174.ctypes, "get_last_error", return_value=234, create=True):
+            report = d174._job_process_diagnostic(
+                job, root_pid=99, deadline=d174.time.monotonic() + 10
+            )
+        self.assertIn("truncated=true omitted=unknown", report)
+        kernel.OpenProcess.assert_not_called()
+
+    def test_member_snapshot_rejects_query_error_and_short_buffer(self):
+        failure_kernel = type(
+            "Kernel",
+            (),
+            {
+                "QueryInformationJobObject": mock.Mock(return_value=0),
+                "OpenProcess": mock.Mock(),
+            },
+        )()
+        failure_job = type("Job", (), {"_handle": 7, "_kernel32": failure_kernel})()
+        with mock.patch.object(d174.ctypes, "get_last_error", return_value=5, create=True):
+            report = d174._job_process_diagnostic(
+                failure_job, root_pid=99, deadline=d174.time.monotonic() + 10
+            )
+        self.assertIn("Job members=unavailable", report)
+        failure_kernel.OpenProcess.assert_not_called()
+
+        class ProcessIds(ctypes.Structure):
+            _fields_ = [
+                ("assigned", ctypes.c_uint32),
+                ("listed", ctypes.c_uint32),
+                ("pids", ctypes.c_size_t * d174.MAX_JOB_DIAGNOSTIC_PIDS),
+            ]
+
+        def short_query(_job, _info_class, out, _size, returned):
+            record = ctypes.cast(out, ctypes.POINTER(ProcessIds)).contents
+            record.assigned = 1
+            record.listed = 1
+            record.pids[0] = 123
+            ctypes.cast(returned, ctypes.POINTER(ctypes.c_uint32)).contents.value = (
+                ProcessIds.pids.offset
+            )
+            return 1
+
+        short_kernel = type(
+            "Kernel",
+            (),
+            {
+                "QueryInformationJobObject": mock.Mock(side_effect=short_query),
+                "OpenProcess": mock.Mock(),
+            },
+        )()
+        short_job = type("Job", (), {"_handle": 7, "_kernel32": short_kernel})()
+        report = d174._job_process_diagnostic(
+            short_job, root_pid=99, deadline=d174.time.monotonic() + 10
+        )
+        self.assertIn("malformed snapshot", report)
+        short_kernel.OpenProcess.assert_not_called()
+
     def test_member_snapshot_skips_native_query_after_deadline(self):
         kernel = type("Kernel", (), {"QueryInformationJobObject": mock.Mock()})()
         job = type("Job", (), {"_handle": 7, "_kernel32": kernel})()
         report = d174._job_process_diagnostic(job, root_pid=99, deadline=d174.time.monotonic() - 1)
         self.assertEqual(report, "Job members=omitted(deadline)")
         kernel.QueryInformationJobObject.assert_not_called()
+
+    def test_pid_snapshot_only_runs_for_valid_refused_initial_counts(self):
+        diagnostic = mock.Mock(return_value="Job members=bounded test snapshot")
+        with mock.patch.object(d174, "_job_process_diagnostic", side_effect=diagnostic):
+            result, _job, _process = self.run_windows_with_counts([(2, 1)])
+        self.assertIn("Job members=bounded test snapshot", result[3] or "")
+        diagnostic.assert_called_once()
+        self.assertLessEqual(
+            diagnostic.call_args.kwargs["deadline"], self.last_run_start + 5.0
+        )
+
+        for counts in (
+            [OSError("accounting query failed")],
+            [KeyboardInterrupt()],
+            [(1, 1), (2, 0), (2, 0)],
+            [(1, 2)],
+        ):
+            with self.subTest(counts=counts):
+                diagnostic.reset_mock()
+                with mock.patch.object(d174, "_job_process_diagnostic", side_effect=diagnostic):
+                    self.run_windows_with_counts(counts)
+                diagnostic.assert_not_called()
+
+    def test_slow_pid_snapshot_cannot_extend_command_deadline(self):
+        clock = {"late": False}
+
+        def slow_snapshot(_job, *, root_pid, deadline):
+            self.assertEqual(root_pid, 99)
+            self.assertEqual(deadline, self.last_run_deadline)
+            clock["late"] = True
+            return "Job members=omitted(deadline)"
+
+        with mock.patch.object(d174, "_job_process_diagnostic", side_effect=slow_snapshot):
+            result, job, _process = self.run_windows_with_counts(
+                [(2, 1)], late_offset=10, clock_holder=clock
+            )
+        self.assertTrue(result[4])
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
 
     def test_changed_settling_counts_stay_uncertain_after_cleanup(self):
         result, job, process = self.run_windows_with_counts(
