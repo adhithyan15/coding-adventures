@@ -1306,6 +1306,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	execWrapperFlag := flag.String("exec-wrapper", "", "JSON array of strings: a prefix for every BUILD step's command, run as `wrapper... sh -c <line>` with KILN_ACTION, KILN_STEP and KILN_STEP_COUNT in the wrapper's environment (Kiln tracing; incompatible with -clippy and -prune-leaf-targets)")
 	emitKilnSteps := flag.String("emit-kiln-steps", "", "With -emit-kiln-graph only: also write the kiln-legacy-steps/1 export (the lines executor.EffectiveStepLines returns for this OS, per package) to this path, from the same discovery pass")
 	emitResults := flag.String("emit-results", "", "After the run, write the kiln-legacy-results/1 record (status and step counts per package) to this path")
+	showSuccessOutput := flag.String("show-success-output", "", "Print captured stdout and stderr for one exact package after the report, only when it built successfully")
 
 	commandTimeout := flag.Duration("command-timeout", executor.DefaultCommandTimeout, "Kill any single BUILD command that runs longer than this (Go duration, e.g. 90m); 0 disables. The package fails and the message names the command")
 
@@ -1999,6 +2000,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	// Step 10: Print report.
 	reporter.PrintReport(results, nil)
+	reporter.PrintSelectedSuccessOutput(results, *showSuccessOutput, nil)
 
 	if *emitResults != "" {
 		if err := writeKilnResults(packages, repoRoot, results, *emitResults); err != nil {
