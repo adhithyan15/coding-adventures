@@ -239,11 +239,12 @@ var (
 		"code/grammars/pif",
 		"code/specs/VER32-proof-interchange-format.md",
 	}
-	// adlPreludePifPaths are the two PIF files read by rust/adl-prelude's
+	// adlPreludePifPaths are the PIF files read by rust/adl-prelude's
 	// kernel and printer tests. They are test inputs, not Cargo dependency edges.
 	adlPreludePifPaths = []string{
 		"code/specs/data/pif/prelude.pif",
 		"code/specs/data/pif/adl-core.pif",
+		"code/specs/data/pif/adl-nat.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -1264,7 +1265,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ADL core files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core and Nat files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},
