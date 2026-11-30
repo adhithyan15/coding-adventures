@@ -296,12 +296,12 @@ func TestVosPoolContractRowSelectsTheVosTools(t *testing.T) {
 		"code/packages/rust/vos-manifest/src/warrant.rs":    true,
 		"code/packages/rust/vos-shape-check/src/a.rs":       true,
 		"code/packages/rust/warrant-grammar/src/a.rs":       true,
-		"code/programs/rust/vos-model-sat/src/lane.rs":       true,
-		"code/packages/rust/bit-blaster/src/aig.rs":          true,
-		"code/packages/rust/cdcl-sat/src/lib.rs":             true,
-		"code/packages/rust/drat-check/src/lib.rs":            true,
-		"code/specs/vos-pool-contract.warrant":                false,
-		"code/packages/rust/vos-manifest-x/src/a.rs":          false,
+		"code/programs/rust/vos-model-sat/src/lane.rs":      true,
+		"code/packages/rust/bit-blaster/src/aig.rs":         true,
+		"code/packages/rust/cdcl-sat/src/lib.rs":            true,
+		"code/packages/rust/drat-check/src/lib.rs":          true,
+		"code/specs/vos-pool-contract.warrant":              false,
+		"code/packages/rust/vos-manifest-x/src/a.rs":        false,
 	} {
 		if got := row.matches(path); got != want {
 			t.Errorf("rust/vos-pool-contract matches(%q) = %v, want %v", path, got, want)
@@ -309,7 +309,37 @@ func TestVosPoolContractRowSelectsTheVosTools(t *testing.T) {
 	}
 }
 
-// VOS-040c: the SAT paths select ONLY the contract row.  Every implementation row and the
+// C02c registers its independent reduced thread-table contract with the same VOS tool inputs.
+func TestVosThreadContractRowSelectsTheVosTools(t *testing.T) {
+	var row *repositoryInputConsumer
+	for i := range repositoryInputConsumers {
+		if repositoryInputConsumers[i].name == "rust/vos-thread-contract" {
+			row = &repositoryInputConsumers[i]
+		}
+	}
+	if row == nil || row.language != "rust" || len(row.paths) == 0 {
+		t.Fatalf("no usable repository input row for rust/vos-thread-contract: %+v", row)
+	}
+	for path, want := range map[string]bool{
+		"code/programs/rust/vos-link/src/contract_check.rs":          true,
+		"code/packages/rust/vos-manifest/src/warrant.rs":             true,
+		"code/packages/rust/vos-shape-check/src/a.rs":                true,
+		"code/packages/rust/warrant-grammar/src/a.rs":                true,
+		"code/programs/rust/vos-model-sat/src/lane.rs":               true,
+		"code/packages/rust/bit-blaster/src/aig.rs":                  true,
+		"code/packages/rust/cdcl-sat/src/lib.rs":                     true,
+		"code/packages/rust/drat-check/src/lib.rs":                   true,
+		"code/packages/rust/vos-thread-contract/warrant/lemmas.part": false,
+		"code/packages/rust/vos-thread-contract/src/lib.rs":          false,
+		"code/packages/rust/vos-thread-contract-x/src/lib.rs":        false,
+	} {
+		if got := row.matches(path); got != want {
+			t.Errorf("rust/vos-thread-contract matches(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+// VOS-040c: the SAT paths select ONLY the contract row. Every implementation row and the
 // vos-probe-ready fixture row must ignore a solver edit, or each one would be re-run for it.
 func TestVosContractSatPathsSelectNoImplementationRow(t *testing.T) {
 	probes := []string{
@@ -320,7 +350,7 @@ func TestVosContractSatPathsSelectNoImplementationRow(t *testing.T) {
 	}
 	checked := 0
 	for _, row := range repositoryInputConsumers {
-		if !strings.HasPrefix(row.name, "rust/vos-") || row.name == "rust/vos-sched-contract" || row.name == "rust/vos-pool-contract" {
+		if !strings.HasPrefix(row.name, "rust/vos-") || row.name == "rust/vos-sched-contract" || row.name == "rust/vos-pool-contract" || row.name == "rust/vos-thread-contract" {
 			continue
 		}
 		if strings.HasPrefix(row.name, "rust/vos-capacity-probe") || row.name == "rust/vos-link" {
