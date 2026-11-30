@@ -19,8 +19,6 @@ import (
 // each discovered recipe must declare a runnable local install. A bootstrap
 // source edit must schedule its real same-language test consumers.
 func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
-	t.Parallel()
-
 	root := toolchainFixtureRepoRoot(t)
 	packages, graph, triggers := repositoryTriggerSnapshotFor(t)
 	var err error

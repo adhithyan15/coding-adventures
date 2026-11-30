@@ -11,8 +11,6 @@ import (
 )
 
 func TestTwigHistoricalWebHTTP09SourceAndVectorsAreExactInputs(t *testing.T) {
-	t.Parallel()
-
 	packages := []discovery.Package{
 		{Name: "rust/historical-web", Language: "rust"},
 		{Name: "rust/twig-vm", Language: "rust"},
