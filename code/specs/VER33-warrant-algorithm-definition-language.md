@@ -760,6 +760,9 @@ the equality at the result type (`Int` for `D`, `neg`, `add`, `sub`, and `Int.mu
 is fixed above. The signed-difference equations use no Nat comparison or truncated subtraction.
 These constructor equations do not discharge the additional algebraic laws deferred to
 ADL-008a, including commutativity/associativity of addition and `sub a a = 0`.
+The `.5b` preparation, `.5c` in-memory generator, and later atomic B5 fixture publication are
+staged in [VER33q](VER33q-adl-int-additive-publication.md); none adds those deferred laws,
+G4, a role pin, or a signature.
 
 **Pattern compilation (finding 21).** Warrant matching is **first-match** (VER04j 4.5), with
 `_` wildcards in v1. The K0 elaborator accepts only **flat** matches: each arm a single
