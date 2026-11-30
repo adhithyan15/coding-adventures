@@ -10,6 +10,10 @@ use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
+#[path = "support/b2_runner.rs"]
+#[allow(dead_code)]
+mod runner;
+
 fn derive_plan(name: &str, spec: &str, bindings: &str) -> Result<CheckedStateRolePlan, String> {
     let source = SourceDocument::admit(spec.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&source, LayoutLimits::default()).expect("layout");
