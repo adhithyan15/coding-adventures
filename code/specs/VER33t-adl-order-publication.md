@@ -55,7 +55,8 @@ f7cdf84c6aade7723e66d017d7ed32efb7fd0481619b02d8a030aad8f8be8520
 0b7f6af17d5289c4b7aacd1c129168268f89d67f60e81e7364efb997ed0c5ab0
 ```
 
-Preserve all six bytes. The appended B7 file imports exactly those six digests in order and
+Preserve all six B6 byte files byte-for-byte. The appended B7 file imports exactly those six
+raw digests in order and
 contains no goals. Do not insert an order file before B6, split Nat and Int into separate stable
 files, or emit a Nat-only intermediate artifact. A longer signed base requires a new exact
 prefix, model/proof regeneration, goals, aggregate, and authorization; this document supplies
@@ -84,21 +85,25 @@ The complete declaration inventory and physical order are:
 | 17 | `Adl.Int.lt_negSucc_ofNat` | theorem |
 | 18 | `Adl.Int.lt_negSucc_negSucc` | theorem |
 
-Compare full structured names, not only final components: the two `mul`-style or same-suffix
-helpers from different namespaces are distinct declarations. The declaration kind and order are
-part of the fixture contract.
+Compare full structured names, not only final components. Namespace components distinguish
+declarations even when they share a component. The declaration kind and order are part of the
+fixture contract.
 
 ## 2. Stage A1: private Nat-order preparation
 
 After this contract is reviewed, a test-only preparation may build the Nat subset in memory over
 the six exact B6 inputs. Its PIF profile is `adl-order-preparation 0.1`. It contains the first
 eight declarations in §1: `Adl.Nat.ble`, its three theorems, `Adl.Nat.blt`, and its three theorems.
-Use the same Nat builders and Nat test helpers when the complete generator is added in A2.
+Use the same Nat builders and Nat test helpers when the complete generator is added in A2. This
+test-only source may be landed after its own review and checks once the exact B6 source parents
+are on `main`; A2 need not be complete to land the private preparation. Any limited B3–B6 test
+authorization does not make a B7 artifact publishable.
 
 This preparation is compiled only for tests. It creates no public generator, stable Nat-only
 file, CLI mode, repository-input route, pin, signature, or release evidence. The independent
-expected-type file imports all seven bytes: the six B6 files and the actual ephemeral preparation.
-Construct the expected signatures and equation types separately from the producer builders.
+expected-type file imports the six B6 byte files and the actual ephemeral preparation, bound by
+their ordered raw digests. Construct the expected signatures and equation types separately from
+the producer builders.
 
 The eight expected probe records are exact, full-name theorem declarations:
 
@@ -131,17 +136,23 @@ preparation. Use `0`, `1 = S 0`, and `2 = S 1`:
 | `blt` | `(0,1)`, `(1,2)` | `true` |
 | `blt` | `(0,0)`, `(1,0)`, `(2,1)` | `false` |
 
-Also build a separate well-typed false proposition `∀ m : Nat, Eq Bool (blt m m) true` with its
-`Eq.refl Bool true` evidence unchanged. Reading this fresh ProofSide file against B6 plus the
-preparation must return exactly
+Also build a separate well-typed false proposition `∀ m : Nat, Eq Bool (blt m m) true` with
+lambda evidence `λ m : Nat, Eq.refl Bool true` unchanged. Reading this fresh ProofSide file against
+B6 plus the preparation must return exactly
 `PifError::Kernel(KernelError::TypeMismatch { .. })`. A parse, shape, import, or other kernel
 error is not a passing negative control. A1 may be prepared locally against reviewed B6 bytes,
-but it is not the complete helper layer or a released prefix.
+but it is not the complete helper layer or a released prefix. Preserve the private preparation's
+own input controls: zero, five, and seven buffers return `PrefixError::WrongLength` with the
+observed count and expected count six; swapping B6 inputs 3 and 4 may generate a file, but reading
+it against canonical B6 with canonical expected imports returns exactly `PifError::ImportMismatch`.
+Landing the private test source requires fresh A1 review/checks and the exact B6 sources on `main`;
+the B7 artifact, CLI, and repository route require completed A2 acceptance as well.
 
 ## 3. Stage A2: complete in-memory producer
 
 After A1 review, implement the complete file by enabling the same Nat builders and adding
-`Adl.Int.le`/`Adl.Int.lt` and their equations. Add only this public API:
+`Adl.Int.le`/`Adl.Int.lt` and their equations. A2 source may be landed only after its own review,
+full checks, and the exact B6 source parents are on `main`. Add only this public API:
 
 ```rust
 pub fn generate_order(prefix: &[&[u8]]) -> Result<String, LayerInputError>
@@ -150,9 +161,10 @@ pub fn generate_order(prefix: &[&[u8]]) -> Result<String, LayerInputError>
 It accepts exactly the six B6 byte buffers in §1 and emits the complete B7 text in memory. Reuse
 the existing writer and SHA-256 path. Add no public helper, production parser/kernel/checker
 dependency, extra declaration, partial-output mode, or semantic interpretation of arbitrary
-prefix bytes. Preserve all existing public APIs, normal dependencies, B5 bytes, and writer
-profile. Imports bind the supplied bytes; only the ordinary reader decides whether a generated
-file belongs after canonical B6.
+prefix bytes. Preserve all existing public APIs, normal dependencies, and B6 bytes; keep every
+existing profile unchanged and use the specified `adl-order 0.1` profile for this candidate.
+Imports bind the supplied bytes; only the ordinary reader decides whether a generated file
+belongs after canonical B6.
 
 Validate every shape before creating a writer or hashing any input, in this order:
 
@@ -177,14 +189,15 @@ full-name inventory and order in §1, all four definitions and fourteen theorems
 required kinds, no goals are present, all eighteen transitive axiom footprints are empty, and
 `check_reviewed_file` accepts the generated file and printer round trip.
 
-Build one independent ProofSide check file over the seven loaded bytes: B6 and the actual B7
-candidate. Its 18 full-name records are four function signatures and fourteen equation types,
+Build one independent ProofSide check file over the six B6 byte files and the actual B7 candidate,
+with all imports bound by their ordered raw digests. Its 18 full-name records are four function
+signatures and fourteen equation types,
 each declared as a theorem. For each function signature use a separately built literal
 `T → T → Bool` carrier and `@Eq.{1} (T → T → Bool) f f` with `@Eq.refl.{1} (T → T → Bool) f`
 for the actual definition `f`; specifically `T=Nat` for `ble`/`blt` and `T=Int` for `le`/`lt`.
-This forces the kernel to check the actual constant against the independent signature. For each
-of the fourteen equation probes, build the full universal `Eq Bool` proposition independently
-and use only its corresponding actual B7 theorem as proof. Do not reuse the producer term builder,
+This forces the kernel to check the actual constant against the independent signature. For only
+the fourteen equation probes, build the full universal `Eq Bool` proposition independently and
+use its corresponding actual B7 theorem as proof. Do not reuse the producer term builder,
 derive expected types from inferred declarations, or compare only final name components.
 
 The independent probe names are:
@@ -210,8 +223,9 @@ Checks.Order.lt_negSucc_ofNat
 Checks.Order.lt_negSucc_negSucc
 ```
 
-Use actual B7 declaration constants as the proofs. The check file imports all seven bytes in
-order. Require exactly these 18 accepted theorem records; independently check their full
+The four signatures use `Eq.refl` proofs; the fourteen equation records use their actual B7
+theorem constants as proofs. The check file imports the six B6 byte files and the B7 candidate
+in order, each bound by its raw digest. Require exactly these 18 accepted theorem records; check their full
 structured names, theorem kinds, and absence of goals.
 
 Repeat all eleven Nat ground cases from §2 against the public B7 file. Also check all sixteen
@@ -228,9 +242,11 @@ signed Int grounds below in the same independent ground suite. Here `P n = Int.o
 Keep three independent, well-typed false universal propositions in three fresh ProofSide files,
 each with its own unchanged reflexivity evidence and full B7 imports:
 
-1. `∀ m : Nat, Eq Bool (Adl.Nat.blt m m) true`;
-2. `∀ m n : Nat, Eq Bool (Adl.Int.le (P m) (N n)) true`;
-3. `∀ m : Nat, Eq Bool (Adl.Int.lt (N m) (N m)) true`.
+1. `∀ m : Nat, Eq Bool (Adl.Nat.blt m m) true`, with lambda evidence `λ m : Nat, Eq.refl Bool true`;
+2. `∀ m n : Nat, Eq Bool (Adl.Int.le (P m) (N n)) true`, with lambda evidence
+   `λ m : Nat, λ n : Nat, Eq.refl Bool true`;
+3. `∀ m : Nat, Eq Bool (Adl.Int.lt (N m) (N m)) true`, with lambda evidence
+   `λ m : Nat, Eq.refl Bool true`.
 
 For each file require exactly
 `PifError::Kernel(KernelError::TypeMismatch { .. })`. Do not accept parse errors, malformed
@@ -238,7 +254,7 @@ files, import errors, or unrelated kernel failures as evidence that an incorrect
 refused. These controls pin strictness, mixed-sign order, and negative equality independently.
 
 The canonical generated bytes use profile `native` / `adl-order 0.1`, exactly six ordered B6
-imports, and the 18 declarations above. Pin the B7 output to this known answer before adding a
+raw-digest imports, and the 18 declarations above. Pin the B7 output to this known answer before adding a
 fixture:
 
 | Output | Lines | Bytes | SHA-256 |
