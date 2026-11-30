@@ -11,16 +11,19 @@ mod harness {
         assert!(!digest.is_empty());
         mixed_set_source_digest_for_next_suite(digest);
     }
+
+    pub fn post_note() -> Option<String> {
+        POST_NOTE.with(|note| note.borrow().clone())
+    }
 }
 
 #[path = "support/b2_runner.rs"]
 #[allow(dead_code)]
 mod runner;
 
+use coding_adventures_test_bootstrap::Verdict;
 use harness::Fault;
-use runner::{
-    number, object_with_string, objects_in_array, operation_observation, run_suite, state_role,
-};
+use runner::{number, object_with_string, objects_in_array, run_suite, state_role};
 
 #[test]
 fn post_only_writer_keeps_roled_and_unroled_post_failures() {
@@ -38,6 +41,10 @@ fn post_only_writer_keeps_roled_and_unroled_post_failures() {
     assert!(run.summary.failed > 0);
     assert!(!run.summary.bailed);
     assert!(!run.manifest.is_empty());
+    assert!(
+        !run.manifest.contains("operation_observations"),
+        "post-only input has no B1 bound telemetry feature"
+    );
 
     let tests = objects_in_array(&run.manifest, "tests");
     let step_failure = object_with_string(
@@ -54,15 +61,15 @@ fn post_only_writer_keeps_roled_and_unroled_post_failures() {
     assert_eq!(number(role, "calls_completed"), 1, "{role}");
     assert_eq!(number(role, "closure_row"), 2, "{role}");
     assert_eq!(number(role, "closure_not_reached"), 1, "{role}");
-    let step_operation = operation_observation(step_failure, "advance").expect("normal post row");
-    let step_rows = objects_in_array(step_operation, "post_rows");
-    let first_step_row = step_rows
+    let step_outcome = run
+        .outcomes
         .iter()
-        .copied()
-        .find(|row| row.contains("\"row\": 1"))
-        .expect("first ordinary post row");
-    assert_eq!(number(first_step_row, "violated"), 1, "{first_step_row}");
-    assert!(!step_operation.contains("heap_bound_checks"));
+        .find(|outcome| outcome.id == "warrant/b2_post_only/example/advance_actual_post_failure")
+        .expect("step failure outcome");
+    assert!(matches!(
+        &step_outcome.verdict,
+        Verdict::Fail { message, .. } if message.contains("postcondition-violated: advance row 1")
+    ));
 
     let marker_failure = object_with_string(
         &tests,
@@ -73,14 +80,22 @@ fn post_only_writer_keeps_roled_and_unroled_post_failures() {
         marker_failure.contains("\"verdict\": \"fail\""),
         "{marker_failure}"
     );
-    let marker_operation =
-        operation_observation(marker_failure, "marker").expect("unroled post observation");
-    let marker_rows = objects_in_array(marker_operation, "post_rows");
-    let marker_row = marker_rows
-        .iter()
-        .copied()
-        .find(|row| row.contains("\"row\": 1"))
-        .expect("unroled postcondition row");
-    assert_eq!(number(marker_row, "violated"), 1, "{marker_row}");
     assert!(marker_failure.contains("\"state_role_observations\": []"));
+    let marker_outcome = run
+        .outcomes
+        .iter()
+        .find(|outcome| outcome.id == "warrant/b2_post_only/example/marker_actual_post_failure")
+        .expect("unroled failure outcome");
+    assert!(
+        matches!(&marker_outcome.verdict, Verdict::Fail { .. }),
+        "{marker_outcome:?}"
+    );
+
+    // The ordinary example wrapper reports a generic failed assertion. Confirm
+    // the exact underlying cause through the generated postcondition adapter.
+    assert!(!harness::example_marker_actual_post_failure(Fault::None));
+    assert_eq!(
+        harness::post_note().as_deref(),
+        Some("postcondition-violated: marker row 1")
+    );
 }

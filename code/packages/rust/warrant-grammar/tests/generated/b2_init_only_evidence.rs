@@ -17,6 +17,7 @@ pub const EXHAUSTIVE_BUDGET: u64 = 400000;
 pub const DOMAIN_BYTES_BUDGET: u64 = 67108864;
 pub const MAX_FIXED_WIDTH: u64 = 4096;
 pub const VALUE_OVERHEAD: u64 = 32;
+pub const OBSERVER_CAP_BYTES: u64 = 67108864;
 
 // ---------------------------------------------------------------------------
 // Runtime prelude (identical in every generated evidence harness).
@@ -822,6 +823,1566 @@ fn attacking<T>(op: &'static str, body: impl FnOnce() -> T) -> T {
     body()
 }
 
+// ---------------------------------------------------------------------------
+// WX-H: the allocation observer (VER04j sections 6.3 and 14.2 item 33).
+//
+// Every adapter call of an operation that has a `heap` or `output` bound runs
+// on a worker thread; the *allocation window* is open around the call of the
+// export only (`obs_scope`, VOS-D063), never around the adapter's marshalling.
+// A counting global allocator charges every allocation made on a thread whose
+// window is open.
+//
+//   supervisor thread            worker thread (window open)
+//   -----------------            ---------------------------
+//   obs_exec(job) --job--------> job()      alloc  alloc  free ...
+//        |                                     |
+//        |  (waits)                            +-- over the cap? record the
+//        v                                         attempted size, wake the
+//   Finished(result, peak)  <---- done            supervisor, park FOREVER
+//   or Tripped(attempted)   <---- trip
+//
+// Why park instead of failing the allocation?  A `GlobalAlloc` may not unwind,
+// and on stable Rust an allocation that returns null aborts the process
+// (`handle_alloc_error`), which is exactly the CI failure a bomb must not
+// cause.  The over-cap request is therefore never made: its thread is parked,
+// the supervisor fails the instance, and the parked worker (holding at most
+// the cap) is abandoned.  A test that has tripped once fails its later observed
+// instances without running them (so a shrinker cannot abandon a worker per
+// candidate), and at most `OBS_MAX_ABANDONED` workers, holding at most
+// `OBS_MAX_HELD` bytes between them, are ever abandoned in one process.
+//
+// WD-HARN1 (the 2026-11-14 Windows `rust/lzw` hang): the supervisor never waits
+// without a bound, and nothing it does can wait on an abandoned worker.
+//
+//   * Every wait is a `Condvar::wait_timeout` against one deadline of
+//     `OBS_CALL_TIMEOUT_MS`.  A call that has not answered by then (a worker that
+//     spins without allocating, one that deadlocks inside the subject, one that
+//     died) is FATAL for the process, not a failed instance: the harness
+//     prints the TAP line `Bail out! observer-timeout: ...` (naming the
+//     operation and the test), writes the same line to stderr and exits with
+//     status `OBS_TIMEOUT_EXIT` (70; the runner itself uses 0, 1 and 2).  A
+//     failed instance would be wrong twice over: a negative control counts any
+//     failure as "the fault was caught" (so a stall inside one would be a silent
+//     pass), and a sabotage run that is only checked for a `not ok` line would
+//     pass because of the stall.  Bailing out first prints no `not ok`, writes
+//     no manifest and stops at once, so the abandoned (possibly spinning)
+//     worker cannot burn a core for the rest of the run either.
+//     `WARRANT_OBS_TIMEOUT_SECS` may raise the 120 s bound (a slower machine);
+//     a value below the default is ignored, so it cannot be used to make a
+//     run time out sooner.
+//   * An abandoned worker is never joined: its `JoinHandle` is dropped at spawn
+//     (the thread is detached), its job channel is dropped when it is
+//     abandoned, and the process leaves through `process::exit`, which does not
+//     wait for threads (the generated `main` and libtest alike).
+//   * A worker only ever takes its own reply slot, and only for a few
+//     instructions.  No lock the supervisor, the TAP printer or the manifest
+//     writer needs (META, STATS, OBS_STATS, TABLE_STATS, SOURCE_SHA256) is ever
+//     taken on a worker thread, so an abandoned worker cannot hold one.
+//   * Every lock is taken through `lock_or_recover`, so a panic never poisons
+//     the harness into a hang or a second panic.
+// ---------------------------------------------------------------------------
+
+use std::alloc::{GlobalAlloc, Layout, System};
+
+/// Workers that may be abandoned before observed calls are refused outright.
+const OBS_MAX_ABANDONED: usize = 64;
+/// Bytes the abandoned workers may hold between them (they are never freed).
+/// (It counts what each worker held when it tripped, so it under-counts what a
+/// worker had allocated before the window opened.)
+const OBS_MAX_HELD: u64 = 1 << 30;
+/// How long the supervisor waits for one observed call before it gives up on
+/// it (WD-HARN1).  A call that outlives this bound is not failed as one
+/// instance: the whole test process bails out (`obs_bail_out`, exit status
+/// `OBS_TIMEOUT_EXIT`), because a hung call has no sound way to be abandoned
+/// and the run must not go on as if it had a result.  Far above the slowest
+/// honest call (a 16 MiB decompression bomb under a debug build takes
+/// seconds) and far below any CI job limit: a hung call costs minutes, not
+/// hours.
+const OBS_CALL_TIMEOUT_MS: u64 = 120_000;
+/// The wait bound in force (a static so the supervisor's own tests can shorten it).
+static OBS_TIMEOUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(OBS_CALL_TIMEOUT_MS);
+/// Exit status of a process that bailed out because an observed call did not
+/// return (or its worker was lost).  Distinct from 0 (pass), 1 (failed tests)
+/// and 2 (usage), so no check of "the run failed" can mistake it for a result.
+const OBS_TIMEOUT_EXIT: i32 = 70;
+
+/// The most `WARRANT_OBS_TIMEOUT_SECS` may raise the bound to (24 h).  Without a
+/// ceiling a huge value overflowed `Instant + Duration` (a panic) and, short of
+/// that, made the bound effectively unbounded (VOS-D085).
+const OBS_MAX_RAISE_SECS: u64 = 86_400;
+
+/// The raise `WARRANT_OBS_TIMEOUT_SECS` asks for, in milliseconds: unset or
+/// unparsable is 0, anything above `OBS_MAX_RAISE_SECS` is clamped to it.
+fn obs_raise_ms(var: Option<&str>) -> u64 {
+    var.and_then(|v| v.trim().parse::<u64>().ok())
+        .map_or(0, |secs| secs.min(OBS_MAX_RAISE_SECS) * 1000)
+}
+
+/// The bound in force: the (test-shortenable) default, raised, never lowered,
+/// by `WARRANT_OBS_TIMEOUT_SECS` (at most `OBS_MAX_RAISE_SECS`).
+fn obs_timeout() -> std::time::Duration {
+    static RAISE_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let raise = *RAISE_MS
+        .get_or_init(|| obs_raise_ms(std::env::var("WARRANT_OBS_TIMEOUT_SECS").ok().as_deref()));
+    let base = OBS_TIMEOUT_MS.load(std::sync::atomic::Ordering::SeqCst);
+    std::time::Duration::from_millis(base.max(raise))
+}
+
+/// The deadline of a wait of `timeout` from `now`.  An unrepresentable instant
+/// fails closed: the deadline is `now`, already past, so the wait times out and
+/// the run bails out instead of waiting without a bound or panicking.
+fn obs_deadline(now: std::time::Instant, timeout: std::time::Duration) -> std::time::Instant {
+    now.checked_add(timeout).unwrap_or(now)
+}
+
+thread_local! {
+    static OBS_TEST_ID: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// A supervisor wait failed: say so on TAP and on stderr, and leave at once.
+/// The runner's stdout lock is re-entrant, so this works from inside a test.
+fn obs_bail_out(why: &str) -> ! {
+    let id = OBS_TEST_ID.with(|t| t.borrow().clone());
+    let line = format!("Bail out! observer-timeout: {why} (test {id})");
+    use std::io::Write;
+    {
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{line}");
+        let _ = out.flush();
+    }
+    // Not `eprintln!`: that panics when stderr is a closed pipe, and a panic
+    // here would unwind into the test instead of leaving.
+    let _ = writeln!(std::io::stderr(), "{line}");
+    std::process::exit(OBS_TIMEOUT_EXIT)
+}
+
+/// The panic payload an observed instance raises when the observer fails it
+/// (`bound-heap-exceeded`, `bound-negative`, `output-bound-exceeded`).
+#[derive(Debug)]
+pub struct ObsFailure(pub String);
+
+struct Window {
+    active: Cell<bool>,
+    cur: Cell<u64>,
+    peak: Cell<u64>,
+    opened: Cell<bool>,
+    refusal: Cell<bool>,
+    slot: Cell<Option<&'static Slot>>,
+}
+
+thread_local! {
+    // `const` and without a destructor: touching it from inside the allocator
+    // can neither allocate nor register a destructor.
+    static WIN: Window = const {
+        Window {
+            active: Cell::new(false),
+            cur: Cell::new(0),
+            peak: Cell::new(0),
+            opened: Cell::new(false),
+            refusal: Cell::new(false),
+            slot: Cell::new(None),
+        }
+    };
+}
+
+enum ObsReply {
+    Done {
+        result: Result<V, Box<dyn std::any::Any + Send>>,
+        peak: u64,
+        opened: bool,
+        refusal: bool,
+    },
+    /// The size the call asked for in total, and what it already held.
+    Tripped(u64, u64),
+}
+
+struct Slot {
+    state: Mutex<Option<ObsReply>>,
+    ready: std::sync::Condvar,
+}
+
+struct Observer;
+
+fn obs_charge(n: u64) {
+    let _ = WIN.try_with(|w| {
+        if !w.active.get() {
+            return;
+        }
+        let cur = w.cur.get().saturating_add(n);
+        if cur > OBSERVER_CAP_BYTES {
+            // Nothing below this line is observed (it must not charge itself).
+            w.active.set(false);
+            obs_trip(w, cur, w.cur.get());
+        }
+        w.cur.set(cur);
+        if cur > w.peak.get() {
+            w.peak.set(cur);
+        }
+    });
+}
+
+fn obs_release(n: u64) {
+    let _ = WIN.try_with(|w| {
+        if w.active.get() {
+            w.cur.set(w.cur.get().saturating_sub(n));
+        }
+    });
+}
+
+/// Report the attempted peak to the supervisor and park this thread forever.
+fn obs_trip(w: &Window, attempted: u64, held: u64) -> ! {
+    if let Some(slot) = w.slot.get() {
+        // Poison-proof: a skipped write here would leave the supervisor waiting.
+        // `lock_or_recover` neither allocates nor unwinds, as the allocator needs.
+        *lock_or_recover(&slot.state) = Some(ObsReply::Tripped(attempted, held));
+        slot.ready.notify_one();
+    }
+    loop {
+        std::thread::park();
+    }
+}
+
+// SAFETY: every method forwards to `System` unchanged after accounting; the
+// accounting touches only `const` thread-locals and never allocates or unwinds.
+#[allow(unsafe_op_in_unsafe_fn)]
+unsafe impl GlobalAlloc for Observer {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        obs_charge(layout.size() as u64);
+        System.alloc(layout)
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        obs_charge(layout.size() as u64);
+        System.alloc_zeroed(layout)
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        obs_release(layout.size() as u64);
+        System.dealloc(ptr, layout)
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if new_size > layout.size() {
+            obs_charge((new_size - layout.size()) as u64);
+        } else {
+            obs_release((layout.size() - new_size) as u64);
+        }
+        System.realloc(ptr, layout, new_size)
+    }
+}
+
+#[global_allocator]
+static OBSERVER: Observer = Observer;
+
+/// Closes the window again when an `obs_scope` ends, however it ends (a return
+/// or a panic unwinding through it).
+struct ObsScopeGuard(bool);
+
+impl Drop for ObsScopeGuard {
+    fn drop(&mut self) {
+        let _ = WIN.try_with(|w| w.active.set(self.0));
+    }
+}
+
+/// Run `f` with the allocation window OPEN: every allocation it makes is charged
+/// to the observed call, and nothing outside such a scope is (VOS-D063, VER04j
+/// 14.3 item 54).  The generator wraps exactly one expression of each observed
+/// adapter, the call of the export, so the `vec!` that marshals a record or a
+/// variant into a Warrant value is the harness's and is not counted.  On a
+/// thread that is not an observer worker (no reply slot) it only runs `f`.
+fn obs_scope<R>(f: impl FnOnce() -> R) -> R {
+    let was = WIN
+        .try_with(|w| {
+            if w.slot.get().is_some() {
+                w.opened.set(true);
+                w.active.replace(true)
+            } else {
+                w.active.get()
+            }
+        })
+        .unwrap_or(false);
+    let _restore = ObsScopeGuard(was);
+    f()
+}
+
+/// How the adapter gets a marshalling copy of the export's result while the
+/// original is dropped INSIDE a window (the result's `Drop` is the subject's
+/// code, so an allocation there is the subject's).  Marshalling stays outside
+/// the window (VOS-D063); only the drop of the original is observed.
+///
+/// `obs_call!` is a macro because the choice is made by autoref method
+/// resolution on the CONCRETE result type, which a generic function cannot do:
+///
+///   * `T: Clone`  -> `ObsViaClone`: marshal the clone, drop the original in a scope;
+///   * otherwise   -> `ObsViaMove`: marshal the original; if the type has drop glue
+///     its drop (outside any window) cannot be observed, so the instance FAILS
+///     loudly instead of passing silently.  A type with no drop glue (plain data)
+///     has nothing to observe and is passed through.
+pub struct ObsHold<T>(pub Option<T>);
+
+pub trait ObsViaClone<T> {
+    fn obs_split(&mut self) -> T;
+}
+
+impl<T: Clone> ObsViaClone<T> for ObsHold<T> {
+    fn obs_split(&mut self) -> T {
+        let r = self.0.take().expect("result present");
+        let copy = r.clone();
+        obs_scope(move || drop(r));
+        copy
+    }
+}
+
+pub trait ObsViaMove<T> {
+    fn obs_split(&mut self) -> T;
+}
+
+impl<T> ObsViaMove<T> for &mut ObsHold<T> {
+    fn obs_split(&mut self) -> T {
+        let r = self.0.take().expect("result present");
+        if std::mem::needs_drop::<T>() {
+            let note = "bound-heap-exceeded: the export's result type has drop glue and is not Clone, so its drop cannot be observed".to_string();
+            let _ = WIN.try_with(|w| w.refusal.set(true));
+            obs_fail(note);
+        }
+        r
+    }
+}
+
+/// Call the export inside the window, then split its result (see `ObsHold`).
+#[allow(unused_macros)]
+macro_rules! obs_call {
+    ($call:expr) => {{
+        let mut hold = ObsHold(Some(obs_scope(|| $call)));
+        (&mut hold).obs_split()
+    }};
+}
+
+type ObsJob = Box<dyn FnOnce() + Send>;
+
+struct Worker {
+    jobs: std::sync::mpsc::Sender<ObsJob>,
+    slot: &'static Slot,
+}
+
+fn obs_spawn() -> Worker {
+    let slot: &'static Slot = Box::leak(Box::new(Slot {
+        state: Mutex::new(None),
+        ready: std::sync::Condvar::new(),
+    }));
+    let (jobs, rx) = std::sync::mpsc::channel::<ObsJob>();
+    std::thread::Builder::new()
+        .name("warrant-observer".into())
+        .stack_size(16 << 20)
+        .spawn(move || {
+            WIN.with(|w| w.slot.set(Some(slot)));
+            while let Ok(job) = rx.recv() {
+                job();
+            }
+        })
+        .expect("cannot start the allocation observer worker");
+    Worker { jobs, slot }
+}
+
+static OBS_ABANDONED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static OBS_HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+thread_local! {
+    static OBS_WORKER: std::cell::RefCell<Option<Worker>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The result of one observed call.
+enum Exec {
+    /// The call returned (or panicked) inside the cap; the peak it reached.
+    Finished(Result<V, Box<dyn std::any::Any + Send>>, u64, bool),
+    /// The call asked for more than the cap; the size it reached.
+    Tripped(u64),
+    /// Too many workers (or bytes) are already abandoned: the call was not started.
+    Refused,
+    /// The call did not answer within the wait timeout; its worker is abandoned.
+    TimedOut(std::time::Duration),
+    /// The worker thread is gone: the job could not be handed to it.
+    Lost,
+}
+
+/// Run `job` on the observer worker inside an allocation window, waiting at most
+/// `OBS_CALL_TIMEOUT_MS` for the answer.
+fn obs_exec(job: impl FnOnce() -> V + Send + 'static) -> Exec {
+    let timeout = obs_timeout();
+    if OBS_ABANDONED.load(std::sync::atomic::Ordering::SeqCst) >= OBS_MAX_ABANDONED
+        || OBS_HELD.load(std::sync::atomic::Ordering::SeqCst) >= OBS_MAX_HELD
+    {
+        return Exec::Refused;
+    }
+    OBS_WORKER.with(|cell| {
+        let mut held = cell.borrow_mut();
+        let worker = held.get_or_insert_with(obs_spawn);
+        let slot = worker.slot;
+        *lock_or_recover(&slot.state) = None;
+        let wrapped: ObsJob = Box::new(move || {
+            // The window starts CLOSED (VOS-D063): `obs_scope` opens it around
+            // the export call and around nothing else.
+            WIN.with(|w| {
+                w.cur.set(0);
+                w.peak.set(0);
+                w.active.set(false);
+                w.opened.set(false);
+                w.refusal.set(false);
+            });
+            let r = catch_unwind(AssertUnwindSafe(job));
+            let (peak, opened) = WIN.with(|w| {
+                w.active.set(false);
+                (w.peak.get(), w.opened.get())
+            });
+            *lock_or_recover(&slot.state) = Some(ObsReply::Done {
+                result: r,
+                peak,
+                opened,
+                refusal: WIN.with(|w| w.refusal.get()),
+            });
+            slot.ready.notify_one();
+        });
+        if worker.jobs.send(wrapped).is_err() {
+            // The worker is gone (its thread ended): drop it and report it as
+            // lost (fatal for the run, see `obs_observe`), not as a heap trip.
+            *held = None;
+            return Exec::Lost;
+        }
+        // One deadline for the whole wait: a spurious wakeup does not extend it.
+        let deadline = obs_deadline(std::time::Instant::now(), timeout);
+        let mut g = lock_or_recover(&slot.state);
+        while g.is_none() {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                drop(g);
+                // Abandon the worker without joining it: dropping the worker drops
+                // its job channel, so it exits if it ever finishes, and nothing
+                // here waits for it.
+                *held = None;
+                OBS_ABANDONED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Exec::TimedOut(timeout);
+            }
+            g = slot
+                .ready
+                .wait_timeout(g, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        let reply = g.take().expect("reply present");
+        drop(g);
+        match reply {
+            ObsReply::Done {
+                result,
+                peak,
+                opened,
+                refusal,
+            } => {
+                let result = match (result, refusal) {
+                    (Err(payload), true) => match payload.downcast::<ObsFailure>() {
+                        Ok(original) => Err(Box::new(MixedWorkerRefusal {
+                            note: original.0.clone(),
+                            original,
+                        }) as Box<dyn std::any::Any + Send>),
+                        Err(other) => Err(other),
+                    },
+                    (result, _) => result,
+                };
+                Exec::Finished(result, peak, opened)
+            },
+            ObsReply::Tripped(peak, bytes) => {
+                // The worker is parked inside the allocator for good.
+                *held = None;
+                OBS_ABANDONED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                OBS_HELD.fetch_add(bytes, std::sync::atomic::Ordering::SeqCst);
+                Exec::Tripped(peak)
+            }
+        }
+    })
+}
+
+/// What the observer saw during one test (an example, a suite, a table).
+#[derive(Clone, Debug, Default)]
+struct ObsAgg {
+    instances: u64,
+    max_peak: u64,
+    bound_at_max: Option<i128>,
+    /// The first failure the observer raised during the test.
+    note: String,
+    /// An earlier instance of this test exceeded the cap: later observed
+    /// instances fail without running.
+    latched: bool,
+}
+
+thread_local! {
+    static OBS_AGG: std::cell::RefCell<ObsAgg> = std::cell::RefCell::new(ObsAgg::default());
+}
+
+static OBS_STATS: Mutex<BTreeMap<String, ObsAgg>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Debug, Default)]
+struct MixedPostRow {
+    satisfied: u64,
+    violated: u64,
+    unevaluable: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct MixedFailure {
+    call_index: u64,
+    kind: String,
+    row: Option<u64>,
+    note: String,
+}
+
+#[derive(Clone, Debug)]
+struct MixedRoleObservation {
+    role: &'static str,
+    role_inv: &'static str,
+    state_type: &'static str,
+    closure_row: Option<u64>,
+    closure_row_sha256: Option<&'static str>,
+    init_example: Option<&'static str>,
+    init_example_sha256: Option<&'static str>,
+    init_config_sha256: Option<&'static str>,
+    init_config_type: Option<&'static str>,
+    selected_init_example: bool,
+    true_antecedent_satisfied: u64,
+    init_admitted_completed: u64,
+}
+
+struct MixedFailurePayload {
+    original: Box<dyn std::any::Any + Send>,
+}
+
+struct MixedWorkerRefusal {
+    note: String,
+    original: Box<dyn std::any::Any + Send>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct MixedOpStats {
+    op: String,
+    role: Option<MixedRoleObservation>,
+    has_observer: bool,
+    has_heap: bool,
+    post_rows: Vec<MixedPostRow>,
+    output_suite: bool,
+    calls_attempted: u64,
+    calls_completed: u64,
+    host_unreachable: u64,
+    worker_entered: u64,
+    heap_measurements: u64,
+    max_peak: Option<u64>,
+    heap_bound_checks: u64,
+    heap_bound_violations: u64,
+    post_outside_refinement: u64,
+    post_refinement_unavailable: u64,
+    output_checks: u64,
+    output_passed: u64,
+    output_violations: u64,
+    output_unevaluable: u64,
+    monitor_failures: Vec<MixedFailure>,
+}
+
+#[derive(Clone)]
+struct MixedTestStats {
+    id: String,
+    ticket: u64,
+    operations: Vec<MixedOpStats>,
+}
+
+#[derive(Clone)]
+struct MixedRegistration {
+    positive: bool,
+    operations: Vec<String>,
+    started: bool,
+    finalized: bool,
+    passed: Option<bool>,
+}
+
+#[derive(Default)]
+struct MixedPublication {
+    ticket: Option<u64>,
+    source_sha256: String,
+    registration_complete: bool,
+    allowed: bool,
+    poisoned: bool,
+    publishing: bool,
+    consumed: bool,
+    registered: BTreeMap<String, MixedRegistration>,
+}
+
+thread_local! {
+    static MIXED_TEST: std::cell::RefCell<Option<MixedTestStats>> = const { std::cell::RefCell::new(None) };
+    static MIXED_BUILD_TICKET: Cell<u64> = const { Cell::new(0) };
+    static MIXED_BUILD_FILTER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static MIXED_BUILD_SOURCE_SHA256: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static MIXED_CASE_FAILED: Cell<bool> = const { Cell::new(false) };
+    static MIXED_INIT_EXAMPLE: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+static MIXED_STATS: Mutex<BTreeMap<String, MixedTestStats>> = Mutex::new(BTreeMap::new());
+static MIXED_FAILURE_BUDGET: Mutex<(u64, u64)> = Mutex::new((0, 0));
+static MIXED_OVERFLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MIXED_NEXT_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static MIXED_PUBLICATION: Mutex<MixedPublication> = Mutex::new(MixedPublication {
+    ticket: None,
+    source_sha256: String::new(),
+    registration_complete: false,
+    allowed: false,
+    poisoned: false,
+    publishing: false,
+    consumed: false,
+    registered: BTreeMap::new(),
+});
+
+#[cfg(test)]
+static MIXED_TEST_WRITE_BARRIER: Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
+    Mutex::new(None);
+
+#[cfg(test)]
+pub fn mixed_test_set_write_barrier(barrier: Option<std::sync::Arc<std::sync::Barrier>>) {
+    *lock_or_recover(&MIXED_TEST_WRITE_BARRIER) = barrier;
+}
+
+#[cfg(test)]
+fn mixed_test_pause_writer() {
+    if let Some(barrier) = lock_or_recover(&MIXED_TEST_WRITE_BARRIER).clone() {
+        barrier.wait();
+        barrier.wait();
+    }
+}
+
+#[cfg(test)]
+pub fn mixed_test_publication_lock_busy() -> bool {
+    matches!(
+        MIXED_PUBLICATION.try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    )
+}
+
+#[cfg(test)]
+pub fn mixed_test_begin_unfinished_registration_window() {
+    let _ticket = mixed_run_start(true, None);
+}
+
+fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
+    let ticket = match MIXED_NEXT_TICKET.try_update(
+        std::sync::atomic::Ordering::SeqCst,
+        std::sync::atomic::Ordering::SeqCst,
+        |current| current.checked_add(1),
+    ) {
+        Ok(ticket) => ticket,
+        Err(_) => {
+            lock_or_recover(&MIXED_PUBLICATION).poisoned = true;
+            return 0;
+        }
+    };
+    let source_sha256 = MIXED_BUILD_SOURCE_SHA256.with(|digest| {
+        std::mem::take(&mut *digest.borrow_mut())
+    });
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    // Outcome carries no run token, so a later same-ID run cannot be
+    // distinguished from stale outcomes after the first publication.
+    let available = publication.ticket.is_none();
+    if available {
+        *lock_or_recover(&MIXED_STATS) = BTreeMap::new();
+        *lock_or_recover(&MIXED_FAILURE_BUDGET) = (0, 0);
+        *lock_or_recover(&META) = Vec::new();
+        *lock_or_recover(&STATS) = BTreeMap::new();
+        *lock_or_recover(&OBS_STATS) = BTreeMap::new();
+        MIXED_OVERFLOW.store(false, std::sync::atomic::Ordering::SeqCst);
+        *publication = MixedPublication {
+            ticket: Some(ticket),
+            source_sha256,
+            registration_complete: false,
+            allowed,
+            poisoned: false,
+            publishing: false,
+            consumed: false,
+            registered: BTreeMap::new(),
+        };
+    } else {
+        // A second build cannot erase evidence or provenance belonging to an
+        // outstanding suite. Its ticket will fail closed at registration.
+        publication.poisoned = true;
+    }
+    MIXED_BUILD_TICKET.with(|current| current.set(ticket));
+    MIXED_BUILD_FILTER.with(|current| *current.borrow_mut() = filter);
+    ticket
+}
+
+fn mixed_run_finish(ticket: u64) {
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    if publication.ticket == Some(ticket)
+        && !publication.consumed
+        && !publication.publishing
+    {
+        publication.registration_complete = true;
+    } else {
+        publication.poisoned = true;
+    }
+}
+
+fn mixed_set_source_digest_for_next_suite(digest: &str) {
+    MIXED_BUILD_SOURCE_SHA256.with(|slot| *slot.borrow_mut() = digest.to_string());
+}
+
+fn mixed_register_test(
+    ticket: u64,
+    id: &str,
+    positive: bool,
+    operations: &[String],
+) -> Option<MutexGuard<'static, MixedPublication>> {
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    if publication.ticket != Some(ticket)
+        || publication.consumed
+        || publication.publishing
+        || publication.registration_complete
+    {
+        publication.poisoned = true;
+        return None;
+    }
+    if publication.registered.contains_key(id) {
+        publication.poisoned = true;
+        return None;
+    }
+    publication.registered.insert(
+        id.to_string(),
+        MixedRegistration {
+            positive,
+            operations: operations.to_vec(),
+            started: false,
+            finalized: false,
+            passed: None,
+        },
+    );
+    Some(publication)
+}
+
+fn mixed_begin_test(
+    ticket: u64,
+    id: &str,
+    operations: &[String],
+    output_suite: bool,
+    clean_at_execution: bool,
+) -> bool {
+    let mut records = Vec::new();
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let registration_valid = publication.registered.get(id).is_some_and(|entry| {
+        entry.positive && !entry.started && !entry.finalized && entry.operations == operations
+    });
+    let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
+        && !publication.consumed
+        && !publication.publishing
+        && registration_valid;
+    if !valid {
+        publication.poisoned = true;
+        return false;
+    }
+    if !publication.allowed || !clean_at_execution || publication.poisoned {
+        publication.poisoned = true;
+    }
+    publication.registered.get_mut(id).unwrap().started = true;
+    for op in operations {
+        let Some((_, observed, heap, post_rows, output)) =
+            MIXED_OPS.iter().find(|(name, ..)| *name == op)
+        else {
+            publication.poisoned = true;
+            continue;
+        };
+        records.push(MixedOpStats {
+            op: (*op).to_string(),
+            role: STATE_ROLE_OPS.iter().find(|(name, ..)| *name == op).map(|(_, role, inv, state_type, closure_row, closure_sha, init_example, init_sha, config_sha, config_type)| {
+                let selected = init_example.is_some_and(|name| id == format!("warrant/{MODULE}/example/{name}"));
+                MixedRoleObservation {
+                    role,
+                    role_inv: inv,
+                    state_type,
+                    closure_row: *closure_row,
+                    closure_row_sha256: *closure_sha,
+                    init_example: selected.then_some(*init_example).flatten(),
+                    init_example_sha256: selected.then_some(*init_sha).flatten(),
+                    init_config_sha256: selected.then_some(*config_sha).flatten(),
+                    init_config_type: selected.then_some(*config_type).flatten(),
+                    selected_init_example: selected,
+                    true_antecedent_satisfied: 0,
+                    init_admitted_completed: 0,
+                }
+            }),
+            has_observer: *observed,
+            has_heap: *heap,
+            post_rows: vec![MixedPostRow::default(); *post_rows as usize],
+            output_suite: output_suite && *output,
+            ..MixedOpStats::default()
+        });
+    }
+    MIXED_TEST.with(|current| {
+        *current.borrow_mut() = Some(MixedTestStats {
+            id: id.to_string(),
+            ticket,
+            operations: records,
+        });
+    });
+    true
+}
+
+fn mixed_begin_nonpositive(ticket: u64, id: &str, clean_at_execution: bool) -> bool {
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
+        && !publication.consumed
+        && !publication.publishing
+        && publication.registered.get(id).is_some_and(|registration| {
+            !registration.positive && !registration.started && !registration.finalized
+        });
+    if !valid {
+        publication.poisoned = true;
+        false
+    } else {
+        if !publication.allowed || !clean_at_execution || publication.poisoned {
+            publication.poisoned = true;
+        }
+        publication.registered.get_mut(id).unwrap().started = true;
+        true
+    }
+}
+
+fn mixed_end_test(ticket: u64, id: &str, positive: bool, passed: bool) {
+    let finished = if positive {
+        MIXED_TEST.with(|current| current.borrow_mut().take())
+    } else {
+        None
+    };
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let registration_valid = publication.registered.get(id).is_some_and(|registration| {
+        registration.positive == positive && registration.started && !registration.finalized
+    });
+    let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
+        && !publication.consumed
+        && !publication.publishing
+        && !publication.poisoned
+        && publication.allowed
+        && registration_valid;
+    if !valid {
+        publication.poisoned = true;
+        return;
+    }
+    if positive {
+        let Some(finished) = finished.filter(|finished| {
+            finished.ticket == ticket && finished.id == id
+        }) else {
+            publication.poisoned = true;
+            return;
+        };
+        lock_or_recover(&MIXED_STATS).insert(finished.id.clone(), finished);
+    }
+    let registration = publication.registered.get_mut(id).unwrap();
+    registration.finalized = true;
+    registration.passed = Some(passed);
+}
+
+struct MixedTestFinalizer {
+    ticket: u64,
+    id: String,
+    positive: bool,
+    passed: Option<bool>,
+}
+
+impl Drop for MixedTestFinalizer {
+    fn drop(&mut self) {
+        let passed = self
+            .passed
+            .take()
+            .unwrap_or(false);
+        mixed_end_test(self.ticket, &self.id, self.positive, passed);
+    }
+}
+
+fn mixed_op_mut(op: &str, f: impl FnOnce(&mut MixedOpStats)) {
+    let context = MIXED_TEST.with(|current| {
+        current.borrow().as_ref().and_then(|test| {
+            test.operations
+                .iter()
+                .any(|stats| stats.op == op)
+                .then(|| (test.ticket, test.id.clone()))
+        })
+    });
+    let Some((ticket, id)) = context else { return };
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let valid = publication.ticket == Some(ticket)
+        && publication.allowed
+        && !publication.poisoned
+        && !publication.consumed
+        && !publication.publishing
+        && publication.registered.get(&id).is_some_and(|entry| {
+            entry.positive && entry.started && !entry.finalized
+        });
+    if !valid {
+        publication.poisoned = true;
+        return;
+    }
+    MIXED_TEST.with(|current| {
+        if let Some(test) = current.borrow_mut().as_mut() {
+            if test.ticket == ticket && test.id == id {
+                if let Some(stats) = test.operations.iter_mut().find(|stats| stats.op == op) {
+                    f(stats);
+                }
+            }
+        }
+    });
+}
+
+fn mixed_attempt(op: &str) -> u64 {
+    let mut index = 0;
+    mixed_op_mut(op, |stats| {
+        stats.calls_attempted += 1;
+        index = stats.calls_attempted;
+    });
+    index
+}
+
+fn mixed_complete(op: &str) {
+    mixed_op_mut(op, |stats| stats.calls_completed += 1);
+}
+
+fn mixed_begin_init_example(op: &str, example: &str) -> MixedInitExampleScope {
+    MIXED_INIT_EXAMPLE.with(|current| *current.borrow_mut() = Some((op.to_string(), example.to_string())));
+    MixedInitExampleScope
+}
+
+struct MixedInitExampleScope;
+impl Drop for MixedInitExampleScope {
+    fn drop(&mut self) {
+        mixed_end_init_example();
+    }
+}
+
+fn mixed_end_init_example() {
+    MIXED_INIT_EXAMPLE.with(|current| *current.borrow_mut() = None);
+}
+
+fn mixed_init_example_active(op: &str) -> bool {
+    MIXED_INIT_EXAMPLE.with(|current| current.borrow().as_ref().is_some_and(|(active, _)| active == op))
+}
+
+fn mixed_init_admitted_completed(op: &str) {
+    mixed_op_mut(op, |stats| {
+        if let Some(role) = stats.role.as_mut().filter(|role| role.selected_init_example) {
+            if let Some(next) = role.init_admitted_completed.checked_add(1) {
+                role.init_admitted_completed = next;
+            } else {
+                MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        } else {
+            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+}
+
+fn mixed_true_antecedent_satisfied(op: &str, row: usize) {
+    mixed_op_mut(op, |stats| {
+        let role_row = stats.role.as_ref().and_then(|role| role.closure_row);
+        if role_row == Some(row as u64) {
+            if let Some(role) = stats.role.as_mut() {
+                if let Some(next) = role.true_antecedent_satisfied.checked_add(1) {
+                    role.true_antecedent_satisfied = next;
+                } else {
+                    MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+        } else {
+            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+}
+
+fn mixed_unreachable(op: &str) {
+    mixed_op_mut(op, |stats| stats.host_unreachable += 1);
+}
+
+fn mixed_worker_result(
+    op: &str,
+    _call_index: u64,
+    opened: bool,
+    peak: Option<(u64, Option<i128>)>,
+) {
+    mixed_op_mut(op, |stats| {
+        if opened {
+            stats.worker_entered += 1;
+        }
+        if let Some((peak, bound)) = peak {
+            if opened {
+                stats.heap_measurements += 1;
+            }
+            if stats.max_peak.is_none_or(|old| peak > old) {
+                if opened {
+                    stats.max_peak = Some(peak);
+                }
+            }
+            if stats.has_heap && opened {
+                stats.heap_bound_checks += 1;
+                if bound.is_some_and(|bound| i128::from(peak) > bound) {
+                    stats.heap_bound_violations += 1;
+                }
+            }
+        }
+    });
+}
+
+fn mixed_failure_json(failure: &MixedFailure) -> Json {
+    let mut value = BTreeMap::new();
+    value.insert("call_index".into(), Json::Num(failure.call_index));
+    value.insert("kind".into(), Json::Str(failure.kind.clone()));
+    if let Some(row) = failure.row {
+        value.insert("row".into(), Json::Num(row));
+    }
+    value.insert("note".into(), Json::Str(failure.note.clone()));
+    Json::Obj(value)
+}
+
+fn mixed_record_failure(op: &str, call_index: u64, kind: &str, row: Option<u64>, note: &str) {
+    let context = MIXED_TEST.with(|current| {
+        current.borrow().as_ref().and_then(|test| {
+            test.operations
+                .iter()
+                .any(|stats| stats.op == op)
+                .then(|| (test.ticket, test.id.clone()))
+        })
+    });
+    let failure = MixedFailure {
+        call_index,
+        kind: kind.to_string(),
+        row,
+        note: note.to_string(),
+    };
+    let bytes = mixed_failure_json(&failure).render().len() as u64;
+    if let Some((ticket, id)) = context {
+        let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+        let active_positive_record = publication.ticket == Some(ticket)
+            && publication.allowed
+            && !publication.poisoned
+            && !publication.consumed
+            && !publication.publishing
+            && publication.registered.get(&id).is_some_and(|entry| {
+                entry.positive && entry.started && !entry.finalized
+            });
+        if active_positive_record {
+            let mut budget = lock_or_recover(&MIXED_FAILURE_BUDGET);
+            if budget.0 >= 4096 || budget.1.saturating_add(bytes) > 1024 * 1024 {
+                MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                budget.0 += 1;
+                budget.1 += bytes;
+                MIXED_TEST.with(|current| {
+                    if let Some(test) = current.borrow_mut().as_mut() {
+                        if test.ticket == ticket && test.id == id {
+                            if let Some(stats) = test.operations.iter_mut().find(|stats| stats.op == op) {
+                                stats.monitor_failures.push(failure);
+                            }
+                        }
+                    }
+                });
+            }
+        } else {
+            publication.poisoned = true;
+        }
+    }
+    MIXED_CASE_FAILED.with(|failed| failed.set(true));
+    obs_note(note);
+}
+
+fn mixed_raise_obs_failure(
+    op: &str,
+    call_index: u64,
+    kind: &str,
+    payload: Box<dyn std::any::Any + Send>,
+) -> ! {
+    match payload.downcast::<ObsFailure>() {
+        Ok(failure) => {
+            mixed_record_failure(op, call_index, kind, None, &failure.0);
+            std::panic::panic_any(MixedFailurePayload { original: failure });
+        }
+        Err(other) => std::panic::resume_unwind(other),
+    }
+}
+
+fn mixed_unwind(op: &str, call_index: u64, payload: Box<dyn std::any::Any + Send>) -> ! {
+    match payload.downcast::<Unreachable>() {
+        Ok(unreachable) => {
+            mixed_unreachable(op);
+            std::panic::resume_unwind(unreachable)
+        }
+        Err(payload) => match payload.downcast::<MixedFailurePayload>() {
+            Ok(failure) => std::panic::resume_unwind(failure.original),
+            Err(other) => std::panic::resume_unwind(other),
+        },
+    }
+}
+
+fn mixed_post_outside(op: &str) {
+    mixed_op_mut(op, |stats| stats.post_outside_refinement += 1);
+}
+
+fn mixed_post_refinement_unavailable(op: &str, call_index: u64, note: &str) {
+    mixed_op_mut(op, |stats| stats.post_refinement_unavailable += 1);
+    mixed_record_failure(op, call_index, "postcondition", None, note);
+}
+
+fn mixed_post_row_satisfied(op: &str, _call_index: u64, row: usize) {
+    mixed_op_mut(op, |stats| {
+        if let Some(counts) = stats.post_rows.get_mut(row.saturating_sub(1)) {
+            counts.satisfied += 1;
+        }
+    });
+}
+
+fn mixed_post_row_failed(op: &str, call_index: u64, row: usize, unevaluable: bool) {
+    let kind = if unevaluable {
+        "postcondition-unevaluable"
+    } else {
+        "postcondition-violated"
+    };
+    let note = format!("{kind}: {op} row {row}");
+    mixed_op_mut(op, |stats| {
+        if let Some(counts) = stats.post_rows.get_mut(row.saturating_sub(1)) {
+            if unevaluable {
+                counts.unevaluable += 1;
+            } else {
+                counts.violated += 1;
+            }
+        }
+    });
+    mixed_record_failure(op, call_index, "postcondition", Some(row as u64), &note);
+}
+
+fn mixed_output_result(op: &str, call_index: u64, result: &V, bound: i128) -> bool {
+    mixed_op_mut(op, |stats| stats.output_checks += 1);
+    match catch_unwind(AssertUnwindSafe(|| obs_size(result))) {
+        Ok(size) if size <= bound => {
+            mixed_op_mut(op, |stats| stats.output_passed += 1);
+            true
+        }
+        Ok(size) => {
+            mixed_op_mut(op, |stats| stats.output_violations += 1);
+            let note = format!("output-bound-exceeded: result size {size} is over the bound {bound}");
+            mixed_record_failure(op, call_index, "output-bound", None, &note);
+            false
+        }
+        Err(_) => {
+            mixed_op_mut(op, |stats| stats.output_unevaluable += 1);
+            let note = format!("output-unevaluable: `{op}` result size cannot be evaluated");
+            mixed_record_failure(op, call_index, "output-unevaluable", None, &note);
+            false
+        }
+    }
+}
+
+fn mixed_output_suite(
+    op: &str,
+    bound: impl FnOnce() -> i128,
+    call: impl FnOnce(u64) -> V,
+) -> bool {
+    let call_index = mixed_attempt(op);
+    let bound = match catch_unwind(AssertUnwindSafe(bound)) {
+        Ok(bound) => bound,
+        Err(payload) => match payload.downcast::<ObsFailure>() {
+            Ok(failure) => {
+                mixed_record_failure(op, call_index, "output-bound-preflight", None, &failure.0);
+                return false;
+            }
+            Err(payload) => match payload.downcast::<Unreachable>() {
+                Ok(unreachable) => {
+                    mixed_unreachable(op);
+                    std::panic::resume_unwind(unreachable)
+                }
+                Err(other) => std::panic::resume_unwind(other),
+            },
+        },
+    };
+    let result = call(call_index);
+    mixed_output_result(op, call_index, &result, bound)
+}
+
+fn mixed_reset_case() {
+    MIXED_CASE_FAILED.with(|failed| failed.set(false));
+}
+
+fn mixed_case_failed() -> bool {
+    MIXED_CASE_FAILED.with(Cell::get)
+}
+
+fn mixed_observation_json(stats: &[MixedOpStats]) -> Json {
+    Json::Arr(
+        stats
+            .iter()
+            .filter(|stats| {
+                stats.has_observer
+                    || stats.has_heap
+                    || stats.output_suite
+                    || !stats.post_rows.is_empty()
+            })
+            .map(|stats| {
+                let mut item = BTreeMap::new();
+                item.insert("op".into(), Json::Str(stats.op.clone()));
+                item.insert("calls_attempted".into(), Json::Num(stats.calls_attempted));
+                item.insert("calls_completed".into(), Json::Num(stats.calls_completed));
+                item.insert("host_unreachable".into(), Json::Num(stats.host_unreachable));
+                if stats.has_observer {
+                    item.insert("worker_entered".into(), Json::Num(stats.worker_entered));
+                    item.insert("heap_measurements".into(), Json::Num(stats.heap_measurements));
+                    item.insert(
+                        "max_peak".into(),
+                        stats.max_peak.map_or(Json::Null, Json::Num),
+                    );
+                }
+                if stats.has_heap {
+                    item.insert("heap_bound_checks".into(), Json::Num(stats.heap_bound_checks));
+                    item.insert("heap_bound_violations".into(), Json::Num(stats.heap_bound_violations));
+                }
+                if !stats.post_rows.is_empty() {
+                    item.insert("post_outside_refinement".into(), Json::Num(stats.post_outside_refinement));
+                    item.insert("post_refinement_unavailable".into(), Json::Num(stats.post_refinement_unavailable));
+                    let eligible = stats
+                        .calls_completed
+                        .checked_sub(stats.post_outside_refinement)
+                        .and_then(|count| count.checked_sub(stats.post_refinement_unavailable));
+                    let post_rows = stats.post_rows.iter().enumerate().map(|(i, row)| {
+                        let reached = row.satisfied + row.violated + row.unevaluable;
+                        let expected = if i == 0 {
+                            eligible.unwrap_or(0)
+                        } else {
+                            stats.post_rows[i - 1].satisfied
+                        };
+                        if eligible.is_none() || reached != expected || reached > eligible.unwrap_or(0) {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        Json::obj([
+                            ("row", Json::Num((i + 1) as u64)),
+                            ("satisfied", Json::Num(row.satisfied)),
+                            ("violated", Json::Num(row.violated)),
+                            ("unevaluable", Json::Num(row.unevaluable)),
+                            ("not_reached", Json::Num(eligible.unwrap_or(0).saturating_sub(reached))),
+                        ])
+                    }).collect();
+                    item.insert("post_rows".into(), Json::Arr(post_rows));
+                }
+                if stats.output_suite {
+                    item.insert("output_checks".into(), Json::Num(stats.output_checks));
+                    item.insert("output_passed".into(), Json::Num(stats.output_passed));
+                    item.insert("output_violations".into(), Json::Num(stats.output_violations));
+                    item.insert("output_unevaluable".into(), Json::Num(stats.output_unevaluable));
+                    if stats.output_checks != stats.calls_completed
+                        || stats.output_checks
+                            != stats.output_passed + stats.output_violations + stats.output_unevaluable
+                    {
+                        MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                item.insert(
+                    "monitor_failures".into(),
+                    Json::Arr(stats.monitor_failures.iter().map(mixed_failure_json).collect()),
+                );
+                Json::Obj(item)
+            })
+            .collect(),
+    )
+}
+// State-role observations reuse the same completed call and selected closure
+// row as the B1 operation counters; they are a separate wire group.
+fn mixed_state_role_observation_json(stats: &[MixedOpStats]) -> Json {
+    Json::Arr(
+        stats
+            .iter()
+            .filter_map(|stats| {
+                let role = stats.role.as_ref()?;
+                let mut item = BTreeMap::new();
+                item.insert("op".into(), Json::Str(stats.op.clone()));
+                item.insert("role".into(), Json::Str(role.role.into()));
+                item.insert("role_inv".into(), Json::Str(role.role_inv.into()));
+                item.insert("state_type".into(), Json::Str(role.state_type.into()));
+                item.insert("calls_attempted".into(), Json::Num(stats.calls_attempted));
+                item.insert("calls_completed".into(), Json::Num(stats.calls_completed));
+                if stats.calls_completed > stats.calls_attempted {
+                    MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                if role.role == "step" {
+                    item.insert("closure_row".into(), role.closure_row.map_or(Json::Null, Json::Num));
+                    if let (Some(row_number), Some(row_sha)) =
+                        (role.closure_row, role.closure_row_sha256)
+                    {
+                        item.insert("closure_row_sha256".into(), Json::Str(row_sha.into()));
+                        item.insert("post_outside_refinement".into(), Json::Num(stats.post_outside_refinement));
+                        item.insert("post_refinement_unavailable".into(), Json::Num(stats.post_refinement_unavailable));
+                        let row = row_number.checked_sub(1).and_then(|index| stats.post_rows.get(index as usize));
+                        let Some(row) = row else {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                            return Some(Json::Obj(item));
+                        };
+                        let reached = row.satisfied.checked_add(row.violated).and_then(|n| n.checked_add(row.unevaluable));
+                        let eligible = stats.calls_completed
+                            .checked_sub(stats.post_outside_refinement)
+                            .and_then(|count| count.checked_sub(stats.post_refinement_unavailable));
+                        let previous_satisfied = if row_number == 1 {
+                            eligible
+                        } else {
+                            row_number.checked_sub(2).and_then(|index| stats.post_rows.get(index as usize)).map(|previous| previous.satisfied)
+                        };
+                        if reached.is_none() || eligible.is_none() || reached != previous_satisfied {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        if role.true_antecedent_satisfied > row.satisfied {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        item.insert("closure_reached".into(), Json::Num(reached.unwrap_or(0)));
+                        item.insert("closure_satisfied".into(), Json::Num(row.satisfied));
+                        item.insert("closure_violated".into(), Json::Num(row.violated));
+                        item.insert("closure_unevaluable".into(), Json::Num(row.unevaluable));
+                        item.insert("closure_not_reached".into(), Json::Num(eligible.unwrap_or(0).saturating_sub(reached.unwrap_or(0))));
+                        item.insert("true_antecedent_satisfied".into(), Json::Num(role.true_antecedent_satisfied));
+                    }
+                } else if role.selected_init_example {
+                    if stats.calls_attempted > 1
+                        || stats.calls_completed > 1
+                        || role.init_admitted_completed > stats.calls_completed
+                        || role.init_admitted_completed > 1
+                    {
+                        MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    let (Some(name), Some(example_sha), Some(config_sha), Some(config_type)) = (
+                        role.init_example,
+                        role.init_example_sha256,
+                        role.init_config_sha256,
+                        role.init_config_type,
+                    ) else {
+                        MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                        return Some(Json::Obj(item));
+                    };
+                    item.insert("init_example".into(), Json::Str(name.into()));
+                    item.insert("init_example_sha256".into(), Json::Str(example_sha.into()));
+                    item.insert("init_config_sha256".into(), Json::Str(config_sha.into()));
+                    item.insert("init_config_type".into(), Json::Str(config_type.into()));
+                    item.insert("init_admitted_completed".into(), Json::Num(role.init_admitted_completed));
+                }
+                Some(Json::Obj(item))
+            })
+            .collect(),
+    )
+}
+
+fn obs_begin_test(id: &str) {
+    OBS_TEST_ID.with(|t| *t.borrow_mut() = id.to_string());
+    OBS_AGG.with(|a| *a.borrow_mut() = ObsAgg::default());
+}
+
+fn obs_end_test() -> ObsAgg {
+    OBS_AGG.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+fn obs_record(peak: u64, bound: Option<i128>) {
+    OBS_AGG.with(|a| {
+        let mut a = a.borrow_mut();
+        a.instances += 1;
+        if peak >= a.max_peak {
+            a.max_peak = peak;
+            a.bound_at_max = bound;
+        }
+    });
+}
+
+fn obs_note(msg: &str) {
+    OBS_AGG.with(|a| {
+        let mut a = a.borrow_mut();
+        if a.note.is_empty() {
+            a.note = msg.to_string();
+        }
+    });
+}
+
+/// Fail the current instance (caught by the claim or example wrapper).
+fn obs_fail(msg: String) -> ! {
+    std::panic::panic_any(ObsFailure(msg))
+}
+
+/// A claim or example wrapper caught an [`ObsFailure`]: remember why, and
+/// report the instance as failed.
+fn obs_failed(payload: Box<dyn std::any::Any + Send>) -> bool {
+    match payload.downcast::<ObsFailure>() {
+        Ok(f) => obs_note(&f.0),
+        Err(other) => std::panic::resume_unwind(other),
+    }
+    false
+}
+
+/// Evaluate a bound expression; a negative or unevaluable bound is a defect of
+/// the document and fails the instance (VER04j section 14.2 item 31).
+fn obs_bound(what: &str, f: impl FnOnce() -> V) -> i128 {
+    match catch_unwind(AssertUnwindSafe(|| f().int())) {
+        Ok(n) if n >= 0 => n,
+        Ok(n) => obs_fail(format!("bound-negative: the {what} is {n} at this instance")),
+        Err(_) => obs_fail(format!("bound-negative: the {what} cannot be evaluated at this instance")),
+    }
+}
+
+/// An operation's adapter, observed: run `job` (the real adapter) in a window,
+/// then compare the measured peak with the `heap` row evaluated at the
+/// arguments.  A call that exceeds the cap or the row fails the instance.
+
+/// Mixed-profile observer: the original result is returned even when a heap
+/// comparison fails, so the post and output monitors can inspect that same V.
+fn obs_observe_mixed(
+    op: &str,
+    call_index: u64,
+    heap: Option<i128>,
+    job: impl FnOnce() -> V + Send + 'static,
+) -> V {
+    if OBS_AGG.with(|a| a.borrow().latched) {
+        let note = format!(
+            "bound-heap-exceeded: `{op}` not run, an earlier instance of this test exceeded the allocation cap"
+        );
+        mixed_record_failure(op, call_index, "allocation-cap", None, &note);
+        obs_fail(note);
+    }
+    match obs_exec(job) {
+        Exec::Finished(Ok(value), peak, opened) => {
+            mixed_worker_result(op, call_index, opened, Some((peak, heap)));
+            obs_record(peak, heap);
+            if let Some(bound) = heap {
+                if i128::from(peak) > bound {
+                    let note = format!(
+                        "bound-heap-exceeded: `{op}` reached {peak} bytes against a heap bound of {bound}"
+                    );
+                    mixed_record_failure(op, call_index, "heap-bound", None, &note);
+                }
+            }
+            value
+        }
+        Exec::Finished(Err(payload), peak, opened) => {
+            mixed_worker_result(op, call_index, opened, Some((peak, heap)));
+            obs_record(peak, heap);
+            if let Some(bound) = heap {
+                if i128::from(peak) > bound {
+                    let note = format!(
+                        "bound-heap-exceeded: `{op}` reached {peak} bytes against a heap bound of {bound}"
+                    );
+                    mixed_record_failure(op, call_index, "heap-bound", None, &note);
+                }
+            }
+            match payload.downcast::<MixedWorkerRefusal>() {
+                Ok(refusal) => {
+                    mixed_record_failure(op, call_index, "observer-refusal", None, &refusal.note);
+                    std::panic::resume_unwind(refusal.original)
+                }
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        }
+        Exec::Tripped(peak) => {
+            mixed_worker_result(op, call_index, true, None);
+            // Preserve the legacy WX-H attempted-trip aggregate. Mixed
+            // finalized-peak telemetry deliberately keeps H=0/max_peak=null.
+            obs_record(peak, heap);
+            OBS_AGG.with(|a| a.borrow_mut().latched = true);
+            let note = format!(
+                "bound-heap-exceeded: `{op}` asked for {peak} bytes; the allocation cap is {OBSERVER_CAP_BYTES}"
+            );
+            mixed_raise_obs_failure(op, call_index, "allocation-cap", Box::new(ObsFailure(note)))
+        }
+        Exec::Refused => {
+            OBS_AGG.with(|a| a.borrow_mut().latched = true);
+            let note = format!(
+                "bound-heap-exceeded: `{op}` not run, earlier calls in this process already exceeded the allocation cap"
+            );
+            mixed_raise_obs_failure(op, call_index, "allocation-cap", Box::new(ObsFailure(note)))
+        }
+        Exec::TimedOut(limit) => obs_bail_out(&format!(
+            "`{op}` did not return within {} seconds",
+            limit.as_secs_f64()
+        )),
+        Exec::Lost => obs_bail_out(&format!("the observer worker of `{op}` is gone")),
+    }
+}
+/// The size of a successful result (VER04j section 6.2): the byte length of a
+/// `Bytes`, the element count of a list, the size of the `Ok` payload of a
+/// `Result`; an `Err` has size 0.
+fn obs_size(v: &V) -> i128 {
+    match v {
+        V::Bytes(b) => b.len() as i128,
+        V::List(l) => l.len() as i128,
+        V::Ok(x) => obs_size(x),
+        V::Err(_) => 0,
+        other => panic!("`output` is not defined for {other:?}"),
+    }
+}
+
+/// The generated property of an `output` row: `size(result) <= bound`.
+fn obs_output_ok(result: V, bound: i128) -> bool {
+    let size = obs_size(&result);
+    if size > bound {
+        obs_note(&format!("output-bound-exceeded: result size {size} is over the bound {bound}"));
+        return false;
+    }
+    true
+}
+
+/// A failed observed suite keeps the observer's first note in its message.
+fn obs_annotate(v: Verdict, note: &str) -> Verdict {
+    match v {
+        Verdict::Fail { failure_id, message } if !note.is_empty() => {
+            Verdict::fail(failure_id, format!("{note}; {message}"))
+        }
+        other => other,
+    }
+}
+
+/// Fault `truncate-silently`: an `Err` becomes `Ok` of the first `limit` bytes
+/// of `source` (VER04j section 14.2 item 36).
+fn fault_truncate_silently(v: V, source: &[u8], limit: i128) -> V {
+    match v {
+        V::Err(_) => {
+            let n = usize::try_from(limit.max(0)).unwrap_or(usize::MAX).min(source.len());
+            V::Ok(Box::new(V::Bytes(source[..n].to_vec())))
+        }
+        other => other,
+    }
+}
+
+/// Relation bias for a limit parameter (VER04j section 6.3): when a claim has a
+/// `Bytes` binder and an unsigned numeric binder, half of the draws replace the
+/// number by a value that sits on the boundary of the byte string's length.
+fn obs_limit_bias(tys: &[Ty], env: &mut [V], src: &mut dyn Src) {
+    let Some(b) = tys.iter().position(|t| matches!(t, Ty::Bytes)) else {
+        return;
+    };
+    let len = match &env[b] {
+        V::Bytes(x) => x.len() as i128,
+        _ => return,
+    };
+    for (j, t) in tys.iter().enumerate() {
+        let max = match t {
+            Ty::Fx(f) | Ty::FxEdge(f) if matches!(f, F::U16 | F::U32 | F::U64) => f.max(),
+            Ty::Nat => i128::from(u32::MAX),
+            _ => continue,
+        };
+        if src.bounded(2) != 0 {
+            continue;
+        }
+        let pick = match src.bounded(9) {
+            0 => 0,
+            1 => 1,
+            2 => (len - 1).max(0),
+            3 => len,
+            4 => 2 * len,
+            5 => 255,
+            6 => 256,
+            7 => 65535,
+            _ => max,
+        }
+        .min(max);
+        env[j] = match t {
+            Ty::Fx(f) | Ty::FxEdge(f) => V::Fixed(*f, pick),
+            _ => V::Int(pick),
+        };
+    }
+}
+
 /// Binder types the generator understands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
@@ -1449,6 +3010,7 @@ fn build(tys: &[Ty], src: &mut dyn Src, mode: u8) -> Vec<V> {
         };
         env.push(v);
     }
+    obs_limit_bias(tys, &mut env, src);
     env
 }
 
@@ -1826,6 +3388,7 @@ fn reg(
     let mixed_output_suite = meta.claim.ends_with("/output-bound");
     let id = meta.id.clone();
     let mixed_enabled = mixed_positive;
+    let observed = meta.kind != "negctl";
     lock_or_recover(&META).push(meta);
     suite.add(id.clone(), move |_ctx| {
         let clean_at_execution = std::env::var_os("WARRANT_EVIDENCE_FAULT").is_none()
@@ -1851,7 +3414,11 @@ fn reg(
         if !mixed_started {
             return Verdict::fail("corpus-mismatch", "callback is outside its registered suite window");
         }
+        obs_begin_test(&id);
         let (verdict, stats, note) = body();
+        let agg = obs_end_test();
+        let verdict = if observed { obs_annotate(verdict, &agg.note) } else { verdict };
+        lock_or_recover(&OBS_STATS).insert(id.clone(), agg);
         lock_or_recover(&STATS).insert(id.clone(), (stats, note));
         _mixed_finalizer.passed = Some(matches!(&verdict, Verdict::Pass));
         verdict
@@ -1934,6 +3501,7 @@ fn write_manifest(outcomes: &[Outcome]) {
     mixed_test_pause_writer();
     let metas = lock_or_recover(&META).clone();
     let stats = lock_or_recover(&STATS).clone();
+    let obs_stats = lock_or_recover(&OBS_STATS).clone();
     let mut tests: Vec<Json> = Vec::new();
     for m in metas {
         let verdict = outcomes
@@ -1942,6 +3510,7 @@ fn write_manifest(outcomes: &[Outcome]) {
             .map(|o| if o.passed() { "pass" } else { "fail" })
             .unwrap_or("not-run");
         let (s, note) = stats.get(&m.id).cloned().unwrap_or_default();
+        let obs_entry = obs_stats.get(&m.id).cloned();
         let mut e: BTreeMap<String, Json> = BTreeMap::new();
         let mixed_id = m.id.clone();
         e.insert("id".into(), Json::Str(m.id));
@@ -1988,6 +3557,15 @@ fn write_manifest(outcomes: &[Outcome]) {
                 e.insert("fault".into(), Json::Str(m.fault));
                 e.insert("target".into(), Json::Str(m.target));
                 e.insert("caught_by".into(), Json::Str(note));
+            }
+        }
+        if m.kind != "negctl" {
+            if let Some(a) = obs_entry.filter(|a| a.instances > 0) {
+                e.insert("instances_observed".into(), Json::Num(a.instances));
+                e.insert("max_observed_heap".into(), Json::Num(a.max_peak));
+                if let Some(b) = a.bound_at_max {
+                    e.insert("bound_at_max".into(), Json::Num(u64::try_from(b).unwrap_or(u64::MAX)));
+                }
             }
         }
         if matches!(m.kind, "example" | "table" | "exhaustive" | "property" | "fuzz") {

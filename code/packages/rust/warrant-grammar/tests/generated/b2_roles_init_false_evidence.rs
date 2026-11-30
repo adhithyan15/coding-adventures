@@ -1211,6 +1211,7 @@ impl<T> ObsViaMove<T> for &mut ObsHold<T> {
 }
 
 /// Call the export inside the window, then split its result (see `ObsHold`).
+#[allow(unused_macros)]
 macro_rules! obs_call {
     ($call:expr) => {{
         let mut hold = ObsHold(Some(obs_scope(|| $call)));
