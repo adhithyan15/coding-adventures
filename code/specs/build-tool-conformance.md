@@ -1937,6 +1937,17 @@ one directory's bytes to another directory's closure. Report errors against
 the logical manifest path of the selected record whose role refused. This
 identity binding is local to one resolver call and does not claim race-free
 protection from concurrent filesystem mutation.
+Before later using a selected manifest's captured role facts, the resolver
+MUST verify that the selected logical package path still resolves to the
+captured physical directory. A changed identity is an observed directory-drift
+refusal attributed to that logical manifest; captured facts MUST NOT be used
+to derive graph edges or trigger results under the new directory. Apply the
+same rule before walking closure facts: if the logical closure target no
+longer resolves to the physical directory whose manifest was captured, refuse
+that edge before using its entries. This is a bounded observed-change check,
+not a claim that concurrent filesystem mutation is race-free. Static aliases
+whose identity remains stable during the resolver call keep their existing
+behavior.
 The resolver may retain compact parsed facts for the duration of the call, but
 MUST NOT retain a full large manifest for every package when only leaf values
 are needed, key reusable facts by package name alone, or reuse them across
