@@ -2373,6 +2373,7 @@ func TestGoRiscvTopologyFixtureRoutesExactFilesAndCacheInputs(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "go/riscv-simulator", Language: "go"},
 		{Name: "rust/riscv-simulator", Language: "rust"},
+		{Name: "typescript/riscv-core-adapter", Language: "typescript"},
 		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
 		{Name: "go/os-architecture-simulator", Language: "go"},
 	}
@@ -2380,19 +2381,18 @@ func TestGoRiscvTopologyFixtureRoutesExactFilesAndCacheInputs(t *testing.T) {
 		platformPackages := packagesForPlatform(packages, platform)
 		for _, changed := range goRiscvTopologyFixturePaths {
 			wantAll := map[string]bool{"go/riscv-simulator": true}
+			tsWant := map[string]bool{}
 			if changed == goRiscvTopologyInputPath {
+				wantAll["typescript/riscv-core-adapter"] = true
 				wantAll["typescript/programs/unix-history-simulator"] = true
+				tsWant["typescript/riscv-core-adapter"] = true
+				tsWant["typescript/programs/unix-history-simulator"] = true
 			}
 			for language, want := range map[string]map[string]bool{
-				"all":  wantAll,
-				"go":   {"go/riscv-simulator": true},
-				"rust": {},
-				"typescript": func() map[string]bool {
-					if changed == goRiscvTopologyInputPath {
-						return map[string]bool{"typescript/programs/unix-history-simulator": true}
-					}
-					return map[string]bool{}
-				}(),
+				"all":        wantAll,
+				"go":         {"go/riscv-simulator": true},
+				"rust":       {},
+				"typescript": tsWant,
 			} {
 				got, err := repositoryInputConsumersForChange([]string{changed}, platformPackages, language)
 				if err != nil || !reflect.DeepEqual(got, want) {
@@ -2442,12 +2442,17 @@ func TestTypeScriptD07WorkbenchInputHasExactConsumerAndCacheScope(t *testing.T) 
 	}
 	wantAll := map[string]bool{
 		"go/riscv-simulator":                         true,
+		"typescript/riscv-core-adapter":              true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	wantTypeScript := map[string]bool{
+		"typescript/riscv-core-adapter":              true,
 		"typescript/programs/unix-history-simulator": true,
 	}
 	for language, want := range map[string]map[string]bool{
 		"all":        wantAll,
 		"go":         {"go/riscv-simulator": true},
-		"typescript": {"typescript/programs/unix-history-simulator": true},
+		"typescript": wantTypeScript,
 		"rust":       {},
 	} {
 		got, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, packages, language)
@@ -2455,11 +2460,19 @@ func TestTypeScriptD07WorkbenchInputHasExactConsumerAndCacheScope(t *testing.T) 
 			t.Errorf("%s D07 input selected %v, err %v; want %v", language, got, err, want)
 		}
 	}
+	adapterOnly, err := repositoryInputConsumersForChange(
+		[]string{rv32iTopologyTypeScriptAdapterPath}, packages, "typescript",
+	)
+	if err != nil || !reflect.DeepEqual(adapterOnly, map[string]bool{"typescript/riscv-core-adapter": true}) {
+		t.Errorf("D07 TypeScript verifier selected %v, err %v; want adapter only", adapterOnly, err)
+	}
 	for _, unrelated := range []string{
 		goRiscvTopologyInputPath + ".bak",
 		"code/specs/fixtures/rv32i-topology-v1/schema.json",
 		"code/specs/fixtures/rv32i-topology-v1/README.md",
 		"code/specs/fixtures/rv32i-topology-v1/input.json/child",
+		rv32iTopologyTypeScriptAdapterPath + ".bak",
+		"code/specs/fixtures/rv32i-topology-v1/test-adapters/typescript/other.test.ts",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all")
 		if err != nil || len(got) != 0 {
@@ -2470,16 +2483,22 @@ func TestTypeScriptD07WorkbenchInputHasExactConsumerAndCacheScope(t *testing.T) 
 	if err != nil || !reflect.DeepEqual(goOnly, map[string]bool{"go/riscv-simulator": true}) {
 		t.Errorf("Go-only D07 adapter selected %v, err %v; want Go simulator only", goOnly, err)
 	}
-	if _, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, packages[:3], "typescript"); err == nil {
-		t.Fatal("missing workbench consumer must fail closed")
+	withoutAdapter := []discovery.Package{
+		packages[0], packages[1], packages[3], packages[4],
+	}
+	if _, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, withoutAdapter, "typescript"); err == nil {
+		t.Fatal("missing TypeScript D07 adapter consumer must fail closed")
 	}
 	wantWorkbench := []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
 	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, wantWorkbench) {
 		t.Fatalf("workbench cache inputs = %v; want exact D05+D07+existing verifier union %v", got, wantWorkbench)
 	}
-	wantAdapter := []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+	wantAdapter := []string{
+		riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+		goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+	}
 	if got := repositoryInputsForPackage("typescript/riscv-core-adapter"); !reflect.DeepEqual(got, wantAdapter) {
-		t.Fatalf("adapter cache inputs = %v; want unchanged D05-only pair %v", got, wantAdapter)
+		t.Fatalf("adapter cache inputs = %v; want exact D05+D07 set %v", got, wantAdapter)
 	}
 }
 
@@ -3938,7 +3957,10 @@ func TestRiscVD05FixtureRoutesActualTypeScriptConsumers(t *testing.T) {
 		}
 	}
 	for packageName, want := range map[string][]string{
-		"typescript/riscv-core-adapter":              inputs,
+		"typescript/riscv-core-adapter": {
+			riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+		},
 		"typescript/programs/unix-history-simulator": {riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
 	} {
 		if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, want) {
@@ -4019,9 +4041,19 @@ func TestRiscVD05FixtureRouteUsesDiscoveredProgramIdentity(t *testing.T) {
 		t.Fatalf("D07 fixture-only path produced package roots %v, err %v; want no in-package source roots", changedRoots, err)
 	}
 	d07Consumers, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, discovered, "typescript")
-	wantD07 := map[string]bool{"typescript/programs/unix-history-simulator": true}
+	wantD07 := map[string]bool{
+		"typescript/riscv-core-adapter":              true,
+		"typescript/programs/unix-history-simulator": true,
+	}
 	if err != nil || !reflect.DeepEqual(d07Consumers, wantD07) {
-		t.Fatalf("D07 input selected TypeScript consumers %v, err %v; want workbench only %v", d07Consumers, err, wantD07)
+		t.Fatalf("D07 input selected TypeScript consumers %v, err %v; want %v", d07Consumers, err, wantD07)
+	}
+	wantAdapterInputs := []string{
+		riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+		goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+	}
+	if got := repositoryInputsForPackage("typescript/riscv-core-adapter"); !reflect.DeepEqual(got, wantAdapterInputs) {
+		t.Fatalf("discovered adapter cache inputs = %v; want %v", got, wantAdapterInputs)
 	}
 }
 
