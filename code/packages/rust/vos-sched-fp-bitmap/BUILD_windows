@@ -12,9 +12,8 @@ cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check
 cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check vos-sched-fp-bitmap
 # Lines 6 to 8: clear the fixed manifest path safely, then run the generated suite (exhaustive, property, fuzz).
 # A run that exits 0 without rewriting the manifest leaves no file and fails CC02, instead of passing on stale evidence.
-cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .
-python ../../../scripts/warrant_prebuilt.py
+python -E -s -S ../../../scripts/warrant_prebuilt.py
 # Line 9: sabotage.  Each fault must make the suite of the claim it names report `not ok` (the shared checker, VOS-D099).
 # The component kit's check, last: it reads the manifest the run above rewrote.
-python ../../../scripts/warrant_prebuilt.py --final-check
+# D174 runs the component-kit check last inside its single-owner lifecycle.
 # --- crate-specific (run, but never counted as evidence) ---

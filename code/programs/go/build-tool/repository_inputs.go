@@ -387,8 +387,8 @@ var (
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
 	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
 	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
-	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
-	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
+	tlsP256FieldCasesPath              = "code/specs/data/tls-p256-field-add-sub/cases.json"
+	tlsP256FieldOraclePath             = "code/specs/data/tls-p256-field-add-sub/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -496,6 +496,16 @@ var (
 		// only this package, not every adopter that calls the script.
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_negctl.py",
+		"code/scripts/tests/test_warrant_negctl_exact.py",
+		"code/scripts/warrant_prebuilt.py",
+		"code/scripts/warrant_prebuilt_runner.py",
+		"code/scripts/tests/test_warrant_prebuilt.py",
+		"code/scripts/warrant_process_linux.py",
+		"code/scripts/tests/test_warrant_process_linux.py",
+		"code/scripts/warrant_process_windows.py",
+		"code/scripts/tests/test_warrant_process_windows.py",
+		"code/scripts/warrant_lease_windows.py",
+		"code/scripts/tests/test_warrant_lease_windows.py",
 		"code/scripts/tfv.py",
 		"code/specs/VER04-warrant-language.md",
 		"code/specs/VER04a-warrant-source-admission.md",
@@ -717,6 +727,19 @@ var (
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json",
 		"code/scripts/tfv.py",
+	}
+	vosD174Paths = []string{
+		"code/scripts/warrant_prebuilt.py",
+		"code/scripts/warrant_prebuilt_runner.py",
+		"code/scripts/warrant_process_linux.py",
+		"code/scripts/warrant_process_windows.py",
+		"code/scripts/warrant_lease_windows.py",
+		"code/scripts/warrant_negctl.py",
+		"code/scripts/tests/test_warrant_prebuilt.py",
+		"code/scripts/tests/test_warrant_negctl_exact.py",
+		"code/scripts/tests/test_warrant_process_linux.py",
+		"code/scripts/tests/test_warrant_process_windows.py",
+		"code/scripts/tests/test_warrant_lease_windows.py",
 	}
 )
 
@@ -3142,7 +3165,20 @@ func isWarrantGrammarInput(changed string) bool {
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json" ||
 		changed == "code/specs/VER04-warrant-language.md" ||
 		changed == "code/specs/VER04a-warrant-source-admission.md" ||
-		changed == "code/specs/VER04p-warrant-floats.md"
+		changed == "code/specs/VER04p-warrant-floats.md" ||
+		isVosD174Input(changed)
+}
+
+// isVosD174Input selects the single D174 bitmap pilot and its executable
+// supervisor/process/lease test suite. It intentionally names only the closed
+// helper list above; no other VOS implementation consumes this pilot.
+func isVosD174Input(changed string) bool {
+	for _, path := range vosD174Paths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
 }
 
 // These Perl packages load Rust cdylibs and share a helper outside their own
@@ -3232,12 +3268,22 @@ func isVosToolInput(changed string) bool {
 // (VOS02 D-GD3: the document name is exactly the crate name).
 func vosImplementationRow(crate string) repositoryInputConsumer {
 	doc := "code/specs/" + crate + ".warrant"
+	paths := append([]string{doc}, vosToolPaths...)
+	matches := func(changed string) bool { return changed == doc || isVosToolInput(changed) }
+	inputs := "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, the capability analyzer)"
+	if crate == "vos-sched-fp-bitmap" {
+		paths = append(paths, vosD174Paths...)
+		matches = func(changed string) bool {
+			return changed == doc || isVosToolInput(changed) || isVosD174Input(changed)
+		}
+		inputs += " and its D174 native harness supervisor/process/lease helpers and tests"
+	}
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, the capability analyzer)",
-		matches:  func(changed string) bool { return changed == doc || isVosToolInput(changed) },
-		paths:    append([]string{doc}, vosToolPaths...),
+		inputs:   inputs,
+		matches:  matches,
+		paths:    paths,
 	}
 }
 

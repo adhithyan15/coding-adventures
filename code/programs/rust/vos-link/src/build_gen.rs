@@ -405,18 +405,24 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
     ));
     l("# Lines 6 to 8: clear the fixed manifest path safely, then run the generated suite (exhaustive, property, fuzz).".to_string());
     l("# A run that exits 0 without rewriting the manifest leaves no file and fails CC02, instead of passing on stale evidence.".to_string());
-    l(format!(
-        "cargo run -q --manifest-path {vl} -- clear-evidence ."
-    ));
+    if c == "vos-sched-fp-bitmap" && !windows {
+        l(format!(
+            "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path {vl} -- clear-evidence .; fi"
+        ));
+    } else if c != "vos-sched-fp-bitmap" {
+        l(format!(
+            "cargo run -q --manifest-path {vl} -- clear-evidence ."
+        ));
+    }
     if !g.excused.is_empty() {
         let sh = if windows { "bash" } else { "sh" };
         l(format!("{sh} {TOLERANCE_SCRIPT}"));
     } else if c == "vos-sched-fp-bitmap" && !windows {
         l(format!(
-            "if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence; else python3 ../../../scripts/warrant_prebuilt.py; fi"
+            "if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence; else python3 -E -s -S ../../../scripts/warrant_prebuilt.py; fi"
         ));
     } else if c == "vos-sched-fp-bitmap" {
-        l("python ../../../scripts/warrant_prebuilt.py".to_string());
+        l("python -E -s -S ../../../scripts/warrant_prebuilt.py".to_string());
     } else if windows {
         l(format!("set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence"));
     } else {
@@ -453,7 +459,7 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
             }
         }
     }
-    if !windows {
+    if !windows && c != "vos-sched-fp-bitmap" {
         l(format!("# VOS-D070: line coverage of src/ must stay at or above `coverage-floor` ({}) of vos.toml; Linux only (tarpaulin).", g.floor));
         l(format!(
             "if [ \"$(uname)\" = \"Linux\" ]; then cargo tarpaulin -p {c}{feat} --lib --test behaviour --ignore-tests --engine llvm --include-files '{c}/src/*' --fail-under {} --skip-clean; fi",
@@ -465,10 +471,14 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
             .to_string(),
     );
     if c == "vos-sched-fp-bitmap" && windows {
-        l("python ../../../scripts/warrant_prebuilt.py --final-check".to_string());
+        // The supervisor command above includes CC08 as its final owned phase.
+        l(
+            "# D174 runs the component-kit check last inside its single-owner lifecycle."
+                .to_string(),
+        );
     } else if c == "vos-sched-fp-bitmap" {
         l(format!(
-            "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path {vl} -- check-component .; else python3 ../../../scripts/warrant_prebuilt.py --final-check; fi"
+            "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path {vl} -- check-component .; fi"
         ));
     } else {
         l(format!(

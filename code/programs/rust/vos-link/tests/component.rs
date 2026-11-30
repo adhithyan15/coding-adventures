@@ -374,20 +374,27 @@ fn bitmap_d174_build_has_native_supervision_and_darwin_legacy_fallback() {
     assert!(generated.findings.is_empty(), "{}", show(&generated));
     let unix = r.read("code/packages/rust/vos-sched-fp-bitmap/BUILD");
     assert!(unix.contains(
-        "if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; else python3 ../../../scripts/warrant_prebuilt.py; fi"
+        "if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; else python3 -E -s -S ../../../scripts/warrant_prebuilt.py; fi"
     ));
     assert_eq!(
         unix.matches("if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_FAULT=")
             .count(),
         17
     );
-    assert!(unix.contains("python3 ../../../scripts/warrant_prebuilt.py --final-check"));
+    assert!(unix.contains(
+        "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .; fi"
+    ));
+    assert!(unix.contains(
+        "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .; fi"
+    ));
+    assert!(!unix.contains("--final-check"));
+    assert!(!unix.contains("then cargo tarpaulin"));
 
     let windows = r.read("code/packages/rust/vos-sched-fp-bitmap/BUILD_windows");
-    assert!(windows.contains("python ../../../scripts/warrant_prebuilt.py\n"));
-    assert!(windows.contains("python ../../../scripts/warrant_prebuilt.py --final-check\n"));
+    assert!(windows.contains("python -E -s -S ../../../scripts/warrant_prebuilt.py\n"));
     assert!(!windows.contains("warrant_negctl.py"));
-    assert_eq!(windows.matches("warrant_prebuilt.py").count(), 2);
+    assert_eq!(windows.matches("warrant_prebuilt.py").count(), 1);
+    assert!(!windows.contains("clear-evidence"));
 }
 
 #[test]

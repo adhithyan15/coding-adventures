@@ -13,3 +13,8 @@ python3 -m unittest discover -s ../../../scripts/tests -p test_warrant_negctl.py
 python3 -m unittest discover -s ../../../scripts/tests -p test_ver04p_domain_witnesses.py
 cargo run -q -p coding_adventures_warrant_grammar --example gen_corpus -- --check
 python3 ../../../specs/fixtures/warrant-vectors-synthetic-v1/generate.py --check
+python3 -E -s -S -m unittest discover -s ../../../scripts/tests -p test_warrant_negctl_exact.py
+python3 -E -s -S -m unittest discover -s ../../../scripts/tests -p test_warrant_prebuilt.py
+python3 -E -s -S -m unittest discover -s ../../../scripts/tests -p test_warrant_process_linux.py
+python3 -E -s -S -m unittest discover -s ../../../scripts/tests -p test_warrant_process_windows.py
+python3 -E -s -S -m unittest discover -s ../../../scripts/tests -p test_warrant_lease_windows.py

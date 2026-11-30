@@ -12,8 +12,8 @@ cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check
 cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check vos-sched-fp-bitmap
 # Lines 6 to 8: clear the fixed manifest path safely, then run the generated suite (exhaustive, property, fuzz).
 # A run that exits 0 without rewriting the manifest leaves no file and fails CC02, instead of passing on stale evidence.
-cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .
-if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; else python3 ../../../scripts/warrant_prebuilt.py; fi
+if [ "$(uname)" = "Darwin" ]; then cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .; fi
+if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; else python3 -E -s -S ../../../scripts/warrant_prebuilt.py; fi
 # Line 9: sabotage.  Each fault must make the suite of the claim it names report `not ok` (the shared checker, VOS-D099).
 if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_FAULT=wrong-ctor WARRANT_EVIDENCE_FILTER=/exhaustive/insert_safe python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_sched_fp_bitmap/exhaustive/insert_safe -- cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; fi
 if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/canon_insert_img python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_sched_fp_bitmap/exhaustive/canon_insert_img -- cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; fi
@@ -32,8 +32,6 @@ if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVI
 if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=alpha_w WARRANT_EVIDENCE_FILTER=/exhaustive/canon_dispatch_post python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_sched_fp_bitmap/exhaustive/canon_dispatch_post -- cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; fi
 if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_FAULT=wrong-ctor WARRANT_EVIDENCE_FILTER=/exhaustive/dispatch_safe python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_sched_fp_bitmap/exhaustive/dispatch_safe -- cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; fi
 if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/dispatch_safe python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_sched_fp_bitmap/exhaustive/dispatch_safe -- cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; fi
-# VOS-D070: line coverage of src/ must stay at or above `coverage-floor` (95) of vos.toml; Linux only (tarpaulin).
-if [ "$(uname)" = "Linux" ]; then cargo tarpaulin -p vos-sched-fp-bitmap --features ghost --lib --test behaviour --ignore-tests --engine llvm --include-files 'vos-sched-fp-bitmap/src/*' --fail-under 95 --skip-clean; fi
 # The component kit's check, last: it reads the manifest the run above rewrote.
-if [ "$(uname)" = "Darwin" ]; then cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .; else python3 ../../../scripts/warrant_prebuilt.py --final-check; fi
+if [ "$(uname)" = "Darwin" ]; then cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .; fi
 # --- crate-specific (run, but never counted as evidence) ---

@@ -17,7 +17,13 @@ def _fail(message: str) -> int:
     return 70
 
 
-def _wait_permit(directory: pathlib.Path, nonce: str, deadline: float) -> bool:
+def _wait_permit(
+    directory: pathlib.Path,
+    nonce: str,
+    deadline: float,
+    executable_size: int,
+    executable_sha256: str,
+) -> bool:
     ready = directory / "ready.json"
     permit = directory / "permit.json"
     try:
@@ -28,6 +34,8 @@ def _wait_permit(directory: pathlib.Path, nonce: str, deadline: float) -> bool:
                 "cwd": str(pathlib.Path.cwd().resolve(strict=True)),
                 "environment": d174._env_snapshot(os.environ),
                 "executable": str(pathlib.Path(sys.argv[1]).absolute()),
+                "executable_size": executable_size,
+                "executable_sha256": executable_sha256,
                 "nonce": nonce,
                 "runner_started_monotonic": time.monotonic(),
             },
@@ -42,10 +50,19 @@ def _wait_permit(directory: pathlib.Path, nonce: str, deadline: float) -> bool:
             time.sleep(0.025)
             continue
         try:
-            value = json.loads(raw, object_pairs_hook=d174._unique_json)
+            value = json.loads(
+                raw,
+                object_pairs_hook=d174._unique_json,
+                parse_constant=d174._reject_json_constant,
+            )
         except (json.JSONDecodeError, ValueError):
             return False
-        if value != {"decision": "launch", "nonce": nonce}:
+        if value != {
+            "decision": "launch",
+            "executable_size": executable_size,
+            "executable_sha256": executable_sha256,
+            "nonce": nonce,
+        }:
             return False
         permit.unlink()
         return True
@@ -75,8 +92,14 @@ def main() -> int:
         return _fail(f"artifact preflight failed: {error}")
     if len(sys.argv) != 2:
         return _fail("unexpected Cargo runner arguments")
-    if not _wait_permit(directory, nonce, deadline):
+    if not _wait_permit(directory, nonce, deadline, size, digest):
         return _fail("artifact was not authorized before the run deadline")
+    try:
+        permitted_size, permitted_digest = d174._path_identity(executable, target)
+    except (OSError, ValueError, d174.GateError) as error:
+        return _fail(f"could not revalidate the permitted artifact: {error}")
+    if permitted_size != size or permitted_digest != digest:
+        return _fail("test executable changed after permit and before launch")
     child_env = d174._env_snapshot(os.environ)
     if child_env.get("WARRANT_EVIDENCE_OUT") != "evidence/test-manifest.json":
         return _fail("positive manifest output environment is not the fixed expected path")

@@ -15,6 +15,7 @@ import (
 func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
@@ -39,7 +40,11 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 			t.Fatalf("missing Warrant input: %s", input)
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
+		want := map[string]bool{"rust/warrant-grammar": true}
+		if input == "code/scripts/warrant_negctl.py" {
+			want["rust/vos-sched-fp-bitmap"] = true
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
 		if _, err := repositoryInputConsumersForChange([]string{input}, packages[1:], "all"); err == nil {
@@ -541,6 +546,7 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 func TestNegativeControlCheckerSelectsOnlyItsTestHome(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
 		{Name: "rust/lzw", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		{Name: "rust/hash-functions", Language: "rust"},
@@ -551,8 +557,41 @@ func TestNegativeControlCheckerSelectsOnlyItsTestHome(t *testing.T) {
 		"code/scripts/tests/test_warrant_negctl.py",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
+		want := map[string]bool{"rust/warrant-grammar": true}
+		if input == "code/scripts/warrant_negctl.py" {
+			want["rust/vos-sched-fp-bitmap"] = true
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
+		}
+	}
+}
+
+func TestD174HelpersSelectOnlyTheirRealConsumers(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
+	}
+	for _, input := range vosD174Paths {
+		if !isVosD174Input(input) || !isWarrantGrammarInput(input) {
+			t.Fatalf("D174 path is not registered with its executable test home: %s", input)
+		}
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		want := map[string]bool{"rust/warrant-grammar": true, "rust/vos-sched-fp-bitmap": true}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
+		}
+	}
+	for _, input := range []string{
+		"code/scripts/warrant_prebuilt_extra.py",
+		"code/scripts/tests/test_warrant_process_windows.py.bak",
+		"code/scripts/sub/warrant_prebuilt.py",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("lookalike D174 input %s selected %v, err %v", input, got, err)
 		}
 	}
 }

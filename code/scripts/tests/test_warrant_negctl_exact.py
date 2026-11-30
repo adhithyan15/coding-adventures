@@ -13,7 +13,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import warrant_negctl as negctl
 
-
 TARGET = "warrant/vos_sched_fp_bitmap/exhaustive/canon_init"
 GOOD = f"TAP version 14\n1..2\nok 1 - sibling\nnot ok 2 - {TARGET}\n".encode()
 
@@ -67,7 +66,7 @@ class ExactGeneratedJudge(unittest.TestCase):
         self.assertTrue(self.judge(b"1..1\nnot ok +1 - " + TARGET.encode() + b"\n"))
 
     def test_malformed_non_ascii_plan_or_point_cannot_hide_beside_valid_target(self):
-        expected = GOOD + f"1..\u0661\nok \u0662 - hidden\n".encode()
+        expected = GOOD + "1..\u0661\nok \u0662 - hidden\n".encode()
         problems = self.judge(expected)
         self.assertTrue(any("non-ASCII plan" in p for p in problems))
         self.assertTrue(any("non-ASCII point" in p for p in problems))
