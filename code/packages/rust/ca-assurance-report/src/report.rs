@@ -379,7 +379,7 @@ impl AssuranceReport {
             c_map.insert("example".into(), JsonValue::String(c.example.clone()));
 
             let mut prop_map = BTreeMap::new();
-            prop_map.insert("cases".into(), JsonValue::Number(c.property.cases as f64));
+            prop_map.insert("cases".into(), JsonValue::from_u64(c.property.cases));
             prop_map.insert(
                 "status".into(),
                 JsonValue::String(c.property.status.clone()),
@@ -388,7 +388,7 @@ impl AssuranceReport {
 
             if let Some(ex) = &c.exhaustive {
                 let mut e_map = BTreeMap::new();
-                e_map.insert("cases".into(), JsonValue::Number(ex.cases as f64));
+                e_map.insert("cases".into(), JsonValue::from_u64(ex.cases));
                 e_map.insert("status".into(), JsonValue::String(ex.status.clone()));
                 c_map.insert("exhaustive".into(), JsonValue::Object(e_map));
             }
@@ -404,10 +404,7 @@ impl AssuranceReport {
 
             if let Some(fuzz) = &c.fuzz {
                 let mut f_map = BTreeMap::new();
-                f_map.insert(
-                    "iterations".into(),
-                    JsonValue::Number(fuzz.iterations as f64),
-                );
+                f_map.insert("iterations".into(), JsonValue::from_u64(fuzz.iterations));
                 f_map.insert("status".into(), JsonValue::String(fuzz.status.clone()));
                 c_map.insert("fuzz".into(), JsonValue::Object(f_map));
             } else {
@@ -443,7 +440,7 @@ impl AssuranceReport {
                         proof
                             .remaining_by_layer
                             .iter()
-                            .map(|(k, v)| (k.clone(), JsonValue::Number(*v as f64)))
+                            .map(|(k, v)| (k.clone(), JsonValue::from_u64(*v)))
                             .collect(),
                     ),
                 );
