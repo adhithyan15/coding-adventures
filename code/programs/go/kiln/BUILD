@@ -1,3 +1,3 @@
 go build -o kiln .
 go vet ./...
-go test ./... -cover
+go test ./... -cover -count=1
