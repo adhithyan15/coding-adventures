@@ -1,0 +1,34 @@
+-- D005b2 postcondition-only fixture: roles and an unroled ensured op without
+-- any heap/output bounds, so ordinary post telemetry is independently gated.
+warrant b2_post_only v1
+  record State(live: Bool, code: U8)
+
+  model valid(s: State) -> Bool = s.live
+  op start(config: U8) -> State
+  labels start:
+    config public
+  op advance(s: State, mode: U8) -> (U8, State)
+  labels advance:
+    s public
+    mode public
+  op marker(value: U8) -> State
+  labels marker:
+    value public
+
+  ensures advance:
+    result.0 == 0u8
+    valid(s) => valid(result.1)
+  ensures marker:
+    result.live == true
+
+  example start_honest:
+    valid(start(0u8)) == true
+  example advance_honest:
+    advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8))
+  example advance_actual_post_failure:
+    advance(State(true, 0u8), 1u8) == (0u8, State(true, 0u8))
+  example marker_actual_post_failure:
+    marker(1u8) == State(true, 1u8)
+
+  claim bool_identity:
+    forall flag: Bool. flag == flag
