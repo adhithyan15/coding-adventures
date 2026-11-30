@@ -209,6 +209,70 @@ func TestRunReportsStablePackageHashFailure(t *testing.T) {
 	}
 }
 
+func TestShowSuccessOutputOnlyAddsSelectedBuiltPackagePayload(t *testing.T) {
+	root := t.TempDir()
+	writePackage := func(name, build string) {
+		t.Helper()
+		dir := filepath.Join(root, "code", "packages", "go", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "BUILD"), []byte(build), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package "+name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePackage("demo", "echo selected-stdout\necho selected-stderr 1>&2\n")
+	writePackage("failure", "echo failure-sentinel\nexit 1\n")
+
+	originalArgs, originalFlags, originalStdout := os.Args, flag.CommandLine, os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		os.Args, flag.CommandLine, os.Stdout = originalArgs, originalFlags, originalStdout
+		_ = reader.Close()
+		_ = writer.Close()
+	})
+	flag.CommandLine = flag.NewFlagSet("build-tool-test", flag.ContinueOnError)
+	os.Args = []string{
+		"build-tool", "-root", root, "-force", "-jobs", "2",
+		"-validate-build-files=false", "-ci-gates=",
+		"-show-success-output", "go/demo",
+	}
+	os.Stdout = writer
+
+	code := runWithPackageHasher(func(discovery.Package) (string, error) { return "fixture-hash", nil })
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = originalStdout
+	output, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(output)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1 for unrelated failing package; output=%q", code, got)
+	}
+	reportEnd := strings.Index(got, "Total:")
+	selectedOutput := strings.Index(got, "--- SUCCESS OUTPUT: go/demo stdout ---")
+	if reportEnd < 0 || selectedOutput <= reportEnd {
+		t.Fatalf("selected payload did not follow the normal report: %q", got)
+	}
+	for _, payload := range []string{"selected-stdout", "selected-stderr"} {
+		if count := strings.Count(got, payload); count != 1 {
+			t.Fatalf("selected payload %q appeared %d times, want once: %q", payload, count, got)
+		}
+	}
+	if count := strings.Count(got, "failure-sentinel"); count != 1 {
+		t.Fatalf("existing failure output appeared %d times, want once: %q", count, got)
+	}
+}
+
 func TestCacheHashRootsFollowKnownAffectedExecutionPackages(t *testing.T) {
 	t.Run("hashes cross-language providers but skips unrelated poison", func(t *testing.T) {
 		root := t.TempDir()

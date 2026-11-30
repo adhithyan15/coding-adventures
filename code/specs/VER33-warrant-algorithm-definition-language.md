@@ -619,7 +619,7 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 
 | Layer | Contents | Needed by |
 |---|---|---|
-| L1 `adl.core` | `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, generic `beq` combinators | every model |
+| L1 `adl.core` | Intended helpers: `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, and generic `beq` combinators. The finite initial prefix is specified below; the remaining helpers are pending. | every model |
 | L2 `adl.int-additive` | signed natural difference, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, and their constructor equations (5.4) | models using Int/Nat `+`, `-`, or unary `-` |
 | L3 `adl.int-multiplicative` | `Adl.Nat.mul`, `Adl.Int.mul`, and their constructor equations (5.4) | models using Int/Nat `*` |
 | L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
@@ -631,24 +631,48 @@ initial prefix is the ordered set of physical files
 `adl-int-additive.pif` that imports those four exact files, then one
 `adl-int-multiplicative.pif` that imports those five exact files. The former contains the signed
 natural difference, negation, addition and subtraction; the latter contains natural and signed
-multiplication. Keep the four existing files byte-for-byte unchanged. This specifies two planned
-append-only files, not one permanent file per helper; the files, generated outputs, role pins and
-signatures are not supplied by this specification change. The earlier `.4a` implementation is
-not on current `main`, and no unsigned proof file is a base prerequisite for these definitions.
+multiplication. Once integrated, preserve each exact predecessor file byte-for-byte. This
+specifies two planned append-only files, not one permanent file per helper; the files, generated
+outputs, role pins and
+signatures are not supplied by this specification change. The earlier `.4a` implementation and
+its files are not on current `main`, and no unsigned proof file is a base prerequisite for these
+definitions.
+
+**Candidate initial L1 sequence.** Reviewed local candidate bytes define the incomplete
+initial L1 sequence as `[adl-core.pif, adl-nat.pif, adl-int.pif]`, in that order after the PIF
+prelude. The local B3 candidates for `adl-core.pif` and `adl-nat.pif` are prerequisites for the
+candidate Int file, but none of these candidate files is added to or admitted by this
+documentation change; they are absent from current `main`. The candidate Int imports the PIF
+prelude, `adl-core.pif`, and `adl-nat.pif` digests, in order. Each later admitted physical file
+would consume one of VER32 3.7's 65 chain slots and require its own `role=adl` digest allow-list
+entry and rules pin. This spec supplies no such entry, pin, or signature. A sign-off authenticates
+only the exact prefix it names; an additional file does not extend an existing sign-off. This is
+a finite initial sequence, not a standing one-file-per-layer or one-helper-per-file policy.
 
 **Ordering rule (finding R2).** VER32 E2 makes a file's `import`s the digests of **everything
-before it**, so a layer used under two different prefixes is **two files with two
-signatures**. Therefore the layers form **one global append-only sequence L1..Ln**; **a model's
-chain is always a *prefix* L1..Lk, never a subset**; and a new layer or helper goes **at the
-end** (a new layer file, never an edit; an edit re-signs everything after it). A model that
-needs only `adl.core` has the prefix `[L1]` and **does not change digest when later layers are
-appended**. **Costs, stated plainly:** one chain entry and one allow-list entry per layer in
-the prefix, at most the 65-file chain of VER32 3.7; and a **model file imported under a longer
-prefix is a new file with a new digest and a new signature**. The gates' model under `[L1]` and
-the same text under `[L1, L2]` (for the adders, which need lists) are **different files**.
-Cross-module models (the adders calling gate models) place the called module after the shared
-prefix, so editing the gates' model re-signs the adders' base chain; the sign-off records the
-base chain per claim (VER32 E1), so the re-sign is per claim set, not repository-wide.
+before it**, so a layer used under two different prefixes is **two files with two signatures**.
+The layers form **one global append-only sequence L1..Ln**; a model's chain is always a prefix,
+never a subset; and new files append at the global tail, never before an existing layer. A model
+that needs only `adl.core` has prefix `[L1]` and does not change digest when later layers are
+appended. **Costs, stated plainly:** one chain entry and allow-list entry per physical file in
+the prefix, at most the 65-file chain of VER32 3.7; and a model imported under a longer prefix
+is a new file with a new digest and signature. Models for different prefixes are therefore
+different files. Cross-module models (the adders calling gate models) place the called module
+after the shared prefix, so editing the gates' model re-signs the adders' base chain; the
+sign-off records the base chain per claim (VER32 E1), so the re-sign is per claim set, not
+repository-wide.
+
+`Adl.Nat.beq`'s definitional constructor equations belong to the candidate layer specification.
+The universal reflection theorem `Adl.Nat.beq_spec` is explicitly deferred to ADL-004a.3; the
+constructor equations do not discharge that blocker. In the reviewed local Int candidate,
+`Adl.Int.beq : Int → Int → Bool` uses nested `Int.rec.{1}`: the `ofNat`/`ofNat` and
+`negSucc`/`negSucc` rows delegate to `Adl.Nat.beq`, and the mixed-constructor rows return
+`Bool.false`. It carries four universal Nat-argument constructor equations as checked `Eq Bool`
+theorems. The producer/source and PIF bytes remain local; the definition depends only on
+signed-base declarations and imports no proof-side theorem. The bounded producer/publication
+split is specified in [VER33p](VER33p-adl-int-beq-publication.md). The universal
+`Adl.Int.beq_spec` reflection theorem is a separate proof-side item (ADL-004a.4b), after `.4a`
+and `.3b.2`; neither `.4a` nor these equations discharge G4.
 
 **Proof libraries are not layers.** The prefix rule governs only the signed base. A proof
 library (VER34) is on the proof side and is added to, or changed, without touching any
