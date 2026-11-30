@@ -736,6 +736,53 @@ declared, measured at `example`, or withheld, the honest reading of VOS00 sectio
 11's "X2 near, X3 later". **Progress stays with the policy tier**: no system-level
 liveness theorem reaches any bar over `-any`.
 
+### 4.1 One reduced X1 instance and a separate shipped X2 run (VOS-D068)
+
+`contract.vos` continues to describe one reduced X1 instance. Its X1 claims bind
+the complete reduced configuration domain required by the interface, and its
+largest per-claim binder product stays within the applicable budget. The current
+generator emits one document for that instance; a configuration binder does not
+turn it into evidence at a different table shape.
+
+X2 for one implementation is a separate, future lane: an exhaustive X1 document,
+plus host property and fuzz suites at the shipped shape, plus a per-trap
+refinement monitor for the shipped image. All three are required. The host suites
+invoke the actual production operations, record replayable property and fuzz
+parameters, and check them against reference semantics instantiated from the same
+contract at that shape. X1 randomized tests at a reduced shape do not
+automatically become shipped-shape evidence. Even if a profile later chooses the
+same numeric size, the distinct shipped host suite, join and image-monitor gates
+still apply. The host run and image monitor must refer to the same shipped shape
+and boot configuration.
+
+The two lanes are joined only when they identify the same production package,
+operation source and relevant dependency inputs at one common source revision.
+Each run records its concrete instance or slot and effective owner, source/build
+identity, shape, contract and obligation digests, implementation kind, evidence
+kind and label, harness and model identity, and result artifact. The reduced lane
+records its complete specification, bindings, harness, and exhaustive counts.
+The shipped host lane records the observed production shape, shipped parameters,
+host toolchain and features, replayable property/fuzz parameters and counts; the
+image lane records the profile lock, boot configuration, image digest, monitor
+build and monitor results. Host and target toolchains and features are recorded
+separately. A mismatch, missing run, skipped run, stale source, wrong
+instance/slot/owner, different shape or configuration, harness/model mismatch,
+or image mismatch fails closed; the report prints the two shape-specific results
+separately. Negative controls must demonstrate rejection of stale source, wrong
+shape/configuration/slot, mismatched model or harness, and wrong image; missing
+or skipped legs are also rejected. A source change that widens or refactors the
+implementation requires rerunning X1 at the same new common revision; an older
+reduced proof is not joined to newer shipped evidence.
+
+This is a generic future strategy, not a claim that Rust generics, two generated
+documents, the host lane, the image join or the monitor already support it.
+VOS02 section 10.1 describes today's single-document and single-config checks;
+VOS-D071 owns instance pins and the read-only profile join, VOS-027 owns the
+per-trap monitor, and VOS-035 / VOS22 own the recorded image build. Until those
+gates and a shipped shape exist, a component may report its reduced X1 result
+only. A semantic or signature change still requires a contract decision and new
+evidence.
+
 ---
 
 ## 5. Worked example: a bitmap "ready set"

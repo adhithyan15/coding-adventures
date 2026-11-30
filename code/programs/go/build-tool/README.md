@@ -905,8 +905,15 @@ wg.Wait()
 ## Running tests
 
 ```bash
-go test ./... -v
+go test -timeout=15m -count=1 ./... -v
 ```
+
+`-count=1` keeps repository integration tests fresh when they read files
+outside this Go module's root. It disables successful test-result reuse while
+leaving Go's compiler cache available. The local timing observations and their
+environment limitation are recorded in
+[`KILN-S21-go-test-cache-boundary.md`](../../../specs/KILN-S21-go-test-cache-boundary.md);
+they are not a cross-platform performance claim.
 
 ## How it fits in the stack
 
