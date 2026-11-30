@@ -191,6 +191,27 @@ The validator (`code/scripts/bootstrap_harness_conformance.py`) enforces:
 5. The run seed defaults to 0. A lane accepts `--seed <decimal u64>`
    (ASCII digits only).
 
+#### 5.2.1 Opt-in preterminal finalizer
+
+The default runner has no finalizer hook and keeps the behavior above. An
+explicit opt-in runner may accept a `before_terminal_result` callback. For a
+nonempty suite it invokes this callback exactly once after the final test body
+has produced its verdict but before the runner writes that test's TAP result
+line. If the callback succeeds, the final line and complete outcomes are
+reported normally. If it fails, the runner writes no terminal result line,
+returns a failed run, and does not invoke the evidence `finish` callback. For an
+empty suite, the hook runs after the `1..0` plan is written and before `finish`;
+a failed hook still does not invoke `finish` and the process fails. This hook
+does not alter registration, shuffle order, per-test seeds, callback verdicts,
+or the default runner's bytes. A caller that must preserve a resource-owning
+state on failure may terminate without unwinding inside its hook; the runner
+does not catch or convert that termination.
+
+The hook is a completion boundary, not a test callback: it does not add a TAP
+point, change the plan, create an expected-failure credit, or make partial
+outcomes complete. Evidence writers run only after a successful hook and a
+complete TAP result stream.
+
 A panic or exception escaping a test is that test's failure, with failure id
 `panic`. It does not stop the run. The panic's own message is **not** copied
 into TAP, because it may quote the inputs that caused it; a lane may leave it
