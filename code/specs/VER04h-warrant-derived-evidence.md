@@ -261,6 +261,47 @@ admitted failure was caused by the injected fault. An admitted panic or other
 registered failure can still be misattributed by this partial rule; D202a is
 not sufficient for final adopter evidence.
 
+#### D202b typed source-origin requirement
+
+The producer MUST retain the semantic origin of an internal negative-control
+member at the actual evaluation boundary, before an outcome is reduced to its
+ordinary `Verdict` or failure id. The private member classification is:
+
+* **Detected** only when an admitted evaluation of that member refutes the
+  checked claim predicate or establishes a contractual monitored inequality
+  under the selected fault. The false result and its semantic origin MUST come
+  from the same evaluation; a detector name MUST NOT combine observations from
+  different cases, invocations, operations, suite kinds, or fault reruns.
+* **NoDetection** when the member has no qualifying refutation, including an
+  ordinary pass, a valid false antecedent, or an unreachable-by-type skip.
+* **Inconclusive** when the member fails without a qualifying semantic
+  refutation, including zero admission, generation exhaustion, malformed or
+  mismatched corpus/table data, unavailable observations, evaluator or fuzz
+  panic, timeout, observer loss, and resource or supervision failure. A
+  registered failure id and its rendered message do not change this result.
+
+Both `NoDetection` and recoverable `Inconclusive` members MUST be excluded
+from `caught_by`; where the existing membership runner permits continuation,
+it MUST continue in the existing order to later eligible members. Scoped
+selection chooses the first **Detected** member. Collecting selection records
+only **Detected** members. If none detects the fault, the negative control
+fails with empty `caught_by`. A later detection MUST NOT erase or repair a
+fatal refusal. Existing fatal registration, authoritative-input, publication,
+mandatory-driver, observer, and supervision refusals retain their owning
+layer's current failure/abort behavior and MUST NOT be converted into a
+recoverable member result.
+
+The classification MUST be formed from the actual predicate or monitored
+comparison result, not from failure-id strings, English diagnostic text,
+persisted report rows, an extra model/native call, or a replay. For monitors,
+an evaluated contractual false condition is eligible only when its operands
+were available in that same admitted evaluation; a false result derived from
+an unavailable value is not an independent witness. This is private producer
+bookkeeping: public positive/faulted results, failure vocabulary, TAP,
+manifest schema, campaign limits, shrink policy, and test-bootstrap behavior
+remain unchanged. This rule does not claim universal counterfactual causation,
+native invocation counts, or compiled proof.
+
 The D202a producer regression must run the actual unfiltered generated
 `run_main` entrypoint and writer against the exact compiled subject bytes in a
 newly created exclusive private scratch root. The real manifest output must be
