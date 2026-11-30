@@ -1937,6 +1937,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -3475,8 +3481,8 @@ fn neg_prop_pick_matches_the_model(fault: Fault) -> Verdict {
     prop_pick_matches_the_model(fault).0
 }
 
-fn neg_fuz_pick_matches_the_model(fault: Fault) -> Verdict {
-    fuz_pick_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_pick_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_pick_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_bsum_matches_the_model(fault: Fault) -> Verdict {
@@ -3487,8 +3493,8 @@ fn neg_prop_bsum_matches_the_model(fault: Fault) -> Verdict {
     prop_bsum_matches_the_model(fault).0
 }
 
-fn neg_fuz_bsum_matches_the_model(fault: Fault) -> Verdict {
-    fuz_bsum_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_bsum_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_bsum_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_blob_matches_the_model(fault: Fault) -> Verdict {
@@ -3499,8 +3505,8 @@ fn neg_prop_blob_matches_the_model(fault: Fault) -> Verdict {
     prop_blob_matches_the_model(fault).0
 }
 
-fn neg_fuz_blob_matches_the_model(fault: Fault) -> Verdict {
-    fuz_blob_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_blob_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_blob_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_blob_tag_is_the_argument(fault: Fault) -> Verdict {
@@ -3511,8 +3517,8 @@ fn neg_prop_blob_tag_is_the_argument(fault: Fault) -> Verdict {
     prop_blob_tag_is_the_argument(fault).0
 }
 
-fn neg_fuz_blob_tag_is_the_argument(fault: Fault) -> Verdict {
-    fuz_blob_tag_is_the_argument(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_blob_tag_is_the_argument(fault: Fault) -> (Verdict, Stats) {
+    fuz_blob_tag_is_the_argument(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_tok_matches_the_model(fault: Fault) -> Verdict {
@@ -3523,8 +3529,8 @@ fn neg_prop_tok_matches_the_model(fault: Fault) -> Verdict {
     prop_tok_matches_the_model(fault).0
 }
 
-fn neg_fuz_tok_matches_the_model(fault: Fault) -> Verdict {
-    fuz_tok_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tok_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_tok_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_bits_has_two_entries(fault: Fault) -> Verdict {
@@ -3535,8 +3541,8 @@ fn neg_prop_bits_has_two_entries(fault: Fault) -> Verdict {
     prop_bits_has_two_entries(fault).0
 }
 
-fn neg_fuz_bits_has_two_entries(fault: Fault) -> Verdict {
-    fuz_bits_has_two_entries(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_bits_has_two_entries(fault: Fault) -> (Verdict, Stats) {
+    fuz_bits_has_two_entries(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_projection_on_a_binder(fault: Fault) -> Verdict {
@@ -3547,8 +3553,8 @@ fn neg_prop_projection_on_a_binder(fault: Fault) -> Verdict {
     prop_projection_on_a_binder(fault).0
 }
 
-fn neg_fuz_projection_on_a_binder(fault: Fault) -> Verdict {
-    fuz_projection_on_a_binder(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_projection_on_a_binder(fault: Fault) -> (Verdict, Stats) {
+    fuz_projection_on_a_binder(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode2_matches_the_model(fault: Fault) -> Verdict {
@@ -3559,8 +3565,8 @@ fn neg_prop_decode2_matches_the_model(fault: Fault) -> Verdict {
     prop_decode2_matches_the_model(fault).0
 }
 
-fn neg_fuz_decode2_matches_the_model(fault: Fault) -> Verdict {
-    fuz_decode2_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode2_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode2_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_consumed_is_pinned(fault: Fault) -> Verdict {
@@ -3571,8 +3577,8 @@ fn neg_prop_consumed_is_pinned(fault: Fault) -> Verdict {
     prop_consumed_is_pinned(fault).0
 }
 
-fn neg_fuz_consumed_is_pinned(fault: Fault) -> Verdict {
-    fuz_consumed_is_pinned(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_consumed_is_pinned(fault: Fault) -> (Verdict, Stats) {
+    fuz_consumed_is_pinned(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_normalize_matches_the_model(fault: Fault) -> Verdict {
@@ -3583,8 +3589,8 @@ fn neg_prop_normalize_matches_the_model(fault: Fault) -> Verdict {
     prop_normalize_matches_the_model(fault).0
 }
 
-fn neg_fuz_normalize_matches_the_model(fault: Fault) -> Verdict {
-    fuz_normalize_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_normalize_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_normalize_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_normalize_len_is_the_gap(fault: Fault) -> Verdict {
@@ -3595,8 +3601,8 @@ fn neg_prop_normalize_len_is_the_gap(fault: Fault) -> Verdict {
     prop_normalize_len_is_the_gap(fault).0
 }
 
-fn neg_fuz_normalize_len_is_the_gap(fault: Fault) -> Verdict {
-    fuz_normalize_len_is_the_gap(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_normalize_len_is_the_gap(fault: Fault) -> (Verdict, Stats) {
+    fuz_normalize_len_is_the_gap(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_classify_matches_the_model(fault: Fault) -> Verdict {
@@ -3607,8 +3613,8 @@ fn neg_prop_classify_matches_the_model(fault: Fault) -> Verdict {
     prop_classify_matches_the_model(fault).0
 }
 
-fn neg_fuz_classify_matches_the_model(fault: Fault) -> Verdict {
-    fuz_classify_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_classify_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_classify_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_area_matches_the_model(fault: Fault) -> Verdict {
@@ -3619,8 +3625,8 @@ fn neg_prop_area_matches_the_model(fault: Fault) -> Verdict {
     prop_area_matches_the_model(fault).0
 }
 
-fn neg_fuz_area_matches_the_model(fault: Fault) -> Verdict {
-    fuz_area_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_area_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_area_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_order_matches_the_model(fault: Fault) -> Verdict {
@@ -3631,8 +3637,8 @@ fn neg_prop_order_matches_the_model(fault: Fault) -> Verdict {
     prop_order_matches_the_model(fault).0
 }
 
-fn neg_fuz_order_matches_the_model(fault: Fault) -> Verdict {
-    fuz_order_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_order_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_order_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_order_on_a_tuple_binder(fault: Fault) -> Verdict {
@@ -3643,8 +3649,8 @@ fn neg_prop_order_on_a_tuple_binder(fault: Fault) -> Verdict {
     prop_order_on_a_tuple_binder(fault).0
 }
 
-fn neg_fuz_order_on_a_tuple_binder(fault: Fault) -> Verdict {
-    fuz_order_on_a_tuple_binder(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_order_on_a_tuple_binder(fault: Fault) -> (Verdict, Stats) {
+    fuz_order_on_a_tuple_binder(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_split_matches_the_model(fault: Fault) -> Verdict {
@@ -3655,8 +3661,8 @@ fn neg_prop_split_matches_the_model(fault: Fault) -> Verdict {
     prop_split_matches_the_model(fault).0
 }
 
-fn neg_fuz_split_matches_the_model(fault: Fault) -> Verdict {
-    fuz_split_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_split_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_split_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_try_pair_matches_the_model(fault: Fault) -> Verdict {
@@ -3667,8 +3673,8 @@ fn neg_prop_try_pair_matches_the_model(fault: Fault) -> Verdict {
     prop_try_pair_matches_the_model(fault).0
 }
 
-fn neg_fuz_try_pair_matches_the_model(fault: Fault) -> Verdict {
-    fuz_try_pair_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_try_pair_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_try_pair_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_sh_matches_the_model(fault: Fault) -> Verdict {
@@ -3679,8 +3685,8 @@ fn neg_prop_sh_matches_the_model(fault: Fault) -> Verdict {
     prop_sh_matches_the_model(fault).0
 }
 
-fn neg_fuz_sh_matches_the_model(fault: Fault) -> Verdict {
-    fuz_sh_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_sh_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_sh_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_composite_binder_domains(fault: Fault) -> Verdict {
@@ -3691,8 +3697,8 @@ fn neg_prop_composite_binder_domains(fault: Fault) -> Verdict {
     prop_composite_binder_domains(fault).0
 }
 
-fn neg_fuz_composite_binder_domains(fault: Fault) -> Verdict {
-    fuz_composite_binder_domains(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_composite_binder_domains(fault: Fault) -> (Verdict, Stats) {
+    fuz_composite_binder_domains(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3986,8 +3992,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/area/off-by-one-consumed", "negctl", "area", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("area_matches_the_model", neg_fuz_area_matches_the_model)];
-        let caught: Vec<&str> = attacking("area", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("area_matches_the_model", neg_fuz_area_matches_the_model)];
+        let caught: Vec<&str> = attacking("area", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxa/negctl/exhaustive/bits/drop-consumed", "negctl", "bits", "") }, || {
@@ -4001,8 +4007,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/bits/drop-consumed", "negctl", "bits", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("bits_has_two_entries", neg_fuz_bits_has_two_entries)];
-        let caught: Vec<&str> = attacking("bits", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("bits_has_two_entries", neg_fuz_bits_has_two_entries)];
+        let caught: Vec<&str> = attacking("bits", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxa/negctl/exhaustive/blob/field-zero", "negctl", "blob", "") }, || {
@@ -4016,8 +4022,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/blob/field-zero", "negctl", "blob", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("blob_matches_the_model", neg_fuz_blob_matches_the_model), ("blob_tag_is_the_argument", neg_fuz_blob_tag_is_the_argument)];
-        let caught: Vec<&str> = attacking("blob", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("blob_matches_the_model", neg_fuz_blob_matches_the_model), ("blob_tag_is_the_argument", neg_fuz_blob_tag_is_the_argument)];
+        let caught: Vec<&str> = attacking("blob", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxa/negctl/exhaustive/bsum/drop-consumed", "negctl", "bsum", "") }, || {
@@ -4031,8 +4037,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/bsum/drop-consumed", "negctl", "bsum", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("bsum_matches_the_model", neg_fuz_bsum_matches_the_model)];
-        let caught: Vec<&str> = attacking("bsum", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("bsum_matches_the_model", neg_fuz_bsum_matches_the_model)];
+        let caught: Vec<&str> = attacking("bsum", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/wxa/negctl/example/classify/wrong-ctor", "negctl", "classify", "") }, || {
@@ -4051,8 +4057,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/classify/wrong-ctor", "negctl", "classify", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("classify_matches_the_model", neg_fuz_classify_matches_the_model)];
-        let caught: Vec<&str> = attacking("classify", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("classify_matches_the_model", neg_fuz_classify_matches_the_model)];
+        let caught: Vec<&str> = attacking("classify", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/wxa/negctl/example/decode2/off-by-one-consumed", "negctl", "decode2", "") }, || {
@@ -4116,23 +4122,23 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/decode2/off-by-one-consumed", "negctl", "decode2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
-        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
+        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/decode2/drop-consumed", "negctl", "decode2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
-        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
+        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/decode2/ok-as-err", "negctl", "decode2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
-        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
+        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/decode2/missing-error", "negctl", "decode2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
-        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("decode2_matches_the_model", neg_fuz_decode2_matches_the_model), ("consumed_is_pinned", neg_fuz_consumed_is_pinned)];
+        let caught: Vec<&str> = attacking("decode2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/wxa/negctl/example/normalize/field-zero", "negctl", "normalize", "") }, || {
@@ -4181,18 +4187,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/normalize/field-zero", "negctl", "normalize", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("normalize_matches_the_model", neg_fuz_normalize_matches_the_model), ("normalize_len_is_the_gap", neg_fuz_normalize_len_is_the_gap)];
-        let caught: Vec<&str> = attacking("normalize", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("normalize_matches_the_model", neg_fuz_normalize_matches_the_model), ("normalize_len_is_the_gap", neg_fuz_normalize_len_is_the_gap)];
+        let caught: Vec<&str> = attacking("normalize", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/normalize/field-flip", "negctl", "normalize", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("normalize_matches_the_model", neg_fuz_normalize_matches_the_model), ("normalize_len_is_the_gap", neg_fuz_normalize_len_is_the_gap)];
-        let caught: Vec<&str> = attacking("normalize", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("normalize_matches_the_model", neg_fuz_normalize_matches_the_model), ("normalize_len_is_the_gap", neg_fuz_normalize_len_is_the_gap)];
+        let caught: Vec<&str> = attacking("normalize", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/normalize/field-flip-last", "negctl", "normalize", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("normalize_matches_the_model", neg_fuz_normalize_matches_the_model), ("normalize_len_is_the_gap", neg_fuz_normalize_len_is_the_gap)];
-        let caught: Vec<&str> = attacking("normalize", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("normalize_matches_the_model", neg_fuz_normalize_matches_the_model), ("normalize_len_is_the_gap", neg_fuz_normalize_len_is_the_gap)];
+        let caught: Vec<&str> = attacking("normalize", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "example".into(), ..Meta::new("warrant/wxa/negctl/example/order/swap-components", "negctl", "order", "") }, || {
@@ -4211,8 +4217,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/order/swap-components", "negctl", "order", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("projection_on_a_binder", neg_fuz_projection_on_a_binder), ("order_matches_the_model", neg_fuz_order_matches_the_model), ("order_on_a_tuple_binder", neg_fuz_order_on_a_tuple_binder), ("composite_binder_domains", neg_fuz_composite_binder_domains)];
-        let caught: Vec<&str> = attacking("order", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("projection_on_a_binder", neg_fuz_projection_on_a_binder), ("order_matches_the_model", neg_fuz_order_matches_the_model), ("order_on_a_tuple_binder", neg_fuz_order_on_a_tuple_binder), ("composite_binder_domains", neg_fuz_composite_binder_domains)];
+        let caught: Vec<&str> = attacking("order", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxa/negctl/exhaustive/pick/off-by-one-consumed", "negctl", "pick", "") }, || {
@@ -4226,8 +4232,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/pick/off-by-one-consumed", "negctl", "pick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("pick_matches_the_model", neg_fuz_pick_matches_the_model)];
-        let caught: Vec<&str> = attacking("pick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("pick_matches_the_model", neg_fuz_pick_matches_the_model)];
+        let caught: Vec<&str> = attacking("pick", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/wxa/negctl/example/sh/off-by-one-consumed", "negctl", "sh", "") }, || {
@@ -4246,8 +4252,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/sh/off-by-one-consumed", "negctl", "sh", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sh_matches_the_model", neg_fuz_sh_matches_the_model)];
-        let caught: Vec<&str> = attacking("sh", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("sh_matches_the_model", neg_fuz_sh_matches_the_model)];
+        let caught: Vec<&str> = attacking("sh", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "example".into(), ..Meta::new("warrant/wxa/negctl/example/split/swap-components", "negctl", "split", "") }, || {
@@ -4281,13 +4287,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/split/swap-components", "negctl", "split", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("split_matches_the_model", neg_fuz_split_matches_the_model)];
-        let caught: Vec<&str> = attacking("split", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("split_matches_the_model", neg_fuz_split_matches_the_model)];
+        let caught: Vec<&str> = attacking("split", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/split/drop-consumed", "negctl", "split", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("split_matches_the_model", neg_fuz_split_matches_the_model)];
-        let caught: Vec<&str> = attacking("split", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("split_matches_the_model", neg_fuz_split_matches_the_model)];
+        let caught: Vec<&str> = attacking("split", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxa/negctl/exhaustive/tok/wrong-ctor", "negctl", "tok", "") }, || {
@@ -4301,8 +4307,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/tok/wrong-ctor", "negctl", "tok", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("tok_matches_the_model", neg_fuz_tok_matches_the_model)];
-        let caught: Vec<&str> = attacking("tok", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("tok_matches_the_model", neg_fuz_tok_matches_the_model)];
+        let caught: Vec<&str> = attacking("tok", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "example".into(), ..Meta::new("warrant/wxa/negctl/example/try_pair/ok-as-err", "negctl", "try_pair", "") }, || {
@@ -4351,18 +4357,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/try_pair/ok-as-err", "negctl", "try_pair", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_pair_matches_the_model", neg_fuz_try_pair_matches_the_model)];
-        let caught: Vec<&str> = attacking("try_pair", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("try_pair_matches_the_model", neg_fuz_try_pair_matches_the_model)];
+        let caught: Vec<&str> = attacking("try_pair", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/try_pair/missing-error", "negctl", "try_pair", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_pair_matches_the_model", neg_fuz_try_pair_matches_the_model)];
-        let caught: Vec<&str> = attacking("try_pair", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("try_pair_matches_the_model", neg_fuz_try_pair_matches_the_model)];
+        let caught: Vec<&str> = attacking("try_pair", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wxa/negctl/fuzz/try_pair/drop-consumed", "negctl", "try_pair", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_pair_matches_the_model", neg_fuz_try_pair_matches_the_model)];
-        let caught: Vec<&str> = attacking("try_pair", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("try_pair_matches_the_model", neg_fuz_try_pair_matches_the_model)];
+        let caught: Vec<&str> = attacking("try_pair", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     suite

@@ -1968,6 +1968,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2325,8 +2331,8 @@ fn neg_prop_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) 
     prop_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault).0
 }
 
-fn neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> Verdict {
-    fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> (Verdict, Stats) {
+    fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2385,8 +2391,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxv/negctl/fuzz/first_byte/missing-error", "negctl", "first_byte", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
-        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
+        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "table".into(), ..Meta::new("warrant/wxv/negctl/table/first_byte/missing-error", "negctl", "first_byte", "") }, || {

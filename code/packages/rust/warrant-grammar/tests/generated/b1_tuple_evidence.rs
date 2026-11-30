@@ -3647,6 +3647,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -4858,8 +4864,8 @@ fn neg_prop_step_tuple_is_returned(fault: Fault) -> Verdict {
     prop_step_tuple_is_returned(fault).0
 }
 
-fn neg_fuz_step_tuple_is_returned(fault: Fault) -> Verdict {
-    fuz_step_tuple_is_returned(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_step_tuple_is_returned(fault: Fault) -> (Verdict, Stats) {
+    fuz_step_tuple_is_returned(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_recoverable_panic_property_row(fault: Fault) -> Verdict {
@@ -4870,8 +4876,8 @@ fn neg_prop_recoverable_panic_property_row(fault: Fault) -> Verdict {
     prop_recoverable_panic_property_row(fault).0
 }
 
-fn neg_fuz_recoverable_panic_property_row(fault: Fault) -> Verdict {
-    fuz_recoverable_panic_property_row(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_recoverable_panic_property_row(fault: Fault) -> (Verdict, Stats) {
+    fuz_recoverable_panic_property_row(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_step_post(fault: Fault) -> Verdict {
@@ -4882,8 +4888,8 @@ fn neg_prop_step_post(fault: Fault) -> Verdict {
     prop_step_post(fault).0
 }
 
-fn neg_fuz_step_post(fault: Fault) -> Verdict {
-    fuz_step_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_step_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_step_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_narrow_post(fault: Fault) -> Verdict {
@@ -4894,8 +4900,8 @@ fn neg_prop_narrow_post(fault: Fault) -> Verdict {
     prop_narrow_post(fault).0
 }
 
-fn neg_fuz_narrow_post(fault: Fault) -> Verdict {
-    fuz_narrow_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_narrow_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_narrow_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_raw_post(fault: Fault) -> Verdict {
@@ -4906,8 +4912,8 @@ fn neg_prop_raw_post(fault: Fault) -> Verdict {
     prop_raw_post(fault).0
 }
 
-fn neg_fuz_raw_post(fault: Fault) -> Verdict {
-    fuz_raw_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_raw_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_raw_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_explode_post(fault: Fault) -> Verdict {
@@ -4918,8 +4924,8 @@ fn neg_prop_explode_post(fault: Fault) -> Verdict {
     prop_explode_post(fault).0
 }
 
-fn neg_fuz_explode_post(fault: Fault) -> Verdict {
-    fuz_explode_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_explode_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_explode_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -5062,8 +5068,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_tuple/negctl/fuzz/explode/wrong-ctor", "negctl", "explode", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("recoverable_panic_property_row", neg_fuz_recoverable_panic_property_row), ("explode/post", neg_fuz_explode_post)];
-        let caught: Vec<&str> = attacking("explode", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("recoverable_panic_property_row", neg_fuz_recoverable_panic_property_row), ("explode/post", neg_fuz_explode_post)];
+        let caught: Vec<&str> = attacking("explode", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "table".into(), ..Meta::new("warrant/b1_tuple/negctl/table/explode/wrong-ctor", "negctl", "explode", "") }, || {
@@ -5087,8 +5093,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-state-update")
     });
     reg(&mut suite, Meta { fault: "drop-state-update".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_tuple/negctl/fuzz/narrow/drop-state-update", "negctl", "narrow", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("narrow/post", neg_fuz_narrow_post)];
-        let caught: Vec<&str> = attacking("narrow", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("narrow/post", neg_fuz_narrow_post)];
+        let caught: Vec<&str> = attacking("narrow", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-state-update")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/b1_tuple/negctl/example/raw/field-zero", "negctl", "raw", "") }, || {
@@ -5107,8 +5113,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_tuple/negctl/fuzz/raw/field-zero", "negctl", "raw", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("raw/post", neg_fuz_raw_post)];
-        let caught: Vec<&str> = attacking("raw", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("raw/post", neg_fuz_raw_post)];
+        let caught: Vec<&str> = attacking("raw", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "drop-state-update".into(), target: "example".into(), ..Meta::new("warrant/b1_tuple/negctl/example/step/drop-state-update", "negctl", "step", "") }, || {
@@ -5127,8 +5133,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-state-update")
     });
     reg(&mut suite, Meta { fault: "drop-state-update".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_tuple/negctl/fuzz/step/drop-state-update", "negctl", "step", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("step_tuple_is_returned", neg_fuz_step_tuple_is_returned), ("step/post", neg_fuz_step_post)];
-        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("step_tuple_is_returned", neg_fuz_step_tuple_is_returned), ("step/post", neg_fuz_step_post)];
+        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-state-update")
     });
     mixed_run_finish(mixed_ticket);

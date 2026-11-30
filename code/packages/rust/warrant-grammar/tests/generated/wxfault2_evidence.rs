@@ -1785,6 +1785,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2593,8 +2599,8 @@ fn neg_prop_direct_status_matches(fault: Fault) -> Verdict {
     prop_direct_status_matches(fault).0
 }
 
-fn neg_fuz_direct_status_matches(fault: Fault) -> Verdict {
-    fuz_direct_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_direct_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_direct_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_wrapped_status_matches(fault: Fault) -> Verdict {
@@ -2605,8 +2611,8 @@ fn neg_prop_wrapped_status_matches(fault: Fault) -> Verdict {
     prop_wrapped_status_matches(fault).0
 }
 
-fn neg_fuz_wrapped_status_matches(fault: Fault) -> Verdict {
-    fuz_wrapped_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wrapped_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_wrapped_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_wrapped_ok_status_matches(fault: Fault) -> Verdict {
@@ -2617,8 +2623,8 @@ fn neg_prop_wrapped_ok_status_matches(fault: Fault) -> Verdict {
     prop_wrapped_ok_status_matches(fault).0
 }
 
-fn neg_fuz_wrapped_ok_status_matches(fault: Fault) -> Verdict {
-    fuz_wrapped_ok_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wrapped_ok_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_wrapped_ok_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_optional_status_matches(fault: Fault) -> Verdict {
@@ -2629,8 +2635,8 @@ fn neg_prop_optional_status_matches(fault: Fault) -> Verdict {
     prop_optional_status_matches(fault).0
 }
 
-fn neg_fuz_optional_status_matches(fault: Fault) -> Verdict {
-    fuz_optional_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_optional_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_optional_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_optional_some_status_matches(fault: Fault) -> Verdict {
@@ -2641,8 +2647,8 @@ fn neg_prop_optional_some_status_matches(fault: Fault) -> Verdict {
     prop_optional_some_status_matches(fault).0
 }
 
-fn neg_fuz_optional_some_status_matches(fault: Fault) -> Verdict {
-    fuz_optional_some_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_optional_some_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_optional_some_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_plain_status_matches(fault: Fault) -> Verdict {
@@ -2653,8 +2659,8 @@ fn neg_prop_plain_status_matches(fault: Fault) -> Verdict {
     prop_plain_status_matches(fault).0
 }
 
-fn neg_fuz_plain_status_matches(fault: Fault) -> Verdict {
-    fuz_plain_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_plain_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_plain_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_numeric_status_matches(fault: Fault) -> Verdict {
@@ -2665,8 +2671,8 @@ fn neg_prop_numeric_status_matches(fault: Fault) -> Verdict {
     prop_numeric_status_matches(fault).0
 }
 
-fn neg_fuz_numeric_status_matches(fault: Fault) -> Verdict {
-    fuz_numeric_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_numeric_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_numeric_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_both_status_matches(fault: Fault) -> Verdict {
@@ -2677,8 +2683,8 @@ fn neg_prop_both_status_matches(fault: Fault) -> Verdict {
     prop_both_status_matches(fault).0
 }
 
-fn neg_fuz_both_status_matches(fault: Fault) -> Verdict {
-    fuz_both_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_both_status_matches(fault: Fault) -> (Verdict, Stats) {
+    fuz_both_status_matches(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2800,13 +2806,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/both/field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/both/bool-field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/direct/bool-field-flip", "negctl", "direct", "") }, || {
@@ -2820,8 +2826,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/direct/bool-field-flip", "negctl", "direct", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("direct_status_matches", neg_fuz_direct_status_matches)];
-        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("direct_status_matches", neg_fuz_direct_status_matches)];
+        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/numeric/field-flip", "negctl", "numeric", "") }, || {
@@ -2835,8 +2841,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/numeric/field-flip", "negctl", "numeric", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("numeric_status_matches", neg_fuz_numeric_status_matches)];
-        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("numeric_status_matches", neg_fuz_numeric_status_matches)];
+        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/optional/bool-field-flip", "negctl", "optional", "") }, || {
@@ -2850,8 +2856,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/optional/bool-field-flip", "negctl", "optional", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("optional_status_matches", neg_fuz_optional_status_matches), ("optional_some_status_matches", neg_fuz_optional_some_status_matches)];
-        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("optional_status_matches", neg_fuz_optional_status_matches), ("optional_some_status_matches", neg_fuz_optional_some_status_matches)];
+        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/plain/field-zero", "negctl", "plain", "") }, || {
@@ -2865,8 +2871,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/plain/field-zero", "negctl", "plain", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("plain_status_matches", neg_fuz_plain_status_matches)];
-        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("plain_status_matches", neg_fuz_plain_status_matches)];
+        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/wrapped/bool-field-flip", "negctl", "wrapped", "") }, || {
@@ -2880,8 +2886,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/wrapped/bool-field-flip", "negctl", "wrapped", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("wrapped_status_matches", neg_fuz_wrapped_status_matches), ("wrapped_ok_status_matches", neg_fuz_wrapped_ok_status_matches)];
-        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("wrapped_status_matches", neg_fuz_wrapped_status_matches), ("wrapped_ok_status_matches", neg_fuz_wrapped_ok_status_matches)];
+        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     suite

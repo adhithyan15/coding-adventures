@@ -1962,6 +1962,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -3167,8 +3173,8 @@ fn neg_prop_c(fault: Fault) -> Verdict {
     prop_c(fault).0
 }
 
-fn neg_fuz_c(fault: Fault) -> Verdict {
-    fuz_c(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_c(fault: Fault) -> (Verdict, Stats) {
+    fuz_c(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_c2(fault: Fault) -> Verdict {
@@ -3179,8 +3185,8 @@ fn neg_prop_c2(fault: Fault) -> Verdict {
     prop_c2(fault).0
 }
 
-fn neg_fuz_c2(fault: Fault) -> Verdict {
-    fuz_c2(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_c2(fault: Fault) -> (Verdict, Stats) {
+    fuz_c2(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_c3(fault: Fault) -> Verdict {
@@ -3191,8 +3197,8 @@ fn neg_prop_c3(fault: Fault) -> Verdict {
     prop_c3(fault).0
 }
 
-fn neg_fuz_c3(fault: Fault) -> Verdict {
-    fuz_c3(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_c3(fault: Fault) -> (Verdict, Stats) {
+    fuz_c3(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3365,31 +3371,31 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result_driver(caught, "reset-per-step", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "drop-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/digest_chunks/drop-last-chunk", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c", neg_fuz_c)];
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c", neg_fuz_c)];
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-chunk")
     });
     reg(&mut suite, Meta { fault: "reorder-chunks".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/digest_chunks/reorder-chunks", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c", neg_fuz_c)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c", neg_fuz_c)];
         driver_take_max_driven("digest_chunks");
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reorder-chunks", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "duplicate-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/digest_chunks/duplicate-last-chunk", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c", neg_fuz_c)];
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c", neg_fuz_c)];
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "duplicate-last-chunk")
     });
     reg(&mut suite, Meta { fault: "early-finish".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/digest_chunks/early-finish", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c", neg_fuz_c)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c", neg_fuz_c)];
         driver_take_max_driven("digest_chunks");
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "early-finish", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "reset-per-step".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/digest_chunks/reset-per-step", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c", neg_fuz_c)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c", neg_fuz_c)];
         driver_take_max_driven("digest_chunks");
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reset-per-step", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "drop-last-chunk".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxf_driver/negctl/exhaustive/scan2/drop-last-chunk", "negctl", "scan2", "") }, || {
@@ -3459,36 +3465,36 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-output")
     });
     reg(&mut suite, Meta { fault: "drop-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/scan2/drop-last-chunk", "negctl", "scan2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c2", neg_fuz_c2)];
-        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c2", neg_fuz_c2)];
+        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-chunk")
     });
     reg(&mut suite, Meta { fault: "reorder-chunks".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/scan2/reorder-chunks", "negctl", "scan2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c2", neg_fuz_c2)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c2", neg_fuz_c2)];
         driver_take_max_driven("scan2");
-        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reorder-chunks", driver_take_max_driven("scan2"))
     });
     reg(&mut suite, Meta { fault: "duplicate-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/scan2/duplicate-last-chunk", "negctl", "scan2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c2", neg_fuz_c2)];
-        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c2", neg_fuz_c2)];
+        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "duplicate-last-chunk")
     });
     reg(&mut suite, Meta { fault: "early-finish".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/scan2/early-finish", "negctl", "scan2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c2", neg_fuz_c2)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c2", neg_fuz_c2)];
         driver_take_max_driven("scan2");
-        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "early-finish", driver_take_max_driven("scan2"))
     });
     reg(&mut suite, Meta { fault: "reset-per-step".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/scan2/reset-per-step", "negctl", "scan2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c2", neg_fuz_c2)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c2", neg_fuz_c2)];
         driver_take_max_driven("scan2");
-        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reset-per-step", driver_take_max_driven("scan2"))
     });
     reg(&mut suite, Meta { fault: "drop-last-output".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/scan2/drop-last-output", "negctl", "scan2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c2", neg_fuz_c2)];
-        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastOutput))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c2", neg_fuz_c2)];
+        let caught: Vec<&str> = attacking("scan2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastOutput))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-output")
     });
     reg(&mut suite, Meta { fault: "drop-last-chunk".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxf_driver/negctl/exhaustive/try_hash/drop-last-chunk", "negctl", "try_hash", "") }, || {
@@ -3548,31 +3554,31 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result_driver(caught, "reset-per-step", driver_take_max_driven("try_hash"))
     });
     reg(&mut suite, Meta { fault: "drop-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/try_hash/drop-last-chunk", "negctl", "try_hash", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c3", neg_fuz_c3)];
-        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c3", neg_fuz_c3)];
+        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-chunk")
     });
     reg(&mut suite, Meta { fault: "reorder-chunks".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/try_hash/reorder-chunks", "negctl", "try_hash", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c3", neg_fuz_c3)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c3", neg_fuz_c3)];
         driver_take_max_driven("try_hash");
-        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reorder-chunks", driver_take_max_driven("try_hash"))
     });
     reg(&mut suite, Meta { fault: "duplicate-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/try_hash/duplicate-last-chunk", "negctl", "try_hash", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c3", neg_fuz_c3)];
-        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c3", neg_fuz_c3)];
+        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "duplicate-last-chunk")
     });
     reg(&mut suite, Meta { fault: "early-finish".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/try_hash/early-finish", "negctl", "try_hash", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c3", neg_fuz_c3)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c3", neg_fuz_c3)];
         driver_take_max_driven("try_hash");
-        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "early-finish", driver_take_max_driven("try_hash"))
     });
     reg(&mut suite, Meta { fault: "reset-per-step".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf_driver/negctl/fuzz/try_hash/reset-per-step", "negctl", "try_hash", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("c3", neg_fuz_c3)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("c3", neg_fuz_c3)];
         driver_take_max_driven("try_hash");
-        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("try_hash", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reset-per-step", driver_take_max_driven("try_hash"))
     });
     suite

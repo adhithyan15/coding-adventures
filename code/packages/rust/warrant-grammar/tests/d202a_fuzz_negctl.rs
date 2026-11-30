@@ -13,52 +13,49 @@ mod harness {
     include!("generated/d202a_fuzz_evidence.rs");
 }
 
+#[path = "support/d202a_child.rs"]
+mod child;
+
 #[path = "support/b1_runner.rs"]
 #[allow(dead_code)]
 mod runner;
 
 use std::path::Path;
-use std::process::Command;
 
+use child::Scratch;
 use runner::{number, object_with_string, objects_in_array};
 
-const SPEC: &str = include_str!("fixtures/d202a_fuzz.warrant");
-const BINDINGS: &str = include_str!("fixtures/d202a_fuzz.bindings");
 const SUBJECT: &[u8] = include_bytes!("support/d202a_fuzz_subject.rs");
 
 #[test]
 fn fuzz_negctl_requires_admitted_claim_execution() {
-    const EMIT_SRC: &str = "D202A_EMIT_SRC";
-    if let Some(src) = std::env::var_os(EMIT_SRC) {
+    const CHILD: &str = "D202A_RUN_MAIN_CHILD";
+    if let Some(src) = std::env::var_os("D202A_RUN_MAIN_SRC") {
+        assert!(std::env::var_os(CHILD).is_some());
         let exit = harness::run_main(Path::new(&src));
         eprintln!(
             "D202A_NATIVE_ENTRIES={}, {}, {}",
             harness::d202a_fuzz_subject::echo_entries(),
-            harness::d202a_fuzz_subject::same_u64_entries(),
+            harness::d202a_fuzz_subject::same_bytes_entries(),
             harness::d202a_fuzz_subject::never_entries(),
         );
         std::process::exit(exit);
     }
 
-    harness::d202a_fuzz_subject::reset_entries();
-    let package = runner::prepare_fixture_package("d202a_fuzz", SPEC, BINDINGS, SUBJECT);
-    let out = package.join("evidence/test-manifest.json");
-    let src = package.join("src");
-    let output = Command::new(std::env::current_exe().expect("integration-test executable"))
-        .env(EMIT_SRC, &src)
-        .env("RUST_TEST_NOCAPTURE", "1")
-        .env("WARRANT_EVIDENCE_OUT", &out)
-        .env_remove("WARRANT_EVIDENCE_FAULT")
-        .env_remove("WARRANT_EVIDENCE_FILTER")
-        .env_remove("WARRANT_EVIDENCE_ATTACK")
-        .output()
-        .expect("run actual generated run_main child");
+    let scratch = Scratch::new(SUBJECT);
+    let executable = std::env::current_exe().expect("integration-test executable");
+    let output = child::run(&executable, &scratch.src, &scratch.manifest, CHILD);
     assert_eq!(
         output.status.code(),
         Some(1),
         "intentional empty claims fail"
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("1..24"));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1..27"),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(output.elapsed <= std::time::Duration::from_secs(30));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("D202A_NATIVE_ENTRIES="), "{stderr}");
     let counts = stderr
@@ -74,7 +71,7 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
     );
     assert!(
         counts.next().unwrap() > 0,
-        "same_u64 was entered by admitted fuzz input"
+        "same_bytes was entered by admitted fuzz input"
     );
     assert_eq!(
         counts.next().unwrap(),
@@ -83,17 +80,32 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
     );
     assert!(counts.next().is_none());
 
-    let manifest = std::fs::read_to_string(&out).expect("real writer output exists");
+    let manifest = std::fs::read_to_string(&scratch.manifest).expect("real writer output exists");
+    let metadata = std::fs::symlink_metadata(&scratch.manifest).expect("writer file metadata");
+    assert!(metadata.file_type().is_file(), "manifest is a regular file");
+    assert!(scratch.manifest.starts_with(&scratch.root));
+    let framed = coding_adventures_test_bootstrap::manifest::source_tree_framing(&scratch.src)
+        .expect("frame exact private source tree");
+    let source_digest = coding_adventures_sha256::sha256_hex(&framed);
     assert!(manifest.contains("\"schema\": \"warrant-test-evidence-v1\""));
+    assert!(manifest.contains("\"module\": \"d202a_fuzz\""));
+    assert!(
+        manifest.contains(&format!("\"source_sha256\": \"{source_digest}\"")),
+        "writer source pin matches exact fixture bytes"
+    );
     let tests = objects_in_array(&manifest, "tests");
 
     let zero = object_with_string(&tests, "id", "warrant/d202a_fuzz/fuzz/zero_echo");
     assert!(zero.contains("\"verdict\": \"fail\""), "{zero}");
-    assert!(zero.contains("\"admitted\": 0"), "{zero}");
+    assert_eq!(number(zero, "admitted"), 0, "{zero}");
 
-    let admitted = object_with_string(&tests, "id", "warrant/d202a_fuzz/fuzz/echo_is_identity");
-    assert!(admitted.contains("\"verdict\": \"pass\""), "{admitted}");
-    assert!(number(admitted, "admitted") > 0, "{admitted}");
+    let admitted_echo =
+        object_with_string(&tests, "id", "warrant/d202a_fuzz/fuzz/echo_is_identity");
+    assert!(
+        admitted_echo.contains("\"verdict\": \"pass\""),
+        "{admitted_echo}"
+    );
+    assert!(number(admitted_echo, "admitted") > 0, "{admitted_echo}");
 
     let scoped = object_with_string(
         &tests,
@@ -101,17 +113,23 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "warrant/d202a_fuzz/negctl/fuzz/echo/bool-field-flip",
     );
     assert!(scoped.contains("\"verdict\": \"pass\""), "{scoped}");
-    assert!(scoped.contains("echo_is_identity"), "{scoped}");
-    assert!(!scoped.contains("zero_echo"), "{scoped}");
+    assert!(
+        scoped.contains("\"caught_by\": \"echo_is_identity\""),
+        "{scoped}"
+    );
 
+    // BytesEq is an unscoped built-in adapter, so this exercises collecting
+    // rather than the scoped `find` path used by the record-returning echo.
     let collecting = object_with_string(
         &tests,
         "id",
-        "warrant/d202a_fuzz/negctl/fuzz/same_u64/bool-field-flip",
+        "warrant/d202a_fuzz/negctl/fuzz/same_bytes/invert",
     );
     assert!(collecting.contains("\"verdict\": \"pass\""), "{collecting}");
-    assert!(collecting.contains("same_u64_agrees"), "{collecting}");
-    assert!(!collecting.contains("zero_same"), "{collecting}");
+    assert!(
+        collecting.contains("\"caught_by\": \"same_bytes_agrees\""),
+        "{collecting}"
+    );
 
     let no_admission = object_with_string(
         &tests,
@@ -126,8 +144,10 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         no_admission.contains("\"caught_by\": \"\""),
         "{no_admission}"
     );
-    assert!(
-        !no_admission.contains("\"caught_by\": \"zero_only\""),
-        "{no_admission}"
-    );
+
+    for claim in ["zero_bytes", "zero_only"] {
+        let zero_row =
+            object_with_string(&tests, "id", &format!("warrant/d202a_fuzz/fuzz/{claim}"));
+        assert_eq!(number(zero_row, "admitted"), 0, "{zero_row}");
+    }
 }

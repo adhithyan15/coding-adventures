@@ -1898,6 +1898,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2344,8 +2350,8 @@ fn neg_prop_initializer_returns_true(fault: Fault) -> Verdict {
     prop_initializer_returns_true(fault).0
 }
 
-fn neg_fuz_initializer_returns_true(fault: Fault) -> Verdict {
-    fuz_initializer_returns_true(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_initializer_returns_true(fault: Fault) -> (Verdict, Stats) {
+    fuz_initializer_returns_true(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2387,8 +2393,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/d021a/negctl/fuzz/init/off-by-one-consumed", "negctl", "init", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("initializer_returns_true", neg_fuz_initializer_returns_true)];
-        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("initializer_returns_true", neg_fuz_initializer_returns_true)];
+        let caught: Vec<&str> = attacking("init", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "record-change".into(), target: "example".into(), ..Meta::new("warrant/d021a/negctl/example/init_cell/record-change", "negctl", "init_cell", "") }, || {

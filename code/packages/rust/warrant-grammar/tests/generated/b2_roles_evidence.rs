@@ -3532,6 +3532,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -4376,8 +4382,8 @@ fn neg_prop_advance_antecedent_unavailable(fault: Fault) -> Verdict {
     prop_advance_antecedent_unavailable(fault).0
 }
 
-fn neg_fuz_advance_antecedent_unavailable(fault: Fault) -> Verdict {
-    fuz_advance_antecedent_unavailable(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_advance_antecedent_unavailable(fault: Fault) -> (Verdict, Stats) {
+    fuz_advance_antecedent_unavailable(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_advance_post(fault: Fault) -> Verdict {
@@ -4388,8 +4394,8 @@ fn neg_prop_advance_post(fault: Fault) -> Verdict {
     prop_advance_post(fault).0
 }
 
-fn neg_fuz_advance_post(fault: Fault) -> Verdict {
-    fuz_advance_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_advance_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_advance_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -4495,13 +4501,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-state-update")
     });
     reg(&mut suite, Meta { fault: "tuple1-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/b2_roles/negctl/fuzz/advance/tuple1-field-flip", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("advance_antecedent_unavailable", neg_fuz_advance_antecedent_unavailable), ("advance/post", neg_fuz_advance_post)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("advance_antecedent_unavailable", neg_fuz_advance_antecedent_unavailable), ("advance/post", neg_fuz_advance_post)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::Tuple1FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-field-flip")
     });
     reg(&mut suite, Meta { fault: "drop-state-update".into(), target: "fuzz".into(), ..Meta::new("warrant/b2_roles/negctl/fuzz/advance/drop-state-update", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("advance_antecedent_unavailable", neg_fuz_advance_antecedent_unavailable), ("advance/post", neg_fuz_advance_post)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("advance_antecedent_unavailable", neg_fuz_advance_antecedent_unavailable), ("advance/post", neg_fuz_advance_post)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropStateUpdate))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-state-update")
     });
     reg(&mut suite, Meta { fault: "record-change".into(), target: "example".into(), ..Meta::new("warrant/b2_roles/negctl/example/marker/record-change", "negctl", "marker", "") }, || {

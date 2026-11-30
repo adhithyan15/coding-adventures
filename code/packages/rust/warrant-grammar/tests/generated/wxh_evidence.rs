@@ -2540,6 +2540,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -3147,8 +3153,8 @@ fn neg_prop_well_formed_streams_obey_the_limit(fault: Fault) -> Verdict {
     prop_well_formed_streams_obey_the_limit(fault).0
 }
 
-fn neg_fuz_well_formed_streams_obey_the_limit(fault: Fault) -> Verdict {
-    fuz_well_formed_streams_obey_the_limit(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_well_formed_streams_obey_the_limit(fault: Fault) -> (Verdict, Stats) {
+    fuz_well_formed_streams_obey_the_limit(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_empty_input_is_corrupt_under_any_limit(fault: Fault) -> Verdict {
@@ -3159,8 +3165,8 @@ fn neg_prop_empty_input_is_corrupt_under_any_limit(fault: Fault) -> Verdict {
     prop_empty_input_is_corrupt_under_any_limit(fault).0
 }
 
-fn neg_fuz_empty_input_is_corrupt_under_any_limit(fault: Fault) -> Verdict {
-    fuz_empty_input_is_corrupt_under_any_limit(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_empty_input_is_corrupt_under_any_limit(fault: Fault) -> (Verdict, Stats) {
+    fuz_empty_input_is_corrupt_under_any_limit(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_success_survives_a_larger_limit(fault: Fault) -> Verdict {
@@ -3171,8 +3177,8 @@ fn neg_prop_success_survives_a_larger_limit(fault: Fault) -> Verdict {
     prop_success_survives_a_larger_limit(fault).0
 }
 
-fn neg_fuz_success_survives_a_larger_limit(fault: Fault) -> Verdict {
-    fuz_success_survives_a_larger_limit(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_success_survives_a_larger_limit(fault: Fault) -> (Verdict, Stats) {
+    fuz_success_survives_a_larger_limit(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zero_limit_yields_nothing(fault: Fault) -> Verdict {
@@ -3183,8 +3189,8 @@ fn neg_prop_zero_limit_yields_nothing(fault: Fault) -> Verdict {
     prop_zero_limit_yields_nothing(fault).0
 }
 
-fn neg_fuz_zero_limit_yields_nothing(fault: Fault) -> Verdict {
-    fuz_zero_limit_yields_nothing(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zero_limit_yields_nothing(fault: Fault) -> (Verdict, Stats) {
+    fuz_zero_limit_yields_nothing(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decompress_output_bound(fault: Fault) -> Verdict {
@@ -3195,8 +3201,8 @@ fn neg_prop_decompress_output_bound(fault: Fault) -> Verdict {
     prop_decompress_output_bound(fault).0
 }
 
-fn neg_fuz_decompress_output_bound(fault: Fault) -> Verdict {
-    fuz_decompress_output_bound(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decompress_output_bound(fault: Fault) -> (Verdict, Stats) {
+    fuz_decompress_output_bound(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3352,28 +3358,28 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "ignore-limit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxh/negctl/fuzz/decompress/ignore-limit", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::IgnoreLimit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::IgnoreLimit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ignore-limit")
     });
     reg(&mut suite, Meta { fault: "off-by-one-limit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxh/negctl/fuzz/decompress/off-by-one-limit", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneLimit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneLimit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-limit")
     });
     reg(&mut suite, Meta { fault: "limit-after-alloc".into(), target: "fuzz".into(), ..Meta::new("warrant/wxh/negctl/fuzz/decompress/limit-after-alloc", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::LimitAfterAlloc))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::LimitAfterAlloc))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "limit-after-alloc")
     });
     reg(&mut suite, Meta { fault: "truncate-silently".into(), target: "fuzz".into(), ..Meta::new("warrant/wxh/negctl/fuzz/decompress/truncate-silently", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TruncateSilently))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::TruncateSilently))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "truncate-silently")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxh/negctl/fuzz/decompress/missing-error", "negctl", "decompress", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
-        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("well_formed_streams_obey_the_limit", neg_fuz_well_formed_streams_obey_the_limit), ("empty_input_is_corrupt_under_any_limit", neg_fuz_empty_input_is_corrupt_under_any_limit), ("success_survives_a_larger_limit", neg_fuz_success_survives_a_larger_limit), ("zero_limit_yields_nothing", neg_fuz_zero_limit_yields_nothing), ("decompress/output-bound", neg_fuz_decompress_output_bound)];
+        let caught: Vec<&str> = attacking("decompress", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     suite

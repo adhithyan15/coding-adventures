@@ -1783,6 +1783,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2503,8 +2509,8 @@ fn neg_prop_flip4_is_an_involution(fault: Fault) -> Verdict {
     prop_flip4_is_an_involution(fault).0
 }
 
-fn neg_fuz_flip4_is_an_involution(fault: Fault) -> Verdict {
-    fuz_flip4_is_an_involution(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_flip4_is_an_involution(fault: Fault) -> (Verdict, Stats) {
+    fuz_flip4_is_an_involution(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_flip4_has_length_four(fault: Fault) -> Verdict {
@@ -2515,8 +2521,8 @@ fn neg_prop_flip4_has_length_four(fault: Fault) -> Verdict {
     prop_flip4_has_length_four(fault).0
 }
 
-fn neg_fuz_flip4_has_length_four(fault: Fault) -> Verdict {
-    fuz_flip4_has_length_four(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_flip4_has_length_four(fault: Fault) -> (Verdict, Stats) {
+    fuz_flip4_has_length_four(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_head2_ignores_the_tail(fault: Fault) -> Verdict {
@@ -2527,8 +2533,8 @@ fn neg_prop_head2_ignores_the_tail(fault: Fault) -> Verdict {
     prop_head2_ignores_the_tail(fault).0
 }
 
-fn neg_fuz_head2_ignores_the_tail(fault: Fault) -> Verdict {
-    fuz_head2_ignores_the_tail(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_head2_ignores_the_tail(fault: Fault) -> (Verdict, Stats) {
+    fuz_head2_ignores_the_tail(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_head2_has_length_two(fault: Fault) -> Verdict {
@@ -2539,8 +2545,8 @@ fn neg_prop_head2_has_length_two(fault: Fault) -> Verdict {
     prop_head2_has_length_two(fault).0
 }
 
-fn neg_fuz_head2_has_length_two(fault: Fault) -> Verdict {
-    fuz_head2_has_length_two(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_head2_has_length_two(fault: Fault) -> (Verdict, Stats) {
+    fuz_head2_has_length_two(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_pair_joins_unless_equal(fault: Fault) -> Verdict {
@@ -2551,8 +2557,8 @@ fn neg_prop_pair_joins_unless_equal(fault: Fault) -> Verdict {
     prop_pair_joins_unless_equal(fault).0
 }
 
-fn neg_fuz_pair_joins_unless_equal(fault: Fault) -> Verdict {
-    fuz_pair_joins_unless_equal(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_pair_joins_unless_equal(fault: Fault) -> (Verdict, Stats) {
+    fuz_pair_joins_unless_equal(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_bump1_matches_the_wrapping_model(fault: Fault) -> Verdict {
@@ -2563,8 +2569,8 @@ fn neg_prop_bump1_matches_the_wrapping_model(fault: Fault) -> Verdict {
     prop_bump1_matches_the_wrapping_model(fault).0
 }
 
-fn neg_fuz_bump1_matches_the_wrapping_model(fault: Fault) -> Verdict {
-    fuz_bump1_matches_the_wrapping_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_bump1_matches_the_wrapping_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_bump1_matches_the_wrapping_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_scale1_matches_the_wrapping_model(fault: Fault) -> Verdict {
@@ -2575,8 +2581,8 @@ fn neg_prop_scale1_matches_the_wrapping_model(fault: Fault) -> Verdict {
     prop_scale1_matches_the_wrapping_model(fault).0
 }
 
-fn neg_fuz_scale1_matches_the_wrapping_model(fault: Fault) -> Verdict {
-    fuz_scale1_matches_the_wrapping_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_scale1_matches_the_wrapping_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_scale1_matches_the_wrapping_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_shl1_matches_the_model(fault: Fault) -> Verdict {
@@ -2587,8 +2593,8 @@ fn neg_prop_shl1_matches_the_model(fault: Fault) -> Verdict {
     prop_shl1_matches_the_model(fault).0
 }
 
-fn neg_fuz_shl1_matches_the_model(fault: Fault) -> Verdict {
-    fuz_shl1_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_shl1_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_shl1_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2720,8 +2726,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/bump1/flip-result-bit", "negctl", "bump1", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("bump1_matches_the_wrapping_model", neg_fuz_bump1_matches_the_wrapping_model)];
-        let caught: Vec<&str> = attacking("bump1", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("bump1_matches_the_wrapping_model", neg_fuz_bump1_matches_the_wrapping_model)];
+        let caught: Vec<&str> = attacking("bump1", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/wxn/negctl/example/flip4/flip-result-bit", "negctl", "flip4", "") }, || {
@@ -2755,13 +2761,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/flip4/flip-result-bit", "negctl", "flip4", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("flip4_is_an_involution", neg_fuz_flip4_is_an_involution), ("flip4_has_length_four", neg_fuz_flip4_has_length_four)];
-        let caught: Vec<&str> = attacking("flip4", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("flip4_is_an_involution", neg_fuz_flip4_is_an_involution), ("flip4_has_length_four", neg_fuz_flip4_has_length_four)];
+        let caught: Vec<&str> = attacking("flip4", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/flip4/drop-last-result-byte", "negctl", "flip4", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("flip4_is_an_involution", neg_fuz_flip4_is_an_involution), ("flip4_has_length_four", neg_fuz_flip4_has_length_four)];
-        let caught: Vec<&str> = attacking("flip4", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("flip4_is_an_involution", neg_fuz_flip4_is_an_involution), ("flip4_has_length_four", neg_fuz_flip4_has_length_four)];
+        let caught: Vec<&str> = attacking("flip4", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/wxn/negctl/example/head2/flip-result-bit", "negctl", "head2", "") }, || {
@@ -2780,8 +2786,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/head2/flip-result-bit", "negctl", "head2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("head2_ignores_the_tail", neg_fuz_head2_ignores_the_tail), ("head2_has_length_two", neg_fuz_head2_has_length_two)];
-        let caught: Vec<&str> = attacking("head2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("head2_ignores_the_tail", neg_fuz_head2_ignores_the_tail), ("head2_has_length_two", neg_fuz_head2_has_length_two)];
+        let caught: Vec<&str> = attacking("head2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/wxn/negctl/example/pair/missing-error", "negctl", "pair", "") }, || {
@@ -2815,13 +2821,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/pair/missing-error", "negctl", "pair", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("pair_joins_unless_equal", neg_fuz_pair_joins_unless_equal)];
-        let caught: Vec<&str> = attacking("pair", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("pair_joins_unless_equal", neg_fuz_pair_joins_unless_equal)];
+        let caught: Vec<&str> = attacking("pair", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/pair/flip-result-bit", "negctl", "pair", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("pair_joins_unless_equal", neg_fuz_pair_joins_unless_equal)];
-        let caught: Vec<&str> = attacking("pair", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("pair_joins_unless_equal", neg_fuz_pair_joins_unless_equal)];
+        let caught: Vec<&str> = attacking("pair", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxn/negctl/exhaustive/scale1/flip-result-bit", "negctl", "scale1", "") }, || {
@@ -2835,8 +2841,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/scale1/flip-result-bit", "negctl", "scale1", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("scale1_matches_the_wrapping_model", neg_fuz_scale1_matches_the_wrapping_model)];
-        let caught: Vec<&str> = attacking("scale1", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("scale1_matches_the_wrapping_model", neg_fuz_scale1_matches_the_wrapping_model)];
+        let caught: Vec<&str> = attacking("scale1", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxn/negctl/exhaustive/shl1/flip-result-bit", "negctl", "shl1", "") }, || {
@@ -2850,8 +2856,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wxn/negctl/fuzz/shl1/flip-result-bit", "negctl", "shl1", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl1_matches_the_model", neg_fuz_shl1_matches_the_model)];
-        let caught: Vec<&str> = attacking("shl1", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("shl1_matches_the_model", neg_fuz_shl1_matches_the_model)];
+        let caught: Vec<&str> = attacking("shl1", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     suite

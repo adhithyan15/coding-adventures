@@ -1755,6 +1755,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2250,8 +2256,8 @@ fn neg_prop_tally_matches_the_model(fault: Fault) -> Verdict {
     prop_tally_matches_the_model(fault).0
 }
 
-fn neg_fuz_tally_matches_the_model(fault: Fault) -> Verdict {
-    fuz_tally_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tally_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_tally_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_lowest_matches_the_model(fault: Fault) -> Verdict {
@@ -2262,8 +2268,8 @@ fn neg_prop_lowest_matches_the_model(fault: Fault) -> Verdict {
     prop_lowest_matches_the_model(fault).0
 }
 
-fn neg_fuz_lowest_matches_the_model(fault: Fault) -> Verdict {
-    fuz_lowest_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_lowest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_lowest_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_highest_matches_the_model(fault: Fault) -> Verdict {
@@ -2274,8 +2280,8 @@ fn neg_prop_highest_matches_the_model(fault: Fault) -> Verdict {
     prop_highest_matches_the_model(fault).0
 }
 
-fn neg_fuz_highest_matches_the_model(fault: Fault) -> Verdict {
-    fuz_highest_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_highest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_highest_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2344,8 +2350,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf/negctl/fuzz/highest/wrong-ctor", "negctl", "highest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("highest_matches_the_model", neg_fuz_highest_matches_the_model)];
-        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("highest_matches_the_model", neg_fuz_highest_matches_the_model)];
+        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/wxf/negctl/example/lowest/wrong-ctor", "negctl", "lowest", "") }, || {
@@ -2364,8 +2370,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf/negctl/fuzz/lowest/wrong-ctor", "negctl", "lowest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lowest_matches_the_model", neg_fuz_lowest_matches_the_model)];
-        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("lowest_matches_the_model", neg_fuz_lowest_matches_the_model)];
+        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/wxf/negctl/example/tally/field-zero", "negctl", "tally", "") }, || {
@@ -2384,8 +2390,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf/negctl/fuzz/tally/field-zero", "negctl", "tally", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("tally_matches_the_model", neg_fuz_tally_matches_the_model)];
-        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("tally_matches_the_model", neg_fuz_tally_matches_the_model)];
+        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     suite

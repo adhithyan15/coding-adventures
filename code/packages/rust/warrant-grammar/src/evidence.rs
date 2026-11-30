@@ -6972,8 +6972,8 @@ fn generate_evidence_harness_with_tables_checked(
                         claim = planned.claim,
                         len = members.len(),
                         members = members.join(", "),
-                            run_result_type = run_result_type,
-                            detected_fn = detected_fn,
+                        run_result_type = run_result_type,
+                        detected_fn = detected_fn,
                     );
                     continue;
                 }
@@ -6991,8 +6991,8 @@ fn generate_evidence_harness_with_tables_checked(
                     claim = planned.claim,
                     len = members.len(),
                     members = members.join(", "),
-                            run_result_type = run_result_type,
-                            detected_fn = detected_fn,
+                    run_result_type = run_result_type,
+                    detected_fn = detected_fn,
                 );
             }
         }

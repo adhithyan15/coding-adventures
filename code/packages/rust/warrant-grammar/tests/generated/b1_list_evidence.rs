@@ -3394,6 +3394,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -3976,8 +3982,8 @@ fn neg_prop_transform_output_bound(fault: Fault) -> Verdict {
     prop_transform_output_bound(fault).0
 }
 
-fn neg_fuz_transform_output_bound(fault: Fault) -> Verdict {
-    fuz_transform_output_bound(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_transform_output_bound(fault: Fault) -> (Verdict, Stats) {
+    fuz_transform_output_bound(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_transform_post(fault: Fault) -> Verdict {
@@ -3988,8 +3994,8 @@ fn neg_prop_transform_post(fault: Fault) -> Verdict {
     prop_transform_post(fault).0
 }
 
-fn neg_fuz_transform_post(fault: Fault) -> Verdict {
-    fuz_transform_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_transform_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_transform_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -4083,18 +4089,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "limit-after-alloc")
     });
     reg(&mut suite, Meta { fault: "ignore-limit".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_list/negctl/fuzz/transform/ignore-limit", "negctl", "transform", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("transform/output-bound", neg_fuz_transform_output_bound), ("transform/post", neg_fuz_transform_post)];
-        let caught: Vec<&str> = attacking("transform", || runs.iter().find(|(_, f)| is_detected(&f(Fault::IgnoreLimit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("transform/output-bound", neg_fuz_transform_output_bound), ("transform/post", neg_fuz_transform_post)];
+        let caught: Vec<&str> = attacking("transform", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::IgnoreLimit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ignore-limit")
     });
     reg(&mut suite, Meta { fault: "off-by-one-limit".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_list/negctl/fuzz/transform/off-by-one-limit", "negctl", "transform", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("transform/output-bound", neg_fuz_transform_output_bound), ("transform/post", neg_fuz_transform_post)];
-        let caught: Vec<&str> = attacking("transform", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneLimit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("transform/output-bound", neg_fuz_transform_output_bound), ("transform/post", neg_fuz_transform_post)];
+        let caught: Vec<&str> = attacking("transform", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneLimit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-limit")
     });
     reg(&mut suite, Meta { fault: "limit-after-alloc".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_list/negctl/fuzz/transform/limit-after-alloc", "negctl", "transform", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("transform/output-bound", neg_fuz_transform_output_bound), ("transform/post", neg_fuz_transform_post)];
-        let caught: Vec<&str> = attacking("transform", || runs.iter().find(|(_, f)| is_detected(&f(Fault::LimitAfterAlloc))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("transform/output-bound", neg_fuz_transform_output_bound), ("transform/post", neg_fuz_transform_post)];
+        let caught: Vec<&str> = attacking("transform", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::LimitAfterAlloc))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "limit-after-alloc")
     });
     mixed_run_finish(mixed_ticket);

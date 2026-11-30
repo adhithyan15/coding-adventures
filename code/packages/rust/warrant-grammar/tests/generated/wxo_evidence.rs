@@ -2385,6 +2385,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2907,8 +2913,8 @@ fn neg_prop_pick_names_the_thread(fault: Fault) -> Verdict {
     prop_pick_names_the_thread(fault).0
 }
 
-fn neg_fuz_pick_names_the_thread(fault: Fault) -> Verdict {
-    fuz_pick_names_the_thread(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_pick_names_the_thread(fault: Fault) -> (Verdict, Stats) {
+    fuz_pick_names_the_thread(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_grow_echoes_for_every_k(fault: Fault) -> Verdict {
@@ -2919,8 +2925,8 @@ fn neg_prop_grow_echoes_for_every_k(fault: Fault) -> Verdict {
     prop_grow_echoes_for_every_k(fault).0
 }
 
-fn neg_fuz_grow_echoes_for_every_k(fault: Fault) -> Verdict {
-    fuz_grow_echoes_for_every_k(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_grow_echoes_for_every_k(fault: Fault) -> (Verdict, Stats) {
+    fuz_grow_echoes_for_every_k(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2983,8 +2989,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/wxo/negctl/fuzz/grow/field-zero", "negctl", "grow", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("grow_echoes_for_every_k", neg_fuz_grow_echoes_for_every_k)];
-        let caught: Vec<&str> = attacking("grow", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("grow_echoes_for_every_k", neg_fuz_grow_echoes_for_every_k)];
+        let caught: Vec<&str> = attacking("grow", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/wxo/negctl/example/held/field-zero", "negctl", "held", "") }, || {
@@ -3013,8 +3019,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/wxo/negctl/fuzz/pick/wrong-ctor", "negctl", "pick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("pick_names_the_thread", neg_fuz_pick_names_the_thread)];
-        let caught: Vec<&str> = attacking("pick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("pick_names_the_thread", neg_fuz_pick_names_the_thread)];
+        let caught: Vec<&str> = attacking("pick", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/wxo/negctl/example/raw/field-zero", "negctl", "raw", "") }, || {

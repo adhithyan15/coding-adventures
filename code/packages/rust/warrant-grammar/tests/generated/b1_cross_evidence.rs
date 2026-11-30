@@ -3258,6 +3258,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -3985,8 +3991,8 @@ fn neg_prop_mixed_calls_are_honest(fault: Fault) -> Verdict {
     prop_mixed_calls_are_honest(fault).0
 }
 
-fn neg_fuz_mixed_calls_are_honest(fault: Fault) -> Verdict {
-    fuz_mixed_calls_are_honest(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_mixed_calls_are_honest(fault: Fault) -> (Verdict, Stats) {
+    fuz_mixed_calls_are_honest(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_tag_identity_is_identity(fault: Fault) -> Verdict {
@@ -3997,8 +4003,8 @@ fn neg_prop_tag_identity_is_identity(fault: Fault) -> Verdict {
     prop_tag_identity_is_identity(fault).0
 }
 
-fn neg_fuz_tag_identity_is_identity(fault: Fault) -> Verdict {
-    fuz_tag_identity_is_identity(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tag_identity_is_identity(fault: Fault) -> (Verdict, Stats) {
+    fuz_tag_identity_is_identity(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_measure_output_bound(fault: Fault) -> Verdict {
@@ -4009,8 +4015,8 @@ fn neg_prop_measure_output_bound(fault: Fault) -> Verdict {
     prop_measure_output_bound(fault).0
 }
 
-fn neg_fuz_measure_output_bound(fault: Fault) -> Verdict {
-    fuz_measure_output_bound(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_measure_output_bound(fault: Fault) -> (Verdict, Stats) {
+    fuz_measure_output_bound(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_tag_post(fault: Fault) -> Verdict {
@@ -4021,8 +4027,8 @@ fn neg_prop_tag_post(fault: Fault) -> Verdict {
     prop_tag_post(fault).0
 }
 
-fn neg_fuz_tag_post(fault: Fault) -> Verdict {
-    fuz_tag_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tag_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_tag_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -4128,13 +4134,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_cross/negctl/fuzz/measure/flip-result-bit", "negctl", "measure", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mixed_calls_are_honest", neg_fuz_mixed_calls_are_honest), ("measure/output-bound", neg_fuz_measure_output_bound)];
-        let caught: Vec<&str> = attacking("measure", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("mixed_calls_are_honest", neg_fuz_mixed_calls_are_honest), ("measure/output-bound", neg_fuz_measure_output_bound)];
+        let caught: Vec<&str> = attacking("measure", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_cross/negctl/fuzz/measure/drop-last-result-byte", "negctl", "measure", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mixed_calls_are_honest", neg_fuz_mixed_calls_are_honest), ("measure/output-bound", neg_fuz_measure_output_bound)];
-        let caught: Vec<&str> = attacking("measure", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("mixed_calls_are_honest", neg_fuz_mixed_calls_are_honest), ("measure/output-bound", neg_fuz_measure_output_bound)];
+        let caught: Vec<&str> = attacking("measure", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/b1_cross/negctl/example/tag/wrong-ctor", "negctl", "tag", "") }, || {
@@ -4153,8 +4159,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_cross/negctl/fuzz/tag/wrong-ctor", "negctl", "tag", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mixed_calls_are_honest", neg_fuz_mixed_calls_are_honest), ("tag/post", neg_fuz_tag_post)];
-        let caught: Vec<&str> = attacking("tag", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("mixed_calls_are_honest", neg_fuz_mixed_calls_are_honest), ("tag/post", neg_fuz_tag_post)];
+        let caught: Vec<&str> = attacking("tag", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/b1_cross/negctl/example/tag_identity/wrong-ctor", "negctl", "tag_identity", "") }, || {
@@ -4173,8 +4179,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/b1_cross/negctl/fuzz/tag_identity/wrong-ctor", "negctl", "tag_identity", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("tag_identity_is_identity", neg_fuz_tag_identity_is_identity)];
-        let caught: Vec<&str> = attacking("tag_identity", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("tag_identity_is_identity", neg_fuz_tag_identity_is_identity)];
+        let caught: Vec<&str> = attacking("tag_identity", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     mixed_run_finish(mixed_ticket);

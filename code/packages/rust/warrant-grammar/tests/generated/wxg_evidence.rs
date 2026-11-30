@@ -1806,6 +1806,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -3751,8 +3757,8 @@ fn neg_prop_wipe_zeroes(fault: Fault) -> Verdict {
     prop_wipe_zeroes(fault).0
 }
 
-fn neg_fuz_wipe_zeroes(fault: Fault) -> Verdict {
-    fuz_wipe_zeroes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wipe_zeroes(fault: Fault) -> (Verdict, Stats) {
+    fuz_wipe_zeroes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_wipe_is_idempotent(fault: Fault) -> Verdict {
@@ -3763,8 +3769,8 @@ fn neg_prop_wipe_is_idempotent(fault: Fault) -> Verdict {
     prop_wipe_is_idempotent(fault).0
 }
 
-fn neg_fuz_wipe_is_idempotent(fault: Fault) -> Verdict {
-    fuz_wipe_is_idempotent(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wipe_is_idempotent(fault: Fault) -> (Verdict, Stats) {
+    fuz_wipe_is_idempotent(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_wipe4_zeroes(fault: Fault) -> Verdict {
@@ -3775,8 +3781,8 @@ fn neg_prop_wipe4_zeroes(fault: Fault) -> Verdict {
     prop_wipe4_zeroes(fault).0
 }
 
-fn neg_fuz_wipe4_zeroes(fault: Fault) -> Verdict {
-    fuz_wipe4_zeroes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wipe4_zeroes(fault: Fault) -> (Verdict, Stats) {
+    fuz_wipe4_zeroes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_bump_adds_one(fault: Fault) -> Verdict {
@@ -3787,8 +3793,8 @@ fn neg_prop_bump_adds_one(fault: Fault) -> Verdict {
     prop_bump_adds_one(fault).0
 }
 
-fn neg_fuz_bump_adds_one(fault: Fault) -> Verdict {
-    fuz_bump_adds_one(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_bump_adds_one(fault: Fault) -> (Verdict, Stats) {
+    fuz_bump_adds_one(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_toggle_negates(fault: Fault) -> Verdict {
@@ -3799,8 +3805,8 @@ fn neg_prop_toggle_negates(fault: Fault) -> Verdict {
     prop_toggle_negates(fault).0
 }
 
-fn neg_fuz_toggle_negates(fault: Fault) -> Verdict {
-    fuz_toggle_negates(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_toggle_negates(fault: Fault) -> (Verdict, Stats) {
+    fuz_toggle_negates(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_set_on_keeps_the_byte(fault: Fault) -> Verdict {
@@ -3811,8 +3817,8 @@ fn neg_prop_set_on_keeps_the_byte(fault: Fault) -> Verdict {
     prop_set_on_keeps_the_byte(fault).0
 }
 
-fn neg_fuz_set_on_keeps_the_byte(fault: Fault) -> Verdict {
-    fuz_set_on_keeps_the_byte(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_set_on_keeps_the_byte(fault: Fault) -> (Verdict, Stats) {
+    fuz_set_on_keeps_the_byte(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_push_byte_appends_the_byte(fault: Fault) -> Verdict {
@@ -3823,8 +3829,8 @@ fn neg_prop_push_byte_appends_the_byte(fault: Fault) -> Verdict {
     prop_push_byte_appends_the_byte(fault).0
 }
 
-fn neg_fuz_push_byte_appends_the_byte(fault: Fault) -> Verdict {
-    fuz_push_byte_appends_the_byte(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_push_byte_appends_the_byte(fault: Fault) -> (Verdict, Stats) {
+    fuz_push_byte_appends_the_byte(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_clear_nonempty_wipes_or_refuses(fault: Fault) -> Verdict {
@@ -3835,8 +3841,8 @@ fn neg_prop_clear_nonempty_wipes_or_refuses(fault: Fault) -> Verdict {
     prop_clear_nonempty_wipes_or_refuses(fault).0
 }
 
-fn neg_fuz_clear_nonempty_wipes_or_refuses(fault: Fault) -> Verdict {
-    fuz_clear_nonempty_wipes_or_refuses(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clear_nonempty_wipes_or_refuses(fault: Fault) -> (Verdict, Stats) {
+    fuz_clear_nonempty_wipes_or_refuses(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_pair_returns_one_two_and_wipes(fault: Fault) -> Verdict {
@@ -3847,8 +3853,8 @@ fn neg_prop_pair_returns_one_two_and_wipes(fault: Fault) -> Verdict {
     prop_pair_returns_one_two_and_wipes(fault).0
 }
 
-fn neg_fuz_pair_returns_one_two_and_wipes(fault: Fault) -> Verdict {
-    fuz_pair_returns_one_two_and_wipes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_pair_returns_one_two_and_wipes(fault: Fault) -> (Verdict, Stats) {
+    fuz_pair_returns_one_two_and_wipes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_clr_wipes_or_refuses(fault: Fault) -> Verdict {
@@ -3859,8 +3865,8 @@ fn neg_prop_clr_wipes_or_refuses(fault: Fault) -> Verdict {
     prop_clr_wipes_or_refuses(fault).0
 }
 
-fn neg_fuz_clr_wipes_or_refuses(fault: Fault) -> Verdict {
-    fuz_clr_wipes_or_refuses(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clr_wipes_or_refuses(fault: Fault) -> (Verdict, Stats) {
+    fuz_clr_wipes_or_refuses(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_short_buffers_are_refused(fault: Fault) -> Verdict {
@@ -3871,8 +3877,8 @@ fn neg_prop_encode_short_buffers_are_refused(fault: Fault) -> Verdict {
     prop_encode_short_buffers_are_refused(fault).0
 }
 
-fn neg_fuz_encode_short_buffers_are_refused(fault: Fault) -> Verdict {
-    fuz_encode_short_buffers_are_refused(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_short_buffers_are_refused(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_short_buffers_are_refused(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_writes_the_complement(fault: Fault) -> Verdict {
@@ -3883,8 +3889,8 @@ fn neg_prop_encode_writes_the_complement(fault: Fault) -> Verdict {
     prop_encode_writes_the_complement(fault).0
 }
 
-fn neg_fuz_encode_writes_the_complement(fault: Fault) -> Verdict {
-    fuz_encode_writes_the_complement(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_writes_the_complement(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_writes_the_complement(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_wipe_post(fault: Fault) -> Verdict {
@@ -3895,8 +3901,8 @@ fn neg_prop_wipe_post(fault: Fault) -> Verdict {
     prop_wipe_post(fault).0
 }
 
-fn neg_fuz_wipe_post(fault: Fault) -> Verdict {
-    fuz_wipe_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wipe_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_wipe_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_wipe4_post(fault: Fault) -> Verdict {
@@ -3907,8 +3913,8 @@ fn neg_prop_wipe4_post(fault: Fault) -> Verdict {
     prop_wipe4_post(fault).0
 }
 
-fn neg_fuz_wipe4_post(fault: Fault) -> Verdict {
-    fuz_wipe4_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wipe4_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_wipe4_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_bump_post(fault: Fault) -> Verdict {
@@ -3919,8 +3925,8 @@ fn neg_prop_bump_post(fault: Fault) -> Verdict {
     prop_bump_post(fault).0
 }
 
-fn neg_fuz_bump_post(fault: Fault) -> Verdict {
-    fuz_bump_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_bump_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_bump_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_toggle_post(fault: Fault) -> Verdict {
@@ -3931,8 +3937,8 @@ fn neg_prop_toggle_post(fault: Fault) -> Verdict {
     prop_toggle_post(fault).0
 }
 
-fn neg_fuz_toggle_post(fault: Fault) -> Verdict {
-    fuz_toggle_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_toggle_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_toggle_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_set_on_post(fault: Fault) -> Verdict {
@@ -3943,8 +3949,8 @@ fn neg_prop_set_on_post(fault: Fault) -> Verdict {
     prop_set_on_post(fault).0
 }
 
-fn neg_fuz_set_on_post(fault: Fault) -> Verdict {
-    fuz_set_on_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_set_on_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_set_on_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_push_byte_post(fault: Fault) -> Verdict {
@@ -3955,8 +3961,8 @@ fn neg_prop_push_byte_post(fault: Fault) -> Verdict {
     prop_push_byte_post(fault).0
 }
 
-fn neg_fuz_push_byte_post(fault: Fault) -> Verdict {
-    fuz_push_byte_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_push_byte_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_push_byte_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_clear_nonempty_post(fault: Fault) -> Verdict {
@@ -3967,8 +3973,8 @@ fn neg_prop_clear_nonempty_post(fault: Fault) -> Verdict {
     prop_clear_nonempty_post(fault).0
 }
 
-fn neg_fuz_clear_nonempty_post(fault: Fault) -> Verdict {
-    fuz_clear_nonempty_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clear_nonempty_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_clear_nonempty_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_post(fault: Fault) -> Verdict {
@@ -3979,8 +3985,8 @@ fn neg_prop_encode_post(fault: Fault) -> Verdict {
     prop_encode_post(fault).0
 }
 
-fn neg_fuz_encode_post(fault: Fault) -> Verdict {
-    fuz_encode_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_clr_post(fault: Fault) -> Verdict {
@@ -3991,8 +3997,8 @@ fn neg_prop_clr_post(fault: Fault) -> Verdict {
     prop_clr_post(fault).0
 }
 
-fn neg_fuz_clr_post(fault: Fault) -> Verdict {
-    fuz_clr_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clr_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_clr_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -4322,13 +4328,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "cursor-off-by-one")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/bump/stale-post", "negctl", "bump", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("bump_adds_one", neg_fuz_bump_adds_one), ("bump/post", neg_fuz_bump_post)];
-        let caught: Vec<&str> = attacking("bump", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("bump_adds_one", neg_fuz_bump_adds_one), ("bump/post", neg_fuz_bump_post)];
+        let caught: Vec<&str> = attacking("bump", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "cursor-off-by-one".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/bump/cursor-off-by-one", "negctl", "bump", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("bump_adds_one", neg_fuz_bump_adds_one), ("bump/post", neg_fuz_bump_post)];
-        let caught: Vec<&str> = attacking("bump", || runs.iter().find(|(_, f)| is_detected(&f(Fault::CursorOffByOne))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("bump_adds_one", neg_fuz_bump_adds_one), ("bump/post", neg_fuz_bump_post)];
+        let caught: Vec<&str> = attacking("bump", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::CursorOffByOne))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "cursor-off-by-one")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/clear_nonempty/stale-post", "negctl", "clear_nonempty", "") }, || {
@@ -4362,13 +4368,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/clear_nonempty/stale-post", "negctl", "clear_nonempty", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("clear_nonempty_wipes_or_refuses", neg_fuz_clear_nonempty_wipes_or_refuses), ("clear_nonempty/post", neg_fuz_clear_nonempty_post)];
-        let caught: Vec<&str> = attacking("clear_nonempty", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("clear_nonempty_wipes_or_refuses", neg_fuz_clear_nonempty_wipes_or_refuses), ("clear_nonempty/post", neg_fuz_clear_nonempty_post)];
+        let caught: Vec<&str> = attacking("clear_nonempty", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/clear_nonempty/missing-error", "negctl", "clear_nonempty", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("clear_nonempty_wipes_or_refuses", neg_fuz_clear_nonempty_wipes_or_refuses), ("clear_nonempty/post", neg_fuz_clear_nonempty_post)];
-        let caught: Vec<&str> = attacking("clear_nonempty", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("clear_nonempty_wipes_or_refuses", neg_fuz_clear_nonempty_wipes_or_refuses), ("clear_nonempty/post", neg_fuz_clear_nonempty_post)];
+        let caught: Vec<&str> = attacking("clear_nonempty", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/clr/stale-post", "negctl", "clr", "") }, || {
@@ -4402,13 +4408,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/clr/stale-post", "negctl", "clr", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("clr_wipes_or_refuses", neg_fuz_clr_wipes_or_refuses), ("clr/post", neg_fuz_clr_post)];
-        let caught: Vec<&str> = attacking("clr", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("clr_wipes_or_refuses", neg_fuz_clr_wipes_or_refuses), ("clr/post", neg_fuz_clr_post)];
+        let caught: Vec<&str> = attacking("clr", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/clr/missing-error", "negctl", "clr", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("clr_wipes_or_refuses", neg_fuz_clr_wipes_or_refuses), ("clr/post", neg_fuz_clr_post)];
-        let caught: Vec<&str> = attacking("clr", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("clr_wipes_or_refuses", neg_fuz_clr_wipes_or_refuses), ("clr/post", neg_fuz_clr_post)];
+        let caught: Vec<&str> = attacking("clr", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/encode/stale-post", "negctl", "encode", "") }, || {
@@ -4442,13 +4448,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/encode/stale-post", "negctl", "encode", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("encode_short_buffers_are_refused", neg_fuz_encode_short_buffers_are_refused), ("encode_writes_the_complement", neg_fuz_encode_writes_the_complement), ("encode/post", neg_fuz_encode_post)];
-        let caught: Vec<&str> = attacking("encode", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("encode_short_buffers_are_refused", neg_fuz_encode_short_buffers_are_refused), ("encode_writes_the_complement", neg_fuz_encode_writes_the_complement), ("encode/post", neg_fuz_encode_post)];
+        let caught: Vec<&str> = attacking("encode", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/encode/missing-error", "negctl", "encode", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("encode_short_buffers_are_refused", neg_fuz_encode_short_buffers_are_refused), ("encode_writes_the_complement", neg_fuz_encode_writes_the_complement), ("encode/post", neg_fuz_encode_post)];
-        let caught: Vec<&str> = attacking("encode", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("encode_short_buffers_are_refused", neg_fuz_encode_short_buffers_are_refused), ("encode_writes_the_complement", neg_fuz_encode_writes_the_complement), ("encode/post", neg_fuz_encode_post)];
+        let caught: Vec<&str> = attacking("encode", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/pair/stale-post", "negctl", "pair", "") }, || {
@@ -4467,8 +4473,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/pair/stale-post", "negctl", "pair", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("pair_returns_one_two_and_wipes", neg_fuz_pair_returns_one_two_and_wipes)];
-        let caught: Vec<&str> = attacking("pair", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("pair_returns_one_two_and_wipes", neg_fuz_pair_returns_one_two_and_wipes)];
+        let caught: Vec<&str> = attacking("pair", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/push_byte/stale-post", "negctl", "push_byte", "") }, || {
@@ -4517,18 +4523,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "clobber-prefix")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/push_byte/stale-post", "negctl", "push_byte", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("push_byte_appends_the_byte", neg_fuz_push_byte_appends_the_byte), ("push_byte/post", neg_fuz_push_byte_post)];
-        let caught: Vec<&str> = attacking("push_byte", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("push_byte_appends_the_byte", neg_fuz_push_byte_appends_the_byte), ("push_byte/post", neg_fuz_push_byte_post)];
+        let caught: Vec<&str> = attacking("push_byte", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "drop-last-push".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/push_byte/drop-last-push", "negctl", "push_byte", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("push_byte_appends_the_byte", neg_fuz_push_byte_appends_the_byte), ("push_byte/post", neg_fuz_push_byte_post)];
-        let caught: Vec<&str> = attacking("push_byte", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastPush))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("push_byte_appends_the_byte", neg_fuz_push_byte_appends_the_byte), ("push_byte/post", neg_fuz_push_byte_post)];
+        let caught: Vec<&str> = attacking("push_byte", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastPush))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-push")
     });
     reg(&mut suite, Meta { fault: "clobber-prefix".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/push_byte/clobber-prefix", "negctl", "push_byte", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("push_byte_appends_the_byte", neg_fuz_push_byte_appends_the_byte), ("push_byte/post", neg_fuz_push_byte_post)];
-        let caught: Vec<&str> = attacking("push_byte", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ClobberPrefix))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("push_byte_appends_the_byte", neg_fuz_push_byte_appends_the_byte), ("push_byte/post", neg_fuz_push_byte_post)];
+        let caught: Vec<&str> = attacking("push_byte", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ClobberPrefix))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "clobber-prefix")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/set_on/stale-post", "negctl", "set_on", "") }, || {
@@ -4547,8 +4553,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/set_on/stale-post", "negctl", "set_on", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("set_on_keeps_the_byte", neg_fuz_set_on_keeps_the_byte), ("set_on/post", neg_fuz_set_on_post)];
-        let caught: Vec<&str> = attacking("set_on", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("set_on_keeps_the_byte", neg_fuz_set_on_keeps_the_byte), ("set_on/post", neg_fuz_set_on_post)];
+        let caught: Vec<&str> = attacking("set_on", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/toggle/stale-post", "negctl", "toggle", "") }, || {
@@ -4567,8 +4573,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/toggle/stale-post", "negctl", "toggle", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("toggle_negates", neg_fuz_toggle_negates), ("toggle/post", neg_fuz_toggle_post)];
-        let caught: Vec<&str> = attacking("toggle", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("toggle_negates", neg_fuz_toggle_negates), ("toggle/post", neg_fuz_toggle_post)];
+        let caught: Vec<&str> = attacking("toggle", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/wipe/stale-post", "negctl", "wipe", "") }, || {
@@ -4602,13 +4608,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "skip-last-write")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/wipe/stale-post", "negctl", "wipe", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("wipe_zeroes", neg_fuz_wipe_zeroes), ("wipe_is_idempotent", neg_fuz_wipe_is_idempotent), ("wipe/post", neg_fuz_wipe_post)];
-        let caught: Vec<&str> = attacking("wipe", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("wipe_zeroes", neg_fuz_wipe_zeroes), ("wipe_is_idempotent", neg_fuz_wipe_is_idempotent), ("wipe/post", neg_fuz_wipe_post)];
+        let caught: Vec<&str> = attacking("wipe", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "skip-last-write".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/wipe/skip-last-write", "negctl", "wipe", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("wipe_zeroes", neg_fuz_wipe_zeroes), ("wipe_is_idempotent", neg_fuz_wipe_is_idempotent), ("wipe/post", neg_fuz_wipe_post)];
-        let caught: Vec<&str> = attacking("wipe", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("wipe_zeroes", neg_fuz_wipe_zeroes), ("wipe_is_idempotent", neg_fuz_wipe_is_idempotent), ("wipe/post", neg_fuz_wipe_post)];
+        let caught: Vec<&str> = attacking("wipe", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "skip-last-write")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/wxg/negctl/example/wipe4/stale-post", "negctl", "wipe4", "") }, || {
@@ -4642,13 +4648,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "skip-last-write")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/wipe4/stale-post", "negctl", "wipe4", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("wipe4_zeroes", neg_fuz_wipe4_zeroes), ("wipe4/post", neg_fuz_wipe4_post)];
-        let caught: Vec<&str> = attacking("wipe4", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("wipe4_zeroes", neg_fuz_wipe4_zeroes), ("wipe4/post", neg_fuz_wipe4_post)];
+        let caught: Vec<&str> = attacking("wipe4", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "skip-last-write".into(), target: "fuzz".into(), ..Meta::new("warrant/wxg/negctl/fuzz/wipe4/skip-last-write", "negctl", "wipe4", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("wipe4_zeroes", neg_fuz_wipe4_zeroes), ("wipe4/post", neg_fuz_wipe4_post)];
-        let caught: Vec<&str> = attacking("wipe4", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("wipe4_zeroes", neg_fuz_wipe4_zeroes), ("wipe4/post", neg_fuz_wipe4_post)];
+        let caught: Vec<&str> = attacking("wipe4", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "skip-last-write")
     });
     suite
