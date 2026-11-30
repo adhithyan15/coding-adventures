@@ -14919,6 +14919,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tls-p256-field"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "serde_json",
+ "tls-limb-arithmetic",
+]
+
+[[package]]
 name = "tls-platform"
 version = "0.1.0"
 dependencies = [
@@ -16442,6 +16451,10 @@ dependencies = [
  "lexer",
  "parser",
 ]
+
+[[package]]
+name = "vos-thread-contract"
+version = "0.1.0"
 
 [[package]]
 name = "wall-clock"
