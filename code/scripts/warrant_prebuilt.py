@@ -2294,7 +2294,7 @@ def _validate_runner_environment(
         if cursor != len(original_parts):
             raise GateError("Cargo changed an approved runner search path")
         accepted_sysroot_entries = 0
-        for item in unmatched:
+        for entry_ordinal, item in enumerate(unmatched, 1):
             candidate = pathlib.Path(item)
             try:
                 _check_path(candidate, expect="dir")
@@ -2331,12 +2331,44 @@ def _validate_runner_environment(
                                 "Cargo repeated the pinned sysroot library path"
                             )
                 if not sysroot_match:
+                    if sys.platform == "win32" and normalized == "path" and actual_item is not None:
+                        rendered_path, original_bytes, original_sha256 = (
+                            _bounded_path_preview(item)
+                        )
+                        truncation = ""
+                        if original_bytes is not None and original_sha256 is not None:
+                            truncation = (
+                                f"; original_utf8_bytes={original_bytes}; "
+                                f"original_sha256={original_sha256}"
+                            )
+                        raise GateError(
+                            f"refused Windows {actual_item[0]} entry {entry_ordinal}: "
+                            f"path={rendered_path}; under_target={target_match}; "
+                            f"equals_runtime_dir={runtime_match}; "
+                            f"reparse_or_invalid=false{truncation}"
+                        )
                     raise GateError(
                         f"Cargo added a runner search path outside the target tree and "
                         f"pinned toolchain ({normalized})"
                     )
             except (OSError, ValueError) as exc:
                 raise GateError(f"invalid Cargo-added runner search path: {exc}") from exc
+
+
+def _bounded_path_preview(path: str) -> tuple[str, int | None, str | None]:
+    """Render a refusal-only path preview without exposing an unbounded value."""
+    raw = path.encode("utf-8", "strict")
+    if len(path) <= 320:
+        rendered = json.dumps(path, ensure_ascii=True, separators=(",", ":"))
+        if len(rendered) <= 4096:
+            return rendered, None, None
+
+    first = json.dumps(path[:160], ensure_ascii=True, separators=(",", ":"))[1:-1]
+    last = json.dumps(path[-160:], ensure_ascii=True, separators=(",", ":"))[1:-1]
+    rendered = f'"{first}...<truncated>...{last}"'
+    if len(rendered.encode("ascii")) > 4096:
+        raise GateError("bounded PATH refusal preview exceeded 4 KiB")
+    return rendered, len(raw), hashlib.sha256(raw).hexdigest()
 
 
 def _capture_text(raw: bytes) -> str:

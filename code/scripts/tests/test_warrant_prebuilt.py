@@ -15,8 +15,74 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import warrant_prebuilt as d174
 import warrant_prebuilt_runner as runner
 
+REFERENCE_MANIFEST = (
+    pathlib.Path(__file__).resolve().parent
+    / "fixtures"
+    / "d174-vos-sched-fp-bitmap"
+    / "test-manifest.json"
+)
+REFERENCE_MANIFEST_SHA256 = "0470265162ccc5bec8ed627b2532183c738cbdeb4a94fb7f7527aa36cb91999d"
+REFERENCE_BINDINGS_SHA256 = "ef2ad9c08dd7fa74080c6197ea9350d1665f98921c24360243d935ae643f52d0"
+
 
 class CargoConfigBoundary(unittest.TestCase):
+    def test_refused_windows_path_reports_only_first_refused_added_entry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            target = root / "target"
+            target_deps = target / "debug" / "deps"
+            target_deps.mkdir(parents=True)
+            outside = root / "outside"
+            outside.mkdir()
+            after = root / "after"
+            after.mkdir()
+            runtime = root / "rust" / "lib"
+            runtime.mkdir(parents=True)
+            baseline = {"PATH": "/inherited"}
+            actual = {
+                "PATH": os.pathsep.join(
+                    ("/inherited", str(target_deps), str(outside), str(after))
+                )
+            }
+            with mock.patch.object(d174.sys, "platform", "win32"):
+                with self.assertRaises(d174.GateError) as caught:
+                    d174._validate_runner_environment(
+                        baseline, actual, target, runtime_libdir=runtime
+                    )
+                message = str(caught.exception)
+                self.assertIn("refused Windows PATH entry 2", message)
+                self.assertIn(f"path={json.dumps(str(outside), ensure_ascii=True)}", message)
+                self.assertIn("under_target=False", message)
+                self.assertIn("equals_runtime_dir=False", message)
+                self.assertIn("reparse_or_invalid=false", message)
+                self.assertNotIn(str(after), message)
+
+                # An accepted target-local addition does not create a refusal
+                # diagnostic or alter the existing allowlist behavior.
+                d174._validate_runner_environment(
+                    baseline,
+                    {"PATH": os.pathsep.join(("/inherited", str(target_deps)))},
+                    target,
+                    runtime_libdir=runtime,
+                )
+
+    def test_bounded_path_preview_escapes_and_hashes_truncated_values(self):
+        short = 'C:\\runner\\"child"\n雪'
+        rendered, byte_count, digest = d174._bounded_path_preview(short)
+        self.assertEqual(json.loads(rendered), short)
+        self.assertLessEqual(len(rendered.encode("ascii")), 4096)
+        self.assertIsNone(byte_count)
+        self.assertIsNone(digest)
+
+        long = "C:\\" + ("é" * 400) + "\\tail"
+        rendered, byte_count, digest = d174._bounded_path_preview(long)
+        self.assertLessEqual(len(rendered.encode("ascii")), 4096)
+        preview = json.loads(rendered)
+        self.assertEqual(preview, long[:160] + "...<truncated>..." + long[-160:])
+        raw = long.encode("utf-8")
+        self.assertEqual(byte_count, len(raw))
+        self.assertEqual(digest, d174.hashlib.sha256(raw).hexdigest())
+
     def test_native_host_inputs_have_no_target_or_runner_override(self):
         config, paths = d174._cargo_config(d174.PACKAGE, dict(os.environ))
         self.assertTrue(paths)
@@ -600,6 +666,27 @@ class CargoConfigBoundary(unittest.TestCase):
 
 
 class ArtifactAndInputIdentity(unittest.TestCase):
+    def reference_manifest_inputs(self):
+        raw = d174._read_file(REFERENCE_MANIFEST, d174.MAX_MANIFEST_BYTES)
+        self.assertEqual(
+            d174.hashlib.sha256(raw).hexdigest(), REFERENCE_MANIFEST_SHA256
+        )
+        manifest = json.loads(raw)
+        source_files = d174._source_files(d174.PACKAGE / "src")
+        source_sha = d174._source_digest(source_files)
+        spec_bytes = d174._read_file(d174.SPEC, 16 * 1024 * 1024)
+        spec_sha = d174.hashlib.sha256(spec_bytes).hexdigest()
+        bindings_bytes = d174._read_file(
+            d174.PACKAGE / "evidence.bindings", d174.MAX_INVENTORY_BYTES
+        )
+        self.assertEqual(manifest["source_sha256"], source_sha)
+        self.assertEqual(manifest["spec_sha256"], spec_sha)
+        self.assertEqual(
+            d174.hashlib.sha256(bindings_bytes).hexdigest(),
+            REFERENCE_BINDINGS_SHA256,
+        )
+        return raw, manifest, source_sha, spec_sha
+
     def test_runner_sizes_must_be_exact_json_integers(self):
         self.assertTrue(d174._exact_size_matches(7, 7))
         for value in (7.0, True, "7"):
@@ -623,29 +710,24 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                 d174._check_manifest_identity(digest, identity)
 
     def test_source_digest_matches_the_checked_manifest_framing(self):
-        files = d174._source_files(d174.PACKAGE / "src")
-        manifest = json.loads(d174._read_file(d174.MANIFEST, d174.MAX_MANIFEST_BYTES))
-        self.assertEqual(d174._source_digest(files), manifest["source_sha256"])
+        _raw, manifest, source_sha, _spec_sha = self.reference_manifest_inputs()
+        self.assertEqual(source_sha, manifest["source_sha256"])
 
     def test_real_checked_manifest_matches_real_warrant_positive_roster(self):
-        source_files = d174._source_files(d174.PACKAGE / "src")
-        source_sha = d174._source_digest(source_files)
-        spec_bytes = d174._read_file(d174.SPEC, 16 * 1024 * 1024)
-        spec_sha = d174.hashlib.sha256(spec_bytes).hexdigest()
-        manifest = json.loads(d174._read_file(d174.MANIFEST, d174.MAX_MANIFEST_BYTES))
+        raw, manifest, source_sha, spec_sha = self.reference_manifest_inputs()
         ids = [row["id"] for row in manifest["tests"]]
         tap = "TAP version 14\n1..73\n" + "".join(
             f"ok {index} - {test_id}\n" for index, test_id in enumerate(ids, 1)
         )
         parsed_ids = d174._validate_positive_tap(tap.encode("ascii"))
         parsed, digest = d174._validate_manifest(
-            d174._read_file(d174.MANIFEST, d174.MAX_MANIFEST_BYTES),
+            raw,
             parsed_ids,
             source_sha=source_sha,
             spec_sha=spec_sha,
         )
         self.assertEqual(parsed["module"], d174.MODULE)
-        self.assertEqual(digest, d174.hashlib.sha256(d174._read_file(d174.MANIFEST, d174.MAX_MANIFEST_BYTES)).hexdigest())
+        self.assertEqual(digest, d174.hashlib.sha256(raw).hexdigest())
 
     def test_positive_tap_rejects_malformed_or_non_ascii_roster_points(self):
         for suffix in ("ok 74 - extra\n", "ok ١ - unicode\n", "1..73x\n"):
@@ -655,7 +737,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                     d174._validate_positive_tap(malformed)
 
     def test_positive_tap_rejects_a_well_formed_but_unapproved_roster(self):
-        manifest = json.loads(d174._read_file(d174.MANIFEST, d174.MAX_MANIFEST_BYTES))
+        _raw, manifest, _source_sha, _spec_sha = self.reference_manifest_inputs()
         ids = [row["id"] for row in manifest["tests"]]
         ids[0] = "warrant/vos_sched_fp_bitmap/example/unapproved_claim"
         tap = "TAP version 14\n1..73\n" + "".join(

@@ -7,6 +7,7 @@ import io
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
 import unittest.mock
 
@@ -16,6 +17,7 @@ import warrant_negctl as negctl
 
 TARGET = "warrant/vos_sched_fp_bitmap/exhaustive/canon_init"
 GOOD = f"TAP version 14\n1..2\nok 1 - sibling\nnot ok 2 - {TARGET}\n".encode()
+NATIVE_SUPERVISION_HOST = sys.platform == "linux" or sys.platform == "win32"
 
 
 class ExactGeneratedJudge(unittest.TestCase):
@@ -98,15 +100,27 @@ class ExactGeneratedRunner(unittest.TestCase):
             status = negctl.main(["--exact-generated", "--expect-failure-id", TARGET, "--", *child])
         return status, stdout.getvalue()
 
+    @unittest.skipUnless(
+        NATIVE_SUPERVISION_HOST,
+        "exact child supervision is supported only on native Linux and Windows",
+    )
     def test_direct_child_and_exact_mode_succeed(self):
         status, output = self.main(GOOD)
         self.assertEqual(status, 0, output)
 
+    @unittest.skipUnless(
+        NATIVE_SUPERVISION_HOST,
+        "exact child supervision is supported only on native Linux and Windows",
+    )
     def test_exit_zero_is_not_a_detection(self):
         status, output = self.main(GOOD, 0)
         self.assertEqual(status, 1)
         self.assertIn("exit status 1", output)
 
+    @unittest.skipUnless(
+        NATIVE_SUPERVISION_HOST,
+        "exact child supervision is supported only on native Linux and Windows",
+    )
     def test_capture_limit_kills_and_rejects_child(self):
         old_limit = negctl._EXACT_STREAM_MAX_BYTES
         negctl._EXACT_STREAM_MAX_BYTES = 128
@@ -117,6 +131,10 @@ class ExactGeneratedRunner(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("captured TAP stream exceeds", output)
 
+    @unittest.skipUnless(
+        NATIVE_SUPERVISION_HOST,
+        "exact child supervision is supported only on native Linux and Windows",
+    )
     def test_bounded_supervisor_stops_child_on_stream_overflow(self):
         child = [
             sys.executable,
@@ -148,14 +166,22 @@ class ExactGeneratedRunner(unittest.TestCase):
             negctl.main(["--exact-generated", "--", sys.executable, "-c", "pass"])
         self.assertEqual(caught.exception.code, 2)
 
+    @unittest.skipUnless(
+        NATIVE_SUPERVISION_HOST,
+        "exact child supervision is supported only on native Linux and Windows",
+    )
     def test_exact_mode_ignores_legacy_timeout_override(self):
         with unittest.mock.patch.dict("os.environ", {"WARRANT_NEGCTL_TIMEOUT_SECS": "0.01"}):
             status, output = self.main(GOOD)
         self.assertEqual(status, 0, output)
 
+    @unittest.skipUnless(
+        NATIVE_SUPERVISION_HOST,
+        "exact child supervision is supported only on native Linux and Windows",
+    )
     def test_exact_mode_writes_raw_capture_only_to_named_private_run_files(self):
         with tempfile.TemporaryDirectory() as temporary:
-            private = pathlib.Path(temporary)
+            private = pathlib.Path(temporary).resolve(strict=True)
             tap = private / "control-01.tap"
             stderr = private / "control-01.stderr"
             environment = {
@@ -168,6 +194,33 @@ class ExactGeneratedRunner(unittest.TestCase):
             self.assertEqual(status, 0, output)
             self.assertEqual(tap.read_bytes(), GOOD)
             self.assertEqual(stderr.read_bytes(), b"")
+
+    def test_unsupported_host_refuses_without_starting_a_child(self):
+        child = [sys.executable, "-c", "raise SystemExit(99)"]
+        with (
+            unittest.mock.patch.object(
+                negctl, "sys", types.SimpleNamespace(platform="darwin")
+            ),
+            unittest.mock.patch.object(
+                negctl, "os", types.SimpleNamespace(name="posix")
+            ),
+            unittest.mock.patch.object(negctl.subprocess, "Popen") as popen,
+        ):
+            result = negctl.run_command_bounded(child, 5)
+        self.assertEqual(
+            result,
+            (
+                -1,
+                b"",
+                b"",
+                "exact-generated process supervision supports Linux and Windows",
+                False,
+                False,
+                False,
+                None,
+            ),
+        )
+        popen.assert_not_called()
 
     def test_exact_mode_refuses_partial_capture_configuration(self):
         with tempfile.TemporaryDirectory() as temporary:
