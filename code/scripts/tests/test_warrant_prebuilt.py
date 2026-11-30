@@ -300,7 +300,7 @@ class CargoConfigBoundary(unittest.TestCase):
                     runtime_libdir,
                 )
 
-    @unittest.skipIf(os.name == "nt", "Linux rustc path facts are POSIX-only")
+    @unittest.skipUnless(sys.platform == "linux", "Linux rustc path facts are POSIX-only")
     def test_linux_rustc_path_facts_are_strict_and_ordered(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
@@ -334,6 +334,15 @@ class CargoConfigBoundary(unittest.TestCase):
                 f"{sysroot}\n{target_lib}\n".encode()[:-1] + b"\rX",
                 b"/bad/\xff\n/bad\n",
             )
+            outside_target = (
+                root
+                / "outside"
+                / "rustlib"
+                / "x86_64-unknown-linux-gnu"
+                / "lib"
+            )
+            outside_target.mkdir(parents=True)
+            bad_outputs += (f"{sysroot}\n{outside_target}\n".encode(),)
             for raw in bad_outputs:
                 with self.subTest(raw=raw), self.assertRaises(d174.GateError):
                     d174._parse_linux_rustc_paths(raw, "x86_64-unknown-linux-gnu")
@@ -343,6 +352,34 @@ class CargoConfigBoundary(unittest.TestCase):
             with self.assertRaisesRegex(d174.GateError, "link or reparse"):
                 d174._parse_linux_rustc_paths(
                     f"{alias}\n{target_lib}\n".encode(),
+                    "x86_64-unknown-linux-gnu",
+                )
+
+            # Rust supports installations whose target libdir is under lib64
+            # while the optional Rustup sysroot/lib entry is absent.
+            alternate_root = root / "alternate-toolchain"
+            alternate_target = (
+                alternate_root / "lib64" / "rustlib" / "x86_64-unknown-linux-gnu" / "lib"
+            )
+            alternate_target.mkdir(parents=True)
+            parsed_root, parsed_target, parsed_sysroot_lib = d174._parse_linux_rustc_paths(
+                f"{alternate_root}\n{alternate_target}".encode(),
+                "x86_64-unknown-linux-gnu",
+            )
+            self.assertEqual(parsed_root, alternate_root)
+            self.assertEqual(parsed_target, alternate_target)
+            self.assertIsNone(parsed_sysroot_lib)
+
+            # A filesystem root is a canonical absolute sysroot spelling too.
+            parsed_root, parsed_target, _parsed_sysroot_lib = d174._parse_linux_rustc_paths(
+                f"/\n{target_lib}".encode(), "x86_64-unknown-linux-gnu"
+            )
+            self.assertEqual(parsed_root, pathlib.Path("/"))
+            self.assertEqual(parsed_target, target_lib)
+
+            with self.assertRaises(d174.GateError):
+                d174._parse_linux_rustc_paths(
+                    f"{sysroot}\n{target_lib}\r".encode(),
                     "x86_64-unknown-linux-gnu",
                 )
 
@@ -394,7 +431,7 @@ class CargoConfigBoundary(unittest.TestCase):
             self.assertEqual(facts["sysroot"], str(sysroot))
             self.assertEqual(facts["sysroot_libdir"], str(sysroot / "lib"))
 
-    @unittest.skipIf(os.name == "nt", "Linux rustc path facts are POSIX-only")
+    @unittest.skipUnless(sys.platform == "linux", "Linux rustc loader policy is Linux-only")
     def test_linux_rustup_sysroot_lib_is_one_exact_optional_loader_addition(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
@@ -450,6 +487,34 @@ class CargoConfigBoundary(unittest.TestCase):
                     runtime,
                     sysroot_lib,
                 )
+            with self.assertRaises(d174.GateError):
+                d174._validate_runner_environment(
+                    baseline,
+                    {
+                        "PATH": "/usr/bin",
+                        "ld_library_path": f"{sysroot_lib}{os.pathsep}/usr/lib",
+                    },
+                    target,
+                    runtime,
+                    sysroot_lib,
+                )
+
+            # If the exact derived directory is already accepted inside the
+            # target tree, it consumes none of the separate sysroot exception.
+            overlap_root = target / "rust-toolchain"
+            overlap_lib = overlap_root / "lib"
+            overlap_runtime = overlap_lib / "rustlib" / "host" / "lib"
+            overlap_runtime.mkdir(parents=True)
+            overlap_ld = os.pathsep.join(
+                (str(overlap_lib), str(overlap_lib), "/usr/lib")
+            )
+            d174._validate_runner_environment(
+                baseline,
+                {"PATH": "/usr/bin", "LD_LIBRARY_PATH": overlap_ld},
+                target,
+                overlap_runtime,
+                overlap_lib,
+            )
 
 
 class ArtifactAndInputIdentity(unittest.TestCase):
