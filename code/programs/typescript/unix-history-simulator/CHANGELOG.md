@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add selectable live D07 four-stage and classic five-stage register-only Core views.
+- Display selected D05/D07 live Core stage names and layout descriptions accurately.
+
 - Compose the existing Unix file-read session with live synthetic OS profiles
   and stateful RV32I board controls, keeping their transitions independent.
 - Add an optional bounded live Core-cycle view over the shared D05 RV32I input;
