@@ -127,7 +127,7 @@ EXPECTED_RUN_SHA256 = {
     "locked.run": "68cdbecd8ce825ae00f1f1516f3ab73bd06198ac9e3f1c238f06518a00353929",
 }
 GENERIC_BOOTSTRAP_RUN_SHA256 = (
-    "519d948fa14ee8f70454f9d002f6841599453f019c20355d9cccf34f93150aa6"
+    "592a8dfd36c7464f64e485308c00c58eed94b9a48db01d40072522553995f817"
 )
 GENERIC_MATRIX_PLAN_RUN_SHA256 = (
     # NN51 adds only native C++ dense training's dependency-aware Windows lane.
@@ -1413,11 +1413,12 @@ def validate_generic_ci_workflow_text(
     )
     required_bootstrap_fragments = (
         "set -euo pipefail",
-        'opam exec -- bash -c \'',
+        "opam exec -- bash -s <<'OCAML_MINGW_PROBE'",
         "command -v x86_64-w64-mingw32-gcc",
         "command -v x86_64-w64-mingw32-ar",
         "cmd.exe /c where x86_64-w64-mingw32-gcc",
         'test "$(x86_64-w64-mingw32-gcc -dumpmachine)" = "x86_64-w64-mingw32"',
+        "trap 'rm -rf -- \"$tmpdir\"' EXIT",
         "x86_64-w64-mingw32-gcc -c \"$tmpdir/probe.c\" -o \"$tmpdir/probe.o\"",
         "x86_64-w64-mingw32-ar rcs \"$tmpdir/libprobe.a\" \"$tmpdir/probe.o\"",
         f'test "$(opam --version)" = "{manifest["direct_versions"]["opam"]}"',

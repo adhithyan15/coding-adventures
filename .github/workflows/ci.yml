@@ -5209,7 +5209,7 @@ jobs:
             test -d "$opam_cygwin_bin_posix"
             export PATH="$(printf '%s:%s' "$opam_cygwin_bin_posix" "$PATH" | awk -v RS=: '!seen[$0]++ { if (n++) printf ":"; printf "%s", $0 }')"
             printf '%s\n' "$opam_cygwin_bin" >> "$GITHUB_PATH"
-            opam exec -- bash -c '
+            opam exec -- bash -s <<'OCAML_MINGW_PROBE'
               set -euo pipefail
               command -v x86_64-w64-mingw32-gcc
               command -v x86_64-w64-mingw32-ar
@@ -5217,12 +5217,12 @@ jobs:
               test "$(x86_64-w64-mingw32-gcc -dumpmachine)" = "x86_64-w64-mingw32"
               x86_64-w64-mingw32-ar --version
               tmpdir="$(mktemp -d)"
-              trap "rm -rf \"$tmpdir\"" EXIT
-              printf "int ocaml_toolchain_probe(void) { return 0; }\n" > "$tmpdir/probe.c"
+              trap 'rm -rf -- "$tmpdir"' EXIT
+              printf 'int ocaml_toolchain_probe(void) { return 0; }\n' > "$tmpdir/probe.c"
               x86_64-w64-mingw32-gcc -c "$tmpdir/probe.c" -o "$tmpdir/probe.o"
               x86_64-w64-mingw32-ar rcs "$tmpdir/libprobe.a" "$tmpdir/probe.o"
               test -s "$tmpdir/libprobe.a"
-            '
+          OCAML_MINGW_PROBE
             python_cmd=python
           else
             python_cmd=python3
