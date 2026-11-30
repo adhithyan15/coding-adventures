@@ -39,12 +39,18 @@ adl     sha256:<64 hex>        (zero or more)
 library sha256:<64 hex>        (zero or more)
 model   sha256:<64 hex>
 axioms  sha256:<64 hex>        (optional)
+proof   sha256:<64 hex>        (zero or more; before claim)
 claim   sha256:<64 hex>        (last; not on the allow-list by design, E4)
 ```
 
 Roles must appear in that order; the prelude comes first; a claim file anywhere but last is
-`ClaimNotLast`. The role fixes the reader's `FileClass`: prelude, adl, model and axioms are
-*reviewed* (R-NAM-3, ASCII names), a library is not, the claim gets the strictest rules.
+`ClaimNotLast`. The control parser recognizes repeated `proof` roles after the signed base, but
+`proof` is refused by sign-off and allow-list files. This control-language slice does not yet
+load proof-side files: `load_chain` returns `ProofSideUnsupported` before resolving any file
+digest, until PIF-003e wires base/full digest handling and the gate-side R-GOL-4 check.
+
+The role fixes the reader's `FileClass`: prelude, adl, model and axioms are *reviewed* (R-NAM-3,
+ASCII names), a library is not, proof maps to `ProofSide`, and the claim gets the strictest rules.
 
 ### Sign-off file
 
@@ -60,7 +66,7 @@ goals-sha256 <hex>            the signed aggregate (PIF-020)
 ```
 
 With `--signoff`, the base chain comes **from the sign-off**; the chain file may list only the
-claim, or repeat the base exactly.
+claim and proof-side suffix, or repeat the base exactly before that suffix.
 
 ### Digests
 
@@ -74,13 +80,16 @@ continues over it. Digests print as 64 lowercase hex digits.
 
 * **The base must be vetted.** Without `--allow` or `--signoff` the gate refuses (`"ok":false`,
   error `Unvetted`, exit 3) unless `--unsafe-no-allow` is given. The report's top-level
-  `"base_trust"` is `"signed"`, `"allow-listed"` or `"unvetted"`.
+  `"base_trust"` is `"signoff-checked"`, `"allow-listed"` or `"unvetted"`. The standalone CLI
+  checks a supplied sign-off's base environment, goals and aggregate, but does not verify a
+  detached signature or authenticate a signer; it therefore never reports `"signed"`.
 * **A sign-off is complete or refused.** It must carry `base-environment`, at least one `goal`
   line (unique, G3-valid ids) and `goals-sha256`. The report's `"signoff"` object says what was
   checked (`base_environment`, `goals`, `aggregate`: `checked`, `pending` or `absent`).
 * **At least one claim file** is required unless `--allow-no-claim` is given.
-* **Allow-list lines are `<role> <digest>`.** The role is bound, so an allow-listed model cannot be
-  loaded as a `library` to skip the reviewed-file checks. The environment fold does not include
+* **Allow-list lines are `<role> <digest>`.** Claim and proof-side roles cannot be allow-listed.
+  The role is bound, so an allow-listed model cannot be loaded as a `library` to skip the
+  reviewed-file checks. The environment fold does not include
   roles (VER32 8.3 is unchanged); the **sign-off's signature must cover the whole sign-off, roles
   included**, since the `base <role> <digest>` lines are what fix each file's role.
   Note for a VER32 follow-up: E1 should say the signed base chain records roles, and 8.3 that

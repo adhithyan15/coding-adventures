@@ -24,6 +24,7 @@ set -e
 #     forme-stage             ← Stage<In,Out> + StageContext
 #     forme-aot-meta-link-tags ← canonical + description head tags
 #     forme-aot-rss-discovery-link ← RSS/Atom discovery head tags
+#     test-bootstrap          ← test harness bootstrap (blake2b devDependency)
 #     blake2b                 ← hash primitive
 #     sha512                  ← Ed25519 hash primitive
 #     ed25519                 ← manifest signature verification
@@ -67,6 +68,8 @@ cd ../../../packages/typescript/forme-aot-rss-discovery-link && npm ci --silent
 cd ../../../packages/typescript/forme-style-ir && npm ci --silent
 cd ../../../packages/typescript/forme-style-to-css && npm ci --silent
 cd ../../../packages/typescript/forme-aot-css-slicer && npm ci --silent
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/blake2b && npm ci --silent
 cd ../../../packages/typescript/sha512 && npm ci --silent
 cd ../../../packages/typescript/ed25519 && npm ci --silent

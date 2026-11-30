@@ -662,7 +662,13 @@ hex.) Digests are printed as 64 lowercase hex digits.
 
 - **The base must be vetted.** With neither an allow-list nor a sign-off the gate
   **refuses** (`Unvetted`) unless an explicit unsafe flag is given; the report's
-  `base_trust` says `signed`, `allow-listed` or `unvetted`.
+  `base_trust` says `signed`, `signoff-checked`, `allow-listed` or `unvetted`.
+  `signoff-checked` means the gate compared the sign-off's base environment,
+  goals and aggregate with its computed values. It does not authenticate a
+  signer. The standalone `pif-check` CLI does not verify detached signatures
+  and must report `signoff-checked` when a sign-off is supplied; `signed` is
+  reserved for a gate path that verifies the exact sign-off bytes against an
+  authenticated principal before accepting them.
 - A sign-off is complete or refused (above); the report says which parts were
   checked, which are pending and which are absent (`base_environment`, `goals`,
   `aggregate`).
@@ -1177,6 +1183,45 @@ them. So:
    reader's source (drop a check, off-by-one an index, swap two roles); the corpus
    must kill every mutant.
 4. The reader is covered by the hostile corpus of section 10.
+
+**PIF-007 staging.** PIF-007a is preparation only; its first implemented
+grammar/core-IR oracle slice is deliberately small. It accepts the ordinary
+header with no imports or features; string name records `nstr` (no numeric name
+components); the predefined zero universe only (no level records); `esort`
+over zero and `econst` with no universe arguments; and `axiom`, `def`,
+`theorem`, and `opaque` declarations with empty universe-parameter lists.
+Definitions' hints are retained. `goal` is outside the implemented validation
+subset (ProofSide's prohibition is still checked). Tests exercise the four
+file classes for ASCII-name checks at declaration use, ProofSide axiom/goal
+prohibitions, and Claim's `Warrant.Assume.*` / `Src.*` shape before a mock
+registration boolean. `Src.*` shape is independent of the informational
+header profile label. Supported name/producer strings check the
+canonical Unicode escape rules. They do not implement every class rule or the
+gate's cryptographic statement/prefix matching.
+
+The translator consumes grammar AST nodes, emits its own dense typed tables
+and ordered call IR, compares with hand-written goldens, and replays through
+the public kernel environment API. Unsupported records—including imports,
+numeric names, level records, other expression forms, parameterized
+declarations, goals outside the noted ProofSide refusal, inductives, `quot`,
+`prim`, literals, projections, and non-empty features—must return
+`UnsupportedByOracle` (a coverage gap), not a matching acceptance or
+rejection. PIF-007a does **not** compare against the trusted reader, observe
+reader dispatch, or provide evidence for `pif.reader.correct`. It must not call
+reader internals, split PIF source into lines or tokens itself, or derive
+expected calls from a reader report or final environment.
+
+PIF-007b is the reader differential required above. It needs an observable
+pre-dispatch event stream for the reader's actual attempted kernel calls,
+including the attempted prefix when a later call fails. It compares those
+ordered calls and the resulting environments with the independent grammar-side
+semantic layer. A final environment snapshot alone cannot establish call
+sequence equality: repeated, reordered, or extra attempts can be hidden by the
+same successful declarations. The grammar-side oracle shares the PIF token and
+parser grammar and the kernel checker; it can find disagreements between the
+two PIF semantic implementations, but it is not an oracle for grammar or
+kernel correctness. Full PIF-007 acceptance remains the original four items
+above over every corpus file and grammar-generated and mutated file.
 
 ## 6. Logic profiles
 
@@ -1704,7 +1749,9 @@ them.
 | P1 / PIF-003e | `pif-check`: the **`proof` role and the proof side** (E7, E8): role order `prelude, adl, library, model, axioms, proof, claim`, `ProofSide` wiring, proof-side digests in the report, sign-off and allow-list refuse `proof`; the implemented order has `library` before `model` and no `proof` role, so this changes the chain file's accepted language (a compatible extension) | after PIF-002b, PIF-003d |
 | P1 / PIF-004 | **PIF prelude** generator: the inductive types `Bool`, `Nat`, `Int`, `Eq`, `And`, `Or`, `False`, `True`, `Exists`, `Option`, `List`, `Prod` under Lean's names with declarations identical to `Init`'s; native functions and lemmas in `Pif.*` (including `Pif.Not`, `Pif.Result`; **no `Iff`, and `Pif.GateError` is not here: it is declared by the gate model file, ADL-002**); the native prelude and `Init` are **not interchangeable** (Init's function values are elaborator output, `Prod.fst` is a projection); logic-axiom names reserved; digest allow-listed; `pif.prelude.faithful` signed. Recursor binder infos are derived by the kernel as default where Lean writes implicit: metadata only, no effect on digests of binding CTEs | after PIF-002 and KRN-002 slice 3a |
 | P1 / PIF-005 | PIF corpus: positive (the VER32 4.6 example first), one file per rule of 5.3, hostile (limits, the 2^1000-node DAG), kernel-negative (including `axiom propext : False`, a registered `Src` name with a different type, a `goal` on an axiom, duplicate claim ids, derived-name collisions, `DuplicateRole`); reader mutation runner; CI job | after PIF-003 |
-| P1 / PIF-007 | Differential harness: the reader against the grammar-driven parser **with an independently written semantic layer**, comparing the sequence of kernel calls and the resulting environments, on every corpus file plus grammar-generated and mutated files (evidence for Q1) | after PIF-001, PIF-002 |
+| P1 / PIF-007 | **Full differential harness**: the reader against the grammar-driven parser with its independently written semantic layer, comparing actual ordered kernel-call attempts (including a failed prefix) and resulting environments on every corpus file plus grammar-generated and mutated files. This original acceptance is not satisfied by PIF-007a | after PIF-001, PIF-002, PIF-002b, PIF-005, PIF-007a and an approved pre-dispatch event seam |
+| P1 / PIF-007a | **Preparation only: grammar/core-IR oracle**, first implemented subset as specified in section 5.4: no-import/no-feature header; `nstr`; predefined zero universe; `esort` zero and `econst` with no universe arguments; `axiom/def/theorem/opaque` with empty universe parameter lists. Hand-written IR goldens pin order, kinds, names, types, values and hints; public `Environment` replay; limited class-policy cases. Everything else returns `UnsupportedByOracle` except explicit ProofSide axiom and goal refusals. No reader comparison, differential evidence, complete class-gate implementation, or closure of `pif.reader.correct` | after PIF-001, PIF-002 and PIF-002b |
+| P1 / PIF-007b | **Differential implementation and closure**: add a neutral observable stream at the trusted reader's actual pre-dispatch kernel-call sites; retain attempted calls on later failure; compare the complete independent grammar semantic layer against those calls and the resulting environments for PIF-007's full corpus/generated/mutated acceptance | after PIF-007a, PIF-005 and review of the event seam |
 | P1 / PIF-017 (= VER33 ADL-003) | **Warrant model elaborator** (untrusted): elaborates Warrant documents into the reviewed **model PIF file (definitions only)** and a separate **goals list** (one line per claim: claim id, a space, the display CTE); today `logic-gates-basic.warrant` has no gate definitions (only `b2u` is a model), so the model is Warrant-informed, and becomes from-Warrant when `code/specs/logic-gates-model.warrant` (VER33 ADL-002) exists. Chain: PIF prelude, ADL prelude, model, claim. Model and goals digests signed under `gates.model.faithful` | after PIF-004, ADL-002 |
 | P1 / PIF-006 | **Case-split producer** (untrusted): proofs by exhaustive case analysis over finite inductives **and** bounded-depth splits on `Nat`/`Int` with a symbolic remainder, `False.rec` on contradictory hypotheses, `Option.rec`/`Bool.rec` trees, the T1 elimination principle; may declare no axiom and no constant occurring in a goal; fails closed | after PIF-004, PIF-005, PIF-017 |
 | P1 / PIF-020 | VER31 amendment, **superseding** the `goals_sha256` amendment listed under KRN-011: the **goal-signing aggregate** is the SHA-256 of the sorted lines `claim-id goal-digest base-environment-digest` (bytes in 3.9); the signature covers the **base** environment (not the proof side or the claim file) **and the whole sign-off, roles included**, and the sign-off records each claim's base chain with roles (**the `pif-signoff 1` format of 3.9**); the **model-theorem category** with a link status (model-only or code-linked, hand-written or generated, **and the domain actually quantified**; VER32 Q8, VER33 1.5); the `pif:sha256:` certificate kind with kernel crate version and commit | after PIF-000; before G-M1 can be signed |

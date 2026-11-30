@@ -1,0 +1,26 @@
+npm ci --quiet --prefix ../../../packages/typescript/directed-graph
+npm ci --quiet --prefix ../../../packages/typescript/cli-builder
+npm ci --quiet --prefix ../../../packages/typescript/grammar-tools
+npm ci --quiet --prefix ../../../packages/typescript/lexer
+npm ci --quiet --prefix ../../../packages/typescript/state-machine
+npm ci --quiet --prefix ../../../packages/typescript/parser
+npm ci --quiet --prefix ../../../packages/typescript/sql-lexer
+npm ci --quiet --prefix ../../../packages/typescript/sql-parser
+npm ci --quiet --prefix ../../../packages/typescript/sql-execution-engine
+npm ci --quiet --prefix ../../../packages/typescript/storage
+npm ci --quiet --prefix ../../../packages/typescript/lattice-lexer
+npm ci --quiet --prefix ../../../packages/typescript/lattice-parser
+npm ci --quiet --prefix ../../../packages/typescript/lattice-ast-to-css
+npm ci --quiet --prefix ../../../packages/typescript/lattice-transpiler
+npm ci --quiet --prefix ../../../packages/typescript/indexeddb
+npm ci --quiet --prefix ../../../packages/typescript/store
+npm ci --quiet --prefix ../../../packages/typescript/pixel-container
+npm ci --quiet --prefix ../../../packages/typescript/paint-instructions
+npm ci --quiet --prefix ../../../packages/typescript/paint-vm
+npm ci --quiet --prefix ../../../packages/typescript/paint-vm-canvas
+npm ci --quiet --prefix ../../../packages/typescript/ui-components
+npm ci --quiet --prefix ../engram-app
+npm run build --prefix ../engram-app
+npm ci --quiet
+npm run build
+npm test

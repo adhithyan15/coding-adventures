@@ -161,7 +161,11 @@ apply them.
 **R1. Three kinds of text belong to the contract package.**
 
 1. The **contract block**: abstract state M, abstract operations, `inv`, the tier
-   relations and the `pre_` models (VOS01 section 2). It holds **models only**.
+   relations and the `pre_` models (VOS01 section 2). It holds **models only** and
+   must type-check using only declarations in that block. Configuration helpers
+   synthesized by `check-contract` are available to `lemmas.part`, not to this
+   shared block, which `gen-doc` embeds without a configuration preamble. This
+   self-contained check does not type-check the operation-bound tier claims.
 2. One **obligations block** per tier: `safety`, `policy`, `canonical` and `any`.
    Each is a list of whole `claim` declarations, as the contract author wrote
    them.
@@ -831,6 +835,21 @@ SH17 is the structural half of "the ghost face is faithful": the wrapper cannot
 compute anything, so what it forwards is what the production code returns. It
 does not prove the image's *fields* are the abstraction the claims need; `alpha`
 and the `canonical` block do that.
+
+**Configuration getters (VOS-D156).** A crate-root export named
+`vos_ghost_cfg_<key>` is reserved, for any lowercase ASCII key, and is never a
+free-form evidence body. It is nullary and nongeneric, has one explicit return
+type, and returns exactly a spelled associated constant projection
+`<Concrete as Interface>::KEY`: either directly as `u8`, `u16`, `u32`, `u64`
+or `usize`, or inside a same-crate, single-field ghost record `Ret { v: ... }`
+whose declared `v` field and return type are both `Ret`. `KEY` is the uppercase
+spelling of `<key>`. This is deliberately a lexical guarantee: the checker
+does not resolve whether `Concrete` and `Interface` identify the intended
+configuration trait or implementation. Rust typechecking checks access, while
+the configuration pin remains owned by the existing manifest/evidence path.
+An inspected crate-root `pub use` must preserve a reserved getter's exact
+source name; an alias cannot turn a non-getter into a getter or change its key.
+See VOS03 section 4 SH17 for the full accepted grammar and rejected forms.
 
 ### 4.7 The `realises=` key
 
