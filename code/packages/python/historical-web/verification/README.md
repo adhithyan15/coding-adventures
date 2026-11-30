@@ -2,12 +2,16 @@
 
 ## HWEB31 HTTP/1.0 response head
 
-The HWEB31 parser module has SHA-256
-`fd016d27aa059b4432e1ed26539dabd7e5e63b0e61cb0150f6012421f2008688`.
-Pinned offline CPython 3.13.17 `bash -e BUILD` at `bf496f2d29` passed 150
-tests with 99.17% package coverage. The parser has 27/27 statements and 10/10
-branch outcomes covered. Capability analysis and Ruff passed. Fixture coverage
-includes 10 valid, 25 invalid, and 6 type-error rows.
+This receipt is for exact release-tested head
+`604f7dd987f1df98e290f0d5f2d14a00df609d56`, based on verified H30 squash
+`00b125b091edb1ecffef058911e67a7ab6998236`. The HWEB31 parser source SHA-256
+is `fd016d27aa059b4432e1ed26539dabd7e5e63b0e61cb0150f6012421f2008688`.
+
+The rebased native assurance at `21c6b98caa` passed 150 tests with 99.17%
+package coverage. HWEB31 has 27/27 source statements and 10/10 branch outcomes
+covered. Ruff and capability analysis passed. The fixture contains 10 positive,
+25 negative, and 6 type-error rows. An installed-wheel response-head probe
+passed.
 
 The native suite checks 512 raw and 512 constructive properties. A 5,000-case
 status/block matrix combines statuses 100–599 with two valid blocks, producing
@@ -22,33 +26,30 @@ An independent anchored-grammar comparison checked 144,778 bounded response
 heads, of which 105,899 were accepted. Acceptance and exact composed results
 matched in pinned CPython 3.13.17 normal and optimized modes.
 
-The source-pinned composition proof and public API replay passed in normal and
-optimized modes. Run from this package directory with pinned Go and Python
-executables:
+The H28–H31 source-pinned proofs and public API replays passed in normal and
+optimized modes. Run HWEB31 proof from this package directory with pinned Go
+and CPython 3.13.17:
 
 ```sh
 HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_response_head.py
 HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_response_head.py
 ```
 
-The runner pins the HWEB31 parser and its HWEB23 status, HWEB30 block, and
-HWEB29 field-line dependencies. It also checks the public aliases by object
-identity. Its bounded structural model passed 12 fixed and 13 symbolic
-abstract-atom queries, with weakened controls providing SAT witnesses. The
-source-linked API replay checks exact result types, status/block slicing,
-ordering, duplicate fields, raw bytes, malformed boundaries, suffixes, and
-exact input types. These bounded composition checks do not model HTTP body
-framing or prove the parsers without bound.
+HWEB31's structural proof covers 12 fixed traces and 13 symbolic queries,
+with weakened controls that produce SAT witnesses. Its compiled public API
+replay checks 13 cases, including exact result types, first-CRLF slicing,
+status/header order and duplicates, raw bytes, malformed boundaries, suffix
+rejection, and exact input types. These bounded checks do not model entity
+bodies or prove the parsers without bound.
 
-The sparse-tree route check at `8d237612` passed focused fixture-routing and
-vet checks. The full Go suite and `go vet` passed with HWEB31 overlaid on the
-complete HWEB29 checkout. An isolated wheel install also passed a
-byte-preserving response-head probe.
-
-The full-workspace fixture-only discovery plan used a binary built from that
-exact HWEB31 overlay and a scratch Git diff containing only the HWEB31 vector
-path. The top-level route and Linux, Darwin, and Windows overrides each
-selected exactly `python/historical-web`.
+The rebased fixture-route change is `c9ac27c973`. It registers the exact HWEB31
+vector path as a Python historical-web source input and preserves the prior
+consumers and fallback inputs. A pinned uncached Go BUILD passed all 16
+packages, `go vet` passed, and the Windows amd64 driver and test cross-compiled
+on Linux. A true detached fixture-only check used temporary commit
+`18c2d5eda7`, which changed only the HWEB31 vector path. The top-level route
+and Darwin, Linux, and Windows overrides each selected only
+`python/historical-web`; the release branch was restored clean afterward.
 
 Reproduce the Python package suite from this package directory with pinned
 CPython 3.13.17:
@@ -57,13 +58,11 @@ CPython 3.13.17:
 UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
 ```
 
-HWEB31 composes exactly one HWEB23 status line followed by one HWEB30 header
-block. The complete header block includes the required empty CRLF line at EOF.
-Its result is immutable and contains the validated status plus ordered raw
-field records. Verification scope covers composition and exact head closure.
-It does not include an entity body, parse Simple-Response bodies, interpret
-status codes or headers, combine duplicates, or determine message framing.
-The contract is in
+HWEB31 composes one HWEB23 status line and one complete HWEB30 header block,
+including the required empty CRLF line at EOF. The immutable result preserves
+the validated status and ordered raw field records. It does not include an
+entity body, interpret status codes or headers, combine duplicates, or
+calculate message framing. The contract is in
 [`HWEB31-http10-response-head.md`](../../../../specs/HWEB31-http10-response-head.md)
 and follows RFC 1945 §§4.1, 6, and 6.1.
 
