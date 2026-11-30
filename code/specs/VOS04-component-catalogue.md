@@ -1006,6 +1006,14 @@ Re-enumerate file membership and contents before/after positive execution and
 each control. Inventory drift refuses subsequent dispatches. These static path and digest
 checks do not claim race-free loader behavior or compiler authenticity.
 
+Target-tree membership for a Cargo-added runner search entry MUST use canonical,
+drive/anchor-aware containment. An entry on another drive or UNC root is simply
+not inside the target tree; this comparison MUST NOT abort before the separate
+exact pinned-runtime and native-Linux sysroot checks are evaluated. A cross-root
+entry is still refused unless it independently matches one of those existing
+exact pins. This clarifies the existing target-tree-or-exact-pin policy and
+adds no new path, variable, or platform allowance.
+
 On native Linux, Cargo 1.100.0's test runner can append the selected Rustup
 sysroot's `lib` directory to `LD_LIBRARY_PATH`, in addition to the target-tree
 and target-libdir entries. Preserve the existing target-tree and exact native
