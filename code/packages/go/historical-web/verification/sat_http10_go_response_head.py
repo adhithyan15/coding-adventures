@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -224,22 +225,85 @@ def _expect(label: str, formula: CNF, expected: str) -> None:
         raise RuntimeError(f"{label}: got {actual}, expected {expected}")
 
 
-def _status_split_boundary_model(*, overflow_case: bool, weakened: bool) -> CNF:
-    """Finite exact-boundary miter for statusEnd <= len(wire)-2."""
-    maximum = sys.maxsize
-    cases = (
-        (maximum, maximum - 2),  # end+2 == len == MAX
-        (maximum, maximum - 1),  # end+2 == MAX+1, guard rejects
+def _pin_h36_arithmetic() -> type:
+    relative = (
+        "code/packages/go/historical-web/verification/sat_http10_go_header_block.py"
     )
-    formula = CNF()
-    choices = tuple(formula.var() for _ in cases)
-    formula.clause(*choices)
-    for index, left in enumerate(choices):
-        for right in choices[index + 1 :]:
-            formula.clause(-left, -right)
-    formula.clause(choices[1 if overflow_case else 0])
-    if not weakened:
-        formula.clause(-choices[1])
+    committed = subprocess.run(
+        ["git", "show", f"HEAD:{relative}"],
+        cwd=REPO,
+        capture_output=True,
+        check=True,
+    ).stdout
+    current = (PACKAGE / "verification/sat_http10_go_header_block.py").read_bytes()
+    if current != committed:
+        raise RuntimeError(f"{relative} differs from committed HEAD")
+    digest = hashlib.sha256(current).hexdigest()
+    expected = "e9488813a838057a201371700356e0cabf8ed1a0f0221afd0c785bc41898453d"
+    if digest != expected:
+        raise RuntimeError(f"H36 arithmetic helper SHA mismatch: {digest}")
+    helper_path = PACKAGE / "verification/sat_http10_go_header_block.py"
+    module = types.ModuleType("hweb36_checked_go_int")
+    module.__file__ = str(helper_path)
+    sys.modules[module.__name__] = module
+    exec(compile(current, str(helper_path), "exec"), module.__dict__)  # noqa: S102 - source bytes were authenticated above
+    return module._GoIntCNF
+
+
+def _status_split_arithmetic_model(int_width: int, case: str, cnf_type: type) -> CNF:
+    """Bit-blast Go int statusEnd/len relations using the pinned H36 gates."""
+    if int_width not in (32, 64):
+        raise ValueError("Go int width must be 32 or 64 bits")
+    width = int_width - 1
+    maximum = (1 << width) - 1
+    formula = cnf_type()
+    length = [formula.var() for _ in range(width)]
+    status_end = [formula.var() for _ in range(width)]
+    index_is_negative = formula.var()  # bytes.Index miss is represented by -1.
+    len_minus_two, borrow = formula.subtract_two(length)
+    source_guard = formula.and_gate(
+        -index_is_negative, -borrow, formula.leq(status_end, len_minus_two)
+    )
+    split_end, addition_carry = formula.add_two(status_end)
+
+    if case == "guard_blocks_overflow_any_length":
+        formula.clause(source_guard)
+        end_past_length = formula.less_than(length, split_end)
+        formula.clause(formula.or_gate(addition_carry, end_past_length))
+    elif case == "exact_max_boundary":
+        formula.pin(length, maximum)
+        formula.pin(status_end, maximum - 2)
+        formula.clause(source_guard)
+        formula.clause(-addition_carry)
+        formula.pin(split_end, maximum)
+    elif case == "guard_rejects_overflowing_offset":
+        formula.clause(-index_is_negative)
+        formula.pin(length, maximum)
+        formula.pin(status_end, maximum - 1)
+        formula.clause(source_guard)
+    elif case == "weakened_guard_overflow_witness":
+        formula.clause(-index_is_negative)
+        formula.pin(length, maximum)
+        formula.pin(status_end, maximum - 1)
+        formula.clause(addition_carry)
+    elif case == "index_fit_implies_source_guard":
+        formula.clause(-index_is_negative)
+        formula.clause(-addition_carry)
+        formula.clause(formula.leq(split_end, length))
+        formula.clause(-source_guard)
+    elif case == "negative_search_miss_rejected":
+        formula.pin(length, 2)
+        formula.clause(index_is_negative)
+        formula.clause(source_guard)
+    elif case == "weakened_negative_check_witness":
+        formula.pin(length, 2)
+        formula.clause(index_is_negative)
+        weakened_guard = formula.and_gate(
+            -borrow, formula.leq(status_end, len_minus_two)
+        )
+        formula.clause(weakened_guard)
+    else:
+        raise ValueError(case)
     return formula
 
 
@@ -281,25 +345,47 @@ def run() -> None:
     formula.clause(slots[2]["SUFFIX"])
     _expect("suffix-accepting mutant witness", formula, "SAT")
 
-    _expect(
-        "MaxInt status split boundary",
-        _status_split_boundary_model(overflow_case=False, weakened=False),
-        "SAT",
+    int_cnf = _pin_h36_arithmetic()
+    arithmetic_queries = (
+        (
+            "source guard excludes carry or end beyond length for all lengths",
+            "guard_blocks_overflow_any_length",
+            "UNSAT",
+        ),
+        ("exact statusEnd+2 equals MaxInt", "exact_max_boundary", "SAT"),
+        (
+            "source guard rejects synthetic MaxInt overflow offset",
+            "guard_rejects_overflowing_offset",
+            "UNSAT",
+        ),
+        (
+            "weakened subtraction guard overflow witness",
+            "weakened_guard_overflow_witness",
+            "SAT",
+        ),
+        (
+            "successful two-byte Index fit implies source guard",
+            "index_fit_implies_source_guard",
+            "UNSAT",
+        ),
+        ("negative Index miss rejected", "negative_search_miss_rejected", "UNSAT"),
+        (
+            "weakened negative-miss check witness",
+            "weakened_negative_check_witness",
+            "SAT",
+        ),
     )
-    _expect(
-        "status width guard excludes MaxInt+1",
-        _status_split_boundary_model(overflow_case=True, weakened=False),
-        "UNSAT",
-    )
-    _expect(
-        "weakened status width guard admits overflow witness",
-        _status_split_boundary_model(overflow_case=True, weakened=True),
-        "SAT",
-    )
+    for width in (32, 64):
+        for label, query, expected in arithmetic_queries:
+            _expect(
+                f"Go int{width} {label}",
+                _status_split_arithmetic_model(width, query, int_cnf),
+                expected,
+            )
 
     print(f"Exact-source Go composition probe passed {replay_count} checks.")
     print(
-        "Bounded composition SAT passed 9 structural queries and 3 finite MaxInt split-boundary queries with weakened controls."
+        "Bounded SAT passed 9 structural composition queries and 14 checked-int arithmetic queries (7 each at 32 and 64 bits)."
     )
     print(
         "The model treats STATUS and BLOCK as already-validated atoms and uses four structural slots; component grammar is source-probed separately."
