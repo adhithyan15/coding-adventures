@@ -32,6 +32,20 @@
 use coding_adventures_sha256::sha256_hex;
 use pif_writer::{BinderInfo, Expr, Hint, Level, Name, Writer};
 
+/// The reader permits at most 64 imports in one PIF file (VER32 §3.7).
+pub const MAX_LAYER_IMPORTS: usize = 64;
+
+/// Invalid caller-supplied prefix for an appended ADL layer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayerInputError {
+    /// A generated layer cannot start a chain without a base file.
+    MissingBasePrefix,
+    /// One supplied chain member has no bytes to identify.
+    EmptyPrefixFile { index: usize },
+    /// The prefix would exceed the reader's per-file import limit.
+    TooManyImports { count: usize, maximum: usize },
+}
+
 /// A writer with shortcuts for the few PIF terms used in this definition.
 struct Generator {
     writer: Writer,
@@ -101,6 +115,46 @@ pub fn generate_nat(prelude: &[u8], adl_core: &[u8]) -> String {
     nat_beq(&mut g);
     nat_beq_equations(&mut g);
     g.writer.to_text()
+}
+
+/// Return candidate PIF for `adl.int`, importing the caller's complete ordered prefix.
+///
+/// The producer hashes the exact bytes supplied by its caller. It does not
+/// authenticate those bytes or assert that they are the repository's B3 prefix;
+/// the independent PIF reader checks imports against the selected chain.
+pub fn generate_int(base_prefix: &[&[u8]]) -> Result<String, LayerInputError> {
+    let writer = writer_with_prefix(base_prefix, "adl-prelude 0.1")?;
+    let mut g = Generator { writer };
+    int_beq(&mut g);
+    int_beq_equations(&mut g);
+    Ok(g.writer.to_text())
+}
+
+/// Validate the caller's prefix before hashing or emitting any import.
+fn writer_with_prefix(base_prefix: &[&[u8]], profile: &str) -> Result<Writer, LayerInputError> {
+    if base_prefix.is_empty() {
+        return Err(LayerInputError::MissingBasePrefix);
+    }
+    if base_prefix.len() > MAX_LAYER_IMPORTS {
+        return Err(LayerInputError::TooManyImports {
+            count: base_prefix.len(),
+            maximum: MAX_LAYER_IMPORTS,
+        });
+    }
+    for (index, file) in base_prefix.iter().enumerate() {
+        if file.is_empty() {
+            return Err(LayerInputError::EmptyPrefixFile { index });
+        }
+    }
+
+    let mut writer = Writer::new("native", profile).expect("valid generated PIF profile");
+    for file in base_prefix {
+        let digest = sha256_hex(file);
+        writer
+            .import(&digest)
+            .expect("SHA-256 always has the canonical lowercase PIF spelling");
+    }
+    Ok(writer)
 }
 
 /// Define recursive equality by structural recursion over the first Nat.
@@ -225,6 +279,115 @@ fn theorem(g: &mut Generator, dotted: &str, ty: Expr, proof: Expr) {
     g.writer
         .theorem(name, &[], ty, proof)
         .expect("the Nat equality constructor equation is a kernel proof");
+}
+
+/// Define signed equality by recursing over both constructor tags.
+fn int_beq(g: &mut Generator) {
+    let nat = g.constant("Nat", &[]);
+    let int = g.constant("Int", &[]);
+    let bool_type = g.constant("Bool", &[]);
+    let false_value = g.constant("Bool.false", &[]);
+    let nat_beq = g.constant("Adl.Nat.beq", &[]);
+    let rec_level = g.writer.level_succ(Level::ZERO);
+
+    let inner_motive = {
+        let result = g.constant("Bool", &[]);
+        g.lam("_", int, result)
+    };
+    // `right` is already in the surrounding lambda scope, so the motive for
+    // recursion on `left` returns Bool directly at that fixed right operand.
+    let outer_motive = g.lam("_", int, bool_type);
+
+    // For a nonnegative left value, compare nonnegative right payloads with
+    // Nat.beq; a negative right constructor cannot equal it.
+    let inner_of_nat = {
+        let left_nat = g.var(1);
+        let right_nat = g.var(0);
+        let result = g.app(nat_beq, &[left_nat, right_nat]);
+        g.lam("right_nat", nat, result)
+    };
+    let inner_neg_succ = g.lam("right_nat", nat, false_value);
+    let right_int = g.var(1);
+    let inner_rec = g.constant("Int.rec", std::slice::from_ref(&rec_level));
+    let result_for_of_nat = g.app(
+        inner_rec,
+        &[inner_motive, inner_of_nat, inner_neg_succ, right_int],
+    );
+    let left_of_nat = g.lam("left_nat", nat, result_for_of_nat);
+
+    // For a negative left value, the symmetric mixed row is false and equal
+    // negative constructors compare their Nat payloads.
+    let inner_of_nat = g.lam("right_nat", nat, false_value);
+    let inner_neg_succ = {
+        let left_nat = g.var(1);
+        let right_nat = g.var(0);
+        let result = g.app(nat_beq, &[left_nat, right_nat]);
+        g.lam("right_nat", nat, result)
+    };
+    let right_int = g.var(1);
+    let inner_rec = g.constant("Int.rec", std::slice::from_ref(&rec_level));
+    let result_for_neg_succ = g.app(
+        inner_rec,
+        &[inner_motive, inner_of_nat, inner_neg_succ, right_int],
+    );
+    let left_neg_succ = g.lam("left_nat", nat, result_for_neg_succ);
+
+    let left_int = g.var(1);
+    let outer_rec = g.constant("Int.rec", std::slice::from_ref(&rec_level));
+    let result = g.app(
+        outer_rec,
+        &[outer_motive, left_of_nat, left_neg_succ, left_int],
+    );
+    let value = g.lam("right", int, result);
+    let value = g.lam("left", int, value);
+    let right_type = g.pi("right", int, bool_type);
+    let ty = g.pi("left", int, right_type);
+    let name = g.name("Adl.Int.beq");
+    g.writer
+        .definition(name, &[], ty, value, Hint::Regular(1))
+        .expect("Adl.Int.beq is structurally recursive over Int");
+}
+
+/// State the four constructor reductions as universal kernel-checked theorems.
+fn int_beq_equations(g: &mut Generator) {
+    let nat = g.constant("Nat", &[]);
+    let bool_type = g.constant("Bool", &[]);
+    let of_nat = g.constant("Int.ofNat", &[]);
+    let neg_succ = g.constant("Int.negSucc", &[]);
+    let false_value = g.constant("Bool.false", &[]);
+    let nat_beq = g.constant("Adl.Nat.beq", &[]);
+    let int_beq = g.constant("Adl.Int.beq", &[]);
+    let eq_level = g.writer.level_succ(Level::ZERO);
+    let eq = g.constant("Eq", std::slice::from_ref(&eq_level));
+    let refl = g.constant("Eq.refl", std::slice::from_ref(&eq_level));
+
+    for (name, left_constructor, right_constructor, compare_nats) in [
+        ("Adl.Int.beq_ofNat_ofNat", of_nat, of_nat, true),
+        ("Adl.Int.beq_ofNat_negSucc", of_nat, neg_succ, false),
+        ("Adl.Int.beq_negSucc_ofNat", neg_succ, of_nat, false),
+        ("Adl.Int.beq_negSucc_negSucc", neg_succ, neg_succ, true),
+    ] {
+        let left_nat = g.var(1);
+        let right_nat = g.var(0);
+        let left = g.app(left_constructor, &[left_nat]);
+        let right = g.app(right_constructor, &[right_nat]);
+        let lhs = g.app(int_beq, &[left, right]);
+        let rhs = if compare_nats {
+            g.app(nat_beq, &[left_nat, right_nat])
+        } else {
+            false_value
+        };
+        let body_type = g.app(eq, &[bool_type, lhs, rhs]);
+        let right_binder = g.pi("right_nat", nat, body_type);
+        let ty = g.pi("left_nat", nat, right_binder);
+        let proof = g.app(refl, &[bool_type, rhs]);
+        let proof = g.lam("right_nat", nat, proof);
+        let proof = g.lam("left_nat", nat, proof);
+        let theorem = g.name(name);
+        g.writer
+            .theorem(theorem, &[], ty, proof)
+            .expect("Int.beq constructor equations reduce definitionally");
+    }
 }
 
 /// Define the polymorphic conditional using the kernel-derived `Bool.rec`.

@@ -6,6 +6,12 @@ This crate generates the initial ordered ADL core files as canonical PIF text.
 four constructor equations as kernel-checked theorems. The latter does not
 claim universal `Adl.Nat.beq_spec` reflection.
 
+`generate_int` produces an in-memory candidate for `Adl.Int.beq` and its four
+constructor equations from one to 64 nonempty caller-supplied prefix files.
+It imports those exact bytes in order; the caller and ordinary PIF reader
+select and verify the chain. This preparation adds no committed Int fixture or
+CLI mode and does not claim universal `Adl.Int.beq_spec` reflection.
+
 Each generator accepts the exact bytes of the preceding prefix files and hashes
 them into ordered imports. The repository CLI retains its one-path mode for
 `adl.core`; `--nat` takes both the PIF prelude and `adl-core.pif` paths. The
