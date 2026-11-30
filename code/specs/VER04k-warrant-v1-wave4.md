@@ -1633,9 +1633,9 @@ Two adapter rules carry the soundness of the design:
   Existing panic, hard-cap, cap-latch, timeout, and lost-worker behavior stays
   in force. A hard-cap trip opens the worker scope (`W = 1`) but does not yield
   a valid finalized peak (`H = 0`); its attempted allocation size remains in
-  the existing cap diagnostic and MUST NOT be reported as `max_peak`. A
-  Hard-cap trips, per-point latched refusals, and process worker/held-byte
-  admission refusals are all `allocation-cap` failures. A hard-cap trip has
+  the existing cap diagnostic and MUST NOT be reported as `max_peak`. Hard-cap
+  trips, per-point latched refusals, and process worker/held-byte admission
+  refusals are all `allocation-cap` failures. A hard-cap trip has
   `W = 1, H = 0`; latched and process-admission refusals have `W = H = 0`. A
   host-conversion failure can also have `W = H = 0`. An export panic can have
   `C = 0` and `H = 1`. The existing non-Clone result/drop-glue refusal is the
