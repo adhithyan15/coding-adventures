@@ -61,20 +61,35 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
 		t.Fatalf("HTML 2.0 paragraphs selection = %v, err %v; want Python and Go", selected, err)
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
-		t.Fatalf("HTTP/1.0 request-line selection = %v, err %v; want Python only", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 request-line selection = %v, err %v; want Python and Go", selected, err)
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
-		t.Fatalf("HTTP/1.0 status-line selection = %v, err %v; want Python only", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 request-line selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("Python-only HTTP/1.0 request-line selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 request-line consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages[:1], "all"); err == nil {
+		t.Fatal("missing Python HTTP/1.0 request-line consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 status-line selection = %v, err %v; want Python and Go", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only status-line selection = %v, err %v", selected, err)
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "go"); err != nil || len(selected) != 0 {
-		t.Fatalf("Go status-line selection = %v, err %v; want none", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only status-line selection = %v, err %v", selected, err)
 	}
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Python status-line consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages[:1], "all"); err == nil {
+		t.Fatal("missing Go status-line consumer must fail closed")
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
 		t.Fatalf("HTML 2.0 lists selection = %v, err %v; want Python and Go", selected, err)

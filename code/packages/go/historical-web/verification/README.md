@@ -184,3 +184,126 @@ in the original input, including after CRLF and multibyte UTF-8 source. For
 valid UTF-8 inputs, the Go parser matches Python HWEB26 tree semantics on the
 bounded parity corpus and shared vectors at
 [`historical-web-html2-lists-v1/vectors.json`](../../../../specs/fixtures/historical-web-html2-lists-v1/vectors.json).
+
+## HWEB33 HTTP/1.0 request line
+
+The parser source is commit `3bbf97d29`, SHA-256
+`6de56080d9ff01f23cae345ed41ba0780e42e53f16db51cd10a36a6d98943fae`.
+An independent scratch comparison checked 214,787 wire cases against Python
+HWEB08. It accepted 14,176 inputs and matched Go parsing and encoding on each
+accepted wire. It also confirmed that parsed strings remain unchanged after
+the caller mutates the original byte slice. This scratch checker was not
+committed.
+
+Pinned Go 1.26.1 `BUILD`, race tests, and `go vet` passed. Package coverage was
+96.9%. Every parser and validation function had 100% coverage. Encoding had
+91.7% coverage, with only the defensive `MaxInt` capacity-overflow guard
+unexecuted. Fixture coverage includes 4 accepted and 17 invalid wires, 8
+invalid methods, and 12 invalid targets.
+
+Reproduce from this package directory with pinned Go 1.26.1 on `PATH`:
+
+```sh
+bash -e BUILD
+```
+
+Finite native checks covered 65,536 target-byte pairs, of which 4,356 were
+valid, and 68,352 method-byte cases. The suite checked 2,048 version-byte and
+1,024 framing-byte mutations, two 512-case generated properties, copy
+ownership, and atomic errors. The package parity runner compared 69,150 cases
+against HWEB08 and an independent byte oracle. The two HWEB33 coverage-guided
+fuzz targets each ran 2,500 iterations. Four existing fuzz targets also ran
+their 2,500-iteration budgets. Windows amd64 cross-compilation passed. This
+was a cross-compile check, not a native Windows run.
+
+The full Go overlay and `go vet` passed on the complete HWEB29 checkout. The
+fixture-only route at `56754530c7` selected both Python and Go historical-web
+packages on Linux, macOS, and Windows.
+
+The source-coupled proof and exact-helper runner passed in normal and optimized
+Python modes with the pinned Go CDCL bridge. Run from this package directory:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_request_line.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_request_line.py
+```
+
+The runner verifies source SHA-256
+`6de56080d9ff01f23cae345ed41ba0780e42e53f16db51cd10a36a6d98943fae`. Its
+isolated same-package Go probe passed 610,722 exact checks. This includes all
+475,254 uppercase method words of lengths one through four and target-byte
+domains through two suffix octets. The bounded SAT model passed nine canonical
+method/target-width layouts, 16 framing and guard controls, and six `MaxInt`
+capacity-boundary queries for method widths three and four. Weakened controls
+provide SAT witnesses. The proof is finite and allocation-guard scoped. It
+does not establish arbitrary-length parser equivalence.
+
+HWEB33 parses and encodes one exact HTTP/1.0 request line. The method is
+`GET`, `HEAD`, or `POST`. The target is a nonempty absolute path over the
+profile's restricted ASCII alphabet. The grammar requires single spaces and
+terminal CRLF. Parsed strings own their contents independently of the input
+slice, and encoding returns fresh bytes. Invalid inputs return the stable
+`ErrInvalidHTTP10RequestLine` sentinel. The contract and shared vectors are
+[`HWEB33`](../../../../specs/HWEB33-http10-request-line-go.md) and
+[`historical-web-http10-request-line-v1`](../../../../specs/fixtures/historical-web-http10-request-line-v1/vectors.json).
+This line-only profile follows RFC 1945 §5.1 and does not parse headers or
+bodies. The source-level proof checks finite method, target, framing, and
+capacity-guard domains only.
+
+## HWEB34 HTTP/1.0 status line
+
+The HWEB34 parser source is commit `cefa0ffa`, SHA-256
+`8f45680bafd78aa51568dd6045e3e18ebca7fcf26453308cd3b2e2aa2e480e35`.
+Pinned Go 1.26.1 `BUILD`, race tests, and `go vet` passed. Package coverage was
+96.9%. Validation and parsing had 100% coverage. Encoding had 92.3%, with only
+the defensive `MaxInt` capacity guard unexecuted. The shared fixture contains
+14 accepted, 22 invalid-wire, 6 invalid-status, and 7 invalid-reason rows.
+
+Reproduce from this package directory with pinned Go 1.26.1 on `PATH`:
+
+```sh
+bash -e BUILD
+```
+
+Finite native checks cover all 1,000 three-digit status spellings, 65,793
+reason byte strings of lengths zero through two, 3,840 structural-octet
+mutations, 262,144 adjacent-byte seam pairs, truncation and suffix cases, and
+two generated 512-case properties. Stress coverage includes a 65,536-byte
+reason. The two HWEB34 coverage-guided fuzz targets each ran 2,500 iterations.
+Windows amd64 cross-compilation passed.
+
+The package parity runner compared 70,669 lines against Python HWEB23 and an
+independent byte oracle. A separate independent comparison checked 147,618
+cross-language inputs, with 105,935 accepted, and confirmed output ownership.
+The full Go suite and vet also passed on the complete HWEB33 overlay. The
+projected fixture-only Python and Go route selected exactly the historical-web
+packages on Linux, macOS, and Windows.
+
+The source-coupled proof and exact-helper runner passed in normal and optimized
+Python modes with the pinned Go CDCL bridge. Run from this package directory:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_status_line.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_status_line.py
+```
+
+The runner pins parser source SHA-256
+`8f45680bafd78aa51568dd6045e3e18ebca7fcf26453308cd3b2e2aa2e480e35`. Its
+isolated same-package Go probe passed 3,034 checks, including all 1,000
+three-digit status spellings and all 256 reason octets across helper and public
+API representations. The Go CDCL models passed 18 status-line framing queries,
+numeric range, narrowing and minimum-width controls, plus three `MaxInt`
+reason-capacity boundary queries with weakened controls.
+
+These checks cover finite code, reason-octet, framing, and allocation-boundary
+domains. They do not establish arbitrary-length parser or encoder equivalence.
+
+HWEB34 parses and encodes one exact HTTP/1.0 status line. It requires the
+`HTTP/1.0` version spelling, one status/reason separator even for an empty
+reason, three ASCII digits in the 100–599 range, and terminal CRLF. Reason
+bytes preserve HT and `0x20`–`0xff` except DEL. Parsing returns a detached Go
+string and encoding produces fresh bytes. The shared reference vectors and
+contract are
+[`HWEB34`](../../../../specs/HWEB34-http10-status-line-go.md) and
+[`historical-web-http10-status-line-v1`](../../../../specs/fixtures/historical-web-http10-status-line-v1/vectors.json).
+The profile follows RFC 1945 §§2.2 and 6.1–6.1.1.

@@ -5278,6 +5278,33 @@ jobs:
         with:
           name: build-plan
 
+      # The reader observer is a default-off, development-only lean-kernel
+      # feature. Windows Rust-only PR builds are intentionally skipped, so run
+      # both the ordinary and observed reader suites on Linux when the package
+      # is selected. Full builds run this only on shard zero.
+      - name: Test lean-kernel reader observer on Linux
+        if: needs.detect.outputs.needs_rust == 'true' && runner.os == 'Linux' && (matrix.shard_index == -1 || matrix.shard_index == 0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover \
+            -s code/packages/rust/lean-kernel/tools \
+            -p 'test_reader_observer_ci_selector.py'
+          run_tests="$(python3 code/packages/rust/lean-kernel/tools/reader_observer_ci_selector.py build-plan.json)"
+          case "$run_tests" in
+            true)
+              cargo test --locked --manifest-path code/packages/rust/Cargo.toml -p lean-kernel
+              cargo test --locked --manifest-path code/packages/rust/Cargo.toml -p lean-kernel --features pif-test-observer
+              ;;
+            false)
+              echo "Skipping lean-kernel reader observer tests; rust/lean-kernel is not affected."
+              ;;
+            *)
+              echo "::error::reader-observer selector returned unexpected output: $run_tests" >&2
+              exit 2
+              ;;
+          esac
+
       # code/scripts is a repository-wide input, not a package path, so BUILD
       # selection never runs the warrant-grammar consumer on Windows. Its
       # Windows BUILD owns this direct negctl unit suite; run it here when the

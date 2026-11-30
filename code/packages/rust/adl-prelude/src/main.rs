@@ -7,21 +7,42 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const MAX_PIF_INPUT_BYTES: u64 = 64 << 20;
+const USAGE: &str =
+    "usage: adl-prelude <preceding-pif-file> | adl-prelude --nat <prelude.pif> <adl-core.pif>";
 
 fn main() -> ExitCode {
-    let Some(path) = env::args_os().nth(1) else {
-        eprintln!("usage: adl-prelude <preceding-pif-file>");
-        return ExitCode::from(2);
-    };
-    let bytes = match read_pif_input(Path::new(&path)) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            eprintln!("preceding PIF file must be a regular file no larger than 64 MiB");
-            return ExitCode::from(2);
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match generate_from_args(&args) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
         }
-    };
-    print!("{}", adl_prelude::generate(&bytes));
-    ExitCode::SUCCESS
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn generate_from_args(args: &[std::ffi::OsString]) -> Result<String, &'static str> {
+    match args {
+        // The Nat mode name is reserved only when it is a bare token. Explicit
+        // paths such as `./--nat` still select the legacy one-file generator.
+        [mode] if mode == "--nat" => Err(USAGE),
+        [path] => {
+            let bytes = read_pif_input(Path::new(path))
+                .map_err(|_| "preceding PIF file must be a regular file no larger than 64 MiB")?;
+            Ok(adl_prelude::generate(&bytes))
+        }
+        [mode, prelude_path, core_path] if mode == "--nat" => {
+            let prelude = read_pif_input(Path::new(prelude_path))
+                .map_err(|_| "PIF prelude must be a regular file no larger than 64 MiB")?;
+            let core = read_pif_input(Path::new(core_path))
+                .map_err(|_| "ADL core must be a regular file no larger than 64 MiB")?;
+            Ok(adl_prelude::generate_nat(&prelude, &core))
+        }
+        _ => Err(USAGE),
+    }
 }
 
 fn read_pif_input(path: &Path) -> io::Result<Vec<u8>> {
@@ -53,7 +74,7 @@ fn read_pif_input(path: &Path) -> io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_pif_input, MAX_PIF_INPUT_BYTES};
+    use super::{generate_from_args, read_pif_input, MAX_PIF_INPUT_BYTES};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -92,5 +113,37 @@ mod tests {
         fs::create_dir(&path).unwrap();
         assert!(read_pif_input(&path).is_err());
         fs::remove_dir(path).unwrap();
+    }
+
+    #[test]
+    fn legacy_one_path_cli_still_generates_adl_core() {
+        let path = temp_path("legacy");
+        let input = b"prior layer";
+        fs::write(&path, input).unwrap();
+        let text = generate_from_args(&[path.as_os_str().to_owned()]).unwrap();
+        assert_eq!(text, adl_prelude::generate(input));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn nat_cli_requires_and_reads_both_prior_files() {
+        let prelude_path = temp_path("nat-prelude");
+        let core_path = temp_path("nat-core");
+        let prelude = b"pif prelude";
+        let core = b"adl core";
+        fs::write(&prelude_path, prelude).unwrap();
+        fs::write(&core_path, core).unwrap();
+        let args = [
+            "--nat".into(),
+            prelude_path.as_os_str().to_owned(),
+            core_path.as_os_str().to_owned(),
+        ];
+        let text = generate_from_args(&args).unwrap();
+        assert_eq!(text, adl_prelude::generate_nat(prelude, core));
+        assert!(
+            generate_from_args(&["--nat".into(), prelude_path.as_os_str().to_owned()]).is_err()
+        );
+        fs::remove_file(prelude_path).unwrap();
+        fs::remove_file(core_path).unwrap();
     }
 }
