@@ -30,7 +30,8 @@ fn initializer_selector_absent_is_reported_from_actual_execution() {
             include_str!("fixtures/b2_roles.warrant"),
             include_str!("fixtures/b2_init_absent.bindings"),
             include_bytes!("support/b2_roles_subject.rs"),
-        ),
+        )
+        .with_capability_module(include_bytes!("fixtures/b2_roles_capabilities.rs")),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,
