@@ -2,7 +2,7 @@
 //! harnesses each install one process-global observer allocator, so each
 //! including test target contains one harness and one runner.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use coding_adventures_test_bootstrap::run::{Options, Outcome, Suite, Summary};
 
@@ -13,10 +13,14 @@ pub struct Run {
     pub manifest_path: PathBuf,
 }
 
-fn manifest_path(module: &str) -> PathBuf {
+fn canonical_temp_dir() -> PathBuf {
     std::env::temp_dir()
         .canonicalize()
         .expect("canonical temporary directory")
+}
+
+fn manifest_path(temp_root: &Path, module: &str) -> PathBuf {
+    temp_root
         .join("vos-d005b1-fixtures")
         .join(module)
         .join("evidence/test-manifest.json")
@@ -83,7 +87,7 @@ pub fn prepare_fixture_package(
     bindings: &str,
     subject_source: &[u8],
 ) -> PathBuf {
-    let root = std::env::temp_dir()
+    let root = canonical_temp_dir()
         .join("vos-d005b1-packages")
         .join(module);
     let _ = std::fs::remove_dir_all(&root);
@@ -173,7 +177,8 @@ pub fn run_filtered_suite(
     set_source_digest: impl FnOnce(&str),
     build: impl FnOnce() -> Suite,
 ) -> Run {
-    let path = manifest_path(module);
+    let temp_root = canonical_temp_dir();
+    let path = manifest_path(&temp_root, module);
     let _ = std::fs::remove_file(&path);
     std::env::remove_var("WARRANT_EVIDENCE_FAULT");
     std::env::remove_var("WARRANT_EVIDENCE_ATTACK");
@@ -183,7 +188,7 @@ pub fn run_filtered_suite(
     // A filtered diagnostic still needs a valid per-suite provenance ticket.
     // The isolated source tree contains the exact subject bytes compiled into
     // this integration-test binary; it is never published as accepted evidence.
-    let source_dir = std::env::temp_dir()
+    let source_dir = temp_root
         .join("vos-d005b1-filtered-src")
         .join(module)
         .join("src");
