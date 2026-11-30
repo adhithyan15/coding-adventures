@@ -515,7 +515,9 @@ HWEB_GO=/path/to/pinned/go/bin/go GOTOOLCHAIN=local python3 -O verification/sat_
 The verifier pins the parser at the source SHA above. Its exact-source Go
 probe passed 797 checks, including all ten final digits
 after `q = floor(MaxInt64 / 10)`. It accepts digits 0–7 at that accumulator
-and rejects 8–9, including `MaxInt64 + 1`.
+and rejects 8–9, including `MaxInt64 + 1`. The verifier separately checks
+that `MaxInt64 % 10` is 7 and that the source division threshold is `q` for
+digits 0–7 and `q−1` for digits 8–9.
 
 The SAT checks comprise nine byte-class queries, seven boundary and table
 queries, and two full-width arithmetic miter queries. The finite table
@@ -527,8 +529,9 @@ digit constrained to 0–9. It compares the source threshold with a 67-bit
 `10A + digit` calculation. Since `MaxInt64 = 10q + 7`, the accepted threshold
 is `A < q` or `A = q` with `digit ≤ 7`. The mismatch query is UNSAT, while a
 control that omits the final-digit condition is SAT. This covers one
-accumulator update. Native and independent parser runs separately exercise
-long leading-zero and overflow strings.
+accumulator update. Its DIMACS input has 641 variables, 1,913 clauses, and
+24,997 bytes, within the bridge's 64 KiB input bound. Native and independent
+parser runs separately exercise long leading-zero and overflow strings.
 
 The full pinned Go overlay and `go vet` passed across 16 packages. The
 fixture-only route selected both `go/historical-web` and

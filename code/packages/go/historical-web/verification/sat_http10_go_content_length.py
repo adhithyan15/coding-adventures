@@ -430,6 +430,11 @@ def _expect(label: str, formula: CNF, expected: str) -> None:
 
 def run() -> None:
     replay_count = _source_probe()
+    expected_thresholds = (QUOTIENT,) * 8 + (QUOTIENT - 1,) * 2
+    source_thresholds = tuple((MAX_INT64 - digit) // 10 for digit in range(10))
+    if REMAINDER != 7 or source_thresholds != expected_thresholds:
+        raise RuntimeError("MaxInt64 quotient/remainder threshold table changed")
+
     byte_queries = (
         ("ASCII digit accepted", _byte_model(ord("8"), DIGITS), "SAT"),
         ("letter rejected as digit", _byte_model(ord("A"), DIGITS), "UNSAT"),
@@ -455,6 +460,12 @@ def run() -> None:
     )
     for label, formula, expected in byte_queries:
         _expect(label, formula, expected)
+
+    full_width_model = _overflow_bitvector_model()
+    weakened_full_width_model = _overflow_bitvector_model(weakened_guard=True)
+    full_width_dimacs_bytes = len(full_width_model.dimacs().encode())
+    if full_width_dimacs_bytes > 64 * 1024:
+        raise RuntimeError("full-width miter exceeds the Go bridge's 64 KiB limit")
 
     arithmetic_queries = (
         ("exact MAX final digit", _overflow_model(QUOTIENT, REMAINDER), "SAT"),
@@ -486,12 +497,12 @@ def run() -> None:
         ),
         (
             "full-width guard/math mismatch",
-            _overflow_bitvector_model(),
+            full_width_model,
             "UNSAT",
         ),
         (
             "weakened full-width guard witness",
-            _overflow_bitvector_model(weakened_guard=True),
+            weakened_full_width_model,
             "SAT",
         ),
     )
@@ -502,10 +513,18 @@ def run() -> None:
         f"Exact-source Go replay passed {replay_count} checks, including 256 octets in single, outer, and interior positions."
     )
     print(
+        "The source division threshold matched q for digits 0–7 and q−1 for digits 8–9."
+    )
+    print(
         "Bounded SAT passed 9 byte-class and 7 boundary/table arithmetic queries plus 2 full-width arithmetic miter queries."
     )
     print(
         "The table miter covers q−1, q, q+1 and ten digits. The full-width miter covers one accumulator update; long-string behavior remains finite execution evidence."
+    )
+    print(
+        "The full-width miter has "
+        f"{full_width_model.count} variables, {len(full_width_model.clauses)} clauses, "
+        f"and {full_width_dimacs_bytes} DIMACS bytes."
     )
 
 
