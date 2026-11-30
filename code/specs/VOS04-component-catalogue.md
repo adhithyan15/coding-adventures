@@ -934,11 +934,12 @@ single plan, no bailout and complete in-order point sequence) still apply.
 **Exact prebuilt supervision (VOS-D174; first slice).** For `vos-sched-fp-bitmap`
 only, Linux `BUILD` and Windows `BUILD_windows` run the existing `ghost` full
 positive invocation once, then its 17 generated controls serially against the
-exact test executable Cargo launched. The positive run and all controls occupy
-the same single BUILD command line and existing 90-minute timer. There is no
-`--no-run`, second build, extra build timer, or extension of the existing
-1200-second negative-control timeout. The normal Linux coverage line remains
-outside this orchestration and `check-component` remains the final BUILD line.
+exact test executable Cargo launched. The native Linux/Windows clear, positive run, controls, Linux coverage where
+applicable, and final `check-component` run inside one D174 owner process and
+the existing single 90-minute BUILD-line timer. Each control retains the
+existing 1200-second timeout; no `--no-run`, second build, extra timer, or
+budget extension is allowed. Darwin keeps its prior separate command sequence,
+including its conditional Linux-only coverage behavior; unsupported hosts refuse.
 On Darwin, the generated Unix BUILD explicitly keeps the previous positive Cargo
 command and its 17 existing D165 Cargo/negctl controls; they keep their existing
 acceptance and deadlines. The exact prebuilt runner is scoped to native Linux
@@ -979,19 +980,20 @@ first two as invocation facts and measure the latter two locally. Exactly one
 matching artifact event, one successful `build-finished` event, and one runner
 invocation are allowed.
 
-The private nonce-bound receipt contains the exact invocation and artifact
-event, approved environment, source/config inventory digest and its file/byte
-counts, and positive-manifest identity. It is run-scoped and no larger than
-64 KiB. The executable is checked as a regular, non-symlink/non-reparse file
-contained beneath the resolved target directory, with every existing parent
-component checked without following links. Verify length and SHA-256 after the
-artifact event and immediately before and after the positive run and each
-negative dispatch. The source/config inventory covers the Warrant spec, raw
+The live owner keeps an in-memory nonce-bound run context containing the exact
+invocation and artifact event, approved environment, source/config inventory
+digest and its file/byte counts, and positive-manifest identity. No reusable
+receipt is written to a package path or consumed by another BUILD line. The
+executable is checked as a regular, non-symlink/non-reparse file beneath the
+resolved target directory; inspect every parent component without following
+links. Verify length and SHA-256 after the artifact event and immediately
+before and after the positive run and each negative dispatch. The source/config inventory covers the Warrant spec, raw
 bindings, generated harness, test shim, Rust source, Cargo manifest/config and
 other pinned component inputs; it excludes the expected output manifest,
-build output, receipt and temporary captures. Inventory drift refuses all
-subsequent controls. These static path and digest checks do not claim race-free
-loader behavior or compiler authenticity.
+build output, stable external lease metadata, and temporary captures.
+Re-enumerate file membership and contents before/after positive execution and
+each control. Inventory drift refuses subsequent dispatches. These static path and digest
+checks do not claim race-free loader behavior or compiler authenticity.
 
 Immediately before the positive run, preserve the existing safe
 `clear-evidence .` command and require `evidence/test-manifest.json` to be
@@ -1006,10 +1008,27 @@ its bytes and identity through the final `check-component`, which independently
 checks current pins. If Cargo, runner, TAP or manifest validation fails, no
 negative control is dispatched.
 
+Before any preflight, establish one absolute 90-minute deadline. Before safe
+clear, acquire a nonblocking package lease in a private child directory under
+the trusted repository's common Git metadata, outside the component package.
+Resolve normal and linked worktrees from the trusted root; reject Git directory
+overrides and unsafe/unavailable metadata. Use a canonical alias-invariant
+package key and a stable no-follow, non-hardlinked regular lock file; verify
+directory/file ownership and permissions, never truncate, replace, or unlink it,
+and refuse unknown state. On POSIX, fsync state transitions; on Windows, lock a
+fixed byte and keep state separate. Set durable `DIRTY` before clear or any
+other evidence-mutating child. An orderly success or failure may restore
+`IDLE` only after every launched process tree is confirmed quiescent and no
+dispatch can follow. Success also requires all gates and manifest/source checks,
+including immediately before and after Linux coverage and final CC08.
+Interrupted or inconclusive teardown leaves `DIRTY`; later owners refuse before
+clear and do not use PID/time recovery. The lease remains held through CC08,
+which is last; no package receipt or cross-run receipt cache exists.
+
 Each negative run invokes `warrant_negctl.py --exact-generated` with the
 captured executable directly, package-root cwd, the exact plan fault/filter/
 attack and expected positive registered ID, and `WARRANT_EVIDENCE_OUT` unset.
-No Cargo process or package lock is involved in this interval. A control passes
+No Cargo process runs inside an individual control. A control passes
 only on the exact expected registered failure, a complete valid TAP plan and
 point sequence, no TODO/SKIP/bailout/signal/exception, no child left after
 cleanup, and the normal TF01 exit status 1. `test-bootstrap` uses exit 1 for
@@ -1017,9 +1036,10 @@ failed outcomes or bailout, exit 2 for invalid arguments or generated-run
 setup, and exit 0 for all-pass; every other status fails. Timeout expiration
 always fails even if the expected TAP point appeared. Process-tree cleanup may
 use a bounded post-deadline grace period but cannot convert an expired run to a
-pass. The unchanged 1200-second deadline includes receipt/source/executable
-verification, launch, wait, TAP/exit checks and cleanup. All positive and
-negative work remains inside the single existing 90-minute BUILD timer.
+pass. The unchanged 1200-second deadline includes in-memory context, source and
+executable verification, launch, wait, TAP/exit checks and cleanup. All positive, negative, Linux coverage, and final CC08 work remains inside the
+single existing 90-minute BUILD timer on native Linux/Windows.
+Darwin retains the existing separate command sequence.
 
 `--exact-generated` does not change generic `warrant_negctl.py` callers. Before
 whole-stream/list construction or generic-judge handoff, exact mode checks raw
