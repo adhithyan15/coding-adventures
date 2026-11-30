@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- Add the HTTP/1.0 response-head profile composed from the strict status-line
+  and ordered header-block APIs.
+
+## 0.8.0
+
+- Add the HTTP/1.0 header-block profile with ordered, separate raw field lines
+  and a required final empty line.
+
 ## 0.7.0
 
 - Add the byte-preserving HTTP/1.0 single header field-line profile from RFC
