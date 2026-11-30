@@ -1,5 +1,6 @@
-//! Filtered diagnostic fixture proves one wrapper invocation becomes one real
-//! subject call. Filtered runs deliberately produce no accepted manifest.
+//! Filtered diagnostics prove one wrapper invocation becomes one real subject
+//! call. Each scenario runs in a fresh process because a telemetry ticket is
+//! single-use; filtered runs deliberately produce no accepted manifest.
 
 #[allow(dead_code, unused_variables, unused_parens, unused_mut, clippy::all)]
 mod harness {
@@ -7,6 +8,10 @@ mod harness {
         include!("support/b1_tuple_subject.rs");
     }
     include!("generated/b1_tuple_evidence.rs");
+
+    pub fn set_fixture_source_digest(digest: &str) {
+        mixed_set_source_digest_for_next_suite(digest);
+    }
 }
 
 #[path = "support/b1_runner.rs"]
@@ -14,96 +19,111 @@ mod harness {
 mod runner;
 
 use harness::Fault;
-use std::sync::{Mutex, MutexGuard};
+use std::process::Command;
 
-static ENVIRONMENT_AND_COUNTERS: Mutex<()> = Mutex::new(());
+fn run_child(case: &str) {
+    let status = Command::new(std::env::current_exe().expect("test binary path"))
+        .args(["--exact", "native_scenario_child", "--nocapture"])
+        .env("B1_NATIVE_SCENARIO", case)
+        .status()
+        .expect("launch isolated telemetry scenario");
+    assert!(
+        status.success(),
+        "isolated {case} scenario failed: {status}"
+    );
+}
 
-fn serialized() -> MutexGuard<'static, ()> {
-    ENVIRONMENT_AND_COUNTERS
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
+#[test]
+fn native_scenario_child() {
+    let Ok(case) = std::env::var("B1_NATIVE_SCENARIO") else {
+        return;
+    };
+    match case.as_str() {
+        "step" => {
+            harness::b1_tuple_subject::STEP_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+            let run = runner::run_filtered_suite(
+                "step_honest",
+                "b1_tuple_native_step",
+                include_bytes!("support/b1_tuple_subject.rs"),
+                harness::set_fixture_source_digest,
+                || harness::build_suite(Fault::None),
+            );
+            assert_eq!(run.outcomes.len(), 1);
+            assert!(run.outcomes[0].passed());
+            assert!(run.manifest.is_empty());
+            assert_eq!(
+                harness::b1_tuple_subject::STEP_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                1
+            );
+        }
+        "refusal" => {
+            harness::b1_tuple_subject::RAW_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+            let run = runner::run_filtered_suite(
+                "raw_dropglue_nonclone_is_refused",
+                "b1_tuple_native_refusal",
+                include_bytes!("support/b1_tuple_subject.rs"),
+                harness::set_fixture_source_digest,
+                || harness::build_suite(Fault::None),
+            );
+            assert_eq!(run.outcomes.len(), 1);
+            assert!(!run.outcomes[0].passed());
+            assert_eq!(
+                harness::b1_tuple_subject::RAW_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                1,
+                "non-Clone result export runs once before observer refusal"
+            );
+        }
+        "panic" => {
+            harness::b1_tuple_subject::RAW_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+            let run = runner::run_filtered_suite(
+                "raw_subject_panic_becomes_a_real_error_value",
+                "b1_tuple_native_panic",
+                include_bytes!("support/b1_tuple_subject.rs"),
+                harness::set_fixture_source_digest,
+                || harness::build_suite(Fault::None),
+            );
+            assert_eq!(run.outcomes.len(), 1);
+            assert!(run.outcomes[0].passed());
+            assert_eq!(
+                harness::b1_tuple_subject::RAW_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                1,
+                "normalized subject panic invokes the native export once"
+            );
+        }
+        "unreachable" => {
+            harness::b1_tuple_subject::NARROW_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+            let run = runner::run_filtered_suite(
+                "narrow_host_unreachable",
+                "b1_tuple_native_unreachable",
+                include_bytes!("support/b1_tuple_subject.rs"),
+                harness::set_fixture_source_digest,
+                || harness::build_suite(Fault::None),
+            );
+            assert_eq!(run.outcomes.len(), 1);
+            assert!(!run.outcomes[0].passed());
+            assert!(run.manifest.is_empty());
+            assert_eq!(
+                harness::b1_tuple_subject::NARROW_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                0,
+                "host conversion refusal occurs before the native export"
+            );
+        }
+        other => panic!("unknown isolated scenario {other}"),
+    }
 }
 
 #[test]
 fn a_single_filtered_step_call_runs_the_native_export_once() {
-    let _guard = serialized();
-    harness::b1_tuple_subject::STEP_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let run = runner::run_filtered_suite("step_honest", "b1_tuple_native", || {
-        harness::build_suite(Fault::None)
-    });
-    assert_eq!(
-        run.outcomes.len(),
-        1,
-        "filter selects exactly the named point"
-    );
-    assert!(run.outcomes[0].passed(), "honest filtered fixture passes");
-    assert!(
-        run.manifest.is_empty(),
-        "a filtered diagnostic has no artifact"
-    );
-    assert_eq!(
-        harness::b1_tuple_subject::STEP_CALLS.load(std::sync::atomic::Ordering::Relaxed),
-        1
-    );
+    run_child("step");
 }
 
 #[test]
 fn observer_refusal_stays_distinct_from_a_normalized_subject_panic() {
-    let _guard = serialized();
-    harness::b1_tuple_subject::RAW_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let refusal = runner::run_filtered_suite(
-        "raw_dropglue_nonclone_is_refused",
-        "b1_tuple_raw_refusal",
-        || harness::build_suite(Fault::None),
-    );
-    assert_eq!(refusal.outcomes.len(), 1);
-    assert!(
-        !refusal.outcomes[0].passed(),
-        "observer refusal remains a failing point"
-    );
-    assert_eq!(
-        harness::b1_tuple_subject::RAW_CALLS.load(std::sync::atomic::Ordering::Relaxed),
-        1,
-        "non-Clone result export runs once before observer refusal"
-    );
-
-    harness::b1_tuple_subject::RAW_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let panic = runner::run_filtered_suite(
-        "raw_subject_panic_becomes_a_real_error_value",
-        "b1_tuple_raw_panic",
-        || harness::build_suite(Fault::None),
-    );
-    assert_eq!(panic.outcomes.len(), 1);
-    assert!(
-        panic.outcomes[0].passed(),
-        "a real subject panic maps to the declared Err value"
-    );
-    assert_eq!(
-        harness::b1_tuple_subject::RAW_CALLS.load(std::sync::atomic::Ordering::Relaxed),
-        1,
-        "normalized subject panic invokes the native export once"
-    );
+    run_child("refusal");
+    run_child("panic");
 }
 
 #[test]
 fn host_unreachable_narrow_does_not_enter_the_native_export() {
-    let _guard = serialized();
-    harness::b1_tuple_subject::NARROW_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let run = runner::run_filtered_suite("narrow_host_unreachable", "b1_tuple_unreachable", || {
-        harness::build_suite(Fault::None)
-    });
-    assert_eq!(run.outcomes.len(), 1);
-    assert!(
-        !run.outcomes[0].passed(),
-        "the host-unreachable example is a negative point"
-    );
-    assert!(
-        run.manifest.is_empty(),
-        "filtered diagnostic creates no accepted artifact"
-    );
-    assert_eq!(
-        harness::b1_tuple_subject::NARROW_CALLS.load(std::sync::atomic::Ordering::Relaxed),
-        0,
-        "host conversion refusal occurs before the native export"
-    );
+    run_child("unreachable");
 }

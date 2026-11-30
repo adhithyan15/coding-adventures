@@ -166,13 +166,37 @@ pub fn prepare_fixture_package(
 /// Execute one exact registered positive point without producing an artifact.
 /// The filter is installed before `build` because generated registration reads
 /// it while constructing the Suite; filtered runs are never accepted evidence.
-pub fn run_filtered_suite(filter: &str, module: &str, build: impl FnOnce() -> Suite) -> Run {
+pub fn run_filtered_suite(
+    filter: &str,
+    module: &str,
+    subject_source: &[u8],
+    set_source_digest: impl FnOnce(&str),
+    build: impl FnOnce() -> Suite,
+) -> Run {
     let path = manifest_path(module);
     let _ = std::fs::remove_file(&path);
     std::env::remove_var("WARRANT_EVIDENCE_FAULT");
     std::env::remove_var("WARRANT_EVIDENCE_ATTACK");
     std::env::set_var("WARRANT_EVIDENCE_FILTER", filter);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
+
+    // A filtered diagnostic still needs a valid per-suite provenance ticket.
+    // The isolated source tree contains the exact subject bytes compiled into
+    // this integration-test binary; it is never published as accepted evidence.
+    let source_dir = std::env::temp_dir()
+        .join("vos-d005b1-filtered-src")
+        .join(module)
+        .join("src");
+    let source_root = source_dir.parent().expect("source root");
+    let _ = std::fs::remove_dir_all(source_root);
+    std::fs::create_dir_all(&source_dir).expect("create filtered source fixture");
+    std::fs::write(source_dir.join("lib.rs"), subject_source)
+        .expect("write exact compiled subject bytes");
+    let framed = coding_adventures_test_bootstrap::manifest::source_tree_framing(&source_dir)
+        .expect("frame filtered source fixture");
+    let source_sha256 = coding_adventures_sha256::sha256_hex(&framed);
+    set_source_digest(&source_sha256);
+
     let suite = build();
     let mut tap = Vec::new();
     let (summary, outcomes) = suite
