@@ -1454,6 +1454,30 @@ fault transcript with the exact registered positive ID and refuse a wrong ID. Th
 counters remain fixture-local; they do not change the Warrant manifest schema or production
 generator behavior.
 
+The exact-ID boundary MUST be tested without launching the checker CLI's replay subprocess. A
+single isolated Python child imports the exact repository `code/scripts/warrant_negctl.py` and
+calls its pure `judge` function with the fault child's actual exit code, raw TAP stdout, raw stderr
+decoded with the checker's UTF-8 replacement rule, and the requested ID. The right-ID result is
+accepted only when the normally exiting child returns a strictly parsed bounded empty problem
+list. The wrong-ID result is accepted only when it normally exits with code 1 and returns exactly
+the existing requested-ID/found-zero problem, with no other problems. Import, launch, protocol,
+supervision, or other checker failures are not negative-control credit. Bound each checker child
+to 10 seconds from before spawn and the same per-stream capture cap; include final result parsing
+and the parent decision within that deadline. Use the repository's platform interpreter convention
+(`python` on Windows and `python3` elsewhere), with isolated interpreter flags. Do not change the
+production judge or synthesize a TAP result.
+
+Both independent output readers MUST report non-interrupted read errors and cap breaches, rather
+than treating them as EOF. The parent owns the child, polls it against the original execution
+deadline, and on timeout, cap breach, read error, or poll error kills and reaps it under one shared
+bounded cleanup deadline. Both reader handles are moved to one reaper thread which actually joins
+both readers and sends their results as its final action; the judging parent waits for that ACK
+only for the remaining cleanup budget and checks the clock after receipt. A completed result
+requires the child reaped, the ACK received, and both readers to report successful real EOF. If
+cleanup cannot establish those facts within the budget, refuse the fixture run and launch no more
+children; do not claim teardown completion. TAP parsing MUST reject a bare trailing `ok` or
+`not ok` line as an incomplete/extra point.
+
 This preflight observes one narrowly selected generated claim and its concrete Rust fixture. It
 does not prove a production adapter's invocation count, a property over every adopter, the broader
 Warrant evaluator's single-evaluation semantics, or any OS/compiler profile. D021b still requires
