@@ -38,12 +38,13 @@ of these existing contracts together:
   subset of member tests, or a private member file tested alone, does not stand in for this
   combined acceptance.
 - Every reflection or immediate-law check already assigned to ADL-004a and not explicitly
-  deferred to ADL-008a passes against the same candidate. This includes the specified Bool
-  reflection/Claim and common-base contracts where applicable; their distinct chains and
-  obligations remain those in VER33e, VER33j, VER33k and VER33l. The M `.7h` item checks its two
-  transient `AdlProof.ite_false` and `AdlProof.ite_true` laws. It creates no durable theorem file
-  or Claim. The `Option`, `Result` and `Prod` universal `beq_spec` laws explicitly deferred to
-  ADL-008a are not pulled into ADL-004a completion by this note.
+  deferred to ADL-008a passes against the same candidate. This includes the assigned Nat and Int
+  reflection/Claim checks in primary VER33 §5.10; the Bool reflection/Claim contracts in VER33e
+  and VER33j; the B8 role/replay acceptance in VER33k; and the common-base contract in VER33l.
+  Each retains its distinct chain and obligations. The M `.7h` item checks its two transient
+  `AdlProof.ite_false` and `AdlProof.ite_true` laws. It creates no durable theorem file or Claim.
+  The `Option`, `Result` and `Prod` universal `beq_spec` laws explicitly deferred to ADL-008a
+  are not pulled into ADL-004a completion by this note.
 
 These are acceptance criteria, not a statement that they have passed. In particular, the B8
 candidate is not asserted to be on `main` here, and common-source acceptance remains its own
@@ -63,16 +64,17 @@ separate two-stage acceptance.
 
 The candidate role/digest and rules-base byte checks in VER33k/VER33n are opt-in conformance
 checks. They neither execute the incomplete rules subsection nor create default trust,
-authorization, an allow-list entry, a sign-off, or a signature. A release that adopts the exact
-prefix remains governed by VER32, including its role-qualified ordered base and complete
-rules/profile and goal requirements. Passing candidate tests cannot discharge that governance.
+authorization, a governed release allow-list entry, a sign-off, or a signature. A release that
+adopts the exact prefix remains governed by VER32, including its role-qualified ordered base and
+complete rules/profile and goal requirements. Passing candidate tests cannot discharge that governance.
 
 ## 4. Private preparation and public source
 
-A reviewed complete candidate may serve as the input for private K0 design or preparation; no
-separate “ADL-004a complete on main” marker is introduced. This statement defines the dependency
-interpretation only. It does not mark the criteria in §2 as passed or authorize implementation
-by this document.
+Read-only K0 design may inspect these contracts and candidate snapshots before completion; no
+separate “ADL-004a complete on main” marker is introduced. Private K0 implementation or
+preparation requires a reviewed complete candidate and ADL-001a, as the ADL-003a backlog row
+states. This crosswalk defines that dependency interpretation only: it does not mark the criteria
+in §2 as passed or authorize implementation.
 
 Public source publication is a separate delivery decision. It requires the exact source
 parents on `main`, fresh checks against that tree, and any source-specific acceptance in the
