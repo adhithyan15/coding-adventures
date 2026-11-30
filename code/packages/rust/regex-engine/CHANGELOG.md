@@ -6,6 +6,21 @@ Adds **`replace_all`** and the match **iterators** — the last engine capabilit
 before engram-core can point its media-tag `replace_all` at this engine and drop
 the third-party `regex` crate entirely (Phase D4).
 
+### Test runtime
+
+- The `regex-engine` BUILD command passes invocation-local Cargo `--config`
+  test-profile overrides for `regex-engine` and its five reference-regex
+  dependencies (`regex`, `regex-automata`, `regex-syntax`, `aho-corasick`, and
+  `memchr`). Each is built with `opt-level=2`, while debug assertions and
+  overflow checks remain enabled. The shared workspace profile is unchanged.
+  On a local four-core runner with Rust 1.100.0 and `RUST_TEST_THREADS=4`, the
+  default-profile control took 1769.188s and the temporary command-line
+  candidate took 320.440s. The exact package BUILD command also passed: Cargo
+  reported 22.48s to compile and seven test-binary durations totaling 295.96s,
+  an approximate 318.44s phase total (shell wall time was not captured). All 28
+  unit tests and eight cross-check tests passed with the same corpus counts.
+  These are local results, not hosted CI timings.
+
 ### Added
 
 - `Regex::replace_all(text, rep) -> Cow<str>` (borrows unchanged when there is no
