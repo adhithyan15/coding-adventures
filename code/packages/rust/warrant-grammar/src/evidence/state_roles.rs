@@ -10,7 +10,7 @@ use crate::binding::{EvidenceBindingFile, StateRole};
 use crate::checker::{check_warrant, CheckedWarrantModule, Type};
 use crate::codegen::{CodegenError, CodegenErrorKind, DiagnosticCode};
 use crate::layout::{capture_layout, LayoutLimits};
-use crate::parser::{parse_document, BinaryOp, Declaration, Expression, Literal, ProjKey, ParserLimits, Version, WarrantFile};
+use crate::parser::{parse_document, BinaryOp, Declaration, Expression, Literal, ProjKey, ParserLimits, UnaryOp, Version, WarrantFile};
 use crate::source::SourceDocument;
 
 /// Immutable source buffers that were actually parsed for role-enabled
@@ -158,13 +158,30 @@ fn exact_init_example<'a>(
 fn is_ground_value(expr: &Expression<'_>, constructors: &[String]) -> bool {
     match grouped(expr) {
         Expression::Literal { .. } => true,
+        Expression::Unary { op: UnaryOp::Neg, operand, .. } => matches!(
+            grouped(operand),
+            Expression::Literal {
+                lit: Literal::U64(_) | Literal::U8(_) | Literal::Int(_) | Literal::Fixed(_, _),
+                ..
+            }
+        ),
         Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
             elements.iter().all(|element| is_ground_value(element, constructors))
+        }
+        Expression::Reference { name, widths, args: None, .. }
+            if widths.is_empty()
+                && (name.segments.as_slice() == ["None"]
+                    || constructors.iter().any(|ctor| ctor == &name.segments.join("."))) =>
+        {
+            true
         }
         Expression::Reference { name, widths, args, .. }
             if widths.is_empty()
                 && name.segments.len() == 1
-                && constructors.iter().any(|ctor| ctor == name.segments[0]) =>
+                && (name.segments[0] == "Some"
+                    || name.segments[0] == "Ok"
+                    || name.segments[0] == "Err"
+                    || constructors.iter().any(|ctor| ctor == name.segments[0])) =>
         {
             args.as_ref()
                 .is_none_or(|args| args.iter().all(|arg| is_ground_value(arg, constructors)))
@@ -181,6 +198,12 @@ fn constructors(file: &WarrantFile<'_>) -> Vec<String> {
             Declaration::Variant(variant) => {
                 out.extend(variant.ctors.iter().map(|ctor| ctor.name.to_string()));
             }
+            Declaration::Error(error) => out.extend(
+                error
+                    .variants
+                    .iter()
+                    .map(|variant| format!("{}.{}", error.name, variant)),
+            ),
             _ => {}
         }
     }
@@ -197,14 +220,7 @@ pub fn derive_checked_state_roles(
     context: EvidenceSourceContext<'_, '_, '_>,
     expected_spec_sha256: &str,
 ) -> Result<CheckedStateRolePlan, CodegenError> {
-    if bindings.state_roles.is_empty() {
-        return Ok(CheckedStateRolePlan {
-            spec_sha256: expected_spec_sha256.to_string(),
-            bindings_sha256: String::new(),
-            roles: Vec::new(),
-        });
-    }
-    if file.version != Version::V1 {
+    if !bindings.state_roles.is_empty() && file.version != Version::V1 {
         return Err(refused("D005b2 roles are v1-only", file.span));
     }
     let raw_spec = context.warrant.original().as_bytes();
@@ -232,6 +248,13 @@ pub fn derive_checked_state_roles(
         return Err(refused("parsed evidence bindings do not match the supplied raw bytes", file.span));
     }
     let bindings_sha256 = sha256_hex(context.bindings);
+    if bindings.state_roles.is_empty() {
+        return Ok(CheckedStateRolePlan {
+            spec_sha256,
+            bindings_sha256,
+            roles: Vec::new(),
+        });
+    }
     let constructors = constructors(file);
     let mut roles = Vec::with_capacity(bindings.state_roles.len());
     for declaration in &file.declarations {
@@ -321,6 +344,12 @@ pub fn derive_checked_state_roles(
             closure,
             init_example,
         });
+    }
+    if roles.len() != bindings.state_roles.len() {
+        return Err(refused(
+            "a state role names an operation absent from the checked Warrant source",
+            file.span,
+        ));
     }
     Ok(CheckedStateRolePlan {
         spec_sha256,
