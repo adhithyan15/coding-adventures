@@ -4,9 +4,10 @@ import { Machine, type Profile, type Stimulus } from "@coding-adventures/os-arch
 import { BatchMonitorProfile, ProtectedMessageSchedulerProfile } from "@coding-adventures/os-architecture-simulator/profiles";
 import { BOARD_CONFIGS } from "@coding-adventures/os-architecture-simulator/board";
 import { RiscVBoardMachine } from "@coding-adventures/os-architecture-simulator/riscv-adapter";
-import { Core, simpleConfig } from "@coding-adventures/core";
+import { Core, simpleConfig, type CoreConfig } from "@coding-adventures/core";
 import { RiscVCoreAdapter } from "@coding-adventures/riscv-core-adapter";
 import d05Input from "../../../../specs/fixtures/go-riscv-d05-v1/input.json";
+import topologyInput from "../../../../specs/fixtures/rv32i-topology-v1/input.json";
 
 const session = new Session();
 const form = document.querySelector<HTMLFormElement>("#command-form")!;
@@ -64,9 +65,12 @@ type CoreCycleSession = {
   snapshots: CoreSnapshot[];
   retirements: CoreRetirement[];
   forwardings: CoreForwarding[];
+  stages: { name: string }[];
+  maxCycles: number;
+  memoryMarkerAddress: number | null;
 };
-const coreStages = ["IF", "ID", "EX", "MEM", "WB"] as const;
 const coreMode = document.querySelector<HTMLSelectElement>("#cpu-execution-mode")!;
+const coreLayout = document.querySelector<HTMLSelectElement>("#core-layout")!;
 const cpuInstructionPanel = document.querySelector<HTMLElement>("#cpu-instruction-panel")!;
 const corePanel = document.querySelector<HTMLElement>("#core-cycle-panel")!;
 const coreCycle = document.querySelector<HTMLElement>("#core-cycle")!;
@@ -75,6 +79,7 @@ const coreStallCount = document.querySelector<HTMLElement>("#core-stall-count")!
 const coreFlushCount = document.querySelector<HTMLElement>("#core-flush-count")!;
 const coreCycleFlags = document.querySelector<HTMLElement>("#core-cycle-flags")!;
 const coreStatus = document.querySelector<HTMLElement>("#core-status")!;
+const coreDescription = document.querySelector<HTMLElement>("#core-description")!;
 const coreStageList = document.querySelector<HTMLOListElement>("#core-stages")!;
 const coreRetirementList = document.querySelector<HTMLOListElement>("#core-retirements")!;
 const coreRetirementsEmpty = document.querySelector<HTMLElement>("#core-retirements-empty")!;
@@ -85,24 +90,72 @@ const coreMemory = document.querySelector<HTMLElement>("#core-memory")!;
 const coreStep = document.querySelector<HTMLButtonElement>("#core-step")!;
 const coreRun = document.querySelector<HTMLButtonElement>("#core-run")!;
 
-const programHex = d05Input.program_bytes_hex;
-if (!/^(?:[0-9a-fA-F]{2})+$/.test(programHex)) {
-  throw new Error("D05 fixture program_bytes_hex must contain complete bytes");
+function bytesFromHex(programHex: string): Uint8Array {
+  if (!/^(?:[0-9a-fA-F]{2})+$/.test(programHex)) {
+    throw new Error("RV32I fixture program_bytes_hex must contain complete bytes");
+  }
+  return Uint8Array.from(
+    Array.from({ length: programHex.length / 2 }, (_, i) => Number.parseInt(programHex.slice(i * 2, i * 2 + 2), 16)),
+  );
 }
-const coreProgram = Uint8Array.from(
-  Array.from({ length: programHex.length / 2 }, (_, i) => Number.parseInt(programHex.slice(i * 2, i * 2 + 2), 16)),
-);
 
-function createCoreCycleSession(): CoreCycleSession {
+type CoreStageCategory = CoreConfig["pipeline"]["stages"][number]["category"];
+
+function stageCategory(value: string): CoreStageCategory {
+  const categories: Record<string, CoreStageCategory> = {
+    fetch: "fetch" as CoreStageCategory,
+    decode: "decode" as CoreStageCategory,
+    execute: "execute" as CoreStageCategory,
+    memory: "memory" as CoreStageCategory,
+    writeback: "writeback" as CoreStageCategory,
+  };
+  const category = categories[value];
+  if (category === undefined) throw new Error(`unsupported Core stage category: ${value}`);
+  return category;
+}
+
+function createCoreCycleSession(layout = coreLayout.value): CoreCycleSession {
   const config = simpleConfig();
   config.registerFile = { count: 32, width: 32, zeroRegister: true };
-  config.memorySize = d05Input.ram_bytes;
-  const core = Core.create(config, new RiscVCoreAdapter(coreProgram.length, d05Input.ram_bytes));
-  core.loadProgram(coreProgram, 0);
-  for (const word of d05Input.initial_memory_words) {
-    core.memoryController().writeWord(word.address, word.value);
+  let program: Uint8Array;
+  let maxCycles: number;
+  let memoryMarkerAddress: number | null = 128;
+  let entryPc = 0;
+  const topology = layout === "d05"
+    ? undefined
+    : topologyInput.topologies.find(({ id }) => id === (
+      layout === "d07-four-stage" ? "register-only-four-stage" : "classic-five-stage"
+    ));
+  if (layout !== "d05" && !topology) throw new Error(`unsupported Core layout: ${layout}`);
+
+  if (topology) {
+    program = bytesFromHex(topologyInput.program_bytes_hex);
+    config.pipeline = {
+      stages: topology.stages.map(({ name, category }) => ({ name, description: name, category: stageCategory(category) })),
+      executionWidth: topology.execution_width,
+    };
+    config.hazardDetection = topologyInput.core_configuration.hazard_detection;
+    config.memorySize = topologyInput.ram_bytes;
+    maxCycles = topologyInput.max_cycles;
+    entryPc = topologyInput.entry_pc;
+    memoryMarkerAddress = null;
+  } else {
+    program = bytesFromHex(d05Input.program_bytes_hex);
+    config.memorySize = d05Input.ram_bytes;
+    maxCycles = d05Input.max_cycles;
   }
-  return { core, snapshots: [], retirements: [], forwardings: [] };
+
+  const core = Core.create(config, new RiscVCoreAdapter(program.length, config.memorySize));
+  core.loadProgram(program, entryPc);
+  if (topology) {
+    topologyInput.initial_registers.forEach((value, index) => core.writeRegister(index, value));
+  } else {
+    for (const word of d05Input.initial_memory_words) {
+      core.memoryController().writeWord(word.address, word.value);
+    }
+  }
+  const stages = config.pipeline.stages.map(({ name }) => ({ name }));
+  return { core, snapshots: [], retirements: [], forwardings: [], stages, maxCycles, memoryMarkerAddress };
 }
 
 let coreSession = createCoreCycleSession();
@@ -254,6 +307,9 @@ function describeCoreToken(token: CoreToken | undefined): string {
 function renderCoreCycle() {
   const current = coreSession.snapshots.at(-1);
   const core = coreSession.core;
+  coreDescription.textContent = coreLayout.value === "d05"
+    ? "Five-stage teaching Core running the bounded D05 program."
+    : `D07 register-only program running the ${coreLayout.value === "d07-four-stage" ? "four-stage" : "five-stage"} topology.`;
   const cycleCount = core.cycle();
   const stats = core.stats();
   coreCycle.textContent = String(cycleCount);
@@ -262,21 +318,21 @@ function renderCoreCycle() {
   coreFlushCount.textContent = String(stats.flushCount);
   coreStatus.textContent = core.isHalted()
     ? "Halted"
-    : cycleCount >= d05Input.max_cycles
+    : cycleCount >= coreSession.maxCycles
       ? "Cycle limit reached"
       : cycleCount === 0
         ? "Ready"
         : "Running";
-  coreStep.disabled = coreRun.disabled = core.isHalted() || cycleCount >= d05Input.max_cycles;
+  coreStep.disabled = coreRun.disabled = core.isHalted() || cycleCount >= coreSession.maxCycles;
   coreCycleFlags.textContent = current
     ? `Cycle ${current.cycle} · ${current.stalled ? "stalled" : "not stalled"} · ${current.flushing ? "flushed" : "not flushed"}`
     : "No cycle has run.";
 
-  coreStageList.replaceChildren(...coreStages.map(stage => {
+  coreStageList.replaceChildren(...coreSession.stages.map(stage => {
     const item = document.createElement("li");
-    const token = current?.stages[stage];
-    item.setAttribute("aria-label", `${stage} stage: ${describeCoreToken(token)}`);
-    item.textContent = `${stage} · ${describeCoreToken(token)}`;
+    const token = current?.stages[stage.name];
+    item.setAttribute("aria-label", `${stage.name} stage: ${describeCoreToken(token)}`);
+    item.textContent = `${stage.name} · ${describeCoreToken(token)}`;
     return item;
   }));
 
@@ -301,11 +357,18 @@ function renderCoreCycle() {
     item.textContent = `x${index} · ${(core.readRegister(index) >>> 0).toString(16).padStart(8, "0")}`;
     return item;
   }));
-  coreMemory.textContent = `128 · ${(core.memoryController().readWord(128) >>> 0).toString(16).padStart(8, "0")}`;
+  const marker = coreSession.memoryMarkerAddress;
+  if (marker === null) {
+    coreMemory.textContent = "No data-memory marker for this register-only program.";
+    coreMemory.setAttribute("aria-label", "No data-memory marker for the register-only program");
+  } else {
+    coreMemory.textContent = `${marker} · ${(core.memoryController().readWord(marker) >>> 0).toString(16).padStart(8, "0")}`;
+    coreMemory.setAttribute("aria-label", `Live Core RAM at byte address ${marker}`);
+  }
 }
 
 function stepCoreCycle() {
-  if (coreSession.core.isHalted() || coreSession.core.cycle() >= d05Input.max_cycles) return;
+  if (coreSession.core.isHalted() || coreSession.core.cycle() >= coreSession.maxCycles) return;
   const snapshot = coreSession.core.step();
   coreSession.snapshots.push(snapshot);
   const writeback = snapshot.stages.WB;
@@ -327,7 +390,7 @@ function stepCoreCycle() {
 }
 
 function runCoreToBound() {
-  while (!coreSession.core.isHalted() && coreSession.core.cycle() < d05Input.max_cycles) {
+  while (!coreSession.core.isHalted() && coreSession.core.cycle() < coreSession.maxCycles) {
     stepCoreCycle();
   }
 }
@@ -403,6 +466,7 @@ coreMode.addEventListener("change", renderCpuMode);
 coreStep.addEventListener("click", stepCoreCycle);
 coreRun.addEventListener("click", runCoreToBound);
 document.querySelector<HTMLButtonElement>("#core-reset")!.addEventListener("click", resetCoreCycles);
+coreLayout.addEventListener("change", resetCoreCycles);
 
 load(command.value);
 renderProfile();
