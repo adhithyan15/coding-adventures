@@ -23,6 +23,9 @@ use coding_adventures_test_bootstrap::tfv::{self, Value};
 use coding_adventures_test_bootstrap::Verdict;
 use std::cell::Cell;
 use std::collections::BTreeMap;
+//@if mixed
+use std::collections::BTreeSet;
+//@endif
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard};
 
@@ -993,7 +996,20 @@ fn mask_last_byte(bytes: &[u8]) -> Vec<u8> {
 
 /// Run `body`, converting a panic into `None` (used for declared panic errors).
 fn contained<T>(body: impl FnOnce() -> T) -> Option<T> {
+//@if mixed
+    match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(value) => Some(value),
+        Err(payload) => match payload.downcast::<ObsFailure>() {
+            // D063's typed observer refusal must cross this subject-panic
+            // normalizer intact so the caller can classify it as a refusal.
+            Ok(refusal) => std::panic::resume_unwind(refusal),
+            Err(_) => None,
+        },
+    }
+//@endif
+//@if obs_legacy
     catch_unwind(AssertUnwindSafe(body)).ok()
+//@endif
 }
 
 //@if scoped
@@ -1622,67 +1638,206 @@ struct MixedOpStats {
     monitor_failures: Vec<MixedFailure>,
 }
 
+#[derive(Clone)]
 struct MixedTestStats {
     id: String,
+    ticket: u64,
     operations: Vec<MixedOpStats>,
+}
+
+#[derive(Clone)]
+struct MixedRegistration {
+    positive: bool,
+    operations: Vec<String>,
+    started: bool,
+    finalized: bool,
+}
+
+#[derive(Default)]
+struct MixedPublication {
+    ticket: Option<u64>,
+    allowed: bool,
+    poisoned: bool,
+    publishing: bool,
+    consumed: bool,
+    registered: BTreeMap<String, MixedRegistration>,
 }
 
 thread_local! {
     static MIXED_TEST: std::cell::RefCell<Option<MixedTestStats>> = const { std::cell::RefCell::new(None) };
+    static MIXED_BUILD_TICKET: Cell<u64> = const { Cell::new(0) };
+    static MIXED_BUILD_FILTER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static MIXED_CASE_FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
-static MIXED_STATS: Mutex<BTreeMap<String, Vec<MixedOpStats>>> = Mutex::new(BTreeMap::new());
+static MIXED_STATS: Mutex<BTreeMap<String, MixedTestStats>> = Mutex::new(BTreeMap::new());
 static MIXED_FAILURE_BUDGET: Mutex<(u64, u64)> = Mutex::new((0, 0));
 static MIXED_OVERFLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static MIXED_RUN_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MIXED_NEXT_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static MIXED_PUBLICATION: Mutex<MixedPublication> = Mutex::new(MixedPublication {
+    ticket: None,
+    allowed: false,
+    poisoned: false,
+    publishing: false,
+    consumed: false,
+    registered: BTreeMap::new(),
+});
 
-/// Reset provenance and manifest-wide diagnostic accounting for a newly built
-/// suite. Direct `build_suite(Fault::None)` remains a supported honest path.
-fn mixed_run_start(allowed: bool) {
-    *lock_or_recover(&MIXED_STATS) = BTreeMap::new();
-    *lock_or_recover(&MIXED_FAILURE_BUDGET) = (0, 0);
-    MIXED_OVERFLOW.store(false, std::sync::atomic::Ordering::SeqCst);
-    MIXED_RUN_ALLOWED.store(allowed, std::sync::atomic::Ordering::SeqCst);
+fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
+    let ticket = match MIXED_NEXT_TICKET.try_update(
+        std::sync::atomic::Ordering::SeqCst,
+        std::sync::atomic::Ordering::SeqCst,
+        |current| current.checked_add(1),
+    ) {
+        Ok(ticket) => ticket,
+        Err(_) => {
+            lock_or_recover(&MIXED_PUBLICATION).poisoned = true;
+            return 0;
+        }
+    };
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let available = publication.ticket.is_none()
+        || (publication.consumed && !publication.poisoned && !publication.publishing);
+    if available {
+        *lock_or_recover(&MIXED_STATS) = BTreeMap::new();
+        *lock_or_recover(&MIXED_FAILURE_BUDGET) = (0, 0);
+        *lock_or_recover(&META) = Vec::new();
+        *lock_or_recover(&STATS) = BTreeMap::new();
+        *lock_or_recover(&OBS_STATS) = BTreeMap::new();
+//@if vec
+        *lock_or_recover(&TABLE_STATS) = BTreeMap::new();
+//@endif
+        MIXED_OVERFLOW.store(false, std::sync::atomic::Ordering::SeqCst);
+        *publication = MixedPublication {
+            ticket: Some(ticket),
+            allowed,
+            poisoned: false,
+            publishing: false,
+            consumed: false,
+            registered: BTreeMap::new(),
+        };
+    } else {
+        // A second build cannot erase evidence or provenance belonging to an
+        // outstanding suite. Its ticket will fail closed at registration.
+        publication.poisoned = true;
+    }
+    MIXED_BUILD_TICKET.with(|current| current.set(ticket));
+    MIXED_BUILD_FILTER.with(|current| *current.borrow_mut() = filter);
+    ticket
 }
 
-fn mixed_begin_test(id: &str, operations: &[String], output_suite: bool) {
-    let mut records = Vec::new();
-    for op in operations {
-        let Some((_, observed, heap, post_rows, output)) =
-            MIXED_OPS.iter().find(|(name, ..)| *name == op)
-        else {
-            continue;
-        };
-        records.push(MixedOpStats {
-            op: (*op).to_string(),
-            has_observer: *observed,
-            has_heap: *heap,
-            post_rows: vec![MixedPostRow::default(); *post_rows as usize],
-            output_suite: output_suite && *output,
-            ..MixedOpStats::default()
-        });
+fn mixed_register_test(ticket: u64, id: &str, positive: bool, operations: &[String]) {
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    if publication.ticket != Some(ticket) || publication.consumed || publication.publishing {
+        publication.poisoned = true;
+        return;
     }
+    if publication
+        .registered
+        .insert(
+            id.to_string(),
+            MixedRegistration {
+                positive,
+                operations: operations.to_vec(),
+                started: false,
+                finalized: false,
+            },
+        )
+        .is_some()
+    {
+        publication.poisoned = true;
+    }
+}
+
+fn mixed_begin_test(
+    ticket: u64,
+    id: &str,
+    operations: &[String],
+    output_suite: bool,
+    clean_at_execution: bool,
+) {
+    let mut records = Vec::new();
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let registration_valid = publication.registered.get(id).is_some_and(|entry| {
+        entry.positive && !entry.started && !entry.finalized && entry.operations == operations
+    });
+    let valid = publication.ticket == Some(ticket)
+        && !publication.consumed
+        && !publication.publishing
+        && !publication.poisoned
+        && publication.allowed
+        && clean_at_execution
+        && registration_valid;
+    if !valid {
+        publication.poisoned = true;
+    } else {
+        if let Some(entry) = publication.registered.get_mut(id) {
+            entry.started = true;
+        }
+        for op in operations {
+            let Some((_, observed, heap, post_rows, output)) =
+                MIXED_OPS.iter().find(|(name, ..)| *name == op)
+            else {
+                publication.poisoned = true;
+                continue;
+            };
+            records.push(MixedOpStats {
+                op: (*op).to_string(),
+                has_observer: *observed,
+                has_heap: *heap,
+                post_rows: vec![MixedPostRow::default(); *post_rows as usize],
+                output_suite: output_suite && *output,
+                ..MixedOpStats::default()
+            });
+        }
+    }
+    drop(publication);
     MIXED_TEST.with(|current| {
         *current.borrow_mut() = Some(MixedTestStats {
             id: id.to_string(),
+            ticket,
             operations: records,
         });
     });
 }
 
-fn mixed_end_test() {
+fn mixed_end_test(ticket: u64, id: &str) {
     let finished = MIXED_TEST.with(|current| current.borrow_mut().take());
-    if let Some(finished) = finished {
-        lock_or_recover(&MIXED_STATS).insert(finished.id, finished.operations);
+    let Some(finished) = finished else {
+        lock_or_recover(&MIXED_PUBLICATION).poisoned = true;
+        return;
+    };
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let valid = publication.ticket == Some(ticket)
+        && !publication.consumed
+        && !publication.poisoned
+        && publication.registered.get(id).is_some_and(|registration| {
+            registration.positive
+                && registration.started
+                && !registration.finalized
+                && finished.ticket == ticket
+                && finished.id == id
+                && publication.allowed
+        });
+    if !valid {
+        publication.poisoned = true;
+        return;
     }
+    if let Some(registration) = publication.registered.get_mut(id) {
+        registration.finalized = true;
+    }
+    drop(publication);
+    lock_or_recover(&MIXED_STATS).insert(finished.id.clone(), finished);
 }
 
-struct MixedTestFinalizer;
+struct MixedTestFinalizer {
+    ticket: u64,
+    id: String,
+}
 
 impl Drop for MixedTestFinalizer {
     fn drop(&mut self) {
-        mixed_end_test();
+        mixed_end_test(self.ticket, &self.id);
     }
 }
 
@@ -1761,15 +1916,29 @@ fn mixed_record_failure(op: &str, call_index: u64, kind: &str, row: Option<u64>,
         note: note.to_string(),
     };
     let bytes = mixed_failure_json(&failure).render().len() as u64;
-    let mut budget = lock_or_recover(&MIXED_FAILURE_BUDGET);
-    if budget.0 >= 4096 || budget.1.saturating_add(bytes) > 1024 * 1024 {
-        MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
-    } else {
-        budget.0 += 1;
-        budget.1 += bytes;
-        mixed_op_mut(op, |stats| stats.monitor_failures.push(failure));
+    let active_positive_record = MIXED_TEST.with(|current| {
+        current.borrow().as_ref().is_some_and(|test| {
+            test.operations.iter().any(|stats| stats.op == op)
+                && {
+                    let publication = lock_or_recover(&MIXED_PUBLICATION);
+                    publication.ticket == Some(test.ticket)
+                        && publication.allowed
+                        && !publication.poisoned
+                        && !publication.consumed
+                        && publication.registered.get(&test.id).is_some_and(|entry| entry.positive)
+                }
+        })
+    });
+    if active_positive_record {
+        let mut budget = lock_or_recover(&MIXED_FAILURE_BUDGET);
+        if budget.0 >= 4096 || budget.1.saturating_add(bytes) > 1024 * 1024 {
+            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+        } else {
+            budget.0 += 1;
+            budget.1 += bytes;
+            mixed_op_mut(op, |stats| stats.monitor_failures.push(failure));
+        }
     }
-    drop(budget);
     MIXED_CASE_FAILED.with(|failed| failed.set(true));
     obs_note(note);
 }
@@ -2135,6 +2304,7 @@ fn obs_observe_mixed(
             mixed_raise_obs_failure(op, call_index, "allocation-cap", Box::new(ObsFailure(note)))
         }
         Exec::Refused => {
+            OBS_AGG.with(|a| a.borrow_mut().latched = true);
             let note = format!(
                 "bound-heap-exceeded: `{op}` not run, earlier calls in this process already exceeded the allocation cap"
             );
@@ -3869,16 +4039,27 @@ fn reg(
     // WARRANT_EVIDENCE_FILTER=<substring> keeps only matching test ids; it
     // exists so BUILD can run a sabotage mode against a cheap subset.  A
     // filtered run never writes a manifest (see `write_manifest`).
+//@if mixed
+    let mixed_ticket = MIXED_BUILD_TICKET.with(Cell::get);
+    let mixed_filter = MIXED_BUILD_FILTER.with(|filter| filter.borrow().clone());
+    if mixed_filter.as_ref().is_some_and(|filter| !meta.id.contains(filter)) {
+        return;
+    }
+    let mixed_positive = matches!(meta.kind, "example" | "table" | "exhaustive" | "property" | "fuzz");
+    mixed_register_test(mixed_ticket, &meta.id, mixed_positive, &meta.operations);
+    let mixed_operations = meta.operations.clone();
+    let mixed_output_suite = meta.claim.ends_with("/output-bound");
+//@endif
+//@if obs_legacy
     if let Ok(filter) = std::env::var("WARRANT_EVIDENCE_FILTER") {
         if !meta.id.contains(&filter) {
             return;
         }
     }
+//@endif
     let id = meta.id.clone();
 //@if mixed
-    let mixed_enabled = meta.kind != "negctl";
-    let mixed_operations = meta.operations.clone();
-    let mixed_output_suite = meta.claim.ends_with("/output-bound");
+    let mixed_enabled = mixed_positive;
 //@endif
 //@if obs
     let observed = meta.kind != "negctl";
@@ -3890,8 +4071,20 @@ fn reg(
 //@endif
 //@if mixed
         let _mixed_finalizer = if mixed_enabled {
-            mixed_begin_test(&id, &mixed_operations, mixed_output_suite);
-            Some(MixedTestFinalizer)
+            let clean_at_execution = std::env::var_os("WARRANT_EVIDENCE_FAULT").is_none()
+                && std::env::var_os("WARRANT_EVIDENCE_FILTER").is_none()
+                && std::env::var_os("WARRANT_EVIDENCE_ATTACK").is_none();
+            mixed_begin_test(
+                mixed_ticket,
+                &id,
+                &mixed_operations,
+                mixed_output_suite,
+                clean_at_execution,
+            );
+            Some(MixedTestFinalizer {
+                ticket: mixed_ticket,
+                id: id.clone(),
+            })
         } else {
             None
         };
@@ -3934,15 +4127,43 @@ fn write_manifest(outcomes: &[Outcome]) {
         return;
     }
 //@if mixed
-    if !MIXED_RUN_ALLOWED.load(std::sync::atomic::Ordering::SeqCst) {
-        eprintln!("refusing mixed-monitor telemetry without an honest no-fault suite run");
-        return;
-    }
-    if MIXED_OVERFLOW.load(std::sync::atomic::Ordering::SeqCst) {
-        eprintln!("refusing an evidence manifest after mixed-monitor diagnostic or counter overflow");
-        return;
-    }
     let mixed_stats = lock_or_recover(&MIXED_STATS).clone();
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    let outcomes_match = {
+        let mut outcome_ids = BTreeSet::new();
+        outcomes.iter().all(|outcome| outcome_ids.insert(outcome.id.clone()))
+            && outcome_ids.len() == publication.registered.len()
+            && publication.registered.keys().all(|id| outcome_ids.contains(id))
+    };
+    let records_match = publication.registered.iter().all(|(id, registration)| {
+        if !registration.positive {
+            return !mixed_stats.contains_key(id);
+        }
+        registration.started
+            && registration.finalized
+            && mixed_stats.get(id).is_some_and(|stats| {
+                stats.id == *id
+                    && stats.ticket == publication.ticket.unwrap_or(0)
+                    && stats.operations.iter().map(|record| record.op.clone()).collect::<Vec<_>>()
+                        == registration.operations
+            })
+    });
+    let valid_publication = publication.ticket.is_some()
+        && publication.allowed
+        && !publication.poisoned
+        && !publication.consumed
+        && !publication.publishing
+        && !MIXED_OVERFLOW.load(std::sync::atomic::Ordering::SeqCst)
+        && outcomes_match
+        && records_match;
+    if !valid_publication {
+        publication.poisoned = true;
+        eprintln!("refusing mixed-monitor telemetry without one complete honest suite publication");
+        return;
+    }
+    publication.publishing = true;
+    let mixed_ticket = publication.ticket.unwrap();
+    drop(publication);
 //@endif
     let metas = lock_or_recover(&META).clone();
     let stats = lock_or_recover(&STATS).clone();
@@ -4067,7 +4288,6 @@ fn write_manifest(outcomes: &[Outcome]) {
             }
         }
 //@if obs
-//@if obs_legacy
         if m.kind != "negctl" {
             if let Some(a) = obs_entry.filter(|a| a.instances > 0) {
                 e.insert("instances_observed".into(), Json::Num(a.instances));
@@ -4078,13 +4298,16 @@ fn write_manifest(outcomes: &[Outcome]) {
             }
         }
 //@endif
-//@endif
 //@if mixed
         if matches!(m.kind, "example" | "table" | "exhaustive" | "property" | "fuzz") {
-            let observations = mixed_stats.get(&mixed_id).map_or_else(
-                || Json::Arr(Vec::new()),
-                |stats| mixed_observation_json(stats),
-            );
+            let observations = match mixed_stats.get(&mixed_id) {
+                Some(stats)
+                    if stats.ticket == mixed_ticket => mixed_observation_json(&stats.operations),
+                _ => {
+                    MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Json::Arr(Vec::new())
+                }
+            };
             e.insert("operation_observations".into(), observations);
         }
 //@endif
@@ -4117,9 +4340,31 @@ fn write_manifest(outcomes: &[Outcome]) {
         return;
     }
 //@endif
+//@if mixed
+    match manifest::write(&path, &doc) {
+        Err(e) => {
+            eprintln!("cannot write evidence manifest: {e}");
+            let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+            publication.poisoned = true;
+            publication.publishing = false;
+        }
+        Ok(()) => {
+            let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+            if publication.ticket == Some(mixed_ticket) && publication.publishing {
+                publication.consumed = true;
+                publication.publishing = false;
+            } else {
+                publication.poisoned = true;
+                publication.publishing = false;
+            }
+        }
+    }
+//@endif
+//@if obs_legacy
     if let Err(e) = manifest::write(&path, &doc) {
         eprintln!("cannot write evidence manifest: {e}");
     }
+//@endif
 }
 
 //@if v1
