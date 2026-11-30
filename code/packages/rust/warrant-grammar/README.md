@@ -294,6 +294,20 @@ The faults `ignore-limit`, `off-by-one-limit`, `limit-after-alloc` and
 wasteful and a capped subject is the pilot (`wxh_evidence`, `wxh_vulnerable`,
 `wxh_wasteful`, `wxh_caps*`); no `lz*` API is touched.
 
+When a v1 document combines `ensures` rows with `heap` or `output` observations,
+the generated positive suites compose the postcondition and observer around the
+same returned value. Their manifest records per-test, per-operation counters
+and the applicable heap, output, and ordered post-row results. Absent feature fields mean that the feature is not declared for the operation;
+declared features retain explicit zero counts. Single-feature documents keep their
+existing harness path and manifest shape.
+
+For this combined mode, build, run, and write one suite in a fresh process.
+Publication is deliberately limited to one mixed suite window per process so
+filtered, faulted, repeated, or overlapping runs cannot be mistaken for the
+same accepted observations. These records describe what the generated host
+harness observed. They do not establish hidden-state completeness, source
+refinement, or proof of the subject implementation.
+
 ## Warrant v1: pinned external tables (VER04j WX-E)
 
 ```text

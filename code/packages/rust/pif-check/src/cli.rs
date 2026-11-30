@@ -188,6 +188,7 @@ fn check(a: &Args) -> Result<String, CheckError> {
         withdrawn_logic: a.withdrawn_logic.clone(),
         goal_constants: list.as_deref().map(list_constants).unwrap_or_default(),
         registry: registry.as_ref(),
+        max_unsigned_chain_bytes: None,
     };
     let loaded = load_chain(&resolver, &chain, &opts)?;
     if let Some(expected) = signoff.as_ref().and_then(|s| s.base_environment) {
