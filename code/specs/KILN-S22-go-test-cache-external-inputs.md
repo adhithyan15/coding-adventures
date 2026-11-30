@@ -1,0 +1,41 @@
+# KILN-S22: Verify external Go test-cache inputs
+
+**Status:** Proposed; bounded cache-correctness witness.
+
+## Existing command and test
+
+At the base used for this proposal, `code/programs/go/kiln/BUILD` runs:
+
+```text
+go build -o kiln .
+go vet ./...
+go test ./... -cover
+```
+
+The module path in `code/programs/go/kiln/go.mod` is `github.com/adhithyan15/coding-adventures/code/programs/go/kiln`. Go 1.26.1 `go list` reports `internal/key`'s `.Root` and `.Module.Dir` as that module directory. The BUILD's `go test ./... -cover` uses package-list mode and omits `-count=1`; successful results are cacheable. The existing lesson `run-go-test-with-count-1-after-editing-a-data-file-the.md` records a prior cached pass hiding a changed external registry.
+
+Use the real test `internal/key.TestGoldenFileRoundTrips` in `code/programs/go/kiln/internal/key/key_test.go:230`. Its `vectorPath` is `../../../../../specs/fixtures/kiln/key-vectors-v1.json`, outside the Go module. The test reads and parses the complete committed vector file, then calls `vf.Verify()` at lines 239–240. Changing one valid `key_hex` nibble makes `vf.Verify()` fail with `valid <vector-name>: key mismatch` (`internal/key/vectors.go:265–266`). This is the expected uncached failure. No vector is removed or replaced.
+
+## Bounded witness procedure
+
+Run only after root and Astra accept this spec, in a disposable full-corpus checkout at the chosen immutable source head. Use Go 1.26.1, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`, an isolated owned `GOCACHE`, and an unchanged working directory and environment. Record a digest of the safe environment inputs and Go version; do not dump environment values or use the shared Go cache.
+
+Before warming the cache, save the fixture's exact bytes, mode, and modification time. Append one JSON whitespace byte to its end. This leaves the vector data valid and makes the checkout dirty before the first cache entry is made, so the VCS dirty-state indicator is the same during the baseline and mutation. Confirm only this fixture path is dirty.
+
+Use the same package-list command throughout, retaining coverage and selecting only the existing test:
+
+```sh
+go test ./internal/key -cover -run '^TestGoldenFileRoundTrips$'
+```
+
+1. Run once to populate the owned cache, then run unchanged and confirm the output reports `(cached)`. Stop if this cached control is not observed.
+2. Change exactly one byte: toggle the first hexadecimal digit of the first valid vector's `key_hex` between `0` and `1` (or to `0` if it is another digit). Preserve valid JSON, file length, all other fixture bytes, and the same single dirty path.
+3. Run the identical command again and record whether it returns a cached pass. A cached pass despite the changed key is the stale-result witness; an uncached failure is a contrary result and must be reported as such.
+4. Run the same command with only `-count=1` added. It must execute the test and fail at the existing `vf.Verify()` assertion with the key-mismatch diagnostic.
+5. In a `finally`/trap path, restore the original fixture bytes, mode, and modification time exactly, then verify their saved values and the original VCS status. With the fixture restored, run the `-count=1` command and confirm the positive test passes. Remove only the owned temporary cache and disposable checkout after all child processes exit.
+
+The regular BUILD command, all real source and vectors, test inventory, package graph, validation, and platform coverage remain unchanged. This is one targeted test-cache witness, not a full `go test ./... -cover` run or a performance benchmark. Full local Kiln testing has known kernel/cgroup limitations; do not claim full local parity or use those limits to remove Mac or other platform coverage.
+
+## Evidence and limit
+
+Retain bounded command outputs, source head, Go version, safe-environment digest, original/mutant/restored fixture hashes and stat metadata, cached-control marker, cache result after mutation, forced mutation failure, restored forced pass, and final VCS status. The witness can establish whether this external fixture invalidates the Go 1.26.1 test-result cache for this test. It does not alone establish a general cache policy or a performance gain.
