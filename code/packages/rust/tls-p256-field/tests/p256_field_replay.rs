@@ -338,6 +338,22 @@ fn public_api_replays_f04b_boundaries_samples_and_codecs() {
     );
 }
 
+#[test]
+fn public_mul_replays_the_f04e_algebraic_anchors() {
+    assert_eq!(
+        element("0").mul(&element("p-1")).to_bytes(),
+        symbolic_bytes("0")
+    );
+    assert_eq!(
+        element("1").mul(&element("p-1")).to_bytes(),
+        symbolic_bytes("p-1")
+    );
+    assert_eq!(
+        element("p-1").mul(&element("p-1")).to_bytes(),
+        symbolic_bytes("1")
+    );
+}
+
 fn assert_mutation_detected(name: &str, expected: &str, mutated: &str) {
     assert_ne!(expected, mutated, "candidate mutation {name} is detected");
 }
