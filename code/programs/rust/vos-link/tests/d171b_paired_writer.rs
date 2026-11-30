@@ -276,6 +276,9 @@ fn paired_transition_uses_one_real_writer_publication() {
     let regular_parent_and_child_tables = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n";
     std::fs::write(&component_cargo_path, regular_parent_and_child_tables).unwrap();
     assert!(dependency_snapshot_is_valid(&root, host));
+    let child_then_parent_with_unrelated_key = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n[dependencies]\nother = \"unrelated\"\n";
+    std::fs::write(&component_cargo_path, child_then_parent_with_unrelated_key).unwrap();
+    assert!(dependency_snapshot_is_valid(&root, host));
     let inline_identity_and_dependency = b"package = { name = \"d171b-paired-fixture\", version = \"0.1.0\" }\ndependencies = { d171b-paired-contract = { path = \"../d171b-paired-contract\" } }\n";
     std::fs::write(&component_cargo_path, inline_identity_and_dependency).unwrap();
     assert!(dependency_snapshot_is_valid(&root, host));
@@ -297,6 +300,12 @@ fn paired_transition_uses_one_real_writer_publication() {
         b"dependencies = { d171b-paired-contract.path = \"../d171b-paired-contract\", d171b-paired-contract = {} }\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
         b"dependencies = { d171b-paired-contract = { path = \"../d171b-paired-contract\" }, d171b-paired-contract.extra = \"ignored\" }\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
         b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\npath.extra = \"ignored\"\n".as_slice(),
+        b"package.name = \"d171b-paired-fixture\"\npackage.version = \"0.1.0\"\n[package]\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\nd171b-paired-contract.path = \"../d171b-paired-contract\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n[dependencies]\nd171b-paired-contract.package = \"d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n[dependencies]\nd171b-paired-contract.features = []\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\nd171b-paired-contract.path = \"../d171b-paired-contract\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\nd171b-paired-contract.package.name = \"unexpected\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\npackage.name = \"unexpected\"\n".as_slice(),
     ]
     .into_iter()
     .enumerate()

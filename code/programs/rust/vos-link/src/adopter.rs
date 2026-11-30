@@ -5,7 +5,7 @@
 //! can join checked roles and native source without rereading a path or parsing
 //! the test manifest a second time.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
@@ -31,6 +31,7 @@ use vos_shape_check::syntax::FileCtx;
 use vos_shape_check::toml::{
     parse_with_origins as parse_cargo_toml, Entry as CargoEntry, EntryOrigin as CargoEntryOrigin,
     HeaderKind as CargoHeaderKind, InlineTableOrigin as CargoInlineTableOrigin,
+    KeyValueAssignment as CargoKeyValueAssignment, SourceEvent as CargoSourceEvent,
     Value as CargoValue,
 };
 
@@ -120,6 +121,8 @@ struct ParsedCargo {
     headers: Vec<vos_shape_check::toml::Header>,
     origins: Vec<CargoEntryOrigin>,
     inline_tables: Vec<CargoInlineTableOrigin>,
+    assignments: Vec<CargoKeyValueAssignment>,
+    events: Vec<CargoSourceEvent>,
 }
 
 /// The exact generic host result plus borrowed checked inputs for a VOS join.
@@ -932,6 +935,89 @@ fn reject_non_table_ancestor(
     Ok(())
 }
 
+/// Refuse source-order transitions that TOML treats as reopening or
+/// traversing a table created by a dotted key. The bounded adapter only
+/// checks the handful of package/dependency prefixes it consumes; it does
+/// not attempt to validate arbitrary Cargo TOML semantics.
+fn reject_conflicting_table_transitions(
+    cargo: &ParsedCargo,
+    prefix: &[&str],
+    label: &str,
+) -> Result<(), AdapterInputError> {
+    let mut dotted_created = false;
+    let mut child_headers_seen = BTreeSet::<Box<[String]>>::new();
+    for event in &cargo.events {
+        match *event {
+            CargoSourceEvent::Header(index) => {
+                let header = cargo.headers.get(index).ok_or_else(|| {
+                    AdapterInputError::new("Cargo.toml source header index is inconsistent")
+                })?;
+                let path = header.path.iter().map(String::as_str).collect::<Vec<_>>();
+                if path == prefix && dotted_created {
+                    return Err(AdapterInputError::new(format!(
+                        "Cargo.toml {label} table is reopened after a dotted key"
+                    )));
+                }
+                if path.len() >= prefix.len() && path.starts_with(prefix) {
+                    child_headers_seen.insert(header.path.clone().into_boxed_slice());
+                }
+            }
+            CargoSourceEvent::Assignment(index) => {
+                let assignment = cargo.assignments.get(index).ok_or_else(|| {
+                    AdapterInputError::new("Cargo.toml source assignment index is inconsistent")
+                })?;
+                let header = assignment.header_path.clone();
+                let mut full_key = header.clone();
+                full_key.extend(assignment.key_path.iter().cloned());
+                let traverses_child =
+                    (prefix.len().max(header.len())..full_key.len()).any(|length| {
+                        header.len() < length
+                            && length < full_key.len()
+                            && child_headers_seen.contains(&full_key[..length])
+                    });
+                if traverses_child {
+                    return Err(AdapterInputError::new(format!(
+                        "Cargo.toml {label} dotted key traverses a previously declared child table"
+                    )));
+                }
+                let header_segments = header.iter().map(String::as_str).collect::<Vec<_>>();
+                if header.len() < prefix.len()
+                    && prefix.starts_with(&header_segments)
+                    && assignment.key_path.len() > prefix.len() - header.len()
+                    && assignment
+                        .key_path
+                        .iter()
+                        .map(String::as_str)
+                        .take(prefix.len() - header.len())
+                        .eq(prefix[header.len()..].iter().copied())
+                {
+                    dotted_created = true;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn reject_absent_optional_table(
+    cargo: &ParsedCargo,
+    path: &[&str],
+    label: &str,
+) -> Result<(), AdapterInputError> {
+    if cargo.entries.iter().any(|entry| {
+        let entry_path = entry.path.iter().map(String::as_str).collect::<Vec<_>>();
+        entry_path.len() > path.len() && entry_path.starts_with(path)
+    }) || cargo.headers.iter().any(|header| {
+        let header_path = header.path.iter().map(String::as_str).collect::<Vec<_>>();
+        header_path.len() >= path.len() && header_path.starts_with(path)
+    }) {
+        return Err(AdapterInputError::new(format!(
+            "Cargo.toml {label} has descendants without its optional scalar"
+        )));
+    }
+    Ok(())
+}
+
 fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<ParsedCargo, AdapterInputError> {
     if bytes.len() > CARGO_TOML_MAX_BYTES {
         return Err(AdapterInputError::new(format!(
@@ -947,6 +1033,8 @@ fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<ParsedCargo, Adapter
     let headers = parsed.headers;
     let origins = parsed.entry_origins;
     let inline_tables = parsed.inline_tables;
+    let assignments = parsed.assignments;
+    let events = parsed.events;
     if entries.len() != origins.len() {
         return Err(AdapterInputError::new(format!(
             "{label} parser origin index is inconsistent"
@@ -957,6 +1045,8 @@ fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<ParsedCargo, Adapter
         headers,
         origins,
         inline_tables,
+        assignments,
+        events,
     })
 }
 
@@ -988,6 +1078,7 @@ fn validate_dependency_files(
         parse_cargo_entries(&captured.component_cargo_toml, "component Cargo.toml")?;
     reject_array_table_prefix(&component_entries, &["package"], "package identity")?;
     reject_duplicate_table_header(&component_entries, &["package"], "package")?;
+    reject_conflicting_table_transitions(&component_entries, &["package"], "package identity")?;
     reject_non_table_ancestor(&component_entries, &["package", "name"], "package identity")?;
     reject_closed_inline_ancestor(&component_entries, &["package", "name"], "package identity")?;
     if cargo_string(&component_entries.entries, &["package", "name"])? != captured.component_package
@@ -999,6 +1090,11 @@ fn validate_dependency_files(
     let dependency_prefix = ["dependencies", captured.contract_package.as_str()];
     reject_array_table_prefix(&component_entries, &dependency_prefix, "direct dependency")?;
     reject_duplicate_table_header(&component_entries, &dependency_prefix, "dependency")?;
+    reject_conflicting_table_transitions(
+        &component_entries,
+        &dependency_prefix,
+        "direct dependency",
+    )?;
     reject_non_table_ancestor(&component_entries, &dependency_prefix, "direct dependency")?;
     let dependency_path_key = ["dependencies", captured.contract_package.as_str(), "path"];
     reject_non_table_ancestor(
@@ -1054,6 +1150,16 @@ fn validate_dependency_files(
                 ));
             }
         }
+    } else {
+        reject_absent_optional_table(
+            &component_entries,
+            &[
+                "dependencies",
+                captured.contract_package.as_str(),
+                "package",
+            ],
+            "dependency package override",
+        )?;
     }
 
     let contract_vos_toml_text =
@@ -1085,6 +1191,7 @@ fn validate_dependency_files(
         let entries = parse_cargo_entries(contract_cargo, "contract Cargo.toml")?;
         reject_array_table_prefix(&entries, &["package"], "package identity")?;
         reject_duplicate_table_header(&entries, &["package"], "package")?;
+        reject_conflicting_table_transitions(&entries, &["package"], "contract package")?;
         reject_non_table_ancestor(&entries, &["package", "name"], "package identity")?;
         reject_closed_inline_ancestor(&entries, &["package", "name"], "package identity")?;
         if cargo_string(&entries.entries, &["package", "name"])? != captured.contract_package {

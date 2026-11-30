@@ -131,6 +131,28 @@ pub struct ParsedTomlWithOrigins {
     pub entry_origins: Vec<EntryOrigin>,
     /// Inline-table member intervals.
     pub inline_tables: Vec<InlineTableOrigin>,
+    /// Key/value statements with their active header scope and relative key.
+    pub assignments: Vec<KeyValueAssignment>,
+    /// Source-order references into `headers` and `assignments`.
+    pub events: Vec<SourceEvent>,
+}
+
+/// One key/value statement before flattening, retaining TOML header scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyValueAssignment {
+    /// Active table header path when this key was written.
+    pub header_path: Vec<String>,
+    /// Key path relative to the active header.
+    pub key_path: Vec<String>,
+}
+
+/// One source-order event in a parsed TOML document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceEvent {
+    /// Index into [`ParsedTomlWithOrigins::headers`].
+    Header(usize),
+    /// Index into [`ParsedTomlWithOrigins::assignments`].
+    Assignment(usize),
 }
 
 /// A parse failure.
@@ -264,11 +286,13 @@ fn value(
                 });
                 origins.push(origin);
             }
-            inline_tables.push(InlineTableOrigin {
-                first_entry,
-                end_entry: out.len(),
-                marker_entry: out.len(),
-            });
+            if path.last().is_none_or(|part| part != "[]") {
+                inline_tables.push(InlineTableOrigin {
+                    first_entry,
+                    end_entry: out.len(),
+                    marker_entry: out.len(),
+                });
+            }
             Ok(Value::Table)
         }
         _ => err(line, "unsupported value form"),
@@ -306,6 +330,8 @@ pub fn parse_with_origins(text: &str) -> Result<ParsedTomlWithOrigins, TomlError
     let mut headers = Vec::new();
     let mut origins = Vec::new();
     let mut inline_tables = Vec::new();
+    let mut assignments = Vec::new();
+    let mut events = Vec::new();
     let mut assignment_id = 0u32;
     for expr in child_nodes(&ast) {
         crate::steps::tick();
@@ -326,6 +352,7 @@ pub fn parse_with_origins(text: &str) -> Result<ParsedTomlWithOrigins, TomlError
                     return err(line, "malformed table header");
                 };
                 prefix = key_path(key)?;
+                events.push(SourceEvent::Header(headers.len()));
                 headers.push(Header {
                     path: prefix.clone(),
                     kind,
@@ -343,8 +370,14 @@ pub fn parse_with_origins(text: &str) -> Result<ParsedTomlWithOrigins, TomlError
                 let (Some(k), Some(v)) = (nodes.next(), nodes.next()) else {
                     return err(line, "malformed key/value");
                 };
+                let relative_key = key_path(k)?;
+                events.push(SourceEvent::Assignment(assignments.len()));
+                assignments.push(KeyValueAssignment {
+                    header_path: prefix.clone(),
+                    key_path: relative_key.clone(),
+                });
                 let mut full = prefix.clone();
-                full.extend(key_path(k)?);
+                full.extend(relative_key);
                 assignment_id = assignment_id.checked_add(1).ok_or_else(|| TomlError {
                     line,
                     message: "TOML assignment-origin counter overflow".to_string(),
@@ -378,6 +411,8 @@ pub fn parse_with_origins(text: &str) -> Result<ParsedTomlWithOrigins, TomlError
         headers,
         entry_origins: origins,
         inline_tables,
+        assignments,
+        events,
     })
 }
 
@@ -404,7 +439,7 @@ mod tests {
     #[test]
     fn flattened_values_retain_their_defining_assignment_group() {
         let parsed = parse_with_origins(
-            "package = { name = 'demo', metadata = { tag = 'x' } }\n[dependencies]\ndemo = { path = '../demo' }\n[dependencies.contract]\npath = '../contract'\n",
+            "package = { name = 'demo', metadata = { tag = 'x' } }\narray = [{ nested = { item = 1 } }]\n[dependencies]\ndemo = { path = '../demo' }\n[dependencies.contract]\npath = '../contract'\n",
         )
         .unwrap();
         assert_eq!(parsed.entries.len(), parsed.entry_origins.len());
@@ -437,7 +472,13 @@ mod tests {
             EntryOrigin::Header
         ));
         assert_eq!(parsed.headers.len(), 2);
-        assert_eq!(parsed.inline_tables.len(), 3);
+        assert_eq!(parsed.inline_tables.len(), 4);
+        assert!(parsed.inline_tables.iter().all(|table| {
+            parsed
+                .entries
+                .get(table.marker_entry)
+                .is_some_and(|entry| entry.value == super::Value::Table)
+        }));
         let closed_contract = parsed
             .inline_tables
             .iter()
