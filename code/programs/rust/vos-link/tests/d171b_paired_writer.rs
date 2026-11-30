@@ -65,6 +65,17 @@ fn fixture_repository_root() -> PathBuf {
     root
 }
 
+fn dependency_snapshot_is_valid(root: &Path, host: HostSnapshotInput<'_>) -> bool {
+    let Ok(dependencies) = capture_dependency_files(root, host.package_id, true) else {
+        return false;
+    };
+    validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
+        host,
+        &dependencies,
+    ))
+    .is_ok()
+}
+
 #[test]
 fn paired_transition_uses_one_real_writer_publication() {
     for key in [
@@ -145,6 +156,26 @@ fn paired_transition_uses_one_real_writer_publication() {
     assert!(run.host_run().points().is_some_and(|points| {
         !points.is_empty() && points.iter().all(|point| point.verdict() == "pass")
     }));
+    let getter_point = run
+        .host_run()
+        .points()
+        .unwrap()
+        .iter()
+        .find(|point| point.id() == "warrant/d171b_paired_fixture/example/cfg_b_is_eight")
+        .expect("the exact configuration getter example is registered");
+    assert_eq!(getter_point.op(), "cfg_b");
+    assert!(!run
+        .host_run()
+        .operation_observations()
+        .unwrap_or_default()
+        .iter()
+        .any(|row| row.test_id == getter_point.id()));
+    assert!(!run
+        .host_run()
+        .state_role_observations()
+        .unwrap_or_default()
+        .iter()
+        .any(|row| row.test_id == getter_point.id()));
     assert_eq!(
         run.host_run()
             .state_role_observations()
@@ -158,6 +189,17 @@ fn paired_transition_uses_one_real_writer_publication() {
     assert_eq!(roles.roles[0].op, "init");
     assert_eq!(roles.roles[1].op, "advance");
     assert!(roles.roles[1].closure.is_some());
+    let summaries = run
+        .host_run()
+        .state_role_summaries()
+        .expect("the checked roles produce summaries");
+    assert_eq!(summaries.len(), 2);
+    assert_eq!(summaries[0].op, "init");
+    assert_eq!(summaries[0].init.as_deref(), Some("evidenced"));
+    assert_eq!(summaries[0].init_example.as_deref(), Some("init_honest"));
+    assert_eq!(summaries[1].op, "advance");
+    assert_eq!(summaries[1].closure.as_deref(), Some("evidenced"));
+    assert_eq!(summaries[1].closure_row, Some(Some(3)));
     let matched = run
         .match_reviewed_descriptor("d171b-paired-fixture-v1")
         .expect("the closed fixture descriptor matches exact source and Warrant roles");
@@ -173,6 +215,38 @@ fn paired_transition_uses_one_real_writer_publication() {
     assert!(run
         .match_reviewed_descriptor("caller-selected-arbitrary-descriptor")
         .is_err());
+    let component_dir = root.join("code/packages/rust/d171b-paired-fixture");
+    let component_vos_path = component_dir.join("vos.toml");
+    let component_cargo_path = component_dir.join("Cargo.toml");
+    for invalid_vos in [
+        "contract = \"d171b-paired-contract\"\nobligations = [\"safety\"]\n",
+        "kind = \"contract\"\ncontract = \"d171b-paired-contract\"\nobligations = [\"safety\"]\n",
+        "kind = \"production\"\ncontract = \"d171b-paired-contract\"\n",
+        "kind = \"production\"\ncontract = \"d171b-paired-contract\"\nobligations = [\"policy\"]\n",
+    ] {
+        std::fs::write(&component_vos_path, invalid_vos).unwrap();
+        assert!(
+            !dependency_snapshot_is_valid(&root, host),
+            "invalid component metadata should be refused: {invalid_vos}"
+        );
+    }
+    std::fs::write(&component_vos_path, COMPONENT_VOS).unwrap();
+
+    let regular_dependency_table = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n";
+    std::fs::write(&component_cargo_path, regular_dependency_table).unwrap();
+    assert!(dependency_snapshot_is_valid(&root, host));
+    for invalid_cargo in [
+        b"[[package]]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[[dependencies.d171b-paired-contract]]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../wrong-contract\"\n[[bin]]\nname = \"unrelated\"\npath = \"src/main.rs\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+    ] {
+        std::fs::write(&component_cargo_path, invalid_cargo).unwrap();
+        assert!(
+            !dependency_snapshot_is_valid(&root, host),
+            "ambiguous or array-table Cargo identity should be refused"
+        );
+    }
+    std::fs::write(&component_cargo_path, COMPONENT_CARGO).unwrap();
     let contract_path = root.join("code/packages/rust/d171b-paired-contract/contract.vos");
     let mismatched_contract = String::from_utf8(CONTRACT_VOS.to_vec())
         .unwrap()

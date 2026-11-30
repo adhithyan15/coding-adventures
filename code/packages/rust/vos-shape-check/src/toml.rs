@@ -36,6 +36,10 @@
 //!    error: `"package".build` cannot slip past as a key we failed to
 //!    normalise.  Literal strings (`'..'`) have no escapes and are fine.
 //!
+//! `parse_with_headers` also returns the source table header kinds. Consumers
+//! that bind a particular table can refuse array-of-table lookalikes instead
+//! of inferring syntax from flattened key paths.
+//!
 //! The parser's own recursion cap (165 levels) bounds nesting; anything it
 //! refuses is a [`TomlError`] and so a finding (fail closed, VOS03 section 3).
 
@@ -67,6 +71,28 @@ pub struct Entry {
     /// The value.
     pub value: Value,
     /// Line of the key.
+    pub line: u32,
+}
+
+/// A syntactic table declaration, kept separately from flattened values so
+/// consumers that bind a specific Cargo table can distinguish `[table]` from
+/// `[[array.table]]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderKind {
+    /// A regular table header such as `[package]`.
+    Table,
+    /// An array-of-tables header such as `[[package]]`.
+    ArrayTable,
+}
+
+/// The path and syntactic kind of a table header in source order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Header {
+    /// Full table path.
+    pub path: Vec<String>,
+    /// Header syntax.
+    pub kind: HeaderKind,
+    /// 1-based source line.
     pub line: u32,
 }
 
@@ -200,6 +226,12 @@ fn value(node: &GrammarASTNode, path: &[String], out: &mut Vec<Entry>) -> Result
 
 /// Parse `text` into flattened entries, in document order.
 pub fn parse(text: &str) -> Result<Vec<Entry>, TomlError> {
+    parse_with_headers(text).map(|(entries, _)| entries)
+}
+
+/// Parse flattened values and retain table-header syntax for consumers that
+/// must distinguish real tables from array-table generations.
+pub fn parse_with_headers(text: &str) -> Result<(Vec<Entry>, Vec<Header>), TomlError> {
     let ast = try_parse_toml(text).map_err(|e| TomlError {
         line: 1,
         message: match e {
@@ -213,6 +245,7 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, TomlError> {
     // key under two of them is not a duplicate.
     let mut generation = 0usize;
     let mut generations: Vec<usize> = Vec::new();
+    let mut headers = Vec::new();
     for expr in child_nodes(&ast) {
         crate::steps::tick();
         let Some(inner) = child_nodes(expr).next() else {
@@ -222,13 +255,21 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, TomlError> {
         let before = out.len();
         match inner.rule_name.as_str() {
             "table_header" | "array_table_header" => {
-                if inner.rule_name == "array_table_header" {
+                let kind = if inner.rule_name == "array_table_header" {
                     generation += 1;
-                }
+                    HeaderKind::ArrayTable
+                } else {
+                    HeaderKind::Table
+                };
                 let Some(key) = child_nodes(inner).next() else {
                     return err(line, "malformed table header");
                 };
                 prefix = key_path(key)?;
+                headers.push(Header {
+                    path: prefix.clone(),
+                    kind,
+                    line,
+                });
                 out.push(Entry {
                     path: prefix.clone(),
                     value: Value::Table,
@@ -264,5 +305,26 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, TomlError> {
             return err(e.line, "duplicate key");
         }
     }
-    Ok(out)
+    Ok((out, headers))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_with_headers, HeaderKind};
+
+    #[test]
+    fn table_headers_preserve_array_of_tables_context() {
+        let (_, headers) = parse_with_headers(
+            "[package]\nname='root'\n[[package]]\nname='not-root'\n[dependencies.demo]\npath='../demo'\n[[bin]]\nname='one'\n[[bin]]\nname='two'\n",
+        )
+        .unwrap();
+        assert_eq!(headers[0].path, ["package"]);
+        assert_eq!(headers[0].kind, HeaderKind::Table);
+        assert_eq!(headers[1].path, ["package"]);
+        assert_eq!(headers[1].kind, HeaderKind::ArrayTable);
+        assert_eq!(headers[2].path, ["dependencies", "demo"]);
+        assert_eq!(headers[2].kind, HeaderKind::Table);
+        assert_eq!(headers[3].kind, HeaderKind::ArrayTable);
+        assert_eq!(headers[4].kind, HeaderKind::ArrayTable);
+    }
 }

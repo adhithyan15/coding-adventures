@@ -26,11 +26,12 @@ use coding_adventures_warrant_ir::source_frame::{parse_warrant_source_frame, Sou
 use vos_manifest::caps::CONTRACT_MAX_BYTES;
 use vos_manifest::contract::{is_ident, parse_contract};
 use vos_shape_check::lexer::lex;
-use vos_shape_check::manifest::{
-    parse_vos_toml, Kind, VosToml, CARGO_TOML_MAX_BYTES, VOS_TOML_MAX_BYTES,
-};
+use vos_shape_check::manifest::{parse_vos_toml, Kind, CARGO_TOML_MAX_BYTES, VOS_TOML_MAX_BYTES};
 use vos_shape_check::syntax::FileCtx;
-use vos_shape_check::toml::{parse as parse_cargo_toml, Entry as CargoEntry, Value as CargoValue};
+use vos_shape_check::toml::{
+    parse_with_headers as parse_cargo_toml, Entry as CargoEntry, HeaderKind as CargoHeaderKind,
+    Value as CargoValue,
+};
 
 use crate::fsio::{ensure_plain_dirs, read_regular_opt};
 use crate::inputs::resolve_layout;
@@ -93,7 +94,6 @@ impl<'a> VOSAdapterSnapshotInput<'a> {
 pub struct CapturedDependencyFiles {
     component_package: String,
     contract_package: String,
-    component_manifest: VosToml,
     component_vos_toml: Vec<u8>,
     component_cargo_toml: Vec<u8>,
     contract_vos_toml: Vec<u8>,
@@ -109,7 +109,14 @@ struct ValidatedDependencySnapshot {
     contract_interface: String,
     contract_vos_sha256: String,
     contract_cargo_sha256: Option<String>,
+    component_kind: crate::inputs::ImplKind,
+    component_obligations: Vec<vos_manifest::Tier>,
     config: BTreeMap<String, u64>,
+}
+
+struct ParsedCargo {
+    entries: Vec<CargoEntry>,
+    headers: Vec<vos_shape_check::toml::Header>,
 }
 
 /// The exact generic host result plus borrowed checked inputs for a VOS join.
@@ -213,8 +220,7 @@ const PAIRED_FIXTURE_ROLES: &[ReviewedRolePin] = &[
         state_type: "Image",
         closure_required: false,
         init_example: Some("init_honest"),
-        source_body:
-            "{ let State { live, code } = < Fixture as Stepper > :: init ( cfg ) ; Image { live, code } }",
+        source_body: "{ let State { live, code } = < Fixture as Stepper > :: init ( cfg ) ; Image { live, code } }",
     },
     ReviewedRolePin {
         operation: "advance",
@@ -417,6 +423,8 @@ impl ValidatedVOSHostSnapshot<'_> {
                 )
             })?;
             if dependency.contract_package != pin.contract_package
+                || dependency.component_kind != crate::inputs::ImplKind::Production
+                || dependency.component_obligations != [vos_manifest::Tier::Safety]
                 || dependency.contract_interface != pin.contract_interface
                 || dependency.contract_vos_sha256 != pin.contract_vos_sha256
                 || dependency.config.get(pin.key) != Some(&pin.value)
@@ -715,7 +723,6 @@ pub fn capture_dependency_files(
     let captured = CapturedDependencyFiles {
         component_package: layout.impl_pkg,
         contract_package,
-        component_manifest,
         component_vos_toml,
         component_cargo_toml,
         contract_vos_toml,
@@ -731,25 +738,31 @@ fn read_required(path: &Path, cap: usize, label: &str) -> Result<Vec<u8>, Adapte
         .ok_or_else(|| AdapterInputError::new(format!("{label} is missing")))
 }
 
-fn cargo_value<'a>(entries: &'a [CargoEntry], path: &[&str]) -> Option<&'a CargoValue> {
+fn cargo_values<'a>(entries: &'a [CargoEntry], path: &[&str]) -> Vec<&'a CargoValue> {
     entries
         .iter()
-        .find(|entry| {
+        .filter_map(|entry| {
             entry
                 .path
                 .iter()
                 .map(String::as_str)
                 .eq(path.iter().copied())
+                .then_some(&entry.value)
         })
-        .map(|entry| &entry.value)
+        .collect()
 }
 
 fn cargo_string<'a>(
     entries: &'a [CargoEntry],
     path: &[&str],
 ) -> Result<&'a str, AdapterInputError> {
-    match cargo_value(entries, path) {
-        Some(CargoValue::Str(value)) => Ok(value),
+    let mut values = cargo_values(entries, path).into_iter();
+    match (values.next(), values.next()) {
+        (Some(CargoValue::Str(value)), None) => Ok(value),
+        (_, Some(_)) => Err(AdapterInputError::new(format!(
+            "Cargo.toml has duplicate fields for {}",
+            path.join(".")
+        ))),
         _ => Err(AdapterInputError::new(format!(
             "Cargo.toml is missing the string field {}",
             path.join(".")
@@ -757,7 +770,48 @@ fn cargo_string<'a>(
     }
 }
 
-fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<Vec<CargoEntry>, AdapterInputError> {
+fn reject_array_table_prefix(
+    cargo: &ParsedCargo,
+    prefix: &[&str],
+    label: &str,
+) -> Result<(), AdapterInputError> {
+    if cargo.headers.iter().any(|header| {
+        header.kind == CargoHeaderKind::ArrayTable
+            && header
+                .path
+                .iter()
+                .map(String::as_str)
+                .take(prefix.len())
+                .eq(prefix.iter().copied())
+    }) {
+        return Err(AdapterInputError::new(format!(
+            "Cargo.toml {label} is declared beneath an array-of-tables header"
+        )));
+    }
+    Ok(())
+}
+
+fn reject_duplicate_table_header(
+    cargo: &ParsedCargo,
+    path: &[&str],
+    label: &str,
+) -> Result<(), AdapterInputError> {
+    let mut count = cargo.headers.iter().filter(|header| {
+        header
+            .path
+            .iter()
+            .map(String::as_str)
+            .eq(path.iter().copied())
+    });
+    if count.next().is_some() && count.next().is_some() {
+        return Err(AdapterInputError::new(format!(
+            "Cargo.toml has duplicate {label} table headers"
+        )));
+    }
+    Ok(())
+}
+
+fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<ParsedCargo, AdapterInputError> {
     if bytes.len() > CARGO_TOML_MAX_BYTES {
         return Err(AdapterInputError::new(format!(
             "{label} exceeds the Cargo.toml cap"
@@ -765,9 +819,10 @@ fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<Vec<CargoEntry>, Ada
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|error| AdapterInputError::new(format!("{label} is not UTF-8: {error}")))?;
-    parse_cargo_toml(text).map_err(|error| {
+    let (entries, headers) = parse_cargo_toml(text).map_err(|error| {
         AdapterInputError::new(format!("{label}: line {}: {}", error.line, error.message))
-    })
+    })?;
+    Ok(ParsedCargo { entries, headers })
 }
 
 fn validate_dependency_files(
@@ -779,7 +834,16 @@ fn validate_dependency_files(
             "D171b dependency snapshot belongs to a different host package",
         ));
     }
-    if captured.component_manifest.contract.as_deref() != Some(captured.contract_package.as_str()) {
+    let component_vos_text =
+        std::str::from_utf8(&captured.component_vos_toml).map_err(|error| {
+            AdapterInputError::new(format!("component vos.toml is not UTF-8: {error}"))
+        })?;
+    let component_manifest = parse_vos_toml(component_vos_text)
+        .map_err(|(_, error)| AdapterInputError::new(format!("component vos.toml: {error}")))?;
+    let (component_kind, component_contract) =
+        crate::inputs::validate_impl_identity(&component_manifest)
+            .map_err(|errors| AdapterInputError::new(errors.join("; ")))?;
+    if component_contract != captured.contract_package {
         return Err(AdapterInputError::new(
             "component vos.toml contract name differs from the captured dependency",
         ));
@@ -787,13 +851,19 @@ fn validate_dependency_files(
 
     let component_entries =
         parse_cargo_entries(&captured.component_cargo_toml, "component Cargo.toml")?;
-    if cargo_string(&component_entries, &["package", "name"])? != captured.component_package {
+    reject_array_table_prefix(&component_entries, &["package"], "package identity")?;
+    reject_duplicate_table_header(&component_entries, &["package"], "package")?;
+    if cargo_string(&component_entries.entries, &["package", "name"])? != captured.component_package
+    {
         return Err(AdapterInputError::new(
             "component Cargo.toml package name differs from the host package",
         ));
     }
+    let dependency_prefix = ["dependencies", captured.contract_package.as_str()];
+    reject_array_table_prefix(&component_entries, &dependency_prefix, "direct dependency")?;
+    reject_duplicate_table_header(&component_entries, &dependency_prefix, "dependency")?;
     let dependency_path = cargo_string(
-        &component_entries,
+        &component_entries.entries,
         &["dependencies", captured.contract_package.as_str(), "path"],
     )?;
     if dependency_path != format!("../{}", captured.contract_package) {
@@ -801,32 +871,34 @@ fn validate_dependency_files(
             "component Cargo.toml does not use the exact sibling contract path",
         ));
     }
-    if let Some(CargoValue::Str(package)) = cargo_value(
-        &component_entries,
-        &[
-            "dependencies",
-            captured.contract_package.as_str(),
-            "package",
-        ],
-    ) {
-        if package != &captured.contract_package {
-            return Err(AdapterInputError::new(
-                "component Cargo.toml dependency package override differs from the contract",
-            ));
-        }
-    } else if cargo_value(
-        &component_entries,
+    let mut package_values = cargo_values(
+        &component_entries.entries,
         &[
             "dependencies",
             captured.contract_package.as_str(),
             "package",
         ],
     )
-    .is_some()
-    {
-        return Err(AdapterInputError::new(
-            "component Cargo.toml dependency package override is not a string",
-        ));
+    .into_iter();
+    if let Some(value) = package_values.next() {
+        if package_values.next().is_some() {
+            return Err(AdapterInputError::new(
+                "component Cargo.toml has duplicate dependency package fields",
+            ));
+        }
+        match value {
+            CargoValue::Str(package) if package == &captured.contract_package => {}
+            CargoValue::Str(_) => {
+                return Err(AdapterInputError::new(
+                    "component Cargo.toml dependency package override differs from the contract",
+                ));
+            }
+            _ => {
+                return Err(AdapterInputError::new(
+                    "component Cargo.toml dependency package override is not a string",
+                ));
+            }
+        }
     }
 
     let contract_vos_toml_text =
@@ -847,10 +919,18 @@ fn validate_dependency_files(
             "contract.vos package name differs from the captured dependency",
         ));
     }
+    let component_obligations = crate::inputs::validate_impl_obligations(
+        &component_manifest,
+        &captured.contract_package,
+        &contract,
+    )
+    .map_err(|errors| AdapterInputError::new(errors.join("; ")))?;
 
     if let Some(contract_cargo) = &captured.contract_cargo_toml {
         let entries = parse_cargo_entries(contract_cargo, "contract Cargo.toml")?;
-        if cargo_string(&entries, &["package", "name"])? != captured.contract_package {
+        reject_array_table_prefix(&entries, &["package"], "package identity")?;
+        reject_duplicate_table_header(&entries, &["package"], "package")?;
+        if cargo_string(&entries.entries, &["package", "name"])? != captured.contract_package {
             return Err(AdapterInputError::new(
                 "contract Cargo.toml package name differs from contract.vos",
             ));
@@ -883,6 +963,8 @@ fn validate_dependency_files(
         contract_interface: contract.iface,
         contract_vos_sha256,
         contract_cargo_sha256,
+        component_kind,
+        component_obligations,
         config,
     })
 }

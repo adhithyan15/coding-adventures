@@ -362,6 +362,64 @@ mod unix {
     }
 }
 
+#[cfg(windows)]
+mod windows {
+    use super::*;
+
+    #[test]
+    fn adapter_capture_refuses_a_contract_junction_and_confirms_reparse_metadata() {
+        use std::os::windows::fs::MetadataExt as _;
+        use std::os::windows::process::CommandExt as _;
+        use std::process::Command;
+        use vos_link::adopter::capture_dependency_files;
+
+        let r = Repo::with("adapter-junction", SCAN);
+        std::fs::write(
+            r.pkg(SCAN).join("Cargo.toml"),
+            "[package]\nname = \"vos-fixture-scan\"\nversion = \"0.1.0\"\n[dependencies.vos-sched-contract]\npath = \"../vos-sched-contract\"\n",
+        )
+        .unwrap();
+
+        let contract = r.pkg("vos-sched-contract");
+        let saved = r.path("saved-contract");
+        std::fs::rename(&contract, &saved).unwrap();
+        let redirected = r.path("redirected-contract");
+        std::fs::create_dir(&redirected).unwrap();
+        let sentinel = redirected.join("contract.vos");
+        std::fs::write(&sentinel, "sentinel remains untouched").unwrap();
+
+        let link_text = contract.to_string_lossy().into_owned();
+        let target_text = redirected.to_string_lossy().into_owned();
+        let output = Command::new("cmd")
+            .args(["/D", "/V:OFF", "/S", "/C"])
+            .env("VOS_JUNCTION_LINK", &link_text)
+            .env("VOS_JUNCTION_TARGET", &target_text)
+            .raw_arg(r#"mklink /J "%VOS_JUNCTION_LINK%" "%VOS_JUNCTION_TARGET%""#)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "mklink /J failed: status={:?}, stdout={}, stderr={}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let metadata = std::fs::symlink_metadata(&contract).unwrap();
+        assert_ne!(metadata.file_attributes() & 0x0400, 0);
+
+        let error = capture_dependency_files(&r.root, "rust/vos-fixture-scan", false)
+            .expect_err("capture must reject the junction before reading its target");
+        assert!(error.to_string().contains("reparse point"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(&sentinel).unwrap(),
+            "sentinel remains untouched"
+        );
+        std::fs::remove_dir(&contract).unwrap();
+        std::fs::rename(saved, contract).unwrap();
+        std::fs::remove_dir_all(redirected).unwrap();
+    }
+}
+
 #[test]
 fn check_doc_reports_input_findings_like_gen_doc() {
     let r = Repo::with("inputs-check", SCAN);

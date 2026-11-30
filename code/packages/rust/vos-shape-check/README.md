@@ -27,6 +27,10 @@ shapes) is heuristic and **fails closed**: a scan that gives up is a `VT03` find
 never a skipped item. See VOS03 section 0 for the architecture and the one-lexer
 per run design.
 
+The TOML module keeps its original flattened `parse` interface. Consumers that
+must bind a particular Cargo table can use `parse_with_headers`, which also
+retains regular-table versus array-of-tables header syntax from the parsed AST.
+
 ## Where it fits
 
 ```text
