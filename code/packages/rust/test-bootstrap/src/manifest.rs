@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// A JSON value restricted to what manifests need.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,12 +155,17 @@ fn checked_parent(path: &Path, create_missing: bool) -> io::Result<Option<PathBu
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let mut current = PathBuf::new();
-    for component in parent.components() {
-        current.push(component.as_os_str());
-        if current.as_os_str().is_empty() {
-            continue;
-        }
+
+    // On Windows, a Prefix is path syntax (for example `C:` or
+    // `\\server\share`), not a directory that can be inspected by itself.
+    // In particular, `canonicalize` returns `\\?\C:\...`; asking Windows
+    // for metadata on the incomplete `\\?\C:` prefix fails with
+    // ERROR_INVALID_FUNCTION. Construct every probe first so a drive-relative
+    // spelling such as `C:foo` is rejected before any incomplete prefix could
+    // be queried. Relative paths have no Prefix and remain relative to the
+    // caller's current directory, as before.
+    let probes = parent_walk_paths(parent)?;
+    for current in probes {
         match std::fs::symlink_metadata(&current) {
             Ok(metadata) => {
                 if is_link_or_reparse(&metadata) {
@@ -197,6 +202,39 @@ fn checked_parent(path: &Path, create_missing: bool) -> io::Result<Option<PathBu
         }
     }
     Ok(Some(parent.to_path_buf()))
+}
+
+/// Build the exact paths `checked_parent` may inspect, omitting Windows path
+/// prefixes until they are combined with a root directory. Keeping planning
+/// separate lets Windows tests verify drive and UNC handling without touching
+/// a network share.
+fn parent_walk_paths(parent: &Path) -> io::Result<Vec<PathBuf>> {
+    let has_prefix = parent
+        .components()
+        .any(|component| matches!(component, Component::Prefix(_)));
+    let has_root = parent
+        .components()
+        .any(|component| matches!(component, Component::RootDir));
+    if cfg!(windows) && has_prefix && !has_root {
+        return Err(unsafe_path(
+            parent,
+            "drive-relative parent paths are refused",
+        ));
+    }
+
+    let mut current = PathBuf::new();
+    let mut probes = Vec::new();
+    for component in parent.components() {
+        current.push(component.as_os_str());
+        if matches!(component, Component::Prefix(_)) {
+            continue;
+        }
+        if current.as_os_str().is_empty() {
+            continue;
+        }
+        probes.push(current.clone());
+    }
+    Ok(probes)
 }
 
 /// Validate a path for a consumer that will read a regular manifest. Returns `false` when a
@@ -440,6 +478,88 @@ mod tests {
             .expect("canonical temp directory")
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_parent_walk_inspects_complete_drive_and_unc_roots() {
+        let cases: &[(&str, &[&str])] = &[
+            (
+                r"C:\repo\evidence",
+                &[r"C:\", r"C:\repo", r"C:\repo\evidence"],
+            ),
+            (
+                r"\\?\C:\repo\evidence",
+                &[r"\\?\C:\", r"\\?\C:\repo", r"\\?\C:\repo\evidence"],
+            ),
+            (
+                r"\\server\share\repo\evidence",
+                &[
+                    r"\\server\share\",
+                    r"\\server\share\repo",
+                    r"\\server\share\repo\evidence",
+                ],
+            ),
+            (
+                r"\\?\UNC\server\share\repo\evidence",
+                &[
+                    r"\\?\UNC\server\share\",
+                    r"\\?\UNC\server\share\repo",
+                    r"\\?\UNC\server\share\repo\evidence",
+                ],
+            ),
+        ];
+
+        for (path, expected) in cases {
+            let actual = parent_walk_paths(Path::new(path)).unwrap();
+            let expected: Vec<_> = expected.iter().map(PathBuf::from).collect();
+            assert_eq!(actual, expected, "parent path {path:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_drive_relative_parent_is_rejected_before_any_metadata_probe() {
+        let error = parent_walk_paths(Path::new(r"C:repo\evidence")).unwrap_err();
+        assert!(error.to_string().contains("drive-relative"), "{error}");
+    }
+
+    #[cfg(windows)]
+    fn cmd_path(path: &Path) -> PathBuf {
+        let Some(text) = path.to_str() else {
+            return path.to_path_buf();
+        };
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            let bytes = rest.as_bytes();
+            if bytes.len() >= 3
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && bytes[2] == b'\\'
+            {
+                return PathBuf::from(rest);
+            }
+        }
+        path.to_path_buf()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_path_strips_only_recognized_verbatim_drive_and_unc_roots() {
+        assert_eq!(
+            cmd_path(Path::new(r"\\?\C:\temp\evidence")),
+            PathBuf::from(r"C:\temp\evidence")
+        );
+        assert_eq!(
+            cmd_path(Path::new(r"\\?\UNC\server\share\evidence")),
+            PathBuf::from(r"\\server\share\evidence")
+        );
+        assert_eq!(
+            cmd_path(Path::new(r"\\.\PhysicalDrive0")),
+            PathBuf::from(r"\\.\PhysicalDrive0")
+        );
+    }
+
     #[test]
     fn render_is_sorted_escaped_and_deterministic() {
         let doc = Json::obj([
@@ -632,8 +752,8 @@ mod tests {
         let junction = dir.join("evidence");
         let command = format!(
             "mklink /J \"{}\" \"{}\"",
-            junction.display(),
-            outside.display()
+            cmd_path(&junction).display(),
+            cmd_path(&outside).display()
         );
         let status = Command::new("cmd").args(["/C", &command]).status().unwrap();
         assert!(
