@@ -15,10 +15,11 @@ import (
 )
 
 type inputCase struct {
-	ID      string `json:"id"`
-	Source  string `json:"source"`
-	Profile string `json:"profile,omitempty"`
-	WireHex string `json:"wire_hex,omitempty"`
+	ID       string `json:"id"`
+	Source   string `json:"source"`
+	Profile  string `json:"profile,omitempty"`
+	WireHex  string `json:"wire_hex,omitempty"`
+	ValueHex string `json:"value_hex,omitempty"`
 }
 
 type errorJSON struct {
@@ -59,14 +60,15 @@ type http10ResponseHeadJSON struct {
 }
 
 type outputCase struct {
-	ID           string                        `json:"id"`
-	Tree         []any                         `json:"tree"`
-	Error        *errorJSON                    `json:"error"`
-	RequestLine  *http10RequestLineJSON        `json:"request_line,omitempty"`
-	StatusLine   *http10StatusLineJSON         `json:"status_line,omitempty"`
-	HeaderLine   *http10HeaderFieldLineJSON    `json:"header_field_line,omitempty"`
-	HeaderBlock  *[]http10HeaderBlockFieldJSON `json:"header_block,omitempty"`
-	ResponseHead *http10ResponseHeadJSON       `json:"response_head,omitempty"`
+	ID            string                        `json:"id"`
+	Tree          []any                         `json:"tree"`
+	Error         *errorJSON                    `json:"error"`
+	RequestLine   *http10RequestLineJSON        `json:"request_line,omitempty"`
+	StatusLine    *http10StatusLineJSON         `json:"status_line,omitempty"`
+	HeaderLine    *http10HeaderFieldLineJSON    `json:"header_field_line,omitempty"`
+	HeaderBlock   *[]http10HeaderBlockFieldJSON `json:"header_block,omitempty"`
+	ResponseHead  *http10ResponseHeadJSON       `json:"response_head,omitempty"`
+	ContentLength *string                       `json:"content_length,omitempty"`
 }
 
 func convertNode(node historicalweb.Node) (any, error) {
@@ -97,6 +99,21 @@ func convertNode(node historicalweb.Node) (any, error) {
 }
 
 func run(input inputCase) (outputCase, error) {
+	if input.Profile == "http-1.0-content-length-value-1996" {
+		value, err := hex.DecodeString(input.ValueHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity Content-Length hex: %w", err)
+		}
+		length, err := historicalweb.ParseHTTP10ContentLength(value)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10ContentLength) || length != 0 {
+				return outputCase{}, fmt.Errorf("unexpected Content-Length error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		decimal := fmt.Sprintf("%d", length)
+		return outputCase{ID: input.ID, ContentLength: &decimal}, nil
+	}
 	if input.Profile == "http-1.0-response-head-1996" {
 		wire, err := hex.DecodeString(input.WireHex)
 		if err != nil {

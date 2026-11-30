@@ -24,3 +24,6 @@ GOTOOLCHAIN=local python3 verification/parity_http10_header_block_go.py
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10ResponseHeadRawWire$' -fuzztime=2500x -parallel=1 .
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10ResponseHeadComposedParts$' -fuzztime=2500x -parallel=1 .
 GOTOOLCHAIN=local python3 verification/parity_http10_response_head_go.py
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10ContentLengthRawValue$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10ContentLengthDigitConstruction$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local python3 verification/parity_http10_content_length_go.py
