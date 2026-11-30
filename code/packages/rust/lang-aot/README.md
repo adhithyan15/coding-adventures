@@ -68,6 +68,7 @@ conservative.
 An exact `sign` result is also treated as a static factor around the one dynamic
 sign root. Two dynamic roots, path-dependent signs, and effectful selectors
 remain conservative.
+
 Checked exact-integer normalizers may provide the sign-rooted transform's
 nonnegative exponent when the complete right-associative exponent chain stays
 inside the established unroll cap. A zero result proves the power is exactly
@@ -288,6 +289,9 @@ cargo test -p lang-aot --test lang_matrix portable_text_stdout_ -- --nocapture
 
 Missing external tools are reported as skips; available backends must execute
 and match. This focused command does not replace full-matrix validation.
+CI batches the exact matrix inventory; `build_filter_inventory_matches_intended_test_set`
+compares the selected names with libtest's compiled listing, including tests
+that match the historical substring selectors.
 
 The JVM path preserves integer widths in modules that use floating-point values.
 This matters for BASIC's RND helper: two small i64 operands can multiply to a
@@ -911,6 +915,20 @@ a detected toolchain cannot silently skip. The unfiltered matrix and its
 single-cell diagnostics remain available. Full ALGOL matrix CI is tracked as
 VM-025 in `LANG-VM-NON-ALGOL-BACKLOG.md`. The Windows Rust-only CI leg retains
 its dedicated native smoke gate; this BUILD command runs on Linux/macOS CI.
+
+The `lang_matrix` BUILD shard declares the Java toolchain and enables a narrow
+Temurin 21 profile for its JVM host helpers. The harness compiles each of its two
+constant helper classes once per test process, then copies immutable class bytes
+into each program's private temporary directory. Every program still runs in a
+fresh JVM with its own classpath and stdin; custom Java option or classpath
+settings keep the original direct per-case compiler path.
+
+On the Linux Temurin 21 comparison recorded 2026-11-29, the same 76 exact
+`lang_matrix` tests reported 801.44 seconds before the cache and 368.04 seconds
+after it (54.08% less test time). This is one filtered-group measurement, not
+the full package or workflow wall time. The accompanying full-matrix run
+exercised 5,214 proven cells and skipped 2,472 because this host lacked clang,
+.NET/ilasm, and Erlang; it does not establish those optional backend cells.
 
 `tests/lang_matrix.rs`'s `feature_coverage_doc_counts_match_programs_source`
 (VM-061) pins `../../specs/LANG-VM-FEATURE-COVERAGE.md`'s per-frontend row
