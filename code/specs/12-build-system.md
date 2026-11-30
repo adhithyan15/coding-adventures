@@ -404,6 +404,18 @@ what keeps the graph acyclic: Cargo allows A to dev-depend on B while B
 depends on A (the repository has such pairs), and as a graph edge that cycle
 would fail every package's build.
 
+For the full resolver, strict admission of a selected Rust/WASM package's
+trigger manifest happens before normal graph expansion, package-name probing,
+or traversal of other trigger paths. The resolver captures that manifest once
+with the strict reader's regular-file, opened-file identity, and size checks;
+its package identity, ordinary link edges, and test-trigger rows are all
+derived from those same bytes. A refused trigger manifest therefore cannot
+cause an earlier unguarded name read, and the failure remains bounded and
+attributable to that manifest. This admission order does not turn
+dev-dependencies into build-graph edges or cause a closure-only dependency to
+follow its own test triggers. The detailed snapshot and ordering contract is
+in `build-tool-conformance.md`.
+
 Entries resolve **by path, not by name**: only entries with a `path` field
 count. `filepath.Join(manifest directory, path)` has every symlink resolved
 and is matched against the discovered packages' real directories, so neither

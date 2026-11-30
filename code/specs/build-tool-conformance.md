@@ -1908,6 +1908,63 @@ workspace/replace redirection, and non-HTTPS/non-SSH Git sources fail atomically
 with an empty result and one stable bounded error. Diagnostics and successful
 results MUST NOT echo raw Git URLs, registry names, versions, or refs.
 
+#### Full-resolver admission and per-call Cargo snapshots
+
+The authority-free `cargo_manifest_snapshot` operation above remains a pure
+transformation of supplied bytes. The full resolver has a separate host
+boundary: before normal graph expansion, package-name lookup, or traversal of
+unrelated test-trigger paths, it MUST admit each selected Rust/WASM manifest
+that supplies test-trigger data. Admission uses the existing bounded file
+reader: reject non-regular files, open and verify that the opened object is the
+same file checked by the metadata guard, and read at most the 1 MiB limit plus
+one detection byte. A symlink or a file that grows past the cap is refused
+before its content is used for identity or dependency discovery.
+
+One resolver invocation reads each admitted Cargo path at most once. It
+derives the package-name identity, normal/build link projection, and strict
+test-trigger projection from the same captured bytes; parsers for different
+roles may apply their existing role-specific rules to that immutable snapshot.
+The resolver may retain compact parsed facts for the duration of the call, but
+MUST NOT retain a full large manifest for every package when only leaf values
+are needed, key reusable facts by package name alone, or reuse them across
+top-level resolver calls. A later call observes the current file contents.
+Known-only dependencies remain distinct from selected roots, and following a
+closure-only crate never causes its development dependencies to become graph
+edges or causes its own test triggers to be followed.
+
+If strict admission refuses a selected manifest, the resolver returns the
+existing stable, bounded, source-attributed refusal for that manifest without
+partially publishing graph or trigger relations. This refusal may precede
+work on unrelated packages; it MUST NOT be hidden by an earlier unbounded name
+probe or a lenient whole-file parse. For accepted manifests, edge order,
+package-name precedence, path validation, cycle and configuration refusals,
+known-only filtering, and the one-hop trigger rule remain unchanged. The
+snapshot is local to one resolution; it is not a cross-run cache or an
+execution attestation.
+
+The strict trigger parser MUST count its existing byte and logical-line
+ceilings while iterating lines lazily. It MUST NOT allocate a vector containing
+every line of a bounded manifest merely to stop after the 256-line refusal.
+The lenient link parser SHOULD likewise avoid materializing all lines where
+its continuation and header semantics permit. These changes preserve the
+current LF/CRLF, blank/comment line, final unterminated line, continuation,
+and exact 1 MiB, 256-line, and 64 KiB boundary behavior; they do not broaden
+the admitted TOML dialect or restore repeated string concatenation.
+
+The resolver regression MUST exercise the reported full entry point, not only
+the strict reader in isolation. It verifies that the long-continuation input
+is refused with the existing line/byte-cap reason before the lenient parser or
+package-name probe consumes it, and that the same captured bytes supply all
+accepted projections. It also keeps the existing one-second test limit and
+setup exclusion, covers the exact accepted boundaries and their first
+refusals, valid link-only and trigger-only dependencies, Mosaic and known-only
+selection, file/path guards, cycle/configuration refusals, and observes a
+fresh read on a later call. A bounded injected reader or equivalent structural
+test may establish read count and ordering; a timing-only substitute is not
+sufficient. Linux allocation profiles are diagnostic comparisons under the
+same source, input, and toolchain, not replacements for the unchanged native
+Windows gate. No Windows failure phase is inferred from Linux timings.
+
 The Rust Cargo-trigger crate-closure adopter is a second authority-free step
 over already captured snapshots. Its input contains at most 4,096 packages,
 16,384 crate records, 16,384 total trigger/link path references, and 4,096
