@@ -224,11 +224,12 @@ class ExactGeneratedRunner(unittest.TestCase):
 
     def test_exact_mode_refuses_partial_capture_configuration(self):
         with tempfile.TemporaryDirectory() as temporary:
+            private = pathlib.Path(temporary).resolve(strict=True)
             with unittest.mock.patch.dict(
                 "os.environ",
                 {
-                    "VOS_D174_PRIVATE_DIR": temporary,
-                    "VOS_D174_CONTROL_TAP_FILE": str(pathlib.Path(temporary) / "control-01.tap"),
+                    "VOS_D174_PRIVATE_DIR": str(private),
+                    "VOS_D174_CONTROL_TAP_FILE": str(private / "control-01.tap"),
                 },
             ):
                 status, output = self.main(GOOD)

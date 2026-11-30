@@ -28,7 +28,7 @@ REFERENCE_BINDINGS_SHA256 = "ef2ad9c08dd7fa74080c6197ea9350d1665f98921c24360243d
 class CargoConfigBoundary(unittest.TestCase):
     def test_refused_windows_path_reports_only_first_refused_added_entry(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             target = root / "target"
             target_deps = target / "debug" / "deps"
             target_deps.mkdir(parents=True)
@@ -55,7 +55,9 @@ class CargoConfigBoundary(unittest.TestCase):
                 self.assertIn("under_target=False", message)
                 self.assertIn("equals_runtime_dir=False", message)
                 self.assertIn("reparse_or_invalid=false", message)
-                self.assertNotIn(str(after), message)
+                self.assertNotIn(
+                    f"path={json.dumps(str(after), ensure_ascii=True)}", message
+                )
 
                 # An accepted target-local addition does not create a refusal
                 # diagnostic or alter the existing allowlist behavior.
@@ -152,7 +154,7 @@ class CargoConfigBoundary(unittest.TestCase):
         with self.assertRaisesRegex(d174.GateError, "build-script"):
             d174._validate_closed_cargo_targets(d174.PACKAGE / "Cargo.toml", mutated, subject=True)
         with tempfile.TemporaryDirectory() as temporary:
-            fake = pathlib.Path(temporary)
+            fake = pathlib.Path(temporary).resolve(strict=True)
             (fake / "build.rs").write_text("fn main() {}\n")
             with self.assertRaisesRegex(d174.GateError, "build.rs execution"):
                 d174._validate_closed_cargo_targets(
@@ -164,7 +166,7 @@ class CargoConfigBoundary(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "symlink alias test is POSIX-only")
     def test_inherited_loader_search_entries_cannot_change_through_a_link_alias(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             target = root / "target"
             (target / "debug" / "deps").mkdir(parents=True)
             original = root / "original"
@@ -226,7 +228,7 @@ class CargoConfigBoundary(unittest.TestCase):
     )
     def test_native_cross_drive_runtime_pin_is_separate_from_target_membership(self):
         with tempfile.TemporaryDirectory(dir=d174.PACKAGE) as temporary:
-            target = pathlib.Path(temporary) / "target"
+            target = pathlib.Path(temporary).resolve(strict=True) / "target"
             deps = target / "debug" / "deps"
             deps.mkdir(parents=True)
             runtime = pathlib.Path(sys.executable).resolve(strict=True).parent
@@ -256,15 +258,21 @@ class CargoConfigBoundary(unittest.TestCase):
                 target,
                 runtime,
             )
-            with self.assertRaisesRegex(
-                d174.GateError, "outside the target tree and pinned toolchain"
-            ):
+            with self.assertRaises(d174.GateError) as caught:
                 d174._validate_runner_environment(
                     {"PATH": ""},
                     {"PATH": os.pathsep.join((target_entry, str(runtime.parent)))},
                     target,
                     runtime,
                 )
+            message = str(caught.exception)
+            self.assertIn("refused Windows PATH entry 2", message)
+            self.assertIn(
+                f"path={json.dumps(str(runtime.parent), ensure_ascii=True)}", message
+            )
+            self.assertIn("under_target=False", message)
+            self.assertIn("equals_runtime_dir=False", message)
+            self.assertIn("reparse_or_invalid=false", message)
 
     def test_profile_debug_uses_test_then_inherited_dev_settings(self):
         config = {"profile": {"dev": {"debug": "line-tables-only"}}}
@@ -294,7 +302,7 @@ class CargoConfigBoundary(unittest.TestCase):
 
     def test_uncreated_cargo_target_dir_is_kept_as_an_absolute_prospective_path(self):
         with tempfile.TemporaryDirectory() as temporary:
-            prospective = pathlib.Path(temporary) / "not-created" / "target"
+            prospective = pathlib.Path(temporary).resolve(strict=True) / "not-created" / "target"
             target = d174._artifact_target_dir({}, {"CARGO_TARGET_DIR": str(prospective)})
             self.assertEqual(target, prospective)
             self.assertFalse(target.exists())
@@ -302,7 +310,7 @@ class CargoConfigBoundary(unittest.TestCase):
 
     def test_duplicate_or_recursive_config_input_fails_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             cargo_home = root / "cargo-home"
             project = root / "project"
             cargo_home.mkdir()
@@ -314,7 +322,7 @@ class CargoConfigBoundary(unittest.TestCase):
 
     def test_package_local_cargo_config_is_part_of_effective_layers(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             cargo_home = root / "cargo-home"
             package = root / "project" / "crate"
             cargo_home.mkdir()
@@ -339,7 +347,7 @@ class CargoConfigBoundary(unittest.TestCase):
 
     def test_local_graph_refuses_new_path_dependency(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             app, first, second = (root / name for name in ("app", "first", "second"))
             for package, name in ((app, "app"), (first, "first"), (second, "second")):
                 package.mkdir()
@@ -406,7 +414,7 @@ class CargoConfigBoundary(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "symlink component test is POSIX-only")
     def test_local_dependency_resolution_does_not_hide_symlink_components(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             base = root / "app"
             base.mkdir()
             dependency = root / "dependency"
@@ -419,7 +427,7 @@ class CargoConfigBoundary(unittest.TestCase):
 
     def test_runner_accepts_only_target_local_cargo_search_path_additions(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             target = root / "target"
             target_deps = target / "debug" / "deps"
             target_deps.mkdir(parents=True)
@@ -451,7 +459,7 @@ class CargoConfigBoundary(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "Linux rustc path facts are POSIX-only")
     def test_linux_rustc_path_facts_are_strict_and_ordered(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             sysroot = root / "toolchain"
             target_lib = sysroot / "lib" / "rustlib" / "x86_64-unknown-linux-gnu" / "lib"
             target_lib.mkdir(parents=True)
@@ -534,7 +542,7 @@ class CargoConfigBoundary(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "combined rustc path query is Linux-only")
     def test_host_facts_uses_one_bounded_combined_linux_path_query(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             rustc = root / "rustc"
             cargo = root / "cargo"
             rustc.write_text("tool placeholder\n")
@@ -582,7 +590,7 @@ class CargoConfigBoundary(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "Linux rustc loader policy is Linux-only")
     def test_linux_rustup_sysroot_lib_is_one_exact_optional_loader_addition(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             target = root / "target"
             deps = target / "debug" / "deps"
             deps.mkdir(parents=True)
@@ -696,7 +704,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "native Windows file identity is covered by lease tests")
     def test_same_bytes_manifest_replacement_changes_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
-            manifest = pathlib.Path(temporary) / "manifest.json"
+            manifest = pathlib.Path(temporary).resolve(strict=True) / "manifest.json"
             manifest.write_bytes(b"{}\n")
             raw, identity = d174._read_file_with_identity(manifest, 16)
             digest = d174.hashlib.sha256(raw).hexdigest()
@@ -822,7 +830,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     def test_cargo_runner_rejects_permit_numeric_coercion(self):
         for size in (7.0, True):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as temporary:
-                directory = pathlib.Path(temporary)
+                directory = pathlib.Path(temporary).resolve(strict=True)
                 permit = {
                     "decision": "launch",
                     "executable_size": size,
@@ -906,7 +914,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
 
     def test_inventory_tree_and_byte_budgets_fail_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             tree = root / "tree"
             tree.mkdir()
             (tree / "a").write_bytes(b"a")
@@ -936,7 +944,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
 
     def test_private_handoff_is_complete_before_it_becomes_visible(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             path = root / "ready.json"
             publisher_name = "rename" if os.name == "nt" else "link"
             original_publish = getattr(d174.os, publisher_name)
@@ -954,7 +962,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
 
     def test_diagnostic_retention_copies_only_bounded_outputs_not_handoff_receipts(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             common = root / ".git"
             if os.name == "nt":
                 import warrant_lease_windows as windows_lease
@@ -1019,7 +1027,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                 return None
 
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             handoff = root / "handoff"
             diagnostic = root / "diagnostic"
             handoff.mkdir()
@@ -1039,7 +1047,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
 
     def test_diagnostic_stage_budget_is_charged_before_capture_write(self):
         with tempfile.TemporaryDirectory() as temporary:
-            directory = pathlib.Path(temporary)
+            directory = pathlib.Path(temporary).resolve(strict=True)
             with (
                 mock.patch.object(d174, "MAX_DIAGNOSTIC_BYTES", 4),
                 self.assertRaisesRegex(d174.GateError, "staged D174 diagnostic"),
@@ -1110,7 +1118,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                 return None
 
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             handoff = root / "handoff"
             diagnostic = root / "diagnostic"
             handoff.mkdir()
@@ -1137,7 +1145,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
         if os.name == "nt":
             self.skipTest("native Windows lease backend has its own tests")
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             (root / ".git").mkdir()
             package = root / "component"
             package.mkdir()
@@ -1155,7 +1163,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
         if os.name == "nt":
             self.skipTest("native Windows lease backend has its own tests")
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             (root / ".git").mkdir()
             package = root / "component"
             package.mkdir()
@@ -1177,7 +1185,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "native Windows private directory is covered by lease tests")
     def test_private_run_directory_is_lease_owned_and_kept_when_quiescence_is_unknown(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             (root / ".git").mkdir()
             package = root / "component"
             package.mkdir()
@@ -1197,7 +1205,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
 
     def test_git_common_dir_handles_linked_worktree_and_rejects_overrides(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             common = root / "main" / ".git"
             gitdir = common / "worktrees" / "linked"
             gitdir.mkdir(parents=True)
@@ -1212,7 +1220,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "native Windows identity is covered by lease tests")
     def test_package_key_collapses_filesystem_aliases(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             package = root / "component"
             package.mkdir()
             alias = root / "component-alias"
@@ -1222,7 +1230,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX symlink test")
     def test_lease_directory_reparse_or_symlink_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             (root / ".git").mkdir()
             package = root / "component"
             package.mkdir()
@@ -1235,7 +1243,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX metadata permissions test")
     def test_lease_rejects_writable_git_namespace_parent(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             git = root / ".git"
             git.mkdir()
             package = root / "component"
@@ -1250,7 +1258,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX directory identity test")
     def test_lease_rechecks_common_directory_name_before_state_change(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             git = root / ".git"
             git.mkdir()
             package = root / "component"
@@ -1271,7 +1279,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
         import subprocess
 
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            root = pathlib.Path(temporary).resolve(strict=True)
             (root / ".git").mkdir()
             package = root / "component"
             package.mkdir()
@@ -1308,7 +1316,7 @@ class RawByteDescriptors(unittest.TestCase):
 
     def test_identity_reader_preserves_physical_bytes_and_limit(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = pathlib.Path(temporary) / "source.bin"
+            path = pathlib.Path(temporary).resolve(strict=True) / "source.bin"
             path.write_bytes(self.RAW)
             data, _identity = d174._read_file_with_identity(path, len(self.RAW))
             self.assertEqual(data, self.RAW)
@@ -1316,7 +1324,7 @@ class RawByteDescriptors(unittest.TestCase):
 
     def test_private_writer_preserves_bytes_and_physical_size_cap(self):
         with tempfile.TemporaryDirectory() as temporary:
-            directory = pathlib.Path(temporary)
+            directory = pathlib.Path(temporary).resolve(strict=True)
             path = directory / "control-01.tap"
             with mock.patch.object(d174, "MAX_DIAGNOSTIC_BYTES", len(self.RAW)):
                 d174._write_diagnostic_handoff_bytes(directory, path.name, self.RAW)
@@ -1325,7 +1333,7 @@ class RawByteDescriptors(unittest.TestCase):
 
     def test_cargo_jsonl_append_preserves_bytes_and_physical_size_cap(self):
         with tempfile.TemporaryDirectory() as temporary:
-            directory = pathlib.Path(temporary)
+            directory = pathlib.Path(temporary).resolve(strict=True)
             path = directory / "cargo.jsonl"
             expected = self.RAW + b"\n"
             with mock.patch.object(d174, "MAX_DIAGNOSTIC_BYTES", len(expected)):
