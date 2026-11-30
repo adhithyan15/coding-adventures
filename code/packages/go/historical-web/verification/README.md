@@ -504,7 +504,7 @@ checked 173,684 inputs against Python and a separate regex/decimal oracle, with
 3,799 accepted, in normal and optimized Python modes. It included a
 250,000-byte leading-zero case. Windows amd64 was cross-compiled only.
 
-The source-pinned proof passed in normal and optimized Python 3.12.14 modes
+The source-pinned proof passed in normal and optimized Python 3.13.17 modes
 with Go 1.26.1. From the Go package directory, run:
 
 ```sh
@@ -512,13 +512,23 @@ HWEB_GO=/path/to/pinned/go/bin/go GOTOOLCHAIN=local python3 verification/sat_htt
 HWEB_GO=/path/to/pinned/go/bin/go GOTOOLCHAIN=local python3 -O verification/sat_http10_go_content_length.py
 ```
 
-The proof commit is `2a63ce7a`. It pins the parser at the source SHA above.
-The exact-source Go probe passed 787 checks. The SAT model passed nine
-byte-class queries and five boundary or mutant queries. For `q = floor(MaxInt64 / 10)`,
-its 30 `q−1`, `q`, and `q+1` by digit queries compare the final-step overflow
-guard with exact bounded arithmetic for every ASCII decimal digit. Long
-leading-zero and overflow strings are separately exercised by native and
-independent parser runs.
+The verifier pins the parser at the source SHA above. Its exact-source Go
+probe passed 797 checks, including all ten final digits
+after `q = floor(MaxInt64 / 10)`. It accepts digits 0–7 at that accumulator
+and rejects 8–9, including `MaxInt64 + 1`.
+
+The SAT checks comprise nine byte-class queries, seven boundary and table
+queries, and two full-width arithmetic miter queries. The finite table
+enumerates the 30 pairs formed by `q−1`, `q`, and `q+1` with digits 0–9. Its
+equality query is SAT and its mismatch query is UNSAT.
+
+The full-width miter models every 63-bit nonnegative accumulator and a 4-bit
+digit constrained to 0–9. It compares the source threshold with a 67-bit
+`10A + digit` calculation. Since `MaxInt64 = 10q + 7`, the accepted threshold
+is `A < q` or `A = q` with `digit ≤ 7`. The mismatch query is UNSAT, while a
+control that omits the final-digit condition is SAT. This covers one
+accumulator update. Native and independent parser runs separately exercise
+long leading-zero and overflow strings.
 
 The full pinned Go overlay and `go vet` passed across 16 packages. The
 fixture-only route selected both `go/historical-web` and

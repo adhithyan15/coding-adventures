@@ -1,8 +1,9 @@
 """Source-coupled finite replay and bounded SAT for Go HWEB39.
 
 The public probe compiles the exact committed parser and exercises byte
-classes and long decimal values. SAT covers byte classes and exact final-step
-arithmetic cases around MaxInt64; it is not an arbitrary-length parser proof.
+classes and long decimal values. SAT covers byte classes, boundary arithmetic,
+and one full-width accumulator update; it is not an arbitrary-length parser
+proof.
 """
 
 from __future__ import annotations
@@ -123,6 +124,154 @@ def _overflow_equivalence_model(*, mismatch: bool) -> CNF:
     return formula
 
 
+def _is_true(literal: int, true: int, false: int) -> bool:
+    return literal == true or literal == -false
+
+
+def _is_false(literal: int, true: int, false: int) -> bool:
+    return literal == false or literal == -true
+
+
+def _and(formula: CNF, left: int, right: int, true: int, false: int) -> int:
+    if _is_false(left, true, false) or _is_false(right, true, false):
+        return false
+    if _is_true(left, true, false):
+        return right
+    if _is_true(right, true, false):
+        return left
+    if left == right:
+        return left
+    if left == -right:
+        return false
+    result = formula.var()
+    formula.clause(-left, -right, result)
+    formula.clause(left, -result)
+    formula.clause(right, -result)
+    return result
+
+
+def _or(formula: CNF, left: int, right: int, true: int, false: int) -> int:
+    if _is_true(left, true, false) or _is_true(right, true, false):
+        return true
+    if _is_false(left, true, false):
+        return right
+    if _is_false(right, true, false):
+        return left
+    if left == right:
+        return left
+    if left == -right:
+        return true
+    result = formula.var()
+    formula.clause(left, right, -result)
+    formula.clause(-left, result)
+    formula.clause(-right, result)
+    return result
+
+
+def _xor(formula: CNF, left: int, right: int, true: int, false: int) -> int:
+    if _is_false(left, true, false):
+        return right
+    if _is_false(right, true, false):
+        return left
+    if _is_true(left, true, false):
+        return -right
+    if _is_true(right, true, false):
+        return -left
+    if left == right:
+        return false
+    if left == -right:
+        return true
+    result = formula.var()
+    formula.clause(-left, -right, -result)
+    formula.clause(left, right, -result)
+    formula.clause(left, -right, result)
+    formula.clause(-left, right, result)
+    return result
+
+
+def _full_adder(
+    formula: CNF, left: int, right: int, carry_in: int, true: int, false: int
+) -> tuple[int, int]:
+    different = _xor(formula, left, right, true, false)
+    total = _xor(formula, different, carry_in, true, false)
+    carry_out = _or(
+        formula,
+        _and(formula, left, right, true, false),
+        _and(formula, different, carry_in, true, false),
+        true,
+        false,
+    )
+    return total, carry_out
+
+
+def _overflow_bitvector_model(*, weakened_guard: bool = False) -> CNF:
+    """Compare the source threshold with 67-bit `10*a + digit` arithmetic."""
+    formula = CNF()
+    true = formula.var()
+    false = formula.var()
+    formula.clause(true)
+    formula.clause(-false)
+    accumulator = tuple(formula.var() for _ in range(63))
+    digit = tuple(formula.var() for _ in range(4))
+
+    # Decimal digits 10..15 have the top bit set with bit 2 or bit 1 set.
+    formula.clause(-digit[3], -digit[2])
+    formula.clause(-digit[3], -digit[1])
+
+    # A*10 = (A<<3) + (A<<1), retained at the full 67-bit width.
+    product: list[int] = []
+    carry = false
+    for bit in range(67):
+        left = accumulator[bit - 3] if 3 <= bit <= 65 else false
+        right = accumulator[bit - 1] if 1 <= bit <= 63 else false
+        total, carry = _full_adder(formula, left, right, carry, true, false)
+        product.append(total)
+
+    # Add the decimal digit to that product without dropping high bits.
+    result: list[int] = []
+    carry = false
+    for bit in range(67):
+        addend = digit[bit] if bit < 4 else false
+        total, carry = _full_adder(formula, product[bit], addend, carry, true, false)
+        result.append(total)
+
+    # The mathematical result fits signed int64 iff every bit above bit 62
+    # and the final carry are zero.
+    fits = true
+    for high_bit in result[63:]:
+        fits = _and(formula, fits, -high_bit, true, false)
+    fits = _and(formula, fits, -carry, true, false)
+
+    # Compare A with q lexicographically from its most significant bit.
+    less_than_q = false
+    equal_to_q = true
+    for bit in reversed(range(63)):
+        if (QUOTIENT >> bit) & 1:
+            less_than_q = _or(
+                formula,
+                less_than_q,
+                _and(formula, equal_to_q, -accumulator[bit], true, false),
+                true,
+                false,
+            )
+            equal_to_q = _and(formula, equal_to_q, accumulator[bit], true, false)
+        else:
+            equal_to_q = _and(formula, equal_to_q, -accumulator[bit], true, false)
+    if weakened_guard:
+        # Deliberately omit the q-final-digit distinction as a SAT control.
+        accepts = _or(formula, less_than_q, equal_to_q, true, false)
+    else:
+        accepts = _or(
+            formula,
+            less_than_q,
+            _and(formula, equal_to_q, -digit[3], true, false),
+            true,
+            false,
+        )
+    formula.clause(_xor(formula, fits, accepts, true, false))
+    return formula
+
+
 def _source_probe() -> int:
     relative = SOURCE_RELATIVE
     committed = subprocess.run(
@@ -210,6 +359,18 @@ func TestHWEB39ExactSourceProbe(t *testing.T) {
     }
     if got, err := parse([]byte("9223372036854775808")); !errors.Is(err, ErrInvalidHTTP10ContentLength) || got != 0 { t.Fatalf("accepted MAX+1: %d %v", got, err) }
     checks++
+    quotient := (int64(1<<63 - 1)) / 10
+    for digit := int64(0); digit < 10; digit++ {
+        text := fmt.Sprintf("%d%d", quotient, digit)
+        got, err := parse([]byte(text))
+        if digit <= 7 {
+            want := quotient*10 + digit
+            if err != nil || got != want { t.Fatalf("final digit %d: got %d want %d err %v", digit, got, want, err) }
+        } else if !errors.Is(err, ErrInvalidHTTP10ContentLength) || got != 0 {
+            t.Fatalf("final digit %d accepted overflow %s: %d %v", digit, text, got, err)
+        }
+        checks++
+    }
     if got, err := parse([]byte("99999999999999999999999999999999999999999999999999999999999999999999999999999999")); !errors.Is(err, ErrInvalidHTTP10ContentLength) || got != 0 { t.Fatalf("accepted long overflow: %d %v", got, err) }
     checks++
     fmt.Printf("HWEB39_CHECKS %d\n", checks)
@@ -323,6 +484,16 @@ def run() -> None:
             _overflow_equivalence_model(mismatch=True),
             "UNSAT",
         ),
+        (
+            "full-width guard/math mismatch",
+            _overflow_bitvector_model(),
+            "UNSAT",
+        ),
+        (
+            "weakened full-width guard witness",
+            _overflow_bitvector_model(weakened_guard=True),
+            "SAT",
+        ),
     )
     for label, formula, expected in arithmetic_queries:
         _expect(label, formula, expected)
@@ -331,10 +502,10 @@ def run() -> None:
         f"Exact-source Go replay passed {replay_count} checks, including 256 octets in single, outer, and interior positions."
     )
     print(
-        "Bounded SAT passed 9 byte-class queries and 7 finite arithmetic queries over MaxInt64 boundary candidates."
+        "Bounded SAT passed 9 byte-class and 7 boundary/table arithmetic queries plus 2 full-width arithmetic miter queries."
     )
     print(
-        "The arithmetic miter covers accumulator values q−1, q, q+1 and all ten digits; long-value behavior remains finite native evidence."
+        "The table miter covers q−1, q, q+1 and ten digits. The full-width miter covers one accumulator update; long-string behavior remains finite execution evidence."
     )
 
 
