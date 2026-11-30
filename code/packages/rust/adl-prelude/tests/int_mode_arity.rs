@@ -161,13 +161,14 @@ fn int_mode_reports_an_empty_prefix_file_without_panicking() {
 }
 
 #[test]
-fn explicit_int_path_and_unknown_mode_name_remain_legacy_inputs() {
+fn explicit_int_path_and_unshipped_mode_names_remain_legacy_inputs() {
     let directory = PrivateTempDir::new();
     let expected = adl_prelude::generate(PRELUDE);
     directory.write("--int", PRELUDE);
+    directory.write("--int-additive", PRELUDE);
     directory.write("--unknown", PRELUDE);
 
-    for path in ["./--int", "--unknown"] {
+    for path in ["./--int", "--int-additive", "--unknown"] {
         let output = directory.run([path]);
         assert!(output.status.success(), "{path}: {:?}", output.stderr);
         assert!(output.stderr.is_empty());

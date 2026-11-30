@@ -61,6 +61,6 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 	}
 	exported := repositoryInputsByPackage()["rust/adl-prelude"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, adlPreludePifPaths) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Kiln input export = %#v; want exactly the three PIF fixtures", exported)
+		t.Fatalf("Kiln input export = %#v; want exactly the four PIF fixtures", exported)
 	}
 }
