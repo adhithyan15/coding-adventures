@@ -221,6 +221,34 @@ fn model_lemma_rows_are_source_derived_visible_and_not_subject_strength() {
     assert_eq!(roundtrip.model_lemmas, report.model_lemmas);
     verify_evidence(&report, &ev).expect("lemma is visible but not subject evidence");
 
+    let mut exhausted = ev.clone();
+    let exhausted_row = exhausted
+        .tests
+        .iter_mut()
+        .find(|row| row.kind == "lemma")
+        .unwrap();
+    exhausted_row.cases = 0;
+    exhausted_row.discarded = 1;
+    exhausted_row.admitted = 0;
+    exhausted_row.verdict = "fail".into();
+    let exhausted_report =
+        generate_ct_compare_report("c0ffee", &WeaknessRegistry::embedded(), &exhausted).unwrap();
+    verify_evidence(&exhausted_report, &exhausted)
+        .expect("a zero-admitted failure remains a visible diagnostic");
+
+    exhausted
+        .tests
+        .iter_mut()
+        .find(|row| row.kind == "lemma")
+        .unwrap()
+        .verdict = "pass".into();
+    let empty_pass_report =
+        generate_ct_compare_report("c0ffee", &WeaknessRegistry::embedded(), &exhausted).unwrap();
+    assert!(matches!(
+        verify_evidence(&empty_pass_report, &exhausted),
+        Err(E::EvidenceMismatch(message)) if message.contains("admitted equal to cases")
+    ));
+
     let mut cited = report.clone();
     cited.weaknesses[0]
         .evidence

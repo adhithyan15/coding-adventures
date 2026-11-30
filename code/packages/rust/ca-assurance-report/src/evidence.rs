@@ -2214,6 +2214,7 @@ pub fn verify_evidence(
         }
         if !matches!(entry.verdict.as_str(), "pass" | "fail" | "not-run")
             || entry.admitted != entry.cases
+            || (entry.verdict == "pass" && entry.cases == 0)
         {
             return Err(E::EvidenceMismatch(format!(
                 "model lemma entry `{id}` must report a valid verdict and admitted equal to cases"
