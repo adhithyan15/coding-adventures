@@ -1460,7 +1460,7 @@ class WindowsJobCompletion(unittest.TestCase):
                 )
                 self.assertTrue(result[4])
                 self.assertIn("at or after the deadline", result[3] or "")
-                self.assertIn("latest total=1 active=0", result[3] or "")
+                self.assertIn("latest successful total=1 active=0", result[3] or "")
                 self.assertTrue(process.released)
                 self.assertFalse(result[6])
                 self.assertTrue(job.terminated)

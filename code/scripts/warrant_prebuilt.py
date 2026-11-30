@@ -2491,7 +2491,7 @@ def _run_windows(
         last_total, last_active = completion.last
         return (
             f"initial total={initial_total} active={initial_active}; "
-            f"latest total={last_total} active={last_active}"
+            f"latest successful total={last_total} active={last_active}"
         )
 
     def poll_process() -> int | None:
