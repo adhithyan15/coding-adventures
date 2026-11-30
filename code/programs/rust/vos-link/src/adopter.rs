@@ -13,8 +13,8 @@ use coding_adventures_ca_assurance_report::evidence::{
     validate_host_snapshot, HostSnapshotInput, ValidatedHostRun,
 };
 use coding_adventures_sha256::sha256_hex;
-use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::binding::StateRole;
+use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, EvidenceBindingFile};
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::evidence::state_roles::{
     derive_checked_state_roles, CheckedStateRole, CheckedStateRolePlan, EvidenceSourceContext,
@@ -429,6 +429,7 @@ impl ValidatedVOSHostSnapshot<'_> {
             &context,
             &format!("pub struct {} {{", descriptor.ghost_image),
         )?;
+        validate_role_binding_exports(&bindings, descriptor.roles)?;
         for pin in descriptor.roles {
             require_function_body(&context, pin.export, pin.source_body)?;
         }
@@ -514,6 +515,30 @@ fn validate_role_pins(
             return Err(AdapterInputError::new(format!(
                 "checked Warrant role `{}` differs from the reviewed descriptor",
                 expected.operation
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Join every reviewed operation to the exact export in the same parsed
+/// binding snapshot before the source checker considers a wrapper body.
+/// A sibling function may have the expected body, but it cannot satisfy a
+/// different operation's reviewed binding edge.
+fn validate_role_binding_exports(
+    bindings: &EvidenceBindingFile,
+    expected_roles: &[ReviewedRolePin],
+) -> Result<(), AdapterInputError> {
+    for expected in expected_roles {
+        let actual_export = bindings
+            .manifest
+            .bindings
+            .get(expected.operation)
+            .and_then(|binding| binding.export.as_deref());
+        if actual_export != Some(expected.export) {
+            return Err(AdapterInputError::new(format!(
+                "Warrant role `{}` binding does not name reviewed export `{}`",
+                expected.operation, expected.export
             )));
         }
     }
@@ -1410,6 +1435,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const PAIRED_SOURCE: &str = include_str!("../tests/fixtures/d171b_paired/src/lib.rs");
+    const PAIRED_BINDINGS: &str = include_str!("../tests/fixtures/d171b_paired/evidence.bindings");
     const COMPONENT_VOS: &[u8] =
         include_bytes!("../tests/fixtures/d171b_paired/dependencies/component.vos.toml");
     const COMPONENT_CARGO: &[u8] =
@@ -1669,5 +1695,61 @@ mod tests {
         assert!(
             require_function_body(&split_image_ctx, advance.export, advance.source_body).is_err()
         );
+    }
+
+    #[test]
+    fn reviewed_role_pins_join_the_parsed_binding_export() {
+        let roles = PAIRED_FIXTURE_DESCRIPTOR.roles;
+        let parsed = parse_evidence_bindings(PAIRED_BINDINGS)
+            .expect("parse the actual checked-in fixture binding bytes");
+        validate_role_binding_exports(&parsed, roles)
+            .expect("the baseline fixture binds each reviewed role to its exact export");
+
+        let missing_operation = PAIRED_BINDINGS
+            .lines()
+            .filter(|line| !line.starts_with("op advance "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let parsed_missing = parse_evidence_bindings(&missing_operation)
+            .expect("a syntactically valid binding file may omit an operation");
+        assert!(validate_role_binding_exports(&parsed_missing, roles)
+            .expect_err("the reviewed advance role requires its operation binding")
+            .to_string()
+            .contains("role `advance`"));
+
+        let wrong_export = PAIRED_BINDINGS.replace(
+            "op advance export=vos_ghost_advance ",
+            "op advance export=vos_ghost_wrong_advance ",
+        );
+        let parsed_wrong = parse_evidence_bindings(&wrong_export)
+            .expect("a different well-formed export is a parsed binding, not a parser error");
+        assert!(validate_role_binding_exports(&parsed_wrong, roles)
+            .expect_err("the operation must use the reviewed export")
+            .to_string()
+            .contains("does not name reviewed export"));
+
+        let advance = roles
+            .iter()
+            .find(|role| role.operation == "advance")
+            .expect("the closed fixture descriptor contains its step role");
+        let sibling = "vos_ghost_advance_sibling";
+        let sibling_source = format!(
+            "{PAIRED_SOURCE}\nfn {sibling}(s: Image, mode: u8) -> (u8, Image) {}",
+            advance.source_body
+        );
+        let sibling_context = FileCtx::load("src/lib.rs", &sibling_source).unwrap();
+        require_function_body(&sibling_context, sibling, advance.source_body)
+            .expect("the negative control includes a real sibling wrapper with the pinned body");
+
+        let sibling_export = PAIRED_BINDINGS.replace(
+            "op advance export=vos_ghost_advance ",
+            &format!("op advance export={sibling} "),
+        );
+        let parsed_sibling = parse_evidence_bindings(&sibling_export)
+            .expect("the sibling wrapper is a syntactically valid export binding");
+        assert!(validate_role_binding_exports(&parsed_sibling, roles)
+            .expect_err("a sibling's existing source body cannot replace the reviewed edge")
+            .to_string()
+            .contains("does not name reviewed export"));
     }
 }
