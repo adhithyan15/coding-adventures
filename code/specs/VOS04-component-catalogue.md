@@ -1126,18 +1126,28 @@ fails before controls run.
 
 On Windows, the supervisor retains the private Job object and observes its
 accounting; a signalled harness root is not itself proof that its Job is empty.
-After caching the signalled root's actual exit code and draining both pipes to
-EOF under the existing absolute deadline, a single accounting snapshot with
-`TotalProcesses=1` and `ActiveProcesses=1` is the only lagging-accounting case
-that may settle. It proves only that the atomically assigned root was the sole
-process ever associated with that Job. Close the owned signalled root-process
-handle while keeping the Job and pipe readers alive, then wait under the same
-deadline for a fresh snapshot with `TotalProcesses=1` and `ActiveProcesses=0`.
-Accept only after that real zero and both pipe EOFs. Any `TotalProcesses > 1`,
-any changed or inconsistent count, query/handle error, missing root signal,
-stream error, or deadline expiration remains a refusal and follows the existing
-Job termination and sticky-uncertainty path; never accept a child merely because
-it eventually exits. Emit the observed total/active counts in bounded refusal
+Immediately after observing the owned root handle signalled, take the first
+Job accounting snapshot before waiting for either pipe to reach EOF. If
+`TotalProcesses >= 1` and `ActiveProcesses=0`, use the normal no-active-process
+path and require both pipe EOFs under the existing deadline; the cumulative
+total may exceed one because Cargo can have created children that already
+exited. If `ActiveProcesses > 0`, only a same-snapshot
+`TotalProcesses=1, ActiveProcesses=1` may enter the narrow accounting-lag path.
+That snapshot proves the atomically assigned harness root was the sole process
+ever associated with the Job. Any other nonzero combination, including
+`TotalProcesses > 1`, refuses immediately and cannot be rescued by a descendant
+exiting while pipes are drained.
+
+In the sole-root lag path, cache the signalled root's actual exit code, drain
+both pipes to EOF under the original deadline, then close only the owned
+signalled root-process handle while retaining the Job and pipe readers. Re-query
+under the same deadline: repeated `TotalProcesses=1, ActiveProcesses=1`
+snapshots may settle only to a fresh `TotalProcesses=1, ActiveProcesses=0`
+snapshot. Accept only after that real zero and both pipe EOFs. Any changed or
+inconsistent count, query/handle/stream error, missing root signal by the
+deadline, or deadline expiration remains a refusal and follows the existing Job
+termination and sticky-uncertainty path; never accept a child merely because it
+eventually exits. Emit observed total/active counts in bounded refusal
 diagnostics. No counts were captured for the earlier Windows refusal, so this
 rule does not attribute that historical event to accounting lag.
 
