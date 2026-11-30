@@ -995,6 +995,22 @@ Re-enumerate file membership and contents before/after positive execution and
 each control. Inventory drift refuses subsequent dispatches. These static path and digest
 checks do not claim race-free loader behavior or compiler authenticity.
 
+For an explicitly requested local review, `VOS_D174_KEEP_DIAGNOSTICS=1` retains
+an output-only diagnostic bundle in a second unique private directory under the
+verified Git lease namespace. The unset variable keeps the normal cleanup path;
+any other set value refuses before evidence clearing. The bundle may contain
+bounded raw Cargo JSONL, positive TAP and stderr, the validated new manifest,
+each control's raw TAP/stderr and timing result, plus non-secret approved input
+pins and numeric command outcomes. It must not contain the full environment,
+credentials, or a receipt usable by another run. It is never read for acceptance
+or reused as an input. Keep the first handoff directory separate and ephemeral.
+The diagnostic bundle is capped at 128 MiB and 64 files; capture, copy, and
+verification work stays inside the existing aggregate and per-control
+deadlines. A cap or write error fails the run. Write its completion marker last;
+on failure or interruption preserve partial output only as an explicitly
+incomplete diagnostic bundle, with no evidence credit. The owner may print the
+retained path for review, but it is not a package receipt or final-check input.
+
 Immediately before the positive run, preserve the existing safe
 `clear-evidence .` command and require `evidence/test-manifest.json` to be
 absent. After full successful Cargo and runner completion, require a newly
