@@ -18,7 +18,7 @@ Use the real test `internal/key.TestGoldenFileRoundTrips` in `code/programs/go/k
 
 ## Bounded witness procedure
 
-Run only after root and Astra accept this spec, in a disposable full-corpus checkout at the chosen immutable source head. Use Go 1.26.1, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`, an isolated owned `GOCACHE`, and an unchanged working directory and environment. Record a digest of the safe environment inputs and Go version; do not dump environment values or use the shared Go cache.
+Run only after root and Astra accept this spec, against base commit `b9ec0b92a0f0f6ee0ed53a86856d2373ebb164d9`, in the full-corpus checkout at `/workspace/coding-adventures/.codex/worktrees/kiln-program-test-cache/code/programs/go/kiln`. Record the approved spec HEAD used for the run. Use Go 1.26.1, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`, an isolated owned `GOCACHE`, and an unchanged working directory and environment. Record a digest of the safe environment inputs and Go version; do not dump environment values or use the shared Go cache.
 
 Before warming the cache, save the fixture's exact bytes, mode, and modification time. Append one JSON whitespace byte to its end. This leaves the vector data valid and makes the checkout dirty before the first cache entry is made, so the VCS dirty-state indicator is the same during the baseline and mutation. Confirm only this fixture path is dirty.
 
@@ -32,7 +32,7 @@ go test ./internal/key -cover -run '^TestGoldenFileRoundTrips$'
 2. Change exactly one byte: toggle the first hexadecimal digit of the first valid vector's `key_hex` between `0` and `1` (or to `0` if it is another digit). Preserve valid JSON, file length, all other fixture bytes, and the same single dirty path.
 3. Run the identical command again and record whether it returns a cached pass. A cached pass despite the changed key is the stale-result witness; an uncached failure is a contrary result and must be reported as such.
 4. Run the same command with only `-count=1` added. It must execute the test and fail at the existing `vf.Verify()` assertion with the key-mismatch diagnostic.
-5. In a `finally`/trap path, restore the original fixture bytes, mode, and modification time exactly, then verify their saved values and the original VCS status. With the fixture restored, run the `-count=1` command and confirm the positive test passes. Remove only the owned temporary cache and disposable checkout after all child processes exit.
+5. In a `finally`/trap path, restore the original fixture bytes, mode, and modification time exactly, then verify their saved values and the original VCS status. With the fixture restored, run the `-count=1` command and confirm the positive test passes. After retaining the raw evidence and confirming all child processes exited, remove only the owned temporary cache. Preserve this worktree, branch, and all unpublished commits until the coordinator authorizes normal cleanup after the PR is merged or closed.
 
 The regular BUILD command, all real source and vectors, test inventory, package graph, validation, and platform coverage remain unchanged. This is one targeted test-cache witness, not a full `go test ./... -cover` run or a performance benchmark. Full local Kiln testing has known kernel/cgroup limitations; do not claim full local parity or use those limits to remove Mac or other platform coverage.
 
