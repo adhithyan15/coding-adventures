@@ -1734,7 +1734,7 @@ mod tests {
             .expect("the closed fixture descriptor contains its step role");
         let sibling = "vos_ghost_advance_sibling";
         let sibling_source = format!(
-            "{PAIRED_SOURCE}\nfn {sibling}(s: Image, mode: u8) -> (u8, Image) {}",
+            "{PAIRED_SOURCE}\npub fn {sibling}(s: Image, mode: u8) -> (u8, Image) {}",
             advance.source_body
         );
         let sibling_context = FileCtx::load("src/lib.rs", &sibling_source).unwrap();
