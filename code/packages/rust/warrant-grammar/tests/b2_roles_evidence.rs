@@ -32,7 +32,8 @@ fn diagnostic_writer_retains_real_postcondition_outcomes() {
             include_str!("fixtures/b2_roles.warrant"),
             include_str!("fixtures/b2_roles.bindings"),
             include_bytes!("support/b2_roles_subject.rs"),
-        ),
+        )
+        .with_capability_module(include_bytes!("fixtures/b2_roles_capabilities.rs")),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,

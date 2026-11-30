@@ -31,7 +31,8 @@ fn post_only_writer_keeps_roled_and_unroled_post_failures() {
             include_str!("fixtures/b2_post_only.warrant"),
             include_str!("fixtures/b2_post_only.bindings"),
             include_bytes!("support/b2_post_only_subject.rs"),
-        ),
+        )
+        .with_capability_module(include_bytes!("fixtures/b2_post_only_capabilities.rs")),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,

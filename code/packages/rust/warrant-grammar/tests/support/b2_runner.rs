@@ -95,6 +95,21 @@ pub fn run_suite(
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let manifest =
         std::fs::read_to_string(&manifest_path).expect("the actual writer produced the manifest");
+    let spec_relative = format!("code/specs/{}.warrant", fixture.package);
+    assert_eq!(
+        package_dir.file_name().and_then(|name| name.to_str()),
+        Some(fixture.package),
+        "package directory and Cargo/binding package names agree"
+    );
+    assert_eq!(
+        fixture
+            .bindings
+            .lines()
+            .find(|line| line.starts_with("spec ")),
+        Some(format!("spec {spec_relative}").as_str()),
+        "binding selects the package-basename Warrant spec"
+    );
+    assert!(manifest.contains(&format!("\"spec\": \"{spec_relative}\"")));
     assert!(manifest.contains(&format!("\"source_sha256\": \"{source_sha256}\"")));
     assert!(manifest.contains(&format!(
         "\"spec_sha256\": \"{}\"",
@@ -184,7 +199,12 @@ pub fn prepare_fixture_package(fixture: &FixturePackage<'_>) -> PathBuf {
     .expect("write fixture profile metadata");
     let specs = root.join("code/specs");
     std::fs::create_dir_all(&specs).expect("create fixture specs directory");
-    let spec_path = specs.join(format!("{}.warrant", fixture.module));
+    let spec_path = specs.join(format!("{}.warrant", fixture.package));
+    assert_eq!(
+        spec_path.file_stem().and_then(|name| name.to_str()),
+        package_dir.file_name().and_then(|name| name.to_str()),
+        "Warrant spec stem follows package directory"
+    );
     std::fs::write(&spec_path, fixture.spec).expect("write exact Warrant source bytes");
     assert_eq!(
         std::fs::read(&spec_path).expect("read exact Warrant source"),
@@ -222,7 +242,7 @@ pub fn prepare_fixture_package(fixture: &FixturePackage<'_>) -> PathBuf {
         r#"{{
   "schema": "warrant-proof-evidence-v1",
   "module": "{module}",
-  "spec": "code/specs/{module}.warrant",
+  "spec": "code/specs/{package}.warrant",
   "source": "code/packages/rust/{package}/src/lib.rs",
   "spec_sha256": "{spec_sha256}",
   "source_sha256": "{source_sha256}",

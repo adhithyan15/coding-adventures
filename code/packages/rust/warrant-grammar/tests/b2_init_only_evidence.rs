@@ -30,7 +30,8 @@ fn init_only_writer_emits_role_records_without_b1_observations() {
             include_str!("fixtures/b2_init_only.warrant"),
             include_str!("fixtures/b2_init_only.bindings"),
             include_bytes!("support/b2_init_only_subject.rs"),
-        ),
+        )
+        .with_capability_module(include_bytes!("fixtures/b2_init_only_capabilities.rs")),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,
