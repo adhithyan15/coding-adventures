@@ -145,8 +145,8 @@ or change test assertions to chase the threshold.
 
 Root and independent architecture review accepted this specification before
 the source edit and experiment. The candidate was reverted after it missed the
-predeclared performance threshold. No PR or production workflow change is part
-of this result.
+predeclared performance threshold. This report is retained in a documentation-
+only PR; executable code and workflows are unchanged.
 
 ## 7. Local experiment result
 
@@ -207,7 +207,8 @@ their test intervals overlapped in all three B arms.
 B was faster in all three pairs. The median paired gain was **3.877 seconds**
 and **6.18 percent**, below both required thresholds of 10 seconds and 10
 percent. The result therefore fails the predeclared adoption rule; the two
-`t.Parallel()` calls were reverted in commit `fb5c6ae06ea2c4bfa5afac7f4b7f64b82f3c6b9c`.
+`t.Parallel()` calls were reverted in commit
+`fb5c6ae06ea2c4bfa5afac7f4b7f64b82f3c6b9c` (verified with `git rev-parse`).
 
 The focused race probe also passed twice with both candidates and
 `TestRepositoryTriggerSnapshotReturnsIsolatedCopies`. The focused shuffled
