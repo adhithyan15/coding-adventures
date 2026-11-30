@@ -1,0 +1,26 @@
+name: coding_adventures_wasm_wast_parser
+version: 0.1.0
+description: WebAssembly text format (wat/wast) parser. Dart lane of wasm-wast-parser.
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/wasm-wast-parser
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_wasm_types:
+    path: ../wasm-types
+  coding_adventures_wasm_opcodes:
+    path: ../wasm-opcodes
+  coding_adventures_wasm_leb128:
+    path: ../wasm-leb128
+  coding_adventures_wasm_module_parser:
+    path: ../wasm-module-parser
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
