@@ -65,6 +65,12 @@ fn d171b_capture_reuses_one_real_d171a_writer_snapshot() {
         .source_files()
         .iter()
         .any(|file| file.path == "lib.rs"));
+    let source = captured
+        .lex_source_file("lib.rs")
+        .expect("use the repository Rust lexer and bracket index");
+    assert!(source.toks.iter().any(|token| token.is_ident("advance")));
+    assert_eq!(source.toks.len(), source.pair.len());
+    assert!(captured.lex_source_file("missing.rs").is_err());
     assert_eq!(captured.spec_bytes(), SPEC);
     assert_eq!(captured.bindings_bytes(), Some(BINDINGS));
 }

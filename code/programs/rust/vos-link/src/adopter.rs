@@ -19,6 +19,7 @@ use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 use coding_adventures_warrant_ir::source_frame::{parse_warrant_source_frame, SourceTreeSnapshot};
+use vos_shape_check::syntax::FileCtx;
 
 /// A malformed or mismatched VOS adapter input. It is deliberately separate
 /// from `Finding`: adapter refusal does not become a VOS component verdict.
@@ -79,6 +80,24 @@ impl ValidatedVOSHostSnapshot<'_> {
         &self,
     ) -> &[coding_adventures_warrant_ir::source_frame::SourceSnapshotFile<'_>] {
         &self.source_tree.files
+    }
+
+    /// Lex and bracket-index one file from the checked frame with the
+    /// repository Rust grammar. Frame paths are relative to `src/`, while
+    /// `FileCtx` uses the crate-relative `src/<path>` spelling.
+    pub fn lex_source_file(&self, path: &str) -> Result<FileCtx, AdapterInputError> {
+        let index = self
+            .source_tree
+            .files
+            .binary_search_by(|file| file.path.cmp(path))
+            .map_err(|_| AdapterInputError::new(format!("source frame has no file {path:?}")))?;
+        let file = self.source_tree.files[index];
+        let text = std::str::from_utf8(file.contents).map_err(|error| {
+            AdapterInputError::new(format!("source file {path:?} is not UTF-8: {error}"))
+        })?;
+        let crate_path = format!("src/{path}");
+        FileCtx::load(&crate_path, text)
+            .map_err(|error| AdapterInputError::new(format!("source file {path:?}: {error:?}")))
     }
 
     /// Source-derived, type-checked state roles, if bindings selected roles.
