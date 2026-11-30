@@ -13,6 +13,7 @@ from __future__ import annotations
 import ctypes as ct
 import hashlib
 import os
+import secrets
 import sys
 import time
 from contextlib import ExitStack, contextmanager
@@ -91,6 +92,7 @@ class _Native:
             (kernel, "CreateFileW", _P, [wide, _D, _D, _P, _D, _D, _P]),
             (kernel, "CreateDirectoryW", _B, [wide, _P]),
             (kernel, "GetFileInformationByHandleEx", _B, [_P, ct.c_int, _P, _D]),
+            (kernel, "SetFileInformationByHandle", _B, [_P, ct.c_int, _P, _D]),
             (kernel, "GetFileType", _D, [_P]),
             (kernel, "CloseHandle", _B, [_P]),
             (kernel, "LocalFree", _P, [_P]),
@@ -171,11 +173,12 @@ class _Native:
             self.close_handle(token)
 
     @contextmanager
-    def creation_security(self, sid):
+    def creation_security(self, sid, *, inherit_to_children=False):
         descriptor = _P()
+        flags = "OICI" if inherit_to_children else ""
         self.check(
             self.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                f"O:{sid}D:P(A;;FA;;;{sid})", 1, ct.byref(descriptor), None
+                f"O:{sid}D:P(A;{flags};FA;;;{sid})", 1, ct.byref(descriptor), None
             ),
             "owner-only security descriptor",
         )
@@ -230,15 +233,35 @@ class _Native:
         finally:
             self.LocalFree(descriptor)
 
-    def open(self, path, *, directory=False, create=None, write=False):
+    def open(
+        self,
+        path,
+        *,
+        directory=False,
+        create=None,
+        write=False,
+        delete=False,
+        share_delete=False,
+    ):
         access = _READ_CONTROL | _READ_ATTRIBUTES
         if write:
             access |= 0x80000000 | 0x40000000  # GENERIC_READ | GENERIC_WRITE
-        # FILE_SHARE_READ | FILE_SHARE_WRITE. Keep the name pinned by denying
-        # delete sharing. Never inherit the handle or follow a reparse point.
+        if delete:
+            access |= (
+                0x10000  # DELETE, used for disposition of the exact opened object.
+            )
+        # A verification reopen must share the existing owner's DELETE access.
+        # The first handle continues to deny delete sharing until it closes.
+        sharing = 3 | (4 if share_delete else 0)
         flags = 0x00200000 | (0x02000000 if directory else 0)
         handle = self.CreateFileW(
-            str(path), access, 3, create, 1 if create is not None else 3, flags, None
+            str(path),
+            access,
+            sharing,
+            create,
+            1 if create is not None else 3,
+            flags,
+            None,
         )
         self.check(handle != _INVALID_HANDLE, "CreateFileW")
         return handle
@@ -273,10 +296,21 @@ class _Native:
             raise OSError("Windows lease filesystem supplied no file identity")
         return file_id.volume.to_bytes(8, "little") + identifier
 
-    def mkdir(self, path, attributes):
+    def mkdir(self, path, attributes, *, exclusive=False):
         if not self.CreateDirectoryW(str(path), attributes):
             error = ct.get_last_error()
-            self.check(error == 183, "CreateDirectoryW", error)
+            self.check(not exclusive and error == 183, "CreateDirectoryW", error)
+
+    def dispose(self, handle):
+        # FILE_DISPOSITION_INFO.DeleteFile is one NT BOOLEAN. Deletion occurs
+        # on close; a nonempty directory or incompatible open handle refuses.
+        delete = ct.c_ubyte(1)
+        self.check(
+            self.SetFileInformationByHandle(
+                handle, 4, ct.byref(delete), ct.sizeof(delete)
+            ),
+            "SetFileInformationByHandle(FileDispositionInfo)",
+        )
 
     def lock(self, handle):
         position = _Overlapped()
@@ -313,9 +347,12 @@ class _Native:
         self.check(self.FlushFileBuffers(handle), "flush state")
 
 
-def _private_policy(security, user):
+def _private_policy(security, user, *, inherit_to_children=False):
     owner, protected, aces = security
-    if owner != user or not protected or aces != [(0, 0, _FILE_ALL_ACCESS, user)]:
+    flags = (
+        3 if inherit_to_children else 0
+    )  # OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
+    if owner != user or not protected or aces != [(0, flags, _FILE_ALL_ACCESS, user)]:
         raise OSError("Windows lease requires a protected current-user-only DACL")
 
 
@@ -371,6 +408,8 @@ class WindowsPackageLease:
                         )
             common = pinned[str(common_dir)][0]
             _common_policy(api.security(common), sid)
+            self._common = common
+            self._sid = sid
             package_id = pinned[str(package)][1]
             self.key = hashlib.sha256(
                 b"vos-d174-package-lease-windows-id-v1\0" + package_id
@@ -380,7 +419,8 @@ class WindowsPackageLease:
             with api.creation_security(sid) as attributes:
                 api.mkdir(directory, attributes)
                 parent = self._hold(directory, directory=True)
-                api.identity(parent, directory=True)
+                self._parent = parent
+                self._parent_identity = api.identity(parent, directory=True)
                 _private_policy(api.security(parent), sid)
                 try:
                     handle = self._hold(self.path, create=attributes, write=True)
@@ -431,6 +471,25 @@ class WindowsPackageLease:
             raise OSError("Windows lease is not IDLE")
         self._api.write(self._handle, 1, b"D")
 
+    def _verify_private_parent(self):
+        self._check_binding()
+        api = self._api
+        _common_policy(api.security(self._common), self._sid)
+        _private_policy(api.security(self._parent), self._sid)
+        named = api.open(self.path.parent, directory=True)
+        try:
+            if (
+                api.identity(named, directory=True) != self._parent_identity
+                or api.identity(self._parent, directory=True) != self._parent_identity
+            ):
+                raise OSError("Windows private lease directory identity changed")
+        finally:
+            api.close_handle(named)
+
+    def create_private_run_directory(self):
+        """Create the fresh, lease-scoped namespace for one runner handoff."""
+        return WindowsPrivateRunDirectory(self)
+
     def reset_idle(self, *, all_trees_quiescent):
         if all_trees_quiescent is not True:
             return
@@ -442,3 +501,85 @@ class WindowsPackageLease:
         if not self._closed:
             self._closed = True
             self._owned.close()
+
+
+class WindowsPrivateRunDirectory:
+    """Pinned scratch directory. Keep the package lease open through cleanup."""
+
+    def __init__(self, lease):
+        _check_deadline(lease._deadline)
+        lease._verify_private_parent()
+        self._lease = lease
+        self._path = lease.path.parent / ("run-" + secrets.token_hex(16))
+        if len(os.fsencode(self._path)) > 16 * 1024:
+            raise ValueError("Windows private run directory exceeds path limit")
+        api = lease._api
+        with api.creation_security(lease._sid, inherit_to_children=True) as security:
+            # A collision is an error; never reuse or remove the existing name.
+            api.mkdir(self._path, security, exclusive=True)
+        self._handle = api.open(self._path, directory=True, delete=True)
+        try:
+            self._id = api.identity(self._handle, directory=True)
+            self.verify_name()
+            _check_deadline(lease._deadline)
+        except BaseException:
+            # No deletion through a pathname whose creation/binding is uncertain.
+            self.close()
+            raise
+
+    @property
+    def path(self):
+        return self._path
+
+    def verify_name(self):
+        if self._handle is None:
+            raise ValueError("Windows private run directory is closed")
+        lease = self._lease
+        lease._verify_private_parent()
+        api = lease._api
+        named = api.open(self.path, directory=True, share_delete=True)
+        try:
+            if (
+                api.identity(self._handle, directory=True) != self._id
+                or api.identity(named, directory=True) != self._id
+            ):
+                raise OSError("Windows private run directory identity changed")
+            _private_policy(api.security(named), lease._sid, inherit_to_children=True)
+        finally:
+            api.close_handle(named)
+
+    def cleanup(self, *, all_trees_quiescent):
+        """Remove flat handoff files by handle after all owned processes exit."""
+        if all_trees_quiescent is not True:
+            return
+        self.verify_name()
+        api = self._lease._api
+        # This namespace contains only handoff files. Refuse unexpected
+        # directories, reparse points, hardlinks or live files denying DELETE.
+        with os.scandir(self.path) as entries:
+            for entry in entries:
+                child = api.open(entry.path, delete=True)
+                try:
+                    api.identity(child, directory=False)
+                    api.dispose(child)
+                finally:
+                    api.close_handle(child)
+        self.verify_name()
+        api.dispose(self._handle)
+        self.close()
+
+    def close(self):
+        """Release the pin. An interrupted run leaves its private files intact."""
+        if self._handle is not None:
+            self._lease._api.close_handle(self._handle)
+            self._handle = None
+
+
+def file_identity_from_fd(fd):
+    """Identify the caller's already-open regular file without taking ownership."""
+    if sys.platform != "win32":
+        raise OSError("Windows file identity requires Windows")
+    import msvcrt
+
+    identity = _Native().identity(msvcrt.get_osfhandle(fd), directory=False)
+    return int.from_bytes(identity[:8], "little"), identity[8:]

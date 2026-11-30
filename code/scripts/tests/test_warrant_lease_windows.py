@@ -19,6 +19,7 @@ import warrant_lease_windows as lease
 NATIVE = lease._Native
 USER = "S-1-5-21-1-2-3-1001"
 PRIVATE = (USER, True, [(0, 0, lease._FILE_ALL_ACCESS, USER)])
+SCRATCH = (USER, True, [(0, 3, lease._FILE_ALL_ACCESS, USER)])
 
 
 class FakeKernel:
@@ -33,20 +34,39 @@ class FakeKernel:
         self.fail = None
         self.writes = []
         self.private = PRIVATE
+        self.run_policy = SCRATCH
+        self.disposed = []
 
     def user_sid(self):
         return USER
 
     @contextlib.contextmanager
-    def creation_security(self, sid):
+    def creation_security(self, sid, *, inherit_to_children=False):
         assert sid == USER
-        yield PRIVATE
+        yield SCRATCH if inherit_to_children else PRIVATE
 
-    def mkdir(self, path, attributes):
-        assert attributes == PRIVATE
+    def mkdir(self, path, attributes, *, exclusive=False):
+        if exclusive:
+            assert attributes == SCRATCH
+            if path in self.objects:
+                raise FileExistsError("collision")
+        else:
+            assert attributes == PRIVATE
         self.objects.setdefault(path, b"private directory")
 
-    def open(self, path, *, directory=False, create=None, write=False):
+    def open(
+        self,
+        path,
+        *,
+        directory=False,
+        create=None,
+        write=False,
+        delete=False,
+        share_delete=False,
+    ):
+        path = Path(path)
+        if path.name.startswith("run-"):
+            assert directory and (delete != share_delete)
         if create is not None:
             assert create == PRIVATE and write and not directory
             if path in self.fences:
@@ -54,7 +74,7 @@ class FakeKernel:
                 err.winerror = 80
                 raise err
             self.fences[path] = b""
-        elif not directory:
+        elif not directory and not delete:
             assert path in self.fences
         self.serial += 1
         handle = self.serial
@@ -75,9 +95,14 @@ class FakeKernel:
 
     def security(self, handle):
         path = self.handles[handle]
+        if path.name.startswith("run-"):
+            return self.run_policy
         if path.name == "vos-d174-locks" or path.suffix == ".lock":
             return self.private
         return PRIVATE
+
+    def dispose(self, handle):
+        self.disposed.append(self.handles[handle])
 
     def lock(self, handle):
         path = self.handles[handle]
@@ -234,6 +259,77 @@ class PortableLeaseTests(unittest.TestCase):
             api.write(90, 1, b"D")
         api.FlushFileBuffers.assert_not_called()
 
+    def test_run_directory_collision_never_reuses_or_deletes_the_existing_name(self):
+        owner = self.acquire()
+        self.addCleanup(owner.close)
+        with mock.patch.object(lease.secrets, "token_hex", return_value="a" * 32):
+            scratch = owner.create_private_run_directory()
+            self.addCleanup(scratch.close)
+            with self.assertRaises(FileExistsError):
+                owner.create_private_run_directory()
+        scratch.cleanup(all_trees_quiescent=False)
+        scratch.verify_name()
+        scratch.close()
+        self.assertEqual(self.kernel.disposed, [])
+        with self.assertRaisesRegex(ValueError, "closed"):
+            scratch.verify_name()
+
+    def test_run_directory_rechecks_owner_inheritance_and_native_identity(self):
+        owner = self.acquire()
+        self.addCleanup(owner.close)
+        scratch = owner.create_private_run_directory()
+        self.addCleanup(scratch.close)
+        with mock.patch("os.scandir") as listing:
+            self.kernel.private = (
+                USER,
+                True,
+                [(0, 0, lease._FILE_ALL_ACCESS, "S-1-1-0")],
+            )
+            with self.assertRaisesRegex(OSError, "current-user-only"):
+                scratch.cleanup(all_trees_quiescent=True)
+            self.kernel.private = PRIVATE
+            self.kernel.run_policy = PRIVATE  # No inheritable ACE for child files.
+            with self.assertRaisesRegex(OSError, "current-user-only"):
+                scratch.verify_name()
+            self.kernel.run_policy = SCRATCH
+            self.kernel.objects[scratch.path] = b"replaced directory"
+            with self.assertRaisesRegex(OSError, "identity"):
+                scratch.cleanup(all_trees_quiescent=True)
+            listing.assert_not_called()
+        self.assertEqual(self.kernel.disposed, [])
+
+    def test_run_cleanup_uses_only_opened_child_and_directory_handles(self):
+        owner = self.acquire()
+        self.addCleanup(owner.close)
+        scratch = owner.create_private_run_directory()
+        self.addCleanup(scratch.close)
+        name = scratch.path / "stdout.tap"
+        with mock.patch("os.scandir") as listing:
+            listing.return_value.__enter__.return_value = [
+                SimpleNamespace(path=str(name))
+            ]
+            scratch.cleanup(all_trees_quiescent=True)
+        self.assertEqual(self.kernel.disposed, [name, scratch.path])
+        self.assertNotIn(scratch.path, self.kernel.handles.values())
+        self.assertIn(owner.path, self.kernel.handles.values())
+
+    def test_native_file_identity_borrows_descriptor_on_success_and_failure(self):
+        volume = 0x1234567887654321
+        identifier = bytes(range(16))
+        msvcrt = SimpleNamespace(get_osfhandle=mock.Mock(return_value=97))
+        with (
+            mock.patch.object(sys, "platform", "win32"),
+            mock.patch.dict(sys.modules, msvcrt=msvcrt),
+            mock.patch.object(self.kernel, "identity") as identity,
+        ):
+            identity.return_value = volume.to_bytes(8, "little") + identifier
+            self.assertEqual(lease.file_identity_from_fd(45), (volume, identifier))
+            identity.assert_called_once_with(97, directory=False)
+            identity.side_effect = OSError("hard link")
+            with self.assertRaisesRegex(OSError, "hard link"):
+                lease.file_identity_from_fd(45)
+            self.assertEqual(msvcrt.get_osfhandle.call_args_list, [mock.call(45)] * 2)
+
     def test_handle_type_links_file_identity_and_no_delete_sharing(self):
         api = object.__new__(NATIVE)
         api.CreateFileW = mock.Mock(return_value=111)
@@ -243,6 +339,18 @@ class PortableLeaseTests(unittest.TestCase):
         api.open(self.package, create=123, write=True)
         args = api.CreateFileW.call_args.args
         self.assertEqual(args[2:6], (3, 123, 1, 0x00200000))
+        api.open(self.common, directory=True, delete=True)
+        args = api.CreateFileW.call_args.args
+        self.assertEqual(args[1:6], (0x30080, 3, None, 3, 0x02200000))
+        api.open(self.common, directory=True, share_delete=True)
+        args = api.CreateFileW.call_args.args
+        self.assertEqual(args[1:6], (0x20080, 7, None, 3, 0x02200000))
+        api.SetFileInformationByHandle = mock.Mock(return_value=True)
+        api.dispose(111)
+        handle, info_class, buffer, size = api.SetFileInformationByHandle.call_args.args
+        self.assertEqual(
+            (handle, info_class, ct.string_at(buffer, size)), (111, 4, b"\x01")
+        )
         api.GetFileType = mock.Mock(return_value=1)
         volume = 0xFEDCBA9898765432
         file_id = b"0123456789abcdef"
@@ -331,6 +439,53 @@ class NativeLeaseTests(unittest.TestCase):
                     self.assertEqual(other.key, owner.key)
                 finally:
                     other.close()
+
+    def test_run_directory_inherits_user_only_access_and_cleanup_uses_pinned_name(self):
+        owner = self.acquire()
+        self.addCleanup(owner.close)
+        scratch = owner.create_private_run_directory()
+        self.addCleanup(scratch.close)
+        first, replaced = scratch.path / "ready.json", scratch.path / "second.json"
+        first.write_bytes(b"same bytes")
+        replaced.write_bytes(first.read_bytes())
+        api = owner._api
+        handle = api.open(first)
+        try:
+            _owner, _protected, aces = api.security(handle)
+            self.assertEqual(aces, [(0, 0x10, lease._FILE_ALL_ACCESS, api.user_sid())])
+        finally:
+            api.close_handle(handle)
+        with first.open("rb") as source:
+            original_id = lease.file_identity_from_fd(source.fileno())
+            self.assertEqual(source.read(), b"same bytes")
+        replaced.replace(first)
+        with first.open("rb") as replacement:
+            self.assertNotEqual(
+                lease.file_identity_from_fd(replacement.fileno()), original_id
+            )
+        with self.assertRaises(OSError):
+            scratch.path.rename(scratch.path.with_name("other-run"))
+        scratch.cleanup(all_trees_quiescent=False)
+        self.assertTrue(first.exists())
+        scratch.cleanup(all_trees_quiescent=True)
+        self.assertFalse(scratch.path.exists())
+        self.assertTrue(owner.path.is_file())
+
+    def test_run_directory_refuses_linked_children_and_preserves_external_files(self):
+        owner = self.acquire()
+        self.addCleanup(owner.close)
+        scratch = owner.create_private_run_directory()
+        self.addCleanup(scratch.close)
+        outside = self.root / "outside.txt"
+        outside.write_bytes(b"preserve")
+        link = scratch.path / "result.json"
+        os.link(outside, link)
+        with self.assertRaisesRegex(OSError, "link count"):
+            scratch.cleanup(all_trees_quiescent=True)
+        self.assertTrue(link.exists())
+        self.assertEqual(outside.read_bytes(), b"preserve")
+        link.unlink()
+        scratch.cleanup(all_trees_quiescent=True)
 
     def test_abrupt_decoupled_owner_death_preserves_dirty(self):
         script = """
