@@ -874,9 +874,11 @@ The complete ordered base follows VER32 §3.9/E8: `prelude`, zero or more `adl` 
 more eligible `library` files, at most one `model`, and optional final `axioms`. A sign-off base
 contains neither `proof` nor `claim`. The rules and profile lines are each required exactly once
 whenever goals are present; since a complete sign-off has at least one goal, both are present.
-The goal lines are unique but need no extra ordering rule; the aggregate uses VER32 §3.9's
-bytewise sorted lines. `rules` pins the `pif-rules 2` executor input and `profile` selects its
-declared profile, subject to the independent judge checks below.
+This diagram illustrates one serialization, not a new independent-control field order; the
+existing parser's accepted field orderings remain unchanged. Base rows still follow E8, PIF
+imports keep their specified order, and the aggregate still sorts its lines bytewise. Goal IDs
+are unique. `rules` pins the `pif-rules 2` executor input and `profile` selects its declared
+profile, subject to the independent judge checks below.
 
 The file is **complete or refused**. It lists the signed base in order with each file's role
 (the roles are not part of the environment fold, VER32 8.3, so these lines are what fix
@@ -940,7 +942,11 @@ implementation work. The release notes print the sole principal that verified. T
 the sign-off for a candidate only if all of these hold:
 
 - the judge resolves the signed base and candidate suffix from retained immutable bytes and
-  checks every role-qualified base entry against current `pif-allow 1` policy (VER32 E4);
+  checks every role-qualified base entry against current `pif-allow 1` policy (VER32 E4). It
+  performs a kernel-backed `pif-check` rerun over those resolved bytes, independently of the
+  producer report, and requires the complete ordered `(role,digest)` base sequence to equal the
+  signed `base` rows exactly. That rerun recomputes the base fold and requires equality with the
+  signed `base-environment`; neither equality is inferred from the producer report;
 - it checks the selected profile against the adopted policy, verifies the signed rules digest
   names the exact complete `pif-rules 2` file, and executes that independently reviewed
   profile/rules implementation with pinned lemma provenance. A header, hash, or diagnostic
@@ -956,9 +962,13 @@ the sign-off for a candidate only if all of these hold:
 - the signature verifies; and
 - the Claim proves no goal absent from the sign-off (VER32 G6).
 
+The producer's `goals_sha256_verified` or `signoff-checked` structural status alone never
+authenticates a signature; the judge's exact-byte signature verification above is required.
+
 **What a valid sign-off closes.** Under effective governance, it may close only an applicable,
-already-registered bucket-(b) id, and only when the accepted claim and signed base/goal records
-meet that id's existing closure conditions. The documented mapping is:
+already-registered bucket-(b) id that the Claim explicitly lists, and only when the accepted
+claim and signed base/goal records meet that id's existing closure conditions. The documented
+role mapping adds these conditions; role presence alone cannot close an unlisted id:
 
 - `spec.goal.faithful`, for a signed accepted goal;
 - `pif.prelude.faithful`, when a `base prelude` line is present;
@@ -1178,8 +1188,8 @@ Open items this section does not close:
   (`ca-assurance-report/src/catalogue.rs`) and the JSON schema agree on them. That is a small
   data and code change owned by PIF-016a, listed in the backlog, and **not made here**.
 - The location of the list of withdrawn kernel versions (13.2).
-- Whether `pif-signoff 1` should carry a signer and a date (13.1 finds the principal by
-  `find-principals`; VER32 3.9 fixes the format as complete).
+- `pif-signoff 1` retains neither signer nor date field. Any future proposal to add them must
+  specify a new sign-off version; VER32 §3.9 fixes v1 as complete.
 - The gate code for 13.1 to 13.5 (PIF-020's gate half, ADL-006c1 to c3).
 
 ### Follow-up 2026-11-25 (G-M1 registration; VER31's review-record equivalent)
