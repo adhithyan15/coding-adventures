@@ -1214,9 +1214,13 @@ class WindowsJobCompletion(unittest.TestCase):
         *,
         release_error=None,
         stream_error=None,
+        callback_error=None,
         poll_error=None,
         unsignalled=False,
         pipe_stuck=False,
+        late_after_query=None,
+        late_after_poll=None,
+        late_offset=0,
         duration=2,
     ):
         class Stream:
@@ -1260,10 +1264,14 @@ class WindowsJobCompletion(unittest.TestCase):
                 self.returncode = None if unsignalled else 0
                 self.released = False
                 self.poll_errors = [poll_error] if poll_error is not None else []
+                self.poll_calls = 0
 
             def poll(self):
+                self.poll_calls += 1
                 if self.poll_errors:
                     raise self.poll_errors.pop(0)
+                if self.poll_calls == late_after_poll:
+                    clock["late"] = True
                 return self.returncode
 
             def wait(self, timeout=None):
@@ -1285,21 +1293,40 @@ class WindowsJobCompletion(unittest.TestCase):
         process = Process()
         observed = iter(counts)
         last = counts[-1] if counts and isinstance(counts[-1], tuple) else (1, 0)
+        query_calls = 0
+        original_monotonic = d174.time.monotonic
+        run_deadline = original_monotonic() + duration
+        clock = {"late": False}
 
         def query(_job):
+            nonlocal query_calls
+            query_calls += 1
             try:
                 result = next(observed)
             except StopIteration:
                 result = last
             if isinstance(result, BaseException):
                 raise result
+            if query_calls == late_after_query:
+                clock["late"] = True
             return result
+
+        def monotonic():
+            if clock["late"]:
+                return run_deadline + late_offset
+            return original_monotonic()
 
         fake_msvcrt = type("Msvcrt", (), {"get_osfhandle": staticmethod(lambda fd: fd)})
         fake_process_module = mock.Mock(spawn_in_job=mock.Mock(return_value=process))
         cwd = pathlib.Path.cwd()
+
+        def on_stdout(_chunk):
+            if callback_error is not None:
+                raise callback_error
+
         with (
             mock.patch.object(d174.os, "name", "nt"),
+            mock.patch.object(d174.time, "monotonic", side_effect=monotonic),
             mock.patch.dict(
                 sys.modules,
                 {
@@ -1315,7 +1342,8 @@ class WindowsJobCompletion(unittest.TestCase):
                 [sys.executable],
                 cwd=cwd,
                 env={},
-                deadline=d174.time.monotonic() + duration,
+                deadline=run_deadline,
+                on_stdout=on_stdout if callback_error is not None else None,
             )
         return result, job, process
 
@@ -1422,12 +1450,41 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertFalse(result[6])
         self.assertTrue(job.terminated)
 
+    def test_root_only_zero_observed_at_deadline_is_too_late(self):
+        for offset in (0, 0.001):
+            with self.subTest(offset=offset):
+                result, job, process = self.run_windows_with_counts(
+                    [(1, 1), (1, 0), (1, 0)],
+                    late_after_query=2,
+                    late_offset=offset,
+                )
+                self.assertTrue(result[4])
+                self.assertIn("at or after the deadline", result[3] or "")
+                self.assertIn("latest total=1 active=0", result[3] or "")
+                self.assertTrue(process.released)
+                self.assertFalse(result[6])
+                self.assertTrue(job.terminated)
+
+    def test_normal_eof_observed_at_deadline_is_too_late(self):
+        for offset in (0, 0.001):
+            with self.subTest(offset=offset):
+                result, job, _process = self.run_windows_with_counts(
+                    [(2, 0), (2, 0), (2, 0)],
+                    late_after_poll=2,
+                    late_offset=offset,
+                )
+                self.assertTrue(result[4])
+                self.assertIn("at or after the deadline", result[3] or "")
+                self.assertIn("initial total=2 active=0", result[3] or "")
+                self.assertFalse(result[6])
+                self.assertTrue(job.terminated)
+
     def test_root_not_signalled_by_deadline_stays_uncertain_after_cleanup(self):
         result, job, _process = self.run_windows_with_counts(
             [(1, 0), (1, 0)], unsignalled=True, duration=0.05
         )
         self.assertTrue(result[4])
-        self.assertIn("counts unavailable", result[3] or "")
+        self.assertIn("no Windows Job accounting snapshot succeeded", result[3] or "")
         self.assertFalse(result[6])
         self.assertTrue(job.terminated)
 
@@ -1436,7 +1493,7 @@ class WindowsJobCompletion(unittest.TestCase):
             [(1, 0), (1, 0)], poll_error=OSError("WaitForSingleObject failed")
         )
         self.assertIn("WaitForSingleObject failed", result[3] or "")
-        self.assertIn("counts unavailable", result[3] or "")
+        self.assertIn("no Windows Job accounting snapshot succeeded", result[3] or "")
         self.assertFalse(result[6])
         self.assertTrue(job.terminated)
 
@@ -1455,6 +1512,25 @@ class WindowsJobCompletion(unittest.TestCase):
         )
         self.assertTrue(result[4])
         self.assertIn("initial total=2 active=0", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_orderly_callback_refusal_before_accounting_can_reap_cleanly(self):
+        result, job, _process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)],
+            unsignalled=True,
+            callback_error=d174.GateError("invalid Cargo record"),
+        )
+        self.assertIn("invalid Cargo record", result[3] or "")
+        self.assertTrue(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_callback_refusal_during_root_lag_stays_uncertain(self):
+        result, job, _process = self.run_windows_with_counts(
+            [(1, 1), (1, 0), (1, 0)],
+            callback_error=d174.GateError("invalid Cargo record"),
+        )
+        self.assertIn("invalid Cargo record", result[3] or "")
         self.assertFalse(result[6])
         self.assertTrue(job.terminated)
 

@@ -2484,7 +2484,7 @@ def _run_windows(
 
     def accounting_context() -> str:
         if completion.initial is None:
-            return "Job counts unavailable (owned root has not been observed signalled)"
+            return "no Windows Job accounting snapshot succeeded"
         initial_total, initial_active = completion.initial
         if completion.last is None:
             return f"initial total={initial_total} active={initial_active}; latest counts unknown"
@@ -2493,6 +2493,24 @@ def _run_windows(
             f"initial total={initial_total} active={initial_active}; "
             f"latest total={last_total} active={last_active}"
         )
+
+    def poll_process() -> int | None:
+        nonlocal completion_refused, cleanup_complete
+        try:
+            return process.poll()
+        except BaseException:
+            completion_refused = True
+            cleanup_complete = False
+            raise
+
+    def read_supervised_stream(stream) -> tuple[bytes, bool]:
+        nonlocal completion_refused, cleanup_complete
+        try:
+            return read_available(stream)
+        except BaseException:
+            completion_refused = True
+            cleanup_complete = False
+            raise
 
     def read_available(stream) -> tuple[bytes, bool]:
         import msvcrt
@@ -2553,7 +2571,7 @@ def _run_windows(
                 break
             # Classify the first accounting snapshot immediately after the
             # owned root signals, before pipe draining can hide a live child.
-            process_code = process.poll()
+            process_code = poll_process()
             if process_code is not None and completion.initial is None:
                 try:
                     total, active = _job_process_counts(job)
@@ -2581,14 +2599,32 @@ def _run_windows(
                     cleanup_complete = False
                     raise
                 if settled:
+                    if time.monotonic() >= deadline:
+                        timed_out = True
+                        completion_refused = True
+                        cleanup_complete = False
+                        failure = (
+                            "Windows process completion arrived at or after the deadline; "
+                            + accounting_context()
+                        )
+                        break
                     completion_settled = True
                     break
             elif completion.mode == "normal" and stdout_eof and stderr_eof:
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    completion_refused = True
+                    cleanup_complete = False
+                    failure = (
+                        "Windows process completion arrived at or after the deadline; "
+                        + accounting_context()
+                    )
+                    break
                 normal_eof_completed = True
                 break
             progressed = False
             if not stdout_eof:
-                block, eof = read_available(stdout_stream)
+                block, eof = read_supervised_stream(stdout_stream)
                 stdout_eof = eof
                 if block:
                     progressed = True
@@ -2598,9 +2634,13 @@ def _run_windows(
                         break
                     stdout_chunks.append(block)
                     if on_stdout is not None:
-                        on_stdout(block)
+                        try:
+                            on_stdout(block)
+                        except GateError as exc:
+                            failure = f"Cargo output admission refused: {exc}"
+                            break
             if not stderr_eof:
-                block, eof = read_available(stderr_stream)
+                block, eof = read_supervised_stream(stderr_stream)
                 stderr_eof = eof
                 if block:
                     progressed = True
@@ -2610,10 +2650,14 @@ def _run_windows(
                         break
                     stderr_chunks.append(block)
             if on_stdout is not None and not progressed:
-                on_stdout(b"")
+                try:
+                    on_stdout(b"")
+                except GateError as exc:
+                    failure = f"Cargo output admission refused: {exc}"
+                    break
             if not progressed:
                 time.sleep(min(0.025, max(0.0, deadline - time.monotonic())))
-        if process.poll() is None or timed_out or overflow or failure is not None:
+        if poll_process() is None or timed_out or overflow or failure is not None:
             cleanup_deadline = time.monotonic() + 5.0
             try:
                 job.terminate()
@@ -2621,7 +2665,7 @@ def _run_windows(
                 # Keep direct-root termination as a fallback, but require a
                 # zero active Job count before claiming the tree is quiescent.
                 pass
-            if process.poll() is None:
+            if poll_process() is None:
                 try:
                     process.kill()
                 except OSError:
@@ -2631,7 +2675,7 @@ def _run_windows(
                 process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 cleanup_complete = False
-                if process.poll() is None:
+                if poll_process() is None:
                     try:
                         process.kill()
                     except OSError:
@@ -2659,8 +2703,8 @@ def _run_windows(
         code = process.returncode if process.returncode is not None else -1
     except BaseException as exc:  # noqa: BLE001 - an interrupt must still terminate the Job tree.
         failure = f"Windows process supervision failed: {exc}"
+        completion_refused = completion_refused or process is not None
         if process is not None:
-            completion_refused = True
             cleanup_complete = False
             failure += f"; {accounting_context()}"
         if cleanup_deadline is None:
@@ -2671,7 +2715,7 @@ def _run_windows(
             pass
         if process is not None:
             try:
-                root_running = process.poll() is None
+                root_running = poll_process() is None
             except BaseException:  # noqa: BLE001 - cleanup must survive another signal.
                 root_running = True
                 cleanup_complete = False
@@ -2703,19 +2747,28 @@ def _run_windows(
         if process is not None:
             try:
                 process.close()
-            except OSError:
+            except OSError as exc:
                 cleanup_complete = False
+                suffix = f"Windows process handle/pipe close failed: {exc}; {accounting_context()}"
+                failure = f"{failure}; {suffix}" if failure is not None else suffix
         else:
             for stream in (stdout_stream, stderr_stream):
                 if stream is not None:
                     try:
                         stream.close()
-                    except OSError:
+                    except OSError as exc:
                         cleanup_complete = False
+                        failure = (
+                            f"{failure}; Windows stream close failed: {exc}"
+                            if failure is not None
+                            else f"Windows stream close failed: {exc}"
+                        )
         try:
             job.close()
-        except OSError:
+        except OSError as exc:
             cleanup_complete = False
+            suffix = f"Windows Job handle close failed: {exc}; {accounting_context()}"
+            failure = f"{failure}; {suffix}" if failure is not None else suffix
     if completion_refused or (
         completion.mode == "root-only-lag" and not completion_settled
     ):
