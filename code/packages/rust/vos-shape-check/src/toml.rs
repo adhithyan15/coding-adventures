@@ -279,15 +279,7 @@ fn value(
                     return err(line, "malformed inline table member");
                 };
                 full.extend(key_path(k)?);
-                let val = value(
-                    v,
-                    &full,
-                    out,
-                    origins,
-                    inline_tables,
-                    origin,
-                    record_inline_origin,
-                )?;
+                let val = value(v, &full, out, origins, inline_tables, origin, true)?;
                 out.push(Entry {
                     path: full,
                     value: val,
@@ -489,7 +481,7 @@ mod tests {
             EntryOrigin::Header
         ));
         assert_eq!(parsed.headers.len(), 2);
-        assert_eq!(parsed.inline_tables.len(), 5);
+        assert_eq!(parsed.inline_tables.len(), 6);
         assert!(parsed.inline_tables.iter().all(|table| {
             parsed
                 .entries
@@ -500,6 +492,10 @@ mod tests {
             .inline_tables
             .iter()
             .any(|table| { parsed.entries[table.marker_entry].path == ["[]".to_string()] }));
+        assert!(parsed
+            .inline_tables
+            .iter()
+            .any(|table| { parsed.entries[table.marker_entry].path == ["array", "[]", "nested"] }));
         let closed_contract = parsed
             .inline_tables
             .iter()

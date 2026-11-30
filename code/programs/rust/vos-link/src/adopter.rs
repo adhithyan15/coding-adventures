@@ -966,11 +966,15 @@ fn reject_conflicting_table_transitions(
                 let assignment = cargo.assignments.get(index).ok_or_else(|| {
                     AdapterInputError::new("Cargo.toml source assignment index is inconsistent")
                 })?;
-                let header = assignment.header_path.clone();
-                let header_segments = header.iter().map(String::as_str).collect::<Vec<_>>();
+                let header = assignment.header_path.as_slice();
                 let suffix_len = prefix.len().saturating_sub(header.len());
+                let header_matches = prefix
+                    .iter()
+                    .take(header.len())
+                    .zip(header.iter())
+                    .all(|(expected, actual)| *expected == actual);
                 if header.len() < prefix.len()
-                    && prefix.starts_with(&header_segments)
+                    && header_matches
                     && assignment.key_path.len() > suffix_len
                     && assignment
                         .key_path
