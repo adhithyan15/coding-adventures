@@ -360,7 +360,8 @@ on E4) records this as an open hazard, tracked as backlog WX-RD1.
 
 A closed Boolean `claim` with no applied operation call, or a universally
 quantified claim over supported complete finite domains, is evaluated as a
-model lemma and recorded in the generated manifest's `model_lemmas` lane.
+model lemma and recorded in the generated test manifest's `tests[]` rows with
+`kind="lemma"`; the assurance report exposes these rows in `model_lemmas[]`.
 Unsupported or sampled domains are refused; a passing row requires at least
 one admitted case. These rows are diagnostic contract results: they do not
 contribute subject strength, negative-control coverage, or citation
