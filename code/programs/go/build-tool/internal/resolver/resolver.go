@@ -653,6 +653,9 @@ func parseRustDepsFromSnapshots(pkg discovery.Package, knownNames map[string]str
 	if role == nil {
 		return nil, &CargoManifestError{Path: cargoToml, Reason: "selected manifest was not admitted"}
 	}
+	if err := snapshots.validateSelectedRole(pkg, role); err != nil {
+		return nil, err
+	}
 	if !role.found {
 		return nil, nil
 	}
@@ -2467,10 +2470,11 @@ func buildKnownDotnetProjectPaths(packages []discovery.Package) map[string]strin
 }
 
 func buildKnownNamesForLanguage(packages []discovery.Package, language string) map[string]string {
-	return buildKnownNamesForLanguageWithCargo(packages, language, nil)
+	known, _ := buildKnownNamesForLanguageWithCargo(packages, language, nil)
+	return known
 }
 
-func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language string, snapshots *cargoManifestSnapshots) map[string]string {
+func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language string, snapshots *cargoManifestSnapshots) (map[string]string, error) {
 	known := make(map[string]string)
 	knownLanguage := make(map[string]string)
 	ambiguous := make(map[string]bool)
@@ -2600,7 +2604,11 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			setKnown(crateName, pkg.Name, pkg.Path, pkg.Language)
 			var cargoName string
 			if snapshots != nil {
-				cargoName = snapshots.cargoName(pkg)
+				var err error
+				cargoName, err = snapshots.cargoName(pkg)
+				if err != nil {
+					return nil, err
+				}
 			} else {
 				cargoName = readCargoPackageName(pkg.Path)
 			}
@@ -2616,7 +2624,11 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			// package is absent from discovery.
 			var cargoName string
 			if snapshots != nil {
-				cargoName = snapshots.cargoName(pkg)
+				var err error
+				cargoName, err = snapshots.cargoName(pkg)
+				if err != nil {
+					return nil, err
+				}
 			} else {
 				cargoName = readCargoPackageName(pkg.Path)
 			}
@@ -2737,7 +2749,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 		}
 	}
 
-	return known
+	return known, nil
 }
 
 var cargoPackageNamePattern = regexp.MustCompile(`(?m)^\s*name\s*=\s*"([^"]+)"`)
@@ -2858,15 +2870,21 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 	knownGradlePathsByLanguage := make(map[string]map[string]string)
 	knownDotnetProjectPaths := buildKnownDotnetProjectPaths(packages)
 	knownPackageNames := make(map[string]bool, len(packages))
-	nameTable := func(language string) map[string]string {
+	nameTable := func(language string) (map[string]string, error) {
 		if _, ok := knownNamesByLanguage[language]; !ok {
-			knownNamesByLanguage[language] = buildKnownNamesForLanguageWithCargo(packages, language, cargoSnapshots)
+			knownNames, err := buildKnownNamesForLanguageWithCargo(packages, language, cargoSnapshots)
+			if err != nil {
+				return nil, err
+			}
+			knownNamesByLanguage[language] = knownNames
 		}
-		return knownNamesByLanguage[language]
+		return knownNamesByLanguage[language], nil
 	}
 	for _, pkg := range packages {
 		knownPackageNames[pkg.Name] = true
-		nameTable(pkg.Language)
+		if _, err := nameTable(pkg.Language); err != nil {
+			return nil, nil, err
+		}
 		if (pkg.Language == "java" || pkg.Language == "kotlin") && knownGradlePathsByLanguage[pkg.Language] == nil {
 			knownGradlePathsByLanguage[pkg.Language] = buildKnownGradlePathsForLanguage(packages, pkg.Language)
 		}

@@ -314,6 +314,7 @@ const maxCargoRetainedErrorReasonBytes = 1024
 
 type cargoRoleFacts struct {
 	found        bool
+	physicalDir  string
 	rootTriggers []cargoEntry
 	rootErr      error
 	packageName  string
@@ -347,7 +348,7 @@ type cargoManifestSnapshots struct {
 	packageNameProjection func(string) string
 	linkNameProjection    func(string) ([]string, error)
 	byManifest            map[string]*cargoManifestFacts
-	byRealDir             map[string]*cargoManifestFacts
+	closureByRealDir      map[string]*cargoManifestFacts
 }
 
 func newCargoManifestSnapshots(read cargoManifestReadFunc) *cargoManifestSnapshots {
@@ -355,9 +356,9 @@ func newCargoManifestSnapshots(read cargoManifestReadFunc) *cargoManifestSnapsho
 		read = readCargoManifestBytes
 	}
 	return &cargoManifestSnapshots{
-		read:       read,
-		byManifest: make(map[string]*cargoManifestFacts),
-		byRealDir:  make(map[string]*cargoManifestFacts),
+		read:             read,
+		byManifest:       make(map[string]*cargoManifestFacts),
+		closureByRealDir: make(map[string]*cargoManifestFacts),
 	}
 }
 
@@ -412,7 +413,8 @@ func (snapshots *cargoManifestSnapshots) prepareSelected(packages []discovery.Pa
 			requestsByIdentity[identity] = request
 		}
 		requestByManifest[key] = request
-		request.logical = appendUnique(request.logical, key)
+		// requestByManifest admitted this logical key only once above.
+		request.logical = append(request.logical, key)
 		request.roles = appendUnique(request.roles, pkg.Language)
 	}
 
@@ -431,6 +433,12 @@ func (snapshots *cargoManifestSnapshots) prepareSelected(packages []discovery.Pa
 			if err != nil {
 				return reattributeCargoError(err, manifest)
 			}
+			if found && request.physicalDir == "" {
+				return &CargoManifestError{
+					Path:   manifest,
+					Reason: "selected Cargo manifest was found but its package directory identity could not be established",
+				}
+			}
 			facts := &cargoManifestFacts{
 				physicalDir:  request.physicalDir,
 				roles:        make(map[string]*cargoRoleFacts, len(request.roles)),
@@ -442,7 +450,7 @@ func (snapshots *cargoManifestSnapshots) prepareSelected(packages []discovery.Pa
 				snapshots.byManifest[logical] = facts
 			}
 			if request.physicalDir != "" {
-				snapshots.byRealDir[request.physicalDir] = facts
+				snapshots.closureByRealDir[request.physicalDir] = facts
 			}
 			if !found {
 				for _, language := range request.roles {
@@ -452,7 +460,7 @@ func (snapshots *cargoManifestSnapshots) prepareSelected(packages []discovery.Pa
 				text := string(data)
 				allRootRolesAccepted := true
 				for _, language := range request.roles {
-					role := &cargoRoleFacts{found: true}
+					role := &cargoRoleFacts{found: true, physicalDir: request.physicalDir}
 					entries, _, roleErr := parseCargoTriggerEntries(
 						request.readPath,
 						text,
@@ -544,11 +552,29 @@ func (snapshots *cargoManifestSnapshots) root(pkg discovery.Package) *cargoRoleF
 	return facts.roles[pkg.Language]
 }
 
-func (snapshots *cargoManifestSnapshots) cargoName(pkg discovery.Package) string {
+func (snapshots *cargoManifestSnapshots) cargoName(pkg discovery.Package) (string, error) {
 	if role := snapshots.root(pkg); role != nil {
-		return role.packageName
+		if err := snapshots.validateSelectedRole(pkg, role); err != nil {
+			return "", err
+		}
+		return role.packageName, nil
 	}
-	return ""
+	return "", nil
+}
+
+func (snapshots *cargoManifestSnapshots) validateSelectedRole(pkg discovery.Package, role *cargoRoleFacts) error {
+	manifest := filepath.Join(pkg.Path, "Cargo.toml")
+	if !role.found {
+		return nil
+	}
+	if role.physicalDir == "" {
+		return &CargoManifestError{Path: manifest, Reason: "selected Cargo manifest has no captured package directory identity"}
+	}
+	current, err := realDirectory(pkg.Path)
+	if err != nil || filepath.Clean(current) != role.physicalDir {
+		return &CargoManifestError{Path: manifest, Reason: "selected package directory changed after its Cargo manifest was captured"}
+	}
+	return nil
 }
 
 func reattributeCargoError(err error, manifest string) error {
@@ -560,17 +586,19 @@ func reattributeCargoError(err error, manifest string) error {
 
 func (snapshots *cargoManifestSnapshots) closure(target, real, manifest string) ([]cargoEntry, bool, error) {
 	real = filepath.Clean(real)
-	if facts := snapshots.byRealDir[real]; facts != nil {
-		return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
+	if err := validateCargoDirectoryIdentity(target, real, manifest, "path dependency"); err != nil {
+		return nil, false, err
 	}
-	key := filepath.Clean(manifest)
-	if facts := snapshots.byManifest[key]; facts != nil && facts.physicalDir == real {
+	if facts := snapshots.closureByRealDir[real]; facts != nil {
 		return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
 	}
 	physicalManifest := filepath.Join(real, "Cargo.toml")
 	data, found, err := snapshots.read(physicalManifest)
 	if err != nil || !found {
 		return nil, found, reattributeCargoError(err, manifest)
+	}
+	if err := validateCargoDirectoryIdentity(target, real, manifest, "path dependency"); err != nil {
+		return nil, false, err
 	}
 	entries, found, err := parseCargoTriggerEntries(physicalManifest, string(data), dependencyTableNames(), false)
 	facts := &cargoManifestFacts{
@@ -580,9 +608,16 @@ func (snapshots *cargoManifestSnapshots) closure(target, real, manifest string) 
 		closureFound:   found,
 		closureErr:     cloneCargoManifestError(err),
 	}
-	snapshots.byManifest[key] = facts
-	snapshots.byRealDir[real] = facts
+	snapshots.closureByRealDir[real] = facts
 	return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
+}
+
+func validateCargoDirectoryIdentity(logical, expected, manifest, subject string) error {
+	current, err := realDirectory(logical)
+	if err != nil || filepath.Clean(current) != filepath.Clean(expected) {
+		return &CargoManifestError{Path: manifest, Reason: fmt.Sprintf("%s directory changed after its Cargo manifest was captured", subject)}
+	}
+	return nil
 }
 
 func newCargoLineIterator(text string) cargoLineIterator {
@@ -1403,6 +1438,9 @@ func (walk *triggerWalk) follow(fromDir, manifest, path, root string, depth int,
 // the repository has) never reach here: dev-dependencies are read only at the
 // dependent itself.
 func (walk *triggerWalk) crateClosure(target, real, manifest, path, root string, depth int) (map[string]bool, error) {
+	if err := validateCargoDirectoryIdentity(target, real, manifest, "path dependency"); err != nil {
+		return nil, err
+	}
 	key := root + "\x00" + real
 	if closure, ok := walk.closures[key]; ok {
 		return closure, nil
@@ -1558,6 +1596,9 @@ func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, erro
 	role := walk.cargo.root(pkg)
 	if role == nil {
 		return nil, &CargoManifestError{Path: manifest, Reason: "selected manifest was not admitted"}
+	}
+	if err := walk.cargo.validateSelectedRole(pkg, role); err != nil {
+		return nil, err
 	}
 	if !role.found {
 		return nil, nil
