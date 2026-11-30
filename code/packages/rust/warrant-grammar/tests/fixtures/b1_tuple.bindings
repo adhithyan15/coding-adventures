@@ -12,3 +12,4 @@ struct Raw path=b1_tuple_subject::Raw fields=value:u8
 op step export=step args=State,u8,u8 ret=(u8,State) faults=drop-state-update
 op narrow export=narrow args=State,u8 ret=(u16,State) faults=drop-state-update
 op raw export=raw args=u8 ret=Raw faults=field-zero
+op explode export=explode args=u8 ret=bool faults=invert

@@ -8,6 +8,7 @@ warrant b1_tuple v1
   op step(s: State, mode: U8, divisor: U8 | divisor + 1u8 > 0u8 and divisor <= 1u8) -> (U8, State)
   op narrow(s: State, x: U16) -> (U16, State)
   op raw(k: U8) -> Raw
+  op explode(mode: U8) -> Bool
 
   labels step:
     s public
@@ -18,12 +19,16 @@ warrant b1_tuple v1
     x public
   labels raw:
     k public
+  labels explode:
+    mode public
 
   bound step:
     heap <= 0
   bound narrow:
     heap <= 0
   bound raw:
+    heap <= 0
+  bound explode:
     heap <= 0
 
   ensures step:
@@ -34,6 +39,15 @@ warrant b1_tuple v1
     result.1.flag == not s.flag
   ensures raw:
     result.value == k
+  ensures explode:
+    result == true
+
+  vectors panic_table:
+    source "b1_panic.tfv"
+    sha256 b"1d354d487fd8b3cc3c6a80341d33a52acf07733bb91c51052f097d8a82daf2d2"
+    rows 1
+    column mode: U8
+    holds explode(mode) == true
 
   example step_honest:
     step(State(false), 0u8, 0u8) == (0u8, State(true))
@@ -57,6 +71,10 @@ warrant b1_tuple v1
     narrow(State(false), 256u16) == (256u16, State(true))
   example raw_dropglue_nonclone_is_refused:
     raw(7u8) == Raw(7u8)
+  example recoverable_panic_keeps_telemetry:
+    explode(4u8) == true
 
   claim step_tuple_is_returned:
     forall s: State, mode: U8, divisor: U8 | mode < 4u8 and divisor <= 1u8. step(s, mode, divisor) == (mode, State(not s.flag))
+  claim recoverable_panic_property_row:
+    forall mode: U8 | mode == 4u8. explode(mode) == true

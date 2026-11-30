@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub static STEP_CALLS: AtomicUsize = AtomicUsize::new(0);
 pub static NARROW_CALLS: AtomicUsize = AtomicUsize::new(0);
 pub static RAW_CALLS: AtomicUsize = AtomicUsize::new(0);
+pub static EXPLODE_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State {
@@ -53,4 +54,12 @@ pub fn narrow(s: State, x: u8) -> (u16, State) {
 pub fn raw(value: u8) -> Raw {
     RAW_CALLS.fetch_add(1, Ordering::Relaxed);
     Raw { value }
+}
+
+pub fn explode(mode: u8) -> bool {
+    EXPLODE_CALLS.fetch_add(1, Ordering::Relaxed);
+    if mode == 4 {
+        panic!("b1 recoverable panic for example/table/property/fuzz telemetry");
+    }
+    true
 }

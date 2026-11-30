@@ -2,6 +2,7 @@
 
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::checker::check_warrant;
+use coding_adventures_warrant_grammar::evidence::load_document_tables;
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
@@ -42,4 +43,16 @@ fn b1_fixture_specs_and_bindings_are_admitted() {
         parse_evidence_bindings(bindings)
             .unwrap_or_else(|error| panic!("{name}: bindings: {error:?}"));
     }
+}
+
+#[test]
+fn tuple_panic_table_has_a_valid_pin_and_one_row() {
+    let spec = include_str!("fixtures/b1_tuple.warrant");
+    let source = SourceDocument::admit(spec.as_bytes(), SourceLimits::default()).expect("admit");
+    let layout = capture_layout(&source, LayoutLimits::default()).expect("layout");
+    let document = parse_document(&layout, &source, ParserLimits::default()).expect("parse");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let tables = load_document_tables(&document, &root).expect("pinned panic table loads");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows.len(), 1);
 }
