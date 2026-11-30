@@ -102,6 +102,10 @@ both selectors are exactly false. Missing or malformed selector values fail
 closed. Existing forced-full, scheduled, dispatch, superseded-head, and
 current-head cancellation behavior remains unchanged.
 
+The workflow contract test checks required `ci-gate.needs` entries by
+job-scoped membership, not list adjacency or order. Additional required jobs
+may be inserted without weakening the required dependencies.
+
 The consumer job ends with an `if: always()` verification step that checks each
 raw selector against its actual moved step outcome. For each selector, only
 `true:success` and `false:skipped` are valid. This prevents a selected step
