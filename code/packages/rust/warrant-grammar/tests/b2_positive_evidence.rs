@@ -156,8 +156,35 @@ fn positive_writer_reconciles_overlap_and_b2_role_records() {
     let closure_post_row = post_rows
         .iter()
         .copied()
-        .find(|row| row.contains("\"row\": 2"))
-        .expect("B1 row two is present");
+        .find(|row| number(row, "row") == number(step_role, "closure_row"))
+        .expect("the B1 post row selected by the source-derived closure is present");
+    assert_eq!(
+        number(closure_post_row, "satisfied"),
+        number(step_role, "closure_satisfied"),
+        "closure/B1 satisfaction count must refer to the same one-based row"
+    );
+    assert_eq!(
+        number(closure_post_row, "violated"),
+        number(step_role, "closure_violated"),
+        "closure/B1 violation count must refer to the same one-based row"
+    );
+    assert_eq!(
+        number(closure_post_row, "unevaluable"),
+        number(step_role, "closure_unevaluable"),
+        "closure/B1 unevaluable count must refer to the same one-based row"
+    );
+    assert_eq!(
+        number(closure_post_row, "not_reached"),
+        number(step_role, "closure_not_reached"),
+        "closure/B1 not-reached count must refer to the same one-based row"
+    );
+    assert_eq!(
+        number(step_role, "closure_reached"),
+        number(closure_post_row, "satisfied")
+            + number(closure_post_row, "violated")
+            + number(closure_post_row, "unevaluable"),
+        "closure reached count agrees with selected B1 row"
+    );
     assert_eq!(
         number(closure_post_row, "satisfied"),
         1,
