@@ -119,8 +119,12 @@ in KILN02 first.
 ## Testing
 
 ```
-go vet ./... && go test ./... -cover
+go vet ./... && go test ./... -cover -count=1
 ```
+
+All three BUILD fronts run the complete test suite with `-count=1`, so fixture
+changes outside the Go module cannot be hidden by a cached test result. Go's
+compilation cache remains enabled, and coverage is still collected.
 
 Source paths are stricter than KILN02 keys: a backslash, a colon or a Windows
 reserved device name (`CON`, `NUL`, `COM1`, ...) in any path is refused on
