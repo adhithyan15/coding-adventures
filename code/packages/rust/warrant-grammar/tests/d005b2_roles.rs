@@ -242,6 +242,55 @@ fn source_or_binding_bytes_cannot_be_swapped_after_parsing() {
 }
 
 #[test]
+fn role_only_document_keeps_the_shared_mixed_runtime_without_legacy_monitors() {
+    let spec = SPEC
+        .replace(
+            "  ensures step:\n    invariant(pre) => invariant(result.1)\n",
+            "",
+        );
+    let raw_spec = spec.as_bytes();
+    let raw_bindings = bindings("initial_witness");
+    let parsed_bindings = parse_evidence_bindings(&raw_bindings).unwrap();
+    let source = SourceDocument::admit(raw_spec, SourceLimits::default()).unwrap();
+    let layout = capture_layout(&source, LayoutLimits::default()).unwrap();
+    let file = parse_document(&layout, &source, ParserLimits::default()).unwrap();
+    let checked = check_warrant(&file).unwrap();
+    let options = EvidenceOptions {
+        package_crate: parsed_bindings.manifest.package.clone(),
+        spec_path: parsed_bindings.spec.clone(),
+        spec_sha256: sha256_hex(raw_spec),
+        seed: parsed_bindings.seed,
+        property_cases: parsed_bindings.property_cases,
+        fuzz_iterations: parsed_bindings.fuzz_iterations,
+        negctl_fuzz_iterations: parsed_bindings.negctl_fuzz_iterations,
+        exhaustive_budget: parsed_bindings.exhaustive_budget,
+        arg_types: parsed_bindings.arg_types.clone(),
+        hosts: parsed_bindings.hosts.clone(),
+    };
+    let generated = compile_rust_evidence_harness_with_source_context(
+        &file,
+        &checked,
+        &parsed_bindings,
+        &options,
+        &TableSet::NONE,
+        EvidenceSourceContext {
+            warrant: &source,
+            bindings: raw_bindings.as_bytes(),
+        },
+    )
+    .unwrap();
+    for expected in [
+        "struct MixedPublication",
+        "fn mixed_run_start(",
+        "fn mixed_state_role_observation_json(",
+        "fn mixed_reset_case()",
+    ] {
+        assert!(generated.contains(expected), "missing {expected}");
+    }
+    assert!(!generated.contains("operation_observations"));
+}
+
+#[test]
 fn closed_role_keys_and_init_selector_are_validated_by_the_parser() {
     let base = bindings("initial_witness");
     let missing_invariant = base.replace(" role_inv=invariant", "");
