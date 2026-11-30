@@ -2392,6 +2392,19 @@ fn any_with_custom_contract(
     plan: impl Fn(&str) -> String,
     contract: impl Fn(&str) -> (String, Option<String>),
 ) -> Outcome {
+    let r = any_fixture(label, doc, bind, plan, contract);
+    let g = gen_build(&r.pkg(ANY), None).expect("a verdict");
+    assert!(g.findings.is_empty(), "generator setup failed: {}", show(&g));
+    run(&r, ANY)
+}
+
+fn any_fixture(
+    label: &str,
+    doc: impl Fn(&str) -> String,
+    bind: impl Fn(&str) -> String,
+    plan: impl Fn(&str) -> String,
+    contract: impl Fn(&str) -> (String, Option<String>),
+) -> Repo {
     let r = good(label, ANY, "any", false);
     let d = doc(&any_doc());
     r.write(&format!("code/specs/{ANY}.warrant"), d.clone());
@@ -2406,8 +2419,7 @@ fn any_with_custom_contract(
     r.write(&p(ANY, "evidence.bindings"), bind(&any_bindings(ANY)));
     r.write(&p(ANY, "warrant/sabotage.plan"), plan(&any_plan()));
     put_manifest(&r, ANY, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
-    let g = gen_build(&r.pkg(ANY), None).expect("a verdict");
-    if g.findings.is_empty() { run(&r, ANY) } else { g }
+    r
 }
 
 const CONTRACT_ANY: &str = "code/packages/rust/vos-sched-contract/warrant/obligations-any.part";
@@ -2500,13 +2512,20 @@ fn cc11_refuses_a_natural_pair_whose_fault_is_ineligible() {
     let narrow_bindings = |bindings: &str| {
         natural_pair_bindings(bindings).replace("fields=x:u8,c:u8", "fields=c:u8")
     };
-    let refused = any_with_custom_contract(
+    let fixture = any_fixture(
         "cc11-natural-pair-ineligible",
         narrow_doc,
         narrow_bindings,
         natural_pair_plan,
         |document| (contract_c1(document), None),
     );
+    let generated = gen_build(&fixture.pkg(ANY), None).expect("a generator verdict");
+    assert!(
+        generated.findings.is_empty(),
+        "the generated BUILD must be valid before checking the CC11 refusal: {}",
+        show(&generated)
+    );
+    let refused = run(&fixture, ANY);
     assert_eq!(refused.findings.len(), 1, "{}", show(&refused));
     assert_eq!(refused.findings[0].code, "CC11");
     assert!(refused.findings[0].message.contains("not eligible for `tuple1-field-flip-last`"), "{}", show(&refused));
