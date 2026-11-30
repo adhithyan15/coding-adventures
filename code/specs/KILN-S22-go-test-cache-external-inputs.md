@@ -29,9 +29,9 @@ go test ./internal/key -cover -run '^TestGoldenFileRoundTrips$'
 ```
 
 1. Run once to populate the owned cache, then run unchanged and confirm the output reports `(cached)`. Stop if this cached control is not observed.
-2. Change exactly one byte: toggle the first hexadecimal digit of the first valid vector's `key_hex` between `0` and `1` (or to `0` if it is another digit). Preserve valid JSON, file length, all other fixture bytes, and the same single dirty path.
+2. Change exactly one byte: in the first valid vector named `minimal`, change the first hexadecimal digit of `key_hex` from `2` to `0`. The committed value begins `2f68669e...`. Preserve valid JSON, digest length, all other fixture bytes, and the same single dirty path.
 3. Run the identical command again and record whether it returns a cached pass. A cached pass despite the changed key is the stale-result witness; an uncached failure is a contrary result and must be reported as such.
-4. Run the same command with only `-count=1` added. It must execute the test and fail at the existing `vf.Verify()` assertion with the key-mismatch diagnostic.
+4. Run the same command with only `-count=1` added. It must execute the test and fail at the existing `vf.Verify()` assertion (`key_test.go:239–240`) with `valid minimal: key mismatch: got 2f68669e... want 0f68669e...` from `vectors.go:265–266`.
 5. In a `finally`/trap path, restore the original fixture bytes, mode, and modification time exactly, then verify their saved values and the original VCS status. With the fixture restored, run the `-count=1` command and confirm the positive test passes. After retaining the raw evidence and confirming all child processes exited, remove only the owned temporary cache. Preserve this worktree, branch, and all unpublished commits until the coordinator authorizes normal cleanup after the PR is merged or closed.
 
 The regular BUILD command, all real source and vectors, test inventory, package graph, validation, and platform coverage remain unchanged. This is one targeted test-cache witness, not a full `go test ./... -cover` run or a performance benchmark. Full local Kiln testing has known kernel/cgroup limitations; do not claim full local parity or use those limits to remove Mac or other platform coverage.
