@@ -399,7 +399,9 @@ impl Suite {
     /// [`Suite::run_recorded`] with an opt-in finalizer immediately before the
     /// last TAP result (TF01 §5.2.1). A failed finalizer leaves the plan
     /// incomplete and returns an error, so callers cannot publish outcomes or
-    /// an evidence manifest for a run that did not retire its resources.
+    /// an evidence manifest for a run that did not retire its resources. An
+    /// opt-in run also returns an error rather than a partial summary if a
+    /// protocol bailout (such as an invalid failure id) stops the suite.
     pub fn run_recorded_with_preterminal<F>(
         &self,
         options: &Options,
@@ -421,6 +423,7 @@ impl Suite {
     where
         F: FnOnce() -> io::Result<()>,
     {
+        let has_preterminal_finalizer = before_terminal_result.is_some();
         let mut outcomes = Vec::new();
         writeln!(out, "TAP version 14")?;
         writeln!(out, "# tf-lane: {LANE}")?;
@@ -434,6 +437,12 @@ impl Suite {
             // Ids are printed with {:?}, so no newline can escape this line.
             writeln!(out, "Bail out! {}", self.problems.join("; "))?;
             summary.bailed = true;
+            if has_preterminal_finalizer {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "preterminal run bailed before producing a complete report",
+                ));
+            }
             return Ok((summary, outcomes));
         }
         let bodies: HashMap<&str, &Body> = self
@@ -495,6 +504,12 @@ impl Suite {
                         }
                         writeln!(out, "Bail out! invalid failure id")?;
                         summary.bailed = true;
+                        if has_preterminal_finalizer {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "preterminal run bailed before producing a complete report",
+                            ));
+                        }
                         return Ok((summary, outcomes));
                     }
                     summary.failed += 1;
@@ -543,8 +558,9 @@ pub fn main_recorded(suite: &Suite, finish: impl FnOnce(&[Outcome])) -> i32 {
 }
 
 /// [`main_recorded`] with an opt-in finalizer before the terminal TAP result.
-/// The callback runs only after valid command-line/output setup; on its error,
-/// the final TAP point and `finish` callback are both withheld.
+/// The callback runs only after valid command-line/output setup. If it fails,
+/// or the suite stops with an incomplete protocol bailout, the final TAP point
+/// and `finish` callback are withheld.
 pub fn main_recorded_with_preterminal<F>(
     suite: &Suite,
     finish: impl FnOnce(&[Outcome]),
@@ -564,6 +580,8 @@ fn main_recorded_inner<F>(
 where
     F: FnOnce() -> io::Result<()>,
 {
+    let requires_complete_report = before_terminal_result.is_some();
+    let expected_outcomes = suite.tests.len();
     let mut args = Vec::new();
     for arg in std::env::args_os().skip(1) {
         match arg.into_string() {
@@ -596,6 +614,9 @@ where
     };
     match run.and_then(|s| out.flush().map(|()| s)) {
         Ok((summary, outcomes)) => {
+            if requires_complete_report && (summary.bailed || outcomes.len() != expected_outcomes) {
+                return 1;
+            }
             finish(&outcomes);
             summary.exit_code()
         }
@@ -780,6 +801,47 @@ mod tests {
         assert!(!text
             .lines()
             .any(|line| line.starts_with("ok ") || line.starts_with("not ok ")));
+    }
+
+    #[test]
+    fn opt_in_invalid_failure_id_is_an_error_and_finalizes_once_at_either_position() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let ids = ["fixture/invalid", "fixture/pass"];
+        for invalid_position in 0..2 {
+            let seed = (0..1000)
+                .find(|seed| shuffled(*seed, &ids)[invalid_position] == ids[0])
+                .expect("a small seed places the invalid result at either position");
+            let finalized = Arc::new(AtomicUsize::new(0));
+            let mut suite = Suite::new();
+            suite.add(ids[0], |_| Verdict::Fail {
+                failure_id: "unregistered",
+                message: "private detail".into(),
+            });
+            suite.add(ids[1], |_| Verdict::Pass);
+            let mut tap = Vec::new();
+            let finalized_by_hook = Arc::clone(&finalized);
+            let result = suite.run_recorded_with_preterminal(
+                &Options {
+                    seed,
+                    sabotage: false,
+                },
+                &mut tap,
+                move || {
+                    finalized_by_hook.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            );
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(finalized.load(Ordering::SeqCst), 1);
+            let tap = String::from_utf8(tap).unwrap();
+            assert!(tap.contains("1..2\n"));
+            assert!(tap.contains("Bail out! invalid failure id"));
+            assert!(!tap.contains("not ok "));
+            assert!(!tap.contains("private detail"));
+            assert_eq!(tap.matches("ok ").count(), invalid_position);
+        }
     }
 
     #[test]

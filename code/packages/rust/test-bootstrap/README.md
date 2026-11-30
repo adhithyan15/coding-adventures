@@ -74,8 +74,9 @@ fn main() {
 `main_recorded_with_preterminal` is an explicit alternative for a harness that
 must finish bounded cleanup before its last TAP result. Its callback runs once
 before the terminal result; an error leaves the TAP plan incomplete and skips
-the evidence `finish` callback. The default `main_recorded` path has no hook
-and retains its existing output.
+the evidence `finish` callback. An opt-in protocol bailout also returns an
+error instead of a partial successful result. The default `main_recorded` path
+has no hook and retains its existing output.
 
 ```text
 $ cargo test --test conformance -- --seed 7
