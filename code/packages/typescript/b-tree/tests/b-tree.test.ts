@@ -13,7 +13,7 @@
  * - Edge cases (empty tree, single element, duplicates)
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { BTree } from "../src/index.js";
 
 // Helper: numeric comparator

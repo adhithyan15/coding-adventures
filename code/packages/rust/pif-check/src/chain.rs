@@ -89,6 +89,12 @@ pub fn load_chain(
     chain: &[ChainEntry],
     opts: &LoadOptions,
 ) -> Result<Loaded, CheckError> {
+    // PIF-003e is being implemented in bounded steps. Until base/full digest handling and
+    // the gate-side R-GOL-4 check land together, refuse every proof-side chain before even
+    // asking the resolver for its first byte. Never interpret `proof` as a signed base role.
+    if let Some(index) = chain.iter().position(|entry| entry.role == Role::Proof) {
+        return Err(CheckError::ProofSideUnsupported { index });
+    }
     let mut env = Environment::new();
     let mut files: Vec<LoadedFile> = Vec::with_capacity(chain.len());
     let mut state = Digest::env_start();
