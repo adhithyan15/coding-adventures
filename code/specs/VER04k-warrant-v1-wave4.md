@@ -2133,6 +2133,15 @@ vacuous or ambiguous, the note says which reading is implemented.
 4. **Not-live honesty.** A lane without the meter, a driver loop or an inout
    adapter marks every dependent target `not-live`; it never runs a weaker
    substitute (VER04j §8 item 4).
+5. **Exact JSON evidence counts.** Counts used to validate evidence manifests
+   and reports are judged as exact JSON numeric values before any binary
+   floating-point rounding. A count must be an integer in `0..=2^53`; a
+   fractional, out-of-range, or underflowed number must never become a valid
+   count through parsing and rendering. Exact integer-valued spellings such as
+   `1.0` and `1e0` may remain acceptable. This rule applies only to evidence
+   counts; ordinary floating-point metrics retain their existing behavior.
+   Implementations must bound numeric parsing work and must not allocate in
+   proportion to an exponent's written magnitude.
 
 ## 6. Security considerations
 
