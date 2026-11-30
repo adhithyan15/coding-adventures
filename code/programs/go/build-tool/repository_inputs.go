@@ -196,6 +196,9 @@ var (
 	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
 	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
 	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
+	rv32iBranchDepthInputPath       = "code/specs/fixtures/rv32i-branch-depth-v1/input.json"
+	rv32iBranchDepthGoAdapterPath   = "code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go"
+	rv32iBranchDepthGoPaths         = []string{rv32iBranchDepthInputPath, rv32iBranchDepthGoAdapterPath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -839,6 +842,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical RV32I topology input and Go fixture adapter",
 		matches: isGoRiscvTopologyFixtureInput,
 		paths:   goRiscvTopologyFixturePaths,
+	},
+	// HOS-D08-GO: replay the branch-depth input through the Go native Core.
+	// Keep the cache and selector limited to the fixture and its adapter.
+	{
+		name: "go/riscv-simulator", language: "go",
+		inputs:  "the canonical RV32I branch-depth input and Go replay adapter",
+		matches: isGoRV32IBranchDepthInput,
+		paths:   rv32iBranchDepthGoPaths,
 	},
 	// HOS03d: the native Go semantic simulator replays both canonical OS
 	// profiles through its external fixture verifier.
@@ -2678,6 +2689,10 @@ func isGoRiscvTopologyFixtureInput(changed string) bool {
 	return false
 }
 
+func isGoRV32IBranchDepthInput(changed string) bool {
+	return changed == rv32iBranchDepthInputPath || changed == rv32iBranchDepthGoAdapterPath
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
@@ -2692,7 +2707,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
 		inputs = append(inputs, goRiscvDmemReadyPackagePaths...)
-		return append(inputs, goRiscvTopologyFixturePaths...)
+		inputs = append(inputs, goRiscvTopologyFixturePaths...)
+		return append(inputs, rv32iBranchDepthGoPaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
