@@ -33,7 +33,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "code" / "scripts"))
 
-import release_gate as rg
+import release_gate as rg  # noqa: E402 — the script directory is added above
 
 CT = REPO / "code" / "packages" / "rust" / "ct-compare"
 REPORT = json.loads((CT / "assurance_report.json").read_text("utf-8"))
@@ -347,18 +347,78 @@ class SignatureFormatTests(unittest.TestCase):
                 rg.parse_sshsig(bad)
 
     def test_signers_parsing(self) -> None:
-        good = f'# revision: 3\nowner@example namespaces="git" {SK} AAAAkey comment\n'
-        rev, entries = rg.parse_signers(good)
-        self.assertEqual((rev, entries[0]["principal"]), (3, "owner@example"))
-        for bad in (
+        four = "git,coding-adventures-statement,coding-adventures-buckets,coding-adventures-signers"
+        good_cases = (
+            (f"# revision: 3\nowner@example {SK} AAAAkey comment\n", ""),
+            (f'# revision: 3\nowner@example namespaces=git {SK} AAAAkey comment\n', "namespaces=git"),
+            (f'# revision: 3\nowner@example namespaces="git" {SK} AAAAkey comment\n', 'namespaces="git"'),
+            (f'# revision: 3\nowner@example namespaces="{four}" {SK} AAAAkey comment\n',
+             f'namespaces="{four}"'),
+            (f'# revision: 3\nowner@example NaMeSpAcEs="git,buckets" {SK} AAAAkey comment\n',
+             'NaMeSpAcEs="git,buckets"'),
+        )
+        for source, expected_options in good_cases:
+            with self.subTest(source=source):
+                rev, entries = rg.parse_signers(source)
+                self.assertEqual((rev, entries[0]["principal"]), (3, "owner@example"))
+                self.assertEqual(entries[0]["options"], expected_options)
+                self.assertEqual((entries[0]["key_type"], entries[0]["key"]), (SK, "AAAAkey"))
+
+        bad_cases = (
             f"owner {SK} AAAA\n",  # no revision
             "# revision: 1\n",  # no key
             "# revision: 1\nowner ssh-ed25519 AAAA\n",  # software key
             f"# revision: 1\nowner cert-authority {SK} AAAA\n",  # unsupported option
             "# revision: 1\nowner\n",
-        ):
-            with self.assertRaises(rg.GateError, msg=bad):
+            f'# revision: 1\nowner namespaces="" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces=\"git {SK} AAAA\n',  # unmatched quote
+            f'# revision: 1\nowner namespaces=\"git\"junk {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces=git\" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git,,buckets" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces=",git" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git," {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git,buckets",valid-after="20260101" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git",NAMESPACES="buckets" {SK} AAAA\n',
+            f'# revision: 1\nowner valid-after="20260101" {SK} AAAA\n',
+        )
+        for bad in bad_cases:
+            with self.subTest(bad=bad), self.assertRaises(rg.GateError):
                 rg.parse_signers(bad)
+
+    def test_ssh_verify_preserves_supplied_utf8_bytes(self) -> None:
+        data = b"message\x00with\r\nbytes"
+        for signer_eol in ("\n", "\r\n"):
+            for signer_terminal_newline in (False, True):
+                signers_text = f"# revision: 1{signer_eol}me {SK} AAAA"
+                if signer_terminal_newline:
+                    signers_text += signer_eol
+                for signature_eol in ("\n", "\r\n"):
+                    for signature_terminal_newline in (False, True):
+                        signature = f"signature{signature_eol}payload"
+                        if signature_terminal_newline:
+                            signature += signature_eol
+                        captured: dict[str, object] = {}
+
+                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None, **_kwargs: object):
+                            captured["argv"] = argv
+                            captured["stdin"] = stdin
+                            captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()
+                            captured["signature"] = Path(argv[argv.index("-s") + 1]).read_bytes()
+                            return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+                        with self.subTest(signer_eol=repr(signer_eol),
+                                          signer_terminal_newline=signer_terminal_newline,
+                                          signature_eol=repr(signature_eol),
+                                          signature_terminal_newline=signature_terminal_newline), \
+                                unittest.mock.patch.object(rg, "run", side_effect=fake_run):
+                            self.assertTrue(rg.ssh_verify(signers_text, "me@example", "test-ns", data, signature))
+
+                        argv = captured["argv"]
+                        self.assertEqual(captured["allowed"], signers_text.encode("utf-8"))
+                        self.assertEqual(captured["signature"], signature.encode("utf-8"))
+                        self.assertEqual(captured["stdin"], data)
+                        self.assertEqual(argv[argv.index("-I") + 1], "me@example")
+                        self.assertEqual(argv[argv.index("-n") + 1], "test-ns")
 
 
 def _git(repo: Path, *args: str) -> str:
