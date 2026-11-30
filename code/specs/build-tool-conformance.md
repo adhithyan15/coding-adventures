@@ -2012,6 +2012,23 @@ sufficient. Linux allocation profiles are diagnostic comparisons under the
 same source, input, and toolchain, not replacements for the unchanged native
 Windows gate. No Windows failure phase is inferred from Linux timings.
 
+The native snapshot tests use a bounded injected reader to observe the exact
+Cargo paths the resolver opens. Their ordinary fixture packages and expected
+read keys MUST be rooted beneath the canonical physical spelling of one trusted
+top-level test temporary directory. On Windows, a temporary directory can be
+returned through a short-name alias such as `RUNNER~1` while the production
+reader opens its `EvalSymlinks` spelling; a callback keyed by the uncanonical
+fixture path can then miss every intended mutation or retarget without the test
+noticing. Resolve the trusted test root once before constructing packages and
+reader expectations, and make every injected mutation/retarget assert that its
+callback fired exactly once before checking the resolver result. Keep deliberate
+package aliases, retargeted directory aliases, missing roots, and logical
+diagnostic paths explicit in their tests: do not canonicalize the attack path
+or add path normalization to the production reader to make the fixture pass.
+Retain a positive selected-manifest control that proves its guarded read occurs
+exactly once. This fixture setup rule does not change the resolver's identity,
+no-follow, caller-order, error-attribution, or timing contract.
+
 The Rust Cargo-trigger crate-closure adopter is a second authority-free step
 over already captured snapshots. Its input contains at most 4,096 packages,
 16,384 crate records, 16,384 total trigger/link path references, and 4,096
