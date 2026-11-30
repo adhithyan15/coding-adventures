@@ -4989,6 +4989,7 @@ name = "coding_adventures_pif_grammar"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "lean-kernel",
  "lexer",
  "parser",
 ]

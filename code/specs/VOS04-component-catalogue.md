@@ -979,10 +979,13 @@ compares byte for byte. The table is never parsed.
 files (their correspondence with the `tier` rows is the existing GD03, factored into a shared
 `load_contract`), `warrant/mutants/<lemma>.part` and `warrant/lemmas.table`.
 
-**Evaluation.** A document is assembled in memory: the header, one generated
-`model cfg_<KEY>() -> T = V<t>` per `config KEY V` row of `contract.vos` (T is the smallest of
-U8, U16, U32, U64 that holds V), `contract.part`, then `lemmas.part`. It is parsed and
-type-checked by `warrant-grammar` and each lemma is evaluated by the repository's ground
+**Evaluation.** The admitted `contract.part` is first parsed and type-checked by itself, with no
+generated configuration preamble. This keeps the shared contract models self-contained: a
+configuration helper generated only for `check-contract` cannot become an accidental dependency
+of text that `gen-doc` embeds verbatim. Then the evaluator assembles a document in memory: the
+header, one generated `model cfg_<KEY>() -> T = V<t>` per `config KEY V` row of `contract.vos`
+(T is the smallest of U8, U16, U32, U64 that holds V), `contract.part`, then `lemmas.part`. It is
+parsed and type-checked by `warrant-grammar` and each lemma is evaluated by the repository's ground
 `Evaluator` over every value of its binders (a complete type: `Bool` or `U8`). The odometer is
 the one the retired crate used, returning findings instead of panicking. Workers run on
 `WARRANT_STACK_BYTES` threads, at most 8, and results are collected by index, so the output is
@@ -1024,7 +1027,7 @@ end
 | Code | Check | Fails when |
 |---|---|---|
 | `CK01` | Inputs | the crate directory, `warrant/` or `warrant/mutants/` is a symlink; `vos.toml` kind is not `contract`; a part is not admitted; `contract.vos` does not parse; a required file is missing (tier/part correspondence is the shared GD03) |
-| `CK02` | Type check | `contract.part` + the cfg preamble + `lemmas.part` does not type-check; `lemmas.part` holds anything but claims, or no claim |
+| `CK02` | Type check | `contract.part` does not type-check by itself, or `contract.part` + the cfg preamble + `lemmas.part` does not type-check; `lemmas.part` holds anything but claims, or no claim |
 | `CK03` | Budget and domain | a lemma is not a `forall`; a binder type is not `Bool` or `U8`; the product of the binder domains exceeds **400,000** (VOS04 5.4, VER04h 3); `lemmas.part` holds more than **64** lemmas; no case is admitted by the refinements |
 | `CK04` | The lemma holds | a lemma fails on some case (the first failing binder values are printed), or does not evaluate |
 | `CK05` | Mutant set | the stems of `warrant/mutants/*.part` are not exactly the lemma names |

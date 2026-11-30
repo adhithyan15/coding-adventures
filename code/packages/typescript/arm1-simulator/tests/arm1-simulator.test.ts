@@ -14,7 +14,7 @@
  *   - Full CPU execution (MOV, ADD, SUB, conditional, loops, LDR/STR, LDM/STM, BL)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   MODE_USR, MODE_FIQ, MODE_IRQ, MODE_SVC,
