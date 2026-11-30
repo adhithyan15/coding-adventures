@@ -160,55 +160,63 @@ fn checked_parent(path: &Path, create_missing: bool) -> io::Result<Option<PathBu
     // `\\server\share`), not a directory that can be inspected by itself.
     // In particular, `canonicalize` returns `\\?\C:\...`; asking Windows
     // for metadata on the incomplete `\\?\C:` prefix fails with
-    // ERROR_INVALID_FUNCTION. Construct every probe first so a drive-relative
-    // spelling such as `C:foo` is rejected before any incomplete prefix could
-    // be queried. Relative paths have no Prefix and remain relative to the
-    // caller's current directory, as before.
-    let probes = parent_walk_paths(parent)?;
-    for current in probes {
-        match std::fs::symlink_metadata(&current) {
+    // ERROR_INVALID_FUNCTION. Reject drive-relative paths before inspecting
+    // any prefix, then stream complete probes through one mutable PathBuf.
+    // Relative paths have no Prefix and remain relative to the caller's
+    // current directory, as before.
+    let mut absent = false;
+    walk_parent_paths(parent, |current| {
+        match std::fs::symlink_metadata(current) {
             Ok(metadata) => {
                 if is_link_or_reparse(&metadata) {
-                    return Err(unsafe_path(
-                        &current,
-                        "parent is a symlink or reparse point",
-                    ));
+                    return Err(unsafe_path(current, "parent is a symlink or reparse point"));
                 }
                 if !metadata.is_dir() {
-                    return Err(unsafe_path(&current, "parent is not a directory"));
+                    return Err(unsafe_path(current, "parent is not a directory"));
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound && !create_missing => {
-                return Ok(None);
+                absent = true;
+                return Ok(false);
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                match std::fs::create_dir(&current) {
+                match std::fs::create_dir(current) {
                     Ok(()) => {}
                     Err(create_error) if create_error.kind() == io::ErrorKind::AlreadyExists => {}
                     Err(create_error) => return Err(create_error),
                 }
-                let metadata = std::fs::symlink_metadata(&current)?;
+                let metadata = std::fs::symlink_metadata(current)?;
                 if is_link_or_reparse(&metadata) {
                     return Err(unsafe_path(
-                        &current,
+                        current,
                         "created parent is a symlink or reparse point",
                     ));
                 }
                 if !metadata.is_dir() {
-                    return Err(unsafe_path(&current, "created parent is not a directory"));
+                    return Err(unsafe_path(current, "created parent is not a directory"));
                 }
             }
             Err(e) => return Err(e),
         }
+        Ok(true)
+    })?;
+    if absent {
+        return Ok(None);
     }
     Ok(Some(parent.to_path_buf()))
 }
 
-/// Build the exact paths `checked_parent` may inspect, omitting Windows path
-/// prefixes until they are combined with a root directory. Keeping planning
-/// separate lets Windows tests verify drive and UNC handling without touching
-/// a network share.
-fn parent_walk_paths(parent: &Path) -> io::Result<Vec<PathBuf>> {
+/// Visit each complete path `checked_parent` may inspect, omitting Windows path
+/// prefixes until they are combined with a root directory. The visitor sees a
+/// borrowed prefix while one mutable `PathBuf` is reused, so path length cannot
+/// multiply into a retained vector of cloned prefixes. Returning `false` stops
+/// immediately (used when an absent parent makes further inspection irrelevant).
+/// Tests can collect the short canned paths to verify drive and UNC handling
+/// without touching a network share.
+fn walk_parent_paths(
+    parent: &Path,
+    mut visit: impl FnMut(&Path) -> io::Result<bool>,
+) -> io::Result<()> {
     let has_prefix = parent
         .components()
         .any(|component| matches!(component, Component::Prefix(_)));
@@ -223,7 +231,6 @@ fn parent_walk_paths(parent: &Path) -> io::Result<Vec<PathBuf>> {
     }
 
     let mut current = PathBuf::new();
-    let mut probes = Vec::new();
     for component in parent.components() {
         current.push(component.as_os_str());
         if matches!(component, Component::Prefix(_)) {
@@ -232,9 +239,11 @@ fn parent_walk_paths(parent: &Path) -> io::Result<Vec<PathBuf>> {
         if current.as_os_str().is_empty() {
             continue;
         }
-        probes.push(current.clone());
+        if !visit(&current)? {
+            break;
+        }
     }
-    Ok(probes)
+    Ok(())
 }
 
 /// Validate a path for a consumer that will read a regular manifest. Returns `false` when a
@@ -509,7 +518,12 @@ mod tests {
         ];
 
         for (path, expected) in cases {
-            let actual = parent_walk_paths(Path::new(path)).unwrap();
+            let mut actual = Vec::new();
+            walk_parent_paths(Path::new(path), |probe| {
+                actual.push(probe.to_path_buf());
+                Ok(true)
+            })
+            .unwrap();
             let expected: Vec<_> = expected.iter().map(PathBuf::from).collect();
             assert_eq!(actual, expected, "parent path {path:?}");
         }
@@ -518,7 +532,13 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_drive_relative_parent_is_rejected_before_any_metadata_probe() {
-        let error = parent_walk_paths(Path::new(r"C:repo\evidence")).unwrap_err();
+        let mut probes = Vec::new();
+        let error = walk_parent_paths(Path::new(r"C:repo\evidence"), |probe| {
+            probes.push(probe.to_path_buf());
+            Ok(true)
+        })
+        .unwrap_err();
+        assert!(probes.is_empty(), "no incomplete path may be inspected");
         assert!(error.to_string().contains("drive-relative"), "{error}");
     }
 

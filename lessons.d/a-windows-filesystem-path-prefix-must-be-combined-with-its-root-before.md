@@ -11,6 +11,12 @@ returns `ERROR_INVALID_FUNCTION`; it is not a volume root to inspect. This broke
 the shared VOS evidence manifest guard on canonicalized paths, including the
 paths used by `vos-link` cleanup.
 
+Keep this walk streaming. A vector of every cumulative prefix retains the sum
+of all path lengths, so a long path can amplify into very large memory use
+before the first metadata check. Reuse one growing `PathBuf`, pass each
+complete probe to the checker immediately, and stop at the first absent parent
+in read/remove mode.
+
 Build the path with each component, but treat the prefix as syntax and perform
 the first metadata check only after the root separator has been appended. Reject
 drive-relative paths such as `C:repo\manifest.json` before probing: their
