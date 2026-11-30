@@ -186,6 +186,7 @@ jobs:
       run_build_windows_recipes: ${{ steps.detect.outputs.run_build_windows_recipes }}
       run_human_language_corpus: ${{ steps.detect.outputs.run_human_language_corpus }}
       run_forme_release_platform: ${{ steps.detect.outputs.run_forme_release_platform }}
+      run_go_build_tool_native_resolver: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -334,9 +335,12 @@ jobs:
       # indistinguishable from success here, so assert the verdicts exist.
       - name: Verify CI gate verdicts were emitted
         shell: bash
+        env:
+          GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
         run: |
           python3 - <<'PY'
           import json
+          import os
           import sys
 
           with open("build-plan.json", encoding="utf-8") as handle:
@@ -350,6 +354,24 @@ jobs:
           if missing:
             print("::error::build plan is missing CI gate verdicts: " + ", ".join(missing))
             print("Every job gated on a missing verdict would silently skip while CI stayed green.")
+            sys.exit(1)
+
+          # D199 is a native security/performance regression gate. Its job and
+          # the stable roll-up must consume the exact boolean in the validated
+          # plan, rather than a missing, stringly typed, or independently
+          # reconstructed selector.
+          native_gate = "go-build-tool-native-resolver"
+          native_verdict = verdicts.get(native_gate)
+          if type(native_verdict) is not bool:
+            print(f"::error::CI gate {native_gate} is missing a boolean ci_jobs verdict")
+            sys.exit(1)
+          emitted = os.environ.get("GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT", "")
+          expected_output = str(native_verdict).lower()
+          if emitted != expected_output:
+            print(
+              "::error::native Go resolver job output does not match the validated "
+              f"ci_jobs verdict ({emitted!r} != {expected_output!r})"
+            )
             sys.exit(1)
 
           required = sorted(gate for gate, needed in verdicts.items() if needed)
@@ -6624,6 +6646,38 @@ jobs:
           # goes once its build has reported.
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
 
+  # D199 narrows native coverage to the resolver whose path/manifest behavior
+  # differs across operating systems. The Linux BUILD still runs the complete
+  # Go build-tool suite; this lane does not expand every Go package natively.
+  go-build-tool-native-resolver:
+    name: Go build-tool resolver (${{ matrix.runner }})
+    needs: detect
+    if: needs.detect.outputs.run_go_build_tool_native_resolver == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, windows-2025]
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Go 1.26.1
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.26.1'
+          cache-dependency-path: code/programs/go/build-tool/go.sum
+      - name: Run native resolver regressions
+        working-directory: code/programs/go/build-tool
+        shell: bash
+        run: go test -timeout=15m -count=1 ./internal/resolver -v
+
   # The registered NN37 gate is reusable, but its verdict belongs to this
   # workflow's required CI gate rather than an optional independent check.
   neural-framework-conformance:
@@ -6654,7 +6708,7 @@ jobs:
   # accepts skipped required checks.
   ci-gate:
     name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI push gate' }}
-    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance]
+    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -6699,6 +6753,8 @@ jobs:
           FORME_RELEASE_VERDICT_RESULT: ${{ needs['forme-release-verdict'].result }}
           BUILD_RESULT: ${{ needs.build.result }}
           MOSAIC_LINUX_RUNTIME_RESULT: ${{ needs['mosaic-linux-runtime'].result }}
+          GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED: ${{ needs.detect.outputs.run_go_build_tool_native_resolver }}
+          GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT: ${{ needs['go-build-tool-native-resolver'].result }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -6726,7 +6782,7 @@ jobs:
             fi
           fi
 
-          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT"
+          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT (required: $GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED)"
           fail=0
           # A selected conformance job may not silently skip: missing training
           # evidence must not become a green required check.
@@ -6737,6 +6793,10 @@ jobs:
           case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
             true:true:success|true:false:success|false:true:success|false:false:skipped) ;;
             *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
+          esac
+          case "$GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED:$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo "::error::native Go build-tool resolver did not match its selector (required: $GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED, result: $GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT)"; fail=1 ;;
           esac
           for r in "$DETECT_RESULT" "$CONTRACTS_RESULT" "$CONSUMER_VALIDATION_RESULT" "$OCAML_CAPABILITY_RESULT" "$PHY_RESULT" "$KILN_SANDBOX_RESULT" "$D18F_RESULT" "$D18P_RESULT" "$D18Q_RESULT" "$D18T_RESULT" "$RUBY_GRAMMAR_REGEN_RESULT" "$MOSAIC_GRAMMAR_REGEN_RESULT" "$RUST_GRAMMAR_REGEN_RESULT" "$SWIFT_GRAMMAR_REGEN_RESULT" "$UNICODE17_ELIXIR_RESULT" "$UNICODE17_LUA_RESULT" "$UNICODE17_PERL_RESULT" "$UNICODE17_HASKELL_RESULT" "$UNICODE17_SWIFT_RESULT" "$UNICODE17_DART_RESULT" "$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT" "$FORME_RELEASE_PLATFORM_RESULT" "$FORME_RELEASE_VERDICT_RESULT" "$BUILD_RESULT" "$MOSAIC_LINUX_RUNTIME_RESULT"; do
             case "$r" in

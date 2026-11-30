@@ -171,6 +171,8 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
+            GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
+            GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT="skipped",
         )
         cases = [
             ("true", "success", True),
@@ -220,6 +222,8 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             EVENT_NAME="workflow_dispatch",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
+            GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
+            GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT="skipped",
         )
         cases = (
             ("false", "false", "skipped", True),

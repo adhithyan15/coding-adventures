@@ -725,11 +725,12 @@ This is a distinct gate, not a reason to run every affected Go package on every
 platform. The job key is `go-build-tool-native-resolver`, and its registry entry
 uses the exact owning package `go/programs/build-tool` plus raw changed-path
 patterns for `code/programs/go/build-tool/**`, `.github/workflows/ci.yml`,
-`code/specs/ci-gate-registry.md`, and `code/specs/data/ci-gates.json`. The normal
-package/path union and rename/deletion semantics apply. Unavailable or malformed
-change/registry inputs must select the native job or fail detection; they must
-never silently produce a false selector. Changes to unrelated Go packages do not
-select this native resolver gate.
+`code/specs/ci-gate-registry.md`, `code/specs/data/ci-gates.json`, the D190
+resolver's external `resolution-go-field-aware.json` test input, and its selector
+test. The normal package/path union and rename/deletion semantics apply.
+Unavailable change lists select all gates; malformed registries and planning
+errors fail detection. Neither case may silently produce a false selector.
+Changes to unrelated Go packages do not select this native resolver gate.
 
 Each native leg uses Go `1.26.1`, read-only module resolution
 (`GOFLAGS=-mod=readonly`), and runs the resolver package tests from

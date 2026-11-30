@@ -911,12 +911,13 @@ environment limitation are recorded in
 [`KILN-S21-go-test-cache-boundary.md`](../../../specs/KILN-S21-go-test-cache-boundary.md);
 they are not a cross-platform performance claim.
 
-D199 specifies a focused native macOS and Windows run of
+D199 adds a focused required native macOS and Windows run of
 `go test -timeout=15m -count=1 ./internal/resolver -v` for changes to this Go
-build-tool package and its CI selector. Once implemented, it will keep the
-resolver test's existing one-second assertion and input limits unchanged. The
-ordinary Linux `BUILD` continues to run the complete Go test suite; this targeted
-native job is not a full cross-platform build of every Go package.
+build-tool package and its CI selector. It keeps the resolver test's existing
+one-second assertion and input limits unchanged. The ordinary Linux `BUILD`
+continues to run the complete Go test suite; this targeted native job is not a
+full cross-platform build of every Go package. Its selector also covers the
+external `resolution-go-field-aware.json` fixture consumed by resolver tests.
 
 ## How it fits in the stack
 
