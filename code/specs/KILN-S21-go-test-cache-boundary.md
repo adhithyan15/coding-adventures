@@ -77,10 +77,14 @@ outside that root, with both paths held constant through the run. Keep it
 strictly as a Go test-cache contract control; it does not replace the real
 repository test below or the full-module inventory measurement.
 
-For the in-root control, run once successfully, change only the in-root file,
-then run the same cacheable command and require a fresh failure. For the
-outside-root control, run once successfully, change only the external file,
-then run the same default cacheable command and record whether it reports
+For each control, run once successfully and then repeat the unchanged command;
+require a `(cached)` pass before changing any file. For the in-root control,
+set the input mtime safely older than Go's two-second cache cutoff before the
+seed run, so the first result is eligible for caching. Then change only the
+in-root file's size and mtime, rerun the same cacheable command, and require a
+fresh failure. For the outside-root
+control, change only the external file after the unchanged cached replay, then
+run the same default cacheable command and record whether it reports
 `(cached)` and passes; run the identical command with only `-count=1` added and
 require a fresh failure. Restore the files and retain all output. Use an
 experiment-owned cache and constant environment throughout.
@@ -93,8 +97,11 @@ Go 1.26.1, `GOTOOLCHAIN=local`, `GOFLAGS` unset, and the same environment and
 `GOCACHE` for every command. Keep a byte-for-byte backup of
 `code/packages/go/riscv-simulator/BUILD` and `BUILD_windows`.
 
-1. Append one harmless blank line to the generic sibling `BUILD` before the
-   first test invocation. The witness trims lines, so this does not change its
+1. Record whether the module-local `build-tool` output already exists. If it
+   does, preserve its exact bytes and metadata and restore them after the
+   experiment; never overwrite or remove an unowned pre-existing binary. Append
+   one harmless blank line to the generic sibling `BUILD` before the first
+   test invocation. The witness trims lines, so this does not change its
    expectation. Keep the checkout marked modified for the entire witness so
    Go's VCS `modified` build setting does not change between cache seed and
    counterexample.
@@ -105,12 +112,15 @@ Go 1.26.1, `GOTOOLCHAIN=local`, `GOFLAGS` unset, and the same environment and
    go test -timeout=15m -run '^TestGoRiscvPipelineBuildFrontsRunExternalReplays$' -v .
    ```
 
-3. Remove only the exact required replay line from the sibling
+3. Repeat the identical command before any further mutation and require a
+   successful `(cached)` result. Retain the output proving the target test was
+   not executed.
+4. Remove only the exact required replay line from the sibling
    `code/packages/go/riscv-simulator/BUILD_windows`, leaving the generic
    `BUILD` newline in place. Confirm the source file and Go test binary inputs
    are unchanged and the only fixture-content difference is outside
    `Package.Root`.
-4. Run the identical default command again. A stale-cache witness requires a
+5. Run the identical default command again. A stale-cache witness requires a
    successful cached package result (`(cached)`) without executing the target
    test. Preserve the raw output that proves the cache hit.
 
@@ -119,29 +129,38 @@ Go 1.26.1, `GOTOOLCHAIN=local`, `GOFLAGS` unset, and the same environment and
    go test -timeout=15m -run '^TestGoRiscvPipelineBuildFrontsRunExternalReplays$' -v .
    ```
 
-5. Run the same command with only `-count=1` added. Require the target test to
+6. Run the same command with only `-count=1` added. Require the target test to
    execute and fail because the exact replay line is missing.
 
    ```sh
    cd /workspace/coding-adventures/.codex/worktrees/kiln-go-test-cache/code/programs/go/build-tool
    go test -timeout=15m -count=1 -run '^TestGoRiscvPipelineBuildFrontsRunExternalReplays$' -v .
    ```
-6. Restore both BUILD files byte-for-byte in a `finally`/trap, verify their
+7. Restore both BUILD files byte-for-byte in a `finally`/trap, verify their
    original SHA-256 values, then rerun the target with `-count=1` and require a
-   pass. Remove only the dedicated witness cache if cleanup is needed.
+   pass. Restore any pre-existing `build-tool` output exactly. Remove only the
+   dedicated witness cache if cleanup is needed.
 
 Record working directory, `go list` `Root`, source/ref hashes, exact argv and
-environment, cache path, output and exit for every step. Do not use `-json`,
-`-x`, or additional test flags in the cacheable runs. If the default command
-does not hit cache or `-count=1` does not fail, stop and record the observed
-result; do not broaden the fixture mutation.
+environment, cache path, output and exit for every step. Record a digest of the
+inherited environment plus an explicit allowlist of non-sensitive Go settings
+(`GOOS`, `GOARCH`, `GOVERSION`, `GOTOOLCHAIN`, `GOFLAGS`, `GOMOD`, `GOWORK`,
+`GOCACHE`, and `GOMAXPROCS`); never dump arbitrary environment values or
+credentials. Do not use `-json`, `-x`, or additional test flags in the
+cacheable runs. `-json` is cacheable in Go 1.26.1, but changes the exact BUILD
+argv and output format, so it is excluded from this experiment. If the default
+command does not hit cache or `-count=1` does not fail, stop and record the
+observed result; do not broaden the fixture mutation.
 
 ## 5. Full-module A/B cost check
 
 Only if the real witness confirms the cache boundary, measure the cost of
 disabling test-result caching without replacing real repository inputs. Use a
-separate dedicated `GOCACHE` and a fixed full-source checkout. Run the following
-from the absolute module path above:
+separate dedicated `GOCACHE` and a fixed full-source checkout. Before running
+`go build -o build-tool .`, record whether that output already exists; preserve
+and restore any pre-existing bytes and metadata instead of overwriting or
+removing an unowned binary. Run the following from the absolute module path
+above:
 
 ```sh
 go build -o build-tool .
@@ -151,10 +170,12 @@ go test -c -o <owned-test-bin-directory>/ ./...
 The first command is the exact BUILD compile step; run it once and record the
 binary's hash and modification time, then hold them constant during the test
 arms. The second command seeds the owned Go build cache with compile-only test
-binaries; confirm unique output names and that no test functions ran. Save an
-immutable cache-seed snapshot containing compiled artifacts but no successful
-test-result entries. Before every arm, restore that same seed into the same
-fixed `GOCACHE` path.
+artifacts; confirm unique output names and that no test functions ran. It does
+not claim to prewarm linked test binaries or successful test results (the
+`go test -c` build mode differs from normal test execution). Save an immutable
+cache-seed snapshot containing compile artifacts but no successful test-result
+entries. Before every arm, restore that same seed into the same fixed `GOCACHE`
+path.
 
 Compare the exact original BUILD test command with the safe fresh-run variant:
 
@@ -165,22 +186,22 @@ B: go test -timeout=15m -count=1 ./... -v
 
 Run both from the same absolute module path above.
 
-Do not add `-json` or other flags to A: that would change the cacheability being
-measured. Start with one matched A/B pair from the same compile-only seed. If
-the default command is at least 10 seconds and 10 percent faster, continue in
-the predeclared six-arm order A-B, B-A, A-B. Otherwise stop after the initial
-pair and report no material timing result. Restore the same seed before every
-arm; keep the worktree path, toolchain, environment, argv, repository inputs,
-and build-tool executable timestamp identical. Do not call an empty test-result
-cache a warm test-result hit or a cold build.
+Do not add `-json` or other flags to A: that would change the exact BUILD argv
+and output format. Start with one matched A/B pair from the same compile-only
+seed. If `abs(A-B)` is at least 10 seconds and at least 10 percent of A's wall
+time, in either direction, complete six total arms in order A-B, B-A, A-B,
+including the initial pair. Otherwise stop after the initial pair and report
+the signed difference without claiming a material result. Restore the same
+seed before every arm; keep the worktree path, toolchain, environment, argv,
+repository inputs, and build-tool executable timestamp identical. Do not call
+an empty test-result cache a warm test-result hit or a cold build.
 
 Capture actual `go test` subprocess wall time, raw stdout/stderr and exit code.
-Because `-json` would disable the cache path under study, compare verbose
-terminal test names and pass/fail/skip outcomes, exact skip reasons, and final
-package outcomes from the raw logs. A default arm from the compile-only seed
-must execute the complete test inventory; any unexpected `(cached)` summary
-makes that arm invalid. Keep only full-repository outcomes; temporary controls
-are not coverage evidence.
+Compare verbose terminal test names and pass/fail/skip outcomes, exact skip
+reasons, and final package outcomes from the raw logs. A default arm from the
+compile-only seed must execute the complete test inventory; any unexpected
+`(cached)` summary makes that arm invalid. Keep only full-repository outcomes;
+temporary controls are not coverage evidence.
 
 After the arms, optionally inspect only this experiment's owned GOCACHE for Go
 test-log objects beginning with `# test log\n`, counting logged `open`/`stat`
