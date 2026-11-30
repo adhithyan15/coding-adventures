@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **VOS-D174 / D188:** the exact `ghost`-feature `vos-sched-fp-bitmap` pilot now binds one Cargo JSON test invocation to its selected `warrant_evidence` artifact and positive manifest before running the 17 direct negative controls. On Linux, it obtains the Rust sysroot and queried target-libdir in one bounded compiler query; it permits one additional exact `LD_LIBRARY_PATH` sysroot `lib` entry only when that directory is present and safe, while preserving configured target-libdir layouts such as `lib64`. The authorized native Linux pilot at source head `0ba5ddfab3e3f1e9033b7bd944f23379a30e6079` passed positive evidence, all 17 controls, Linux coverage and final CC08. Windows execution remains pending; this result does not establish a Windows runtime result, compiler authenticity or race-free loader behavior.
 - **VOS-D173:** The Windows CC08 junction test uses a fixed cmd.exe tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
 
 - Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.

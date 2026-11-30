@@ -61,6 +61,20 @@ depends on this crate, so it cannot be called from here, and the BUILD line does
 An implementation that makes any SAT claim fails `CC12` (`sat` key, `warrant/lemmas.sat`, or a BUILD line naming the lane).
 Every component kind must carry a direct root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`; `CC13` rejects comment, `cfg_attr` and nested-module spoofs, as well as scoped lint-level overrides.
 
+For the first VOS-D174 pilot slice, `vos-sched-fp-bitmap` with exactly the
+`ghost` feature uses one supervised Cargo JSON test invocation for the
+`warrant_evidence` harness, then validates the selected executable and the
+73-row manifest before dispatching the 17 negative controls. The generated
+Linux and Windows BUILD lines use this path only for that exact feature/module
+selection; other bitmap feature combinations are refused rather than run under
+the pilot policy. Linux preflight obtains rustc's sysroot and target-libdir in
+one bounded query. The queried target-libdir may use a configured parent such
+as `lib64`; the additional Rustup `sysroot/lib` loader entry is optional and is
+accepted only by exact path when that directory is present and safe. See
+VOS04 D174/D188 for the loader-path and lifecycle limits. The native Linux
+pilot passed on its recorded source head; native Windows execution remains
+pending.
+
 ## Bounds against ceilings, contract-crate closure and the publish sweep (VOS-039b-2b, VOS-D112)
 
 `check-component` also runs **CC09** on every implementation: the `bound` rows of the generated document
