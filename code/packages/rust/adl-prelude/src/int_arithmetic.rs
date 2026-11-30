@@ -458,7 +458,7 @@ mod tests {
             },
         ];
         load_chain(&Resolver::new(&source), &entries, &LoadOptions::default())
-            .expect("the ordinary reader and kernel accept the ephemeral A1 file")
+            .expect("the ordinary reader and kernel accept the complete additive candidate")
     }
 
     fn load_base() -> pif_check::chain::Loaded {
@@ -581,6 +581,9 @@ mod tests {
         let body = eq(writer, int, neg_nn, psn);
         expected.push(("Adl.Int.neg_negSucc", pi(writer, "n", nat, body)));
 
+        let add_right = pi(writer, "right", int, int);
+        expected.push(("Adl.Int.add", pi(writer, "left", int, add_right)));
+
         let m = writer.var(1);
         let n = writer.var(0);
         let left = writer.app(of_nat, m);
@@ -626,6 +629,9 @@ mod tests {
         let body = pi(writer, "n", nat, body);
         expected.push(("Adl.Int.add_negSucc_negSucc", pi(writer, "m", nat, body)));
 
+        let sub_right = pi(writer, "right", int, int);
+        expected.push(("Adl.Int.sub", pi(writer, "left", int, sub_right)));
+
         let x = writer.var(1);
         let y = writer.var(0);
         let lhs = writer.app_many(sub, &[x, y]);
@@ -647,7 +653,17 @@ mod tests {
         for digest in digests.iter().chain(std::iter::once(&candidate_digest)) {
             writer.import(digest).unwrap();
         }
-        for (source, ty) in expected_types(&mut writer) {
+        let expected = expected_types(&mut writer);
+        assert_eq!(
+            expected.len(),
+            16,
+            "probe covers every candidate declaration"
+        );
+        let mut expected_names: Vec<_> = expected.iter().map(|(source, _)| *source).collect();
+        expected_names.sort_unstable();
+        expected_names.dedup();
+        assert_eq!(expected_names.len(), 16, "probe names are unique");
+        for (source, ty) in expected {
             let actual = constant(&mut writer, source);
             let check = writer
                 .name(&format!("Checks.{}", source.rsplit('.').next().unwrap()))
@@ -770,15 +786,42 @@ mod tests {
             assert!(footprint(&loaded, &name(declaration)).unwrap().is_empty());
         }
         check_reviewed_file(generated.as_bytes(), &loaded.env, &candidate_file.decls)
-            .expect("the ephemeral D/neg file passes the reviewed-file printer");
+            .expect("the complete additive candidate passes the reviewed-file printer");
     }
 
     #[test]
     fn all_twelve_equations_and_four_definition_signatures_match_independent_types() {
         let generated = candidate();
         let probe = proof_side_with_expected_types(generated.as_bytes());
-        read_type_probe(generated.as_bytes(), probe.as_bytes())
+        let checked = read_type_probe(generated.as_bytes(), probe.as_bytes())
             .expect("all twelve equations and four signatures match independently built types");
+        assert_eq!(checked.decls.len(), 16, "all sixteen type probes were read");
+        assert_eq!(
+            checked
+                .decls
+                .iter()
+                .map(|declaration| declaration.name.to_string())
+                .collect::<Vec<_>>(),
+            [
+                "Checks.subNatNat",
+                "Checks.neg",
+                "Checks.subNatNat_zero_zero",
+                "Checks.subNatNat_zero_succ",
+                "Checks.subNatNat_succ_zero",
+                "Checks.subNatNat_succ_succ",
+                "Checks.neg_ofNat_zero",
+                "Checks.neg_ofNat_succ",
+                "Checks.neg_negSucc",
+                "Checks.add",
+                "Checks.add_ofNat_ofNat",
+                "Checks.add_ofNat_negSucc",
+                "Checks.add_negSucc_ofNat",
+                "Checks.add_negSucc_negSucc",
+                "Checks.sub",
+                "Checks.sub_eq_add_neg",
+            ]
+            .map(str::to_owned)
+        );
     }
 
     #[test]
