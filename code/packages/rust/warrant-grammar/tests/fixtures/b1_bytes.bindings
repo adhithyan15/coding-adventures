@@ -1,6 +1,6 @@
 package b1_bytes_subject
 revision 0.0.0
-spec code/packages/rust/warrant-grammar/tests/fixtures/b1_bytes.warrant
+spec code/specs/b1_bytes.warrant
 output code/packages/rust/warrant-grammar/tests/generated/b1_bytes_evidence.rs
 seed 0x4430_3035_4231_4259
 property_cases 32

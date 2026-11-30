@@ -1,6 +1,7 @@
 -- D005b1: a post-only op and a heap/output-only op in the same document.
 warrant b1_cross v1
-  op tag(value: Bool) -> Bool
+  variant Tag = Off | On
+  op tag(value: Bool) -> Tag
   op measure(data: Bytes, mode: U8) -> Bytes
 
   labels tag:
@@ -14,15 +15,15 @@ warrant b1_cross v1
     output <= len(data)
 
   ensures tag:
-    result == value
+    result == (if value then On else Off)
 
   example mixed_no_calls:
-    if false then tag(true) == true and measure(b"", 0u8) == b"" else true
+    if false then tag(true) == On and measure(b"", 0u8) == b"" else true
   example mixed_one_call:
-    if true then tag(true) == true and measure(b"6162", 0u8) == b"6162" else true
+    if true then tag(true) == On and measure(b"6162", 0u8) == b"6162" else true
   example mixed_repeated_calls:
-    (tag(true) == true and tag(true) == true and
+    (tag(true) == On and tag(true) == On and
       measure(b"6162", 0u8) == b"6162" and measure(b"6162", 0u8) == b"6162")
 
   claim mixed_calls_are_honest:
-    forall enabled: Bool, value: Bool, data: Bytes. if enabled then tag(value) == value and measure(data, 0u8) == data else true
+    forall enabled: Bool, value: Bool, data: Bytes. if enabled then tag(value) == (if value then On else Off) and measure(data, 0u8) == data else true

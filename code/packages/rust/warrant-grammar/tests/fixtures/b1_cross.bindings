@@ -1,11 +1,12 @@
 package b1_cross_subject
 revision 0.0.0
-spec code/packages/rust/warrant-grammar/tests/fixtures/b1_cross.warrant
+spec code/specs/b1_cross.warrant
 output code/packages/rust/warrant-grammar/tests/generated/b1_cross_evidence.rs
 seed 0x4430_3035_4231_4352
 property_cases 32
 fuzz_iterations 32
 negctl_fuzz_iterations 16
 exhaustive_budget 400000
-op tag export=tag args=bool ret=bool faults=invert
+enum Tag path=b1_cross_subject::Tag ctors=Off,On
+op tag export=tag args=bool ret=Tag faults=wrong-ctor
 op measure export=measure args=bytes,u8 ret=bytes faults=flip-result-bit,drop-last-result-byte

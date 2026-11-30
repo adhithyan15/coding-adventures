@@ -2,8 +2,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub static CALLS: AtomicUsize = AtomicUsize::new(0);
 
-pub fn transform(mut data: Vec<u8>, mode: u8) -> Vec<u8> {
+pub fn transform(input: &[u8], mode: u8) -> Vec<u8> {
     CALLS.fetch_add(1, Ordering::Relaxed);
+    let mut data = input.to_vec();
     match mode {
         // A heap-only defect: keep the returned Bytes unchanged.
         1 => {

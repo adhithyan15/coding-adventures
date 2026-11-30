@@ -1,6 +1,6 @@
 package b1_tuple_subject
 revision 0.0.0
-spec code/packages/rust/warrant-grammar/tests/fixtures/b1_tuple.warrant
+spec code/specs/b1_tuple.warrant
 output code/packages/rust/warrant-grammar/tests/generated/b1_tuple_evidence.rs
 seed 0x4430_3035_4231_5455
 property_cases 32
@@ -9,7 +9,8 @@ negctl_fuzz_iterations 16
 exhaustive_budget 400000
 struct State path=b1_tuple_subject::State fields=flag:bool
 struct Raw path=b1_tuple_subject::Raw fields=value:u8
+enum Status path=b1_tuple_subject::Status ctors=Ready,NotReady
 op step export=step args=State,u8,u8 ret=(u8,State) faults=drop-state-update
-op narrow export=narrow args=State,u8 ret=(u16,State) faults=drop-state-update
-op raw export=raw args=u8 ret=Raw faults=field-zero
-op explode export=explode args=u8 ret=bool faults=invert
+op narrow export=narrow args=State,u8 ret=(u64,State) faults=drop-state-update
+op raw export=raw args=u8 error=PANIC faults=field-zero
+op explode export=explode args=u8 ret=Status faults=wrong-ctor

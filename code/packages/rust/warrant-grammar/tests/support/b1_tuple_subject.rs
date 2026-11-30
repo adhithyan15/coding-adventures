@@ -14,6 +14,11 @@ pub struct Raw {
     pub value: u8,
 }
 
+pub enum Status {
+    Ready,
+    NotReady,
+}
+
 impl Drop for Raw {
     fn drop(&mut self) {
         std::hint::black_box(self.value);
@@ -46,20 +51,23 @@ pub fn step(s: State, mode: u8, _divisor: u8) -> (u8, State) {
     (answer, State { flag: !s.flag })
 }
 
-pub fn narrow(s: State, x: u8) -> (u16, State) {
+pub fn narrow(s: State, x: u8) -> (u64, State) {
     NARROW_CALLS.fetch_add(1, Ordering::Relaxed);
-    (u16::from(x), State { flag: !s.flag })
+    (u64::from(x), State { flag: !s.flag })
 }
 
 pub fn raw(value: u8) -> Raw {
     RAW_CALLS.fetch_add(1, Ordering::Relaxed);
+    if value == 4 {
+        panic!("b1 legitimate raw subject panic");
+    }
     Raw { value }
 }
 
-pub fn explode(mode: u8) -> bool {
+pub fn explode(mode: u8) -> Status {
     EXPLODE_CALLS.fetch_add(1, Ordering::Relaxed);
     if mode == 4 {
         panic!("b1 recoverable panic for example/table/property/fuzz telemetry");
     }
-    true
+    Status::Ready
 }
