@@ -1598,10 +1598,14 @@ def _append_diagnostic_cargo_record(fd: int, directory: pathlib.Path, raw_line: 
         offset += count
 
 
-def _replace_diagnostic_status(diagnostic: Any, raw: bytes) -> None:
+def _publish_diagnostic_status(diagnostic: Any, raw: bytes, deadline: float) -> None:
+    """Atomically publish the terminal capture marker after all checks."""
+    if time.monotonic() >= deadline:
+        raise GateError("D174 diagnostic publication exceeded the aggregate deadline")
     diagnostic.verify_name()
     descriptor, temporary = tempfile.mkstemp(prefix=".status-", dir=diagnostic.path)
     temporary_path = pathlib.Path(temporary)
+    published = False
     try:
         os.set_inheritable(descriptor, False)
         with os.fdopen(descriptor, "wb") as stream:
@@ -1609,13 +1613,18 @@ def _replace_diagnostic_status(diagnostic: Any, raw: bytes) -> None:
                 raise GateError("short write to D174 diagnostic status")
             stream.flush()
             os.fsync(stream.fileno())
+        if time.monotonic() >= deadline:
+            raise GateError("D174 diagnostic publication exceeded the aggregate deadline")
+        diagnostic.verify_name()
+        # This atomic replacement is the final diagnostic capture operation.
         os.replace(temporary_path, diagnostic.path / "status.json")
-        _check_path(diagnostic.path / "status.json", expect="file")
+        published = True
     finally:
-        try:
-            temporary_path.unlink()
-        except FileNotFoundError:
-            pass
+        if not published:
+            try:
+                temporary_path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def _retain_diagnostic_bundle(
@@ -1665,8 +1674,8 @@ def _retain_diagnostic_bundle(
         raise GateError("D174 diagnostic bundle exceeds 64 files")
     status = {
         "schema": "vos-d174-diagnostics-v1",
-        # Keep this incomplete until outer lease cleanup and deadline checks pass.
-        "status": "incomplete",
+        # This describes only the output bundle, never the BUILD-line result.
+        "capture_complete": summary is not None,
         "files": file_count + 1,
         "bytes": total_bytes,
         "not_a_receipt": True,
@@ -1676,61 +1685,11 @@ def _retain_diagnostic_bundle(
         raise GateError("D174 diagnostic status exceeds its byte cap")
     if time.monotonic() >= deadline:
         raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
-    _replace_diagnostic_status(diagnostic, status_bytes)
-    if time.monotonic() >= deadline:
-        raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
     diagnostic.verify_name()
+    _publish_diagnostic_status(diagnostic, status_bytes, deadline)
+    if time.monotonic() >= deadline:
+        raise GateError("D174 deadline expired during diagnostic marker publication")
     return file_count + 1, total_bytes
-
-
-def _complete_diagnostic_bundle(
-    diagnostic: Any,
-    *,
-    file_count: int,
-    byte_count: int,
-    deadline: float,
-) -> None:
-    """Mark captured output complete only after outer lease cleanup succeeds."""
-    if time.monotonic() >= deadline:
-        raise GateError("D174 deadline expired before diagnostic completion")
-    diagnostic.verify_name()
-    if (
-        type(file_count) is not int
-        or not (1 <= file_count <= MAX_DIAGNOSTIC_FILES)
-        or type(byte_count) is not int
-        or not (0 <= byte_count <= MAX_DIAGNOSTIC_BYTES)
-    ):
-        raise GateError("D174 diagnostic completion counters are invalid")
-    status = {
-        "schema": "vos-d174-diagnostics-v1",
-        "status": "complete",
-        "files": file_count,
-        "bytes": byte_count,
-        "not_a_receipt": True,
-    }
-    encoded = (json.dumps(status, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
-    if time.monotonic() >= deadline:
-        raise GateError("D174 deadline expired during diagnostic completion")
-    diagnostic.verify_name()
-    # Publish completion as the last fallible diagnostic operation.
-    descriptor, temporary = tempfile.mkstemp(prefix=".status-", dir=diagnostic.path)
-    temporary_path = pathlib.Path(temporary)
-    try:
-        os.set_inheritable(descriptor, False)
-        with os.fdopen(descriptor, "wb") as stream:
-            if stream.write(encoded) != len(encoded):
-                raise GateError("short write to final D174 diagnostic status")
-            stream.flush()
-            os.fsync(stream.fileno())
-        if time.monotonic() >= deadline:
-            raise GateError("D174 deadline expired before diagnostic completion publication")
-        diagnostic.verify_name()
-        os.replace(temporary_path, diagnostic.path / "status.json")
-    finally:
-        try:
-            temporary_path.unlink()
-        except FileNotFoundError:
-            pass
 
 
 def _exact_size_matches(value: Any, expected: int) -> bool:
@@ -1740,7 +1699,7 @@ def _exact_size_matches(value: Any, expected: int) -> bool:
 
 def _admit_cargo_event(
     event: Mapping[str, Any], facts: Mapping[str, Any]
-) -> tuple[str, pathlib.Path | None, bool]:
+) -> tuple[str, pathlib.Path | None, bytes | None]:
     """Accept only known Cargo event shapes; return whether raw JSON is safe to retain."""
     reason = event.get("reason")
     if reason == "build-script-executed":
@@ -1750,11 +1709,11 @@ def _admit_cargo_event(
         if not isinstance(package_id, str) or package_id not in facts["local_package_ids"]:
             raise GateError("Cargo compiler message came from an unapproved package")
         # Compiler prose is parsed but never retained.
-        return reason, None, False
+        return reason, None, None
     if reason == "build-finished":
         if set(event) != {"reason", "success"}:
             raise GateError("Cargo build-finished event has unexpected fields")
-        return reason, None, True
+        return reason, None, b'{"reason":"build-finished","success":true}'
     if reason != "compiler-artifact":
         raise GateError(f"Cargo emitted an unsupported JSON event: {reason!r}")
     if set(event) != {
@@ -1770,7 +1729,35 @@ def _admit_cargo_event(
     }:
         raise GateError("Cargo compiler-artifact event has unexpected fields")
     executable = _artifact_event(event, facts)
-    return reason, executable, executable is not None
+    if executable is None:
+        return reason, None, None
+    projection = {
+        "reason": "compiler-artifact",
+        "package_id": event["package_id"],
+        "manifest_path": event["manifest_path"],
+        "target": {
+            "name": "warrant_evidence",
+            "src_path": event["target"]["src_path"],
+            "kind": ["test"],
+            "crate_types": ["bin"],
+            "test": True,
+        },
+        "profile": {
+            "opt_level": "3",
+            "debuginfo": event["profile"]["debuginfo"],
+            "debug_assertions": True,
+            "overflow_checks": True,
+            "test": True,
+        },
+        "features": ["ghost"],
+        "fresh": event["fresh"],
+        "executable": str(executable),
+        "filenames": [str(executable)],
+    }
+    if "edition" in event["target"]:
+        projection["target"]["edition"] = event["target"]["edition"]
+    record = (json.dumps(projection, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    return reason, executable, record.rstrip(b"\n")
 
 
 def _artifact_event(event: Mapping[str, Any], facts: Mapping[str, Any]) -> pathlib.Path | None:
@@ -1786,6 +1773,44 @@ def _artifact_event(event: Mapping[str, Any], facts: Mapping[str, Any]) -> pathl
         return None
     if target.get("name") != "warrant_evidence":
         return None
+    target_fields = {
+        "kind",
+        "crate_types",
+        "name",
+        "src_path",
+        "edition",
+        "doc",
+        "doctest",
+        "test",
+        "required-features",
+        "required_features",
+    }
+    if set(target) - target_fields:
+        raise GateError("Cargo test target event contains unrecognized fields")
+    if (
+        any(not isinstance(key, str) for key in target)
+        or not isinstance(target.get("name"), str)
+        or not isinstance(target.get("src_path"), str)
+        or not isinstance(target.get("kind"), list)
+        or any(not isinstance(value, str) for value in target["kind"])
+        or not isinstance(target.get("crate_types"), list)
+        or any(not isinstance(value, str) for value in target["crate_types"])
+        or not isinstance(target.get("test"), bool)
+    ):
+        raise GateError("Cargo test target event has invalid field types")
+    for flag in ("doc", "doctest"):
+        if flag in target and not isinstance(target[flag], bool):
+            raise GateError(f"Cargo target {flag} field is not boolean")
+    if "edition" in target and target["edition"] != "2021":
+        raise GateError("Cargo target edition differs from the reviewed package")
+    for key in ("required-features", "required_features"):
+        if key in target and (
+            not isinstance(target[key], list)
+            or any(not isinstance(value, str) for value in target[key])
+        ):
+            raise GateError("Cargo target required-features field is invalid")
+        if key in target and target[key] != ["ghost"]:
+            raise GateError("Cargo target required-features differ from the reviewed package")
     if target.get("src_path") != str((PACKAGE / "tests" / "warrant_evidence.rs").resolve()):
         raise GateError("Cargo's warrant_evidence artifact has the wrong source path")
     if target.get("kind") != ["test"] or target.get("crate_types") != ["bin"] or target.get("test") is not True:
@@ -1802,6 +1827,18 @@ def _artifact_event(event: Mapping[str, Any], facts: Mapping[str, Any]) -> pathl
     profile = event.get("profile")
     if not isinstance(profile, Mapping):
         raise GateError("Cargo artifact profile record is absent")
+    profile_fields = {
+        "opt_level",
+        "debuginfo",
+        "debug_assertions",
+        "overflow_checks",
+        "test",
+        "incremental",
+    }
+    if set(profile) - profile_fields:
+        raise GateError("Cargo test profile event contains unrecognized fields")
+    if "incremental" in profile and not isinstance(profile["incremental"], bool):
+        raise GateError("Cargo optional profile event fields have invalid types")
     debuginfo = profile.get("debuginfo")
     approved_debug = facts["debug"]
     if (
@@ -2598,7 +2635,10 @@ def _supervise_locked(
         "profile_debug": facts["debug"],
         "rustc_runtime_libdir": facts["runtime_libdir"],
         "rustc": facts["rustc_version"],
-        "target_dir": str(target_dir.resolve(strict=True)),
+        # A caller-selected target directory may not exist until Cargo creates it.
+        # Its absolute prospective spelling is the invocation fact; strict path
+        # validation begins once Cargo emits the executable.
+        "target_dir": str(target_dir.absolute()),
     }
     stream_buffer = bytearray()
     total_json_bytes = 0
@@ -2621,7 +2661,7 @@ def _supervise_locked(
             _write_private_bytes(
                 diagnostic.path,
                 "status.json",
-                b'{"schema":"vos-d174-diagnostics-v1","status":"incomplete","not_a_receipt":true}\n',
+                b'{"schema":"vos-d174-diagnostics-v1","capture_complete":false,"not_a_receipt":true}\n',
             )
             if time.monotonic() >= deadline:
                 raise GateError("D174 deadline expired during diagnostic initialization")
@@ -2645,7 +2685,7 @@ def _supervise_locked(
                 private_run.close()
         raise
 
-    def handle_record(raw_line: bytes) -> bool:
+    def handle_record(raw_line: bytes) -> bytes | None:
         nonlocal record_count, total_json_bytes
         if not raw_line or not raw_line.strip():
             raise GateError("Cargo emitted a blank JSON event record")
@@ -2654,14 +2694,19 @@ def _supervise_locked(
         if record_count > MAX_JSON_RECORDS or total_json_bytes > MAX_JSON_BYTES:
             raise GateError("Cargo JSON exceeds the 64 MiB/65,536-record limit")
         event = _json_object(raw_line)
-        reason, executable, retain = _admit_cargo_event(event, facts)
+        reason, executable, diagnostic_record = _admit_cargo_event(event, facts)
         if executable is not None:
+            if diagnostic_record is None:
+                raise GateError("eligible artifact event has no safe diagnostic projection")
             artifact_paths.append(executable)
             if len(artifact_paths) > 1:
                 raise GateError("Cargo emitted duplicate warrant_evidence artifacts")
             size, digest = _path_identity(executable, target_dir)
             metadata["artifact"] = {
+                # Keep Cargo's exact admitted event in memory. Only the
+                # separately validated projection may cross into diagnostics.
                 "event": event,
+                "diagnostic_projection": _json_object(diagnostic_record),
                 "executable": str(executable.absolute()),
                 "observed_monotonic": time.monotonic(),
                 "sha256": digest,
@@ -2672,7 +2717,7 @@ def _supervise_locked(
             if metadata["build_finished"] > 1 or event.get("success") is not True:
                 raise GateError("Cargo build-finished event is missing success or is duplicated")
             build_success.append(True)
-        return retain
+        return diagnostic_record
 
     def maybe_issue_permit() -> None:
         nonlocal permit_written
@@ -2716,9 +2761,11 @@ def _supervise_locked(
                 except ValueError:
                     break
                 raw_line = bytes(stream_buffer[cursor:boundary])
-                retain = handle_record(raw_line)
-                if retain and cargo_log_fd is not None:
-                    _append_diagnostic_cargo_record(cargo_log_fd, private_dir, raw_line)
+                diagnostic_record = handle_record(raw_line)
+                if diagnostic_record is not None and cargo_log_fd is not None:
+                    _append_diagnostic_cargo_record(
+                        cargo_log_fd, private_dir, diagnostic_record
+                    )
                 cursor = boundary + 1
             if cursor:
                 del stream_buffer[:cursor]
@@ -3092,7 +3139,7 @@ def _supervise_locked(
                 "manifest_sha256": manifest_hash,
                 "artifact_size": metadata["artifact"]["size"],
                 "artifact_sha256": metadata["artifact"]["sha256"],
-                "artifact_event": metadata["artifact"]["event"],
+                "artifact_event": metadata["artifact"]["diagnostic_projection"],
                 "inventory": metadata["inventory"],
                 "cargo_argv": cargo_argv,
                 "cwd": str(PACKAGE.resolve(strict=True)),
@@ -3104,8 +3151,8 @@ def _supervise_locked(
                 "not_a_receipt": True,
             }
             diagnostic_retain_attempted = True
-            counts = _retain_diagnostic_bundle(diagnostic, private_dir, summary=summary, deadline=deadline)
-            diagnostic_holder.append((diagnostic, *counts))
+            _retain_diagnostic_bundle(diagnostic, private_dir, summary=summary, deadline=deadline)
+            diagnostic_holder.append(diagnostic)
             diagnostic = None
             diagnostic_complete = True
         return 0
@@ -3125,12 +3172,6 @@ def _supervise_locked(
                         summary=None,
                         deadline=deadline,
                         safe_to_copy=all_trees_quiescent[0],
-                    )
-                elif not diagnostic_complete:
-                    diagnostic.verify_name()
-                    _replace_diagnostic_status(
-                        diagnostic,
-                        b'{"schema":"vos-d174-diagnostics-v1","status":"incomplete","not_a_receipt":true}\n',
                     )
             finally:
                 diagnostic.close()
@@ -3164,6 +3205,43 @@ def _check_manifest_identity(
         raise GateError("positive evidence manifest bytes or file identity changed during D174")
 
 
+def _close_owner_resources(
+    lease: _PackageLease,
+    diagnostic_holder: Sequence[Any],
+    *,
+    all_trees_quiescent: bool,
+    deadline: float,
+) -> None:
+    """Release owner resources and fail if any close crosses the D174 deadline."""
+    failure: BaseException | None = None
+    try:
+        lease.reset_idle(all_trees_quiescent=all_trees_quiescent)
+    except BaseException as exc:  # noqa: BLE001 - finish owner cleanup on interruption too.
+        failure = exc
+    expired = time.monotonic() >= deadline
+    if expired and failure is None:
+        failure = GateError("the D174 deadline expired during lease state cleanup")
+    try:
+        lease.close()
+    except BaseException as exc:  # noqa: BLE001 - finish owner cleanup on interruption too.
+        if failure is None:
+            failure = exc
+    expired = time.monotonic() >= deadline
+    if expired and failure is None:
+        failure = GateError("the D174 deadline expired while closing the package lease")
+    for diagnostic in diagnostic_holder:
+        try:
+            diagnostic.close()
+        except BaseException as exc:  # noqa: BLE001 - finish owner cleanup on interruption too.
+            if failure is None:
+                failure = exc
+        expired = time.monotonic() >= deadline
+        if expired and failure is None:
+            failure = GateError("the D174 deadline expired while closing diagnostic storage")
+    if failure is not None:
+        raise failure
+
+
 def _supervise() -> int:
     started = time.monotonic()
     deadline = started + RUN_BUDGET
@@ -3182,66 +3260,35 @@ def _supervise() -> int:
     diagnostic_paths: list[str] = []
     diagnostic_holder: list[Any] = []
     result = 1
-    reset_attempted = False
     try:
-        try:
-            result = _supervise_locked(
-                deadline,
-                lease,
-                all_trees_quiescent,
-                keep_diagnostics=keep_diagnostics,
-                diagnostic_paths=diagnostic_paths,
-                diagnostic_holder=diagnostic_holder,
-            )
-            if time.monotonic() >= deadline:
-                raise GateError("the single 90-minute D174 BUILD-line deadline expired before lease cleanup")
-            reset_attempted = True
-            lease.reset_idle(all_trees_quiescent=all_trees_quiescent[0])
-            if time.monotonic() >= deadline:
-                raise GateError("the single 90-minute D174 BUILD-line deadline expired during lease cleanup")
-            if result == 0 and diagnostic_holder:
-                diagnostic, file_count, byte_count = diagnostic_holder[0]
-                _complete_diagnostic_bundle(
-                    diagnostic,
-                    file_count=file_count,
-                    byte_count=byte_count,
-                    deadline=deadline,
-                )
-        finally:
-            try:
-                if not reset_attempted:
-                    reset_attempted = True
-                    lease.reset_idle(all_trees_quiescent=all_trees_quiescent[0])
-            finally:
-                lease.close()
+        result = _supervise_locked(
+            deadline,
+            lease,
+            all_trees_quiescent,
+            keep_diagnostics=keep_diagnostics,
+            diagnostic_paths=diagnostic_paths,
+            diagnostic_holder=diagnostic_holder,
+        )
     except BaseException:
-        for retained in diagnostic_holder:
-            try:
-                retained[0].close()
-            except OSError:
-                pass
         if diagnostic_paths:
             print(f"D174: incomplete diagnostic bundle retained at {diagnostic_paths[0]}", file=sys.stderr)
         raise
+    finally:
+        _close_owner_resources(
+            lease,
+            diagnostic_holder,
+            all_trees_quiescent=all_trees_quiescent[0],
+            deadline=deadline,
+        )
     if time.monotonic() >= deadline:
-        for retained in diagnostic_holder:
-            try:
-                retained[0].close()
-            except OSError:
-                pass
         if diagnostic_paths:
             print(f"D174: diagnostic bundle retained at {diagnostic_paths[0]}", file=sys.stderr)
         raise GateError("the single 90-minute D174 BUILD-line deadline expired during final cleanup")
     if result == 0:
-        for retained in diagnostic_holder:
-            retained[0].close()
         coverage = "Linux coverage" if sys.platform == "linux" else "Linux-only coverage not run on Windows"
         print(f"D174: native harness artifact, 73 positive rows, 17 controls, {coverage}, and CC08 passed")
         if diagnostic_paths:
             print(f"D174: diagnostic bundle retained at {diagnostic_paths[0]}")
-    else:
-        for retained in diagnostic_holder:
-            retained[0].close()
     return result
 
 

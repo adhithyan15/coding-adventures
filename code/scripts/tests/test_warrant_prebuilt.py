@@ -144,6 +144,14 @@ class CargoConfigBoundary(unittest.TestCase):
                 {},
             )
 
+    def test_uncreated_cargo_target_dir_is_kept_as_an_absolute_prospective_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            prospective = pathlib.Path(temporary) / "not-created" / "target"
+            target = d174._artifact_target_dir({}, {"CARGO_TARGET_DIR": str(prospective)})
+            self.assertEqual(target, prospective)
+            self.assertFalse(target.exists())
+            d174._check_existing_ancestors(target)
+
     def test_duplicate_or_recursive_config_input_fails_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
@@ -387,11 +395,31 @@ class ArtifactAndInputIdentity(unittest.TestCase):
             "package_version": "0.1.0",
             "local_package_ids": {event["package_id"]},
         }
+        event_with_target_secret = json.loads(json.dumps(event))
+        event_with_target_secret["target"]["environment"] = {"SECRET": "no"}
+        with self.assertRaisesRegex(d174.GateError, "unrecognized fields"):
+            d174._admit_cargo_event(event_with_target_secret, facts)
+        event_with_profile_secret = json.loads(json.dumps(event))
+        event_with_profile_secret["profile"]["environment"] = {"SECRET": "no"}
+        with self.assertRaisesRegex(d174.GateError, "unrecognized fields"):
+            d174._admit_cargo_event(event_with_profile_secret, facts)
 
         self.assertEqual(
             d174._artifact_event(event, facts),
             pathlib.Path(event["executable"]),
         )
+        safe_record = d174._admit_cargo_event(event, facts)[2]
+        self.assertIsInstance(safe_record, bytes)
+        safe_event = d174._json_object(safe_record)
+        self.assertEqual(safe_event["filenames"], [event["executable"]])
+        self.assertNotIn("environment", safe_event["target"])
+        self.assertNotIn("edition", safe_event["target"])
+        event_with_edition = json.loads(json.dumps(event))
+        event_with_edition["target"]["edition"] = "2021"
+        projected_with_edition = d174._json_object(
+            d174._admit_cargo_event(event_with_edition, facts)[2]
+        )
+        self.assertEqual(projected_with_edition["target"]["edition"], "2021")
         event["features"] = []
         with self.assertRaises(d174.GateError):
             d174._artifact_event(event, facts)
@@ -444,7 +472,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                 },
                 facts,
             ),
-            ("compiler-message", None, False),
+            ("compiler-message", None, None),
         )
         for event in (
             {"reason": "build-script-executed", "env": [["SECRET", "value"]]},
@@ -545,45 +573,48 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                 d174._write_once(path, {"nonce": "other"})
 
     def test_diagnostic_retention_copies_only_bounded_outputs_not_handoff_receipts(self):
-        class Diagnostic:
-            def __init__(self, path):
-                self.path = path
-
-            def verify_name(self):
-                return None
-
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
-            handoff = root / "handoff"
-            diagnostic = root / "diagnostic"
-            handoff.mkdir()
-            diagnostic.mkdir()
-            (diagnostic / "status.json").write_text('{"status":"incomplete"}\n')
-            (handoff / "cargo.jsonl").write_bytes(b'{"reason":"compiler-artifact"}\n')
-            (handoff / "stdout.tap").write_bytes(b"TAP version 14\n")
-            (handoff / "ready.json").write_bytes(b'{"environment":{"SECRET":"no"}}')
-            (handoff / "permit.json").write_bytes(b'{"decision":"launch"}')
-            (handoff / "result.json").write_bytes(b'{"environment":{"SECRET":"no"}}')
-            counts = d174._retain_diagnostic_bundle(
-                Diagnostic(diagnostic),
-                handoff,
+            (root / ".git").mkdir()
+            package = root / "component"
+            package.mkdir()
+            lease = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
+            handoff = lease.create_private_run_directory()
+            diagnostic = lease.create_private_run_directory()
+            d174._write_private_bytes(handoff.path, "cargo.jsonl", b'{"reason":"compiler-artifact"}\n')
+            d174._write_private_bytes(handoff.path, "stdout.tap", b"TAP version 14\n")
+            d174._write_private_bytes(handoff.path, "ready.json", b'{"environment":{"SECRET":"no"}}')
+            d174._write_private_bytes(handoff.path, "permit.json", b'{"decision":"launch"}')
+            d174._write_private_bytes(handoff.path, "result.json", b'{"environment":{"SECRET":"no"}}')
+            d174._write_private_bytes(
+                diagnostic.path,
+                "status.json",
+                b'{"schema":"vos-d174-diagnostics-v1","capture_complete":false,"not_a_receipt":true}\n',
+            )
+            d174._retain_diagnostic_bundle(
+                diagnostic,
+                handoff.path,
                 summary={"phase_outcomes": {"cc08_exit": 0}, "not_a_receipt": True},
                 deadline=d174.time.monotonic() + 30,
             )
-            self.assertTrue((diagnostic / "cargo.jsonl").is_file())
-            self.assertTrue((diagnostic / "stdout.tap").is_file())
-            self.assertTrue((diagnostic / "summary.json").is_file())
-            self.assertEqual(json.loads((diagnostic / "status.json").read_text())["status"], "incomplete")
-            for private_receipt in ("ready.json", "permit.json", "result.json"):
-                self.assertFalse((diagnostic / private_receipt).exists())
-            self.assertNotIn(b"SECRET", b"".join(path.read_bytes() for path in diagnostic.iterdir()))
-            d174._complete_diagnostic_bundle(
-                Diagnostic(diagnostic),
-                file_count=counts[0],
-                byte_count=counts[1],
-                deadline=d174.time.monotonic() + 30,
+            self.assertTrue((diagnostic.path / "cargo.jsonl").is_file())
+            self.assertTrue((diagnostic.path / "stdout.tap").is_file())
+            self.assertTrue((diagnostic.path / "summary.json").is_file())
+            self.assertTrue(
+                json.loads((diagnostic.path / "status.json").read_text())["capture_complete"]
             )
-            self.assertEqual(json.loads((diagnostic / "status.json").read_text())["status"], "complete")
+            for private_receipt in ("ready.json", "permit.json", "result.json"):
+                self.assertFalse((diagnostic.path / private_receipt).exists())
+            self.assertNotIn(
+                b"SECRET",
+                b"".join(path.read_bytes() for path in diagnostic.path.iterdir()),
+            )
+            handoff.cleanup(all_trees_quiescent=True)
+            diagnostic.cleanup(all_trees_quiescent=True)
+            handoff.close()
+            diagnostic.close()
+            lease.reset_idle(all_trees_quiescent=True)
+            lease.close()
 
     def test_incomplete_diagnostic_capture_does_not_read_handoff(self):
         class Diagnostic:
@@ -609,7 +640,7 @@ class ArtifactAndInputIdentity(unittest.TestCase):
             )
             self.assertFalse((diagnostic / "cargo.jsonl").exists())
             status = json.loads((diagnostic / "status.json").read_text())
-            self.assertEqual(status["status"], "incomplete")
+            self.assertFalse(status["capture_complete"])
             self.assertTrue(status["not_a_receipt"])
 
     def test_diagnostic_stage_budget_is_charged_before_capture_write(self):
@@ -622,41 +653,59 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                 d174._write_diagnostic_handoff_bytes(directory, "control-01.tap", b"12345")
             self.assertFalse((directory / "control-01.tap").exists())
 
-    def test_diagnostic_completion_requires_the_live_package_lease(self):
-        if os.name == "nt":
-            self.skipTest("native Windows lease backend has its own tests")
-        with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
-            (root / ".git").mkdir()
-            package = root / "component"
-            package.mkdir()
-            lease = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
-            diagnostic = lease.create_private_run_directory()
-            lease.reset_idle(all_trees_quiescent=True)
-            d174._complete_diagnostic_bundle(
-                diagnostic,
-                file_count=1,
-                byte_count=0,
-                deadline=d174.time.monotonic() + 30,
-            )
-            self.assertEqual(
-                json.loads((diagnostic.path / "status.json").read_text())["status"],
-                "complete",
-            )
-            diagnostic.close()
-            lease.close()
+    def test_owner_close_after_deadline_is_a_gate_failure(self):
+        class Lease:
+            def reset_idle(self, *, all_trees_quiescent):
+                self.reset = all_trees_quiescent
 
-            lease = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
-            diagnostic = lease.create_private_run_directory()
-            lease.close()
-            with self.assertRaises((d174.GateError, OSError)):
-                d174._complete_diagnostic_bundle(
-                    diagnostic,
-                    file_count=1,
-                    byte_count=0,
-                    deadline=d174.time.monotonic() + 30,
-                )
-            diagnostic.close()
+            def close(self):
+                self.closed = True
+                clock[0] = 101
+
+        class Diagnostic:
+            def close(self):
+                self.closed = True
+
+        clock = [0]
+        lease = Lease()
+        diagnostic = Diagnostic()
+        with (
+            mock.patch.object(d174.time, "monotonic", side_effect=lambda: clock[0]),
+            self.assertRaisesRegex(d174.GateError, "deadline expired"),
+        ):
+            d174._close_owner_resources(
+                lease,
+                [diagnostic],
+                all_trees_quiescent=True,
+                deadline=100,
+            )
+        self.assertTrue(lease.closed)
+        self.assertTrue(diagnostic.closed)
+
+    def test_owner_close_error_remains_a_gate_failure(self):
+        class Lease:
+            def reset_idle(self, *, all_trees_quiescent):
+                pass
+
+            def close(self):
+                raise OSError("injected lease close failure")
+
+        class Diagnostic:
+            def close(self):
+                self.closed = True
+
+        diagnostic = Diagnostic()
+        with (
+            mock.patch.object(d174.time, "monotonic", return_value=1),
+            self.assertRaisesRegex(OSError, "lease close failure"),
+        ):
+            d174._close_owner_resources(
+                Lease(),
+                [diagnostic],
+                all_trees_quiescent=True,
+                deadline=10,
+            )
+        self.assertTrue(diagnostic.closed)
 
     def test_diagnostic_bundle_limit_leaves_explicit_incomplete_status(self):
         class Diagnostic:
@@ -672,7 +721,9 @@ class ArtifactAndInputIdentity(unittest.TestCase):
             diagnostic = root / "diagnostic"
             handoff.mkdir()
             diagnostic.mkdir()
-            (diagnostic / "status.json").write_text('{"status":"incomplete"}\n')
+            (diagnostic / "status.json").write_text(
+                '{"schema":"vos-d174-diagnostics-v1","capture_complete":false,"not_a_receipt":true}\n'
+            )
             (handoff / "cargo.jsonl").write_bytes(b"too large")
             with (
                 mock.patch.object(d174, "MAX_DIAGNOSTIC_BYTES", 4),
@@ -684,7 +735,9 @@ class ArtifactAndInputIdentity(unittest.TestCase):
                     summary=None,
                     deadline=d174.time.monotonic() + 30,
                 )
-            self.assertEqual(json.loads((diagnostic / "status.json").read_text())["status"], "incomplete")
+            self.assertFalse(
+                json.loads((diagnostic / "status.json").read_text())["capture_complete"]
+            )
 
     def test_package_lease_serializes_and_dirty_fence_refuses_restart(self):
         if os.name == "nt":
