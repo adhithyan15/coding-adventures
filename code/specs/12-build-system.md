@@ -285,6 +285,17 @@ Git or acquiring process, environment, or network authority. OCaml remains an
 emerging lane until its promotion gates pass and is therefore not in this
 fifteen-lane denominator.
 
+After the closed snapshot passes all shape, entry-count, and byte-size checks,
+the pure validator may index those in-snapshot BUILD fronts by their exact
+slash-delimited parent directory. For each package root, runnable coverage and
+empty-front diagnostics are resolved independently by walking from the root
+directory toward `code/`, stopping at the nearest ancestor that has a front in
+the requested state. Within one directory, choose the front with the earliest
+rank in the five-name BUILD resolution order, then the lexical path. A nearer
+front in the other state does not stop the search. The index is request-local
+and must not change snapshot rows, diagnostics, byte-exact path matching, or
+their ordering; it never reads or caches live filesystem state.
+
 Haskell packages carry one platform-routing rule. GHC 9.4.8's macOS bindist
 hardcodes a Command Line Tools SDK sysroot; when the runner's default developer
 directory is an older Xcode beside newer Command Line Tools, that Xcode linker
@@ -569,6 +580,17 @@ may execute a metadata-class location (any `CHANGELOG.d/` or `evidence/`
 descendant, or any `CHANGELOG.md`, `required_capabilities.json`,
 `effect_certificate.json` or `assurance_report.json`). Reading those files as
 data (`include_str!`, `--check assurance_report.json`) is allowed.
+
+The Go validator may skip running the existing regular-expression patterns on
+a source line only when that line contains none of the exact literal markers
+owned by `metadataExecBasenames` and `metadataExecDirectories`. Those two maps
+remain the sole source of marker names: the four basename markers and two
+directory markers that `IsMetadataClassPath` already recognizes. The prefilter
+may admit extra lines for pattern matching; it must not reject a line that
+could yield a path accepted by `IsMetadataClassPath`. Comment handling,
+patterns, match order, returned references, and diagnostics remain unchanged.
+This is only a necessary-literal fast path for the existing tripwire, not a
+broader parser or a security boundary.
 
 That check is a best-effort tripwire for honest mistakes, not a security
 boundary. It matches literal paths in a fixed set of syntactic forms, so

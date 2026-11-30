@@ -62,6 +62,52 @@ fn the_prelude_plus_the_worked_theorem_as_a_claim_file_loads() {
 }
 
 #[test]
+fn unsigned_claim_fits_the_exact_configured_limit_and_rejects_one_byte_less() {
+    let p = prelude();
+    let c = claim_over_prelude(&[hex(&p)], "gates.and_comm", WORKED_DIGEST, "Pif.and_comm");
+    let chain = [entry(Role::Prelude, &p), entry(Role::Claim, c.as_bytes())];
+    let source = mem(&[&p, c.as_bytes()]);
+    let resolver = Resolver::new(&source);
+    let claim_bytes = c.len() as u64;
+    assert!(
+        p.len() as u64 > claim_bytes,
+        "the signed base is larger than the test quota"
+    );
+
+    assert!(
+        load_chain(
+            &resolver,
+            &chain,
+            &LoadOptions {
+                max_unsigned_chain_bytes: Some(claim_bytes),
+                ..LoadOptions::default()
+            }
+        )
+        .is_ok(),
+        "the signed prelude is excluded and the claim fits exactly"
+    );
+
+    assert_eq!(
+        load_chain(
+            &resolver,
+            &chain,
+            &LoadOptions {
+                max_unsigned_chain_bytes: Some(claim_bytes - 1),
+                ..LoadOptions::default()
+            }
+        )
+        .err()
+        .unwrap(),
+        CheckError::UnsignedChainBytesExceeded {
+            index: 1,
+            role: "claim",
+            attempted: claim_bytes as u128,
+            limit: claim_bytes - 1,
+        }
+    );
+}
+
+#[test]
 fn a_digest_mismatch_is_refused_before_the_reader_sees_the_bytes() {
     let p = prelude();
     let mut m = mem(&[&p]);
