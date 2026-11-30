@@ -2402,6 +2402,7 @@ class _WindowsJobCompletion:
 
     def __init__(self) -> None:
         self.initial: tuple[int, int] | None = None
+        self.last: tuple[int, int] | None = None
         self.mode: str | None = None
         self.released_root = False
 
@@ -2409,6 +2410,7 @@ class _WindowsJobCompletion:
         if self.initial is not None:
             raise GateError("Windows Job completion snapshot was already classified")
         self.initial = (total, active)
+        self.last = (total, active)
         if total < 1 or active < 0 or active > total:
             raise GateError(
                 f"invalid Windows Job accounting counts: total={total} active={active}"
@@ -2432,6 +2434,7 @@ class _WindowsJobCompletion:
     def observe_after_release(self, total: int, active: int) -> bool:
         if self.mode != "root-only-lag" or not self.released_root:
             raise GateError("Windows Job lag recheck occurred before root-handle release")
+        self.last = (total, active)
         if total < 1 or active < 0 or active > total:
             raise GateError(
                 f"invalid Windows Job accounting counts: total={total} active={active}"
@@ -2477,6 +2480,19 @@ def _run_windows(
     completion = _WindowsJobCompletion()
     root_handle_released = False
     completion_settled = False
+    normal_eof_completed = False
+
+    def accounting_context() -> str:
+        if completion.initial is None:
+            return "Job counts unavailable (owned root has not been observed signalled)"
+        initial_total, initial_active = completion.initial
+        if completion.last is None:
+            return f"initial total={initial_total} active={initial_active}; latest counts unknown"
+        last_total, last_active = completion.last
+        return (
+            f"initial total={initial_total} active={initial_active}; "
+            f"latest total={last_total} active={last_active}"
+        )
 
     def read_available(stream) -> tuple[bytes, bool]:
         import msvcrt
@@ -2523,9 +2539,17 @@ def _run_windows(
         while True:
             if time.monotonic() >= deadline:
                 timed_out = True
-                if completion.mode == "root-only-lag":
+                if process is not None and (
+                    completion.initial is None
+                    or completion.mode == "root-only-lag"
+                    or (completion.mode == "normal" and not normal_eof_completed)
+                ):
                     completion_refused = True
                     cleanup_complete = False
+                    failure = (
+                        "Windows process supervision deadline expired before completion; "
+                        + accounting_context()
+                    )
                 break
             # Classify the first accounting snapshot immediately after the
             # owned root signals, before pipe draining can hide a live child.
@@ -2560,6 +2584,7 @@ def _run_windows(
                     completion_settled = True
                     break
             elif completion.mode == "normal" and stdout_eof and stderr_eof:
+                normal_eof_completed = True
                 break
             progressed = False
             if not stdout_eof:
@@ -2634,6 +2659,10 @@ def _run_windows(
         code = process.returncode if process.returncode is not None else -1
     except BaseException as exc:  # noqa: BLE001 - an interrupt must still terminate the Job tree.
         failure = f"Windows process supervision failed: {exc}"
+        if process is not None:
+            completion_refused = True
+            cleanup_complete = False
+            failure += f"; {accounting_context()}"
         if cleanup_deadline is None:
             cleanup_deadline = time.monotonic() + 5.0
         try:
@@ -2641,16 +2670,21 @@ def _run_windows(
         except OSError:
             pass
         if process is not None:
-            if process.poll() is None:
+            try:
+                root_running = process.poll() is None
+            except BaseException:  # noqa: BLE001 - cleanup must survive another signal.
+                root_running = True
+                cleanup_complete = False
+            if root_running:
                 try:
                     process.kill()
-                except OSError:
+                except BaseException:  # noqa: BLE001 - keep bounded teardown progressing.
                     cleanup_complete = False
             try:
                 process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 cleanup_complete = False
-            except OSError:
+            except BaseException:  # noqa: BLE001 - keep bounded teardown progressing.
                 cleanup_complete = False
         while time.monotonic() < cleanup_deadline:
             try:

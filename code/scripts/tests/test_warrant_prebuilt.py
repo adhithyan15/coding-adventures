@@ -1209,7 +1209,15 @@ class WindowsLaunchFailure(unittest.TestCase):
 
 class WindowsJobCompletion(unittest.TestCase):
     def run_windows_with_counts(
-        self, counts, *, release_error=None, stream_error=None, duration=2
+        self,
+        counts,
+        *,
+        release_error=None,
+        stream_error=None,
+        poll_error=None,
+        unsignalled=False,
+        pipe_stuck=False,
+        duration=2,
     ):
         class Stream:
             closed = False
@@ -1226,7 +1234,7 @@ class WindowsJobCompletion(unittest.TestCase):
                     if stream_error is not None:
                         raise stream_error
                     available._obj.value = 0
-                    return False
+                    return pipe_stuck
 
             def __init__(self):
                 self.PeekNamedPipe = self.Peek()
@@ -1249,17 +1257,20 @@ class WindowsJobCompletion(unittest.TestCase):
             def __init__(self):
                 self.stdout = Stream()
                 self.stderr = Stream()
-                self.returncode = 0
+                self.returncode = None if unsignalled else 0
                 self.released = False
+                self.poll_errors = [poll_error] if poll_error is not None else []
 
             def poll(self):
+                if self.poll_errors:
+                    raise self.poll_errors.pop(0)
                 return self.returncode
 
             def wait(self, timeout=None):
                 return self.returncode
 
             def kill(self):
-                pass
+                self.returncode = 1
 
             def release_signalled_process_handle(self):
                 if release_error is not None:
@@ -1408,6 +1419,42 @@ class WindowsJobCompletion(unittest.TestCase):
             [(1, 1), (1, 0), (1, 0)], stream_error=OSError("pipe query failed")
         )
         self.assertIn("pipe query failed", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_root_not_signalled_by_deadline_stays_uncertain_after_cleanup(self):
+        result, job, _process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)], unsignalled=True, duration=0.05
+        )
+        self.assertTrue(result[4])
+        self.assertIn("counts unavailable", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_first_process_poll_error_stays_uncertain_after_cleanup(self):
+        result, job, _process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)], poll_error=OSError("WaitForSingleObject failed")
+        )
+        self.assertIn("WaitForSingleObject failed", result[3] or "")
+        self.assertIn("counts unavailable", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_normal_snapshot_pipe_error_stays_uncertain_after_cleanup(self):
+        result, job, _process = self.run_windows_with_counts(
+            [(2, 0), (2, 0), (2, 0)], stream_error=OSError("normal pipe failed")
+        )
+        self.assertIn("initial total=2 active=0", result[3] or "")
+        self.assertIn("normal pipe failed", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+
+    def test_normal_snapshot_without_pipe_eof_at_deadline_stays_uncertain(self):
+        result, job, _process = self.run_windows_with_counts(
+            [(2, 0), (2, 0), (2, 0)], pipe_stuck=True, duration=0.05
+        )
+        self.assertTrue(result[4])
+        self.assertIn("initial total=2 active=0", result[3] or "")
         self.assertFalse(result[6])
         self.assertTrue(job.terminated)
 
