@@ -1,6 +1,6 @@
 # KILN-S22: Verify external Go test-cache inputs
 
-**Status:** Proposed; bounded cache-correctness witness.
+**Status:** Accepted; correctness witness passed; implementation pending review.
 
 ## Existing command and test
 
@@ -35,6 +35,25 @@ go test ./internal/key -cover -run '^TestGoldenFileRoundTrips$'
 5. In a `finally`/trap path, restore the original fixture bytes, mode, and modification time exactly, then verify their saved values and the original VCS status. With the fixture restored, run the `-count=1` command and confirm the positive test passes. After retaining the raw evidence and confirming all child processes exited, remove only the owned temporary cache. Preserve this worktree, branch, and all unpublished commits until the coordinator authorizes normal cleanup after the PR is merged or closed.
 
 The regular BUILD command, all real source and vectors, test inventory, package graph, validation, and platform coverage remain unchanged. This is one targeted test-cache witness, not a full `go test ./... -cover` run or a performance benchmark. Full local Kiln testing has known kernel/cgroup limitations; do not claim full local parity or use those limits to remove Mac or other platform coverage.
+
+## Required correctness fix
+
+The accepted witness proved that Go 1.26.1 reused a successful test result after the external key-vector fixture changed. Add `-count=1` to the existing test command in all three Kiln build recipes so every BUILD execution runs tests against the current external fixture:
+
+```text
+# BUILD
+go test ./... -cover -count=1
+
+# BUILD_windows
+go test ./... -cover -count=1
+
+# BUILD_mac
+go test ./... -cover -timeout=20m -v -count=1
+```
+
+Keep each recipe's existing build and `go vet ./...` commands. Retain coverage reporting, the Mac timeout and verbose output, every test, and all platform-specific build fronts. Do not change the illustrative legacy recipe bytes in `internal/key/vectors_def_test.go`: those are static key-input fixtures, not the current package BUILD recipes. Do not alter the vector corpus, replace tests, or claim that this change improves runtime; `-count=1` prevents reuse of Go test-result cache entries while leaving compilation caching available.
+
+Validate the changed test front with a fresh `go test ./internal/key -cover -run '^TestGoldenFileRoundTrips$' -count=1`, plus the module's existing vet/build checks and meaningful checks for all three BUILD recipe contracts. Run broader module tests where the host supports them; known local kernel/cgroup limitations must be reported rather than bypassed or treated as a positive full-suite result.
 
 ## Evidence and limit
 
