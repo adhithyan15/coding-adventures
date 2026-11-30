@@ -4948,6 +4948,18 @@ fn example_verdict(ok: bool) -> Verdict {
     if ok {
         Verdict::Pass
     } else {
+//@if state_roles
+//@if post
+        if let Some(note) = POST_NOTE.with(|slot| slot.take()) {
+            let failure_id = if note.starts_with("postcondition-unevaluable:") {
+                "postcondition-unevaluable"
+            } else {
+                "postcondition-violated"
+            };
+            return Verdict::fail(failure_id, note);
+        }
+//@endif
+//@endif
         Verdict::fail("not-deep-equal", "example expression did not evaluate to true")
     }
 }
