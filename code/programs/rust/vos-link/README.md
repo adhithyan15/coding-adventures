@@ -20,6 +20,7 @@ vos-link check-doc code/packages/rust/<impl> [--root <repo>]   # exit 1 on any d
 vos-link check-component code/packages/rust/<impl> [--root <repo>]   # is the crate a complete component? (VOS04 5.6)
 vos-link gen-contract    code/packages/rust/<contract> [--root <repo>]   # writes warrant/lemmas.table (VOS-039b-1)
 vos-link check-contract  code/packages/rust/<contract> [--root <repo>]   # lemmas, mutants, config mutants, the table
+vos-link clear-evidence code/packages/rust/<crate> [--root <repo>]     # safely removes only evidence/test-manifest.json
 vos-link check-publish   [--root <repo>]                                # every evidence-only vos-* crate says publish = false (VOS-D104)
 ```
 
@@ -30,6 +31,12 @@ vos-link check-publish   [--root <repo>]                                # every 
 | 2 | no verdict (an unreadable or oversized file, a symlink, a path outside the repository, a usage error) |
 
 ## `gen-build` and `check-component` (VOS-039a, VOS04 section 5.6)
+
+`clear-evidence <crate-dir>` is the fixed-target cleanup used before generated
+evidence runs. It has no output-path option and only removes the crate's
+`evidence/test-manifest.json`, after checking its parent chain and final entry
+for symlinks or Windows reparse points. A missing parent or manifest is an
+idempotent success.
 
 `gen-build` writes the canonical region of `BUILD` and `BUILD_windows` (lines 1 to 9 of VOS04 5.2, the
 Linux tarpaulin coverage gate, then `check-component`, then a marker; your own lines go below it) from
