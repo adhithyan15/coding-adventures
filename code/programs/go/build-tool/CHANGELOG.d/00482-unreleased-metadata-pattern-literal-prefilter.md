@@ -12,3 +12,7 @@
   candidates, including nil results, with no differing references. Timings
   include normal repository scanning and planning but exclude tool compilation
   and hosted CI queue/setup; they are not whole-CI latency claims.
+  The A/B and byte-parity comparison used S12 code head `7e313c2` before the
+  separately cherry-picked Windows bootstrap correction from PR #20463, which
+  intentionally changes Windows package recipes and therefore export output.
+  The measurements do not claim final-branch parity with that earlier control.
