@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **VOS-D171b foundation:** add a library API that validates D171a once, then derives checked role metadata and a borrowed bounded source-tree view from the same snapshot bytes. It does not add a CLI command or change the evidence manifest.
 - **VOS-D173:** The Windows CC08 junction test passes paths through typed environment values to a fixed `cmd.exe` tail, reports creation diagnostics, and verifies the resulting reparse point. The scratch path includes shell metacharacters to exercise quoting.
 - **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
 

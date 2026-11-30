@@ -8,6 +8,16 @@ Everything that decides anything is the pure library
 
 ## What it does
 
+### D171b host snapshot adapter foundation
+
+The library's `adopter` module can validate one captured host snapshot and
+derive checked Warrant state-role identities from the same specification,
+bindings, and native source-frame bytes. It does not reread paths or accept a
+second manifest after D171a validation. This foundation exposes source-checked
+roles and host observations for a later VOS-specific descriptor join; it does
+not by itself establish a paired-step contract, configuration identity,
+implementation invariant, full-report strength, or compiled-code result.
+
 An implementation of a contract package (VOS02 R1-R4) does not write its own
 `.warrant`.  The document is **generated**: the contract package's contract block, the
 implementation's hand-written block, and the obligation blocks the implementation carries,
