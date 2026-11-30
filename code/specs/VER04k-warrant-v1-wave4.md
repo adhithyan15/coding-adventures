@@ -1720,24 +1720,34 @@ Two adapter rules carry the soundness of the design:
   existing one-argument form, `init: evidenced` requires the exact expression and
   type checks of VER04m E8a, exactly one applied initializer call, one usable
   completion, admitted ground configuration and a passing registered example,
-  with `A = C = init_admitted_completed = 1` on that example. Its unary summary
+  with `A = C = init_admitted_completed = 1` on that example. Those counters
+  report the actual call independently of its parent verdict; only the derived
+  status requires Pass. Its unary summary
   retains the existing `init_example`, `init_example_sha256`,
   `init_config_sha256`, and `init_config_type` fields unchanged. For the new
   zero-argument form, the selected-point observation and summary instead carry
   `init_no_argument: true`, `init_example`, and `init_example_sha256`; all
-  `init_config_*` fields are absent. That literal marker is required only for a
-  selected zero-argument initializer, forbidden on unary or non-selected
-  records, and cannot be false, null, partial, or mixed with configuration
-  fields. The zero-argument selected point requires `A = C =
-  init_admitted_completed = 1` and a passing registered parent. Its admission is
-  vacuous because no input parameter exists; it supplies no configuration or
-  compiled-setting attestation. The unary wire shape remains byte-identical.
+  `init_config_*` fields are absent. The marker and full example identity are
+  required on the selected observation and summary regardless of its result.
+  The literal marker is forbidden on unary or non-selected records, and cannot
+  be false, null, partial, or mixed with configuration fields. The
+  zero-argument selected point reports actual counters independently of the
+  parent verdict: `A` counts the attempt, `C` the usable completion, and
+  `init_admitted_completed` the admitted usable completion. Admission is
+  vacuous for this no-argument call, so `init_admitted_completed = C`. A
+  returned state with `M` false records `A = C = init_admitted_completed = 1`
+  and a failing parent; a panic records `A = 1`, `C = init_admitted_completed =
+  0`. Only derived `init: evidenced` requires all three counters to be one and
+  a passing registered parent. It supplies no configuration or compiled-setting
+  attestation. The unary wire shape remains byte-identical.
 
   An honest failing or panicking selected example remains a valid diagnostic and
-  yields `init: not stated`; the report MUST preserve its parent verdict. No
-  initializer `ensures` row is required. A missing selector or honest runtime
-  witness is `init: not stated`; a present reference contradicted by source,
-  types, identities or the registered result, or an evidence status inconsistent
+  yields `init: not stated`; the report MUST preserve its parent verdict.
+  Neither initializer form requires an `ensures` row or cost/heap bound; the
+  init-only fixture exercises a role-only document with neither. A missing
+  selector or honest runtime witness is `init: not stated`; a present reference
+  contradicted by source, types, identities or the registered result, or an
+  evidence status inconsistent
   with that verdict, refuses. For both initializer forms, no sibling point may
   donate credit, and one failed selected point cannot be erased by another
   passing point. Role records are
@@ -2030,8 +2040,10 @@ type, and `result` is bound only inside `ensures` rows.
   Exercise real generated-manifest load, report generation and `--check`; do not
   treat these witnesses as compiled proofs, all-state closure, or VOS00 strength.
 * **VOS-D167 nullary initializer extension:** test exact `M(init()) == true`
-  selection and a passing direct export, plus honest false-result, panic, missing
-  selector and sibling-call cases without cross-point credit or double evaluation.
+  selection and a passing direct export, plus a false-model result with recorded
+  `A=C=init_admitted_completed=1` and a failing parent, a panic with recorded
+  `A=1,C=init_admitted_completed=0`, a missing selector and sibling-call cases
+  without cross-point credit or double evaluation. Preserve honest diagnostics.
   Reject bare/indirect init references, dummy arguments, wrong arity and wrappers.
   Check selected wire marker and omitted config fields, and reject false/null,
   partial, mixed, unary, non-selected and swapped identity fields. Exercise raw

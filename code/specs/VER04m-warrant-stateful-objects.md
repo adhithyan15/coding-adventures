@@ -455,12 +455,14 @@ call to that bound initializer. Matching ignores only parser `Grouped` nodes;
 the example-expression digest still covers the original source span. A bare
 initializer reference, dummy argument, indirect call, nested wrapper, or wrong
 arity does not match. In both forms, the exact checked expression, operation,
-invariant, and example identities are required; the example itself must have
-one usable completion and a passing registered result to witness initialization.
+invariant, and example identities are required. Runtime counters report the
+actual call independently of its parent verdict; only an evidenced status
+requires one usable completion and a passing registered result.
 
 For the one-argument form, the configuration MUST satisfy the initializer's
 checked input refinements; false, unevaluable, or unavailable admission is not a
-witness. No initializer `ensures` row is required. The reported witness joins the
+witness. Neither initializer form requires an `ensures` row or cost/heap bound.
+The reported unary witness joins the
 checked spec and source identities, the SHA-256 of the exact on-disk UTF-8
 `evidence.bindings` bytes (no map reserialization or newline normalization),
 initializer role, invariant identity, example identity and expression digest,
@@ -475,18 +477,24 @@ is reachable.
 For the zero-argument form, no configuration fields are serialized. A selected
 initializer summary and its selected-point observation carry the literal
 `init_no_argument: true`, the selected example name, and the example-expression
-digest. They omit all configuration type/digest fields. The marker is forbidden
-on unary records, on non-selected points, or without the complete matching
-example identity; false, null, partial, mixed unary/nullary, or contradictory
-marker fields refuse. The selected point records the actual call with
-`A = C = init_admitted_completed = 1` only when that exact no-argument call
-completes and its registered parent verdict is Pass. Here admission is vacuous
-because there is no input parameter; this is not evidence for any external
-configuration or compiled setting. An honest failing or panicking selected
-example, false/unevaluable result, or absent runtime witness remains not stated
-and preserves its diagnostic and verdict. No sibling operation or test point
-can donate credit; a failure cannot be erased by a passing point. A missing
-selector means not stated. A present name that is missing or malformed, missing
+digest. They omit all configuration type/digest fields. The marker and complete
+selected-example identity are required for the selected observation and summary
+regardless of runtime outcome. The marker is forbidden on unary records and
+non-selected points; false, null, partial, mixed unary/nullary, or contradictory
+marker fields refuse. The selected point records actual call counters
+independently of its verdict: `A` counts the attempt, `C` the usable completion,
+and `init_admitted_completed` the admitted usable completion. For a nullary
+initializer admission is vacuous, so `init_admitted_completed = C`; a returned
+state with `M` false records `A = C = init_admitted_completed = 1` and a failing
+parent, while a panic records `A = 1`, `C = init_admitted_completed = 0`. Only
+derived `init: evidenced` requires all three counters to be one and the
+registered parent verdict to be Pass. These counters and identities do not
+attest any external configuration or compiled setting. An honest failing or
+panicking selected example, false/unevaluable model result, or absent runtime
+witness remains not stated and preserves its diagnostic and verdict. No sibling
+operation or test point can donate credit; a failure cannot be erased by a
+passing point. A missing selector means not stated. A present name that is
+missing or malformed, missing
 required identity/counter fields, or a report that claims evidence contrary to
 the recorded example outcome is rejected.
 
