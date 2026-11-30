@@ -757,14 +757,16 @@ impl AssuranceReport {
                 };
                 let remaining_by_layer =
                     match p_obj.get("remaining_by_layer").and_then(|v| v.as_object()) {
-                    Some(m) => {
-                        let mut out = BTreeMap::new();
-                        for (k, v) in m {
-                            let n = report_count(
+                        Some(m) => {
+                            let mut out = BTreeMap::new();
+                            for (k, v) in m {
+                                let n = report_count(
                                     Some(v),
                                     &format!("proof.remaining_by_layer.{k}"),
                                 )?;
-                            out.insert(k.clone(), n);
+                                out.insert(k.clone(), n);
+                            }
+                            out
                         }
                         None => {
                             return Err(ReportError::Validation(
