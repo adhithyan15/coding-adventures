@@ -1,0 +1,1 @@
+  model pre_free(id: U8) -> Bool = id < 7u8

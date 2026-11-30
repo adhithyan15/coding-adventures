@@ -16403,6 +16403,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-pool-contract"
+version = "0.1.0"
+
+[[package]]
 name = "vos-probe-ready"
 version = "0.1.0"
 dependencies = [
