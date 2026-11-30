@@ -60,6 +60,11 @@ goal record, committed PIF fixture, CLI route, allow-list entry, signature, or c
 three helpers do not establish `Adl.Nat.beq_spec` or complete ADL-004a/G-M1. Tests generate the
 file from the existing three candidate inputs, pin its SHA-256, then read it and independently
 check theorem types and empty assumption footprints.
+Unit tests also contain a private, in-memory `adl-order-preparation 0.1`
+candidate for `Adl.Nat.ble` and `Adl.Nat.blt`, using the exact six B6 files.
+It checks the ordered eight-declaration subset and printer round trip. This
+test-only preparation emits no stable PIF file, public generator, CLI mode, or
+repository-input route.
 
 Run the package tests from `code/packages/rust` with:
 

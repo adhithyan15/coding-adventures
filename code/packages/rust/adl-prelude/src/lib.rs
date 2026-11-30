@@ -36,6 +36,9 @@ mod int_arithmetic;
 mod proof_helpers;
 pub use proof_helpers::{generate_proof_helpers, ProofLayerError, MAX_PROOF_IMPORTS};
 
+#[cfg(test)]
+mod nat_order_prep;
+
 /// The reader permits at most 64 imports in one PIF file (VER32 §3.7).
 pub const MAX_LAYER_IMPORTS: usize = 64;
 
