@@ -30,6 +30,10 @@ repository's layered validation guidance is
    specification. HWEB06 defines a `P`/`H1` text-paragraph slice, including
    the optional paragraph end tag defined in RFC 1866. Python is the reference
    implementation; Go implements the same profile in [HWEB22](HWEB22-html2-paragraphs-go.md).
+   HWEB26 adds Python's text-only `UL`/`OL` list profile, and HWEB27 is a Go
+   port that replays the same canonical list vectors. HWEB28 adds a Python
+   document shell with explicit TITLE and inferred HTML, HEAD, and BODY
+   containers. These are separate entry points and fixture sets.
    [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866)
 4. **May 1996 — HTTP/1.0, RFC 1945.** RFC 1945 is an Informational RFC that
    records HTTP/1.0 already in use. HWEB08 specifies a Python request-line
@@ -87,13 +91,27 @@ fn main() {
     let doc = parse_xml(r#"<?xml version="1.0"?><note>One&amp;&#65;</note>"#).unwrap();
     println!("version={:?} root={} text={}", doc.version.as_deref(), doc.root.local_name, doc.root.text_content());
     assert!(parse_xml("<note>One&amp;&#65;").is_err());
+
+    let explicit_list = parse_xml("<ul><li>One</li><li>Two</li></ul>").unwrap();
+    println!("XML list root={} text={}", explicit_list.root.local_name, explicit_list.root.text_content());
+    assert!(parse_xml("<ul><li>One<li>Two</ul>").is_err());
+
+    // HWEB28 infers these shell containers, while XML needs explicit matching tags.
+    assert!(parse_xml("<TITLE>Early Web</TITLE>Body").is_err());
+    let explicit = parse_xml(
+        "<html><head><title>Early Web</title></head><body>Body</body></html>"
+    ).unwrap();
+    println!("XML shell root={}", explicit.root.local_name);
+    assert!(parse_xml("<html><head><title>Early Web</head><body>Body</body></html>").is_err());
 }
 ```
 
-Expected output:
+The XML client example prints:
 
 ```text
 version=Some("1.0") root=note text=One&A
+XML list root=ul text=OneTwo
+XML shell root=html
 ```
 
 XML01 supports comments, CDATA, processing instructions and namespace
@@ -104,16 +122,99 @@ becomes `a &b`; whitespace inside a single text run is preserved. See
 [XML01](XML01-xml-parser.md) for the grammar and limits.
 
 Run the crate tests from the repository root with
-`cd code/packages/rust/xml-parser && cargo test`.
+`cd code/packages/rust/xml-parser && cargo +1.100.0 test --locked`.
+
+## HTML 2.0 lists and document shell
+
+HWEB26 and HWEB27 share the canonical
+[`historical-web-html2-lists-v1` vectors](fixtures/historical-web-html2-lists-v1/vectors.json).
+HWEB26 is the Python reference. HWEB27 is the Go implementation of that same
+list contract and fixture set. A list has one required UL or OL root and a
+matching explicit end tag. LI ends may be omitted before the next item or the
+list end. HWEB28 has a separate
+[`historical-web-html2-document-shell-v1` fixture](fixtures/historical-web-html2-document-shell-v1/vectors.json).
+It requires written TITLE tags while allowing the HTML, HEAD, and BODY
+containers to be inferred.
+
+Run this Python example from the repository root to compare the unordered
+list with HWEB00 and inspect the inferred HWEB28 shell:
+
+```sh
+PYTHONPATH=code/packages/python/historical-web/src python3 - <<'PY'
+from historical_web import (
+    parse_html2_document_shell_1995,
+    parse_html2_lists_1995,
+    parse_html_tags_1992,
+)
+
+source = "<UL><LI>One<LI>Two</UL>"
+for profile, tree in (
+    ("HWEB26", parse_html2_lists_1995(source)),
+    ("HWEB00", parse_html_tags_1992(source)),
+):
+    root = tree[0]
+    print(profile, root.tag, [item.children[0] for item in root.children])
+
+ordered_source = "<OL><LI>One<LI>Two</OL>"
+ordered = parse_html2_lists_1995(ordered_source)[0]
+legacy_ordered = parse_html_tags_1992(ordered_source)
+print("HWEB26", ordered.tag, [item.children[0] for item in ordered.children])
+print("HWEB00 OL roots", [node.tag for node in legacy_ordered])
+
+shell = parse_html2_document_shell_1995(
+    "<TITLE>Early Web</TITLE>A &amp; B"
+)[0]
+head, body = shell.children
+print("HWEB28", shell.tag, head.tag, head.children[0].tag, body.tag, body.children[0])
+PY
+```
+
+The Python command prints:
+
+```text
+HWEB26 ul ['One', 'Two']
+HWEB00 ul ['One', 'Two']
+HWEB26 ol ['One', 'Two']
+HWEB00 OL roots ['li', 'li']
+HWEB28 html head title body A & B
+```
+
+For HWEB27's Go API, run its package tests, which replay the same list
+fixture, from the repository root:
+
+```sh
+cd code/packages/go/historical-web && GOTOOLCHAIN=local go test ./...
+```
+
+The HWEB28 input omits all three wrappers while keeping `<TITLE>` and
+`</TITLE>` explicit. XML01 has a different grammar: the same shell-shaped tree
+uses explicit, case-sensitive matching tags such as
+`<html><head><title>Early Web</title></head><body>Body</body></html>`. It
+rejects omitted or mismatched closing tags. The XML crate tests can be run from
+the repository root with `cd code/packages/rust/xml-parser && cargo +1.100.0 test --locked`.
+
+Profile contracts and verification receipts:
+
+- [HWEB26 Python list contract](HWEB26-html2-lists-1995.md), [Python package](../packages/python/historical-web/README.md), and [Python verification](../packages/python/historical-web/verification/README.md#hweb26-list-slice).
+- [HWEB27 Go list contract](HWEB27-html2-lists-go.md), [Go package](../packages/go/historical-web/README.md), and [Go verification](../packages/go/historical-web/verification/README.md#hweb27-html-20-list-profile).
+- [HWEB28 Python shell contract](HWEB28-html2-document-shell-1995.md), [Python package](../packages/python/historical-web/README.md), and [Python verification](../packages/python/historical-web/verification/README.md#hweb28-html-20-document-shell).
+
+These profiles follow selected rules in RFC 1866 §§5.1–5.3, 5.6.1–5.6.2, and
+§9.1. HWEB26 narrows list items to plain text and one root. HWEB28 implements
+only the document shell and title/body text. Neither profile is a full SGML or
+browser implementation.
 
 ## Verified independent HWEB00 library targets
 
 The shared HWEB00 corpus is
 [`historical-web-v1/vectors.json`](fixtures/historical-web-v1/vectors.json).
-The request-line, status-line, and HTML 2.0 additions have separate corpora:
-[`historical-web-http10-request-line-v1/vectors.json`](fixtures/historical-web-http10-request-line-v1/vectors.json),
-[`historical-web-http10-status-line-v1/vectors.json`](fixtures/historical-web-http10-status-line-v1/vectors.json)
-and [`historical-web-html2-paragraphs-v1/vectors.json`](fixtures/historical-web-html2-paragraphs-v1/vectors.json).
+The HTTP/1.0 request-line and status-line additions have separate corpora:
+[`historical-web-http10-request-line-v1/vectors.json`](fixtures/historical-web-http10-request-line-v1/vectors.json)
+and [`historical-web-http10-status-line-v1/vectors.json`](fixtures/historical-web-http10-status-line-v1/vectors.json).
+HTML 2.0 paragraph, list, and shell profiles also have distinct fixtures:
+[`historical-web-html2-paragraphs-v1/vectors.json`](fixtures/historical-web-html2-paragraphs-v1/vectors.json),
+[`historical-web-html2-lists-v1/vectors.json`](fixtures/historical-web-html2-lists-v1/vectors.json),
+and [`historical-web-html2-document-shell-v1/vectors.json`](fixtures/historical-web-html2-document-shell-v1/vectors.json).
 Each HWEB00 port below has its own implementation and replays the shared
 vectors.
 
