@@ -20,7 +20,8 @@ prelude.pif, adl-core.pif, adl-nat.pif
 imports the SHA-256 digests of all three preceding byte strings, in that order,
 as required by VER32 E2. It follows `adl-nat.pif`; it does not insert a missing
 helper before an existing member or alter the later additive/multiplicative
-layout in VER33 §5.2.
+layout in VER33 §5.2. The resulting four-file physical prefix, including this
+candidate, is B4.
 
 This is one definition file with its mandatory immediate equations, not an
 Int proof or a claim that the complete L1 inventory is present. Universal
@@ -88,6 +89,10 @@ PIF fixture and no CLI mode. Acceptance requires all of the following:
    for `ofNat 1` equal to itself, `ofNat 0` unequal to `ofNat 1`, `negSucc 0`
    equal to itself and unequal to `negSucc 1`, and both mixed-constructor
    orders returning false.
+   If independent expected-type aliases are materialized in a separate
+   ProofSide PIF file, that ephemeral file imports all four B4 files, including
+   the generated Int file; it is excluded from the base and no shorter import
+   list is reused.
 3. Independently forged mixed-constructor equations with a true result are
    rejected by the kernel with the expected type mismatch. Prefix validation
    covers zero entries, an empty entry and an over-limit entry without changing
@@ -129,7 +134,11 @@ tests in the same publication change. Tests must identify the literal fixture
 path independently of the production route table so deleting the registry row
 cannot erase its own positive assertion. The committed fixture must be
 byte-identical to newly generated CLI output and retain the complete B3
-imports.
+imports. Both outputs must also equal the bytes from the accepted reviewed
+candidate at `ae6539565abedd6c78222378973813096e7932f6`, whose independent
+SHA-256 known-answer value is
+`683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac`.
+This is a regeneration regression test, not a governed pin or admission rule.
 
 ## 6. Boundary
 
