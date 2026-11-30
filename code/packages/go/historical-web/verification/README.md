@@ -428,3 +428,54 @@ HWEB35 field lines, retains order and duplicates, and accepts only the complete
 block ending at its one empty CRLF line. It does not interpret fields or parse
 a body. See [HWEB36](../../../../specs/HWEB36-http10-header-block-go.md) and
 [the HWEB30 canonical byte vectors](../../../../specs/fixtures/historical-web-http10-header-block-v1/vectors.json).
+
+## HWEB37 HTTP/1.0 response head
+
+The native receipt is for commit `d48ab671`. The parser source SHA-256 is
+`fc3798c695a4400d8dfe9f9d18eede82059650eb1caf6e0bfa91e2ab606ecc32`. Pinned
+Go `BUILD`, race tests, and `go vet` passed. Package coverage was 97.2%, with
+100% coverage of the HWEB37 parser. Windows amd64 cross-compilation passed.
+
+Run the package checks with `bash -e BUILD` from the Go package directory and
+the pinned Go toolchain on `PATH`.
+
+The suite replays 10 positive and 25 negative canonical rows plus six static
+type cases. Finite checks cover 5,000 status-by-header-block combinations,
+512 raw plus 512 composed seam cases, and 256 suffix bytes. Stress cases
+include a 65,536-byte reason and 10,000 header fields. The two HWEB37
+coverage-guided fuzz targets completed 2,513 raw and 2,500 composed executions
+in this run. The reproducible Go/Python/oracle parity runner compared 6,315
+cases. An independent comparison checked 144,779 cross-language inputs, with
+105,900 accepted, including long reason and header cases and ownership checks.
+
+The source-pinned proof passed in normal and optimized Python modes with the
+pinned Go CDCL bridge. Run from the package directory:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_response_head.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_response_head.py
+```
+
+The verifier SHA-256 is
+`7244380f2713ff11481283c310364838543d249a1d73e7635231dbce7d2aef19`. It pins
+HWEB37, HWEB36, HWEB35, HWEB34, and the authenticated HWEB36 arithmetic helper.
+Its exact Go API probe passed 288 checks. The bounded composition model passed
+nine queries over four slots, treating STATUS and BLOCK as already-validated
+atoms.
+
+The signed-Go-int arithmetic model passed 14 queries, seven at each of 32 and
+64 bits. Its subtraction model checks the source guard against borrow and a
+`statusEnd` beyond `len - 2`, which excludes both addition carry and a computed
+end beyond `len`. A separate addition comparator checks that a successful
+two-byte `bytes.Index` range implies the source guard. The model includes the
+exact `MaxInt` boundary, the negative search-miss case, and a positive witness
+from a synthetic control that deliberately relaxes both the source guard and
+the successful-`Index` contract. These are fixed-width arithmetic checks over
+the modeled domains.
+
+The full pinned Go overlay and `go vet` passed. The exact fixture-only route
+selected Python and Go on Linux, macOS, and Windows. HWEB37 requires one status
+line followed by HWEB36's complete header block. It returns no body and has no
+encoder or metadata interpretation. The contract and HWEB31 canonical byte
+vectors are [HWEB37](../../../../specs/HWEB37-http10-response-head-go.md) and
+[historical-web-http10-response-head-v1](../../../../specs/fixtures/historical-web-http10-response-head-v1/vectors.json).
