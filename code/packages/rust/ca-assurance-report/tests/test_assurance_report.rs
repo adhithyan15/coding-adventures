@@ -17,7 +17,8 @@ use coding_adventures_ca_assurance_report::Evidence;
 use coding_adventures_ca_assurance_report::evidence::MAX_COUNT;
 use coding_adventures_ca_assurance_report::registry::WeaknessRegistry;
 use coding_adventures_ca_assurance_report::report::{
-    AssuranceReport, ExhaustiveEvidence, FuzzEvidence, ProofEvidence,
+    AssuranceReport, ExhaustiveEvidence, FuzzEvidence, ModelLemmaEvidence, OperationObservation,
+    ProofEvidence,
 };
 
 /// The real, checked-in evidence of `rust/ct-compare` (VER04h): the report is
@@ -946,5 +947,59 @@ fn lane_count_serialization_keeps_over_limit_and_u64_max_tokens_exact() {
     assert!(
         error.to_string().contains("cases_by_label.above-limit"),
         "MAX_COUNT + 1 must not round down into an accepted count: {error}"
+    );
+}
+
+#[test]
+fn typed_report_counts_preserve_oversized_u64_for_rejection() {
+    let registry = WeaknessRegistry::embedded();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    report.model_lemmas = vec![ModelLemmaEvidence {
+        id: "lemma_large_count".into(),
+        name: "large_count".into(),
+        cases: MAX_COUNT + 1,
+        discarded: 0,
+        admitted: 0,
+        verdict: "pass".into(),
+    }];
+    let serialized = report.to_json_string();
+    assert!(serialized.contains("\"cases\": 9007199254740993"));
+
+    let error = AssuranceReport::from_json_str(&serialized).unwrap_err();
+    assert!(
+        error.to_string().contains("model lemma cases"),
+        "MAX_COUNT + 1 must remain visible to the strict reader: {error}"
+    );
+
+    report.model_lemmas.clear();
+    report.operation_observations = Some(vec![OperationObservation {
+        test_id: "test_large_count".into(),
+        op: "observed_operation".into(),
+        calls_attempted: MAX_COUNT + 1,
+        calls_completed: 0,
+        host_unreachable: 0,
+        worker_entered: None,
+        heap_measurements: None,
+        max_peak: None,
+        heap_bound_checks: None,
+        heap_bound_violations: None,
+        post_outside_refinement: None,
+        post_refinement_unavailable: None,
+        post_rows: None,
+        output_checks: None,
+        output_passed: None,
+        output_violations: None,
+        output_unevaluable: None,
+        monitor_failures: vec![],
+    }]);
+
+    let serialized = report.to_json_string();
+    assert!(serialized.contains("\"calls_attempted\": 9007199254740993"));
+
+    let error = AssuranceReport::from_json_str(&serialized).unwrap_err();
+    assert!(
+        error.to_string().contains("operation observation.calls_attempted"),
+        "MAX_COUNT + 1 must remain visible to the strict reader: {error}"
     );
 }

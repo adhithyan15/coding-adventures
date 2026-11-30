@@ -401,12 +401,12 @@ impl AssuranceReport {
                     let mut row = BTreeMap::new();
                     row.insert("id".into(), JsonValue::String(lemma.id.clone()));
                     row.insert("name".into(), JsonValue::String(lemma.name.clone()));
-                    row.insert("cases".into(), JsonValue::Number(lemma.cases as f64));
+                    row.insert("cases".into(), JsonValue::from_u64(lemma.cases));
                     row.insert(
                         "discarded".into(),
-                        JsonValue::Number(lemma.discarded as f64),
+                        JsonValue::from_u64(lemma.discarded),
                     );
-                    row.insert("admitted".into(), JsonValue::Number(lemma.admitted as f64));
+                    row.insert("admitted".into(), JsonValue::from_u64(lemma.admitted));
                     row.insert("verdict".into(), JsonValue::String(lemma.verdict.clone()));
                     JsonValue::Object(row)
                 })
@@ -831,24 +831,15 @@ impl AssuranceReport {
                                 ReportError::Validation(format!("model lemma missing '{key}'"))
                             })
                     };
-                    let cases = row
-                        .get("cases")
-                        .and_then(|v| v.as_i64())
-                        .and_then(|n| u64::try_from(n).ok())
-                        .ok_or_else(|| {
-                            ReportError::Validation(
-                                "model lemma cases must be a nonnegative integer".into(),
-                            )
-                        })?;
+                    let cases_value = row.get("cases").ok_or_else(|| {
+                        ReportError::Validation("model lemma missing 'cases'".into())
+                    })?;
+                    let cases = report_count(Some(cases_value), "model lemma cases")?;
                     let count = |key: &str| {
-                        row.get(key)
-                            .and_then(|v| v.as_i64())
-                            .and_then(|n| u64::try_from(n).ok())
-                            .ok_or_else(|| {
-                                ReportError::Validation(format!(
-                                    "model lemma {key} must be a nonnegative integer"
-                                ))
-                            })
+                        let value = row.get(key).ok_or_else(|| {
+                            ReportError::Validation(format!("model lemma missing '{key}'"))
+                        })?;
+                        report_count(Some(value), &format!("model lemma {key}"))
                     };
                     Ok(ModelLemmaEvidence {
                         id: text("id")?,
@@ -1115,7 +1106,7 @@ pub(crate) fn observation_to_json(
         m.insert("test_id".into(), JsonValue::String(value.test_id.clone()));
     }
     m.insert("op".into(), JsonValue::String(value.op.clone()));
-    let count = |n: u64| JsonValue::Number(n as f64);
+    let count = JsonValue::from_u64;
     m.insert("calls_attempted".into(), count(value.calls_attempted));
     m.insert("calls_completed".into(), count(value.calls_completed));
     m.insert("host_unreachable".into(), count(value.host_unreachable));
