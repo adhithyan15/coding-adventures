@@ -254,6 +254,29 @@ fn planner_rejects_tuple_only_fault_on_scalar_shape() {
 }
 
 #[test]
+fn planner_and_emitter_reject_invalid_selectors_on_fixed_adapters() {
+    let spec = include_str!("../../../../specs/ct-compare.warrant");
+    let binding = include_str!("../../ct-compare/evidence.bindings");
+    for (fault, reason) in [
+        ("invertr", "unknown fault `invertr` for `eq`"),
+        (
+            "swap-choice",
+            "fault `swap-choice` does not apply to fixed adapter `eq`",
+        ),
+    ] {
+        let bad = binding.replacen("ct_eq faults=invert", &format!("ct_eq faults={fault}"), 1);
+        assert_fault_refusal(spec, &bad, reason);
+    }
+    // Missing normalization is the operation error even if the binding also
+    // has a misspelled fault.
+    let no_normalization = binding.replace(
+        "fresh error=CT_SELECT_LENGTH_MISMATCH faults=swap-choice",
+        "fresh faults=invertr",
+    );
+    assert_fault_refusal(spec, &no_normalization, "no error normalization");
+}
+
+#[test]
 fn planner_and_emitter_use_typed_fault_eligibility() {
     let b2 = include_str!("fixtures/b2_roles.bindings");
     for (binding, reason) in [

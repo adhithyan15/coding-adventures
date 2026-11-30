@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use crate::binding::{
     is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
-    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
+    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, OpBinding, MAX_EXPORT_SEGMENTS,
 };
 use crate::checker::{
     CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
@@ -1743,12 +1743,33 @@ fn shape_of<'a>(op: &OpDecl<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Shape, Cod
 fn validate_fault_shape_eligibility(
     op: &OpDecl<'_>,
     shape: Shape,
-    faults: &[String],
+    binding: &OpBinding,
 ) -> Result<(), CodegenError> {
-    for fault in faults {
-        if shape.scoped() && fault_variant(fault).is_none() {
+    if shape == Shape::Select {
+        select_error_case(
+            op,
+            binding
+                .error_normalization
+                .as_ref()
+                .map(|n| n.error_case.as_str()),
+        )?;
+    }
+    for fault in &binding.negative_controls {
+        if fault_variant(fault).is_none() {
             return Err(unsupported(
                 format!("unknown fault `{fault}` for `{}`", op.name),
+                op.span,
+            ));
+        }
+        // A fixed adapter emits its built-in fault roster. Do not silently
+        // replace a binding's inapplicable selector with that roster.
+        let fixed_faults = shape.faults();
+        if !fixed_faults.is_empty() && !fixed_faults.iter().any(|(name, _)| name == fault) {
+            return Err(unsupported(
+                format!(
+                    "fault `{fault}` does not apply to fixed adapter `{}`",
+                    op.name
+                ),
                 op.span,
             ));
         }
@@ -4572,7 +4593,7 @@ fn build_evidence_registration_plan(
         } else {
             shape_of(op, v1, &env)?
         };
-        validate_fault_shape_eligibility(op, shape, &binding.negative_controls)?;
+        validate_fault_shape_eligibility(op, shape, binding)?;
         match shape {
             Shape::Composite => {
                 let limit = output_bound_by_op[op_number]
@@ -4596,15 +4617,6 @@ fn build_evidence_registration_plan(
             Shape::ScalarV1(_) => {
                 scalar_v1_argument_types(op, options, &binding.negative_controls)?;
             }
-            Shape::Select => {
-                select_error_case(
-                    op,
-                    binding
-                        .error_normalization
-                        .as_ref()
-                        .map(|e| e.error_case.as_str()),
-                )?;
-            }
             _ => {}
         }
         shape_by_op.insert(op.name.to_string(), shape);
@@ -4617,7 +4629,6 @@ fn build_evidence_registration_plan(
                 .map(|(name, _)| name.to_string())
                 .collect()
         };
-        validate_fault_shape_eligibility(op, shape, &faults)?;
         faults_by_op.insert(op.name.to_string(), faults);
     }
 
@@ -6161,7 +6172,7 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             shape_of(op, v1, &env)?
         };
-        validate_fault_shape_eligibility(op, shape, &binding.negative_controls)?;
+        validate_fault_shape_eligibility(op, shape, binding)?;
         // Export path only from here in the non-driver arms; the driver
         // branch below carries its record instead.
         let export = binding.export.as_deref().unwrap_or_default();
