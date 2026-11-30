@@ -1,0 +1,369 @@
+"""Launch a native executable with its initial thread already inside the caller's Job.
+
+The caller owns a private, non-inheritable KILL_ON_JOB_CLOSE Job. It monitors
+the Job and drains the returned pipes. A kernel without JOB_LIST support fails
+the launch before user code can run.
+"""
+
+from __future__ import annotations
+
+import ctypes as ct
+import math
+import os
+import subprocess
+import sys
+from contextlib import ExitStack
+from functools import cmp_to_key
+from pathlib import PureWindowsPath
+
+_HANDLE = ct.c_void_p
+_DWORD = ct.c_uint32
+_BOOL = ct.c_int32
+_WORD = ct.c_uint16
+_HANDLE_LIST = 0x00020002
+_JOB_LIST = 0x0002000D
+_MAX_WCHARS = 32767
+_WAIT_TIMEOUT = 258
+_INFINITE = 0xFFFFFFFF
+
+
+class _StartupInfo(ct.Structure):
+    _fields_ = [
+        ("cb", _DWORD),
+        ("lpReserved", ct.c_void_p),
+        ("lpDesktop", ct.c_void_p),
+        ("lpTitle", ct.c_void_p),
+        ("dwX", _DWORD),
+        ("dwY", _DWORD),
+        ("dwXSize", _DWORD),
+        ("dwYSize", _DWORD),
+        ("dwXCountChars", _DWORD),
+        ("dwYCountChars", _DWORD),
+        ("dwFillAttribute", _DWORD),
+        ("dwFlags", _DWORD),
+        ("wShowWindow", _WORD),
+        ("cbReserved2", _WORD),
+        ("lpReserved2", ct.c_void_p),
+        ("hStdInput", _HANDLE),
+        ("hStdOutput", _HANDLE),
+        ("hStdError", _HANDLE),
+    ]
+
+
+class _StartupInfoEx(ct.Structure):
+    _fields_ = [("StartupInfo", _StartupInfo), ("lpAttributeList", ct.c_void_p)]
+
+
+class _ProcessInfo(ct.Structure):
+    _fields_ = [
+        ("hProcess", _HANDLE),
+        ("hThread", _HANDLE),
+        ("dwProcessId", _DWORD),
+        ("dwThreadId", _DWORD),
+    ]
+
+
+class _Win32:
+    def __init__(self):
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        pointer = ct.c_void_p
+        size = ct.c_size_t
+        wide = ct.c_wchar_p
+        signatures = {
+            "CompareStringOrdinal": (ct.c_int, [wide, ct.c_int, wide, ct.c_int, _BOOL]),
+            "GetHandleInformation": (_BOOL, [_HANDLE, ct.POINTER(_DWORD)]),
+            "InitializeProcThreadAttributeList": (
+                _BOOL,
+                [pointer, _DWORD, _DWORD, ct.POINTER(size)],
+            ),
+            "UpdateProcThreadAttribute": (
+                _BOOL,
+                [pointer, _DWORD, size, pointer, size, pointer, pointer],
+            ),
+            "DeleteProcThreadAttributeList": (None, [pointer]),
+            "CreateProcessW": (
+                _BOOL,
+                [
+                    wide,
+                    ct.POINTER(ct.c_wchar),
+                    pointer,
+                    pointer,
+                    _BOOL,
+                    _DWORD,
+                    pointer,
+                    wide,
+                    ct.POINTER(_StartupInfoEx),
+                    ct.POINTER(_ProcessInfo),
+                ],
+            ),
+            "CloseHandle": (_BOOL, [_HANDLE]),
+            "WaitForSingleObject": (_DWORD, [_HANDLE, _DWORD]),
+            "GetExitCodeProcess": (_BOOL, [_HANDLE, ct.POINTER(_DWORD)]),
+            "TerminateProcess": (_BOOL, [_HANDLE, _DWORD]),
+        }
+        for name, (result, arguments) in signatures.items():
+            function = getattr(kernel, name)
+            function.restype, function.argtypes = result, arguments
+            setattr(self, name, function)
+
+    @staticmethod
+    def last_error():
+        return ct.get_last_error()
+
+    def check(self, success, operation):
+        if not success:
+            error = self.last_error()
+            raise OSError(None, f"{operation} failed", None, error)
+
+    def compare_names(self, left, right):
+        order = self.CompareStringOrdinal(left, -1, right, -1, True)
+        self.check(order != 0, "CompareStringOrdinal")
+        return order - 2  # CSTR_EQUAL
+
+
+def _environment_block(env, compare_names):
+    entries = []
+    units = 1  # The extra NUL following the last terminated entry.
+    for key, value in env.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise TypeError("Windows environment names and values must be text")
+        if units + len(key) + len(value) + 2 > _MAX_WCHARS:
+            raise ValueError("Windows environment exceeds 32767 UTF-16 code units")
+        drive_key = (
+            len(key) == 3
+            and key[0] == "="
+            and key[1].isascii()
+            and key[1].isalpha()
+            and key[2] == ":"
+        )
+        if not key or ("=" in key and not drive_key) or "\0" in key or "\0" in value:
+            raise ValueError("invalid Windows environment name or value")
+        entry = (key + "=" + value + "\0").encode("utf-16-le", "surrogatepass")
+        units += len(entry) // 2
+        if units > _MAX_WCHARS:
+            raise ValueError("Windows environment exceeds 32767 UTF-16 code units")
+        entries.append((key, entry))
+    compare_key = cmp_to_key(compare_names)
+    entries.sort(key=lambda item: compare_key(item[0]))
+    for index in range(1, len(entries)):
+        if compare_names(entries[index - 1][0], entries[index][0]) == 0:
+            raise ValueError("duplicate case-insensitive Windows environment name")
+    return b"".join(entry for _, entry in entries) + (b"\0\0" if entries else b"\0" * 4)
+
+
+def _launch_text(argv, cwd):
+    if isinstance(argv, (str, bytes)) or not argv:
+        raise ValueError("Windows launch requires a nonempty argument vector")
+    # Bound the unquoted input before constructing the escaped command line.
+    units = 0
+    for arg in argv:
+        if not isinstance(arg, str) or "\0" in arg:
+            raise ValueError("Windows argument must be NUL-free text")
+        units += len(arg) + 1
+        if units > _MAX_WCHARS:
+            raise ValueError("Windows command line exceeds 32767 UTF-16 code units")
+    app = PureWindowsPath(argv[0])
+    cwd = os.fspath(cwd)
+    if not app.is_absolute() or app.suffix.lower() != ".exe":
+        raise ValueError("Windows launch requires an absolute native .exe path")
+    if (
+        not isinstance(cwd, str)
+        or "\0" in cwd
+        or not PureWindowsPath(cwd).is_absolute()
+    ):
+        raise ValueError("Windows launch requires an absolute working directory")
+    cmd = subprocess.list2cmdline(argv)
+    if len(cmd.encode("utf-16-le", "surrogatepass")) // 2 + 1 > _MAX_WCHARS:
+        raise ValueError("Windows command line exceeds 32767 UTF-16 code units")
+    return cmd, cwd
+
+
+class _Process:
+    def __init__(self, api, argv, stdout, stderr):
+        self._api = api
+        self.args = argv
+        self.stdout = stdout
+        self.stderr = stderr
+        self._handle = None
+        self._initial_thread = None
+        self.pid = None
+        self.returncode = None
+
+    def wait(self, timeout=None):
+        if self.returncode is not None:
+            return self.returncode
+        if self._handle is None:
+            raise ValueError("process handle is closed")
+        if timeout is None:
+            milliseconds = _INFINITE
+        else:
+            milliseconds = max(0, math.ceil(timeout * 1000))
+            if milliseconds >= _INFINITE:
+                raise ValueError("timeout exceeds maximum finite Windows wait")
+        result = self._api.WaitForSingleObject(self._handle, milliseconds)
+        if result == _WAIT_TIMEOUT:
+            raise subprocess.TimeoutExpired(self.args, timeout)
+        self._api.check(result == 0, "WaitForSingleObject")
+        code = _DWORD()
+        self._api.check(
+            self._api.GetExitCodeProcess(self._handle, ct.byref(code)),
+            "GetExitCodeProcess",
+        )
+        self.returncode = code.value
+        return self.returncode
+
+    def poll(self):
+        try:
+            return self.wait(0)
+        except subprocess.TimeoutExpired:
+            return None
+
+    def kill(self):
+        if self.poll() is not None:
+            return
+        if not self._api.TerminateProcess(self._handle, 1):
+            error = self._api.last_error()
+            if error == 5 and self.poll() is not None:
+                return
+            raise OSError(None, "TerminateProcess failed", None, error)
+
+    def _close_initial_thread(self):
+        if self._initial_thread is not None:
+            self._api.check(
+                self._api.CloseHandle(self._initial_thread),
+                "CloseHandle(initial thread)",
+            )
+            self._initial_thread = None
+
+    def close(self):
+        with ExitStack() as releases:
+            if self._handle is not None:
+
+                def close_process():
+                    self._api.check(
+                        self._api.CloseHandle(self._handle), "CloseHandle(process)"
+                    )
+                    self._handle = None
+
+                releases.callback(close_process)
+            releases.callback(self._close_initial_thread)
+            releases.callback(self.stderr.close)
+            releases.callback(self.stdout.close)
+
+
+def _create_in_job(api, job, stdio, process, command, cwd, environment):
+    """Keep both attribute arrays alive through creation, including on 64-bit Windows."""
+    flags = _DWORD()
+    api.check(
+        api.GetHandleInformation(job, ct.byref(flags)), "GetHandleInformation(job)"
+    )
+    if flags.value & 1:
+        raise ValueError("supervisor Job handle must not be inheritable")
+    size = ct.c_size_t()
+    probe = api.InitializeProcThreadAttributeList(None, 2, 0, ct.byref(size))
+    if probe or api.last_error() != 122 or not 0 < size.value <= 1024 * 1024:
+        raise OSError("failed to size two process creation attributes")
+    storage = ct.create_string_buffer(size.value)
+    api.check(
+        api.InitializeProcThreadAttributeList(storage, 2, 0, ct.byref(size)),
+        "InitializeProcThreadAttributeList",
+    )
+    try:
+        jobs = (_HANDLE * 1)(job)
+        handles = (_HANDLE * 3)(*stdio)
+        for attribute, array in ((_JOB_LIST, jobs), (_HANDLE_LIST, handles)):
+            api.check(
+                api.UpdateProcThreadAttribute(
+                    storage, 0, attribute, array, ct.sizeof(array), None, None
+                ),
+                "UpdateProcThreadAttribute",
+            )
+        startup = _StartupInfoEx()
+        startup.StartupInfo.cb = ct.sizeof(startup)
+        startup.StartupInfo.dwFlags = 0x100  # STARTF_USESTDHANDLES
+        (
+            startup.StartupInfo.hStdInput,
+            startup.StartupInfo.hStdOutput,
+            startup.StartupInfo.hStdError,
+        ) = stdio
+        startup.lpAttributeList = ct.addressof(storage)
+        info = _ProcessInfo()
+        # EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
+        # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP. No shell or breakaway.
+        try:
+            api.check(
+                api.CreateProcessW(
+                    process.args[0],
+                    ct.create_unicode_buffer(command),
+                    None,
+                    None,
+                    True,
+                    0x00080000 | 0x400 | 0x08000000 | 0x200,
+                    environment,
+                    cwd,
+                    ct.byref(startup),
+                    ct.byref(info),
+                ),
+                "CreateProcessW(JOB_LIST)",
+            )
+        finally:
+            # Transfer ownership even if a Python interrupt arrived on return
+            # from the native call. The surrounding rollback then uses the
+            # process handle (and the caller retains a live Job).
+            process._handle = info.hProcess
+            process._initial_thread = info.hThread
+            process.pid = info.dwProcessId
+            process._close_initial_thread()
+    finally:
+        api.DeleteProcThreadAttributeList(storage)
+
+
+def _pipe(readers, writers):
+    read_fd, write_fd = os.pipe()
+    try:
+        reader = readers.enter_context(os.fdopen(read_fd, "rb", buffering=0))
+    except BaseException:
+        os.close(read_fd)
+        os.close(write_fd)
+        raise
+    try:
+        writer = writers.enter_context(os.fdopen(write_fd, "wb", buffering=0))
+    except BaseException:
+        os.close(write_fd)
+        raise
+    return reader, writer
+
+
+def spawn_in_job(job_handle, argv, *, cwd, env):
+    """Return owned binary pipes and process HANDLE. The caller retains the Job."""
+    if sys.platform != "win32":
+        raise OSError("atomic Windows Job process creation requires Windows")
+    import msvcrt
+
+    command, cwd = _launch_text(argv, cwd)
+    api = _Win32()
+    encoded = _environment_block(env, api.compare_names)
+    environment = (ct.c_uint16 * (len(encoded) // 2)).from_buffer_copy(encoded)
+    with ExitStack() as rollback:
+        with ExitStack() as writers:
+            stdin = writers.enter_context(open(os.devnull, "rb", buffering=0))
+            stdout, output = _pipe(rollback, writers)
+            stderr, error = _pipe(rollback, writers)
+            stdio = []
+            for stream in (stdin, output, error):
+                handle = msvcrt.get_osfhandle(stream.fileno())
+                os.set_handle_inheritable(handle, True)
+                stdio.append(handle)
+            process = _Process(api, argv, stdout, stderr)
+
+            def abort():
+                if process._handle is not None:
+                    try:
+                        process.kill()
+                    finally:
+                        process.close()
+
+            rollback.callback(abort)
+            _create_in_job(api, job_handle, stdio, process, command, cwd, environment)
+        rollback.pop_all()
+    return process
