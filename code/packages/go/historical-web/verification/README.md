@@ -307,3 +307,60 @@ contract are
 [`HWEB34`](../../../../specs/HWEB34-http10-status-line-go.md) and
 [`historical-web-http10-status-line-v1`](../../../../specs/fixtures/historical-web-http10-status-line-v1/vectors.json).
 The profile follows RFC 1945 §§2.2 and 6.1–6.1.1.
+
+## HWEB35 HTTP/1.0 header field line
+
+The native receipt is for commit `ab9cce502`. The parser source SHA-256 is
+`eb433e855a563c66998680ae8d707f4b928b7b2aaa670b0cf951dcb83461f85e`.
+Pinned Go `BUILD`, race tests, and `go vet` passed. Package coverage was 97%.
+The name, parser, and shared value validator had 100% coverage. Windows amd64
+cross-compilation passed. This was not a native Windows run.
+
+Reproduce the Go checks from this package directory with the pinned Go
+toolchain on `PATH`:
+
+```sh
+bash -e BUILD
+```
+
+The suite replays 15 positive and 33 negative HWEB29 fixture rows. Finite
+checks cover all 256 single-octet names and values, all 65,536 two-octet name
+and value pairs, first-colon behavior, 15 truncations, 768 structural edits,
+and 512 raw plus 512 constructive properties. A 100,000-byte field checks
+ownership and byte preservation. The two HWEB35 coverage-guided fuzz targets
+each ran 2,500 iterations.
+
+The reproducible Go/Python/oracle parity runner is part of `BUILD`. Its 131,632
+cases agreed on acceptance and exact field bytes. An independent comparison
+checked 143,874 wires, with 61,006 accepted and exact fields matching. It also
+confirmed detached result ownership after the caller mutates the input.
+
+The source-pinned proof passed in normal and optimized Python modes. Run with
+the pinned Go and Python executables from this package directory:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_header_field_line.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_header_field_line.py
+```
+
+The runner pins the HWEB35 parser and HWEB34 value predicate. Its exact-source
+Go probe passed 1,573 checks. Bounded SAT passed 12 line-layout and guard
+queries, three minimum-width queries, and six token/value byte-class queries
+with weakened controls. The modeled name lengths are 1–3 bytes and value
+lengths 0–2 bytes. This is finite evidence, not arbitrary-length parser
+equivalence.
+
+The full pinned Go overlay and `go vet` passed. The fixture-only projected
+route selected exactly the Python and Go historical-web packages on Linux,
+macOS, and Windows.
+
+HWEB35 parses one complete `field-name:value CRLF` line using HWEB29's token
+and value-octet rules. It preserves original name spelling and opaque value
+bytes, including whitespace, HT, high octets, and additional colons. The
+parser returns detached Go strings and leaves the input slice unchanged. It
+returns a zero result with `ErrInvalidHTTP10HeaderFieldLine` on refusal. It has
+no encoder and does not interpret fields or process a header block. The
+contract and shared vectors are
+[`HWEB35`](../../../../specs/HWEB35-http10-header-field-line-go.md) and
+[`historical-web-http10-header-field-line-v1`](../../../../specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json).
+The profile follows RFC 1945 §§2.2 and 4.2.

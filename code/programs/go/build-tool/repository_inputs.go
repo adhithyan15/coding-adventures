@@ -768,6 +768,7 @@ var historicalWebGoInputPaths = []string{
 	historicalWebHTML2ListsPath,
 	historicalWebHTTP10RequestLinePath,
 	historicalWebHTTP10StatusLinePath,
+	historicalWebHTTP10HeaderFieldLinePath,
 	historicalWebHTML2DocumentShellPath,
 }
 
@@ -986,7 +987,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, and header-field vectors",
 		matches:  isHistoricalWebGoInput,
 		paths:    historicalWebGoInputPaths,
 	},

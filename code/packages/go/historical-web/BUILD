@@ -15,3 +15,6 @@ GOTOOLCHAIN=local python3 verification/parity_http10_request_line_go.py
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10StatusLineRawWire$' -fuzztime=2500x -parallel=1 .
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10StatusLineStructuredEncoder$' -fuzztime=2500x -parallel=1 .
 GOTOOLCHAIN=local python3 verification/parity_http10_status_line_go.py
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10HeaderFieldLineRawWire$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10HeaderFieldLineSplitParts$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local python3 verification/parity_http10_header_field_line_go.py
