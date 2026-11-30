@@ -239,6 +239,12 @@ var (
 		"code/grammars/pif",
 		"code/specs/VER32-proof-interchange-format.md",
 	}
+	// adlPreludePifPaths are the two PIF files read by rust/adl-prelude's
+	// kernel and printer tests. They are test inputs, not Cargo dependency edges.
+	adlPreludePifPaths = []string{
+		"code/specs/data/pif/prelude.pif",
+		"code/specs/data/pif/adl-core.pif",
+	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
 	// path) with the crates it and `vos-shape-check` are built from, the evidence generator
@@ -738,6 +744,7 @@ const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-li
 const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json"
 const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json"
 const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json"
+const historicalWebHTTP10ResponseHeadPath = "code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -748,6 +755,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTML2DocumentShellPath,
 	historicalWebHTTP10HeaderFieldLinePath,
 	historicalWebHTTP10HeaderBlockPath,
+	historicalWebHTTP10ResponseHeadPath,
 }
 
 var historicalWebGoInputPaths = []string{
@@ -956,7 +964,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, and header-block vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, and response-head vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
@@ -1250,6 +1258,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the pif.tokens and pif.grammar pair it embeds and the VER32 section 4.6 worked example its fixture is checked against",
 		matches:  isPifGrammarInput,
 		paths:    pifGrammarPaths,
+	},
+	{
+		name:     "rust/adl-prelude",
+		language: "rust",
+		inputs:   "the committed PIF prelude and ADL core files read by the kernel and printer tests",
+		matches:  isAdlPreludePifInput,
+		paths:    adlPreludePifPaths,
 	},
 	{
 		name:     "rust/programs/vos-link",
@@ -2666,6 +2681,9 @@ func isGoRiscvTopologyFixtureInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "rust/adl-prelude" {
+		return append([]string(nil), adlPreludePifPaths...)
+	}
 	if packageName == "rust/riscv-simulator" {
 		inputs := []string{goRiscvD05FixtureInputPath}
 		inputs = append(inputs, rustRiscvDmemReadyPaths...)
@@ -3195,6 +3213,18 @@ func isCtCompareInput(changed string) bool {
 func isPifGrammarInput(changed string) bool {
 	return strings.HasPrefix(changed, "code/grammars/pif/") ||
 		changed == "code/specs/VER32-proof-interchange-format.md"
+}
+
+// isAdlPreludePifInput reports the exact external PIF fixtures read by the
+// adl-prelude package's tests. The prefix directory is intentionally not a
+// consumer: unrelated PIF data must not rebuild this package.
+func isAdlPreludePifInput(changed string) bool {
+	for _, input := range adlPreludePifPaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 // isVosGrammarInput reports whether a changed path is in a VOS grammar pair

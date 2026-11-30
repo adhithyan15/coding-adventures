@@ -53,6 +53,7 @@ pub const MARKER: &str = "# --- crate-specific (run, but never counted as eviden
 pub const PLAN_FILE: &str = "warrant/sabotage.plan";
 /// The generated tolerance script, relative to the crate directory.
 pub const TOLERANCE_SCRIPT: &str = "warrant/check_evidence.sh";
+const EVIDENCE_TEST_PROFILE: &str = "--config profile.test.opt-level=3";
 /// The record fault that cancels itself when two operations list it (VER04j 4.8).
 pub const FIELD_FLIP: &str = "field-flip";
 
@@ -387,28 +388,23 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
     l(format!(
         "cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check {c}"
     ));
-    l("# Lines 6 to 8: the generated suite (exhaustive, property, fuzz) rewrites the evidence manifest.  The old one is removed first, so a".to_string());
-    l("# run that exits 0 without rewriting it leaves no file and fails check-component (CC02), instead of passing on a stale one.".to_string());
-    if windows {
-        l(
-            "if exist evidence\\test-manifest.json del /f /q evidence\\test-manifest.json"
-                .to_string(),
-        );
-    } else {
-        l("rm -f evidence/test-manifest.json".to_string());
-    }
+    l("# Lines 6 to 8: clear the fixed manifest path safely, then run the generated suite (exhaustive, property, fuzz).".to_string());
+    l("# A run that exits 0 without rewriting the manifest leaves no file and fails CC02, instead of passing on stale evidence.".to_string());
+    l(format!(
+        "cargo run -q --manifest-path {vl} -- clear-evidence ."
+    ));
     if !g.excused.is_empty() {
         let sh = if windows { "bash" } else { "sh" };
         l(format!("{sh} {TOLERANCE_SCRIPT}"));
     } else if windows {
-        l(format!("set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test -q -p {c}{feat} --test warrant_evidence"));
+        l(format!("set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence"));
     } else {
-        l(format!("WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p {c}{feat} --test warrant_evidence"));
+        l(format!("WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence"));
     }
     l("# Line 9: sabotage.  Each fault must make the suite of the claim it names report `not ok` (the shared checker, VOS-D099).".to_string());
     for e in &g.plan {
         let filter = format!("/{}/{}", e.tier, e.name);
-        let tail = format!("../../../scripts/warrant_negctl.py -- cargo test -q -p {c}{feat} --test warrant_evidence");
+        let tail = format!("../../../scripts/warrant_negctl.py -- cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence");
         if windows {
             let mut x = format!("set WARRANT_EVIDENCE_FAULT={}&& ", e.fault);
             if let Some(a) = &e.attack {
@@ -570,7 +566,7 @@ set -eu\n\
 known_ids='{ids}'\n\
 \n\
 status=0\n\
-out=$(WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p {c}{feat} --test warrant_evidence 2>/dev/null) || status=$?\n\
+out=$(WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence 2>/dev/null) || status=$?\n\
 \n\
 ok=$(printf '%s\\n' \"$out\" | grep -c '^ok ' || true)\n\
 failed=$(printf '%s\\n' \"$out\" | sed -n 's/^not ok [0-9][0-9]* - //p' | sort)\n\

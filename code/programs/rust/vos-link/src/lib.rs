@@ -67,5 +67,5 @@ pub use build_gen::gen_build;
 pub use component::check_component;
 pub use contract_check::{check_contract, gen_contract};
 pub use error::{Finding, NoVerdict};
-pub use ops::{check_doc, gen_doc, Outcome};
+pub use ops::{check_doc, clear_evidence, gen_doc, Outcome};
 pub use publish::check_publish;

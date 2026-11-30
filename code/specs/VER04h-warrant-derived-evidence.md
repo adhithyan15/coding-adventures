@@ -363,6 +363,19 @@ per file, sorted by path bytes:
     u64-LE content length, content bytes
 ```
 
+The Rust test-manifest writer accepts a caller-selected output path, so it
+checks the path without canonicalizing it: every existing parent must be a
+directory and must not be a symlink or Windows reparse point, and the final
+entry may be absent or a regular file only. Missing parent directories are
+created one at a time after checking their ancestors. Replacement remains an
+atomic rename from a fresh `create_new` file in the same directory. The
+fixed-target cleanup used by the component BUILD applies the same checks,
+removes only an existing regular manifest, and treats a missing parent or
+manifest as success. The CC08 reader checks the parent chain before reading
+the regular file as well. These checks reject links already present during the
+operation; they do not claim safety against another process concurrently
+replacing a checked directory between validation and use.
+
 ### 8.1 Refusal-only source-equivalence anchor
 
 Some Warrant documents have no secret operands and no `steps` bound. They have
