@@ -245,6 +245,7 @@ var (
 		"code/specs/data/pif/prelude.pif",
 		"code/specs/data/pif/adl-core.pif",
 		"code/specs/data/pif/adl-nat.pif",
+		"code/specs/data/pif/adl-int.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest

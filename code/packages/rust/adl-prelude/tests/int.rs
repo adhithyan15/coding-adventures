@@ -13,6 +13,7 @@ use pif_writer::{BinderInfo, Level, Writer};
 const PRELUDE: &[u8] = include_bytes!("../../../../specs/data/pif/prelude.pif");
 const ADL_CORE: &[u8] = include_bytes!("../../../../specs/data/pif/adl-core.pif");
 const ADL_NAT: &[u8] = include_bytes!("../../../../specs/data/pif/adl-nat.pif");
+const ADL_INT: &[u8] = include_bytes!("../../../../specs/data/pif/adl-int.pif");
 const ACCEPTED_INT_SHA256: &str =
     "683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac";
 
@@ -175,6 +176,13 @@ fn generated_candidate_matches_the_accepted_kat_and_has_exact_b3_imports() {
             .map(|digest| format!("import sha256:{digest}"))
             .collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn committed_int_fixture_is_exact_generator_output() {
+    let generated = candidate();
+    assert_eq!(generated.as_bytes(), ADL_INT);
+    assert_eq!(sha256_hex(ADL_INT), ACCEPTED_INT_SHA256);
 }
 
 #[test]

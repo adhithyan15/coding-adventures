@@ -12,6 +12,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		"code/specs/data/pif/prelude.pif",
 		"code/specs/data/pif/adl-core.pif",
 		"code/specs/data/pif/adl-nat.pif",
+		"code/specs/data/pif/adl-int.pif",
 	}
 	if !reflect.DeepEqual(adlPreludePifPaths, wantInputs) {
 		t.Fatalf("ADL prelude external inputs = %v; want exactly %v", adlPreludePifPaths, wantInputs)
@@ -43,6 +44,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		"code/specs/data/pif/other.pif",
 		"code/specs/data/pif/adl-core.pif.bak",
 		"code/specs/data/pif/adl-nat.pif.bak",
+		"code/specs/data/pif/adl-int.pif.bak",
 		"code/specs/data/pifx/adl-core.pif",
 		"docs/code/specs/data/pif/adl-core.pif",
 		`code\specs\data\pif\adl-core.pif`,
