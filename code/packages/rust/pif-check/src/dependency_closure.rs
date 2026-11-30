@@ -961,6 +961,19 @@ mod tests {
         assert_eq!(exact.work_used, exact_work);
         assert_eq!(exact.rows_used, exact_rows);
 
+        let mut low_summary_work = ClosureBudget::with_limits(exact_work - 1, exact_rows);
+        let summary_refs = refs_for(&fixture.loaded, checked, &mut low_summary_work).unwrap();
+        assert_eq!(low_summary_work.work_used, closure_work);
+        assert!(matches!(
+            summarize_closure(
+                &fixture.loaded,
+                &checked.claim_id,
+                &summary_refs,
+                &mut low_summary_work
+            ),
+            Err(CheckError::DependencyClosureRefused("work fuel exhausted"))
+        ));
+
         let mut low_work = ClosureBudget::with_limits(closure_work - 1, exact_rows);
         assert!(matches!(
             refs_for(&fixture.loaded, checked, &mut low_work),
