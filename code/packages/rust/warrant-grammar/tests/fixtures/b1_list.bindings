@@ -1,0 +1,10 @@
+package b1_list_subject
+revision 0.0.0
+spec code/specs/b1_list.warrant
+output code/packages/rust/warrant-grammar/tests/generated/b1_list_evidence.rs
+seed 0x4430_3035_4231_4c49
+property_cases 32
+fuzz_iterations 32
+negctl_fuzz_iterations 16
+exhaustive_budget 400000
+op transform export=transform args=list<bool>,u16,bool,bool ret=list<bool> faults=ignore-limit,off-by-one-limit,limit-after-alloc

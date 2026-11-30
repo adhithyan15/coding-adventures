@@ -1,0 +1,85 @@
+-- D005b1: a natural by-value tuple operation with heap and post monitors.
+-- This compiled fixture exercises observer composition only; it makes no
+-- typed-state, closure, or initialization claim.
+warrant b1_tuple v1
+  error RawError = PANIC
+  model wide_square(x: Int) -> Int = x * x
+  record State(flag: Bool)
+  record Raw(value: U8)
+  variant Status = Ready | NotReady
+
+  op step(s: State, mode: U8, divisor: U8 | wide_square(wide_square(wide_square(wide_square(to_int(divisor))))) <= 1) -> (U8, State)
+  op narrow(s: State, x: Nat) -> (Nat, State)
+  op raw(k: U8) -> Result<Raw, RawError>
+  op explode(mode: U8) -> Status
+
+  labels step:
+    s public
+    mode public
+    divisor public
+  labels narrow:
+    s public
+    x public
+  labels raw:
+    k public
+  labels explode:
+    mode public
+
+  bound step:
+    heap <= 0
+  bound narrow:
+    heap <= 0
+  bound raw:
+    heap <= 128
+  bound explode:
+    heap <= 0
+
+  ensures step:
+    result.0 == mode
+    result.1.flag == not s.flag
+  ensures narrow:
+    result.0 == x
+    result.1.flag == not s.flag
+  ensures raw:
+    result == Err(RawError.PANIC) or result == Ok(Raw(k))
+  ensures explode:
+    result == Ready
+
+  vectors panic_table:
+    source "b1_panic.tfv"
+    sha256 b"1d354d487fd8b3cc3c6a80341d33a52acf07733bb91c51052f097d8a82daf2d2"
+    rows 1
+    column mode: U8
+    holds explode(mode) == Ready
+
+  example step_honest:
+    step(State(false), 0u8, 1u8) == (0u8, State(true))
+  example step_heap_only:
+    step(State(false), 1u8, 1u8) == (1u8, State(true))
+  example step_post_only:
+    step(State(false), 2u8, 1u8) == (2u8, State(true))
+  example step_heap_and_post:
+    step(State(false), 3u8, 1u8) == (3u8, State(true))
+  example step_input_refinement_false:
+    step(State(false), 0u8, 2u8) == (0u8, State(true))
+  example step_input_refinement_unevaluable:
+    step(State(false), 0u8, 255u8) == (0u8, State(true))
+  example step_panics_without_a_result:
+    step(State(false), 4u8, 1u8) == (4u8, State(true))
+  example step_crosses_the_observer_cap:
+    step(State(false), 5u8, 1u8) == (5u8, State(true))
+  example narrow_honest:
+    narrow(State(false), 7) == (7, State(true))
+  example narrow_host_unreachable:
+    narrow(State(false), 256) == (256, State(true))
+  example raw_dropglue_nonclone_is_refused:
+    raw(7u8) == Ok(Raw(7u8))
+  example raw_subject_panic_becomes_a_real_error_value:
+    raw(4u8) == Err(RawError.PANIC)
+  example recoverable_panic_keeps_telemetry:
+    explode(4u8) == Ready
+
+  claim step_tuple_is_returned:
+    forall s: State, mode: U8, divisor: U8 | mode < 4u8 and divisor <= 1u8. step(s, mode, divisor) == (mode, State(not s.flag))
+  claim recoverable_panic_property_row:
+    forall mode: U8 | mode == 4u8. explode(mode) == Ready

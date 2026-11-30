@@ -1,0 +1,25 @@
+-- D005b1: same-operation heap, output, and postcondition composition for List.
+warrant b1_list v1
+  op transform(values: List<Bool>, limit: U16 | limit <= 2u16, allocate: Bool, mutate: Bool) -> List<Bool>
+
+  labels transform:
+    values public
+    limit public
+    allocate public
+    mutate public
+
+  bound transform:
+    heap <= 4 * len(values) + 64
+    output <= to_int(limit)
+
+  ensures transform:
+    result == take(values, to_int(limit))
+
+  example list_honest:
+    transform([true, false], 2u16, false, false) == [true, false]
+  example list_heap_only:
+    transform([true, false], 2u16, true, false) == [true, false]
+  example list_post_only:
+    transform([true, false], 2u16, false, true) == [true, false]
+  example list_output_and_post:
+    transform([true, false], 1u16, false, false) == [true]
