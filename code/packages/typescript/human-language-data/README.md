@@ -260,7 +260,7 @@ the discovery mechanism; it has no hand-maintained index, manifest, or aggregate
 | `queries.ts` | `allConcepts` / `conceptsByLanguage` / `languagesForConcept` / `coverageByLanguage` | ✅ |
 | `modality.ts` | per-lesson channel (voice/sight/pen) and per-chapter drivable prefix | ✅ |
 | `drivable-instructions.ts` | the steps a narrator would say plainly that need eyes or hands (`eyes-or-hands-step`), including page-following and paired reading | ✅ |
-| `narration-cues.ts` | what one cue sounds like (spoken or deferred) and where a paragraph's cues are | ✅ |
+| `narration-cues.ts` | what one cue sounds like (spoken or deferred), plus the raw delivery view used by corpus detectors | ✅ |
 | `for-the-ear.ts` | a typed activity prompt and a heading, reworded for a listener ("Type …" → "Say …"; a label without its asking) | ✅ |
 | `speech.ts` | Markdown → speakable words; Markdown tables → spoken utterances or a reasoned refusal | ✅ |
 | `narration.ts` | typed lesson AST → narration segments and the continuous voice script | ✅ |
@@ -270,6 +270,11 @@ the discovery mechanism; it has no hand-maintained index, manifest, or aggregate
 | `report.ts` | deterministic duration, prerequisite, book, schema, and modality gap report | ✅ |
 | `lesson-budgets.ts` | explicit idiom, sense, and culture-claim budget measurement | ✅ |
 | `loader.ts` | reads the curriculum off disk | ⛔ (fs) |
+
+The raw delivery view and public narration splitter share one bracket walk.
+Corpus detectors read cue action and authored Markdown without rendering speech
+text they discard; the public narration APIs continue to produce the same
+spoken and deferred cue values.
 | `lesson-cache.ts` | test-suite-only, content-addressed cache of each track's parsed lessons | ⛔ (fs) |
 | `cli.ts` | `validate` command + report | ⛔ (fs) |
 | `report-cli.ts` | prints JSON or text for CI artifact capture | ⛔ (fs) |
