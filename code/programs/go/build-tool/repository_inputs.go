@@ -1267,7 +1267,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ordered ADL core and Nat files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core, Nat, and Int files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},
