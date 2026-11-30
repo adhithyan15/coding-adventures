@@ -19,6 +19,33 @@ pub enum JsonValue {
     String(String),
     Array(Vec<JsonValue>),
     Object(BTreeMap<String, JsonValue>),
+    /// A parsed number whose integral-looking `f64` value lost decimal detail.
+    ///
+    /// The payload is opaque so callers cannot inject arbitrary text into JSON
+    /// serialization. Only the parser constructs this variant.
+    InexactNumber(InexactNumber),
+}
+
+/// Exact source token retained when parsing an integral-looking rounded float.
+///
+/// The private fields prevent constructing an unchecked raw JSON token outside
+/// this module while still allowing serializers to preserve the parsed value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InexactNumber {
+    value: f64,
+    raw: String,
+}
+
+impl InexactNumber {
+    /// Returns the floating-point value used by generic metric consumers.
+    pub fn as_f64(&self) -> f64 {
+        self.value
+    }
+
+    /// Returns the original numeric token for lossless JSON serialization.
+    pub fn raw_token(&self) -> &str {
+        &self.raw
+    }
 }
 
 impl JsonValue {
@@ -32,12 +59,25 @@ impl JsonValue {
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             JsonValue::Number(n) => {
-                if n.fract() == 0.0 && *n >= (i64::MIN as f64) && *n <= (i64::MAX as f64) {
+                // `i64::MAX as f64` rounds up to 2^63, so the upper bound is
+                // exclusive. The lower bound -2^63 is exactly representable.
+                if n.fract() == 0.0 && *n >= (i64::MIN as f64) && *n < 9_223_372_036_854_775_808.0 {
                     Some(*n as i64)
                 } else {
                     None
                 }
             }
+            JsonValue::InexactNumber(number) => exact_i64_from_decimal(&number.raw),
+            _ => None,
+        }
+    }
+
+    /// Returns a number as `f64`, preserving the existing float view for
+    /// ordinary metrics even when the source token also needs exact retention.
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            JsonValue::Number(n) => Some(*n),
+            JsonValue::InexactNumber(number) => Some(number.value),
             _ => None,
         }
     }
@@ -101,6 +141,7 @@ impl JsonValue {
                     out.push_str(&format!("{}", n));
                 }
             }
+            JsonValue::InexactNumber(number) => out.push_str(&number.raw),
             JsonValue::String(s) => {
                 out.push('"');
                 for c in s.chars() {
@@ -168,6 +209,149 @@ impl fmt::Display for JsonValue {
     }
 }
 
+/// A normalized decimal coefficient and base-10 scale. `digits` has neither
+/// leading nor trailing zeroes, so even huge exponent forms stay compact.
+struct DecimalParts {
+    negative: bool,
+    digits: Vec<u8>,
+    scale: i128,
+}
+
+/// Split a decimal token without creating exponent-sized strings.
+///
+/// The explicit exponent is saturated only beyond the token length plus 1024.
+/// That leaves enough headroom for the decimal point and every coefficient
+/// zero to cancel the exponent, while still making any larger exponent
+/// unambiguously outside the bounded comparisons below.
+fn decimal_parts(raw: &str) -> DecimalParts {
+    let (negative, unsigned) = match raw.strip_prefix('-') {
+        Some(value) => (true, value),
+        None => (false, raw),
+    };
+    let exponent_at = unsigned.find(['e', 'E']);
+    let (mantissa, exponent_text) = match exponent_at {
+        Some(index) => (&unsigned[..index], Some(&unsigned[index + 1..])),
+        None => (unsigned, None),
+    };
+
+    let exponent_limit = i128::try_from(raw.len())
+        .unwrap_or(i128::MAX - 1024)
+        .saturating_add(1024);
+    let exponent = exponent_text.map_or(0, |text| {
+        let (exponent_negative, digits) = match text.strip_prefix('-') {
+            Some(value) => (true, value),
+            None => (false, text.strip_prefix('+').unwrap_or(text)),
+        };
+        let mut magnitude = 0i128;
+        for digit in digits.bytes() {
+            magnitude = magnitude
+                .saturating_mul(10)
+                .saturating_add(i128::from(digit - b'0'))
+                .min(exponent_limit);
+        }
+        if exponent_negative {
+            -magnitude
+        } else {
+            magnitude
+        }
+    });
+
+    let fractional_digits = mantissa
+        .find('.')
+        .map_or(0usize, |point| mantissa.len() - point - 1);
+    let coefficient: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    let first_nonzero = coefficient.iter().position(|digit| *digit != b'0');
+    let Some(first_nonzero) = first_nonzero else {
+        return DecimalParts {
+            negative,
+            digits: Vec::new(),
+            scale: 0,
+        };
+    };
+    let last_nonzero = coefficient
+        .iter()
+        .rposition(|digit| *digit != b'0')
+        .expect("first nonzero digit guarantees a last nonzero digit");
+    let digits = coefficient[first_nonzero..=last_nonzero].to_vec();
+    let trailing_zeroes = coefficient.len() - last_nonzero - 1;
+    let scale = exponent - fractional_digits as i128 + trailing_zeroes as i128;
+    DecimalParts {
+        negative,
+        digits,
+        scale,
+    }
+}
+
+/// Whether the exact decimal token equals the supplied signed integer text.
+fn decimal_matches_integer(raw: &str, integer: &str) -> bool {
+    let parts = decimal_parts(raw);
+    let (integer_negative, integer_digits) = match integer.strip_prefix('-') {
+        Some(value) => (true, value),
+        None => (false, integer),
+    };
+    if parts.digits.is_empty() {
+        return integer_digits == "0";
+    }
+    if parts.scale < 0 || parts.negative != integer_negative {
+        return false;
+    }
+
+    let expected = integer_digits.as_bytes();
+    let Some(total_digits) = i128::try_from(parts.digits.len())
+        .ok()
+        .and_then(|length| length.checked_add(parts.scale))
+    else {
+        return false;
+    };
+    if total_digits != expected.len() as i128 {
+        return false;
+    }
+    for (index, digit) in parts.digits.iter().enumerate() {
+        if expected.get(index) != Some(digit) {
+            return false;
+        }
+    }
+    let zeroes = usize::try_from(parts.scale).expect("scale is bounded by expected length");
+    (parts.digits.len()..parts.digits.len() + zeroes)
+        .all(|index| expected.get(index) == Some(&b'0'))
+}
+
+/// Recover an exact signed 64-bit integer from a decimal token, if it fits.
+fn exact_i64_from_decimal(raw: &str) -> Option<i64> {
+    let parts = decimal_parts(raw);
+    if parts.digits.is_empty() {
+        return Some(0);
+    }
+    if parts.scale < 0 {
+        return None;
+    }
+    let total_digits = i128::try_from(parts.digits.len())
+        .ok()?
+        .checked_add(parts.scale)?;
+    if total_digits > 19 {
+        return None;
+    }
+
+    let mut magnitude = 0u64;
+    for digit in parts.digits {
+        magnitude = magnitude
+            .checked_mul(10)?
+            .checked_add(u64::from(digit - b'0'))?;
+    }
+    for _ in 0..usize::try_from(parts.scale).ok()? {
+        magnitude = magnitude.checked_mul(10)?;
+    }
+    if parts.negative {
+        if magnitude == (i64::MAX as u64) + 1 {
+            Some(i64::MIN)
+        } else {
+            i64::try_from(magnitude).ok().map(|value| -value)
+        }
+    } else {
+        i64::try_from(magnitude).ok()
+    }
+}
+
 struct JsonParser<'a> {
     chars: Vec<char>,
     pos: usize,
@@ -201,7 +385,9 @@ impl<'a> JsonParser<'a> {
 
     fn parse_value(&mut self, depth: usize) -> Result<JsonValue, String> {
         if depth > MAX_JSON_DEPTH {
-            return Err(format!("JSON nesting depth exceeded maximum ({MAX_JSON_DEPTH})"));
+            return Err(format!(
+                "JSON nesting depth exceeded maximum ({MAX_JSON_DEPTH})"
+            ));
         }
         self.skip_whitespace();
         let c = self
@@ -321,7 +507,11 @@ impl<'a> JsonParser<'a> {
         let num: f64 = raw
             .parse()
             .map_err(|e| format!("invalid number '{raw}': {e}"))?;
-        Ok(JsonValue::Number(num))
+        if num.fract() == 0.0 && !decimal_matches_integer(&raw, &format!("{num:.0}")) {
+            Ok(JsonValue::InexactNumber(InexactNumber { value: num, raw }))
+        } else {
+            Ok(JsonValue::Number(num))
+        }
     }
 
     fn parse_array(&mut self, depth: usize) -> Result<JsonValue, String> {
@@ -347,12 +537,7 @@ impl<'a> JsonParser<'a> {
                     self.advance();
                     break;
                 }
-                other => {
-                    return Err(format!(
-                        "expected ',' or ']' in array, found {:?}",
-                        other
-                    ))
-                }
+                other => return Err(format!("expected ',' or ']' in array, found {:?}", other)),
             }
         }
         Ok(JsonValue::Array(items))
@@ -397,14 +582,113 @@ impl<'a> JsonParser<'a> {
                     self.advance();
                     break;
                 }
-                other => {
-                    return Err(format!(
-                        "expected ',' or '}}' in object, found {:?}",
-                        other
-                    ))
-                }
+                other => return Err(format!("expected ',' or '}}' in object, found {:?}", other)),
             }
         }
         Ok(JsonValue::Object(map))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JsonValue;
+
+    #[test]
+    fn integral_float_rounding_keeps_the_exact_decimal_token() {
+        for raw in ["9007199254740993", "1.0000000000000001", "1e-999"] {
+            let value = JsonValue::parse(raw).unwrap();
+            assert_eq!(value.to_pretty_string(0), raw);
+            assert_eq!(JsonValue::parse(&value.to_pretty_string(0)).unwrap(), value);
+        }
+
+        let rounded = JsonValue::parse("9007199254740993").unwrap();
+        assert_eq!(rounded.as_i64(), Some(9_007_199_254_740_993));
+        assert_eq!(rounded.as_f64(), Some(9_007_199_254_740_992.0));
+        assert_eq!(
+            JsonValue::parse("1.0000000000000001").unwrap().as_i64(),
+            None
+        );
+        assert_eq!(JsonValue::parse("1e-999").unwrap().as_i64(), None);
+    }
+
+    #[test]
+    fn exact_integer_decimal_and_exponent_forms_remain_integers() {
+        for raw in ["1", "1.0", "1e0", "100e-2", "1.2300e2"] {
+            let value = JsonValue::parse(raw).unwrap();
+            let expected = if raw == "1.2300e2" { 123 } else { 1 };
+            assert_eq!(value.as_i64(), Some(expected), "{raw}");
+        }
+        assert_eq!(JsonValue::parse("-0.0").unwrap().as_i64(), Some(0));
+    }
+
+    #[test]
+    fn exact_i64_boundaries_do_not_saturate() {
+        assert_eq!(
+            JsonValue::parse("9223372036854775807").unwrap().as_i64(),
+            Some(i64::MAX)
+        );
+        assert_eq!(
+            JsonValue::parse("9223372036854775808").unwrap().as_i64(),
+            None
+        );
+        assert_eq!(
+            JsonValue::parse("-9223372036854775808").unwrap().as_i64(),
+            Some(i64::MIN)
+        );
+        assert_eq!(
+            JsonValue::parse("-9223372036854775809").unwrap().as_i64(),
+            None
+        );
+        assert_eq!(
+            JsonValue::Number(9_223_372_036_854_775_808.0).as_i64(),
+            None
+        );
+        assert_eq!(
+            JsonValue::Number(-9_223_372_036_854_775_808.0).as_i64(),
+            Some(i64::MIN)
+        );
+    }
+
+    #[test]
+    fn exponent_cancellation_is_bounded_by_input_not_exponent_size() {
+        let with_trailing_zeroes = format!("1{}e-4000", "0".repeat(4000));
+        assert_eq!(
+            JsonValue::parse(&with_trailing_zeroes).unwrap().as_i64(),
+            Some(1)
+        );
+
+        let with_fractional_zeroes = format!("0.{}1e4000", "0".repeat(3999));
+        assert_eq!(
+            JsonValue::parse(&with_fractional_zeroes).unwrap().as_i64(),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn zero_extreme_exponents_and_underflow_are_distinguished() {
+        let zero = JsonValue::parse("0e-999999999999999999999999999999999999").unwrap();
+        assert_eq!(zero.as_i64(), Some(0));
+        assert_eq!(zero.as_f64(), Some(0.0));
+
+        for raw in [
+            "1e-999999999999999999999999999999999999",
+            "-1e-999999999999999999999999999999999999",
+        ] {
+            let underflow = JsonValue::parse(raw).unwrap();
+            assert_eq!(underflow.as_i64(), None);
+            assert_eq!(underflow.as_f64(), Some(0.0));
+            assert_eq!(underflow.to_pretty_string(0), raw);
+        }
+    }
+
+    #[test]
+    fn ordinary_float_metrics_keep_their_float_view_and_invalid_exponents_reject() {
+        let metric = JsonValue::parse("0.125").unwrap();
+        assert_eq!(metric.as_f64(), Some(0.125));
+        assert_eq!(metric.as_i64(), None);
+        assert_eq!(metric.to_pretty_string(0), "0.125");
+
+        assert!(JsonValue::parse("1e").is_err());
+        assert!(JsonValue::parse("-").is_err());
     }
 }
