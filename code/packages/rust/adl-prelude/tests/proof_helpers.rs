@@ -226,6 +226,22 @@ fn helper_types_match_independently_built_expected_statements() {
     )
     .expect("each helper has exactly its independently constructed statement");
     assert!(checked.goals.is_empty());
+    assert_eq!(
+        checked
+            .decls
+            .iter()
+            .map(|decl| decl.name.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            n("AdlProof.check_false_ne_true_type"),
+            n("AdlProof.check_succ_congr_type"),
+            n("AdlProof.check_nat_beq_self_type"),
+        ]
+    );
+    assert!(checked
+        .decls
+        .iter()
+        .all(|decl| matches!(decl.kind, Kind::Theorem)));
 }
 
 #[test]
@@ -298,20 +314,24 @@ fn reader_rejects_a_well_formed_file_with_a_malformed_proof() {
         Ok(_) => panic!("proofside reader accepted a malformed theorem proof"),
         Err(error) => error,
     };
-    assert!(matches!(error, PifError::Kernel(_)));
+    assert!(matches!(
+        error,
+        PifError::Kernel(lean_kernel::KernelError::TypeMismatch { .. })
+    ));
 }
 
 #[test]
 fn generator_refuses_missing_empty_and_over_limit_prefixes_without_panicking() {
-    use adl_prelude::{ProofLayerError, MAX_PROOF_IMPORTS};
+    use adl_prelude::ProofLayerError::{EmptyPrefixFile, MissingBasePrefix, TooManyImports};
+    use adl_prelude::MAX_PROOF_IMPORTS;
 
     assert_eq!(
         adl_prelude::generate_proof_helpers(&[]),
-        Err(ProofLayerError::MissingBasePrefix)
+        Err(MissingBasePrefix)
     );
     assert_eq!(
         adl_prelude::generate_proof_helpers(&[b"base", b""]),
-        Err(ProofLayerError::EmptyPrefixFile { index: 1 })
+        Err(EmptyPrefixFile { index: 1 })
     );
     let files: Vec<Vec<u8>> = (0..MAX_PROOF_IMPORTS).map(|i| vec![i as u8, 1]).collect();
     let refs: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
@@ -328,9 +348,9 @@ fn generator_refuses_missing_empty_and_over_limit_prefixes_without_panicking() {
     let refs: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
     assert_eq!(
         adl_prelude::generate_proof_helpers(&refs),
-        Err(ProofLayerError::TooManyImports {
+        Err(TooManyImports {
             count: 65,
-            maximum: 64,
+            maximum: 64
         })
     );
 }
