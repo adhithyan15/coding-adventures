@@ -1,0 +1,13 @@
+package b2_post_only_subject
+revision 0.0.0
+spec code/specs/b2_post_only.warrant
+output code/packages/rust/warrant-grammar/tests/generated/b2_post_only_evidence.rs
+seed 0x4430_3035_4232_504f
+property_cases 8
+fuzz_iterations 8
+negctl_fuzz_iterations 4
+exhaustive_budget 400000
+struct State path=b2_post_only_subject::State fields=live:bool,code:u8
+op start export=start args=u8 ret=State faults=record-change state_role=init role_inv=valid init_example=start_honest
+op advance export=advance args=State,u8 ret=(u8,State) faults=tuple1-field-flip,drop-state-update state_role=step role_inv=valid
+op marker export=marker args=u8 ret=State faults=record-change

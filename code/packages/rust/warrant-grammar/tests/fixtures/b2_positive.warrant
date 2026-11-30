@@ -1,0 +1,46 @@
+-- D005b2 positive consumer bundle: all registered points pass. It keeps a
+-- false-antecedent row and role-operation dead branches without donating them
+-- as closure witnesses. Failed and unevaluable observations live in b2_roles.
+warrant b2_positive v1
+  record State(live: Bool, code: U8)
+
+  model state_ok(s: State) -> Bool = s.live
+  model next_code(mode: Bool) -> U8 = if mode then 1u8 else 0u8
+
+  op start(cfg: U8) -> State
+  op advance(s: State, mode: Bool) -> (U8, State)
+  op marker(value: U8) -> State
+
+  labels start:
+    cfg public
+  labels advance:
+    s public
+    mode public
+  labels marker:
+    value public
+
+  bound advance:
+    heap <= 0
+
+  ensures advance:
+    result.0 == 0u8
+    result.1.code == next_code(mode)
+    state_ok(s) => state_ok(result.1)
+
+  example start_honest:
+    state_ok(start(0u8)) == true
+  example start_other_config_honest:
+    state_ok(start(2u8)) == true
+  example advance_true_antecedent_satisfied:
+    advance(State(true, 0u8), true) == (0u8, State(true, 1u8))
+  example advance_false_antecedent:
+    advance(State(false, 0u8), true) == (0u8, State(false, 1u8))
+  example advance_dead_branch:
+    if false then advance(State(true, 0u8), false) == (0u8, State(true, 0u8)) else true
+  example marker_empty_role_roster:
+    marker(7u8) == State(true, 7u8)
+  example advance_dead_branch_with_ordinary_call:
+    if false then advance(State(true, 0u8), false) == (0u8, State(true, 0u8)) else marker(1u8) == State(true, 1u8)
+
+  claim bool_identity:
+    forall flag: Bool. flag == flag
