@@ -1,8 +1,8 @@
 //! Test-only graph phase for ADL-020.3b checked-goal dependency closure.
 //!
 //! This phase starts only from a kernel-checked goal in the final Claim file. It follows the
-//! actual environment's type and declaration edges. Its first provenance stage resolves names
-//! to accepted records and verifies identity; inductive-family validation is a later stage.
+//! actual environment's type and declaration edges. Its provenance stage resolves names to
+//! accepted records, verifies identity, and validates reached inductive-family metadata.
 
 use crate::chain::Loaded;
 use crate::control::Role;
@@ -174,6 +174,132 @@ fn unique_owner(owners: &HashMap<Name, Owner>, name: &Name) -> Result<DeclRef, C
     }
 }
 
+fn count_outer_pis(
+    loaded: &Loaded,
+    ty: Expr,
+    budget: &mut ClosureBudget,
+) -> Result<usize, CheckError> {
+    let mut count = 0usize;
+    let mut current = ty;
+    loop {
+        budget.unit()?;
+        match loaded.env.store.kind(current) {
+            ExprKind::Pi(_, _, body) => {
+                count = count
+                    .checked_add(1)
+                    .ok_or_else(|| refused("constructor Pi count overflow"))?;
+                current = *body;
+            }
+            _ => return Ok(count),
+        }
+    }
+}
+
+fn validate_family(
+    loaded: &Loaded,
+    owner_name: &Name,
+    owners: &HashMap<Name, Owner>,
+    budget: &mut ClosureBudget,
+) -> Result<(), CheckError> {
+    budget.unit()?;
+    let owner_ref = unique_owner(owners, owner_name)?;
+    let (owner_accepted, owner_decl) = checked_declaration(loaded, owner_ref)?;
+    let DeclKind::Inductive(inductive) = &owner_decl.kind else {
+        return Err(refused("family owner is not an inductive declaration"));
+    };
+    if owner_accepted.kind != Kind::Inductive {
+        return Err(refused("family owner provenance is not an inductive"));
+    }
+    let file = &loaded.files[owner_ref.file_index];
+    let mut ctor_refs = Vec::new();
+    for (ordinal, ctor_name) in inductive.ctors.iter().enumerate() {
+        budget.unit()?;
+        let ctor_ref = unique_owner(owners, ctor_name)?;
+        let expected_index = owner_ref
+            .decl_index
+            .checked_add(ordinal)
+            .and_then(|index| index.checked_add(1))
+            .ok_or_else(|| refused("inductive constructor index overflow"))?;
+        if ctor_ref.file_index != owner_ref.file_index || ctor_ref.decl_index != expected_index {
+            return Err(refused(
+                "inductive family members are not co-located and ordered",
+            ));
+        }
+        let (accepted, decl) = checked_declaration(loaded, ctor_ref)?;
+        let DeclKind::Constructor(constructor) = &decl.kind else {
+            return Err(refused("inductive member is not a constructor"));
+        };
+        if accepted.kind != Kind::Constructor
+            || accepted.name != *ctor_name
+            || constructor.induct != *owner_name
+            || constructor.index != ordinal
+            || constructor.num_params != inductive.num_params
+        {
+            return Err(refused(
+                "constructor metadata disagrees with its inductive family",
+            ));
+        }
+        let pi_count = count_outer_pis(loaded, accepted.ty, budget)?;
+        let fields = pi_count
+            .checked_sub(constructor.num_params)
+            .ok_or_else(|| refused("constructor type has fewer Pi binders than parameters"))?;
+        if fields != constructor.num_fields {
+            return Err(refused(
+                "constructor field count disagrees with its checked type",
+            ));
+        }
+        ctor_refs.push((ctor_ref, constructor.num_fields));
+    }
+
+    let recursor_ref = unique_owner(owners, &inductive.rec)?;
+    let recursor_offset = inductive
+        .ctors
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| refused("inductive family index overflow"))?;
+    let expected_rec_index = owner_ref
+        .decl_index
+        .checked_add(recursor_offset)
+        .ok_or_else(|| refused("inductive family index overflow"))?;
+    if recursor_ref.file_index != owner_ref.file_index
+        || recursor_ref.decl_index != expected_rec_index
+    {
+        return Err(refused(
+            "inductive recursor is not ordered after its constructors",
+        ));
+    }
+    let (rec_accepted, rec_decl) = checked_declaration(loaded, recursor_ref)?;
+    let DeclKind::Recursor(recursor) = &rec_decl.kind else {
+        return Err(refused("inductive recursor metadata is missing"));
+    };
+    if rec_accepted.kind != Kind::Recursor
+        || rec_accepted.name != inductive.rec
+        || recursor.induct != *owner_name
+        || recursor.num_params != inductive.num_params
+        || recursor.num_indices != inductive.num_indices
+        || recursor.num_minors != inductive.ctors.len()
+        || recursor.rules.len() != ctor_refs.len()
+    {
+        return Err(refused(
+            "recursor metadata disagrees with its inductive family",
+        ));
+    }
+    for (index, ((_, fields), rule)) in ctor_refs.iter().zip(&recursor.rules).enumerate() {
+        budget.unit()?;
+        if rule.ctor != inductive.ctors[index] || rule.num_fields != *fields {
+            return Err(refused(
+                "recursor rule disagrees with its ordered constructor",
+            ));
+        }
+    }
+    if file.decls.get(expected_rec_index).is_none() {
+        return Err(refused(
+            "inductive family is truncated in loaded provenance",
+        ));
+    }
+    Ok(())
+}
+
 /// Return the final Claim-file index and the structured names reachable from one checked goal.
 pub(crate) fn reachable_names(
     loaded: &Loaded,
@@ -264,7 +390,7 @@ pub(crate) fn reachable_names(
 }
 
 /// Resolve graph names to accepted records and verify identity, preserving physical chain order.
-/// This first provenance stage does not yet establish inductive-family metadata consistency.
+/// Validate the metadata and declaration order for each reached inductive family.
 pub(crate) fn provenance_refs(
     loaded: &Loaded,
     goal: &CheckedGoal,
@@ -314,7 +440,10 @@ pub(crate) fn provenance_refs(
     }
     for reference in &refs_in_chain_order {
         budget.unit()?;
-        checked_declaration(loaded, *reference)?;
+        let (_, actual) = checked_declaration(loaded, *reference)?;
+        if let DeclKind::Inductive(_) = &actual.kind {
+            validate_family(loaded, &actual.name, &owners, budget)?;
+        }
     }
     Ok(refs_in_chain_order)
 }
@@ -575,6 +704,37 @@ mod tests {
             ),
             Err(CheckError::DependencyClosureRefused(
                 "accepted provenance differs from environment declaration"
+            ))
+        ));
+    }
+
+    #[test]
+    fn provenance_refuses_reordered_inductive_family_members() {
+        let mut fixture = fixture();
+        let checked = goal(&fixture, "closure.option").clone();
+        let mut budget = ClosureBudget::default();
+        let (final_index, reached) =
+            reachable_names(&fixture.loaded, &checked, &mut budget).unwrap();
+        let prelude = &mut fixture.loaded.files[0].decls;
+        let none = prelude
+            .iter()
+            .position(|decl| decl.name == Name::from_dotted("Option.none"))
+            .unwrap();
+        let some = prelude
+            .iter()
+            .position(|decl| decl.name == Name::from_dotted("Option.some"))
+            .unwrap();
+        prelude.swap(none, some);
+        assert!(matches!(
+            provenance_refs(
+                &fixture.loaded,
+                &checked,
+                final_index,
+                &reached,
+                &mut ClosureBudget::default()
+            ),
+            Err(CheckError::DependencyClosureRefused(
+                "inductive family members are not co-located and ordered"
             ))
         ));
     }

@@ -364,3 +364,67 @@ contract and shared vectors are
 [`HWEB35`](../../../../specs/HWEB35-http10-header-field-line-go.md) and
 [`historical-web-http10-header-field-line-v1`](../../../../specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json).
 The profile follows RFC 1945 §§2.2 and 4.2.
+
+## HWEB36 HTTP/1.0 header block
+
+The native receipt is for commit `73636a15`. The parser source SHA-256 is
+`8220fe7e95fa6d5c95450ee7847027f0bcb0659eae3da49125167556a680d499`. Pinned
+Go `BUILD`, race tests, and `go vet` passed. Package coverage was 97.1%, with
+100% coverage of the HWEB36 parser. Windows amd64 cross-compilation passed.
+This was not a native Windows run.
+
+Run the package checks with `bash -e BUILD` from the package directory and the
+pinned Go toolchain on `PATH`.
+
+The suite replays 12 positive and 24 negative canonical rows. Finite checks
+include 37,449 marker histories, all 256 value octets, 512 terminator edits,
+65,536 two-byte endings, 15 truncations, and 512 raw plus 512 constructive
+properties. Stress coverage includes 20,000 ordered fields and ownership
+checks. The two HWEB36 coverage-guided fuzz targets each ran 2,500 iterations.
+The reproducible Go/Python/oracle parity runner compared 71,021 cases. An
+independent comparison checked 185,349 inputs, with 4,260 accepted, and a
+20,000-field repeated-name case.
+
+The source-pinned proof passed in normal and optimized Python modes. Run from
+the package directory with the pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_header_block.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_header_block.py
+```
+
+The runner source SHA-256 is
+`e9488813a838057a201371700356e0cabf8ed1a0f0221afd0c785bc41898453d`. It pins
+HWEB36, HWEB35, and HWEB34 source hashes. In each Python mode, its exact Go API
+probe passed 283 checks. The bounded structural model passed 10 fixed and
+symbolic queries over four abstract event slots, with weakened controls.
+
+Its arithmetic model runs nine queries at each signed Go `int` width, 32 and
+64 bits. It encodes nonnegative `cursor`, `remaining`, and successful `Index`
+`relative` values, plus the separate negative search-miss case. The slice
+invariant is represented as `len = cursor + remaining` with carry excluded.
+Queries show that the source guard and the successful two-byte `Index` range
+contract each exclude overflow (UNSAT). The reduced inequality
+`relative + 2 > remaining` is also UNSAT. The model encodes
+`lineEnd = cursor + relative` and `nextCursor = lineEnd + 2` as separate
+bit-vector additions, then checks both carry bits, that `lineEnd` does not
+precede `cursor`, and that `nextCursor` makes progress. With both additions
+nonwrapping, substituting `len = cursor + remaining` and
+`nextCursor = cursor + relative + 2` cancels the common `cursor`. The
+`nextCursor > len` counterexample reduces to `relative + 2 > remaining`.
+
+At each width, `cursor = MaxInt - 2`, `remaining = 2`, and `relative = 0`
+produce `len = nextCursor = MaxInt` (SAT). A short-tail row is rejected by the
+source guard (UNSAT). The synthetic Index-contract-relaxed
+control removes both the source guard and the successful-Index range contract,
+then admits `cursor = MaxInt - 1`, `remaining = 1`, `relative = 0` as an
+overflow witness (SAT). These 18 fixed-width queries support the checked
+arithmetic cases and bounded relation above. The result is scoped to these
+fixed-width arithmetic models and the four-slot structural model.
+
+The full pinned Go overlay and `go vet` passed. The exact fixture-only shared
+route selected Python and Go on Linux, macOS, and Windows. HWEB36 consumes
+HWEB35 field lines, retains order and duplicates, and accepts only the complete
+block ending at its one empty CRLF line. It does not interpret fields or parse
+a body. See [HWEB36](../../../../specs/HWEB36-http10-header-block-go.md) and
+[the HWEB30 canonical byte vectors](../../../../specs/fixtures/historical-web-http10-header-block-v1/vectors.json).
