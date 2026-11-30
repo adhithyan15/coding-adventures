@@ -1435,6 +1435,7 @@ mod tests {
             .expect("the system clock is after the Unix epoch")
             .as_nanos();
         let root = trusted_temp.join(format!("vos-d194-metadata-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&root).expect("the unique fixture root must not already exist");
         let component = root.join("code/packages/rust/d171b-paired-fixture");
         let contract = root.join("code/packages/rust/d171b-paired-contract");
         std::fs::create_dir_all(&component).unwrap();
