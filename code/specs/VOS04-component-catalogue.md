@@ -1296,6 +1296,50 @@ names no `op` of the document; an `inout` state operation; a decoy claim of the 
 entry while the contract's claim has none; a document with no state-producing operation; a document the analysis
 refuses; and the production crate that is not subject.
 
+**Additive natural-pair support, VOS-D189 (before D021b).** CC11 keeps the existing conservative successor census:
+every operation already classified as returning state from state, including an `inout` operation and a type the
+shared resolver cannot classify, remains covered. D189 adds a second, narrower signature class; it does not remove
+or reclassify any existing successor as non-state.
+
+A successor is an **exact natural pair** only when the checked Warrant signature has one state input at parameter
+0, passed by value and resolving exactly to `Impl`, no other state-bearing or `inout` parameter, and a resolved
+return type that is exactly a two-element tuple `(Out, Impl)`: slot 0 is not state-bearing and slot 1 resolves
+exactly to `Impl`. Resolve aliases through the same checked type representation used by Warrant generation. Do not
+infer this shape from an operation name, a suffix such as `_out`/`_img`, a binding spelling alone, a Rust source
+scan, or the fact that a return type merely contains `Impl`. A wrapper, nested tuple, tuple of another arity,
+state in slot 0, multiple state inputs, `inout`, or unresolved type is not an exact natural pair. If such an
+operation is in the existing successor census, it stays on the legacy path and must satisfy that path or fail
+closed; it cannot borrow the natural-pair fault.
+
+The existing `build` cone and last-numeric-field requirements apply to both classes. For a legacy successor, the
+binding must continue to list `field-flip-last`. For an exact natural pair, the binding for that same operation
+must list `tuple1-field-flip-last`, and the evidence generator's existing D021a fault-eligibility check must accept
+the actual checked `(Out, Impl)` output. One fault is not a substitute for the other: CC11 does not accept
+`field-flip-last OR tuple1-field-flip-last`, and the existing legacy obligation is not weakened to accommodate a
+tuple return.
+
+For each natural-pair successor, the sabotage plan must contain an exhaustive entry for a **contract-owned**
+`any`-tier claim, identified by the same name and `claim_sha256` used by CD07, with
+`tuple1-field-flip-last attack=<that operation>`. The claim must call that operation and no other successor;
+the explicit attack selector, parsed operation binding, fault, and plan entry must agree. An implementation-owned
+claim, a matching name with a different digest, a different tier, an entry without the selector, an entry directed
+at a sibling, or a claim that calls multiple successors earns no credit. The general D021a attack-membership rule
+continues to apply to every claim that calls a bound operation.
+
+The compiled miniature `-any` fixture for D189 must use the generated writer and harness: a correct natural-pair
+operation passes its ordinary registered point, while its targeted tuple-slot-1 fault makes the exact
+contract-owned claim point fail and is accepted only at that exact positive TAP ID. Include controls for a missing
+or wrong tuple fault, wrong slot/arity/wrapper, missing or wrong attack selector, sibling-operation or
+implementation-owned claim, wrong digest/tier, and a claim that calls two successors. Keep a legacy direct-record
+successor control to show its old fault and plan still pass. This fixture verifies the checker/generator boundary;
+it does not change any contract obligation, adopter binding, descriptor, BUILD, accepted manifest, or evidence
+artifact.
+
+D189 is an additive `kind = "any"` CC11 check only. It does not establish one native invocation, state-role
+closure, initializer/configuration credit, implementation-source correspondence, or compiled/OS behavior. The
+five-adopter D021b contract rewrite and final regeneration remain separately gated on D021a and D005; the existing
+pool-any full evidence run remains reserved for that final frozen migration.
+
 **The dependencies and attributes of a contract crate, CC10 and SH19 (h) (VOS-D112).** SH19 is a lexical check
 of the crate's own text: a path dependency could supply an attribute macro (`#[evil::rewrite]`) or a foreign
 derive (`#[derive(evil::Gen)]`) that rewrites a command enum after SH19 judged it. Two closures, each fail
