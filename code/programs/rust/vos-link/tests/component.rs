@@ -1591,11 +1591,72 @@ fn m2_cc08_rejects_a_manifest_reached_through_a_symlinked_parent() {
 }
 
 #[cfg(windows)]
+fn cmd_junction_path(path: &std::path::Path) -> Result<std::path::PathBuf, &'static str> {
+    let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
+    let normalized = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\'
+        {
+            rest.to_string()
+        } else {
+            return Err("unexpected Windows namespace for cmd");
+        }
+    } else {
+        if text.starts_with(r"\\.\") || text.starts_with(r"\??\") {
+            return Err("unexpected Windows namespace for cmd");
+        }
+        text.to_string()
+    };
+    if normalized.contains('"') || normalized.chars().any(char::is_control) {
+        return Err("cmd path contains a quote or control character");
+    }
+    let bytes = normalized.as_bytes();
+    let drive_rooted =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    let unc_rooted = normalized.starts_with(r"\\")
+        && !normalized.starts_with(r"\\?\")
+        && !normalized.starts_with(r"\\.\");
+    if !drive_rooted && !unc_rooted {
+        return Err("cmd path is not a drive-rooted or UNC path");
+    }
+    Ok(std::path::PathBuf::from(normalized))
+}
+
+#[cfg(windows)]
+#[test]
+fn cmd_junction_path_normalizes_only_recognized_namespaces() {
+    use std::path::Path;
+    assert_eq!(
+        cmd_junction_path(Path::new(r"\\?\C:\temp\evidence")).unwrap(),
+        Path::new(r"C:\temp\evidence")
+    );
+    assert_eq!(
+        cmd_junction_path(Path::new(r"\\?\UNC\server\share\evidence")).unwrap(),
+        Path::new(r"\\server\share\evidence")
+    );
+    assert!(cmd_junction_path(Path::new(r"\\.\PhysicalDrive0")).is_err());
+    assert!(cmd_junction_path(Path::new(r"\\?\GLOBALROOT\Device")).is_err());
+    assert!(cmd_junction_path(Path::new(r#"C:\bad"quote"#)).is_err());
+    assert!(cmd_junction_path(Path::new("C:\\bad\npath")).is_err());
+}
+
+#[cfg(windows)]
 #[test]
 fn m2_cc08_rejects_a_manifest_reached_through_a_junction_parent() {
+    use std::os::windows::process::CommandExt as _;
     use std::process::Command;
 
-    let r = good("m2-parent-junction", PROD, "production", false);
+    let r = good(
+        "m2 parent junction & ! %VOS_JUNCTION_LINK%",
+        PROD,
+        "production",
+        false,
+    );
     let manifest = r.read(&p(PROD, "evidence/test-manifest.json"));
     let outside = r.path("outside-evidence");
     std::fs::create_dir_all(&outside).unwrap();
@@ -1603,16 +1664,31 @@ fn m2_cc08_rejects_a_manifest_reached_through_a_junction_parent() {
     std::fs::write(&external_manifest, &manifest).unwrap();
     let evidence = r.path(&p(PROD, "evidence"));
     std::fs::remove_dir_all(&evidence).unwrap();
-    let command = format!(
-        "mklink /J \"{}\" \"{}\"",
-        evidence.display(),
-        outside.display()
-    );
-    let status = Command::new("cmd").args(["/C", &command]).status().unwrap();
+    let link = cmd_junction_path(&evidence).unwrap();
+    let target = cmd_junction_path(&outside).unwrap();
+    let output = Command::new("cmd")
+        .args(["/D", "/V:OFF", "/S", "/C"])
+        .env("VOS_JUNCTION_LINK", link.as_os_str())
+        .env("VOS_JUNCTION_TARGET", target.as_os_str())
+        .raw_arg(r#""mklink /J "%VOS_JUNCTION_LINK%" "%VOS_JUNCTION_TARGET%""#)
+        .output()
+        .unwrap();
     assert!(
-        status.success(),
-        "mklink /J failed for {}",
-        evidence.display()
+        output.status.success(),
+        "mklink /J failed for {:?} -> {:?}: status={:?}, stdout={}, stderr={}",
+        link,
+        target,
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    use std::os::windows::fs::MetadataExt as _;
+    let junction_metadata = std::fs::symlink_metadata(&evidence).unwrap();
+    assert_ne!(
+        junction_metadata.file_attributes() & 0x0400,
+        0,
+        "mklink did not create a reparse-point parent: {:?}",
+        junction_metadata
     );
 
     has(&run(&r, PROD), "CC08", "manifest: unsafe path");

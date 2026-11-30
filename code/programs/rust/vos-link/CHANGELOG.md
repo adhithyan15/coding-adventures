@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **VOS-D173:** The Windows CC08 junction test passes paths through typed environment values to a fixed `cmd.exe` tail, reports creation diagnostics, and verifies the resulting reparse point. The scratch path includes shell metacharacters to exercise quoting.
+
 - Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
 
 All notable changes to this package are documented here.
