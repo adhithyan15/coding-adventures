@@ -207,6 +207,11 @@ or the default runner's bytes. A caller that must preserve a resource-owning
 state on failure may terminate without unwinding inside its hook; the runner
 does not catch or convert that termination.
 
+If writing a test result fails after test execution has begun, the runner also
+invokes an uncalled finalizer before returning the write error. It does not run
+the hook for header or plan-write errors that occur before any test body. In
+either case, a failed or partial report never reaches `finish`.
+
 The hook is a completion boundary, not a test callback: it does not add a TAP
 point, change the plan, create an expected-failure credit, or make partial
 outcomes complete. Evidence writers run only after a successful hook and a

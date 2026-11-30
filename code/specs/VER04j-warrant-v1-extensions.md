@@ -1878,7 +1878,9 @@ The numbering continues from 14.1.
     test-bootstrap behavior is unchanged. Generated adopter harnesses that
     enable D184 must be regenerated together after the Warrant source freeze;
     a producer-only change does not establish that existing generated
-    harnesses have the shutdown fix.
+    harnesses have the shutdown fix. The finalizer also runs before returning
+    a TAP result-write error after callback execution has begun, so an output
+    failure cannot bypass healthy worker retirement; `finish` remains withheld.
 
 ### 14.3 WX-E (fixed-length byte arrays across the host boundary)
 
