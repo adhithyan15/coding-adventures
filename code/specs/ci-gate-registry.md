@@ -716,10 +716,54 @@ because Actions output names cannot contain hyphens. The `run_` prefix keeps
 them distinct from the existing `needs_<lang>` toolchain flags, which
 `internal/validator.validateCIFullBuildToolchains` asserts on separately.
 
+## Native Go build-tool resolver regression (VOS-D199)
+
+The Go build tool has an OS-sensitive Cargo path and manifest resolver. A change
+to `code/programs/go/build-tool` must schedule a focused native resolver suite on
+`macos-latest` and `windows-2025`; the ordinary Linux build remains in place.
+This is a distinct gate, not a reason to run every affected Go package on every
+platform. The job key is `go-build-tool-native-resolver`, and its registry entry
+uses the exact owning package `go/programs/build-tool` plus raw changed-path
+patterns for `code/programs/go/build-tool/**`, `.github/workflows/ci.yml`,
+`code/specs/ci-gate-registry.md`, and `code/specs/data/ci-gates.json`. The normal
+package/path union and rename/deletion semantics apply. Unavailable or malformed
+change/registry inputs must select the native job or fail detection; they must
+never silently produce a false selector. Changes to unrelated Go packages do not
+select this native resolver gate.
+
+Each native leg uses Go `1.26.1`, read-only module resolution
+(`GOFLAGS=-mod=readonly`), and runs the resolver package tests from
+`code/programs/go/build-tool`:
+
+```sh
+go test -timeout=15m -count=1 ./internal/resolver -v
+```
+
+Keep the test suite's existing strict one-second assertion and its 1 MiB manifest,
+256-line entry, and 64 KiB entry limits unchanged. Give the job a finite 25-minute
+outer timeout, and retain the complete command output in the Actions job log. Pin
+the existing checkout action at `3d3c42e5aac5ba805825da76410c181273ba90b1` and
+Go setup action at `b7ad1dad31e06c5925ef5d2fc7ad053ef454303e`; use
+`contents: read`. Do not introduce a write token or a new dependency.
+
+The selected flag is `run_go_build_tool_native_resolver`. Add the native job to
+the stable CI gate's dependencies. Selector controls must cover the Go build-tool
+package, resolver source/tests, module/dependency files, CI selector/workflow paths,
+renames/deletions, and unrelated Go package changes. Rollup controls must show that
+a selected but missing, cancelled, failed, abandoned, or skipped native result
+fails; an unselected skipped job passes. This job is covered by the existing
+`CI gate`/`CI push gate` rollups rather than a dynamic required matrix label. The
+manual `full_build=true, cross_os_full=true` path remains broad validation, not a
+substitute for this focused required PR gate.
+
 ## Interaction with branch protection
 
-Skipping is safe. The `ci-gate` job already runs `if: always()` and treats a
-dependency result of `skipped` as passing:
+Skipping an unselected conditional gate is safe. The `ci-gate` job runs
+`if: always()` and treats an unselected dependency result of `skipped` as passing.
+VOS-D199 is the explicit exception: if its selector is true, its native job must
+succeed, and a skipped result is an error. The selected-state check must be based
+on the same validated `ci_jobs` result that selected the job, not on a runner or
+matrix side effect.
 
 ```bash
 case "$r" in
@@ -729,8 +773,8 @@ esac
 ```
 
 `CI gate` remains the single required pull-request context, so no branch
-protection settings change. A gated job that skips reports `skipped`, and the
-gate stays green.
+protection settings change. An unselected gated job may skip; a selected D199
+job may not.
 
 ## Relationship to the existing acceptance scripts
 
