@@ -4,9 +4,11 @@
   remain unchanged.
 - On a fixed Linux/amd64 checkout with Go 1.26.1 and `GOMAXPROCS=4`, the
   precompiled metadata-only validator test averaged 6.602s for the original
-  scanner and 2.744s for the candidate (two A-B-A-B runs). Graph-plus-steps
+  scanner and 2.744s for the candidate (two runs per variant in A-B-A-B
+  order). Graph-plus-steps
   export averaged 41.280s and 35.339s; the three-shard all-language plan
-  averaged 40.965s and 33.183s (two A-B-B-A runs per phase). All output bytes
+  averaged 40.965s and 33.184s (two runs per variant in A-B-B-A order for
+  each export phase). All output bytes
   matched: 6,140 graph packages; 6,139 step and plan packages; 14,734 plan
   edges; three shards. A separate tracked-file differential checked 20,343
   candidates, including nil results, with no differing references. Timings
