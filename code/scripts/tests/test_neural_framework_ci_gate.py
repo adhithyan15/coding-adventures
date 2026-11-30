@@ -167,6 +167,11 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             }
         )
         env["EVENT_NAME"] = "workflow_dispatch"
+        env.update(
+            ADJ_CONSUMER_REQUIRED="false",
+            BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            CONSUMER_VALIDATION_RESULT="skipped",
+        )
         cases = [
             ("true", "success", True),
             ("false", "skipped", True),
@@ -186,6 +191,61 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
                     NEURAL_FRAMEWORK_REQUIRED=required, NEURAL_FRAMEWORK_RESULT=result
                 )
                 completed = subprocess.run(  # nosec B603: fixed shell, checked-in script
+                    [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    completed.returncode == 0,
+                    accepted,
+                    completed.stdout + completed.stderr,
+                )
+
+    @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash, available on CI")
+    def test_actual_rollup_requires_selected_metadata_consumers(self) -> None:
+        script = textwrap.dedent(self.rollup.split("        run: |\n", 1)[1])
+        env = os.environ.copy()
+        env.update(
+            {
+                name: "success"
+                for name in re.findall(
+                    r"^          ([A-Z_0-9]+_RESULT):", self.rollup, re.MULTILINE
+                )
+            }
+        )
+        env.update(
+            EVENT_NAME="workflow_dispatch",
+            NEURAL_FRAMEWORK_REQUIRED="false",
+            NEURAL_FRAMEWORK_RESULT="skipped",
+        )
+        cases = (
+            ("false", "false", "skipped", True),
+            ("true", "false", "success", True),
+            ("false", "true", "success", True),
+            ("true", "true", "success", True),
+            ("true", "false", "skipped", False),
+            ("false", "true", "failure", False),
+            ("false", "false", "success", False),
+            ("true", "true", "cancelled", False),
+            ("true", "false", "", False),
+            ("", "false", "skipped", False),
+            ("false", "malformed", "skipped", False),
+        )
+        for adj_required, conformance_required, consumer_result, accepted in cases:
+            with self.subTest(
+                adj=adj_required,
+                conformance=conformance_required,
+                result=consumer_result,
+            ):
+                env.update(
+                    ADJ_CONSUMER_REQUIRED=adj_required,
+                    BUILD_TOOL_CONFORMANCE_REQUIRED=conformance_required,
+                    CONSUMER_VALIDATION_RESULT=consumer_result,
+                )
+                completed = subprocess.run(
                     [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
                     env=env,
                     capture_output=True,
