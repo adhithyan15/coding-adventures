@@ -165,10 +165,90 @@ fn explicit_int_path_and_unshipped_mode_names_remain_legacy_inputs() {
     let directory = PrivateTempDir::new();
     let expected = adl_prelude::generate(PRELUDE);
     directory.write("--int", PRELUDE);
-    directory.write("--int-additive", PRELUDE);
+    directory.write("--int-multiplicative", PRELUDE);
     directory.write("--unknown", PRELUDE);
 
-    for path in ["./--int", "--int-additive", "--unknown"] {
+    for path in ["./--int", "--int-multiplicative", "--unknown"] {
+        let output = directory.run([path]);
+        assert!(output.status.success(), "{path}: {:?}", output.stderr);
+        assert!(output.stderr.is_empty());
+        assert_eq!(output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn additive_mode_reserves_its_name_and_rejects_wrong_arities_before_opening() {
+    let directory = PrivateTempDir::new();
+    directory.write("--int-additive", PRELUDE);
+
+    for count in [0, 1, 2, 3, 5] {
+        let mut args = vec![std::ffi::OsString::from("--int-additive")];
+        args.extend((0..count).map(|index| format!("missing-{index}.pif").into()));
+        assert_usage(&directory.run(args));
+    }
+}
+
+#[test]
+fn additive_mode_reads_four_files_and_matches_the_committed_candidate() {
+    let fixture = include_bytes!("../../../../specs/data/pif/adl-int-additive.pif");
+    assert_eq!(
+        sha256_hex(fixture),
+        "2c49e1c1387167ade71a6ec9a6cc86db38e42124f7ffb0d46da6ef2be52b36ee"
+    );
+    let directory = PrivateTempDir::new();
+    let prelude = directory.write("prelude.pif", PRELUDE);
+    let core = directory.write("adl-core.pif", ADL_CORE);
+    let nat = directory.write("adl-nat.pif", ADL_NAT);
+    let int = directory.write("adl-int.pif", ADL_INT);
+
+    let output = directory.run([
+        std::ffi::OsString::from("--int-additive"),
+        prelude.into_os_string(),
+        core.into_os_string(),
+        nat.into_os_string(),
+        int.into_os_string(),
+    ]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, fixture);
+    assert_eq!(
+        output.stdout,
+        adl_prelude::generate_int_additive(&[PRELUDE, ADL_CORE, ADL_NAT, ADL_INT])
+            .unwrap()
+            .as_bytes()
+    );
+}
+
+#[test]
+fn additive_mode_reports_empty_prefix_without_panicking() {
+    let directory = PrivateTempDir::new();
+    let prelude = directory.write("prelude.pif", PRELUDE);
+    let core = directory.write("adl-core.pif", ADL_CORE);
+    let nat = directory.write("adl-nat.pif", ADL_NAT);
+    let int = directory.write("adl-int.pif", b"");
+    let output = directory.run([
+        std::ffi::OsString::from("--int-additive"),
+        prelude.into_os_string(),
+        core.into_os_string(),
+        nat.into_os_string(),
+        int.into_os_string(),
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap().trim(),
+        "Int additive prefix files must be nonempty"
+    );
+}
+
+#[test]
+fn explicit_additive_path_and_unshipped_mode_remain_legacy_inputs() {
+    let directory = PrivateTempDir::new();
+    let expected = adl_prelude::generate(PRELUDE);
+    directory.write("--int-additive", PRELUDE);
+    directory.write("--int-multiplicative", PRELUDE);
+
+    for path in ["./--int-additive", "--int-multiplicative"] {
         let output = directory.run([path]);
         assert!(output.status.success(), "{path}: {:?}", output.stderr);
         assert!(output.stderr.is_empty());

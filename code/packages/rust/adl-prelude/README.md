@@ -13,26 +13,28 @@ committed `adl-int.pif` candidate is the exact three-file B3 output and has a
 byte-for-byte regeneration test. It does not claim universal
 `Adl.Int.beq_spec` reflection.
 
-The complete additive candidate is available in memory from
-`generate_int_additive`, which takes exactly four ordered B4 byte slices and
-emits the definitions for `Adl.Int.subNatNat`, `Adl.Int.neg`, `Adl.Int.add`,
-and `Adl.Int.sub`, together with their twelve immediate equations. The D/neg
-builders first existed as the private, test-only A1 preparation; A2 enables
-those same builders and adds addition and subtraction. Tests independently
-check all equations with the reader and kernel. No stable additive PIF fixture
-or CLI mode is published by this producer stage; publication waits until the
-exact B4 members are integrated and the checks pass against them.
+The additive layer is available from `generate_int_additive`, which takes
+exactly four ordered B4 byte slices and emits the definitions for
+`Adl.Int.subNatNat`, `Adl.Int.neg`, `Adl.Int.add`, and `Adl.Int.sub`, together
+with their twelve immediate equations. The committed
+`adl-int-additive.pif` fixture is the exact output for the ordered prelude,
+core, Nat, and Int files. The CLI's `--int-additive` mode takes those four
+files in that order; tests check byte-for-byte output and validate the layer
+with the reader and kernel. These constructor equations do not claim universal
+`Adl.Int.beq_spec` reflection.
 
 Each generator accepts the exact bytes of the preceding prefix files and hashes
 them into ordered imports. The repository CLI retains its one-path mode for
-`adl.core`; `--nat` takes the PIF prelude and `adl-core.pif`, while `--int`
-takes the prelude, core, and Nat files. The fixtures are checked in at
+`adl.core`; `--nat` takes the PIF prelude and `adl-core.pif`, `--int` takes the
+prelude, core, and Nat files, and `--int-additive` takes the prelude, core,
+Nat, and Int files. The fixtures are checked in at
 `code/specs/data/pif/`; integration tests check exact regeneration, ordered
 imports, kernel acceptance, and printer round trips.
-The exact bare `--nat` token with no prefix files returns usage, even when a
-valid PIF file named `--nat` is in the current directory. Use `./--nat` to keep
-that file available through the one-path mode. Use `./--int` to address a file
-literally named `--int`; unknown mode names remain ordinary filenames.
+The exact bare shipped mode tokens `--nat`, `--int`, and `--int-additive`
+return usage when their required prefix arguments are missing, even if a valid
+PIF file with that name is in the current directory. Use `./--nat`, `./--int`,
+or `./--int-additive` to address files literally named after those modes;
+unknown and unshipped future mode names remain ordinary filenames.
 
 Run the package tests from `code/packages/rust` with:
 
@@ -41,6 +43,7 @@ cargo test -p adl-prelude
 cargo run -q -p adl-prelude -- ../../specs/data/pif/prelude.pif > ../../specs/data/pif/adl-core.pif
 cargo run -q -p adl-prelude -- --nat ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif > ../../specs/data/pif/adl-nat.pif
 cargo run -q -p adl-prelude -- --int ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif > ../../specs/data/pif/adl-int.pif
+cargo run -q -p adl-prelude -- --int-additive ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif ../../specs/data/pif/adl-int.pif > ../../specs/data/pif/adl-int-additive.pif
 ```
 
 The full ADL core helper list remains pending; the constructor equations do not
