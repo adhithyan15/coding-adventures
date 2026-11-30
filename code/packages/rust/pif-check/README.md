@@ -138,7 +138,11 @@ for its scope and remaining certificate requirements.
 The test-only `dependency_closure_fixture` module builds a real prelude/library/proof/claim
 chain for the reviewed closure-diagnostic acceptance tests. The graph traversal in
 `dependency_closure` is also under `cfg(test)` and walks a kernel-checked goal's declaration
-dependencies. Provenance, family checks, summaries, and CLI/report exposure remain later stages.
+dependencies. Its next test-only stage resolves reached structured names to unique accepted
+file/declaration references, checks full names, seven-way kinds, and same-store type handles
+against the kernel environment, and charges a bounded scan of every provenance row. This is
+file-origin resolution only; inductive-family checks, summaries, and CLI/report exposure remain
+later stages.
 The public `CheckError` enum includes `DependencyClosureRefused`, but there is no production
 closure computation, command, report field, or certificate behavior. See
 [the VER33d specification](../../../specs/VER33d-adl-020-3b-dependency-closure-diagnostic.md)
