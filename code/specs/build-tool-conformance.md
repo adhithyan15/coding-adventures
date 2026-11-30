@@ -1912,9 +1912,11 @@ results MUST NOT echo raw Git URLs, registry names, versions, or refs.
 
 The authority-free `cargo_manifest_snapshot` operation above remains a pure
 transformation of supplied bytes. The full resolver has a separate host
-boundary: before normal graph expansion, package-name lookup, or traversal of
+boundary: after its existing `checkMosaicNameCollisions(packages)` guard, and
+before normal graph expansion, language package-name lookup, or traversal of
 unrelated test-trigger paths, it MUST admit each selected Rust/WASM manifest
-that supplies test-trigger data. Admission uses the existing bounded file
+that supplies test-trigger data. The Mosaic-name collision guard retains its
+current precedence over Cargo errors. Admission uses the existing bounded file
 reader: reject non-regular files, open and verify that the opened object is the
 same file checked by the metadata guard, and read at most the 1 MiB limit plus
 one detection byte. A symlink or a file that grows past the cap is refused
@@ -1923,14 +1925,33 @@ before its content is used for identity or dependency discovery.
 One resolver invocation reads each admitted Cargo path at most once. It
 derives the package-name identity, normal/build link projection, and strict
 test-trigger projection from the same captured bytes; parsers for different
-roles may apply their existing role-specific rules to that immutable snapshot.
+roles apply their existing role-specific rules to that immutable snapshot.
 The resolver may retain compact parsed facts for the duration of the call, but
 MUST NOT retain a full large manifest for every package when only leaf values
 are needed, key reusable facts by package name alone, or reuse them across
 top-level resolver calls. A later call observes the current file contents.
-Known-only dependencies remain distinct from selected roots, and following a
-closure-only crate never causes its development dependencies to become graph
-edges or causes its own test triggers to be followed.
+The selected roots are processed in caller order, so the first selected-root
+refusal is deterministic and does not depend on Go map iteration. Known-only
+dependencies remain distinct from selected roots: invalid development or
+patch trigger data on a known-only package MUST NOT veto a filtered run that
+does not select that package. A selected Mosaic package uses its existing
+Mosaic trigger-table roles, not the Rust/WASM role. Following a closure-only
+crate never causes its development dependencies to become graph edges or
+causes its own test triggers to be followed.
+
+The root-screening and closure readers intentionally have different accepted
+shapes. For example, the `rust_root` screen accepts an established one-level
+`[dependencies.<name>]` link sub-table that the `crate_closure` profile
+refuses. Sharing one captured byte snapshot MUST preserve that distinction:
+the root's screen/link facts can be accepted while a closure-specific error is
+retained for later. Such an error is raised only if traversal actually reaches
+the crate whose closure projection is invalid. Closure facts may be parsed
+lazily when traversal needs them, or represented by a compact projection or
+deferred error derived earlier from the snapshot. The resolver MUST NOT
+eagerly apply closure-mode refusal to every selected root or reopen the
+manifest when a closure reaches it. Likewise, a missing selected-root
+manifest keeps the existing `found=false` result, while a missing manifest
+reached as a required linked crate remains an error.
 
 If strict admission refuses a selected manifest, the resolver returns the
 existing stable, bounded, source-attributed refusal for that manifest without
@@ -1958,8 +1979,12 @@ package-name probe consumes it, and that the same captured bytes supply all
 accepted projections. It also keeps the existing one-second test limit and
 setup exclusion, covers the exact accepted boundaries and their first
 refusals, valid link-only and trigger-only dependencies, Mosaic and known-only
-selection, file/path guards, cycle/configuration refusals, and observes a
-fresh read on a later call. A bounded injected reader or equivalent structural
+selection, the accepted-root/refused-reached-closure shape above, ignored
+invalid trigger data on a filtered known-only package, Mosaic-collision before
+bad-Cargo precedence, and missing-selected (`found=false`) versus
+missing-linked refusal. It also covers file/path guards, cycle/configuration
+refusals, and observes a fresh read on a later call. A bounded injected reader
+or equivalent structural
 test may establish read count and ordering; a timing-only substitute is not
 sufficient. Linux allocation profiles are diagnostic comparisons under the
 same source, input, and toolchain, not replacements for the unchanged native
