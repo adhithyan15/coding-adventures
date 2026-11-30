@@ -2,6 +2,22 @@
 
 All notable changes to this package are documented here.
 
+### Added / Changed (VOS-028c3e-2, VOS-D149 and D152; VOS30 section 9.12.1)
+
+- `results::compare_verify` applies the pre-registered wall-boundary rule to full verification:
+  wall/conflict-cap races, non-live UNSAT flips, and wall/killed flips produce separately reported
+  boundary notes; structural identity and wall-time checks remain in force. Live UNSAT rows still
+  fail closed, including the decision-specific route-green rule for B5 and D5.
+- `check --full` and `decision-diff` print boundary notes as a not-findings section. Only the
+  joined verify applies the fixed more-than-5% ceiling; `sign` reuses that same joined comparison.
+- Synthetic comparison tests cover both directions of each tolerated flip, retained checks,
+  strict ceiling boundaries, liveness, and always-finding verdict pairs.
+- **Producer version 0.3.0** is the explicit allowlist marker for recordings made under the amended
+  rule. The shared eligibility gate refuses older or merged recording files and permanently
+  refuses superseded run 45486250172, including zero-padded run ids. It runs before `check --full`
+  starts a solver and before joined `decision-diff` / `sign` comparisons; plain `check` remains
+  strict and compatible with historical files.
+
 ## [0.2.0] - Unreleased
 
 ### Added / Changed (VOS-028c3c-3b-1c, VOS-D142 and VOS-D143; VOS30 sections 8.6, 9.12 and 9.12.1)
