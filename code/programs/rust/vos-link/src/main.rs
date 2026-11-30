@@ -7,6 +7,7 @@
 //! vos-link check-component <crate-dir> [--root <repo-root>]
 //! vos-link gen-contract <crate-dir> [--root <repo-root>]
 //! vos-link check-contract <crate-dir> [--root <repo-root>]
+//! vos-link clear-evidence <crate-dir> [--root <repo-root>]
 //! vos-link check-publish [--root <repo-root>]
 //! ```
 //!
@@ -16,11 +17,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use vos_link::{
-    check_component, check_contract, check_doc, check_publish, gen_build, gen_contract, gen_doc,
-    NoVerdict, Outcome,
+    check_component, check_contract, check_doc, check_publish, clear_evidence, gen_build,
+    gen_contract, gen_doc, NoVerdict, Outcome,
 };
 
-const USAGE: &str = "usage: vos-link (gen-doc | check-doc | gen-build | check-component | gen-contract | check-contract) <crate-dir> [--root <repo-root>]
+const USAGE: &str = "usage: vos-link (gen-doc | check-doc | gen-build | check-component | gen-contract | check-contract | clear-evidence) <crate-dir> [--root <repo-root>]
        vos-link check-publish [--root <repo-root>]";
 
 struct Args {
@@ -41,6 +42,7 @@ fn parse_args(args: &[String]) -> Result<Args, NoVerdict> {
             | "check-component"
             | "gen-contract"
             | "check-contract"
+            | "clear-evidence"
             | "check-publish"
     ) {
         return Err(NoVerdict::new(format!(
@@ -128,6 +130,7 @@ fn run(args: &[String]) -> Result<ExitCode, NoVerdict> {
         "check-component" => check_component(&dir, a.root.as_deref())?,
         "gen-contract" => gen_contract(&dir, a.root.as_deref())?,
         "check-contract" => check_contract(&dir, a.root.as_deref())?,
+        "clear-evidence" => clear_evidence(&dir, a.root.as_deref())?,
         _ => check_doc(&dir, a.root.as_deref())?,
     };
     finish(&a.command, &outcome)
