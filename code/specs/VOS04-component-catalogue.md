@@ -1202,6 +1202,38 @@ overflow fixture must keep its child alive after flushing excess output so the
 existing supervisor, rather than fixture self-exit, terminates it within the
 unchanged test and cleanup bounds.
 
+**D174 unit-test host scope (VOS-D205).** Exact-generated tests that launch and
+supervise a child run only on native Linux and Windows, matching the supported
+supervisor platforms. On Darwin, mark only those process-supervision integration
+tests as not applicable; keep parser, configuration, and other platform-independent
+exact-mode tests running. Include an explicit unsupported-host refusal test so a
+host outside the supported set cannot silently pass as a supervised run. The raw
+capture-path integration test must create its scratch tree beneath a canonical
+private directory accepted by the existing no-link/reparse policy; do not relax
+that policy to accept `/var` or another noncanonical temp ancestor. Preserve
+Darwin's existing BUILD command sequence and generic `warrant_negctl.py` tests.
+
+**Immutable reference for manifest unit tests (VOS-D206).** Pure manifest and
+positive-roster tests must read a test-only reference emitted by the real Warrant
+writer from pinned fixture source, spec, and bindings. Record the reference's
+provenance and file digest, and assert its source/spec pins against those fixture
+inputs. The reference is only a parser/roster test input, never accepted package
+evidence. Do not derive or synthesize manifest rows, mutate the shared package
+manifest for these tests, or make their result depend on a preceding BUILD. Tests
+that exercise BUILD acceptance must still require its fresh live manifest and
+reject a missing one; a refusal before harness launch is an error, not a skip.
+
+**Bounded Windows PATH refusal diagnostic (VOS-D207).** When the existing runner
+environment validator refuses a Cargo-added Windows `PATH` entry, report only
+the variable name, that entry's ordinal, bounded escaped path text (or bounded
+prefix/suffix with byte length and SHA-256 when truncated), and the existing
+target-containment, pinned-runtime, and reparse/validity classifications. Emit
+this diagnostic only on the existing refusal path. Preserve the same PATH
+comparison, path predicates, refusal, and no-permit behavior; do not add any
+allowlist entry or print other environment values. A native Windows run is
+required to identify the actual entry, and any later policy decision requires
+separate evidence and review.
+
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
 only; it is not VOS target evidence or Windows runtime validation. The generic
