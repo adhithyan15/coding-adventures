@@ -4881,7 +4881,7 @@ fn generate_evidence_harness_with_tables_checked(
     let mut suite = String::new();
     if mixed_monitors {
         suite.push_str(
-            "pub fn build_suite(fault: Fault) -> Suite {\n    let mixed_filter = std::env::var(\"WARRANT_EVIDENCE_FILTER\").ok();\n    let mixed_allowed = fault == Fault::None\n        && std::env::var_os(\"WARRANT_EVIDENCE_FAULT\").is_none()\n        && mixed_filter.is_none()\n        && std::env::var_os(\"WARRANT_EVIDENCE_ATTACK\").is_none();\n    mixed_run_start(mixed_allowed, mixed_filter);\n    let mut suite = Suite::new();\n",
+            "pub fn build_suite(fault: Fault) -> Suite {\n    let mixed_filter = std::env::var(\"WARRANT_EVIDENCE_FILTER\").ok();\n    let mixed_allowed = fault == Fault::None\n        && std::env::var_os(\"WARRANT_EVIDENCE_FAULT\").is_none()\n        && mixed_filter.is_none()\n        && std::env::var_os(\"WARRANT_EVIDENCE_ATTACK\").is_none();\n    let mixed_ticket = mixed_run_start(mixed_allowed, mixed_filter);\n    let mut suite = Suite::new();\n",
         );
     } else {
         suite.push_str(
@@ -5155,6 +5155,9 @@ fn generate_evidence_harness_with_tables_checked(
                 );
             }
         }
+    }
+    if mixed_monitors {
+        suite.push_str("    mixed_run_finish(mixed_ticket);\n");
     }
     suite.push_str("    suite\n}\n");
 

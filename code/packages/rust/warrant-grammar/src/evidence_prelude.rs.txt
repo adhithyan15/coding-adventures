@@ -1648,12 +1648,14 @@ struct MixedRegistration {
     operations: Vec<String>,
     started: bool,
     finalized: bool,
-    verdict: Option<Verdict>,
+    passed: Option<bool>,
 }
 
 #[derive(Default)]
 struct MixedPublication {
     ticket: Option<u64>,
+    source_sha256: String,
+    registration_complete: bool,
     allowed: bool,
     poisoned: bool,
     publishing: bool,
@@ -1665,6 +1667,7 @@ thread_local! {
     static MIXED_TEST: std::cell::RefCell<Option<MixedTestStats>> = const { std::cell::RefCell::new(None) };
     static MIXED_BUILD_TICKET: Cell<u64> = const { Cell::new(0) };
     static MIXED_BUILD_FILTER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static MIXED_BUILD_SOURCE_SHA256: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static MIXED_CASE_FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -1674,6 +1677,8 @@ static MIXED_OVERFLOW: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 static MIXED_NEXT_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static MIXED_PUBLICATION: Mutex<MixedPublication> = Mutex::new(MixedPublication {
     ticket: None,
+    source_sha256: String::new(),
+    registration_complete: false,
     allowed: false,
     poisoned: false,
     publishing: false,
@@ -1706,6 +1711,11 @@ pub fn mixed_test_publication_lock_busy() -> bool {
     )
 }
 
+#[cfg(test)]
+pub fn mixed_test_begin_unfinished_registration_window() {
+    let _ticket = mixed_run_start(true, None);
+}
+
 fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
     let ticket = match MIXED_NEXT_TICKET.try_update(
         std::sync::atomic::Ordering::SeqCst,
@@ -1718,6 +1728,9 @@ fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
             return 0;
         }
     };
+    let source_sha256 = MIXED_BUILD_SOURCE_SHA256.with(|digest| {
+        std::mem::take(&mut *digest.borrow_mut())
+    });
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     // Outcome carries no run token, so a later same-ID run cannot be
     // distinguished from stale outcomes after the first publication.
@@ -1734,6 +1747,8 @@ fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
         MIXED_OVERFLOW.store(false, std::sync::atomic::Ordering::SeqCst);
         *publication = MixedPublication {
             ticket: Some(ticket),
+            source_sha256,
+            registration_complete: false,
             allowed,
             poisoned: false,
             publishing: false,
@@ -1750,6 +1765,22 @@ fn mixed_run_start(allowed: bool, filter: Option<String>) -> u64 {
     ticket
 }
 
+fn mixed_run_finish(ticket: u64) {
+    let mut publication = lock_or_recover(&MIXED_PUBLICATION);
+    if publication.ticket == Some(ticket)
+        && !publication.consumed
+        && !publication.publishing
+    {
+        publication.registration_complete = true;
+    } else {
+        publication.poisoned = true;
+    }
+}
+
+fn mixed_set_source_digest_for_next_suite(digest: &str) {
+    MIXED_BUILD_SOURCE_SHA256.with(|slot| *slot.borrow_mut() = digest.to_string());
+}
+
 fn mixed_register_test(
     ticket: u64,
     id: &str,
@@ -1757,7 +1788,11 @@ fn mixed_register_test(
     operations: &[String],
 ) -> Option<MutexGuard<'static, MixedPublication>> {
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
-    if publication.ticket != Some(ticket) || publication.consumed || publication.publishing {
+    if publication.ticket != Some(ticket)
+        || publication.consumed
+        || publication.publishing
+        || publication.registration_complete
+    {
         publication.poisoned = true;
         return None;
     }
@@ -1772,7 +1807,7 @@ fn mixed_register_test(
             operations: operations.to_vec(),
             started: false,
             finalized: false,
-            verdict: None,
+            passed: None,
         },
     );
     Some(publication)
@@ -1791,6 +1826,7 @@ fn mixed_begin_test(
         entry.positive && !entry.started && !entry.finalized && entry.operations == operations
     });
     let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
         && !publication.consumed
         && !publication.publishing
         && registration_valid;
@@ -1831,6 +1867,7 @@ fn mixed_begin_test(
 fn mixed_begin_nonpositive(ticket: u64, id: &str, clean_at_execution: bool) -> bool {
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
         && !publication.consumed
         && !publication.publishing
         && publication.registered.get(id).is_some_and(|registration| {
@@ -1848,7 +1885,7 @@ fn mixed_begin_nonpositive(ticket: u64, id: &str, clean_at_execution: bool) -> b
     }
 }
 
-fn mixed_end_test(ticket: u64, id: &str, positive: bool, verdict: Verdict) {
+fn mixed_end_test(ticket: u64, id: &str, positive: bool, passed: bool) {
     let finished = if positive {
         MIXED_TEST.with(|current| current.borrow_mut().take())
     } else {
@@ -1859,6 +1896,7 @@ fn mixed_end_test(ticket: u64, id: &str, positive: bool, verdict: Verdict) {
         registration.positive == positive && registration.started && !registration.finalized
     });
     let valid = publication.ticket == Some(ticket)
+        && publication.registration_complete
         && !publication.consumed
         && !publication.publishing
         && !publication.poisoned
@@ -1879,23 +1917,23 @@ fn mixed_end_test(ticket: u64, id: &str, positive: bool, verdict: Verdict) {
     }
     let registration = publication.registered.get_mut(id).unwrap();
     registration.finalized = true;
-    registration.verdict = Some(verdict);
+    registration.passed = Some(passed);
 }
 
 struct MixedTestFinalizer {
     ticket: u64,
     id: String,
     positive: bool,
-    verdict: Option<Verdict>,
+    passed: Option<bool>,
 }
 
 impl Drop for MixedTestFinalizer {
     fn drop(&mut self) {
-        let verdict = self
-            .verdict
+        let passed = self
+            .passed
             .take()
-            .unwrap_or_else(|| Verdict::fail("panic", "the test panicked"));
-        mixed_end_test(self.ticket, &self.id, self.positive, verdict);
+            .unwrap_or(false);
+        mixed_end_test(self.ticket, &self.id, self.positive, passed);
     }
 }
 
@@ -4038,7 +4076,9 @@ static META: Mutex<Vec<Meta>> = Mutex::new(Vec::new());
 static STATS: Mutex<BTreeMap<String, (Stats, String)>> = Mutex::new(BTreeMap::new());
 /// SHA-256 of the crate source the target was built against (`run_main`'s
 /// argument), recorded so a checker can detect a manifest older than the source.
+//@if obs_legacy
 static SOURCE_SHA256: Mutex<String> = Mutex::new(String::new());
+//@endif
 
 //@if driver
 // ----- WX-F driver obligations (VER04k 3.5) -----------------------------------
@@ -4191,10 +4231,10 @@ fn reg(
             ticket: mixed_ticket,
             id: id.clone(),
             positive: mixed_enabled,
-            verdict: None,
+            passed: None,
         };
         if !mixed_started {
-            return Verdict::fail("evidence-provenance", "callback is outside its registered suite window");
+            return Verdict::fail("corpus-mismatch", "callback is outside its registered suite window");
         }
 //@endif
 //@if obs
@@ -4208,7 +4248,7 @@ fn reg(
 //@endif
         lock_or_recover(&STATS).insert(id.clone(), (stats, note));
 //@if mixed
-        _mixed_finalizer.verdict = Some(verdict.clone());
+        _mixed_finalizer.passed = Some(matches!(&verdict, Verdict::Pass));
 //@endif
         verdict
     });
@@ -4244,11 +4284,11 @@ fn write_manifest(outcomes: &[Outcome]) {
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     let outcomes_match = {
         let mut by_id = BTreeMap::new();
-        outcomes.iter().all(|outcome| by_id.insert(outcome.id.clone(), &outcome.verdict).is_none())
+        outcomes.iter().all(|outcome| by_id.insert(outcome.id.clone(), outcome.passed()).is_none())
             && by_id.len() == publication.registered.len()
             && publication.registered.iter().all(|(id, registration)| {
                 registration.finalized
-                    && registration.verdict.as_ref() == by_id.get(id).copied()
+                    && registration.passed == by_id.get(id).copied()
             })
     };
     let mixed_stats = lock_or_recover(&MIXED_STATS).clone();
@@ -4266,6 +4306,9 @@ fn write_manifest(outcomes: &[Outcome]) {
             })
     });
     let valid_publication = publication.ticket.is_some()
+        && publication.registration_complete
+        && !publication.registered.is_empty()
+        && publication.registered.values().any(|registration| registration.positive)
         && publication.allowed
         && !publication.poisoned
         && !publication.consumed
@@ -4439,7 +4482,12 @@ fn write_manifest(outcomes: &[Outcome]) {
         ("module", Json::str(MODULE)),
         ("spec", Json::str(SPEC_PATH)),
         ("spec_sha256", Json::str(SPEC_SHA256)),
+//@if mixed
+        ("source_sha256", Json::Str(publication.source_sha256.clone())),
+//@endif
+//@if obs_legacy
         ("source_sha256", Json::Str(lock_or_recover(&SOURCE_SHA256).clone())),
+//@endif
         ("evidence_seed", Json::Str(EVIDENCE_SEED.to_string())),
         ("tests", Json::Arr(tests)),
     ]);
@@ -4586,6 +4634,16 @@ pub fn require_tests(count: usize, filter: Option<&str>) -> Result<(), String> {
 /// by `manifest::frame_sources`, goes into the manifest as `source_sha256`, the
 /// same definition the proof and bench manifests and the checker use.
 pub fn run_main(src_dir: &std::path::Path) -> i32 {
+//@if mixed
+    let source_sha256 = match manifest::source_tree_framing(src_dir) {
+        Ok(framed) => sha256_hex(&framed),
+        Err(e) => {
+            eprintln!("cannot bind evidence to {}: {e}", src_dir.display());
+            return 2;
+        }
+    };
+//@endif
+//@if obs_legacy
     match manifest::source_tree_framing(src_dir) {
         Ok(framed) => *lock_or_recover(&SOURCE_SHA256) = sha256_hex(&framed),
         Err(e) => {
@@ -4593,6 +4651,7 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
+//@endif
     std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
@@ -4603,6 +4662,9 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     };
+//@if mixed
+    mixed_set_source_digest_for_next_suite(&source_sha256);
+//@endif
     let suite = build_suite(fault);
     let registered = lock_or_recover(&META).len();
     if let Err(msg) = require_tests(registered, filter_var.as_deref()) {
