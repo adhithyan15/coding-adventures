@@ -389,6 +389,8 @@ var (
 	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
 	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
 	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
+	tlsP256FieldMulCasesPath            = "code/specs/data/tls-p256-field-mul/cases.json"
+	tlsP256FieldMulOraclePath           = "code/specs/data/tls-p256-field-mul/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -768,12 +770,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTlsLimbArithmeticInput,
 		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
 	},
-	// F04c's separate Rust field package replays the independent F04b corpus.
+	// F04c/F04f's separate Rust field package replays the independent F04b/F04e corpora.
 	{
 		name: "rust/tls-p256-field", language: "rust",
-		inputs:  "the pinned P-256 field cases and independent Python oracle",
+		inputs:  "the pinned P-256 add/subtract and multiply cases and independent Python oracles",
 		matches: isTlsP256FieldInput,
-		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath},
+		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -2548,7 +2550,8 @@ func isTlsLimbArithmeticInput(changed string) bool {
 }
 
 func isTlsP256FieldInput(changed string) bool {
-	return changed == tlsP256FieldCasesPath || changed == tlsP256FieldOraclePath
+	return changed == tlsP256FieldCasesPath || changed == tlsP256FieldOraclePath ||
+		changed == tlsP256FieldMulCasesPath || changed == tlsP256FieldMulOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2746,7 +2749,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
-		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath}
+		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath}
 	case "rust/pif-prelude":
 		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":
