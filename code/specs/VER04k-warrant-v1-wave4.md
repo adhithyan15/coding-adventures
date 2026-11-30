@@ -1747,6 +1747,14 @@ Two adapter rules carry the soundness of the design:
   These fields do not change source counts, strength, E15/E0, or any other
   assurance entitlement.
 
+  A role-bearing report also includes exactly one top-level `state_role_context`
+  object with `spec_sha256`, `source_sha256`, and `bindings_sha256`. These are
+  SHA-256 digests of the exact Warrant specification bytes, native source-tree
+  frame, and raw UTF-8 `evidence.bindings` bytes, respectively. The checker
+  derives the object from the files and test-manifest pins and requires exact
+  equality; it cannot be supplied as an independent assertion. A report with no
+  checked by-value roles omits `state_role_context` along with both role arrays.
+
   **Positive-run telemetry.** For this mixed profile, each fault-free positive
   registered `example`, `table`, `exhaustive`, `property`, `fuzz`, and synthetic
   `post` or `output-bound` test row MUST carry a source-derived
