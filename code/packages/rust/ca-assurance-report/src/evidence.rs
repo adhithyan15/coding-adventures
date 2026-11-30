@@ -481,6 +481,12 @@ fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, Evi
                 &facts.sha256,
             )
             .map_err(|e| EvidenceError(format!("checked by-value roles: {e}")))?;
+            if plan.roles.len() > crate::report::MAX_REPORT_LIST {
+                return err(format!(
+                    "checked by-value role count exceeds the {}-row report limit",
+                    crate::report::MAX_REPORT_LIST
+                ));
+            }
             facts.state_roles = Some(plan);
         }
     }
@@ -4283,6 +4289,12 @@ mod state_role_validation_tests {
                 .is_err()
         );
 
+        let missing = BTreeMap::from([(test.id.clone(), None)]);
+        assert!(
+            check_state_role_observations(&spec, std::slice::from_ref(&test), &missing, false)
+                .is_err()
+        );
+
         let mut contradicted = step_observation(&test.id);
         contradicted.closure_violated = Some(1);
         contradicted.closure_satisfied = Some(0);
@@ -4295,6 +4307,51 @@ mod state_role_validation_tests {
             "model",
         );
         assert_eq!(summary.closure.as_deref(), Some("open"));
+
+        let passing_test = test_entry("step_ok", "pass");
+        let failing_test = test_entry("step_bad", "fail");
+        let spec_with_two_examples = SpecFacts {
+            examples: vec![
+                ("step_ok".into(), "advance".into()),
+                ("step_bad".into(), "advance".into()),
+            ],
+            example_operations: vec![
+                ("step_ok".into(), vec!["advance".into()]),
+                ("step_bad".into(), vec!["advance".into()]),
+            ],
+            ..spec
+        };
+        let mut bad_row = step_observation(&failing_test.id);
+        bad_row.closure_satisfied = Some(0);
+        bad_row.closure_violated = Some(1);
+        bad_row.true_antecedent_satisfied = Some(0);
+        let summary = derive_state_role_summary(
+            &role,
+            &[passing_test.clone(), failing_test.clone()],
+            &BTreeMap::from([
+                (
+                    passing_test.id.clone(),
+                    vec![step_observation(&passing_test.id)],
+                ),
+                (failing_test.id.clone(), vec![bad_row]),
+            ]),
+            "model",
+        );
+        assert_eq!(summary.closure.as_deref(), Some("open"));
+
+        let mut nonpositive = test_entry("step_ok", "pass");
+        nonpositive.kind = "negctl".into();
+        let invalid = BTreeMap::from([(
+            nonpositive.id.clone(),
+            Some(vec![step_observation(&nonpositive.id)]),
+        )]);
+        assert!(check_state_role_observations(
+            &spec_with_two_examples,
+            &[nonpositive],
+            &invalid,
+            false
+        )
+        .is_err());
     }
 
     #[test]
@@ -4356,5 +4413,58 @@ mod state_role_validation_tests {
             "model",
         );
         assert_eq!(summary.init.as_deref(), Some("not-stated"));
+    }
+
+    #[test]
+    fn load_spec_derives_roles_from_the_exact_raw_binding_bytes() {
+        const SPEC: &str = r#"warrant role_demo v1
+  record State(flag: Bool)
+  model invariant(s: State) -> Bool = s.flag == true
+  op make(config: Option<Bool>) -> State
+  labels make:
+    config public
+  op step(pre: State, input: Bool) -> (Bool, State)
+  labels step:
+    pre public
+    input public
+  ensures step:
+    invariant(pre) => invariant(result.1)
+  example initial_witness:
+    invariant(make(Some(true))) == true
+"#;
+        let bindings = r#"package role_demo
+revision 0.0.0
+spec code/specs/role_demo.warrant
+output code/packages/rust/role_demo/tests/generated/role_demo.rs
+seed 1
+property_cases 1
+fuzz_iterations 1
+negctl_fuzz_iterations 1
+op make export=make faults=bad state_role=init role_inv=invariant init_example=initial_witness
+op step export=step faults=bad state_role=step role_inv=invariant
+"#;
+        let path = std::env::temp_dir().join(format!(
+            "ca-assurance-report-role-source-{}.warrant",
+            std::process::id()
+        ));
+        std::fs::write(&path, SPEC).unwrap();
+        let spec = load_spec(&path, Some(bindings.as_bytes())).unwrap();
+        let _ = std::fs::remove_file(path);
+
+        let plan = spec.state_roles.as_ref().unwrap();
+        assert_eq!(plan.spec_sha256, sha256_hex(SPEC.as_bytes()));
+        assert_eq!(plan.bindings_sha256, sha256_hex(bindings.as_bytes()));
+        assert_eq!(
+            plan.roles
+                .iter()
+                .map(|role| role.op.as_str())
+                .collect::<Vec<_>>(),
+            vec!["make", "step"]
+        );
+        assert_eq!(plan.roles[1].closure.as_ref().unwrap().row, 1);
+        assert_eq!(
+            plan.roles[0].init_example.as_ref().unwrap().name,
+            "initial_witness"
+        );
     }
 }
