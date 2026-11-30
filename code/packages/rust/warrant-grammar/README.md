@@ -498,10 +498,9 @@ sabotage controls. The oracle is the *translated claim body*. See
 `state_role=step role_inv=M` records a step whose state is argument 0 and whose
 successor is result tuple field 1; `state_role=init role_inv=M
 init_example=name` records a selected, named initializer example. The current
-profile covers configured one-argument initializers and state-first step
-operations whose tuple result has state at field 1; nullary initializers are
-outside this profile. Roles are source-checked
-against the checked Warrant operation and nominal state type before the
+profile covers configured one-argument and direct zero-argument initializers,
+plus state-first step operations whose tuple result has state at field 1. Roles
+are source-checked against the checked Warrant operation and nominal state type before the
 generated harness records observations. Positive evidence points carry a
 complete role roster, including an empty roster when no role operation was
 called. The report consumer rechecks raw spec, source and binding identities
