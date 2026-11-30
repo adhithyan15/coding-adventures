@@ -156,6 +156,7 @@ Stdlib only; Python 3.9+.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import threading
@@ -163,6 +164,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 from collections.abc import Sequence
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
@@ -349,6 +351,32 @@ def _bounded_lines(data: bytes) -> tuple[list[bytes] | None, str | None]:
     return lines, None
 
 
+def _check_stream_line_bounds(data: bytes) -> str | None:
+    """Bound a captured diagnostic stream without retaining split lines."""
+    if len(data) > _EXACT_STREAM_MAX_BYTES:
+        return "captured stream exceeds 64 MiB"
+    line_count = 0
+    start = 0
+    for end in range(len(data)):
+        if data[end] != 0x0A:
+            continue
+        line_end = end - 1 if end > start and data[end - 1] == 0x0D else end
+        if line_end - start > _EXACT_LINE_MAX_BYTES:
+            return "TAP line exceeds 1 MiB"
+        line_count += 1
+        if line_count > _EXACT_LINE_MAX_COUNT:
+            return "TAP stream exceeds 65,536 lines"
+        start = end + 1
+    line_end = len(data) - 1 if len(data) > start and data[-1] == 0x0D else len(data)
+    if line_end - start > _EXACT_LINE_MAX_BYTES:
+        return "TAP line exceeds 1 MiB"
+    if start < len(data):
+        line_count += 1
+    if line_count > _EXACT_LINE_MAX_COUNT:
+        return "TAP stream exceeds 65,536 lines"
+    return None
+
+
 _EXACT_PLAN = re.compile(rb"1\.\.([0-9]+)[ \t]*\Z")
 _EXACT_POINT = re.compile(rb"(not ok|ok) ([0-9]+)(.*)")
 _EXACT_DIRECTIVE = re.compile(rb"#\s*(TODO|SKIP)\b", re.IGNORECASE)
@@ -376,13 +404,15 @@ def judge_exact_generated(
 ) -> list[str]:
     """Strict TF01 judge for D174's generated direct-executable controls."""
     problems: list[str] = []
+    if not _valid_expected_id(expected_failure_id):
+        return ["invalid exact-generated expected failure ID"]
     if returncode != 1:
         problems.append(f"expected normal TF01 failed-suite exit status 1, got {returncode}")
     if _BAIL.encode("ascii") in stdout or _BAIL.encode("ascii") in stderr:
         problems.append("output contains 'Bail out!': the harness gave up")
-    for label, stream in (("stdout", stdout), ("stderr", stderr)):
-        if len(stream) > _EXACT_STREAM_MAX_BYTES:
-            problems.append(f"captured {label} exceeds 64 MiB")
+    stderr_bounds = _check_stream_line_bounds(stderr)
+    if stderr_bounds is not None:
+        problems.append(f"stderr: {stderr_bounds}")
     lines, line_error = _bounded_lines(stdout)
     if line_error is not None:
         problems.append(line_error)
@@ -408,9 +438,16 @@ def judge_exact_generated(
             if line.startswith((b"ok ", b"not ok ")):
                 problems.append("TAP contains a malformed or non-ASCII point line")
             continue
+        tail = point.group(3)
+        if tail and tail[0] not in (0x20, 0x09):
+            problems.append("TAP point has a malformed numeric token or missing separator")
+            continue
         number = _exact_number(point.group(2))
         if number is None:
             problems.append("TAP point has a non-canonical or oversized number")
+            continue
+        if len(points) == _EXACT_POINT_MAX:
+            problems.append("TAP has more than 73 points")
             continue
         points.append((point.group(1), number, point.group(3)))
 
@@ -418,8 +455,6 @@ def judge_exact_generated(
         problems.append(f"expected exactly one TAP plan, found {len(plans)}")
     if len(plans) == 1 and plans[0] != len(points):
         problems.append(f"plan says {plans[0]} points but TAP reported {len(points)}")
-    if len(points) > _EXACT_POINT_MAX:
-        problems.append("TAP has more than 73 points")
     if any(number != index for index, (_kind, number, _tail) in enumerate(points, 1)):
         problems.append("TAP points are not the complete in-order sequence 1..N")
     if any(_EXACT_DIRECTIVE.search(tail) for _kind, _number, tail in points):
@@ -428,7 +463,7 @@ def judge_exact_generated(
     try:
         expected = expected_failure_id.encode("ascii")
     except UnicodeEncodeError:
-        expected = b""
+        expected = b"\x00"
     target: list[tuple[bytes, bytes | None]] = []
     for kind, _number, raw_tail in points:
         tail = raw_tail.strip()
@@ -586,101 +621,117 @@ def run_command(
 
 
 def run_command_bounded(
-    argv: Sequence[str], timeout: float
-) -> tuple[int, bytes, bytes, str | None, bool, bool, bool]:
+    argv: Sequence[str],
+    timeout: float,
+    *,
+    cwd: str | os.PathLike[str] | None = None,
+    env: dict[str, str] | None = None,
+    deadline: float | None = None,
+    max_stream_bytes: int = _EXACT_STREAM_MAX_BYTES,
+) -> tuple[int, bytes, bytes, str | None, bool, bool, bool, str | None]:
     """Capture a direct child into fixed-size buffers and enforce its deadline.
 
     The final two booleans are output-overflow and cleanup-complete. This is
     used only by the opt-in generated mode; legacy callers retain their
     established capture and acceptance behavior.
     """
-    chunks: tuple[list[bytes], list[bytes]] = ([], [])
-    sizes = [0, 0]
-    overflow = threading.Event()
-    streams: tuple[object, object]
-    try:
-        proc = subprocess.Popen(
-            list(argv),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=os.environ.copy(),
-            start_new_session=(os.name != "nt"),
-        )
-    except (OSError, ValueError) as error:
-        return -1, b"", b"", f"cannot run {argv[0]!r}: {error}", False, False, True
-    assert proc.stdout is not None and proc.stderr is not None
-    streams = (proc.stdout, proc.stderr)
-
-    def drain(index: int, stream) -> None:
-        while True:
-            block = stream.read(64 * 1024)
-            if not block:
-                return
-            remaining = _EXACT_STREAM_MAX_BYTES - sizes[index]
-            if remaining > 0:
-                kept = block[:remaining]
-                chunks[index].append(kept)
-                sizes[index] += len(kept)
-            if len(block) > remaining:
-                overflow.set()
-                # Stop retaining bytes, but continue draining until the parent
-                # notices overflow and kills the process tree.
-
-    readers = [
-        threading.Thread(target=drain, args=(index, stream), daemon=True)
-        for index, stream in enumerate(streams)
-    ]
-    for reader in readers:
-        reader.start()
-    deadline = time.monotonic() + timeout
-    timed_out = False
-    cleanup_complete = True
-    while proc.poll() is None:
-        if overflow.is_set():
-            _kill_tree(proc)
-            break
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            timed_out = True
-            _kill_tree(proc)
-            break
+    start = time.monotonic()
+    absolute_deadline = start + timeout if deadline is None else deadline
+    if sys.platform == "linux":
         try:
-            proc.wait(timeout=min(0.05, remaining))
-        except subprocess.TimeoutExpired:
-            pass
-    try:
-        proc.wait(timeout=30)
-    except subprocess.TimeoutExpired:
-        cleanup_complete = False
-        _kill_tree(proc)
+            from warrant_process_linux import run_linux
+
+            code, out, err, error, timed_out, overflow, clean = run_linux(
+                argv,
+                cwd=cwd,
+                env=os.environ.copy() if env is None else env,
+                deadline=absolute_deadline,
+                max_stream_bytes=max_stream_bytes,
+            )
+            return code, out, err, error, timed_out, overflow, clean, None
+        except (ImportError, OSError, ValueError) as error:
+            return -1, b"", b"", f"Linux process guardian unavailable: {error}", False, False, False, None
+    if os.name == "nt":
         try:
-            proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            cleanup_complete = False
-    for reader in readers:
-        reader.join(timeout=30)
-        if reader.is_alive():
-            cleanup_complete = False
-    if not cleanup_complete:
-        _kill_tree(proc)
-        for stream in streams:
-            stream.close()
-        for reader in readers:
-            reader.join(timeout=30)
-            if reader.is_alive():
-                cleanup_complete = False
-    for stream in streams:
-        stream.close()
-    return (
-        proc.returncode if proc.returncode is not None else -1,
-        b"".join(chunks[0]),
-        b"".join(chunks[1]),
-        None,
-        timed_out,
-        overflow.is_set(),
-        cleanup_complete,
-    )
+            from warrant_prebuilt import _run_windows
+
+            code, out, err, error, timed_out, overflow, clean = _run_windows(
+                argv,
+                cwd=Path.cwd() if cwd is None else Path(cwd),
+                env=os.environ.copy() if env is None else env,
+                deadline=absolute_deadline,
+                max_bytes=max_stream_bytes,
+            )
+            return code, out, err, error, timed_out, overflow, clean, None
+        except (ImportError, OSError, ValueError) as error:
+            return -1, b"", b"", f"Windows process guardian unavailable: {error}", False, False, False, None
+    return -1, b"", b"", "exact-generated process supervision supports Linux and Windows", False, False, False, None
+
+
+
+_EXACT_CHILD_ENV = {
+    "PATH", "PATHEXT", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR",
+    "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH",
+}
+
+
+def _exact_child_environment(source: dict[str, str]) -> dict[str, str]:
+    if os.name == "nt":
+        by_lower = {key.lower(): key for key in source}
+        selected = {
+            by_lower[key.lower()]
+            for key in _EXACT_CHILD_ENV
+            if key.lower() in by_lower
+        }
+        result = {key: source[key] for key in selected}
+    else:
+        result = {key: source[key] for key in _EXACT_CHILD_ENV if key in source}
+    if os.name == "nt":
+        warrant_values = {key.upper(): value for key, value in source.items() if key.upper().startswith("WARRANT_EVIDENCE_")}
+    else:
+        warrant_values = {key: value for key, value in source.items() if key.startswith("WARRANT_EVIDENCE_")}
+    if "WARRANT_EVIDENCE_OUT" in warrant_values:
+        raise ValueError("WARRANT_EVIDENCE_OUT must be unset for exact-generated controls")
+    for key in ("WARRANT_EVIDENCE_FAULT", "WARRANT_EVIDENCE_FILTER", "WARRANT_EVIDENCE_ATTACK"):
+        if key in warrant_values:
+            result[key] = warrant_values[key]
+    if os.name == "nt":
+        units = 1
+        for key, value in result.items():
+            units += len(key.encode("utf-16-le")) // 2
+            units += len(value.encode("utf-16-le")) // 2
+            units += 2
+        if units > 32_767:
+            raise ValueError("approved Windows child environment exceeds 32,767 UTF-16 units")
+    return result
+
+
+def _write_d174_timing(
+    path_text: str,
+    *,
+    started: float,
+    finished: float,
+    status: int,
+    child_returncode: int,
+) -> None:
+    record = {
+        "harness_exit": child_returncode,
+        "finished_monotonic": finished,
+        "negctl_exit": status,
+        "started_monotonic": started,
+    }
+    raw = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+    if len(raw) > 4096:
+        raise ValueError("D174 control timing receipt exceeds 4 KiB")
+    descriptor = os.open(path_text, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+    finally:
+        os.close(descriptor)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -732,10 +783,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         reconfigure(errors="replace")
 
     if parsed.exact_generated:
-        bound = float(DEFAULT_TIMEOUT_SECS)
-        code, stdout_bytes, stderr_bytes, launch_error, timed_out, overflow, cleanup = (
-            run_command_bounded(rest, bound)
-        )
+        if sys.version_info < (3, 11):
+            parser.error("--exact-generated requires Python 3.11 or newer")
+        now = time.monotonic()
+        deadline_text = os.environ.get("VOS_D174_CONTROL_DEADLINE")
+        if deadline_text is None:
+            exact_deadline = now + DEFAULT_TIMEOUT_SECS
+        else:
+            try:
+                exact_deadline = float(deadline_text)
+            except ValueError:
+                parser.error("invalid D174 control deadline")
+            if not now < exact_deadline <= now + DEFAULT_TIMEOUT_SECS:
+                parser.error("D174 control deadline is absent, expired, or exceeds 1200 seconds")
+        bound = max(0.0, exact_deadline - now)
+        try:
+            child_env = _exact_child_environment(dict(os.environ))
+        except ValueError as error:
+            parser.error(str(error))
+        command_started = time.monotonic()
+        (
+            code,
+            stdout_bytes,
+            stderr_bytes,
+            launch_error,
+            timed_out,
+            overflow,
+            cleanup,
+            capture_error,
+        ) = run_command_bounded(rest, bound, cwd=Path.cwd(), env=child_env, deadline=exact_deadline)
         stdout = stdout_bytes.decode("utf-8", errors="replace")
         stderr = stderr_bytes.decode("utf-8", errors="replace")
         problems = []
@@ -745,8 +821,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             problems.extend(
                 judge_exact_generated(code, stdout_bytes, stderr_bytes, expected_failure_id)
             )
+        if time.monotonic() >= exact_deadline:
+            timed_out = True
         if overflow:
             problems.insert(0, "captured output exceeded the 64 MiB stream limit")
+        if capture_error is not None:
+            problems.insert(0, capture_error)
         if not cleanup:
             problems.insert(0, "process-tree cleanup could not be verified")
         if timed_out:
@@ -771,6 +851,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "termination was requested (a hang is never a detection); the "
                 "output below is the captured snapshot",
             )
+
+    if parsed.exact_generated:
+        event_path = os.environ.get("VOS_D174_CONTROL_EVENT_FILE")
+        if event_path:
+            status = 0 if not problems else 1
+            try:
+                _write_d174_timing(
+                    event_path,
+                    started=command_started,
+                    finished=time.monotonic(),
+                    status=status,
+                    child_returncode=code,
+                )
+            except (OSError, ValueError) as error:
+                problems.insert(0, f"could not write D174 timing receipt: {error}")
 
     if not problems:
         print(

@@ -411,6 +411,12 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
     if !g.excused.is_empty() {
         let sh = if windows { "bash" } else { "sh" };
         l(format!("{sh} {TOLERANCE_SCRIPT}"));
+    } else if c == "vos-sched-fp-bitmap" && !windows {
+        l(format!(
+            "if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence; else python3 ../../../scripts/warrant_prebuilt.py; fi"
+        ));
+    } else if c == "vos-sched-fp-bitmap" {
+        l("python ../../../scripts/warrant_prebuilt.py".to_string());
     } else if windows {
         l(format!("set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence"));
     } else {
@@ -421,7 +427,11 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
         let filter = format!("/{}/{}", e.tier, e.name);
         let expected_id = format!("warrant/{}/{}/{}", g.document_module, e.tier, e.name);
         let tail = format!("../../../scripts/warrant_negctl.py --expect-failure-id {expected_id} -- cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence");
-        if windows {
+        if c == "vos-sched-fp-bitmap" && windows {
+            // The exact Windows supervisor runs the complete control list as
+            // part of the same command line as the sole positive Cargo build.
+            continue;
+        } else if windows {
             let mut x = format!("set WARRANT_EVIDENCE_FAULT={}&& ", e.fault);
             if let Some(a) = &e.attack {
                 x.push_str(&format!("set WARRANT_EVIDENCE_ATTACK={a}&& "));
@@ -436,7 +446,11 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
                 x.push_str(&format!("WARRANT_EVIDENCE_ATTACK={a} "));
             }
             x.push_str(&format!("WARRANT_EVIDENCE_FILTER={filter} python3 {tail}"));
-            l(x);
+            if c == "vos-sched-fp-bitmap" {
+                l("if [ \"$(uname)\" = \"Darwin\" ]; then ".to_string() + &x + "; fi");
+            } else {
+                l(x);
+            }
         }
     }
     if !windows {
@@ -450,9 +464,17 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
         "# The component kit's check, last: it reads the manifest the run above rewrote."
             .to_string(),
     );
-    l(format!(
-        "cargo run -q --manifest-path {vl} -- check-component ."
-    ));
+    if c == "vos-sched-fp-bitmap" && windows {
+        l("python ../../../scripts/warrant_prebuilt.py --final-check".to_string());
+    } else if c == "vos-sched-fp-bitmap" {
+        l(format!(
+            "if [ \"$(uname)\" = \"Darwin\" ]; then cargo run -q --manifest-path {vl} -- check-component .; else python3 ../../../scripts/warrant_prebuilt.py --final-check; fi"
+        ));
+    } else {
+        l(format!(
+            "cargo run -q --manifest-path {vl} -- check-component ."
+        ));
+    }
     l(MARKER.to_string());
     s
 }

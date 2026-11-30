@@ -359,6 +359,38 @@ fn gen_build_uses_the_parsed_warrant_module_for_both_platforms() {
 }
 
 #[test]
+fn bitmap_d174_build_has_native_supervision_and_darwin_legacy_fallback() {
+    let r = Repo::new("d174-bitmap-build");
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let source = repo.join("../../../packages/rust/vos-sched-fp-bitmap");
+    common::copy_dir(&source, &r.pkg("vos-sched-fp-bitmap"));
+    std::fs::copy(
+        repo.join("../../../specs/vos-sched-fp-bitmap.warrant"),
+        r.path("code/specs/vos-sched-fp-bitmap.warrant"),
+    )
+    .unwrap();
+
+    let generated = gen_build(&r.pkg("vos-sched-fp-bitmap"), None).unwrap();
+    assert!(generated.findings.is_empty(), "{}", show(&generated));
+    let unix = r.read("code/packages/rust/vos-sched-fp-bitmap/BUILD");
+    assert!(unix.contains(
+        "if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-sched-fp-bitmap --features ghost --test warrant_evidence; else python3 ../../../scripts/warrant_prebuilt.py; fi"
+    ));
+    assert_eq!(
+        unix.matches("if [ \"$(uname)\" = \"Darwin\" ]; then WARRANT_EVIDENCE_FAULT=")
+            .count(),
+        17
+    );
+    assert!(unix.contains("python3 ../../../scripts/warrant_prebuilt.py --final-check"));
+
+    let windows = r.read("code/packages/rust/vos-sched-fp-bitmap/BUILD_windows");
+    assert!(windows.contains("python ../../../scripts/warrant_prebuilt.py\n"));
+    assert!(windows.contains("python ../../../scripts/warrant_prebuilt.py --final-check\n"));
+    assert!(!windows.contains("warrant_negctl.py"));
+    assert_eq!(windows.matches("warrant_prebuilt.py").count(), 2);
+}
+
+#[test]
 fn check_component_requires_the_exact_target_option_in_generated_builds() {
     let r = good("gb-exact-target-required", PROD, "production", false);
     let build_path = p(PROD, "BUILD");

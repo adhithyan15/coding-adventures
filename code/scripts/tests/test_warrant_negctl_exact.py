@@ -19,8 +19,14 @@ GOOD = f"TAP version 14\n1..2\nok 1 - sibling\nnot ok 2 - {TARGET}\n".encode()
 
 
 class ExactGeneratedJudge(unittest.TestCase):
-    def judge(self, text: bytes = GOOD, code: int = 1, stderr: bytes = b""):
-        return negctl.judge_exact_generated(code, text, stderr, TARGET)
+    def judge(
+        self,
+        text: bytes = GOOD,
+        code: int = 1,
+        stderr: bytes = b"",
+        expected_failure_id: str = TARGET,
+    ):
+        return negctl.judge_exact_generated(code, text, stderr, expected_failure_id)
 
     def test_exact_failure_with_complete_plan_passes(self):
         self.assertEqual(self.judge(), [])
@@ -66,6 +72,13 @@ class ExactGeneratedJudge(unittest.TestCase):
         self.assertTrue(any("non-ASCII plan" in p for p in problems))
         self.assertTrue(any("non-ASCII point" in p for p in problems))
 
+    def test_malformed_numeric_suffix_cannot_hide_beside_valid_target(self):
+        problems = self.judge(GOOD + b"ok 3garbage - stray\n")
+        self.assertTrue(any("malformed numeric token" in p for p in problems))
+
+    def test_judge_revalidates_expected_id(self):
+        self.assertTrue(self.judge(expected_failure_id="warrant/雪/exhaustive/x"))
+
     def test_line_and_count_caps_precede_parsing(self):
         too_long = b"x" * (negctl._EXACT_LINE_MAX_BYTES + 1)
         self.assertTrue(any("line exceeds" in p for p in self.judge(b"1..1\n" + too_long)))
@@ -102,7 +115,17 @@ class ExactGeneratedRunner(unittest.TestCase):
         finally:
             negctl._EXACT_STREAM_MAX_BYTES = old_limit
         self.assertEqual(status, 1)
-        self.assertIn("64 MiB stream limit", output)
+        self.assertIn("captured TAP stream exceeds", output)
+
+    def test_bounded_supervisor_stops_child_on_stream_overflow(self):
+        child = [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'x' * 4096); sys.stdout.flush()",
+        ]
+        result = negctl.run_command_bounded(child, 5, max_stream_bytes=128)
+        self.assertTrue(result[5], result)
+        self.assertTrue(result[6], result)
 
     def test_exact_mode_requires_expected_id(self):
         with self.assertRaises(SystemExit) as caught:
