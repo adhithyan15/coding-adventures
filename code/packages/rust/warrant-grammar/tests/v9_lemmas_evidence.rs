@@ -90,7 +90,10 @@ fn suite_registers_lemmas_only_and_keeps_false_result_visible() {
     );
     assert!(String::from_utf8(tap).unwrap().contains("W0601"));
 
-    let path = std::env::temp_dir().join(format!("v9-lemmas-{}.json", std::process::id()));
+    let path = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
+        .join(format!("v9-lemmas-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&path);
     std::env::set_var("WARRANT_EVIDENCE_OUT", &path);
     harness::write_manifest_for(&outcomes);
