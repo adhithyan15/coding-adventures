@@ -32,21 +32,21 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::binding::{
-    BindingManifest, EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm,
-    MAX_EXPORT_SEGMENTS, is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec,
+    is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
+    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
 };
 use crate::checker::{
     CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
 };
 use crate::codegen::{
-    ClaimKind, CodegenError, CodegenErrorKind, DiagnosticCode, classify_claims,
-    find_all_operations_in_expr, find_operation_in_expr, hex_decode,
+    classify_claims, find_all_operations_in_expr, find_operation_in_expr, hex_decode, ClaimKind,
+    CodegenError, CodegenErrorKind, DiagnosticCode,
 };
-use crate::driver::{NEEDY_FAULTS, validate_driver_consistency, validate_driver_record_strings};
+use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{
-    BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter, Pattern, ProjKey,
-    TypeExpr, UnaryOp, Version, WarrantFile, Width, valid_table_path,
+    valid_table_path, BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter,
+    Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile, Width,
 };
 use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
@@ -5095,59 +5095,73 @@ fn generate_evidence_harness_with_tables_checked(
         );
     }
     if role_enabled {
-        let static_roles: Vec<String> = state_roles
-            .iter()
-            .map(|role| {
-                let optional = |value: Option<&str>| {
-                    value.map_or_else(|| "None".to_string(), |value| format!("Some({value:?})"))
-                };
-                let closure_row = role
-                    .closure
-                    .as_ref()
-                    .map_or_else(|| "None".to_string(), |row| format!("Some({})", row.row));
-                let closure_sha = optional(
-                    role.closure
+        let static_roles: Vec<String> =
+            state_roles
+                .iter()
+                .map(|role| {
+                    let optional = |value: Option<&str>| {
+                        value.map_or_else(|| "None".to_string(), |value| format!("Some({value:?})"))
+                    };
+                    let closure_row = role
+                        .closure
                         .as_ref()
-                        .map(|row| row.expression_sha256.as_str()),
-                );
-                let init = optional(
-                    role.init_example
-                        .as_ref()
-                        .map(|example| example.name.as_str()),
-                );
-                let init_sha = optional(
-                    role.init_example
-                        .as_ref()
-                        .map(|example| example.expression_sha256.as_str()),
-                );
-                let config_sha = optional(
-                    role.init_example
-                        .as_ref()
-                        .map(|example| example.config_sha256.as_str()),
-                );
-                let config_type = optional(
-                    role.init_example
-                        .as_ref()
-                        .map(|example| example.config_type.as_str()),
-                );
-                format!(
-                    "({:?}, {:?}, {:?}, {:?}, {}, {}, {}, {}, {}, {})",
-                    role.op,
-                    role.role.as_str(),
-                    role.role_inv,
-                    role.state_type,
-                    closure_row,
-                    closure_sha,
-                    init,
-                    init_sha,
-                    config_sha,
-                    config_type,
-                )
-            })
-            .collect();
+                        .map_or_else(|| "None".to_string(), |row| format!("Some({})", row.row));
+                    let closure_sha = optional(
+                        role.closure
+                            .as_ref()
+                            .map(|row| row.expression_sha256.as_str()),
+                    );
+                    let init = optional(
+                        role.init_example
+                            .as_ref()
+                            .map(|example| example.name.as_str()),
+                    );
+                    let init_sha = optional(
+                        role.init_example
+                            .as_ref()
+                            .map(|example| example.expression_sha256.as_str()),
+                    );
+                    let config_type = optional(role.init_example.as_ref().and_then(|example| {
+                        match &example.argument {
+                            crate::evidence::state_roles::InitArgumentIdentity::Ground {
+                                config_type,
+                                ..
+                            } => Some(config_type.as_str()),
+                            crate::evidence::state_roles::InitArgumentIdentity::NoArgument => None,
+                        }
+                    }));
+                    let config_sha = optional(role.init_example.as_ref().and_then(|example| {
+                        match &example.argument {
+                            crate::evidence::state_roles::InitArgumentIdentity::Ground {
+                                config_sha256,
+                                ..
+                            } => Some(config_sha256.as_str()),
+                            crate::evidence::state_roles::InitArgumentIdentity::NoArgument => None,
+                        }
+                    }));
+                    let init_no_argument = matches!(
+                        &role.init_argument,
+                        Some(crate::evidence::state_roles::InitArgumentKind::NoArgument)
+                    );
+                    format!(
+                        "({:?}, {:?}, {:?}, {:?}, {}, {}, {}, {}, {}, {}, {})",
+                        role.op,
+                        role.role.as_str(),
+                        role.role_inv,
+                        role.state_type,
+                        closure_row,
+                        closure_sha,
+                        init,
+                        init_sha,
+                        config_sha,
+                        config_type,
+                        init_no_argument,
+                    )
+                })
+                .collect();
         let _ = writeln!(
             adapters,
-            "const STATE_ROLE_BINDINGS_SHA256: &str = {:?};\nconst STATE_ROLE_OPS: &[(&str, &str, &str, &str, Option<u64>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, Option<&str>)] = &[{}];\n",
+            "const STATE_ROLE_BINDINGS_SHA256: &str = {:?};\nconst STATE_ROLE_OPS: &[(&str, &str, &str, &str, Option<u64>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, bool)] = &[{}];\n",
             state_role_plan.expect("role plan present").bindings_sha256,
             static_roles.join(", "),
         );
@@ -5627,7 +5641,7 @@ fn generate_evidence_harness_with_tables_checked(
 
 #[cfg(test)]
 mod scope_tests {
-    use super::{Ty, bool_field_flip_applies, scope_export_calls};
+    use super::{bool_field_flip_applies, scope_export_calls, Ty};
 
     fn record(fields: Vec<Ty>) -> Ty {
         Ty::Data {
@@ -5753,9 +5767,9 @@ mod scope_tests {
 
 #[cfg(test)]
 mod type_mentions_tests {
-    use super::{Ty, TyEnv, ty_of_type, type_mentions};
-    use crate::layout::{LayoutLimits, capture_layout};
-    use crate::parser::{Declaration, ParserLimits, parse_document};
+    use super::{ty_of_type, type_mentions, Ty, TyEnv};
+    use crate::layout::{capture_layout, LayoutLimits};
+    use crate::parser::{parse_document, Declaration, ParserLimits};
     use crate::source::{SourceDocument, SourceLimits};
 
     /// Does the generator's resolved `Ty` contain the record named `n`?
@@ -5819,7 +5833,7 @@ mod type_mentions_tests {
 
 #[cfg(test)]
 mod d021a_type_tests {
-    use super::{Ty, drop_state_update_applies, predecessor_values, record_change};
+    use super::{drop_state_update_applies, predecessor_values, record_change, Ty};
     use crate::checker::{CheckedOp, Type};
     fn op(arg: Type, state: Type) -> CheckedOp {
         CheckedOp {

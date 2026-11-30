@@ -756,6 +756,16 @@ fn check_state_role_observation(
     if observation.calls_completed > observation.calls_attempted {
         return Err(fail("requires 0 <= calls_completed <= calls_attempted"));
     }
+    if role.role == coding_adventures_warrant_grammar::binding::StateRole::Step
+        && (observation.init_example.is_some()
+            || observation.init_example_sha256.is_some()
+            || observation.init_config_sha256.is_some()
+            || observation.init_config_type.is_some()
+            || observation.init_no_argument.is_some()
+            || observation.init_admitted_completed.is_some())
+    {
+        return Err(fail("contains init-only fields"));
+    }
 
     match role.role {
         coding_adventures_warrant_grammar::binding::StateRole::Step => {
@@ -878,13 +888,31 @@ fn check_state_role_observation(
                 if observation.init_example.as_deref() != Some(identity.name.as_str())
                     || observation.init_example_sha256.as_deref()
                         != Some(identity.expression_sha256.as_str())
-                    || observation.init_config_sha256.as_deref()
-                        != Some(identity.config_sha256.as_str())
-                    || observation.init_config_type.as_deref()
-                        != Some(identity.config_type.as_str())
                 {
                     return Err(fail(
                         "has initializer witness identity that differs from source",
+                    ));
+                }
+                let argument_matches = match &identity.argument {
+                    coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentIdentity::NoArgument => {
+                        observation.init_no_argument == Some(true)
+                            && observation.init_config_sha256.is_none()
+                            && observation.init_config_type.is_none()
+                    }
+                    coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentIdentity::Ground {
+                        config_sha256,
+                        config_type,
+                    } => {
+                        observation.init_no_argument.is_none()
+                            && observation.init_config_sha256.as_deref()
+                                == Some(config_sha256.as_str())
+                            && observation.init_config_type.as_deref()
+                                == Some(config_type.as_str())
+                    }
+                };
+                if !argument_matches {
+                    return Err(fail(
+                        "initializer argument marker or configuration identity differs from source",
                     ));
                 }
                 let Some(admitted) = observation.init_admitted_completed else {
@@ -902,6 +930,7 @@ fn check_state_role_observation(
                 || observation.init_example_sha256.is_some()
                 || observation.init_config_sha256.is_some()
                 || observation.init_config_type.is_some()
+                || observation.init_no_argument.is_some()
                 || observation.init_admitted_completed.is_some()
             {
                 return Err(fail(
@@ -968,6 +997,7 @@ fn derive_state_role_summary(
         init_example_sha256: None,
         init_config_sha256: None,
         init_config_type: None,
+        init_no_argument: None,
         closure: None,
         init: None,
     };
@@ -1007,14 +1037,24 @@ fn derive_state_role_summary(
             if let Some(identity) = &role.init_example {
                 summary.init_example = Some(identity.name.clone());
                 summary.init_example_sha256 = Some(identity.expression_sha256.clone());
-                summary.init_config_sha256 = Some(identity.config_sha256.clone());
-                summary.init_config_type = Some(identity.config_type.clone());
+                match &identity.argument {
+                    coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentIdentity::NoArgument => {
+                        summary.init_no_argument = Some(true);
+                    }
+                    coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentIdentity::Ground {
+                        config_sha256,
+                        config_type,
+                    } => {
+                        summary.init_config_sha256 = Some(config_sha256.clone());
+                        summary.init_config_type = Some(config_type.clone());
+                    }
+                }
                 for test in tests {
                     if test.id != format!("warrant/{module}/example/{}", identity.name) {
                         continue;
                     }
-                    if test.verdict == "pass" {
-                        evidenced = observations
+                    evidenced = test.verdict == "pass"
+                        && observations
                             .get(&test.id)
                             .and_then(|rows| rows.iter().find(|row| row.op == role.op))
                             .is_some_and(|row| {
@@ -1022,7 +1062,6 @@ fn derive_state_role_summary(
                                     && row.calls_completed == 1
                                     && row.init_admitted_completed == Some(1)
                             });
-                    }
                 }
             }
             summary.init = Some(if evidenced {
@@ -3024,7 +3063,7 @@ pub fn derive_claims(ev: &Evidence) -> Result<Vec<ClaimEvidence>, EvidenceError>
                     .filter(|total| *total <= MAX_COUNT)
                     .ok_or_else(|| {
                         EvidenceError(format!(
-                        "{kind} counts for operation `{}` overflow the exact count limit",
+                            "{kind} counts for operation `{}` overflow the exact count limit",
                             op.name
                         ))
                     })
@@ -4210,6 +4249,7 @@ mod state_role_validation_tests {
                 expression_sha256: "a".repeat(64),
             }),
             init_example: None,
+            init_argument: None,
         }
     }
 
@@ -4236,7 +4276,57 @@ mod state_role_validation_tests {
             init_example_sha256: None,
             init_config_sha256: None,
             init_config_type: None,
+            init_no_argument: None,
             init_admitted_completed: None,
+        }
+    }
+
+    fn nullary_init_role() -> CheckedStateRole {
+        CheckedStateRole {
+            op: "start".into(),
+            role: StateRole::Init,
+            role_inv: "Inv".into(),
+            state_type: "State".into(),
+            closure: None,
+            init_example: Some(InitExampleIdentity {
+                name: "start_honest".into(),
+                expression_sha256: "a".repeat(64),
+                argument: coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentIdentity::NoArgument,
+            }),
+            init_argument: Some(coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentKind::NoArgument),
+        }
+    }
+
+    fn nullary_init_observation(
+        test_id: &str,
+        attempted: u64,
+        completed: u64,
+        admitted: u64,
+    ) -> StateRoleObservation {
+        StateRoleObservation {
+            test_id: test_id.into(),
+            op: "start".into(),
+            role: "init".into(),
+            role_inv: "Inv".into(),
+            state_type: "State".into(),
+            calls_attempted: attempted,
+            calls_completed: completed,
+            closure_row: None,
+            closure_row_sha256: None,
+            post_outside_refinement: None,
+            post_refinement_unavailable: None,
+            closure_reached: None,
+            closure_satisfied: None,
+            closure_violated: None,
+            closure_unevaluable: None,
+            closure_not_reached: None,
+            true_antecedent_satisfied: None,
+            init_example: Some("start_honest".into()),
+            init_example_sha256: Some("a".repeat(64)),
+            init_config_sha256: None,
+            init_config_type: None,
+            init_no_argument: Some(true),
+            init_admitted_completed: Some(admitted),
         }
     }
 
@@ -4367,9 +4457,12 @@ mod state_role_validation_tests {
             init_example: Some(InitExampleIdentity {
                 name: "start_honest".into(),
                 expression_sha256: "a".repeat(64),
-                config_sha256: "b".repeat(64),
-                config_type: "Config".into(),
+                argument: coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentIdentity::Ground {
+                    config_sha256: "b".repeat(64),
+                    config_type: "Config".into(),
+                },
             }),
+            init_argument: Some(coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentKind::Ground { config_type: "Config".into() }),
         };
         let spec = one_role_spec(role.clone(), "start_honest");
         let test = test_entry("start_honest", "pass");
@@ -4395,6 +4488,7 @@ mod state_role_validation_tests {
             init_example_sha256: Some("a".repeat(64)),
             init_config_sha256: Some("b".repeat(64)),
             init_config_type: Some("Config".into()),
+            init_no_argument: None,
             init_admitted_completed: Some(1),
         };
         let by_test = BTreeMap::from([(test.id.clone(), Some(vec![observation.clone()]))]);
@@ -4415,6 +4509,69 @@ mod state_role_validation_tests {
             "model",
         );
         assert_eq!(summary.init.as_deref(), Some("not-stated"));
+    }
+
+    #[test]
+    fn nullary_init_counters_are_execution_facts_but_credit_requires_pass() {
+        let role = nullary_init_role();
+        let spec = one_role_spec(role.clone(), "start_honest");
+
+        let passing = test_entry("start_honest", "pass");
+        let pass_observation = nullary_init_observation(&passing.id, 1, 1, 1);
+        check_state_role_observations(
+            &spec,
+            std::slice::from_ref(&passing),
+            &BTreeMap::from([(passing.id.clone(), Some(vec![pass_observation.clone()]))]),
+            false,
+        )
+        .unwrap();
+        let pass_summary = derive_state_role_summary(
+            &role,
+            std::slice::from_ref(&passing),
+            &BTreeMap::from([(passing.id.clone(), vec![pass_observation])]),
+            "model",
+        );
+        assert_eq!(pass_summary.init.as_deref(), Some("evidenced"));
+        assert_eq!(pass_summary.init_no_argument, Some(true));
+        assert!(pass_summary.init_config_sha256.is_none());
+        assert!(pass_summary.init_config_type.is_none());
+
+        let false_model = test_entry("start_honest", "fail");
+        let returned_but_false = nullary_init_observation(&false_model.id, 1, 1, 1);
+        check_state_role_observations(
+            &spec,
+            std::slice::from_ref(&false_model),
+            &BTreeMap::from([(
+                false_model.id.clone(),
+                Some(vec![returned_but_false.clone()]),
+            )]),
+            false,
+        )
+        .unwrap();
+        let false_summary = derive_state_role_summary(
+            &role,
+            std::slice::from_ref(&false_model),
+            &BTreeMap::from([(false_model.id.clone(), vec![returned_but_false])]),
+            "model",
+        );
+        assert_eq!(false_summary.init.as_deref(), Some("not-stated"));
+
+        let panic = test_entry("start_honest", "fail");
+        let panicked = nullary_init_observation(&panic.id, 1, 0, 0);
+        check_state_role_observations(
+            &spec,
+            std::slice::from_ref(&panic),
+            &BTreeMap::from([(panic.id.clone(), Some(vec![panicked.clone()]))]),
+            false,
+        )
+        .unwrap();
+        let panic_summary = derive_state_role_summary(
+            &role,
+            std::slice::from_ref(&panic),
+            &BTreeMap::from([(panic.id.clone(), vec![panicked])]),
+            "model",
+        );
+        assert_eq!(panic_summary.init.as_deref(), Some("not-stated"));
     }
 
     #[test]

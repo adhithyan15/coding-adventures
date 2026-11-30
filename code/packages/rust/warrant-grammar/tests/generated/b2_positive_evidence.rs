@@ -1405,6 +1405,7 @@ struct MixedRoleObservation {
     init_example_sha256: Option<&'static str>,
     init_config_sha256: Option<&'static str>,
     init_config_type: Option<&'static str>,
+    init_no_argument: bool,
     selected_init_example: bool,
     true_antecedent_satisfied: u64,
     init_admitted_completed: u64,
@@ -1654,7 +1655,7 @@ fn mixed_begin_test(
         };
         records.push(MixedOpStats {
             op: (*op).to_string(),
-            role: STATE_ROLE_OPS.iter().find(|(name, ..)| *name == op).map(|(_, role, inv, state_type, closure_row, closure_sha, init_example, init_sha, config_sha, config_type)| {
+            role: STATE_ROLE_OPS.iter().find(|(name, ..)| *name == op).map(|(_, role, inv, state_type, closure_row, closure_sha, init_example, init_sha, config_sha, config_type, init_no_argument)| {
                 let selected = init_example.is_some_and(|name| id == format!("warrant/{MODULE}/example/{name}"));
                 MixedRoleObservation {
                     role,
@@ -1666,6 +1667,7 @@ fn mixed_begin_test(
                     init_example_sha256: selected.then_some(*init_sha).flatten(),
                     init_config_sha256: selected.then_some(*config_sha).flatten(),
                     init_config_type: selected.then_some(*config_type).flatten(),
+                    init_no_argument: *init_no_argument,
                     selected_init_example: selected,
                     true_antecedent_satisfied: 0,
                     init_admitted_completed: 0,
@@ -2215,22 +2217,35 @@ fn mixed_state_role_observation_json(stats: &[MixedOpStats]) -> Json {
                         || stats.calls_completed > 1
                         || role.init_admitted_completed > stats.calls_completed
                         || role.init_admitted_completed > 1
+                        || (role.init_no_argument
+                            && role.init_admitted_completed != stats.calls_completed)
                     {
                         MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
                     }
-                    let (Some(name), Some(example_sha), Some(config_sha), Some(config_type)) = (
-                        role.init_example,
-                        role.init_example_sha256,
-                        role.init_config_sha256,
-                        role.init_config_type,
-                    ) else {
+                    let (Some(name), Some(example_sha)) =
+                        (role.init_example, role.init_example_sha256)
+                    else {
                         MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
                         return Some(Json::Obj(item));
                     };
                     item.insert("init_example".into(), Json::Str(name.into()));
                     item.insert("init_example_sha256".into(), Json::Str(example_sha.into()));
-                    item.insert("init_config_sha256".into(), Json::Str(config_sha.into()));
-                    item.insert("init_config_type".into(), Json::Str(config_type.into()));
+                    if role.init_no_argument {
+                        item.insert("init_no_argument".into(), Json::Bool(true));
+                        if role.init_config_sha256.is_some() || role.init_config_type.is_some() {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                            return Some(Json::Obj(item));
+                        }
+                    } else {
+                        let (Some(config_sha), Some(config_type)) =
+                            (role.init_config_sha256, role.init_config_type)
+                        else {
+                            MIXED_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
+                            return Some(Json::Obj(item));
+                        };
+                        item.insert("init_config_sha256".into(), Json::Str(config_sha.into()));
+                        item.insert("init_config_type".into(), Json::Str(config_type.into()));
+                    }
                     item.insert("init_admitted_completed".into(), Json::Num(role.init_admitted_completed));
                 }
                 Some(Json::Obj(item))
@@ -4222,7 +4237,7 @@ const POST_ROWS: &[(&str, u64)] = &[("advance", 3)];
 const MIXED_OPS: &[(&str, bool, bool, u64, bool)] = &[("start", false, false, 0, false), ("advance", true, true, 3, false)];
 
 const STATE_ROLE_BINDINGS_SHA256: &str = "c4b421aebc3025187e1b9def3bdadc6c6377a0293b378484c4fd2c72659b9472";
-const STATE_ROLE_OPS: &[(&str, &str, &str, &str, Option<u64>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, Option<&str>)] = &[("start", "init", "state_ok", "State", None, None, Some("start_honest"), Some("966ac8dc773c6aa451bb8ecc8484a466fb26e57f00762f1e93f6670cac98e4ab"), Some("fa70033c8e86bdcd93975a80f42ab7364455d4e7552dccbfc22a09561d50e6c0"), Some("U8")), ("advance", "step", "state_ok", "State", Some(3), Some("850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f"), None, None, None, None)];
+const STATE_ROLE_OPS: &[(&str, &str, &str, &str, Option<u64>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, bool)] = &[("start", "init", "state_ok", "State", None, None, Some("start_honest"), Some("966ac8dc773c6aa451bb8ecc8484a466fb26e57f00762f1e93f6670cac98e4ab"), Some("fa70033c8e86bdcd93975a80f42ab7364455d4e7552dccbfc22a09561d50e6c0"), Some("U8"), false), ("advance", "step", "state_ok", "State", Some(3), Some("850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f"), None, None, None, None, false)];
 
 const HARNESS_D021_ATTACKS: &[(&str, &str)] = &[("advance", "tuple1-field-flip"), ("advance", "drop-state-update"), ("marker", "record-change"), ("start", "record-change")];
 

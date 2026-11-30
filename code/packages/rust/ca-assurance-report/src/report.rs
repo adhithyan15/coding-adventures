@@ -155,6 +155,7 @@ pub struct StateRoleObservation {
     pub init_example_sha256: Option<String>,
     pub init_config_sha256: Option<String>,
     pub init_config_type: Option<String>,
+    pub init_no_argument: Option<bool>,
     pub init_admitted_completed: Option<u64>,
 }
 
@@ -172,6 +173,7 @@ pub struct StateRoleSummary {
     pub init_example_sha256: Option<String>,
     pub init_config_sha256: Option<String>,
     pub init_config_type: Option<String>,
+    pub init_no_argument: Option<bool>,
     pub closure: Option<String>,
     pub init: Option<String>,
 }
@@ -1654,6 +1656,9 @@ pub(crate) fn state_role_observation_to_json(
             map.insert(key.into(), JsonValue::String(field.clone()));
         }
     }
+    if let Some(marker) = value.init_no_argument {
+        map.insert("init_no_argument".into(), JsonValue::Bool(marker));
+    }
     for (key, field) in [
         ("post_outside_refinement", value.post_outside_refinement),
         (
@@ -1704,6 +1709,7 @@ pub(crate) fn state_role_observation_from_json(
         "init_example_sha256",
         "init_config_sha256",
         "init_config_type",
+        "init_no_argument",
         "init_admitted_completed",
     ];
     exact_keys(map, KEYS, "state role observation")?;
@@ -1879,14 +1885,22 @@ pub(crate) fn state_role_observation_from_json(
         .iter()
         .filter(|key| map.contains_key(**key))
         .count();
-    if role == "step" && (init_group_present != 0 || map.contains_key("init_admitted_completed")) {
+    let init_no_argument = match map.get("init_no_argument") {
+        Some(JsonValue::Bool(true)) => Some(true),
+        Some(_) => {
+            return Err(ReportError::Validation(
+                "init_no_argument must be the literal true when present".into(),
+            ));
+        }
+        None => None,
+    };
+    if role == "step"
+        && (init_group_present != 0
+            || init_no_argument.is_some()
+            || map.contains_key("init_admitted_completed"))
+    {
         return Err(ReportError::Validation(
             "step state role observation cannot contain init fields".into(),
-        ));
-    }
-    if role == "init" && init_group_present != 0 && init_group_present != init_keys.len() {
-        return Err(ReportError::Validation(
-            "selected init example requires its complete identity group".into(),
         ));
     }
     let init_example = match map.get("init_example") {
@@ -1911,6 +1925,25 @@ pub(crate) fn state_role_observation_from_json(
         false,
     )?;
     if role == "init" {
+        let base_identity_present = init_example.is_some() && init_example_sha256.is_some();
+        let unary_config_present = init_config_sha256.is_some() && init_config_type.is_some();
+        let identity_valid = if !base_identity_present {
+            init_example.is_none()
+                && init_example_sha256.is_none()
+                && init_config_sha256.is_none()
+                && init_config_type.is_none()
+                && init_no_argument.is_none()
+        } else if init_no_argument == Some(true) {
+            !init_config_sha256.is_some() && !init_config_type.is_some()
+        } else {
+            unary_config_present
+        };
+        if !identity_valid {
+            return Err(ReportError::Validation(
+                "selected init identity must be complete and match exactly one argument form"
+                    .into(),
+            ));
+        }
         if init_example.is_some() != init_admitted_completed.is_some() {
             return Err(ReportError::Validation(
                 "init_admitted_completed is present exactly on the selected init example".into(),
@@ -1921,6 +1954,7 @@ pub(crate) fn state_role_observation_from_json(
                 || calls_completed > 1
                 || admitted > 1
                 || admitted > calls_completed
+                || (init_no_argument == Some(true) && admitted != calls_completed)
             {
                 return Err(ReportError::Validation(
                     "selected initializer observation exceeds its single-call limit".into(),
@@ -1951,6 +1985,7 @@ pub(crate) fn state_role_observation_from_json(
         init_example_sha256,
         init_config_sha256,
         init_config_type,
+        init_no_argument,
         init_admitted_completed,
     })
 }
@@ -1984,6 +2019,9 @@ fn state_role_summary_to_json(value: &StateRoleSummary) -> JsonValue {
             map.insert(key.into(), JsonValue::String(field.clone()));
         }
     }
+    if let Some(marker) = value.init_no_argument {
+        map.insert("init_no_argument".into(), JsonValue::Bool(marker));
+    }
     JsonValue::Object(map)
 }
 
@@ -2002,6 +2040,7 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
         "init_example_sha256",
         "init_config_sha256",
         "init_config_type",
+        "init_no_argument",
         "closure",
         "init",
     ];
@@ -2046,6 +2085,15 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
         .get("init_config_type")
         .map(|value| role_text(Some(value), "state role summary.init_config_type"))
         .transpose()?;
+    let init_no_argument = match map.get("init_no_argument") {
+        Some(JsonValue::Bool(true)) => Some(true),
+        Some(_) => {
+            return Err(ReportError::Validation(
+                "state role summary.init_no_argument must be the literal true".into(),
+            ));
+        }
+        None => None,
+    };
     let closure = map
         .get("closure")
         .map(|value| role_text(Some(value), "state role summary.closure"))
@@ -2081,6 +2129,7 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
                 || init_example_sha256.is_some()
                 || init_config_sha256.is_some()
                 || init_config_type.is_some()
+                || init_no_argument.is_some()
             {
                 return Err(ReportError::Validation(
                     "step summary cannot contain init identity".into(),
@@ -2092,23 +2141,27 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
                 && closure.is_none()
                 && matches!(init.as_deref(), Some("evidenced" | "not-stated")) =>
         {
-            let present = [
-                init_example.is_some(),
-                init_example_sha256.is_some(),
-                init_config_sha256.is_some(),
-                init_config_type.is_some(),
-            ]
-            .into_iter()
-            .filter(|p| *p)
-            .count();
-            if present != 0 && present != 4 {
+            let base_present = init_example.is_some() && init_example_sha256.is_some();
+            let config_present = init_config_sha256.is_some() && init_config_type.is_some();
+            let selected_identity_valid = if !base_present {
+                init_example.is_none()
+                    && init_example_sha256.is_none()
+                    && init_config_sha256.is_none()
+                    && init_config_type.is_none()
+                    && init_no_argument.is_none()
+            } else if init_no_argument == Some(true) {
+                init_config_sha256.is_none() && init_config_type.is_none()
+            } else {
+                config_present
+            };
+            if !selected_identity_valid {
                 return Err(ReportError::Validation(
-                    "summary selected init identity is incomplete".into(),
+                    "summary selected init identity is incomplete or mixes argument forms".into(),
                 ));
             }
-            if init.as_deref() == Some("evidenced") && present != 4 {
+            if init.as_deref() == Some("evidenced") && !base_present {
                 return Err(ReportError::Validation(
-                    "init cannot be evidenced without its selected example and configuration identity".into(),
+                    "init cannot be evidenced without its selected example identity".into(),
                 ));
             }
             if closure_row.is_some() || closure_row_sha256.is_some() {
@@ -2134,6 +2187,7 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
         init_example_sha256,
         init_config_sha256,
         init_config_type,
+        init_no_argument,
         closure,
         init,
     })
@@ -2364,6 +2418,7 @@ mod state_role_report_tests {
             init_example_sha256: None,
             init_config_sha256: None,
             init_config_type: None,
+            init_no_argument: None,
             init_admitted_completed: None,
         }
     }
@@ -2396,6 +2451,7 @@ mod state_role_report_tests {
             init_example_sha256: selected.then(|| "b".repeat(64)),
             init_config_sha256: selected.then(|| "c".repeat(64)),
             init_config_type: selected.then(|| "Config".into()),
+            init_no_argument: None,
             init_admitted_completed: selected.then_some(1),
         }
     }
@@ -2438,6 +2494,51 @@ mod state_role_report_tests {
                     .contains_key("init_admitted_completed"));
             }
         }
+    }
+
+    #[test]
+    fn nullary_initializer_wire_is_strict_and_preserves_typed_false() {
+        let mut value = init(true);
+        value.init_config_sha256 = None;
+        value.init_config_type = None;
+        value.init_no_argument = Some(true);
+        let json = state_role_observation_to_json(&value, true);
+        assert_eq!(
+            state_role_observation_from_json(&json, true).unwrap(),
+            value
+        );
+
+        let mut false_json = json.clone();
+        object_mut(&mut false_json).insert("init_no_argument".into(), JsonValue::Bool(false));
+        assert!(state_role_observation_from_json(&false_json, true).is_err());
+        assert!(state_role_observation_from_json(
+            &JsonValue::parse(
+                &state_role_observation_to_json(
+                    &StateRoleObservation {
+                        init_no_argument: Some(false),
+                        ..value.clone()
+                    },
+                    true
+                )
+                .to_pretty_string(2)
+            )
+            .unwrap(),
+            true,
+        )
+        .is_err());
+
+        let mut null_json = json.clone();
+        object_mut(&mut null_json).insert("init_no_argument".into(), JsonValue::Null);
+        assert!(state_role_observation_from_json(&null_json, true).is_err());
+        let mut mixed_json = json.clone();
+        object_mut(&mut mixed_json).insert(
+            "init_config_type".into(),
+            JsonValue::String("Config".into()),
+        );
+        assert!(state_role_observation_from_json(&mixed_json, true).is_err());
+        let mut partial_json = json;
+        object_mut(&mut partial_json).remove("init_example_sha256");
+        assert!(state_role_observation_from_json(&partial_json, true).is_err());
     }
 
     #[test]
@@ -2488,6 +2589,7 @@ mod state_role_report_tests {
             init_example_sha256: None,
             init_config_sha256: None,
             init_config_type: None,
+            init_no_argument: None,
             closure: Some("evidenced".into()),
             init: None,
         };
@@ -2519,6 +2621,7 @@ mod state_role_report_tests {
             init_example_sha256: None,
             init_config_sha256: None,
             init_config_type: None,
+            init_no_argument: None,
             closure: None,
             init: Some("evidenced".into()),
         };
@@ -2527,6 +2630,36 @@ mod state_role_report_tests {
             .unwrap_err()
             .to_string()
             .contains("without its selected example"));
+
+        let nullary = StateRoleSummary {
+            op: "start".into(),
+            role: "init".into(),
+            role_inv: "thread_inv".into(),
+            state_type: "Thread".into(),
+            closure_row: None,
+            closure_row_sha256: None,
+            init_example: Some("start_honest".into()),
+            init_example_sha256: Some("a".repeat(64)),
+            init_config_sha256: None,
+            init_config_type: None,
+            init_no_argument: Some(true),
+            closure: None,
+            init: Some("not-stated".into()),
+        };
+        let nullary_json = state_role_summary_to_json(&nullary);
+        assert_eq!(
+            state_role_summary_from_json(&nullary_json).unwrap(),
+            nullary
+        );
+        let mut false_marker = nullary_json.clone();
+        object_mut(&mut false_marker).insert("init_no_argument".into(), JsonValue::Bool(false));
+        assert!(state_role_summary_from_json(&false_marker).is_err());
+        let mut mixed_marker = nullary_json;
+        object_mut(&mut mixed_marker).insert(
+            "init_config_sha256".into(),
+            JsonValue::String("c".repeat(64)),
+        );
+        assert!(state_role_summary_from_json(&mixed_marker).is_err());
     }
 
     #[test]
