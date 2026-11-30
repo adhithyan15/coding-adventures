@@ -128,6 +128,32 @@ func TestIsMetadataClassPath(t *testing.T) {
 	}
 }
 
+func TestMetadataPatternLineScreenUsesOnlyClassifierMarkers(t *testing.T) {
+	for marker := range metadataExecBasenames {
+		if !metadataPatternLineMayContainClassPath(marker) {
+			t.Errorf("basename marker %q was screened out", marker)
+		}
+	}
+	for marker := range metadataExecDirectories {
+		if !metadataPatternLineMayContainClassPath(marker) {
+			t.Errorf("directory marker %q was screened out", marker)
+		}
+	}
+	for _, line := range []string{"plain path = src/lib.rs", "unrelated README.md", "CHANGLEOG.d/x.md"} {
+		if metadataPatternLineMayContainClassPath(line) {
+			t.Errorf("marker-free line %q was kept for regex matching", line)
+		}
+	}
+	// A marker substring need not itself be an accepted path. This guard only
+	// removes lines the final classifier cannot accept.
+	if !metadataPatternLineMayContainClassPath("evidence.bindings") {
+		t.Fatal("similar-name line was incorrectly screened out")
+	}
+	if IsMetadataClassPath("evidence.bindings") {
+		t.Fatal("similar-name control unexpectedly became metadata-class")
+	}
+}
+
 // Each positive line is a way a BUILD or script could execute a metadata
 // location; each negative line is a real data-only use from the repository.
 func TestMetadataExecutionReferencesInCommands(t *testing.T) {
