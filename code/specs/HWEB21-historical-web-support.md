@@ -95,6 +95,7 @@ fn main() {
     let explicit_list = parse_xml("<ul><li>One</li><li>Two</li></ul>").unwrap();
     println!("XML list root={} text={}", explicit_list.root.local_name, explicit_list.root.text_content());
     assert!(parse_xml("<ul><li>One<li>Two</ul>").is_err());
+    assert!(parse_xml("<ul><LI>One</li></ul>").is_err());
 
     // HWEB28 infers these shell containers, while XML needs explicit matching tags.
     assert!(parse_xml("<TITLE>Early Web</TITLE>Body").is_err());
@@ -106,7 +107,7 @@ fn main() {
 }
 ```
 
-The XML client example prints:
+The XML client example output is shown below.
 
 ```text
 version=Some("1.0") root=note text=One&A
@@ -136,8 +137,8 @@ list end. HWEB28 has a separate
 It requires written TITLE tags while allowing the HTML, HEAD, and BODY
 containers to be inferred.
 
-Run this Python example from the repository root to compare the unordered
-list with HWEB00 and inspect the inferred HWEB28 shell:
+Run this Python example from the repository root to compare unordered and
+ordered lists with HWEB00 and inspect the inferred HWEB28 shell:
 
 ```sh
 PYTHONPATH=code/packages/python/historical-web/src python3 - <<'PY'
@@ -169,7 +170,7 @@ print("HWEB28", shell.tag, head.tag, head.children[0].tag, body.tag, body.childr
 PY
 ```
 
-The Python command prints:
+The Python example output is shown below.
 
 ```text
 HWEB26 ul ['One', 'Two']
@@ -190,10 +191,10 @@ The HWEB28 input omits all three wrappers while keeping `<TITLE>` and
 `</TITLE>` explicit. XML01 has a different grammar: the same shell-shaped tree
 uses explicit, case-sensitive matching tags such as
 `<html><head><title>Early Web</title></head><body>Body</body></html>`. It
-rejects omitted or mismatched closing tags. The XML crate tests can be run from
-the repository root with `cd code/packages/rust/xml-parser && cargo +1.100.0 test --locked`.
+rejects omitted or mismatched closing tags. The XML client example above
+checks these requirements.
 
-Profile contracts and verification receipts:
+See the profile contracts and verification receipts below.
 
 - [HWEB26 Python list contract](HWEB26-html2-lists-1995.md), [Python package](../packages/python/historical-web/README.md), and [Python verification](../packages/python/historical-web/verification/README.md#hweb26-list-slice).
 - [HWEB27 Go list contract](HWEB27-html2-lists-go.md), [Go package](../packages/go/historical-web/README.md), and [Go verification](../packages/go/historical-web/verification/README.md#hweb27-html-20-list-profile).
@@ -201,8 +202,7 @@ Profile contracts and verification receipts:
 
 These profiles follow selected rules in RFC 1866 §§5.1–5.3, 5.6.1–5.6.2, and
 §9.1. HWEB26 narrows list items to plain text and one root. HWEB28 implements
-only the document shell and title/body text. Neither profile is a full SGML or
-browser implementation.
+only the document shell and title/body text.
 
 ## Verified independent HWEB00 library targets
 
