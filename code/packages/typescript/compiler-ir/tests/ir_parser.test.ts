@@ -10,7 +10,7 @@
  *   5. Error cases (unknown opcodes, bad directives, too many operands)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseIr } from "../src/ir_parser.js";
 import { printIr } from "../src/printer.js";
 import { IrProgram, reg, imm, lbl } from "../src/types.js";

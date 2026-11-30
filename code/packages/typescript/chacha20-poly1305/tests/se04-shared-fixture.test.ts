@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   hchacha20Subkey,
   xchacha20Encrypt,
@@ -52,15 +52,11 @@ interface Fixture {
   mutations: Mutation[];
 }
 
-const fixture = JSON.parse(
-  readFileSync(
-    new URL(
-      "../../../../specs/fixtures/se04-xchacha20-poly1305-v1/cases.json",
-      import.meta.url,
-    ),
-    "utf8",
-  ),
-) as Fixture;
+const fixtureRelPath = "specs/fixtures/se04-xchacha20-poly1305-v1/cases.json";
+const fixtureUrl = existsSync(new URL(`../../../../${fixtureRelPath}`, import.meta.url))
+  ? new URL(`../../../../${fixtureRelPath}`, import.meta.url)
+  : new URL(`../../../../../${fixtureRelPath}`, import.meta.url);
+const fixture = JSON.parse(readFileSync(fixtureUrl, "utf8")) as Fixture;
 
 function fromHex(value: string): Uint8Array {
   if (value.length % 2 !== 0) {
@@ -89,7 +85,6 @@ describe("SE04 shared fixture", () => {
           fromHex(testCase.key_hex),
           fromHex(testCase.nonce_hex),
         ),
-        testCase.id,
       ).toEqual(fromHex(testCase.subkey_hex));
     }
   });
@@ -105,10 +100,9 @@ describe("SE04 shared fixture", () => {
         nonce,
         testCase.counter,
       );
-      expect(output, testCase.id).toEqual(fromHex(testCase.output_hex));
+      expect(output).toEqual(fromHex(testCase.output_hex));
       expect(
         xchacha20Encrypt(output, key, nonce, testCase.counter),
-        testCase.id,
       ).toEqual(input);
     }
   });
@@ -124,11 +118,9 @@ describe("SE04 shared fixture", () => {
 
       expect(
         xchacha20Poly1305Encrypt(plaintext, key, nonce, aad),
-        testCase.id,
       ).toEqual([ciphertext, tag]);
       expect(
         xchacha20Poly1305Decrypt(ciphertext, key, nonce, aad, tag),
-        testCase.id,
       ).toEqual(plaintext);
     }
   });

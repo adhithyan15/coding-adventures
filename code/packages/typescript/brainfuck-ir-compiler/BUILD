@@ -1,3 +1,5 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../compiler-ir && npm ci --quiet
 cd ../compiler-source-map && npm ci --quiet
 cd ../directed-graph && npm ci --quiet
