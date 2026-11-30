@@ -155,6 +155,27 @@ lock contract requires the job and its "Verify repo-wide metadata contracts"
 step to stay unconditional and to keep running that test, so a `ci.yml` edit
 cannot drop the check it is now the only trigger for.
 
+### D204: Scope bootstrap mutation fixtures to `jobs.build`
+
+Tests that mutate the generic CI OCaml bootstrap MUST select the exact
+`jobs.build` job and its checked step structurally. They MUST NOT use a global
+first/last textual match: an unrelated later job may legitimately contain the
+same pinned checkout action or `persist-credentials` value. Each negative
+fixture MUST prove that it changed the intended `jobs.build` step, left
+unrelated job text unchanged, and still causes
+`validate_generic_ci_workflow_text` to reject the mutation. Include a regression
+with a later unrelated job containing the same literal to make the test
+independent of YAML job order. Retain every existing bootstrap attack case and
+all production validator checks; this requirement corrects the test fixture,
+not the accepted workflow contract.
+
+This requirement follows a D199 PR run in which the newly-added Go native
+resolver job appeared after `jobs.build`. Three mutations in
+`test_rejects_mutable_or_weakened_bootstrap_identity` used `rfind`, changed the
+Go job's checkout instead of the OCaml bootstrap, and consequently failed to
+exercise the OCaml validator. The validator correctly accepted the unchanged
+`jobs.build` value.
+
 *Revision 2026-09-25.* The first version pushed on every branch and watched
 `ci.yml`. Every pull request therefore ran the three-target matrix twice (push
 and pull request), and every unrelated edit to `ci.yml` ran it too, competing
