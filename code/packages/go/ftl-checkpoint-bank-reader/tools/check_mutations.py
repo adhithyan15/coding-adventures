@@ -70,6 +70,26 @@ def main() -> None:
         SOURCE.write_bytes(mutated)
         run("ignore-v2-authority-refusal-mutant", "TestVersionedReaderPropagatesAuthorityDecodeRefusal", "invalid v2 predecessor", False)
         SOURCE.write_bytes(original)
+
+        run("clean-no-read-after-declaration-refusal", "TestReadVersionedFrameStopsAfterEarlierFragmentError", "first refusal consulted later coordinate", True)
+        old = b"if err != nil {\n\t\treturn zero, nil, false, err\n\t}\n\treservation, err := layout.Reserve(bank, declared, 0)"
+        new = b"if err != nil {\n\t\t_, _ = read(initial.Fragments[0])\n\t\treturn zero, nil, false, err\n\t}\n\treservation, err := layout.Reserve(bank, declared, 0)"
+        mutated = original.replace(old, new, 1)
+        if mutated == original:
+            raise SystemExit("post-declaration read mutation anchor not found")
+        SOURCE.write_bytes(mutated)
+        run("read-after-declaration-refusal-mutant", "TestReadVersionedFrameStopsAfterEarlierFragmentError", "first refusal consulted later coordinate", False)
+        SOURCE.write_bytes(original)
+
+        run("clean-raw-trailer-refusal", "TestReadVersionedFrameChecksAuthorityBeforeRemainingFragments", "wrong_trailer", True)
+        old = b"if trailer != binding.Authority.CheckpointChecksum {"
+        new = b"if false && trailer != binding.Authority.CheckpointChecksum {"
+        mutated = original.replace(old, new, 1)
+        if mutated == original:
+            raise SystemExit("raw authority trailer mutation anchor not found")
+        SOURCE.write_bytes(mutated)
+        run("raw-trailer-bypass-mutant", "TestReadVersionedFrameChecksAuthorityBeforeRemainingFragments", "wrong_trailer", False)
+        SOURCE.write_bytes(original)
     finally:
         SOURCE.write_bytes(original)
     if hashlib.sha256(SOURCE.read_bytes()).hexdigest() != digest:
