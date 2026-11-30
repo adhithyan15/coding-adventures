@@ -1562,6 +1562,7 @@ members = [
   "vos-manifest",
   "vos-pool-contract",
   "vos-sched-contract",
+  "vos-thread-contract",
   "vos-sched-any",
   "vos-probe-ready",
   "vos-sched-fp-bitmap",
