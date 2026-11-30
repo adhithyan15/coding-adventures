@@ -1386,8 +1386,8 @@ operation-targeted corruption control applicable. Its numeric result MUST have a
 value and the test MUST target it with existing `field-zero`, making the abstraction control
 applicable and non-inert.
 
-The test subject MUST increment a process-wide atomic counter at the concrete trait method entry,
-below the generated adapter, and a separate counter at the native abstraction-operation entry.
+The test subject MUST increment process-wide fixture-local counters at the concrete trait method
+entry, below the generated adapter, and at the separate native abstraction-operation entry.
 The healthy positive run MUST leave `WARRANT_EVIDENCE_FAULT` and
 `WARRANT_EVIDENCE_FILTER` unset and execute the complete unfiltered generated suite. The fixture
 MUST independently enumerate its full expected registration roster: three positive tiers and the
