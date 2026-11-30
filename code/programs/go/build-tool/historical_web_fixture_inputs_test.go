@@ -148,17 +148,20 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderBlockPath}, packages[:1], "all"); err == nil {
 		t.Fatal("missing Go HTTP/1.0 header-block consumer must fail closed")
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
-		t.Fatalf("HTTP/1.0 response-head selection = %v, err %v; want Python only", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 response-head selection = %v, err %v; want Python and Go", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only HTTP/1.0 response-head selection = %v, err %v", selected, err)
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages, "go"); err != nil || len(selected) != 0 {
-		t.Fatalf("Go HTTP/1.0 response-head selection = %v, err %v; want none", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 response-head selection = %v, err %v", selected, err)
 	}
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Python HTTP/1.0 response-head consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages[:1], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 response-head consumer must fail closed")
 	}
 
 	for _, changed := range []string{

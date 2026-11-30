@@ -15,3 +15,5 @@ set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTTP10HeaderFieldLineRawWi
 set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTTP10HeaderFieldLineSplitParts$" -fuzztime=2500x -parallel=1 .
 set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTTP10HeaderBlockRawWire$" -fuzztime=2500x -parallel=1 .
 set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTTP10HeaderBlockRowHistories$" -fuzztime=2500x -parallel=1 .
+set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTTP10ResponseHeadRawWire$" -fuzztime=2500x -parallel=1 .
+set GOTOOLCHAIN=local&& go test -run="^$" -fuzz="^FuzzHTTP10ResponseHeadComposedParts$" -fuzztime=2500x -parallel=1 .

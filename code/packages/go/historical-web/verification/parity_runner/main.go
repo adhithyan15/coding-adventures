@@ -52,14 +52,21 @@ type http10HeaderBlockFieldJSON struct {
 	ValueHex string `json:"value_hex"`
 }
 
+type http10ResponseHeadJSON struct {
+	StatusCode int                          `json:"status_code"`
+	ReasonHex  string                       `json:"reason_hex"`
+	Headers    []http10HeaderBlockFieldJSON `json:"headers"`
+}
+
 type outputCase struct {
-	ID          string                        `json:"id"`
-	Tree        []any                         `json:"tree"`
-	Error       *errorJSON                    `json:"error"`
-	RequestLine *http10RequestLineJSON        `json:"request_line,omitempty"`
-	StatusLine  *http10StatusLineJSON         `json:"status_line,omitempty"`
-	HeaderLine  *http10HeaderFieldLineJSON    `json:"header_field_line,omitempty"`
-	HeaderBlock *[]http10HeaderBlockFieldJSON `json:"header_block,omitempty"`
+	ID           string                        `json:"id"`
+	Tree         []any                         `json:"tree"`
+	Error        *errorJSON                    `json:"error"`
+	RequestLine  *http10RequestLineJSON        `json:"request_line,omitempty"`
+	StatusLine   *http10StatusLineJSON         `json:"status_line,omitempty"`
+	HeaderLine   *http10HeaderFieldLineJSON    `json:"header_field_line,omitempty"`
+	HeaderBlock  *[]http10HeaderBlockFieldJSON `json:"header_block,omitempty"`
+	ResponseHead *http10ResponseHeadJSON       `json:"response_head,omitempty"`
 }
 
 func convertNode(node historicalweb.Node) (any, error) {
@@ -90,6 +97,30 @@ func convertNode(node historicalweb.Node) (any, error) {
 }
 
 func run(input inputCase) (outputCase, error) {
+	if input.Profile == "http-1.0-response-head-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity response-head hex: %w", err)
+		}
+		head, err := historicalweb.ParseHTTP10ResponseHead(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10ResponseHead) {
+				return outputCase{}, fmt.Errorf("unexpected response-head error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		headers := make([]http10HeaderBlockFieldJSON, len(head.Headers))
+		for index, field := range head.Headers {
+			headers[index] = http10HeaderBlockFieldJSON{
+				NameHex: hex.EncodeToString([]byte(field.Name)), ValueHex: hex.EncodeToString([]byte(field.Value)),
+			}
+		}
+		return outputCase{ID: input.ID, ResponseHead: &http10ResponseHeadJSON{
+			StatusCode: head.StatusLine.StatusCode,
+			ReasonHex:  hex.EncodeToString([]byte(head.StatusLine.Reason)),
+			Headers:    headers,
+		}}, nil
+	}
 	if input.Profile == "http-1.0-header-block-1996" {
 		wire, err := hex.DecodeString(input.WireHex)
 		if err != nil {
