@@ -73,7 +73,10 @@ as `lib64`; the additional Rustup `sysroot/lib` loader entry is optional and is
 accepted only by exact path when that directory is present and safe. See
 VOS04 D174/D188 for the loader-path and lifecycle limits. The native Linux
 pilot passed on its recorded source head; native Windows execution remains
-pending.
+pending. Target-tree membership uses anchor-aware containment, so a different
+drive or UNC root can proceed to the independent exact pinned-runtime check;
+unpinned paths remain refused. This addresses the reported cross-drive path
+comparison error, without resolving the separate Windows Job-accounting refusal.
 
 ## Bounds against ceilings, contract-crate closure and the publish sweep (VOS-039b-2b, VOS-D112)
 
