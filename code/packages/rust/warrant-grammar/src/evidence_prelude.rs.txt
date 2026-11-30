@@ -2295,7 +2295,9 @@ fn mixed_output_suite(
 
 fn mixed_reset_case() {
     MIXED_CASE_FAILED.with(|failed| failed.set(false));
+//@if post
     POST_NOTE.with(|note| *note.borrow_mut() = None);
+//@endif
 }
 
 fn mixed_case_failed() -> bool {
