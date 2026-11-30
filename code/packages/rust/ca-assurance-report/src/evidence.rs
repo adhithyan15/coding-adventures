@@ -1287,7 +1287,9 @@ fn validate_host_registration_details(
             // future wire revision includes them, they must still agree with
             // the exact planned obligation.
             if let Some(value) = fault {
-                if value.as_str() != registration.fault() {
+                if registration.fault().is_none()
+                    || value.as_str() != registration.fault()
+                {
                     return err(format!(
                         "host driver row `{}` has a fault outside its source registration",
                         registration.id()
@@ -1295,7 +1297,9 @@ fn validate_host_registration_details(
                 }
             }
             if let Some(value) = target {
-                if value.as_str() != registration.control_target() {
+                if registration.control_target().is_none()
+                    || value.as_str() != registration.control_target()
+                {
                     return err(format!(
                         "host driver row `{}` has a target outside its source registration",
                         registration.id()
