@@ -18,17 +18,19 @@ mod harness {
 mod runner;
 
 use harness::Fault;
-use runner::{number, object_with_string, objects_in_array, run_suite, state_role};
+use runner::{number, object_with_string, objects_in_array, run_suite, state_role, FixturePackage};
 
 #[test]
 fn init_only_writer_emits_role_records_without_b1_observations() {
     let run = run_suite(
-        "b2_init_only",
-        "b2_init_only_subject",
-        "b2_init_only",
-        include_str!("fixtures/b2_init_only.warrant"),
-        include_str!("fixtures/b2_init_only.bindings"),
-        include_bytes!("support/b2_init_only_subject.rs"),
+        FixturePackage::new(
+            "b2_init_only",
+            "b2_init_only_subject",
+            "b2_init_only",
+            include_str!("fixtures/b2_init_only.warrant"),
+            include_str!("fixtures/b2_init_only.bindings"),
+            include_bytes!("support/b2_init_only_subject.rs"),
+        ),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,

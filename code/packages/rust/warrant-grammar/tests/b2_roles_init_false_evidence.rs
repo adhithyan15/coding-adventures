@@ -18,17 +18,19 @@ mod harness {
 mod runner;
 
 use harness::Fault;
-use runner::{number, object_with_string, objects_in_array, run_suite, state_role};
+use runner::{number, object_with_string, objects_in_array, run_suite, state_role, FixturePackage};
 
 #[test]
 fn initializer_selector_false_is_reported_from_actual_execution() {
     let run = run_suite(
-        "b2_roles",
-        "b2_roles_subject",
-        "b2_roles_init_false",
-        include_str!("fixtures/b2_roles.warrant"),
-        include_str!("fixtures/b2_init_false.bindings"),
-        include_bytes!("support/b2_roles_subject.rs"),
+        FixturePackage::new(
+            "b2_roles",
+            "b2_roles_subject",
+            "b2_roles_init_false",
+            include_str!("fixtures/b2_roles.warrant"),
+            include_str!("fixtures/b2_init_false.bindings"),
+            include_bytes!("support/b2_roles_subject.rs"),
+        ),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,
