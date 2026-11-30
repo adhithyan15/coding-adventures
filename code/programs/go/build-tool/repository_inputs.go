@@ -196,6 +196,9 @@ var (
 	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
 	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
 	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
+	rv32iBranchDepthInputPath       = "code/specs/fixtures/rv32i-branch-depth-v1/input.json"
+	rv32iBranchDepthGoAdapterPath   = "code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go"
+	rv32iBranchDepthGoPaths         = []string{rv32iBranchDepthInputPath, rv32iBranchDepthGoAdapterPath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -239,11 +242,12 @@ var (
 		"code/grammars/pif",
 		"code/specs/VER32-proof-interchange-format.md",
 	}
-	// adlPreludePifPaths are the two PIF files read by rust/adl-prelude's
+	// adlPreludePifPaths are the PIF files read by rust/adl-prelude's
 	// kernel and printer tests. They are test inputs, not Cargo dependency edges.
 	adlPreludePifPaths = []string{
 		"code/specs/data/pif/prelude.pif",
 		"code/specs/data/pif/adl-core.pif",
+		"code/specs/data/pif/adl-nat.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -393,10 +397,10 @@ var (
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
 	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
 	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
-	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
-	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
-	tlsP256FieldMulCasesPath            = "code/specs/data/tls-p256-field-mul/cases.json"
-	tlsP256FieldMulOraclePath           = "code/specs/data/tls-p256-field-mul/oracle.py"
+	tlsP256FieldCasesPath              = "code/specs/data/tls-p256-field-add-sub/cases.json"
+	tlsP256FieldOraclePath             = "code/specs/data/tls-p256-field-add-sub/oracle.py"
+	tlsP256FieldMulCasesPath           = "code/specs/data/tls-p256-field-mul/cases.json"
+	tlsP256FieldMulOraclePath          = "code/specs/data/tls-p256-field-mul/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -762,6 +766,11 @@ var historicalWebGoInputPaths = []string{
 	historicalWebVectorsPath,
 	historicalWebHTML2ParagraphsPath,
 	historicalWebHTML2ListsPath,
+	historicalWebHTTP10RequestLinePath,
+	historicalWebHTTP10StatusLinePath,
+	historicalWebHTTP10HeaderFieldLinePath,
+	historicalWebHTTP10HeaderBlockPath,
+	historicalWebHTML2DocumentShellPath,
 }
 
 var repositoryInputConsumers = []repositoryInputConsumer{
@@ -839,6 +848,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical RV32I topology input and Go fixture adapter",
 		matches: isGoRiscvTopologyFixtureInput,
 		paths:   goRiscvTopologyFixturePaths,
+	},
+	// HOS-D08-GO: replay the branch-depth input through the Go native Core.
+	// Keep the cache and selector limited to the fixture and its adapter.
+	{
+		name: "go/riscv-simulator", language: "go",
+		inputs:  "the canonical RV32I branch-depth input and Go replay adapter",
+		matches: isGoRV32IBranchDepthInput,
+		paths:   rv32iBranchDepthGoPaths,
 	},
 	// HOS03d: the native Go semantic simulator replays both canonical OS
 	// profiles through its external fixture verifier.
@@ -971,7 +988,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00 and HTML 2.0 paragraph and list vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, and header-block vectors",
 		matches:  isHistoricalWebGoInput,
 		paths:    historicalWebGoInputPaths,
 	},
@@ -1262,7 +1279,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ADL core files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core and Nat files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},
@@ -1318,6 +1335,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:    []string{rustEvidenceBindingsGlob},
 	},
 	vosContractRow("vos-sched-contract"),
+	vosContractRow("vos-pool-contract"),
 	vosContractRow("vos-thread-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
@@ -2678,6 +2696,10 @@ func isGoRiscvTopologyFixtureInput(changed string) bool {
 	return false
 }
 
+func isGoRV32IBranchDepthInput(changed string) bool {
+	return changed == rv32iBranchDepthInputPath || changed == rv32iBranchDepthGoAdapterPath
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
@@ -2692,7 +2714,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
 		inputs = append(inputs, goRiscvDmemReadyPackagePaths...)
-		return append(inputs, goRiscvTopologyFixturePaths...)
+		inputs = append(inputs, goRiscvTopologyFixturePaths...)
+		return append(inputs, rv32iBranchDepthGoPaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}

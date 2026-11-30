@@ -17,21 +17,21 @@ prelude.pif, adl-core.pif, adl-nat.pif
 ```
 
 The reviewed local candidates for `adl-core.pif` and `adl-nat.pif` are the B3
-inputs, but neither file is present on current `main`. This docs-only publication
-adds neither those files nor the candidate Int output and admits no prefix. The
-local producer candidate imports the SHA-256 digests of all three preceding B3
-byte strings, in that order, as required by VER32 E2. For publication, repeat
-the producer checks after B3 is refreshed from the landed parents. The file
-follows `adl-nat.pif`; it does not insert a missing helper
-before an existing member or alter the later additive/multiplicative layout in
-VER33 §5.2. The resulting intended four-file physical prefix, including this
-candidate, is B4.
+inputs. This contract adds neither those files nor the candidate Int output and
+admits no prefix. The local producer imports the SHA-256 digests of all three
+preceding B3 byte strings, in order, as required by VER32 E2. For standalone
+publication, repeat producer checks after B3 is refreshed from its landed Core
+and Nat parents. Under VER33s, Core is verified on main and the selected
+reviewed Nat predecessor may instead be an earlier owned-content commit in the
+same PR; check B3 at its introducing commit and again at the final PR head. The
+file follows `adl-nat.pif`; it does not insert a missing helper before an
+existing member or alter the later additive/multiplicative layout in VER33 §5.2.
+Including this candidate makes B4.
 
 This is one definition file with its mandatory immediate equations, not an
 Int proof or a claim that the complete L1 inventory is present. Universal
 `Adl.Int.beq_spec`, signed-base admission, model authorization and G4 remain
-separate. Publication waits until the core and Nat parents have landed and the
-exact resulting B3 has been revalidated from current main.
+separate.
 
 ## 2. Definition and equations
 
@@ -81,9 +81,13 @@ not introduce or alias a proof-layer error family for this API.
 ## 4. Stage A — in-memory definition and proof checks
 
 The first bounded implementation change adds or restores the producer and
-tests it with the exact reviewed local B3 candidate bytes in memory. Before the
-producer PR lands, repeat those checks against B3 refreshed from the landed core
-and Nat parents. This stage emits no stable PIF fixture and no CLI mode.
+tests it with the exact reviewed local B3 candidate bytes in memory. Under the
+standalone route, after B3 is on main, repeat producer checks against that landed
+B3 before publishing the producer source commit. Under VER33s, the reviewed producer source may instead be an
+earlier owned-content commit in the selected suffix PR, consuming the exact
+reviewed B3 bytes from main or an earlier commit. Check it at that commit and
+again against the final PR tree. This stage emits no stable PIF fixture and no
+CLI mode.
 Acceptance requires all of the following:
 
 1. The generated text has exactly the ordered three B3 imports and the five
@@ -114,8 +118,13 @@ member.
 
 ## 5. Stage B — stable fixture, CLI, and repository-input route
 
-Only after Stage A is reviewed, a second bounded change adds the generated
-`adl-int.pif` fixture, CLI support, and its external-input routing together.
+Only after Stage A is reviewed and B3 is available, a second bounded change
+adds the generated `adl-int.pif` fixture, CLI support, and its external-input
+routing together. For standalone publication, B3 is on main; Stage A need not
+land in a separate PR. Under VER33s, B3 or earlier prefix content may be an
+earlier owned-content commit in the selected suffix PR. Test the exact earlier
+prefix at its owning content commit and rerun all applicable checks at the final
+PR head.
 The CLI accepts exactly:
 
 ```text
@@ -127,9 +136,10 @@ bounded reader and emits bytes identical to `generate_int` over the same
 inputs. Reject wrong argument counts before opening any path. In particular,
 bare `--int` with no paths must be a usage error even if a regular file named
 `--int` exists in the current directory; it must not fall through to the
-legacy one-path mode. Preserve the `--nat` behavior from the landed Nat parent
-and legacy one-path support for unknown bare filenames and explicit paths such
-as `./--int`.
+legacy one-path mode. Preserve existing `--nat` behavior and legacy one-path support for unknown bare filenames and explicit paths such
+as `./--int`. Test unknown or not-yet-shipped bare mode names as legacy inputs
+at this stage; when a later stage ships a name, replace that expectation with
+its mode and arity tests.
 Tests cover the reserved token, `./--int` file input, an unknown-name positive
 case, and invalid `--int` path counts of zero, one, two and four, using missing
 paths to prove rejection happens before file access.

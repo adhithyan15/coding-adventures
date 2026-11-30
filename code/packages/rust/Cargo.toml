@@ -1561,6 +1561,7 @@ members = [
   "x509-rsa-reviewed-server-path-anchor-self-signature-binding",
   "vos-shape-check",
   "vos-manifest",
+  "vos-pool-contract",
   "vos-sched-contract",
   "vos-thread-contract",
   "vos-sched-any",
