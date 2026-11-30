@@ -1604,10 +1604,10 @@ func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, erro
 		return nil, nil
 	}
 	directory := filepath.Clean(pkg.Path)
-	real, err := realDirectory(directory)
-	if err != nil {
-		return nil, &CargoManifestError{Path: manifest, Reason: err.Error()}
-	}
+	// validateSelectedRole above established that this logical directory still
+	// resolves to the captured physical directory. Reuse that result for repo
+	// and Cargo-config checks instead of resolving the alias a second time.
+	real := role.physicalDir
 	root := walk.repositoryRoot(real)
 	if err := walk.checkCargoConfigs(real, root); err != nil {
 		return nil, err
