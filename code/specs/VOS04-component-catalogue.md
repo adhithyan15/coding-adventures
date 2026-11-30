@@ -1225,10 +1225,13 @@ reject a missing one; a refusal before harness launch is an error, not a skip.
 
 **Bounded Windows PATH refusal diagnostic (VOS-D207).** When the existing runner
 environment validator refuses a Cargo-added Windows `PATH` entry, report only
-the variable name, that entry's ordinal, bounded escaped path text (or bounded
-prefix/suffix with byte length and SHA-256 when truncated), and the existing
-target-containment, pinned-runtime, and reparse/validity classifications. Emit
-this diagnostic only on the existing refusal path. Preserve the same PATH
+the variable name, the first refused entry's ordinal, bounded JSON/ASCII-escaped
+path text with at most the first and last 160 Unicode characters and no more
+than 4 KiB of rendered text, and the existing target-containment, pinned-runtime,
+and reparse/validity classifications. If the path is truncated, include its
+original UTF-8 byte length and SHA-256. Emit this diagnostic only on the existing
+outside-target/exact-runtime refusal path; do not probe additional entries or
+create a new validation stage. Preserve the same PATH
 comparison, path predicates, refusal, and no-permit behavior; do not add any
 allowlist entry or print other environment values. A native Windows run is
 required to identify the actual entry, and any later policy decision requires
