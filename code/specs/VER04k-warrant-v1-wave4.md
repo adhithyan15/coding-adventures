@@ -1655,8 +1655,12 @@ Two adapter rules carry the soundness of the design:
   existing observer and postcondition checks still run in controls; only their
   telemetry is excluded.
 
-  Each operation record always reports nonnegative `calls_attempted` (`A`) and
-  `calls_completed` (`C`), where `0 <= C <= A`; `A - C` is the no-result count.
+  Each operation record always reports nonnegative `calls_attempted` (`A`),
+  `calls_completed` (`C`), and `host_unreachable` (`R`), where
+  `0 <= C <= A` and `0 <= R <= A - C`. `R` increments only when the harness's
+  typed host-conversion `Unreachable` signal escapes before a usable result is
+  available; rethrow the original payload and do not increment the legacy
+  `count_unreach` twice. Other no-result causes do not increment `R`.
   For an operation with an observed `heap` or `output` bound, `worker_entered`
   (`W`) counts logical calls that opened the real worker observation scope at
   least once, and `heap_measurements` (`H`) counts calls that yielded a valid
@@ -1735,6 +1739,13 @@ Two adapter rules carry the soundness of the design:
   recorded reason for no result and no monitor failure. Missing, duplicate,
   extra, swapped, malformed, or inconsistent records fail closed, including a
   missing zero-valued field.
+  For a passing exhaustive, property, fuzz, or synthetic `post` or
+  `output-bound` suite, each monitored operation record MUST satisfy `A - C = R`,
+  and the sum of its records' `R` values MUST NOT exceed that suite's existing
+  `unreachable_by_type` count. Passing examples and tables MUST satisfy `A = C`
+  for every monitored operation. Failed suites may have additional no-result
+  causes; a monitor failure still forbids a passing verdict. This summary
+  accounting preserves existing skip behavior and adds no per-call trace.
   Report checking reconciles serialized evidence; it is not a second runtime
   observer and cannot authenticate a coherently forged manifest. These
   telemetry counts are diagnostic monitor results only: they do not become
@@ -1821,6 +1832,9 @@ type, and `result` is bound only inside `ensures` rows.
   peak from no worker entry, and a hard-cap request from a valid peak. Exercise
   no-result/panic and cap-latch paths to confirm derived unavailability and
   per-point latch reset while abandoned-worker/held-byte limits persist. A
+  typed host-unreachable skip fixture must preserve the original payload,
+  increment `R` once without double-counting the suite skip, and satisfy the
+  passing-suite equations; caps and other refusal paths must not count as `R`.
   table with multiple failing rows must retain every applicable note. Tamper
   with a manifest to remove a mandatory finalized-peak comparison and require
   refusal. A timed-out or lost-worker run must not produce an accepted
