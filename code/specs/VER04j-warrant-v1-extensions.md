@@ -1062,6 +1062,18 @@ records `max_observed_heap`, `bound_at_max` and `instances_observed`. A lane
 without an allocation observer records `heap` and `output` as `not-live`: a bomb
 cannot be contained there, so the target is blocked, never run uncapped.
 
+When a v1 document has at least one operation with an observed `heap` or
+`output` row and at least one operation with a VER04k `ensures` block, D005b1
+activates the mixed evidence profile whether those declarations are on the
+same or different operations. If the same operation declares both, its
+observers use one invocation: the export-only allocation window remains
+unchanged, a completed return value is reused for postcondition and output
+checks, and each monitor result is preserved independently. Cross-operation
+monitoring remains attached to each operation's own call. Per-test
+operation/row counts and report validation are specified in VER04k §4.7. This
+profile does not add output-size semantics for new result shapes or establish
+state closure.
+
 **Hostile-header coverage.** The generator cannot invent format-specific bombs.
 The document supplies them as ordinary `example`s (a nine-byte stream declaring
 `0xFFFFFFFF` output) and through the byte alphabets of the exhaustive domain;
