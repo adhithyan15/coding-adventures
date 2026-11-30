@@ -2008,6 +2008,7 @@ func TestRubyHistoricalUnixFixtureHashIsExactAndIsolated(t *testing.T) {
 func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "typescript/os-architecture-simulator", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
 		{Name: "go/os-architecture-simulator", Language: "go"},
 		{Name: "python/os-architecture-simulator", Language: "python"},
 		{Name: "typescript/adjacent", Language: "typescript"},
@@ -2024,6 +2025,8 @@ func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T)
 		if changed == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
 			want["python/os-architecture-simulator"] = true
+			want["typescript/programs/unix-history-simulator"] = true
+			tsWant["typescript/programs/unix-history-simulator"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s selected %v, err %v; want %v", changed, got, err, want)
@@ -2079,6 +2082,7 @@ func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T)
 		if renamedInput == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
 			want["python/os-architecture-simulator"] = true
+			want["typescript/programs/unix-history-simulator"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("rename paths for %s selected %v, err %v; want %v", renamedInput, got, err, want)
@@ -2086,6 +2090,10 @@ func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T)
 	}
 	if got := repositoryInputsForPackage("typescript/os-architecture-simulator"); !reflect.DeepEqual(got, tsInputs) {
 		t.Fatalf("TypeScript package hash inputs = %v, want exactly %v", got, tsInputs)
+	}
+	wantWorkbench := []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}
+	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, wantWorkbench) {
+		t.Fatalf("HOS03 workbench cache inputs = %v, want exact D05+D07+profiles+existing verifier union %v", got, wantWorkbench)
 	}
 	goInputs := []string{
 		osArchitectureProfilesPath, osArchitectureGoConformancePath,
@@ -2114,6 +2122,7 @@ func TestPythonOSArchitectureFixtureRoutesOnlyItsExactConsumer(t *testing.T) {
 		if changed == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
 			want["typescript/os-architecture-simulator"] = true
+			want["typescript/programs/unix-history-simulator"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -2131,6 +2140,7 @@ func TestPythonOSArchitectureFixtureRoutesOnlyItsExactConsumer(t *testing.T) {
 			}
 			if changed == osArchitectureProfilesPath && language == "typescript" {
 				languageWant["typescript/os-architecture-simulator"] = true
+				languageWant["typescript/programs/unix-history-simulator"] = true
 			}
 			if err != nil || !reflect.DeepEqual(got, languageWant) {
 				t.Errorf("%s-only %s selected %v, err %v; want %v", language, changed, got, err, languageWant)
@@ -2161,9 +2171,10 @@ func TestPythonOSArchitectureFixtureRoutesOnlyItsExactConsumer(t *testing.T) {
 	}
 	got, err := repositoryInputConsumersForChange([]string{osArchitectureProfilesPath, "docs/renamed-profiles.json"}, packages, "all")
 	want := map[string]bool{
-		"go/os-architecture-simulator":         true,
-		"typescript/os-architecture-simulator": true,
-		pythonPackage:                          true,
+		"go/os-architecture-simulator":               true,
+		"typescript/os-architecture-simulator":       true,
+		"typescript/programs/unix-history-simulator": true,
+		pythonPackage: true,
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("profile rename selected %v, err %v; want %v", got, err, want)
@@ -2498,9 +2509,9 @@ func TestTypeScriptD07WorkbenchInputHasExactConsumerAndCacheScope(t *testing.T) 
 	if _, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, withoutAdapter, "typescript"); err == nil {
 		t.Fatal("missing TypeScript D07 adapter consumer must fail closed")
 	}
-	wantWorkbench := []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
+	wantWorkbench := []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}
 	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, wantWorkbench) {
-		t.Fatalf("workbench cache inputs = %v; want exact D05+D07+existing verifier union %v", got, wantWorkbench)
+		t.Fatalf("workbench cache inputs = %v; want exact D05+D07+HOS03 profiles+existing verifier union %v", got, wantWorkbench)
 	}
 	wantAdapter := []string{
 		riscvD05InputPath, riscvD05TypeScriptAdapterPath,
@@ -2959,7 +2970,7 @@ func TestRustD07TopologyFixtureSelectsExactNativeAndSharedConsumers(t *testing.T
 	}{
 		{"rust/riscv-simulator", []string{goRiscvD05FixtureInputPath, goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvTopologyInputPath}},
 		{"typescript/riscv-core-adapter", []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath, goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath}},
-		{"typescript/programs/unix-history-simulator", []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}},
+		{"typescript/programs/unix-history-simulator", []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}},
 	} {
 		if got := repositoryInputsForPackage(tc.name); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s exact hashed inputs = %v; want %v", tc.name, got, tc.want)
@@ -4135,7 +4146,7 @@ func TestRiscVD05FixtureRoutesActualTypeScriptConsumers(t *testing.T) {
 			riscvD05InputPath, riscvD05TypeScriptAdapterPath,
 			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
 		},
-		"typescript/programs/unix-history-simulator": {riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
+		"typescript/programs/unix-history-simulator": {riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath},
 	} {
 		if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s RV32I repository inputs = %v, want exactly %v", packageName, got, want)
@@ -4206,7 +4217,7 @@ func TestRiscVD05FixtureRouteUsesDiscoveredProgramIdentity(t *testing.T) {
 			t.Fatalf("expected actual discovered identity %q", packageName)
 		}
 	}
-	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}) {
+	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}) {
 		t.Fatalf("discovered workbench cache inputs = %v", got)
 	}
 
@@ -4228,6 +4239,15 @@ func TestRiscVD05FixtureRouteUsesDiscoveredProgramIdentity(t *testing.T) {
 	}
 	if got := repositoryInputsForPackage("typescript/riscv-core-adapter"); !reflect.DeepEqual(got, wantAdapterInputs) {
 		t.Fatalf("discovered adapter cache inputs = %v; want %v", got, wantAdapterInputs)
+	}
+
+	profileConsumers, err := repositoryInputConsumersForChange([]string{osArchitectureProfilesPath}, discovered, "typescript")
+	wantProfiles := map[string]bool{
+		"typescript/os-architecture-simulator":       true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	if err != nil || !reflect.DeepEqual(profileConsumers, wantProfiles) {
+		t.Fatalf("HOS03 profile input selected TypeScript consumers %v, err %v; want discovered package and workbench %v", profileConsumers, err, wantProfiles)
 	}
 }
 
