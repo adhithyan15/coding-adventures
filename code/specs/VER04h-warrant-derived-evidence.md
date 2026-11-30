@@ -236,6 +236,57 @@ faults are selectable from the command line for BUILD-level checking:
 `not ok` lines (and exit non-zero) for the affected suites. The BUILD files run
 every fault in that mode.
 
+### 6.1 Internal-control attribution (VOS-D202)
+
+A registered failure id is the reporting vocabulary, not by itself evidence
+that an injected fault was detected. A name may enter `caught_by` only when the
+corresponding member supplies an eligible observation for that injected fault.
+For a fuzz member, the campaign's actual `Stats.admitted` count is the number of
+decoded inputs that passed the claim's input admission predicate and began
+claim evaluation (`fuzz_claim` increments this count immediately before
+calling the claim body). This records admission, not successful completion or
+semantic refutation. The configured iteration limit, executed iteration count,
+nonempty corpus, and failure id do not substitute for that count.
+
+The D202a lower-bound rule is that an internal fuzz member with
+`Stats.admitted == 0` is inconclusive and cannot contribute its name to
+`caught_by`, even if it returns a registered failure such as
+`corpus-mismatch`. The generator may continue to a later eligible member under
+the existing per-kind/operation/fault order. If no member contributes an
+eligible witness, the negative control fails with empty `caught_by`. This
+lower-bound check preserves the ordinary positive fuzz suite verdict, public
+TAP failure id, counters, and manifest schema. It prevents zero-admission
+campaigns from counting as caught controls; it does not establish that an
+admitted failure was caused by the injected fault. An admitted panic or other
+registered failure can still be misattributed by this partial rule; D202a is
+not sufficient for final adopter evidence.
+
+The full D202b rule classifies an internal member by typed cause at the actual
+evaluation boundary. A detector witness requires an admitted evaluation that
+refuted the checked claim predicate or a contractual monitored inequality
+under the selected fault. A pass, valid false antecedent, unreachable-by-type
+skip, unevaluable observation, generation exhaustion, malformed table or
+corpus, evaluation panic, fuzz panic, timeout, observer loss, or other
+supervision/resource failure is not that witness. Preserve the member's
+ordinary public verdict and diagnostics; do not infer cause from failure-id
+strings or rendered notes, replay the native call, or combine one invocation's
+false result with another invocation's failure. A negative-only projection
+may credit only a result whose semantic refutation was evaluated on the same
+admitted case. A shrink attempt may not manufacture a witness; an already
+verified original counterexample remains usable if optional shrinking fails.
+
+When a member is inconclusive or has no detected violation, continue through
+the existing eligible members without allowing it to enter `caught_by` or
+displace a later genuine witness. Preserve existing fatal refusal and
+suite-abort behavior for invalid registration/input, malformed authoritative
+corpus or table data, poisoned publication, mandatory driver failure, and
+observer failure. A later member cannot repair a fatal refusal. This rule
+applies to internal generated negative controls; it does not change the
+test-bootstrap failure-id registry, external exact-TAP-id checks, positive
+suite semantics, or evidence schema. D202a is a necessary lower bound only;
+D202b source-aware classification is required before relying on internal
+negative controls for final adopter evidence.
+
 `WARRANT_EVIDENCE_FILTER=<substring>` restricts a sabotage run to matching test
 ids. It is only meaningful together with `WARRANT_EVIDENCE_FAULT`: set alone it
 makes the target exit `2` with a message (it would otherwise run fewer tests
