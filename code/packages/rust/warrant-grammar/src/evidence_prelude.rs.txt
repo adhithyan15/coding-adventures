@@ -841,6 +841,93 @@ fn fault_field_flip_last(v: V) -> V {
 }
 
 //@endif
+//@if tuplefaults
+/// Apply an existing direct-record field mutator to one component of a tuple.
+fn fault_tuple_component(v: V, index: usize, mutate: fn(V) -> V) -> V {
+    match v {
+        V::Tup(mut values) if index < values.len() => {
+            values[index] = mutate(values[index].clone());
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+
+/// Toggle the first direct Bool field in tuple component 1's record.
+fn fault_tuple_bool_field_flip(v: V) -> V {
+    match v {
+        V::Tup(mut values) if values.len() == 2 => {
+            if let V::Con(name, ctor, ctor_name, mut fields) = values[1].clone() {
+                if let Some(slot) = fields.iter_mut().find(|field| matches!(field, V::Bool(_))) {
+                    if let V::Bool(value) = slot { *value = !*value; }
+                }
+                values[1] = V::Con(name, ctor, ctor_name, fields);
+            }
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+
+/// Replace one tuple component by the statically generated predecessor value
+/// for its variant constructor.
+fn fault_tuple_wrong_ctor(v: V, index: usize, constructors: &[V]) -> V {
+    match v {
+        V::Tup(mut values) if index < values.len() && !constructors.is_empty() => {
+            if let V::Con(_, current, _, _) = &values[index] {
+                let previous = (current + constructors.len() - 1) % constructors.len();
+                values[index] = constructors[previous].clone();
+            }
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+
+/// Change one selected direct record field, optionally inside a tuple.
+/// mode: 0 toggles Bool, 1 flips a numeric low bit, 2 selects a predecessor
+/// variant value from the generation-time typed constructor table.
+fn fault_record_change(v: V, component: Option<usize>, field: usize, mode: u8, values: &[V]) -> V {
+    let change = |record: V| match record {
+        V::Con(name, ctor, ctor_name, mut fields) if field < fields.len() => {
+            fields[field] = match mode {
+                0 => match fields[field].clone() { V::Bool(b) => V::Bool(!b), other => other },
+                1 => match fields[field].clone() {
+                    V::Int(n) => V::Int(n ^ 1),
+                    V::Fixed(f, n) => V::Fixed(f, n ^ 1),
+                    other => other,
+                },
+                2 => match &fields[field] {
+                    V::Con(_, current, _, _) if !values.is_empty() => values[(current + values.len() - 1) % values.len()].clone(),
+                    other => other.clone(),
+                },
+                _ => fields[field].clone(),
+            };
+            V::Con(name, ctor, ctor_name, fields)
+        }
+        other => other,
+    };
+    match (component, v) {
+        (None, value) => change(value),
+        (Some(index), V::Tup(mut tuple)) if index < tuple.len() => {
+            tuple[index] = change(tuple[index].clone());
+            V::Tup(tuple)
+        }
+        (_, other) => other,
+    }
+}
+
+/// Restore tuple component 1 to the original Warrant value of argument 0.
+fn fault_drop_state_update(v: V, original: V) -> V {
+    match v {
+        V::Tup(mut values) if values.len() == 2 => {
+            values[1] = original;
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+//@endif
 /// Fault `off-by-one-consumed`: the second component of a `(value, consumed)`
 /// pair is off by one, `+ 1` when even and `- 1` when odd, so both directions
 /// occur and a claim that pins `consumed` on every input catches the fault.
@@ -3343,6 +3430,16 @@ fn write_manifest(outcomes: &[Outcome]) {
                 );
 //@endif
             }
+//@if lemma
+            "lemma" => {
+                e.insert("cases".into(), Json::Num(s.cases));
+                e.insert("discarded".into(), Json::Num(s.discarded));
+                // In exhaustive lemma rows, `cases` is exactly the admitted
+                // count. Keep the manifest field explicit for consumers that
+                // distinguish sampled attempts from admitted assignments.
+                e.insert("admitted".into(), Json::Num(s.cases));
+            }
+//@endif
             "property" => {
                 e.insert("cases".into(), Json::Num(s.cases));
                 e.insert("discarded".into(), Json::Num(s.discarded));
@@ -3483,6 +3580,23 @@ pub fn check_attack(attack: Option<&str>, fault: Option<&str>, ops: &[&str]) -> 
     Ok(())
 }
 
+//@if d021attack
+/// D021a faults must target an operation that registered that exact fault.
+pub fn check_d021_attack(attack: Option<&str>, fault: Option<&str>, pairs: &[(&str, &str)]) -> Result<(), String> {
+    let Some(fault) = fault else { return Ok(()); };
+    if !matches!(fault,
+        "tuple0-wrong-ctor" | "tuple1-wrong-ctor" | "tuple1-field-zero" | "tuple1-field-flip" |
+        "tuple1-bool-field-flip" | "tuple1-field-flip-last" | "record-change" |
+        "tuple1-record-change" | "drop-state-update") { return Ok(()); }
+    let Some(op) = attack else {
+        return Err(format!("WARRANT_EVIDENCE_FAULT={fault:?} requires WARRANT_EVIDENCE_ATTACK"));
+    };
+    if !pairs.contains(&(op, fault)) {
+        return Err(format!("WARRANT_EVIDENCE_ATTACK={op:?} does not bind fault `{fault}`"));
+    }
+    Ok(())
+}
+//@endif
 //@if boolfieldflip
 /// WX-FAULT2: an aimed bool-field attack must select an operation that opted
 /// into this fault, not merely any operation that exists in the harness.
@@ -3548,6 +3662,16 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
+//@if d021attack
+    if let Err(msg) = check_d021_attack(
+        std::env::var("WARRANT_EVIDENCE_ATTACK").ok().as_deref(),
+        fault_var.as_deref(),
+        HARNESS_D021_ATTACKS,
+    ) {
+        eprintln!("{msg}");
+        return 2;
+    }
+//@endif
 //@endif
 //@if boolfieldflip
     if let Err(msg) = check_bool_field_attack(
