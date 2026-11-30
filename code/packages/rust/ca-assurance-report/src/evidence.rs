@@ -451,7 +451,19 @@ fn schema(v: &JsonValue, want: &str, path: &Path) -> Result<(), EvidenceError> {
 
 fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, EvidenceError> {
     let source = read_capped(path, MAX_MANIFEST_BYTES)?;
-    let doc = SourceDocument::admit(&source, SourceLimits::default())
+    load_spec_bytes(&source, binding_bytes)
+}
+
+fn load_spec_bytes(
+    source: &[u8],
+    binding_bytes: Option<&[u8]>,
+) -> Result<SpecFacts, EvidenceError> {
+    if source.len() as u64 > MAX_MANIFEST_BYTES {
+        return err(format!(
+            "Warrant snapshot exceeds the {MAX_MANIFEST_BYTES}-byte limit"
+        ));
+    }
+    let doc = SourceDocument::admit(source, SourceLimits::default())
         .map_err(|e| EvidenceError(format!("spec admission: {e:?}")))?;
     let layout = capture_layout(&doc, LayoutLimits::default())
         .map_err(|e| EvidenceError(format!("spec layout: {e:?}")))?;
@@ -461,7 +473,7 @@ fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, Evi
         check_warrant(&file).map_err(|e| EvidenceError(format!("spec typecheck: {e:?}")))?;
     let mut facts = SpecFacts {
         module: file.name.to_string(),
-        sha256: sha256_hex(&source),
+        sha256: sha256_hex(source),
         ..SpecFacts::default()
     };
     if let Some(binding_bytes) = binding_bytes {
@@ -4602,13 +4614,7 @@ negctl_fuzz_iterations 1
 op make export=make faults=bad state_role=init role_inv=invariant init_example=initial_witness
 op step export=step faults=bad state_role=step role_inv=invariant
 "#;
-        let path = std::env::temp_dir().join(format!(
-            "ca-assurance-report-role-source-{}.warrant",
-            std::process::id()
-        ));
-        std::fs::write(&path, SPEC).unwrap();
-        let spec = load_spec(&path, Some(bindings.as_bytes())).unwrap();
-        let _ = std::fs::remove_file(path);
+        let spec = load_spec_bytes(SPEC.as_bytes(), Some(bindings.as_bytes())).unwrap();
 
         let plan = spec.state_roles.as_ref().unwrap();
         assert_eq!(plan.spec_sha256, sha256_hex(SPEC.as_bytes()));
