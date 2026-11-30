@@ -113,6 +113,7 @@ class MetadataConsumerSplitTests(unittest.TestCase):
             self.assertIn(f"- name: {setup}", self.contracts)
         self.assertIn("Verify repo-wide metadata contracts", self.contracts)
         self.assertIn("Verify capability cage contracts", self.contracts)
+        self.assertIn("test_ci_metadata_consumer_split.py", self.contracts)
         self.assertNotIn("Verify ADJ stdlib contracts", self.contracts)
         self.assertNotIn("Verify build-tool conformance corpus", self.contracts)
 
