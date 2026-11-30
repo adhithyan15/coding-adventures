@@ -387,8 +387,8 @@ var (
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
 	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
 	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
-	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
-	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
+	tlsP256FieldCasesPath              = "code/specs/data/tls-p256-field-add-sub/cases.json"
+	tlsP256FieldOraclePath             = "code/specs/data/tls-p256-field-add-sub/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -730,6 +730,8 @@ func isPifPreludeInput(changed string) bool {
 	return changed == pifPreludePifPaths[0]
 }
 
+const rv32iTopologyTypeScriptAdapterPath = "code/specs/fixtures/rv32i-topology-v1/test-adapters/typescript/adapter.test.ts"
+
 const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
 const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json"
 
@@ -888,13 +890,16 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 			osMachineRiscvPath, osMachineRiscvVerifyPath,
 		},
 	},
-	// HOS07b: the TypeScript staged adapter reads only the canonical D05 input
-	// and its fixture-adjacent verifier. The Go expected trace is not an input.
+	// HOS07b/D07: the reusable TypeScript adapter reads only the canonical
+	// D05/D07 inputs and their external verifiers. Go expected traces are not inputs.
 	{
 		name: "typescript/riscv-core-adapter", language: "typescript",
-		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
-		matches: isTypeScriptRiscvD05Input,
-		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
+		inputs:  "the canonical D05 and D07 inputs and external TypeScript verifiers",
+		matches: isTypeScriptRiscvAdapterInput,
+		paths: []string{
+			riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+		},
 	},
 	// HOS07b's workbench directly imports the canonical D05 input and runs
 	// its fixture-adjacent verifier; D07 adds a direct topology input import.
@@ -1286,6 +1291,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	vosContractRow("vos-sched-contract"),
 	vosContractRow("vos-pool-contract"),
+	vosContractRow("vos-thread-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
 		language: "rust",
@@ -2597,6 +2603,14 @@ func isTypeScriptRiscvD05Input(changed string) bool {
 	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
 }
 
+func isTypeScriptRv32iTopologyInput(changed string) bool {
+	return changed == goRiscvTopologyInputPath || changed == rv32iTopologyTypeScriptAdapterPath
+}
+
+func isTypeScriptRiscvAdapterInput(changed string) bool {
+	return isTypeScriptRiscvD05Input(changed) || isTypeScriptRv32iTopologyInput(changed)
+}
+
 func isTypeScriptRiscvWorkbenchInput(changed string) bool {
 	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath
 }
@@ -2674,7 +2688,10 @@ func repositoryInputsForPackage(packageName string) []string {
 		}
 	}
 	if packageName == "typescript/riscv-core-adapter" {
-		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+		return []string{
+			riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+		}
 	}
 	if packageName == "typescript/programs/unix-history-simulator" {
 		return []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}

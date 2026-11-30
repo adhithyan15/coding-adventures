@@ -1,0 +1,72 @@
+  variant Life = Free | Runnable | Blocked | Running
+  variant Reply = Created(id: U8) | Changed | Unchanged | OutOfRange | InvalidTransition
+  variant RunTarget = NoSlot | Slot(id: U8)
+
+  -- The T = 2 abstract table. Static config is input at init and is preserved by each step.
+  record Config(high0: Bool, tag0: Bool, tag1: Bool)
+  record Thread(life0: Life, life1: Life, high0: Bool, tag0: Bool, tag1: Bool)
+
+  model life_of(hi: Bool, lo: Bool) -> Life = (
+    if not hi and not lo then Free else
+    (if not hi and lo then Runnable else
+    (if hi and not lo then Blocked else Running)))
+  model thread_of(l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool) -> Thread = Thread(life_of(l0hi, l0lo), life_of(l1hi, l1lo), high0, tag0, tag1)
+  model rank0(high0: Bool) -> U8 = if high0 then 1u8 else 0u8
+  model rank1(high0: Bool) -> U8 = if high0 then 0u8 else 1u8
+
+  -- `inv` excludes only the raw state with both slots Running.
+  model inv(s: Thread) -> Bool = not (s.life0 == Running and s.life1 == Running)
+  model init_m(cfg: Config) -> Thread = Thread(Free, Free, cfg.high0, cfg.tag0, cfg.tag1)
+
+  -- Named-cell update helpers define the transitions; independent lemmas below do not use them
+  -- to compute their expected state.
+  model set0(s: Thread, l: Life) -> Thread = Thread(l, s.life1, s.high0, s.tag0, s.tag1)
+  model set1(s: Thread, l: Life) -> Thread = Thread(s.life0, l, s.high0, s.tag0, s.tag1)
+  model live(l: Life) -> Bool = l == Runnable or l == Blocked or l == Running
+
+  -- Caller-selected creation: check range before the named cell's lifecycle state.
+  model abs_create(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if s.life0 == Free then (Created(id), set0(s, Runnable)) else (InvalidTransition, s))
+    else (if s.life1 == Free then (Created(id), set1(s, Runnable)) else (InvalidTransition, s))))
+
+  model abs_exit(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if live(s.life0) then (Changed, set0(s, Free)) else (InvalidTransition, s))
+    else (if live(s.life1) then (Changed, set1(s, Free)) else (InvalidTransition, s))))
+
+  model abs_block(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if s.life0 == Runnable or s.life0 == Running then (Changed, set0(s, Blocked))
+       else (InvalidTransition, s))
+    else (if s.life1 == Runnable or s.life1 == Running then (Changed, set1(s, Blocked))
+          else (InvalidTransition, s))))
+
+  model abs_unblock(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if s.life0 == Blocked then (Changed, set0(s, Runnable)) else (InvalidTransition, s))
+    else (if s.life1 == Blocked then (Changed, set1(s, Runnable)) else (InvalidTransition, s))))
+
+  model abs_run_no_slot(s: Thread) -> (Reply, Thread) = (
+    if s.life0 == Running then (Changed, set0(s, Runnable))
+    else (if s.life1 == Running then (Changed, set1(s, Runnable)) else (Unchanged, s)))
+
+  model abs_run_slot(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if s.life0 == Running then (Unchanged, s)
+       else (if s.life0 == Runnable then
+         (Changed, Thread(Running, if s.life1 == Running then Runnable else s.life1,
+                          s.high0, s.tag0, s.tag1))
+         else (InvalidTransition, s)))
+    else (if s.life1 == Running then (Unchanged, s)
+          else (if s.life1 == Runnable then
+            (Changed, Thread(if s.life0 == Running then Runnable else s.life0, Running,
+                             s.high0, s.tag0, s.tag1))
+            else (InvalidTransition, s)))))
+
+  model abs_run(s: Thread, target: RunTarget) -> (Reply, Thread) = match target with NoSlot -> abs_run_no_slot(s) | Slot(id) -> abs_run_slot(s, id)
