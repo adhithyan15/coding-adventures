@@ -21,6 +21,13 @@ pub enum CheckError {
     DigestMismatch { expected: String, actual: String },
     /// The file is larger than the gate's size cap.
     FileTooLarge(String),
+    /// Unsigned proof-side and claim bytes exceed the gate's aggregate allowance.
+    UnsignedChainBytesExceeded {
+        index: usize,
+        role: &'static str,
+        attempted: u128,
+        limit: u64,
+    },
     /// The store entry is not a regular file (a symbolic link, a directory).
     NotRegularFile(String),
     /// Any other I/O failure, with the `std::io::ErrorKind` as text.
@@ -122,6 +129,7 @@ impl CheckError {
             CheckError::FileMissing(_) => "FileMissing",
             CheckError::DigestMismatch { .. } => "DigestMismatch",
             CheckError::FileTooLarge(_) => "FileTooLarge",
+            CheckError::UnsignedChainBytesExceeded { .. } => "UnsignedChainBytesExceeded",
             CheckError::NotRegularFile(_) => "NotRegularFile",
             CheckError::Io { .. } => "Io",
             CheckError::BadControlFile { .. } => "BadControlFile",
@@ -166,6 +174,14 @@ impl CheckError {
                 format!("asked for {expected}, the bytes hash to {actual}")
             }
             CheckError::FileTooLarge(d) => format!("file {d} exceeds the size cap"),
+            CheckError::UnsignedChainBytesExceeded {
+                index,
+                role,
+                attempted,
+                limit,
+            } => format!(
+                "file {index} ({role}) would bring unsigned chain bytes to {attempted}, over the {limit}-byte limit"
+            ),
             CheckError::NotRegularFile(d) => format!("store entry {d} is not a regular file"),
             CheckError::Io { digest, kind } => format!("reading {digest}: {kind}"),
             CheckError::BadControlFile { what, line, why } => {
