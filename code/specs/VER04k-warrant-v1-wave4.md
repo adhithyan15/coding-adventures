@@ -1634,8 +1634,18 @@ Two adapter rules carry the soundness of the design:
   in force. A hard-cap trip opens the worker scope (`W = 1`) but does not yield
   a valid finalized peak (`H = 0`); its attempted allocation size remains in
   the existing cap diagnostic and MUST NOT be reported as `max_peak`. A
-  latched refusal or host-conversion failure can have `W = H = 0`; an export
-  panic can have `C = 0` and `H = 1`. Timeout or lost worker produces no
+  Hard-cap trips, per-point latched refusals, and process worker/held-byte
+  admission refusals are all `allocation-cap` failures. A hard-cap trip has
+  `W = 1, H = 0`; latched and process-admission refusals have `W = H = 0`. A
+  host-conversion failure can also have `W = H = 0`. An export panic can have
+  `C = 0` and `H = 1`. The existing non-Clone result/drop-glue refusal is the
+  only `observer-refusal`: preserve its current diagnostic and typed harness
+  payload through panic containment/normalization; that invocation contributes
+  `C = R = 0`. It is not an allocation-cap outcome and does not erase valid
+  W/H observations or a simultaneous soft heap-bound finding. These are
+  per-invocation contributions, not a claim that earlier calls of the same
+  operation have zero C/R.
+  Timeout or lost worker produces no
   accepted/complete manifest. This profile adds no typed by-value state roles,
   closure or initialization evidence, hidden-state coverage, or subject-strength
   entitlement; those remain D005b2 and later adopter work.
@@ -1655,6 +1665,10 @@ Two adapter rules carry the soundness of the design:
   existing observer and postcondition checks still run in controls; only their
   telemetry is excluded.
 
+  All operation telemetry fields are flat on each operation record. Feature
+  fields are conditionally present, not nested in per-feature objects; an
+  undeclared feature's fields are omitted, while every applicable counter is
+  present even when zero.
   Each operation record always reports nonnegative `calls_attempted` (`A`),
   `calls_completed` (`C`), and `host_unreachable` (`R`), where
   `0 <= C <= A` and `0 <= R <= A - C`. `R` increments only when the harness's
@@ -1672,8 +1686,8 @@ Two adapter rules carry the soundness of the design:
   with `0 <= V <= B <= H`; every finalized peak MUST be checked, so `B = H`.
   A genuine bound-evaluation failure is an explicit failing
   `heap-bound-unevaluable` outcome, never a silent missing comparison. These
-  heap objects and comparison fields are absent when the corresponding feature
-  is absent, not marked unavailable.
+  heap fields are absent when the corresponding feature is absent, not marked
+  unavailable.
 
   For a completed call of an operation with `ensures`, evaluate the operation's
   input refinements. `post_outside_refinement` (`F`) counts completed calls
@@ -1686,7 +1700,7 @@ Two adapter rules carry the soundness of the design:
   `K` times, and row `i+1` is reached exactly as many times as row `i` is
   satisfied. The `not_reached` count is derived as `K - reached`. A later
   not-reached row cannot witness B2 closure. A post-only operation has no heap
-  object; a heap-only operation has no post object.
+  fields; a heap-only operation has no post fields.
 
   For an operation with an `output` expression, the designated synthetic
   `<op>/output-bound` row reports `output_checks` (`Q`), `output_passed` (`P`),
@@ -1695,10 +1709,10 @@ Two adapter rules carry the soundness of the design:
   with a usable result MUST be checked, so `Q = C`. A genuine
   output-evaluation failure is an explicit failing `output-unevaluable`
   outcome, never a silent missing check. Unavailable output cases are derived
-  as `A - Q`. This object appears only on that operation's
+  as `A - Q`. Output fields appear only on that operation's
   synthetic output-bound row. It does not introduce tuple or other new result
   size semantics. Applicable numeric counters are explicit even at zero; an
-  absent feature object means the feature was not declared. AST calls determine
+  absent feature fields mean the feature was not declared. AST calls determine
   only which operations may appear, not an expected dynamic call count: a
   branch may execute zero calls and an expression may call an operation
   repeatedly.
@@ -1709,7 +1723,7 @@ Two adapter rules carry the soundness of the design:
   failed instance. An entry identifies its one-based `call_index` (the dynamic
   invocation ordinal for this operation within this registered test), a
   monitor kind (`heap-bound`, `heap-bound-preflight`, `allocation-cap`,
-  `postcondition`, `heap-bound-unevaluable`, `output-bound`,
+  `observer-refusal`, `postcondition`, `heap-bound-unevaluable`, `output-bound`,
   `output-bound-preflight`, or `output-unevaluable`), optional one-based
   postcondition `row`, and existing diagnostic `note`. Retain every applicable
   failure for a call in
@@ -1720,6 +1734,13 @@ Two adapter rules carry the soundness of the design:
   per manifest. If either limit is exceeded, continue the bounded suite
   execution and exact aggregate counting, but refuse to emit an accepted
   observation manifest; partial diagnostics MUST NOT be accepted.
+  Assign `allocation-cap`, `observer-refusal`, and preflight kinds from their
+  typed source site/tag, never by parsing the shared human-readable note
+  prefix. An allocation-cap refusal and observer-refusal are mutually exclusive
+  terminal outcomes for one call, though a soft heap-bound finding may coexist
+  with an observer-refusal. No call index may carry both terminal kinds, and
+  the number of distinct call indices carrying either terminal kind MUST be at
+  most `A - C - R`.
 
   The test-manifest schema remains `warrant-test-evidence-v1`; the telemetry is
   required only for the mixed profile. The assurance report MUST preserve it
