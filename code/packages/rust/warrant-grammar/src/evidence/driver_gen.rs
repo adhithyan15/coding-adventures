@@ -1135,6 +1135,33 @@ pub(crate) fn driver_obligations(record: &DriverRecord, driven_ty: &Ty) -> Vec<&
     out
 }
 
+fn checked_obligation_context<'a>(
+    op: &'a OpDecl<'a>,
+    env: &'a TyEnv<'a>,
+    record: &'a DriverRecord,
+    faults: &[String],
+    options: &'a EvidenceOptions,
+) -> Result<(DriveCx<'a>, Vec<&'static str>), CodegenError> {
+    let bad = |message: String| unsupported(format!("operation `{}`: {message}", op.name), op.span);
+    validate_driver_record_strings(record).map_err(bad)?;
+    let (cx, _) = drive_cx(op, env, record, &options.hosts, faults)?;
+    let obligations = driver_obligations(record, &cx.driven_ty);
+    Ok((cx, obligations))
+}
+
+/// Return the producer's ordered driver diagnostics without rendering Rust.
+/// The host registration planner and code emitter share this checked selector.
+pub(crate) fn obligation_names<'a>(
+    op: &'a OpDecl<'a>,
+    env: &'a TyEnv<'a>,
+    record: &'a DriverRecord,
+    faults: &[String],
+    options: &'a EvidenceOptions,
+) -> Result<Vec<&'static str>, CodegenError> {
+    checked_obligation_context(op, env, record, faults, options)
+        .map(|(_, obligations)| obligations)
+}
+
 /// Render the argument template all obligation drives share: every parameter
 /// filled, the driven slot holding a placeholder the drive overwrites.
 fn template_expr(cx: &DriveCx<'_>) -> String {
@@ -1155,25 +1182,22 @@ fn template_expr(cx: &DriveCx<'_>) -> String {
 
 /// Emit the `obl_<op>_<name>` test functions for one driven operation,
 /// returning them with the obligation names for suite registration.
-pub(crate) fn obligation_fns(
-    op: &OpDecl<'_>,
-    env: &TyEnv<'_>,
-    record: &DriverRecord,
+pub(crate) fn obligation_fns<'a>(
+    op: &'a OpDecl<'a>,
+    env: &'a TyEnv<'a>,
+    record: &'a DriverRecord,
     faults: &[String],
-    options: &EvidenceOptions,
+    options: &'a EvidenceOptions,
 ) -> Result<(String, Vec<&'static str>), CodegenError> {
     let n = op.name;
     let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
-    validate_driver_record_strings(record)
-        .map_err(|m| unsupported(format!("operation `{n}`: {m}"), op.span))?;
-    let (cx, _) = drive_cx(op, env, record, &options.hosts, faults)?;
+    let (cx, obligations) = checked_obligation_context(op, env, record, faults, options)?;
     let mut hc = HostCx {
         op: n.to_string(),
         spec: &options.hosts,
         fields: &env.fields,
         ctr: 0,
     };
-    let obligations = driver_obligations(record, &cx.driven_ty);
     let template = template_expr(&cx);
     let idx = cx.drive_index;
     // A constructor taking the first element cannot run on an empty drive;

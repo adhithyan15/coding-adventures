@@ -30,6 +30,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::binding::{
     is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
@@ -85,6 +86,11 @@ pub const MAX_EVIDENCE_REGISTRATION_ROWS: usize = 262_144;
 /// Maximum number of operation-reference edges across complete applied-call
 /// membership and profile-filtered telemetry membership in one plan.
 pub const MAX_EVIDENCE_REGISTRATION_CALL_EDGES: usize = 1_048_576;
+
+/// Maximum deterministic planner work units. One unit is charged for each
+/// source-call membership, inverted control membership, union visit, and
+/// registration metadata row processed after AST parsing.
+pub const MAX_EVIDENCE_REGISTRATION_WORK_UNITS: usize = 4_194_304;
 
 /// Aggregate UTF-8 byte budget for operation names and registration metadata
 /// owned by one plan (including all registration identifiers).
@@ -1729,6 +1735,87 @@ fn shape_of<'a>(op: &OpDecl<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Shape, Cod
             op.span,
         )),
     }
+}
+
+/// Validate the fault selector against the same adapter shape in both the
+/// static registration planner and Rust producer. This is deliberately a
+/// metadata check; it never renders an adapter.
+fn validate_fault_shape_eligibility(
+    op: &OpDecl<'_>,
+    shape: Shape,
+    faults: &[String],
+) -> Result<(), CodegenError> {
+    for fault in faults {
+        if fault_variant(fault).is_none() {
+            return Err(unsupported(
+                format!("unknown fault `{fault}` for `{}`", op.name),
+                op.span,
+            ));
+        }
+        if (WXH_FAULTS.iter().any(|(name, _)| name == fault)
+            || D021_FAULTS.contains(&fault.as_str()))
+            && shape != Shape::Composite
+        {
+            return Err(unsupported(
+                format!(
+                    "fault `{fault}` of operation `{}` needs a composite-adapter operation",
+                    op.name
+                ),
+                op.span,
+            ));
+        }
+        if WXG_FAULTS.iter().any(|(name, _)| name == fault) && shape != Shape::Inout {
+            return Err(unsupported(
+                format!(
+                    "fault `{fault}` of operation `{}` needs an operation with an inout parameter",
+                    op.name
+                ),
+                op.span,
+            ));
+        }
+        match shape {
+            Shape::Scalar { fallible } => {
+                if scalar_fault(fault).is_none() {
+                    return Err(unsupported(
+                        format!(
+                            "operation `{}` names unknown scalar fault `{fault}`",
+                            op.name
+                        ),
+                        op.span,
+                    ));
+                }
+                if fault == "missing-error" && !fallible {
+                    return Err(unsupported(
+                        format!(
+                            "fault `missing-error` needs a fallible operation, `{}` is total",
+                            op.name
+                        ),
+                        op.span,
+                    ));
+                }
+            }
+            Shape::ScalarV1(ret) => {
+                if fault == "missing-error" {
+                    if !matches!(ret, RetV1::Res(_)) {
+                        return Err(unsupported(
+                            format!(
+                                "fault `missing-error` needs a fallible operation, `{}` is total",
+                                op.name
+                            ),
+                            op.span,
+                        ));
+                    }
+                } else if v1_fault(fault).is_none() {
+                    return Err(unsupported(
+                        format!("operation `{}` names unknown v1 fault `{fault}`", op.name),
+                        op.span,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn returns_u8(t: &TypeExpr<'_>) -> bool {
@@ -3428,26 +3515,47 @@ pub enum RegistrationCredit {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlannedRegistration {
     /// Exact identifier written to the test manifest.
-    pub id: String,
+    id: String,
     /// Exact manifest kind (`example`, `exhaustive`, `negctl`, and so on).
-    pub kind: &'static str,
+    kind: &'static str,
     /// Exact claim label (empty for non-claim rows).
-    pub claim: String,
+    claim: String,
     /// Exact primary operation attribution (empty for operation-free lemmas).
-    pub op: String,
-    /// Operation-name indices in the plan's `operation_names` table, in
-    /// source traversal order and with repeated operation names deduplicated.
-    pub source_calls: Vec<u32>,
-    /// The currently monitored subset of `source_calls`, in Warrant operation
-    /// declaration order. It is empty for unprofiled, negative-control, lemma,
-    /// and driver rows.
-    pub telemetry_ops: Vec<u32>,
+    op: String,
+    /// Index into `EvidenceRegistrationPlan::source_call_sets`.
+    call_set: u32,
+    /// Index into `EvidenceRegistrationPlan::telemetry_call_sets`.
+    telemetry_set: u32,
     /// Whether the row is positive subject evidence or a noncrediting lane.
-    pub credit: RegistrationCredit,
+    credit: RegistrationCredit,
     /// Suite target for a negative control (`example`, `property`, etc.).
-    pub control_target: Option<String>,
+    control_target: Option<String>,
     /// Fault name for a negative-control row or driver diagnostic obligation.
-    pub fault: Option<String>,
+    fault: Option<String>,
+}
+
+impl PlannedRegistration {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn kind(&self) -> &str {
+        self.kind
+    }
+    pub fn claim(&self) -> &str {
+        &self.claim
+    }
+    pub fn op(&self) -> &str {
+        &self.op
+    }
+    pub fn credit(&self) -> RegistrationCredit {
+        self.credit
+    }
+    pub fn control_target(&self) -> Option<&str> {
+        self.control_target.as_deref()
+    }
+    pub fn fault(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
 }
 
 /// Complete deterministic registration list for a checked Warrant document.
@@ -3455,14 +3563,64 @@ pub struct PlannedRegistration {
 pub struct EvidenceRegistrationPlan {
     /// Operation names in Warrant declaration order. Registration call vectors
     /// index this table to avoid cloning names for every edge.
-    pub operation_names: Vec<String>,
+    operation_names: Vec<String>,
+    /// Interned complete applied-call sets. Each set contains operation-name
+    /// indices in source traversal order, with duplicate names removed.
+    source_call_sets: Vec<Arc<[u32]>>,
+    /// Interned telemetry subsets, ordered by Warrant operation declaration.
+    telemetry_call_sets: Vec<Arc<[u32]>>,
     /// Every generated suite row, in the producer's actual registration order.
-    pub registrations: Vec<PlannedRegistration>,
+    registrations: Vec<PlannedRegistration>,
+    /// Source-derived role identities. `None` means the checked bindings have
+    /// no role declarations; raw source context is still validated in that case.
+    state_role_plan: Option<crate::evidence::state_roles::CheckedStateRolePlan>,
+    /// Deterministically charged planner work; this is resource accounting,
+    /// not evidence about execution or assurance strength.
+    work_units: usize,
+}
+
+impl EvidenceRegistrationPlan {
+    pub fn operation_names(&self) -> &[String] {
+        &self.operation_names
+    }
+    pub fn registrations(&self) -> &[PlannedRegistration] {
+        &self.registrations
+    }
+    pub fn state_role_plan(&self) -> Option<&crate::evidence::state_roles::CheckedStateRolePlan> {
+        self.state_role_plan.as_ref()
+    }
+    pub fn work_units(&self) -> usize {
+        self.work_units
+    }
+
+    /// Resolve one registration's complete source-call set.
+    pub fn source_calls(&self, row: &PlannedRegistration) -> Option<&[u32]> {
+        self.source_call_sets
+            .get(row.call_set as usize)
+            .map(AsRef::as_ref)
+    }
+
+    /// Resolve one registration's declaration-ordered telemetry subset.
+    pub fn telemetry_ops(&self, row: &PlannedRegistration) -> Option<&[u32]> {
+        self.telemetry_call_sets
+            .get(row.telemetry_set as usize)
+            .map(AsRef::as_ref)
+    }
 }
 
 struct RegistrationPlanCursor<'a> {
     plan: &'a EvidenceRegistrationPlan,
     index: usize,
+}
+
+struct RegistrationExpectation<'a> {
+    kind: &'a str,
+    id: &'a str,
+    claim: &'a str,
+    op: &'a str,
+    target: Option<&'a str>,
+    fault: Option<&'a str>,
+    span: (usize, usize),
 }
 
 impl<'a> RegistrationPlanCursor<'a> {
@@ -3472,33 +3630,27 @@ impl<'a> RegistrationPlanCursor<'a> {
 
     fn take(
         &mut self,
-        kind: &str,
-        id: &str,
-        claim: &str,
-        op: &str,
-        target: Option<&str>,
-        fault: Option<&str>,
-        span: (usize, usize),
+        expected: RegistrationExpectation<'_>,
     ) -> Result<&'a PlannedRegistration, CodegenError> {
         let Some(row) = self.plan.registrations.get(self.index) else {
             return Err(unsupported(
                 "generated suite has more rows than the registration plan",
-                span,
+                expected.span,
             ));
         };
-        if row.kind != kind
-            || row.id != id
-            || row.claim != claim
-            || row.op != op
-            || row.control_target.as_deref() != target
-            || row.fault.as_deref() != fault
+        if row.kind != expected.kind
+            || row.id != expected.id
+            || row.claim != expected.claim
+            || row.op != expected.op
+            || row.control_target.as_deref() != expected.target
+            || row.fault.as_deref() != expected.fault
         {
             return Err(unsupported(
                 format!(
                     "generated registration row {} disagrees with the checked plan",
                     self.index
                 ),
-                span,
+                expected.span,
             ));
         }
         self.index += 1;
@@ -3521,10 +3673,13 @@ fn telemetry_ops_literal(
     row: &PlannedRegistration,
 ) -> Result<String, CodegenError> {
     let mut names = Vec::new();
-    names.try_reserve(row.telemetry_ops.len()).map_err(|_| {
+    let telemetry_ops = plan.telemetry_ops(row).ok_or_else(|| {
+        registration_plan_error("telemetry call-set id is outside the plan", (0, 0))
+    })?;
+    names.try_reserve(telemetry_ops.len()).map_err(|_| {
         registration_plan_error("unable to reserve telemetry operation names", (0, 0))
     })?;
-    for index in &row.telemetry_ops {
+    for index in telemetry_ops {
         let Some(name) = plan.operation_names.get(*index as usize) else {
             return Err(registration_plan_error(
                 "telemetry operation index is outside the operation-name table",
@@ -3549,15 +3704,58 @@ struct RegistrationPlanBudget {
     rows: usize,
     call_edges: usize,
     bytes: usize,
+    work_units: usize,
 }
 
 impl RegistrationPlanBudget {
+    fn charge_work(&mut self, units: usize, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.work_units = self
+            .work_units
+            .checked_add(units)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_WORK_UNITS)
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration planning exceeds the deterministic work budget",
+                    span,
+                )
+            })?;
+        Ok(())
+    }
+
+    fn add_edges(&mut self, edges: usize, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.call_edges = self
+            .call_edges
+            .checked_add(edges)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_CALL_EDGES)
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration call edges exceed the planner edge budget",
+                    span,
+                )
+            })?;
+        Ok(())
+    }
+
+    fn check_edges_add(&self, edges: usize, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.call_edges
+            .checked_add(edges)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_CALL_EDGES)
+            .map(|_| ())
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration call edges exceed the planner edge budget",
+                    span,
+                )
+            })
+    }
+
     fn add_row(
-        self,
+        mut self,
         call_edges: usize,
         metadata_bytes: usize,
         span: (usize, usize),
     ) -> Result<Self, CodegenError> {
+        self.charge_work(1, span)?;
         let rows = self
             .rows
             .checked_add(1)
@@ -3589,7 +3787,270 @@ impl RegistrationPlanBudget {
             rows,
             call_edges,
             bytes,
+            work_units: self.work_units,
         })
+    }
+
+    fn check_next_row(&self, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.rows
+            .checked_add(1)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_ROWS)
+            .map(|_| ())
+            .ok_or_else(|| {
+                registration_plan_error("registration rows exceed the planner row budget", span)
+            })
+    }
+}
+
+#[derive(Default)]
+struct RegistrationCallSetPool {
+    sets: Vec<Arc<[u32]>>,
+    ids: HashMap<Arc<[u32]>, u32>,
+}
+
+impl RegistrationCallSetPool {
+    fn intern(
+        &mut self,
+        values: &[u32],
+        budget: &mut RegistrationPlanBudget,
+        span: (usize, usize),
+    ) -> Result<u32, CodegenError> {
+        budget.charge_work(values.len(), span)?;
+        if let Some(id) = self.ids.get(values) {
+            return Ok(*id);
+        }
+        let id = u32::try_from(self.sets.len())
+            .map_err(|_| registration_plan_error("too many interned call sets", span))?;
+        budget.add_edges(values.len(), span)?;
+        self.sets
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve call-set table", span))?;
+        self.ids
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve call-set index", span))?;
+        let mut owned = Vec::new();
+        owned
+            .try_reserve(values.len())
+            .map_err(|_| registration_plan_error("unable to reserve interned call set", span))?;
+        owned.extend_from_slice(values);
+        let value: Arc<[u32]> = owned.into();
+        self.sets.push(Arc::clone(&value));
+        self.ids.insert(value, id);
+        Ok(id)
+    }
+}
+
+struct EvidenceRegistrationPlanBuilder {
+    plan: EvidenceRegistrationPlan,
+    source_pool: RegistrationCallSetPool,
+    telemetry_pool: RegistrationCallSetPool,
+    seen_ids: HashSet<String>,
+    budget: RegistrationPlanBudget,
+}
+
+struct RegistrationPlanRow<'a> {
+    id: String,
+    kind: &'static str,
+    claim: String,
+    op: String,
+    source_calls: &'a [u32],
+    telemetry_calls: &'a [u32],
+    credit: RegistrationCredit,
+    control_target: Option<String>,
+    fault: Option<String>,
+    span: (usize, usize),
+}
+
+struct PlannedExample {
+    name: String,
+    op: String,
+    calls: Vec<u32>,
+}
+
+struct PlannedClaim {
+    name: String,
+    op: String,
+    kind: ClaimKind,
+    calls: Vec<u32>,
+    span: (usize, usize),
+}
+
+struct PlannedTable {
+    name: String,
+    op: String,
+    calls: Vec<u32>,
+    span: (usize, usize),
+}
+
+#[derive(Clone, Copy)]
+enum PlannedMemberRef {
+    Example(usize),
+    Claim(usize),
+    Table(usize),
+}
+
+fn planned_member_calls<'a>(
+    member: PlannedMemberRef,
+    examples: &'a [PlannedExample],
+    claims: &'a [PlannedClaim],
+    tables: &'a [PlannedTable],
+) -> &'a [u32] {
+    match member {
+        PlannedMemberRef::Example(index) => &examples[index].calls,
+        PlannedMemberRef::Claim(index) => &claims[index].calls,
+        PlannedMemberRef::Table(index) => &tables[index].calls,
+    }
+}
+
+fn index_control_membership(
+    groups: &mut HashMap<(u8, u32), Vec<PlannedMemberRef>>,
+    builder: &mut EvidenceRegistrationPlanBuilder,
+    target: u8,
+    member: PlannedMemberRef,
+    calls: &[u32],
+    span: (usize, usize),
+) -> Result<(), CodegenError> {
+    for operation in calls {
+        builder.budget.charge_work(1, span)?;
+        builder.budget.add_edges(1, span)?;
+        let key = (target, *operation);
+        if !groups.contains_key(&key) {
+            groups.try_reserve(1).map_err(|_| {
+                registration_plan_error("unable to reserve control membership map", span)
+            })?;
+            groups.insert(key, Vec::new());
+        }
+        let Some(members) = groups.get_mut(&key) else {
+            return Err(registration_plan_error(
+                "control membership map lost an inserted group",
+                span,
+            ));
+        };
+        members
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve control member row", span))?;
+        members.push(member);
+    }
+    Ok(())
+}
+
+fn telemetry_operation_indices(
+    calls: &[u32],
+    tracked_ops: &[bool],
+    budget: &mut RegistrationPlanBudget,
+    span: (usize, usize),
+) -> Result<Vec<u32>, CodegenError> {
+    budget.charge_work(calls.len(), span)?;
+    budget.check_edges_add(calls.len(), span)?;
+    let mut indices = Vec::new();
+    indices
+        .try_reserve(calls.len())
+        .map_err(|_| registration_plan_error("unable to reserve telemetry membership", span))?;
+    for index in calls {
+        if tracked_ops.get(*index as usize).copied().unwrap_or(false) {
+            indices.push(*index);
+        }
+    }
+    indices.sort_unstable();
+    indices.dedup();
+    Ok(indices)
+}
+
+fn operation_call_indices(
+    calls: impl IntoIterator<Item = impl AsRef<str>>,
+    op_index: &HashMap<&str, u32>,
+    budget: &mut RegistrationPlanBudget,
+    span: (usize, usize),
+) -> Result<Vec<u32>, CodegenError> {
+    let mut indices = Vec::new();
+    for name in calls {
+        budget.charge_work(1, span)?;
+        let name = name.as_ref();
+        let Some(index) = op_index.get(name).copied() else {
+            return Err(unsupported(
+                format!("source call names unknown operation `{name}`"),
+                span,
+            ));
+        };
+        budget.check_edges_add(1, span)?;
+        budget.add_edges(1, span)?;
+        indices
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve source-call indices", span))?;
+        indices.push(index);
+    }
+    Ok(indices)
+}
+
+impl EvidenceRegistrationPlanBuilder {
+    fn add(&mut self, row: RegistrationPlanRow<'_>) -> Result<(), CodegenError> {
+        let RegistrationPlanRow {
+            id,
+            kind,
+            claim,
+            op,
+            source_calls,
+            telemetry_calls,
+            credit,
+            control_target,
+            fault,
+            span,
+        } = row;
+        self.budget.check_next_row(span)?;
+        if self.seen_ids.contains(&id) {
+            return Err(unsupported(
+                format!("duplicate planned registration identifier `{id}`"),
+                span,
+            ));
+        }
+        let row_bytes = id
+            .len()
+            .checked_add(claim.len())
+            .and_then(|n| n.checked_add(op.len()))
+            .and_then(|n| n.checked_add(control_target.as_ref().map_or(0, String::len)))
+            .and_then(|n| n.checked_add(fault.as_ref().map_or(0, String::len)))
+            .ok_or_else(|| {
+                registration_plan_error("registration metadata byte count overflow", span)
+            })?;
+        // Check row and metadata caps before interning any additional data for
+        // this registration.
+        let next_row_budget = self.budget.add_row(0, row_bytes, span)?;
+        self.budget.charge_work(source_calls.len(), span)?;
+        let call_set = self
+            .source_pool
+            .intern(source_calls, &mut self.budget, span)?;
+        let telemetry_set = self
+            .telemetry_pool
+            .intern(telemetry_calls, &mut self.budget, span)?;
+        self.budget.charge_work(1, span)?;
+        self.budget.rows = next_row_budget.rows;
+        self.budget.bytes = next_row_budget.bytes;
+        self.seen_ids.try_reserve(1).map_err(|_| {
+            registration_plan_error("unable to reserve registration identifier set", span)
+        })?;
+        self.plan.registrations.try_reserve(1).map_err(|_| {
+            registration_plan_error("unable to reserve registration-plan row", span)
+        })?;
+        self.seen_ids.insert(id.clone());
+        self.plan.registrations.push(PlannedRegistration {
+            id,
+            kind,
+            claim,
+            op,
+            call_set,
+            telemetry_set,
+            credit,
+            control_target,
+            fault,
+        });
+        Ok(())
+    }
+
+    fn finish(mut self) -> EvidenceRegistrationPlan {
+        self.plan.source_call_sets = self.source_pool.sets;
+        self.plan.telemetry_call_sets = self.telemetry_pool.sets;
+        self.plan.work_units = self.budget.work_units;
+        self.plan
     }
 }
 
@@ -3608,20 +4069,48 @@ fn build_evidence_registration_plan(
     let module = file.name;
     let v1 = file.version == Version::V1;
     let env = TyEnv::new(file);
+    // Account for the bounded number of whole-declaration passes below before
+    // any metadata tables are allocated. AST expression edges are charged as
+    // they are indexed and expanded.
+    let declaration_work = file
+        .declarations
+        .len()
+        .checked_mul(8)
+        .filter(|units| *units <= MAX_EVIDENCE_REGISTRATION_WORK_UNITS)
+        .ok_or_else(|| {
+            registration_plan_error(
+                "registration declarations exceed the deterministic work budget",
+                file.span,
+            )
+        })?;
     let mut op_decls = Vec::new();
+    let op_count = file
+        .declarations
+        .iter()
+        .filter(|declaration| matches!(declaration, Declaration::Op(_)))
+        .count();
+    if op_count > MAX_EVIDENCE_REGISTRATION_ROWS || op_count > u32::MAX as usize {
+        return Err(registration_plan_error(
+            "operation table exceeds the planner index or row range",
+            file.span,
+        ));
+    }
+    op_decls.try_reserve(op_count).map_err(|_| {
+        registration_plan_error("unable to reserve operation declaration table", file.span)
+    })?;
     for declaration in &file.declarations {
         if let Declaration::Op(op) = declaration {
             op_decls.push(op);
         }
     }
-    if op_decls.len() > u32::MAX as usize {
-        return Err(registration_plan_error(
-            "operation table exceeds the planner index range",
-            file.span,
-        ));
-    }
     let mut operation_names = Vec::new();
     let mut op_index = HashMap::new();
+    operation_names.try_reserve(op_decls.len()).map_err(|_| {
+        registration_plan_error("unable to reserve operation-name table", file.span)
+    })?;
+    op_index
+        .try_reserve(op_decls.len())
+        .map_err(|_| registration_plan_error("unable to reserve operation index", file.span))?;
     let mut plan_bytes = 0usize;
     for (index, op) in op_decls.iter().enumerate() {
         plan_bytes = plan_bytes
@@ -3636,156 +4125,102 @@ fn build_evidence_registration_plan(
         operation_names.push(op.name.to_string());
         op_index.insert(op.name, index as u32);
     }
-    let op_names: HashSet<&str> = op_decls.iter().map(|op| op.name).collect();
+    let mut op_names = HashSet::new();
+    op_names.try_reserve(op_decls.len()).map_err(|_| {
+        registration_plan_error("unable to reserve operation-name lookup", file.span)
+    })?;
+    op_names.extend(op_decls.iter().map(|op| op.name));
 
-    let mut bound_ops = HashSet::new();
-    let mut ensure_ops = HashSet::new();
+    let mut bound_ops = vec![false; op_decls.len()];
+    let mut output_bound_by_op = vec![false; op_decls.len()];
+    let mut ensure_ops = vec![false; op_decls.len()];
+    let mut ensures_by_op = vec![None; op_decls.len()];
+    let mut has_output_bound = false;
     if v1 {
         for declaration in &file.declarations {
             match declaration {
-                Declaration::Bound(bound)
-                    if bound
-                        .rows
-                        .iter()
-                        .any(|row| matches!(row.name, "heap" | "output")) =>
-                {
-                    bound_ops.insert(bound.name);
+                Declaration::Bound(bound) => {
+                    let Some(index) = op_index.get(bound.name).copied() else {
+                        continue;
+                    };
+                    for row in &bound.rows {
+                        if matches!(row.name, "heap" | "output") {
+                            bound_ops[index as usize] = true;
+                        }
+                        if row.name == "output" {
+                            output_bound_by_op[index as usize] = true;
+                            has_output_bound = true;
+                        }
+                    }
                 }
                 Declaration::Ensures(ensures) => {
-                    ensure_ops.insert(ensures.op);
+                    let Some(index) = op_index.get(ensures.op).copied() else {
+                        continue;
+                    };
+                    ensure_ops[index as usize] = true;
+                    ensures_by_op[index as usize] = Some(ensures);
                 }
                 _ => {}
             }
         }
     }
     let roles = state_role_plan.map_or(&[][..], |plan| plan.roles.as_slice());
-    let role_ops: HashSet<&str> = roles.iter().map(|role| role.op.as_str()).collect();
-    let b1_mixed = !bound_ops.is_empty() && !ensure_ops.is_empty();
-    let mixed = b1_mixed || !roles.is_empty();
-    let tracked_ops: HashSet<&str> = if mixed {
-        op_decls
-            .iter()
-            .filter_map(|op| {
-                (bound_ops.contains(op.name)
-                    || ensure_ops.contains(op.name)
-                    || role_ops.contains(op.name))
-                .then_some(op.name)
-            })
-            .collect()
-    } else {
-        HashSet::new()
-    };
-
-    let mut plan = EvidenceRegistrationPlan {
-        operation_names,
-        registrations: Vec::new(),
-    };
-    let mut seen_ids = HashSet::new();
-    let mut budget = RegistrationPlanBudget {
-        rows: 0,
-        call_edges: 0,
-        bytes: plan_bytes,
-    };
-    let mut add = |id: String,
-                   kind: &'static str,
-                   claim: String,
-                   op: String,
-                   source_calls: &[String],
-                   telemetry_calls: &[String],
-                   credit: RegistrationCredit,
-                   control_target: Option<String>,
-                   fault: Option<String>,
-                   span: (usize, usize)| {
-        let row_edges = source_calls
-            .len()
-            .checked_add(telemetry_calls.len())
-            .ok_or_else(|| {
-                registration_plan_error("registration call edges overflow the planner budget", span)
-            })?;
-        let row_bytes = id
-            .len()
-            .checked_add(claim.len())
-            .and_then(|n| n.checked_add(op.len()))
-            .and_then(|n| n.checked_add(control_target.as_ref().map_or(0, String::len)))
-            .and_then(|n| n.checked_add(fault.as_ref().map_or(0, String::len)))
-            .ok_or_else(|| {
-                registration_plan_error("registration metadata byte count overflow", span)
-            })?;
-        let next_budget = budget.add_row(row_edges, row_bytes, span)?;
-        if !seen_ids.insert(id.clone()) {
+    let mut role_ops = vec![false; op_decls.len()];
+    for role in roles {
+        let Some(index) = op_index.get(role.op.as_str()).copied() else {
             return Err(unsupported(
-                format!("duplicate planned registration identifier `{id}`"),
-                span,
+                format!("role plan names unknown operation `{}`", role.op),
+                file.span,
             ));
-        }
+        };
+        role_ops[index as usize] = true;
+    }
+    let b1_mixed =
+        bound_ops.iter().any(|enabled| *enabled) && ensure_ops.iter().any(|enabled| *enabled);
+    let mixed = b1_mixed || !roles.is_empty();
+    let tracked_ops: Vec<bool> = (0..op_decls.len())
+        .map(|index| mixed && (bound_ops[index] || ensure_ops[index] || role_ops[index]))
+        .collect();
 
-        let mut source_indices = Vec::new();
-        source_indices
-            .try_reserve(source_calls.len())
-            .map_err(|_| {
-                registration_plan_error("unable to reserve source-call plan edges", span)
-            })?;
-        for name in source_calls {
-            let Some(index) = op_index.get(name.as_str()) else {
-                return Err(unsupported(
-                    format!("planned call names unknown operation `{name}`"),
-                    span,
-                ));
-            };
-            source_indices.push(*index);
-        }
-        let mut telemetry_indices = Vec::new();
-        telemetry_indices
-            .try_reserve(telemetry_calls.len())
-            .map_err(|_| registration_plan_error("unable to reserve telemetry plan edges", span))?;
-        for name in telemetry_calls {
-            let Some(index) = op_index.get(name.as_str()) else {
-                return Err(unsupported(
-                    format!("telemetry names unknown operation `{name}`"),
-                    span,
-                ));
-            };
-            telemetry_indices.push(*index);
-        }
-        plan.registrations.try_reserve(1).map_err(|_| {
-            registration_plan_error("unable to reserve registration-plan row", span)
-        })?;
-        plan.registrations.push(PlannedRegistration {
-            id,
-            kind,
-            claim,
-            op,
-            source_calls: source_indices,
-            telemetry_ops: telemetry_indices,
-            credit,
-            control_target,
-            fault,
-        });
-        budget = next_budget;
-        plan_bytes = budget.bytes;
-        Ok::<(), CodegenError>(())
+    let mut builder = EvidenceRegistrationPlanBuilder {
+        plan: EvidenceRegistrationPlan {
+            operation_names,
+            source_call_sets: Vec::new(),
+            telemetry_call_sets: Vec::new(),
+            registrations: Vec::new(),
+            state_role_plan: state_role_plan
+                .filter(|role_plan| !role_plan.roles.is_empty())
+                .cloned(),
+            work_units: declaration_work,
+        },
+        source_pool: RegistrationCallSetPool::default(),
+        telemetry_pool: RegistrationCallSetPool::default(),
+        seen_ids: HashSet::new(),
+        budget: RegistrationPlanBudget {
+            rows: 0,
+            call_edges: 0,
+            bytes: plan_bytes,
+            work_units: declaration_work,
+        },
     };
 
-    let telemetry_for = |calls: &[String]| -> Vec<String> {
-        if !mixed {
-            return Vec::new();
-        }
-        op_decls
-            .iter()
-            .filter_map(|op| {
-                (tracked_ops.contains(op.name) && calls.iter().any(|call| call == op.name))
-                    .then(|| op.name.to_string())
-            })
-            .collect()
-    };
     let row_id = |kind: &str, suffix: &str| format!("warrant/{module}/{kind}/{suffix}");
 
-    struct PlannedExample {
-        name: String,
-        op: String,
-        calls: Vec<String>,
-    }
     let mut examples = Vec::new();
+    let example_count = file
+        .declarations
+        .iter()
+        .filter(|declaration| matches!(declaration, Declaration::Example(_)))
+        .count();
+    if example_count > MAX_EVIDENCE_REGISTRATION_ROWS {
+        return Err(registration_plan_error(
+            "example declarations exceed the registration row budget",
+            file.span,
+        ));
+    }
+    examples
+        .try_reserve(example_count)
+        .map_err(|_| registration_plan_error("unable to reserve example metadata", file.span))?;
     for declaration in &file.declarations {
         let Declaration::Example(example) = declaration else {
             continue;
@@ -3796,10 +4231,12 @@ fn build_evidence_registration_plan(
                 example.span,
             )
         })?;
-        let calls: Vec<String> = find_all_operations_in_expr(&example.body, &op_names)
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        let calls = operation_call_indices(
+            find_all_operations_in_expr(&example.body, &op_names),
+            &op_index,
+            &mut builder.budget,
+            example.span,
+        )?;
         examples.push(PlannedExample {
             name: example.name.to_string(),
             op: primary.to_string(),
@@ -3807,58 +4244,70 @@ fn build_evidence_registration_plan(
         });
     }
     for example in &examples {
-        let telemetry = telemetry_for(&example.calls);
-        add(
-            row_id("example", &example.name),
-            "example",
-            String::new(),
-            example.op.clone(),
-            &example.calls,
-            &telemetry,
-            RegistrationCredit::Subject,
-            None,
-            None,
-            file.span,
-        )?;
+        let telemetry = if mixed {
+            telemetry_operation_indices(
+                &example.calls,
+                &tracked_ops,
+                &mut builder.budget,
+                file.span,
+            )?
+        } else {
+            Vec::new()
+        };
+        builder.add(RegistrationPlanRow {
+            id: row_id("example", &example.name),
+            kind: "example",
+            claim: String::new(),
+            op: example.op.clone(),
+            source_calls: &example.calls,
+            telemetry_calls: &telemetry,
+            credit: RegistrationCredit::Subject,
+            control_target: None,
+            fault: None,
+            span: file.span,
+        })?;
     }
 
     let classified = classify_claims(file)?;
-    struct PlannedClaim {
-        name: String,
-        op: String,
-        kind: ClaimKind,
-        calls: Vec<String>,
-        span: (usize, usize),
-    }
     let mut claims = Vec::new();
+    let claim_capacity = classified
+        .len()
+        .checked_add(op_decls.len().saturating_mul(2))
+        .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_ROWS)
+        .ok_or_else(|| {
+            registration_plan_error(
+                "claim declarations exceed the registration row budget",
+                file.span,
+            )
+        })?;
+    claims
+        .try_reserve(claim_capacity)
+        .map_err(|_| registration_plan_error("unable to reserve claim metadata", file.span))?;
     for claim in &classified {
         claims.push(PlannedClaim {
             name: claim.id.to_string(),
             op: claim.primary_op.clone().unwrap_or_default(),
             kind: claim.kind,
-            calls: claim.operations.clone(),
+            calls: operation_call_indices(
+                claim.operations.iter(),
+                &op_index,
+                &mut builder.budget,
+                claim.span,
+            )?,
             span: claim.span,
         });
     }
-    let has_output = file.declarations.iter().any(|declaration| {
-        matches!(declaration, Declaration::Bound(bound)
-            if bound.rows.iter().any(|row| row.name == "output"))
-    });
-    for op in &op_decls {
-        if claims
-            .iter()
-            .any(|claim| claim.name == format!("{}/output-bound", op.name))
-        {
+    let mut claim_names: HashSet<String> = HashSet::new();
+    claim_names
+        .try_reserve(claims.len())
+        .map_err(|_| registration_plan_error("unable to reserve claim-name lookup", file.span))?;
+    claim_names.extend(claims.iter().map(|claim| claim.name.clone()));
+    for (op_index, op) in op_decls.iter().enumerate() {
+        let output_claim_name = format!("{}/output-bound", op.name);
+        if claim_names.contains(&output_claim_name) {
             continue;
         }
-        if !has_output {
-            continue;
-        }
-        let has_bound = file.declarations.iter().any(|declaration| {
-            matches!(declaration, Declaration::Bound(bound)
-                if bound.name == op.name && bound.rows.iter().any(|row| row.name == "output"))
-        });
-        if !has_bound {
+        if !has_output_bound || !output_bound_by_op[op_index] {
             continue;
         }
         if !op.static_params.is_empty() {
@@ -3868,72 +4317,82 @@ fn build_evidence_registration_plan(
             ));
         }
         claims.push(PlannedClaim {
-            name: format!("{}/output-bound", op.name),
+            name: output_claim_name,
             op: op.name.to_string(),
             kind: ClaimKind::Subject,
-            calls: vec![op.name.to_string()],
+            calls: vec![op_index as u32],
             span: op.span,
         });
     }
-    for op in &op_decls {
-        let Some(ensures) = file
-            .declarations
-            .iter()
-            .find_map(|declaration| match declaration {
-                Declaration::Ensures(ensures) if ensures.op == op.name => Some(ensures),
-                _ => None,
-            })
-        else {
+    for (op_index, op) in op_decls.iter().enumerate() {
+        let Some(ensures) = ensures_by_op[op_index] else {
             continue;
         };
         claims.push(PlannedClaim {
             name: format!("{}/post", op.name),
             op: op.name.to_string(),
             kind: ClaimKind::Subject,
-            calls: vec![op.name.to_string()],
+            calls: vec![op_index as u32],
             span: ensures.span,
         });
     }
     for claim in &claims {
         if claim.kind == ClaimKind::Lemma {
-            add(
-                row_id("lemma", &claim.name),
-                "lemma",
-                claim.name.clone(),
-                String::new(),
-                &claim.calls,
-                &[],
-                RegistrationCredit::ModelLemma,
-                None,
-                None,
-                claim.span,
-            )?;
+            builder.add(RegistrationPlanRow {
+                id: row_id("lemma", &claim.name),
+                kind: "lemma",
+                claim: claim.name.clone(),
+                op: String::new(),
+                source_calls: &claim.calls,
+                telemetry_calls: &[],
+                credit: RegistrationCredit::ModelLemma,
+                control_target: None,
+                fault: None,
+                span: claim.span,
+            })?;
             continue;
         }
-        let telemetry = telemetry_for(&claim.calls);
-        for kind in ["exhaustive", "property", "fuzz"] {
-            add(
-                row_id(kind, &claim.name),
-                kind,
-                claim.name.clone(),
-                claim.op.clone(),
+        let telemetry = if mixed {
+            telemetry_operation_indices(
                 &claim.calls,
-                &telemetry,
-                RegistrationCredit::Subject,
-                None,
-                None,
+                &tracked_ops,
+                &mut builder.budget,
                 claim.span,
-            )?;
+            )?
+        } else {
+            Vec::new()
+        };
+        for kind in ["exhaustive", "property", "fuzz"] {
+            builder.add(RegistrationPlanRow {
+                id: row_id(kind, &claim.name),
+                kind,
+                claim: claim.name.clone(),
+                op: claim.op.clone(),
+                source_calls: &claim.calls,
+                telemetry_calls: &telemetry,
+                credit: RegistrationCredit::Subject,
+                control_target: None,
+                fault: None,
+                span: claim.span,
+            })?;
         }
     }
 
-    struct PlannedTable {
-        name: String,
-        op: String,
-        calls: Vec<String>,
-        span: (usize, usize),
-    }
     let mut planned_tables = Vec::new();
+    let table_count = file
+        .declarations
+        .iter()
+        .filter(|declaration| matches!(declaration, Declaration::Vectors(_)))
+        .count();
+    if table_count > MAX_EVIDENCE_REGISTRATION_ROWS {
+        return Err(registration_plan_error(
+            "table declarations exceed the registration row budget",
+            file.span,
+        ));
+    }
+    planned_tables
+        .try_reserve(table_count)
+        .map_err(|_| registration_plan_error("unable to reserve table metadata", file.span))?;
     for declaration in &file.declarations {
         let Declaration::Vectors(table) = declaration else {
             continue;
@@ -3944,10 +4403,12 @@ fn build_evidence_registration_plan(
                 table.span,
             )
         })?;
-        let calls: Vec<String> = find_all_operations_in_expr(&table.holds, &op_names)
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        let calls = operation_call_indices(
+            find_all_operations_in_expr(&table.holds, &op_names),
+            &op_index,
+            &mut builder.budget,
+            table.span,
+        )?;
         planned_tables.push(PlannedTable {
             name: table.name.to_string(),
             op: op.to_string(),
@@ -3956,19 +4417,28 @@ fn build_evidence_registration_plan(
         });
     }
     for table in &planned_tables {
-        let telemetry = telemetry_for(&table.calls);
-        add(
-            row_id("table", &table.name),
-            "table",
-            table.name.clone(),
-            table.op.clone(),
-            &table.calls,
-            &telemetry,
-            RegistrationCredit::Subject,
-            None,
-            None,
-            table.span,
-        )?;
+        let telemetry = if mixed {
+            telemetry_operation_indices(
+                &table.calls,
+                &tracked_ops,
+                &mut builder.budget,
+                table.span,
+            )?
+        } else {
+            Vec::new()
+        };
+        builder.add(RegistrationPlanRow {
+            id: row_id("table", &table.name),
+            kind: "table",
+            claim: table.name.clone(),
+            op: table.op.clone(),
+            source_calls: &table.calls,
+            telemetry_calls: &telemetry,
+            credit: RegistrationCredit::Subject,
+            control_target: None,
+            fault: None,
+            span: table.span,
+        })?;
     }
 
     if claims.is_empty() {
@@ -3990,20 +4460,20 @@ fn build_evidence_registration_plan(
             continue;
         };
         let controls = &manifest.bindings[op.name].negative_controls;
-        let (_, obligations) = driver_gen::obligation_fns(op, &env, driver, controls, options)?;
+        let obligations = driver_gen::obligation_names(op, &env, driver, controls, options)?;
         for obligation in obligations {
-            add(
-                row_id("driver", &format!("{}/{obligation}", op.name)),
-                "driver",
-                String::new(),
-                op.name.to_string(),
-                &[],
-                &[],
-                RegistrationCredit::DriverDiagnostic,
-                None,
-                Some(obligation.to_string()),
-                op.span,
-            )?;
+            builder.add(RegistrationPlanRow {
+                id: row_id("driver", &format!("{}/{obligation}", op.name)),
+                kind: "driver",
+                claim: String::new(),
+                op: op.name.to_string(),
+                source_calls: &[],
+                telemetry_calls: &[],
+                credit: RegistrationCredit::DriverDiagnostic,
+                control_target: None,
+                fault: Some(obligation.to_string()),
+                span: op.span,
+            })?;
         }
     }
 
@@ -4016,6 +4486,7 @@ fn build_evidence_registration_plan(
         } else {
             shape_of(op, v1, &env)?
         };
+        validate_fault_shape_eligibility(op, shape, &binding.negative_controls)?;
         shape_by_op.insert(op.name.to_string(), shape);
         let faults = if shape.faults().is_empty() {
             binding.negative_controls.clone()
@@ -4026,74 +4497,117 @@ fn build_evidence_registration_plan(
                 .map(|(name, _)| name.to_string())
                 .collect()
         };
-        for fault in &faults {
-            if fault_variant(fault).is_none() {
-                return Err(unsupported(
-                    format!("unknown planned fault `{fault}` for `{}`", op.name),
-                    op.span,
-                ));
-            }
-        }
+        validate_fault_shape_eligibility(op, shape, &faults)?;
         faults_by_op.insert(op.name.to_string(), faults);
     }
 
+    let target_names = ["example", "exhaustive", "property", "fuzz", "table"];
+    let mut control_groups: HashMap<(u8, u32), Vec<PlannedMemberRef>> = HashMap::new();
+    for (index, example) in examples.iter().enumerate() {
+        index_control_membership(
+            &mut control_groups,
+            &mut builder,
+            0,
+            PlannedMemberRef::Example(index),
+            &example.calls,
+            file.span,
+        )?;
+    }
+    for (index, claim) in claims.iter().enumerate() {
+        if claim.kind != ClaimKind::Subject {
+            continue;
+        }
+        for target in 1..=3 {
+            index_control_membership(
+                &mut control_groups,
+                &mut builder,
+                target,
+                PlannedMemberRef::Claim(index),
+                &claim.calls,
+                claim.span,
+            )?;
+        }
+    }
+    for (index, table) in planned_tables.iter().enumerate() {
+        index_control_membership(
+            &mut control_groups,
+            &mut builder,
+            4,
+            PlannedMemberRef::Table(index),
+            &table.calls,
+            table.span,
+        )?;
+    }
+
+    // BTreeMap iteration preserves the producer's lexical operation ordering;
+    // the inverted membership index avoids rescanning every example/claim/table
+    // for every operation.
     for op in shape_by_op.keys() {
+        let Some(operation) = op_index.get(op.as_str()).copied() else {
+            return Err(unsupported(
+                format!("planned control operation `{op}` is unknown"),
+                file.span,
+            ));
+        };
         let faults = &faults_by_op[op];
-        for target in ["example", "exhaustive", "property", "fuzz", "table"] {
-            let mut calls = Vec::new();
-            let mut seen_calls = HashSet::<String>::new();
-            let mut member_count = 0usize;
-            let mut include_member = |member_calls: &[String]| {
-                if !member_calls.iter().any(|call| call == op) {
-                    return;
-                }
-                member_count += 1;
-                for call in member_calls {
-                    if seen_calls.insert(call.clone()) {
-                        calls.push(call.clone());
-                    }
-                }
-            };
-            match target {
-                "example" => {
-                    for example in &examples {
-                        include_member(&example.calls);
-                    }
-                }
-                "table" => {
-                    for table in &planned_tables {
-                        include_member(&table.calls);
-                    }
-                }
-                _ => {
-                    for claim in &claims {
-                        if claim.kind == ClaimKind::Subject {
-                            include_member(&claim.calls);
-                        }
-                    }
-                }
-            }
-            if member_count == 0 {
+        for (target_index, target) in target_names.iter().enumerate() {
+            builder.budget.charge_work(1, file.span)?;
+            let Some(members) = control_groups.get(&(target_index as u8, operation)) else {
                 continue;
+            };
+            let mut union_work = 0usize;
+            for member in members {
+                union_work = union_work
+                    .checked_add(
+                        planned_member_calls(*member, &examples, &claims, &planned_tables).len(),
+                    )
+                    .ok_or_else(|| {
+                        registration_plan_error("control union work overflow", file.span)
+                    })?;
+            }
+            // Bound the complete candidate expansion before allocating it.
+            let expansion_work = union_work
+                .checked_mul(2)
+                .ok_or_else(|| registration_plan_error("control union work overflow", file.span))?;
+            builder.budget.charge_work(expansion_work, file.span)?;
+            builder.budget.check_edges_add(union_work, file.span)?;
+            let mut seen_calls = HashSet::<u32>::new();
+            seen_calls
+                .try_reserve(union_work.min(op_decls.len()))
+                .map_err(|_| {
+                    registration_plan_error("unable to reserve control call set", file.span)
+                })?;
+            let mut calls = Vec::new();
+            calls
+                .try_reserve(union_work.min(op_decls.len()))
+                .map_err(|_| {
+                    registration_plan_error("unable to reserve control call union", file.span)
+                })?;
+            for member in members {
+                for call in planned_member_calls(*member, &examples, &claims, &planned_tables) {
+                    if seen_calls.insert(*call) {
+                        calls.push(*call);
+                    }
+                }
             }
             for fault in faults {
-                add(
-                    row_id("negctl", &format!("{target}/{op}/{fault}")),
-                    "negctl",
-                    String::new(),
-                    op.clone(),
-                    &calls,
-                    &[],
-                    RegistrationCredit::NegativeControl,
-                    Some(target.to_string()),
-                    Some(fault.clone()),
-                    file.span,
-                )?;
+                builder.add(RegistrationPlanRow {
+                    id: row_id("negctl", &format!("{target}/{op}/{fault}")),
+                    kind: "negctl",
+                    claim: String::new(),
+                    op: op.clone(),
+                    source_calls: &calls,
+                    telemetry_calls: &[],
+                    credit: RegistrationCredit::NegativeControl,
+                    control_target: Some((*target).to_string()),
+                    fault: Some(fault.clone()),
+                    span: file.span,
+                })?;
             }
         }
     }
 
-    Ok(plan)
+    Ok(builder.finish())
 }
 
 /// Derive the complete static registration roster for a checked Warrant and
@@ -4108,7 +4622,7 @@ pub fn plan_evidence_registrations(
     checked: &CheckedWarrantModule,
     bindings: &EvidenceBindingFile,
     options: &EvidenceOptions,
-    state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
+    context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
 ) -> Result<EvidenceRegistrationPlan, CodegenError> {
     if options.package_crate != bindings.manifest.package
         || options.spec_path != bindings.spec
@@ -4160,7 +4674,14 @@ pub fn plan_evidence_registrations(
             span: e.span,
         }
     })?;
-    build_evidence_registration_plan(file, &bindings.manifest, options, state_role_plan)
+    let role_plan = crate::evidence::state_roles::derive_checked_state_roles(
+        file,
+        checked,
+        bindings,
+        context,
+        &options.spec_sha256,
+    )?;
+    build_evidence_registration_plan(file, &bindings.manifest, options, Some(&role_plan))
 }
 
 /// The shape of values a column of generator type `t` carries in a TFV row.
@@ -5470,6 +5991,7 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             shape_of(op, v1, &env)?
         };
+        validate_fault_shape_eligibility(op, shape, &binding.negative_controls)?;
         // Export path only from here in the non-driver arms; the driver
         // branch below carries its record instead.
         let export = binding.export.as_deref().unwrap_or_default();
@@ -5480,47 +6002,12 @@ fn generate_evidence_harness_with_tables_checked(
             Some(expr) => limit_param(op, expr, v1, &env)?,
             None => None,
         };
-        for f in &binding.negative_controls {
-            if WXH_FAULTS.iter().any(|(n, _)| n == f) && shape != Shape::Composite {
-                return Err(unsupported(
-                    format!(
-                        "fault `{f}` of operation `{}` needs a composite-adapter operation",
-                        op.name
-                    ),
-                    op.span,
-                ));
-            }
-            if D021_FAULTS.contains(&f.as_str()) && shape != Shape::Composite {
-                return Err(unsupported(
-                    format!(
-                        "fault `{f}` of operation `{}` needs a composite-adapter operation",
-                        op.name
-                    ),
-                    op.span,
-                ));
-            }
-        }
         let empty = BTreeSet::new();
         let err_case = binding
             .error_normalization
             .as_ref()
             .map(|n| n.error_case.as_str());
         // WX-G: the post-state faults need an `inout` parameter to rewrite.
-        if shape != Shape::Inout {
-            if let Some(f) = binding
-                .negative_controls
-                .iter()
-                .find(|f| WXG_FAULTS.iter().any(|(k, _)| k == f))
-            {
-                return Err(unsupported(
-                    format!(
-                        "fault `{f}` of operation `{}` needs an operation with an inout parameter",
-                        op.name
-                    ),
-                    op.span,
-                ));
-            }
-        }
         if shape == Shape::Driver {
             // A driven `inout` operation has unspecified semantics (VER04k
             // covers drivers and post-states separately); refuse explicitly
@@ -5950,15 +6437,15 @@ fn generate_evidence_harness_with_tables_checked(
         );
     }
     for ex in &examples {
-        let planned = registration_cursor.take(
-            "example",
-            &id("example", &ex.name),
-            "",
-            &ex.op,
-            None,
-            None,
-            file.span,
-        )?;
+        let planned = registration_cursor.take(RegistrationExpectation {
+            kind: "example",
+            id: &id("example", &ex.name),
+            claim: "",
+            op: &ex.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
         let meta = if mixed_monitors {
             format!(
                 "Meta::new({:?}, {:?}, {:?}, {:?}).with_operations({})",
@@ -5982,15 +6469,15 @@ fn generate_evidence_harness_with_tables_checked(
     }
     for c in &claims {
         if c.kind == ClaimKind::Lemma {
-            let planned = registration_cursor.take(
-                "lemma",
-                &id("lemma", &c.name),
-                &c.name,
-                "",
-                None,
-                None,
-                file.span,
-            )?;
+            let planned = registration_cursor.take(RegistrationExpectation {
+                kind: "lemma",
+                id: &id("lemma", &c.name),
+                claim: &c.name,
+                op: "",
+                target: None,
+                fault: None,
+                span: file.span,
+            })?;
             let _ = write!(
                 suite,
                 "    reg(&mut suite, Meta::new({:?}, {:?}, {:?}, {:?}), move || {{\n        let (v, s) = exh_{}(fault);\n        (v, s, String::new())\n    }});\n",
@@ -6002,33 +6489,33 @@ fn generate_evidence_harness_with_tables_checked(
             );
             continue;
         }
-        let exhaustive = registration_cursor.take(
-            "exhaustive",
-            &id("exhaustive", &c.name),
-            &c.name,
-            &c.op,
-            None,
-            None,
-            file.span,
-        )?;
-        let property = registration_cursor.take(
-            "property",
-            &id("property", &c.name),
-            &c.name,
-            &c.op,
-            None,
-            None,
-            file.span,
-        )?;
-        let fuzz = registration_cursor.take(
-            "fuzz",
-            &id("fuzz", &c.name),
-            &c.name,
-            &c.op,
-            None,
-            None,
-            file.span,
-        )?;
+        let exhaustive = registration_cursor.take(RegistrationExpectation {
+            kind: "exhaustive",
+            id: &id("exhaustive", &c.name),
+            claim: &c.name,
+            op: &c.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
+        let property = registration_cursor.take(RegistrationExpectation {
+            kind: "property",
+            id: &id("property", &c.name),
+            claim: &c.name,
+            op: &c.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
+        let fuzz = registration_cursor.take(RegistrationExpectation {
+            kind: "fuzz",
+            id: &id("fuzz", &c.name),
+            claim: &c.name,
+            op: &c.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
         let exhaustive_id = exhaustive.id.clone();
         let exhaustive_kind = exhaustive.kind;
         let exhaustive_op = exhaustive.op.clone();
@@ -6098,15 +6585,15 @@ fn generate_evidence_harness_with_tables_checked(
         );
     }
     for t in &tabs {
-        let planned = registration_cursor.take(
-            "table",
-            &id("table", &t.name),
-            &t.name,
-            &t.op,
-            None,
-            None,
-            file.span,
-        )?;
+        let planned = registration_cursor.take(RegistrationExpectation {
+            kind: "table",
+            id: &id("table", &t.name),
+            claim: &t.name,
+            op: &t.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
         let operations = telemetry_ops_literal(&registration_plan, planned)?;
         let meta = if mixed_monitors {
             format!(
@@ -6148,15 +6635,15 @@ fn generate_evidence_harness_with_tables_checked(
                 .join(", ")
         );
         for ob in &obs {
-            let planned = registration_cursor.take(
-                "driver",
-                &id("driver", &format!("{}/{}", op.name, ob)),
-                "",
-                op.name,
-                None,
-                Some(ob),
-                op.span,
-            )?;
+            let planned = registration_cursor.take(RegistrationExpectation {
+                kind: "driver",
+                id: &id("driver", &format!("{}/{}", op.name, ob)),
+                claim: "",
+                op: op.name,
+                target: None,
+                fault: Some(ob),
+                span: op.span,
+            })?;
             let note = if *ob == "shape" {
                 "\"signatures pinned at compile time\".into()"
             } else {
@@ -6233,15 +6720,15 @@ fn generate_evidence_harness_with_tables_checked(
             }
             let scoped = shapes[op].scoped();
             for (fname, frust) in &op_faults[op] {
-                let planned = registration_cursor.take(
-                    "negctl",
-                    &id("negctl", &format!("{kind}/{op}/{fname}")),
-                    "",
+                let planned = registration_cursor.take(RegistrationExpectation {
+                    kind: "negctl",
+                    id: &id("negctl", &format!("{kind}/{op}/{fname}")),
+                    claim: "",
                     op,
-                    Some(kind),
-                    Some(fname),
-                    file.span,
-                )?;
+                    target: Some(kind),
+                    fault: Some(fname),
+                    span: file.span,
+                })?;
                 if scoped {
                     // The fault attacks this operation only: another scalar
                     // adapter that lists the same fault must stay honest, or a
