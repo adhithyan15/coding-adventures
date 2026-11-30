@@ -980,6 +980,13 @@ first two as invocation facts and measure the latter two locally. Exactly one
 matching artifact event, one successful `build-finished` event, and one runner
 invocation are allowed.
 
+Raw diagnostic files are byte records. On Windows, every OS descriptor used
+with `os.read` or `os.write` for captured or retained bytes must be opened with
+`O_BINARY`; do not route TAP, stderr, manifest, Cargo JSONL, timing, or private
+handoff bytes through text-mode descriptor semantics. Tests compare exact bytes
+including LF, CRLF, NUL, Ctrl-Z, and high-bit values, and enforce caps against
+physical bytes written.
+
 The live owner keeps an in-memory nonce-bound run context containing the exact
 invocation and artifact event, approved environment, source/config inventory
 digest and its file/byte counts, and positive-manifest identity. No reusable
@@ -1116,6 +1123,23 @@ entry terminators and the final NUL, the executable at most 512 MiB, source
 inventory at most 4,096 files/128 MiB, TAP lines at most 1 MiB and 65,536
 lines per stream, and each captured stream at most 64 MiB. Exceeding any cap
 fails before controls run.
+
+On Windows, the supervisor retains the private Job object and observes its
+accounting; a signalled harness root is not itself proof that its Job is empty.
+After caching the signalled root's actual exit code and draining both pipes to
+EOF under the existing absolute deadline, a single accounting snapshot with
+`TotalProcesses=1` and `ActiveProcesses=1` is the only lagging-accounting case
+that may settle. It proves only that the atomically assigned root was the sole
+process ever associated with that Job. Close the owned signalled root-process
+handle while keeping the Job and pipe readers alive, then wait under the same
+deadline for a fresh snapshot with `TotalProcesses=1` and `ActiveProcesses=0`.
+Accept only after that real zero and both pipe EOFs. Any `TotalProcesses > 1`,
+any changed or inconsistent count, query/handle error, missing root signal,
+stream error, or deadline expiration remains a refusal and follows the existing
+Job termination and sticky-uncertainty path; never accept a child merely because
+it eventually exits. Emit the observed total/active counts in bounded refusal
+diagnostics. No counts were captured for the earlier Windows refusal, so this
+rule does not attribute that historical event to accounting lag.
 
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
