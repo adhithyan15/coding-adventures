@@ -1,6 +1,6 @@
 package b2_init_only_subject
 revision 0.0.0
-spec code/specs/b2_init_only.warrant
+spec code/specs/b2_init_only_subject.warrant
 output code/packages/rust/warrant-grammar/tests/generated/b2_init_only_evidence.rs
 seed 0x4430_3035_4232_494e
 property_cases 8

@@ -20,17 +20,20 @@ mod harness {
 mod runner;
 
 use harness::Fault;
-use runner::{number, object_with_string, objects_in_array, run_suite, state_role};
+use runner::{number, object_with_string, objects_in_array, run_suite, state_role, FixturePackage};
 
 #[test]
 fn diagnostic_writer_retains_real_postcondition_outcomes() {
     let run = run_suite(
-        "b2_roles",
-        "b2_roles_subject",
-        "b2_roles_diagnostic",
-        include_str!("fixtures/b2_roles.warrant"),
-        include_str!("fixtures/b2_roles.bindings"),
-        include_bytes!("support/b2_roles_subject.rs"),
+        FixturePackage::new(
+            "b2_roles",
+            "b2_roles_subject",
+            "b2_roles_diagnostic",
+            include_str!("fixtures/b2_roles.warrant"),
+            include_str!("fixtures/b2_roles.bindings"),
+            include_bytes!("support/b2_roles_subject.rs"),
+        )
+        .with_capability_module(include_bytes!("fixtures/b2_roles_capabilities.rs")),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,

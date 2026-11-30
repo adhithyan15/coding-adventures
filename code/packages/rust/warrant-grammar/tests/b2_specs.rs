@@ -4,7 +4,7 @@ use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, StateRole};
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::evidence::state_roles::{
-    derive_checked_state_roles, CheckedStateRolePlan, EvidenceSourceContext,
+    derive_checked_state_roles, CheckedStateRolePlan, EvidenceSourceContext, InitArgumentIdentity,
 };
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
@@ -97,9 +97,11 @@ fn initializer_selector_identity_is_source_derived_and_absence_is_distinct() {
             "{name} selector identity"
         );
         if let Some(selected) = selected {
-            assert_eq!(
-                init.init_example.as_ref().unwrap().config_type,
-                "U8",
+            assert!(
+                matches!(
+                    &init.init_example.as_ref().unwrap().argument,
+                    InitArgumentIdentity::Ground { config_type, .. } if config_type == "U8"
+                ),
                 "{name} config type for {selected}"
             );
         }

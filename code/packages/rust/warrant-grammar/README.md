@@ -380,7 +380,11 @@ Unsupported or sampled domains are refused; a passing row requires at least
 one admitted case. These rows are diagnostic contract results: they do not
 contribute subject strength, negative-control coverage, or citation
 entitlement. By-value state closure, initialization witnesses, and adopter
-integration remain separate work.
+integration remain separate work. A checked `state_role=init role_inv=M` may
+select either the existing direct one-argument ground initializer witness or
+the D167 zero-argument form `M(init()) == true`. The latter pins an explicit
+no-argument identity and never implies a configuration or compiled-setting
+claim.
 
 ## Portable corpus (VER04i WD-003)
 

@@ -1,6 +1,6 @@
 package b2_roles_subject
 revision 0.0.0
-spec code/specs/b2_roles.warrant
+spec code/specs/b2_roles_subject.warrant
 output code/packages/rust/warrant-grammar/tests/generated/b2_init_absent_evidence.rs
 seed 0x4430_3035_4232_524f
 property_cases 16

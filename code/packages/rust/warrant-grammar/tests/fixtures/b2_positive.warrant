@@ -11,6 +11,9 @@ warrant b2_positive v1
   op advance(s: State, mode: Bool) -> (U8, State)
   op marker(value: U8) -> State
 
+  ensures start:
+    state_ok(result)
+
   labels start:
     cfg public
   labels advance:
@@ -26,6 +29,9 @@ warrant b2_positive v1
     result.0 == 0u8
     result.1.code == next_code(mode)
     state_ok(s) => state_ok(result.1)
+
+  ensures marker:
+    state_ok(result)
 
   example start_honest:
     state_ok(start(0u8)) == true
@@ -44,3 +50,12 @@ warrant b2_positive v1
 
   claim bool_identity:
     forall flag: Bool. flag == flag
+
+  claim start_initializes_live:
+    forall cfg: U8. state_ok(start(cfg)) == true
+
+  claim advance_keeps_zero_tag:
+    forall mode: Bool. advance(State(true, 0u8), mode).0 == 0u8
+
+  claim marker_initializes_live:
+    forall value: U8. state_ok(marker(value)) == true
