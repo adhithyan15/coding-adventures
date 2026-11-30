@@ -8,10 +8,10 @@ mod common;
 
 use common::Sandbox;
 
-use coding_adventures_ca_assurance_report::evidence::{label_rank, MEMORY_SAFETY_CWES};
+use coding_adventures_ca_assurance_report::evidence::{MEMORY_SAFETY_CWES, label_rank};
 use coding_adventures_ca_assurance_report::{
-    derive_claims, generate_ct_compare_report, verify_evidence, AssuranceReport, Evidence,
-    EvidenceCheckError as E, WeaknessRegistry, WeaknessStatus,
+    AssuranceReport, Evidence, EvidenceCheckError as E, WeaknessRegistry, WeaknessStatus,
+    derive_claims, generate_ct_compare_report, verify_evidence,
 };
 use coding_adventures_sha256::sha256_hex;
 
@@ -20,6 +20,15 @@ fn build(sb: &Sandbox) -> (AssuranceReport, Evidence) {
     let report = generate_ct_compare_report("c0ffee", &WeaknessRegistry::embedded(), &ev)
         .expect("report derives from evidence");
     (report, ev)
+}
+
+fn edit_manifest_row(manifest: &str, id: &str, edit: impl FnOnce(&str) -> String) -> String {
+    let marker = format!("\"id\": \"{id}\"");
+    let at = manifest.find(&marker).expect("manifest row exists");
+    let start = manifest[..at].rfind("    {").expect("row starts");
+    let end = at + manifest[at..].find("\n    }").expect("row ends") + "\n    }".len();
+    let row = edit(&manifest[start..end]);
+    format!("{}{}{}", &manifest[..start], row, &manifest[end..])
 }
 
 #[test]
@@ -63,7 +72,7 @@ fn subject_manifest_rows_must_match_source_kind_claim_and_operation() {
     for (from, to) in [
         (
             "\"kind\": \"exhaustive\",\n      \"op\": \"eq\"",
-            "\"kind\": \"lemma\",\n      \"op\": \"eq\"",
+            "\"kind\": \"property\",\n      \"op\": \"eq\"",
         ),
         (
             "\"kind\": \"exhaustive\",\n      \"op\": \"eq\"",
@@ -90,16 +99,92 @@ fn subject_manifest_rows_must_match_source_kind_claim_and_operation() {
 }
 
 #[test]
+fn claim_suite_ids_cannot_move_namespace_or_gain_an_unknown_suffix() {
+    for renamed in [
+        "warrant/ct_compare/lemma/eq_agrees",
+        "warrant/ct_compare/exhaustive/eq_agrees/extra",
+    ] {
+        let sb = Sandbox::new("claim-suite-id");
+        let (report, _) = build(&sb);
+        sb.edit(
+            "evidence/test-manifest.json",
+            "warrant/ct_compare/exhaustive/eq_agrees\",",
+            &format!("{renamed}\","),
+        );
+        let ev = Evidence::load(&sb.pkg).unwrap();
+        assert!(
+            verify_evidence(&report, &ev).is_err(),
+            "must reject {renamed}"
+        );
+    }
+
+    let sb = Sandbox::new("unknown-claim-suite-namespace");
+    let (report, _) = build(&sb);
+    let mut manifest = sb.read("evidence/test-manifest.json");
+    let at = manifest.rfind("\n  ]").unwrap();
+    manifest.insert_str(
+        at,
+        ",\n    {\n      \"cases\": 1,\n      \"claim\": \"phantom\",\n      \"discarded\": 0,\n      \"id\": \"warrant/ct_compare/lemma/phantom\",\n      \"kind\": \"exhaustive\",\n      \"op\": \"eq\",\n      \"verdict\": \"pass\"\n    }",
+    );
+    sb.write("evidence/test-manifest.json", &manifest);
+    let ev = Evidence::load(&sb.pkg).unwrap();
+    assert!(matches!(
+        verify_evidence(&report, &ev),
+        Err(E::EvidenceMismatch(message)) if message.contains("undeclared claim-suite")
+    ));
+}
+
+#[test]
+fn declared_postcondition_suite_rows_remain_valid_claim_suites() {
+    let sb = Sandbox::new("post-suite-row");
+    let old_spec = std::fs::read_to_string(sb.spec()).unwrap();
+    let v1_spec = old_spec.replacen("warrant ct_compare\n", "warrant ct_compare v1\n", 1);
+    let new_spec = format!("{v1_spec}\n  ensures eq:\n    result == result\n");
+    std::fs::write(sb.spec(), &new_spec).unwrap();
+    let digest = sha256_hex(new_spec.as_bytes());
+    for path in [
+        "evidence/test-manifest.json",
+        "evidence/proof-manifest.json",
+    ] {
+        let manifest = sb.read(path);
+        let updated = manifest.replace(&sha256_hex(old_spec.as_bytes()), &digest);
+        assert_ne!(updated, manifest, "{path} has the spec digest");
+        sb.write(path, &updated);
+    }
+    let mut manifest = sb.read("evidence/test-manifest.json");
+    let at = manifest.rfind("\n  ]").unwrap();
+    let mut rows = String::new();
+    for kind in ["exhaustive", "property", "fuzz"] {
+        let id = format!("warrant/ct_compare/{kind}/eq/post");
+        rows.push_str(&format!(
+            ",\n    {{\n      \"cases\": 1,\n      \"claim\": \"eq/post\",\n      \"discarded\": 0,\n      \"id\": \"{id}\",\n      \"kind\": \"{kind}\",\n      \"op\": \"eq\",\n      \"verdict\": \"pass\"\n    }}"
+        ));
+    }
+    manifest.insert_str(at, &rows);
+    sb.write("evidence/test-manifest.json", &manifest);
+
+    let ev = Evidence::load(&sb.pkg).expect("postcondition is checked from source");
+    assert!(
+        ev.spec
+            .ops
+            .iter()
+            .any(|op| op.name == "eq" && op.has_postcondition)
+    );
+    let report = generate_ct_compare_report("c0ffee", &WeaknessRegistry::embedded(), &ev).unwrap();
+    verify_evidence(&report, &ev).expect("declared post suites are not orphan claim rows");
+}
+
+#[test]
 fn an_undeclared_lemma_manifest_row_is_rejected() {
     let sb = Sandbox::new("unexpected-lemma-row");
     let (report, _) = build(&sb);
     let mut manifest = sb.read("evidence/test-manifest.json");
     let at = manifest.rfind("\n  ]").unwrap();
-    manifest.insert_str(at, ",\n    {\n      \"cases\": 1,\n      \"claim\": \"phantom\",\n      \"id\": \"warrant/ct_compare/lemma/phantom\",\n      \"kind\": \"lemma\",\n      \"op\": \"\",\n      \"verdict\": \"pass\"\n    }");
+    manifest.insert_str(at, ",\n    {\n      \"admitted\": 1,\n      \"cases\": 1,\n      \"claim\": \"phantom\",\n      \"discarded\": 0,\n      \"id\": \"warrant/ct_compare/lemma/phantom\",\n      \"kind\": \"lemma\",\n      \"op\": \"\",\n      \"verdict\": \"pass\"\n    }");
     sb.write("evidence/test-manifest.json", &manifest);
     let ev = Evidence::load(&sb.pkg).unwrap();
     assert!(
-        matches!(verify_evidence(&report, &ev), Err(E::EvidenceMismatch(message)) if message.contains("undeclared model lemma"))
+        matches!(verify_evidence(&report, &ev), Err(E::EvidenceMismatch(message)) if message.contains("undeclared claim-suite"))
     );
 }
 
@@ -121,7 +206,7 @@ fn model_lemma_rows_are_source_derived_visible_and_not_subject_strength() {
     }
     let mut manifest = sb.read("evidence/test-manifest.json");
     let at = manifest.rfind("\n  ]").unwrap();
-    manifest.insert_str(at, ",\n    {\n      \"cases\": 1,\n      \"claim\": \"diagnostic_true\",\n      \"id\": \"warrant/ct_compare/lemma/diagnostic_true\",\n      \"kind\": \"lemma\",\n      \"op\": \"\",\n      \"verdict\": \"pass\"\n    }");
+    manifest.insert_str(at, ",\n    {\n      \"admitted\": 1,\n      \"cases\": 1,\n      \"claim\": \"diagnostic_true\",\n      \"discarded\": 0,\n      \"id\": \"warrant/ct_compare/lemma/diagnostic_true\",\n      \"kind\": \"lemma\",\n      \"op\": \"\",\n      \"verdict\": \"pass\"\n    }");
     sb.write("evidence/test-manifest.json", &manifest);
 
     let ev = Evidence::load(&sb.pkg).expect("checked model lemma loads");
@@ -129,10 +214,21 @@ fn model_lemma_rows_are_source_derived_visible_and_not_subject_strength() {
     let report = generate_ct_compare_report("c0ffee", &WeaknessRegistry::embedded(), &ev).unwrap();
     assert_eq!(report.model_lemmas.len(), 1);
     assert_eq!(report.model_lemmas[0].cases, 1);
+    assert_eq!(report.model_lemmas[0].discarded, 0);
+    assert_eq!(report.model_lemmas[0].admitted, 1);
     assert_eq!(report.model_lemmas[0].verdict, "pass");
     let roundtrip = AssuranceReport::from_json_str(&report.to_json_string()).unwrap();
     assert_eq!(roundtrip.model_lemmas, report.model_lemmas);
     verify_evidence(&report, &ev).expect("lemma is visible but not subject evidence");
+
+    let mut cited = report.clone();
+    cited.weaknesses[0]
+        .evidence
+        .push("warrant/ct_compare/lemma/diagnostic_true".into());
+    assert!(matches!(
+        verify_evidence(&cited, &ev),
+        Err(E::UnknownEvidence(id)) if id.ends_with("/lemma/diagnostic_true")
+    ));
 
     let mut forged = report.clone();
     forged.model_lemmas[0].verdict = "fail".into();
@@ -140,7 +236,61 @@ fn model_lemma_rows_are_source_derived_visible_and_not_subject_strength() {
         matches!(verify_evidence(&forged, &ev), Err(E::EvidenceMismatch(message)) if message.contains("model_lemmas"))
     );
 
-    let altered = sb.read("evidence/test-manifest.json").replace(
+    let current = sb.read("evidence/test-manifest.json");
+    let missing_op = current.replacen("      \"op\": \"\",\n", "", 1);
+    sb.write("evidence/test-manifest.json", &missing_op);
+    assert!(matches!(Evidence::load(&sb.pkg), Err(error) if error.0.contains("missing `op`")));
+    sb.write("evidence/test-manifest.json", &current);
+    let wrong_op_type = current.replacen("      \"op\": \"\",\n", "      \"op\": 0,\n", 1);
+    sb.write("evidence/test-manifest.json", &wrong_op_type);
+    assert!(
+        matches!(Evidence::load(&sb.pkg), Err(error) if error.0.contains("`op` must be a string"))
+    );
+    sb.write("evidence/test-manifest.json", &current);
+
+    for field in ["cases", "discarded", "admitted"] {
+        let field_prefix = format!("      \"{field}\": ");
+        let missing = edit_manifest_row(
+            &current,
+            "warrant/ct_compare/lemma/diagnostic_true",
+            |row| {
+                row.lines()
+                    .filter(|line| !line.starts_with(&field_prefix))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            },
+        );
+        assert_ne!(missing, current, "fixture includes {field}");
+        sb.write("evidence/test-manifest.json", &missing);
+        assert!(matches!(
+            Evidence::load(&sb.pkg),
+            Err(error) if error.0.contains(&format!("missing `{field}`"))
+        ));
+
+        let wrong_type = edit_manifest_row(
+            &current,
+            "warrant/ct_compare/lemma/diagnostic_true",
+            |row| {
+                row.lines()
+                    .map(|line| {
+                        if line.starts_with(&field_prefix) {
+                            format!("{field_prefix}\"one\",")
+                        } else {
+                            line.to_string()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            },
+        );
+        sb.write("evidence/test-manifest.json", &wrong_type);
+        assert!(
+            matches!(Evidence::load(&sb.pkg), Err(error) if error.0.contains("must be an integer"))
+        );
+    }
+    sb.write("evidence/test-manifest.json", &current);
+
+    let altered = current.replace(
         "\"kind\": \"lemma\",\n      \"op\": \"\"",
         "\"kind\": \"exhaustive\",\n      \"op\": \"eq\"",
     );
@@ -501,9 +651,10 @@ fn a_no_unsafe_claim_contradicts_a_declared_unsafe_exception() {
         .filter(|w| MEMORY_SAFETY_CWES.contains(&w.cwe))
     {
         assert_ne!(w.status, WeaknessStatus::Excluded, "CWE-{}", w.cwe);
-        assert!(!w
-            .evidence
-            .contains(&"analyzer::no-unsafe-or-ffi".to_string()));
+        assert!(
+            !w.evidence
+                .contains(&"analyzer::no-unsafe-or-ffi".to_string())
+        );
     }
     // The old report's claim is rejected with the dedicated error.
     let mut lie = report.clone();
@@ -598,10 +749,12 @@ fn generation_refuses_incomplete_or_failing_evidence() {
         "{\"schema\": \"other\"}",
     )
     .unwrap();
-    assert!(Evidence::load(&sb.pkg)
-        .unwrap_err()
-        .to_string()
-        .contains("schema"));
+    assert!(
+        Evidence::load(&sb.pkg)
+            .unwrap_err()
+            .to_string()
+            .contains("schema")
+    );
 
     // An operation whose obligations vanished.
     let sb = Sandbox::new("gen-noproof");
@@ -667,11 +820,12 @@ fn context_flags_come_from_manifests() {
         "the unsafe exception must flow into the context"
     );
     assert_eq!(ctx.evidence.hw_counters, ev.hw_instruction_counters);
-    assert!(ctx
-        .evidence
-        .ct_proof_ids
-        .iter()
-        .all(|id| id.contains("/proof/")));
+    assert!(
+        ctx.evidence
+            .ct_proof_ids
+            .iter()
+            .all(|id| id.contains("/proof/"))
+    );
     // Flip every fuzz verdict: the flag must drop.
     let t = sb.read("evidence/test-manifest.json");
     let mut out = String::new();
@@ -699,11 +853,11 @@ fn context_flags_come_from_manifests() {
 // ===========================================================================
 
 use coding_adventures_ca_assurance_report::evidence::{
-    certificate_kind, has_unsafe_token, is_unsafe_bearing, read_capped, scan_unsafe_sources,
-    MAX_CERTIFICATE_BYTES, MAX_MANIFEST_BYTES, TRIVIAL_MARK,
+    MAX_CERTIFICATE_BYTES, MAX_MANIFEST_BYTES, TRIVIAL_MARK, certificate_kind, has_unsafe_token,
+    is_unsafe_bearing, read_capped, scan_unsafe_sources,
 };
 use coding_adventures_ca_assurance_report::json::JsonValue;
-use coding_adventures_ca_assurance_report::{verify_assurance_report, CheckError};
+use coding_adventures_ca_assurance_report::{CheckError, verify_assurance_report};
 
 /// Replace the text of one manifest entry: `edit(entry_text) -> new_entry_text`.
 /// An entry is the `{ ... }` object holding `"id": "<id>"` (entries are flat, so
@@ -780,13 +934,14 @@ fn b2_checker_requires_exhaustive_pass_ranked_labels_and_no_unchecked_on_pass() 
     r.rungs.e2 = "pass".into();
     r.verdict = "pass".into();
     // Unchecked rows are cited by catalogue id (`wir.bound.heap-unchecked`).
-    assert!(r.claims.iter().any(|c| c
-        .proof
-        .as_ref()
-        .unwrap()
-        .assumptions
-        .iter()
-        .any(|a| a.ends_with("-unchecked"))));
+    assert!(r.claims.iter().any(|c| {
+        c.proof
+            .as_ref()
+            .unwrap()
+            .assumptions
+            .iter()
+            .any(|a| a.ends_with("-unchecked"))
+    }));
     assert!(
         matches!(verify_assurance_report(&r, &registry), Err(CheckError::FailingClaim(m)) if m.contains("unchecked"))
     );
@@ -1088,9 +1243,11 @@ fn b4b_trivial_certificates_are_marked_and_the_mark_is_required() {
         "ct_eq's miter collapses to a constant"
     );
     assert_eq!(eq.proof.as_ref().unwrap().certificate_kind, TRIVIAL_MARK);
-    assert!(report
-        .to_json_string()
-        .contains("\"certificate_kind\": \"trivial-miter\""));
+    assert!(
+        report
+            .to_json_string()
+            .contains("\"certificate_kind\": \"trivial-miter\"")
+    );
     // Presenting it as an ordinary miter (or saying nothing) fails --check.
     for presented in ["miter", ""] {
         let mut r = report.clone();
@@ -1115,10 +1272,12 @@ fn b4b_trivial_certificates_are_marked_and_the_mark_is_required() {
         "\"kind\": \"trivial-miter-collapsed\"",
         "\"kind\": \"mystery\"",
     );
-    assert!(Evidence::load(&sb.pkg)
-        .unwrap_err()
-        .0
-        .contains("unknown certificate kind"));
+    assert!(
+        Evidence::load(&sb.pkg)
+            .unwrap_err()
+            .0
+            .contains("unknown certificate kind")
+    );
 }
 
 #[test]
@@ -1258,10 +1417,12 @@ fn b7_duplicate_and_reserved_ids_are_rejected() {
         "warrant/ct_compare/example/eq_one_diff",
         "warrant/ct_compare/example/eq_empty",
     );
-    assert!(Evidence::load(&sb.pkg)
-        .unwrap_err()
-        .0
-        .contains("duplicate evidence id"));
+    assert!(
+        Evidence::load(&sb.pkg)
+            .unwrap_err()
+            .0
+            .contains("duplicate evidence id")
+    );
     // Across manifests: a bench entry reusing a test id.
     let sb = Sandbox::new("b7-dup-cross");
     sb.edit(
@@ -1269,10 +1430,12 @@ fn b7_duplicate_and_reserved_ids_are_rejected() {
         "bench/ct_eq/16_bytes",
         "warrant/ct_compare/example/eq_empty",
     );
-    assert!(Evidence::load(&sb.pkg)
-        .unwrap_err()
-        .0
-        .contains("duplicate evidence id"));
+    assert!(
+        Evidence::load(&sb.pkg)
+            .unwrap_err()
+            .0
+            .contains("duplicate evidence id")
+    );
     // A manifest entry may not take an attestation id, nor an `unverified::` one.
     for reserved in [
         "analyzer::no-unsafe-or-ffi",
@@ -1295,9 +1458,11 @@ fn b7_duplicate_and_reserved_ids_are_rejected() {
 
 #[test]
 fn b7_duplicate_json_keys_are_rejected() {
-    assert!(JsonValue::parse(r#"{"a": 1, "a": 2}"#)
-        .unwrap_err()
-        .contains("duplicate key"));
+    assert!(
+        JsonValue::parse(r#"{"a": 1, "a": 2}"#)
+            .unwrap_err()
+            .contains("duplicate key")
+    );
     assert!(JsonValue::parse(r#"{"o": {"k": 1, "k": 1}}"#).is_err());
     assert!(JsonValue::parse(r#"{"a": 1, "b": 2}"#).is_ok());
     // The second `verdict` would have silently won, flipping a failure to a pass.
@@ -1307,10 +1472,12 @@ fn b7_duplicate_json_keys_are_rejected() {
         "\"verdict\": \"pass\"",
         "\"verdict\": \"fail\", \"verdict\": \"pass\"",
     );
-    assert!(Evidence::load(&sb.pkg)
-        .unwrap_err()
-        .0
-        .contains("duplicate key"));
+    assert!(
+        Evidence::load(&sb.pkg)
+            .unwrap_err()
+            .0
+            .contains("duplicate key")
+    );
 }
 
 // ---- B8: the no-unsafe contradiction is judged on structured fields ---------------------

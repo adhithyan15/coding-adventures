@@ -4,11 +4,11 @@
 //! beside a named-error one), and the text it emits for the conversions.
 //! `tests/wxn_evidence.rs` compiles and runs the output.
 
-use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, parse_host_ty, HostTy};
+use coding_adventures_warrant_grammar::binding::{HostTy, parse_evidence_bindings, parse_host_ty};
 use coding_adventures_warrant_grammar::codegen::DiagnosticCode;
-use coding_adventures_warrant_grammar::evidence::{generate_evidence_harness, EvidenceOptions};
-use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
-use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
+use coding_adventures_warrant_grammar::evidence::{EvidenceOptions, generate_evidence_harness};
+use coding_adventures_warrant_grammar::layout::{LayoutLimits, capture_layout};
+use coding_adventures_warrant_grammar::parser::{ParserLimits, parse_document};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 const FIXTURE: &str = include_str!("fixtures/wxn.warrant");
@@ -166,6 +166,37 @@ fn evidence_generation_refuses_subject_calls_inside_binder_refinements() {
         result.is_err(),
         "refinement admission must remain operation-free: {result:?}"
     );
+}
+
+#[test]
+fn model_lemmas_refuse_sampled_or_edge_only_binder_domains() {
+    for ty in [
+        "U32",
+        "I64",
+        "Nat",
+        "Bytes",
+        "Bytes<2>",
+        "List<U8>",
+        "Option<U32>",
+    ] {
+        let src = format!(
+            "warrant t v1\n  op f(a: U8, b: U8) -> U8\n  model reflexive(x: {ty}) -> Bool = x == x\n  claim c:\n    forall x: {ty}. reflexive(x)\n"
+        );
+        let result = generate(
+            &src,
+            &["op f export=f args=u8,u8 ret=u8 faults=saturate-add"],
+        );
+        assert!(
+            matches!(result, Err((Some(DiagnosticCode::W0706), _))),
+            "sampled or edge-only type {ty} must be refused: {result:?}"
+        );
+    }
+    let nested = "warrant t v1\n  op f(a: U8, b: U8) -> U8\n  record Sample(values: List<U8>)\n  model reflexive(x: Sample) -> Bool = x == x\n  claim c:\n    forall x: Sample. reflexive(x)\n";
+    let result = generate(
+        nested,
+        &["op f export=f args=u8,u8 ret=u8 faults=saturate-add"],
+    );
+    assert!(matches!(result, Err((Some(DiagnosticCode::W0706), _))));
 }
 
 #[test]

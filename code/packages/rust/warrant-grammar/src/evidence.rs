@@ -32,19 +32,19 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::binding::{
-    is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
-    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
+    BindingManifest, EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm,
+    MAX_EXPORT_SEGMENTS, is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec,
 };
 use crate::checker::{CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot};
 use crate::codegen::{
-    classify_claims, find_all_operations_in_expr, find_operation_in_expr, hex_decode, ClaimKind,
-    CodegenError, CodegenErrorKind, DiagnosticCode,
+    ClaimKind, CodegenError, CodegenErrorKind, DiagnosticCode, classify_claims,
+    find_all_operations_in_expr, find_operation_in_expr, hex_decode,
 };
-use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
+use crate::driver::{NEEDY_FAULTS, validate_driver_consistency, validate_driver_record_strings};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{
-    valid_table_path, BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter,
-    Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile, Width,
+    BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter, Pattern, ProjKey,
+    TypeExpr, UnaryOp, Version, WarrantFile, Width, valid_table_path,
 };
 use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
@@ -840,7 +840,7 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                                         cx.widths.entry(n.to_string()).or_default().insert(*v);
                                     }
                                     Width::Named(_) => {
-                                        return Err(unsupported("symbolic width in a call", sp))
+                                        return Err(unsupported("symbolic width in a call", sp));
                                     }
                                 }
                             }
@@ -1178,6 +1178,31 @@ fn demote_first(ty: &mut Ty, path: &mut Vec<String>) -> bool {
         }
         Ty::Opt(t) | Ty::List(t) | Ty::Res(t, _, _) => demote_first(t, path),
         _ => false,
+    }
+}
+
+/// Whether the runtime enumerator covers the declared type's entire value
+/// domain. Model lemmas may not inherit the edge or representative samples
+/// used by ordinary harness suites. This check recurses through every
+/// composite leaf so a full outer constructor set cannot hide sampled fields.
+fn lemma_domain_is_complete(ty: &Ty) -> bool {
+    match ty {
+        Ty::Bool | Ty::U8 => true,
+        Ty::Fx(f) => f.bits() <= 16,
+        Ty::BytesN(0 | 1) => true,
+        Ty::Tuple(fields) => fields.iter().all(lemma_domain_is_complete),
+        Ty::Data { ctors, .. } => ctors
+            .iter()
+            .all(|(_, fields)| fields.iter().all(lemma_domain_is_complete)),
+        Ty::Opt(inner) | Ty::Res(inner, _, _) => lemma_domain_is_complete(inner),
+        // These runtime domains are explicitly representative/edge sets.
+        Ty::FxEdge(_)
+        | Ty::U64
+        | Ty::Nat
+        | Ty::NatCount
+        | Ty::Bytes
+        | Ty::BytesN(_)
+        | Ty::List(_) => false,
     }
 }
 
@@ -1978,39 +2003,85 @@ enum V1Fault {
 /// operator.
 const V1_FAULTS: &[(&str, &str, V1Fault)] = &[
     // saturating instead of wrapping arithmetic
-    ("saturate-add", "SaturateAdd", V1Fault::Replace("p0.saturating_add(p1)")),
-    ("saturate-sub", "SaturateSub", V1Fault::Replace("p0.saturating_sub(p1)")),
-    ("saturate-mul", "SaturateMul", V1Fault::Replace("p0.saturating_mul(p1)")),
+    (
+        "saturate-add",
+        "SaturateAdd",
+        V1Fault::Replace("p0.saturating_add(p1)"),
+    ),
+    (
+        "saturate-sub",
+        "SaturateSub",
+        V1Fault::Replace("p0.saturating_sub(p1)"),
+    ),
+    (
+        "saturate-mul",
+        "SaturateMul",
+        V1Fault::Replace("p0.saturating_mul(p1)"),
+    ),
     // overflow returns 0
-    ("trap-as-zero-add", "TrapAsZeroAdd", V1Fault::Replace("p0.checked_add(p1).unwrap_or(0)")),
-    ("trap-as-zero-sub", "TrapAsZeroSub", V1Fault::Replace("p0.checked_sub(p1).unwrap_or(0)")),
-    ("trap-as-zero-mul", "TrapAsZeroMul", V1Fault::Replace("p0.checked_mul(p1).unwrap_or(0)")),
+    (
+        "trap-as-zero-add",
+        "TrapAsZeroAdd",
+        V1Fault::Replace("p0.checked_add(p1).unwrap_or(0)"),
+    ),
+    (
+        "trap-as-zero-sub",
+        "TrapAsZeroSub",
+        V1Fault::Replace("p0.checked_sub(p1).unwrap_or(0)"),
+    ),
+    (
+        "trap-as-zero-mul",
+        "TrapAsZeroMul",
+        V1Fault::Replace("p0.checked_mul(p1).unwrap_or(0)"),
+    ),
     // the adapter computes one width narrower
     ("narrow-width", "NarrowWidth", V1Fault::Post("{narrow}")),
     // a signed value compared as unsigned: x ^ MIN maps signed order to
     // unsigned order, so the honest export then orders the unsigned values
-    ("sign-confuse", "SignConfuse", V1Fault::PreAll("p ^ {pt}::MIN")),
+    (
+        "sign-confuse",
+        "SignConfuse",
+        V1Fault::PreAll("p ^ {pt}::MIN"),
+    ),
     // a `try`-shaped op accepts max + 1 and min - 1
     (
         "off-by-one-range",
         "OffByOneRange",
-        V1Fault::Post("if r.is_none() && (p0 as i128 == {rt}::MAX as i128 + 1 || p0 as i128 == {rt}::MIN as i128 - 1) { Some(p0 as {rt}) } else { r }"),
+        V1Fault::Post(
+            "if r.is_none() && (p0 as i128 == {rt}::MAX as i128 + 1 || p0 as i128 == {rt}::MIN as i128 - 1) { Some(p0 as {rt}) } else { r }",
+        ),
     ),
     // shift count reduced modulo the width (x86, wrapping_shl)
     ("shift-mask", "ShiftMask", V1Fault::PreLast("p % {w}")),
     // a count >= w returns the value unshifted (a C undefined-behaviour outcome)
-    ("shift-ub", "ShiftUb", V1Fault::Replace("if p1 >= {w} { p0 } else { {e}({args}) }")),
+    (
+        "shift-ub",
+        "ShiftUb",
+        V1Fault::Replace("if p1 >= {w} { p0 } else { {e}({args}) }"),
+    ),
     // rotation computed as a shift: zero fill
-    ("rotate-as-shift-left", "RotateAsShiftLeft", V1Fault::Replace("if p1 >= {w} { 0 } else { p0 << p1 }")),
+    (
+        "rotate-as-shift-left",
+        "RotateAsShiftLeft",
+        V1Fault::Replace("if p1 >= {w} { 0 } else { p0 << p1 }"),
+    ),
     (
         "rotate-as-shift-right",
         "RotateAsShiftRight",
         V1Fault::Replace("if p1 >= {w} { 0 } else { ((p0 as {u}) >> p1) as {t} }"),
     ),
     // arithmetic right shift computed as a logical one
-    ("sar-as-shr", "SarAsShr", V1Fault::Replace("if p1 >= {w} { 0 } else { ((p0 as {u}) >> p1) as {t} }")),
+    (
+        "sar-as-shr",
+        "SarAsShr",
+        V1Fault::Replace("if p1 >= {w} { 0 } else { ((p0 as {u}) >> p1) as {t} }"),
+    ),
     // popcount that counts only the low w - 1 bits
-    ("popcount-off", "PopcountOff", V1Fault::Replace("((p0 as {u}) & ({u}::MAX >> 1)).count_ones()")),
+    (
+        "popcount-off",
+        "PopcountOff",
+        V1Fault::Replace("((p0 as {u}) & ({u}::MAX >> 1)).count_ones()"),
+    ),
 ];
 
 fn v1_fault(name: &str) -> Option<V1Fault> {
@@ -2595,7 +2666,7 @@ fn composite_adapter<'a>(
                 "args= has {} entries for {} parameters",
                 a.len(),
                 ptys.len()
-            )))
+            )));
         }
         None => ptys
             .iter()
@@ -3809,13 +3880,31 @@ pub fn generate_evidence_harness_with_tables(
             &label,
             span,
         )?;
-        if claim_kind == ClaimKind::Lemma && !demoted.is_empty() {
-            return Err(unsupported(
-                format!(
-                    "model lemma `{label}` requires complete finite binders; unsupported or demoted binders are refused"
-                ),
+        if claim_kind == ClaimKind::Lemma {
+            features.insert("lemma");
+            let refusal = |reason: String| CodegenError {
+                code: DiagnosticCode::W0706,
+                kind: CodegenErrorKind::UnsupportedTarget(format!(
+                    "model lemma `{label}` requires a complete, undemoted finite domain: {reason}"
+                )),
                 span,
-            ));
+            };
+            if !demoted.is_empty() {
+                return Err(refusal(
+                    "budget demotion is not complete enumeration".into(),
+                ));
+            }
+            if let Some(ty) = tys.iter().find(|ty| !lemma_domain_is_complete(ty)) {
+                return Err(refusal(format!("sampled or edge-only binder type {ty:?}")));
+            }
+            let Some((raw_product, raw_bytes)) = claim_domain(&tys) else {
+                return Err(refusal("raw pre-refinement domain size overflowed".into()));
+            };
+            if raw_product > options.exhaustive_budget || raw_bytes > DOMAIN_BYTES_BUDGET {
+                return Err(refusal(format!(
+                    "raw pre-refinement product {raw_product} or bytes {raw_bytes} exceeds the configured budget"
+                )));
+            }
         }
         if tys.contains(&Ty::U8) {
             features.insert("u8");
@@ -3951,7 +4040,9 @@ pub fn generate_evidence_harness_with_tables(
             }
         } else {
             let holds_fn = if obs {
-                format!("    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }}")
+                format!(
+                    "    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }}"
+                )
             } else {
                 format!("    {holds}.truthy()")
             };
@@ -4113,7 +4204,7 @@ pub fn generate_evidence_harness_with_tables(
                         op.name
                     )),
                     span: op.span,
-                })
+                });
             }
             (None, None) => {
                 return Err(CodegenError {
@@ -4123,7 +4214,7 @@ pub fn generate_evidence_harness_with_tables(
                         op.name
                     )),
                     span: op.span,
-                })
+                });
             }
             _ => {}
         }
@@ -4419,7 +4510,11 @@ pub fn generate_evidence_harness_with_tables(
             label = c.name,
             op = c.op,
             describe = if v1 {
-                format!("describe(CLAIM_{}_TYS, CLAIM_{}_NAMES)", c.ident.to_uppercase(), c.ident.to_uppercase())
+                format!(
+                    "describe(CLAIM_{}_TYS, CLAIM_{}_NAMES)",
+                    c.ident.to_uppercase(),
+                    c.ident.to_uppercase()
+                )
             } else {
                 format!("describe(CLAIM_{}_TYS)", c.ident.to_uppercase())
             },
@@ -4725,7 +4820,7 @@ pub fn generate_evidence_harness_with_tables(
 
 #[cfg(test)]
 mod scope_tests {
-    use super::{bool_field_flip_applies, scope_export_calls, Ty};
+    use super::{Ty, bool_field_flip_applies, scope_export_calls};
 
     fn record(fields: Vec<Ty>) -> Ty {
         Ty::Data {
@@ -4851,9 +4946,9 @@ mod scope_tests {
 
 #[cfg(test)]
 mod type_mentions_tests {
-    use super::{ty_of_type, type_mentions, Ty, TyEnv};
-    use crate::layout::{capture_layout, LayoutLimits};
-    use crate::parser::{parse_document, Declaration, ParserLimits};
+    use super::{Ty, TyEnv, ty_of_type, type_mentions};
+    use crate::layout::{LayoutLimits, capture_layout};
+    use crate::parser::{Declaration, ParserLimits, parse_document};
     use crate::source::{SourceDocument, SourceLimits};
 
     /// Does the generator's resolved `Ty` contain the record named `n`?

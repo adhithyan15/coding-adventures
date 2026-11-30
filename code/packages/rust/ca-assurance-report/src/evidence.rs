@@ -44,17 +44,17 @@ use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{
-    classify_claims, find_operation_in_expr, ClaimKind,
+    ClaimKind, classify_claims, find_operation_in_expr,
 };
-use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
+use coding_adventures_warrant_grammar::layout::{LayoutLimits, capture_layout};
 use coding_adventures_warrant_grammar::parser::{
-    parse_document, Declaration, ParserLimits, WarrantFile,
+    Declaration, ParserLimits, WarrantFile, parse_document,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 use crate::assumptions::{
-    check_assumptions, derive_claim_assumptions, op_claim_kinds, remaining_by_layer,
-    AssumptionCheckError, BASELINE_RUNG, HOST_STACK,
+    AssumptionCheckError, BASELINE_RUNG, HOST_STACK, check_assumptions, derive_claim_assumptions,
+    op_claim_kinds, remaining_by_layer,
 };
 use crate::catalogue::CatalogueSet;
 use crate::json::JsonValue;
@@ -93,6 +93,7 @@ pub struct TestEntry {
     pub claim: String,
     pub verdict: String,
     pub cases: u64,
+    pub discarded: u64,
     pub iterations: u64,
     pub admitted: u64,
     pub equal_cases: u64,
@@ -236,6 +237,8 @@ pub struct OpFacts {
     pub has_output_bound: bool,
     /// The document declares a `heap` bound row for this operation.
     pub has_heap_bound: bool,
+    /// The document declares an `ensures` postcondition for this operation.
+    pub has_postcondition: bool,
     /// Every parameter of the operation has a `labels` row naming it (or one
     /// of its projections), and no row of the operation is `secret`.  An
     /// unlabelled parameter is *unclassified*, not public, so it leaves this
@@ -375,6 +378,14 @@ fn num(v: &JsonValue, key: &str) -> Result<u64, EvidenceError> {
     }
 }
 
+/// [`num`] for a count whose presence is part of a row's schema.
+fn req_num(v: &JsonValue, key: &str, what: &str) -> Result<u64, EvidenceError> {
+    if v.get(key).is_none() {
+        return err(format!("{what}: missing `{key}`"));
+    }
+    num(v, key)
+}
+
 /// [`num`] for a field that may be absent, where absent means `None` rather
 /// than 0 (an unobserved entry is not an entry that measured nothing).
 fn opt_num(v: &JsonValue, key: &str) -> Result<Option<u64>, EvidenceError> {
@@ -449,6 +460,9 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
                 };
                 let (has_output_bound, has_heap_bound) =
                     (has_bound_row("output"), has_bound_row("heap"));
+                let has_postcondition = file.declarations.iter().any(
+                    |decl| matches!(decl, Declaration::Ensures(ensures) if ensures.op == o.name),
+                );
                 let labelled = |param: &str| {
                     file.declarations.iter().any(|x| {
                         matches!(x, Declaration::Labels(l) if l.name == o.name
@@ -462,6 +476,7 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
                     has_steps_bound,
                     has_output_bound,
                     has_heap_bound,
+                    has_postcondition,
                     labelled_public,
                 });
             }
@@ -504,7 +519,7 @@ fn load_cert(path: &Path) -> Result<CertFacts, EvidenceError> {
             None => {
                 return err(format!(
                     "{what}: `declared_effects` entries must be strings"
-                ))
+                ));
             }
         }
     }
@@ -1017,15 +1032,32 @@ impl Evidence {
             let id = req_text(t, "id", what)?;
             claim_id(&mut seen, &id, what)?;
             record_pinned(t, &id, &mut pinned)?;
+            let kind = req_text(t, "kind", what)?;
+            let op = if kind == "lemma" {
+                req_text(t, "op", what)?
+            } else {
+                text(t, "op")
+            };
+            let required_lemma_count = |field| {
+                if kind == "lemma" {
+                    req_num(t, field, &format!("{what} lemma `{id}`"))
+                } else {
+                    num(t, field)
+                }
+            };
+            let cases = required_lemma_count("cases")?;
+            let discarded = required_lemma_count("discarded")?;
+            let admitted = required_lemma_count("admitted")?;
             tests.push(TestEntry {
                 id,
-                kind: req_text(t, "kind", what)?,
-                op: text(t, "op"),
+                kind,
+                op,
                 claim: text(t, "claim"),
                 verdict: req_text(t, "verdict", what)?,
-                cases: num(t, "cases")?,
+                cases,
+                discarded,
                 iterations: num(t, "iterations")?,
-                admitted: num(t, "admitted")?,
+                admitted,
                 equal_cases: num(t, "equal_cases")?,
                 caught_by: text(t, "caught_by"),
                 max_observed_heap: opt_num(t, "max_observed_heap")?,
@@ -1290,7 +1322,9 @@ impl Evidence {
     pub fn known_ids(&self) -> BTreeMap<String, String> {
         let mut ids = BTreeMap::new();
         for t in &self.tests {
-            ids.insert(t.id.clone(), t.verdict.clone());
+            if t.kind != "lemma" {
+                ids.insert(t.id.clone(), t.verdict.clone());
+            }
         }
         for p in &self.proofs {
             ids.insert(p.id.clone(), p.verdict.clone());
@@ -1783,11 +1817,7 @@ pub fn certificate_kind(ev: &Evidence, op: &str) -> &'static str {
         .proof_obligations(op)
         .flat_map(|p| p.certificates.iter())
         .any(|c| c.kind == TRIVIAL_CERT_KIND);
-    if trivial {
-        TRIVIAL_MARK
-    } else {
-        MITER_MARK
-    }
+    if trivial { TRIVIAL_MARK } else { MITER_MARK }
 }
 
 /// Derive one claim per Warrant operation from the manifests.
@@ -2182,6 +2212,13 @@ pub fn verify_evidence(
                 "model lemma entry `{id}` must have kind `lemma`, claim `{name}`, and an empty op"
             )));
         }
+        if !matches!(entry.verdict.as_str(), "pass" | "fail" | "not-run")
+            || entry.admitted != entry.cases
+        {
+            return Err(E::EvidenceMismatch(format!(
+                "model lemma entry `{id}` must report a valid verdict and admitted equal to cases"
+            )));
+        }
     }
     for op in ev.spec.ops.iter().filter(|op| op.has_output_bound) {
         let name = format!("{}/output-bound", op.name);
@@ -2202,10 +2239,42 @@ pub fn verify_evidence(
             }
         }
     }
+    for op in ev.spec.ops.iter().filter(|op| op.has_postcondition) {
+        let name = format!("{}/post", op.name);
+        for kind in ["exhaustive", "property", "fuzz"] {
+            let id = format!("warrant/{}/{kind}/{name}", ev.spec.module);
+            expected_test_ids.insert(id.clone());
+            let Some(entry) = ev.tests.iter().find(|t| t.id == id) else {
+                return Err(E::UncoveredClaim(format!(
+                    "postcondition claim `{name}` (op {}) has no {kind} entry",
+                    op.name
+                )));
+            };
+            if entry.kind != kind || entry.claim != name || entry.op != op.name {
+                return Err(E::EvidenceMismatch(format!(
+                    "postcondition entry `{id}` must have kind `{kind}`, claim `{name}`, and op `{}`",
+                    op.name
+                )));
+            }
+        }
+    }
     for entry in &ev.tests {
-        if entry.kind == "lemma" && !expected_test_ids.contains(&entry.id) {
+        if (entry.kind == "lemma"
+            || ["exhaustive", "property", "fuzz"].contains(&entry.kind.as_str()))
+            && !expected_test_ids.contains(&entry.id)
+        {
             return Err(E::EvidenceMismatch(format!(
-                "test manifest contains undeclared model lemma entry `{}`",
+                "test manifest contains undeclared claim-suite entry `{}`",
+                entry.id
+            )));
+        }
+        if entry
+            .id
+            .starts_with(&format!("warrant/{}/lemma/", ev.spec.module))
+            && !expected_test_ids.contains(&entry.id)
+        {
+            return Err(E::EvidenceMismatch(format!(
+                "test manifest contains undeclared model lemma ID `{}`",
                 entry.id
             )));
         }
@@ -2216,7 +2285,7 @@ pub fn verify_evidence(
         }) && !expected_test_ids.contains(&entry.id)
         {
             return Err(E::EvidenceMismatch(format!(
-                "test manifest contains undeclared subject-suite entry `{}`",
+                "test manifest contains undeclared subject-suite ID `{}`",
                 entry.id
             )));
         }
@@ -2296,7 +2365,7 @@ pub fn verify_evidence(
             match known.get(id) {
                 None => return Err(E::UnknownEvidence(id.clone())),
                 Some(v) if v != "pass" => {
-                    return Err(E::FailingEvidence(format!("{id} has verdict {v}")))
+                    return Err(E::FailingEvidence(format!("{id} has verdict {v}")));
                 }
                 Some(_) => {}
             }
@@ -2418,6 +2487,8 @@ pub fn verify_evidence(
                 id,
                 name: name.clone(),
                 cases: entry.map_or(0, |test| test.cases),
+                discarded: entry.map_or(0, |test| test.discarded),
+                admitted: entry.map_or(0, |test| test.admitted),
                 verdict: entry.map_or_else(|| "missing".into(), |test| test.verdict.clone()),
             }
         })
@@ -2530,7 +2601,11 @@ pub fn verify_evidence(
             return Err(E::EvidenceMismatch(format!(
                 "{NOT_APPLICABLE_208_EXEMPTION} needs every operand labelled public and no constant-time \
                  obligation, but the spec {} and the proof manifest has {} constant-time obligation(s)",
-                if ev.spec_all_operands_public() { "does" } else { "does not" },
+                if ev.spec_all_operands_public() {
+                    "does"
+                } else {
+                    "does not"
+                },
                 ct.len()
             )));
         }
@@ -2611,7 +2686,7 @@ pub fn verify_evidence(
 
     // Lane rungs: re-derived from the registry and the lane artifacts, never
     // from the Rust manifests above (VER04i 8.3).
-    use crate::lane_report::{compare_lane_rungs, LaneDiff};
+    use crate::lane_report::{LaneDiff, compare_lane_rungs};
     match compare_lane_rungs(&report.lanes, &ev.lanes) {
         Ok(()) => {}
         Err(LaneDiff::Mismatch(m)) => return Err(E::LaneMismatch(m)),

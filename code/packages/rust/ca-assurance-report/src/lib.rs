@@ -23,17 +23,17 @@ pub mod registry;
 pub mod report;
 mod source_equivalence;
 
-pub use assumptions::{check_assumptions, AssumptionCheckError, AssumptionSummary};
+pub use assumptions::{AssumptionCheckError, AssumptionSummary, check_assumptions};
 pub use catalogue::{CatalogueError, CatalogueSet};
-pub use checker::{verify_assurance_report, CheckError, CheckVerdict};
+pub use checker::{CheckError, CheckVerdict, verify_assurance_report};
 pub use evidence::{
-    derive_claims, verify_evidence, verify_profile, Evidence, EvidenceCheckError, EvidenceError,
+    Evidence, EvidenceCheckError, EvidenceError, derive_claims, verify_evidence, verify_profile,
 };
 pub use matrix::{
-    build_weakness_matrix, AuditEvidence, LanguageSafetyProfile, MatrixError, PackageAuditContext,
-    WeaknessRow, WeaknessStatus,
+    AuditEvidence, LanguageSafetyProfile, MatrixError, PackageAuditContext, WeaknessRow,
+    WeaknessStatus, build_weakness_matrix,
 };
-pub use profile::{AuditProfile, ProfileError, ProfileKind, PROFILE_FILE};
+pub use profile::{AuditProfile, PROFILE_FILE, ProfileError, ProfileKind};
 pub use registry::{RegistryError, WeaknessClass, WeaknessRegistry};
 pub use report::{
     AssuranceReport, CapabilitiesSummary, CatalogueRef, ClaimEvidence, ComputedExemption,
@@ -91,6 +91,8 @@ pub fn generate_package_report(
                 id,
                 name: name.clone(),
                 cases: entry.map_or(0, |t| t.cases),
+                discarded: entry.map_or(0, |t| t.discarded),
+                admitted: entry.map_or(0, |t| t.admitted),
                 verdict: entry.map_or_else(|| "missing".into(), |t| t.verdict.clone()),
             }
         })

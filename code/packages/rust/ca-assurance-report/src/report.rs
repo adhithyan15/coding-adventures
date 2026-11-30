@@ -95,6 +95,8 @@ pub struct ModelLemmaEvidence {
     pub id: String,
     pub name: String,
     pub cases: u64,
+    pub discarded: u64,
+    pub admitted: u64,
     pub verdict: String,
 }
 
@@ -354,6 +356,11 @@ impl AssuranceReport {
                     row.insert("id".into(), JsonValue::String(lemma.id.clone()));
                     row.insert("name".into(), JsonValue::String(lemma.name.clone()));
                     row.insert("cases".into(), JsonValue::Number(lemma.cases as f64));
+                    row.insert(
+                        "discarded".into(),
+                        JsonValue::Number(lemma.discarded as f64),
+                    );
+                    row.insert("admitted".into(), JsonValue::Number(lemma.admitted as f64));
                     row.insert("verdict".into(), JsonValue::String(lemma.verdict.clone()));
                     JsonValue::Object(row)
                 })
@@ -672,7 +679,7 @@ impl AssuranceReport {
                     _ => {
                         return Err(ReportError::Validation(
                             "proof.discharged must be a list of at most 4096 objects".into(),
-                        ))
+                        ));
                     }
                 };
                 let remaining_by_layer =
@@ -694,7 +701,7 @@ impl AssuranceReport {
                         None => {
                             return Err(ReportError::Validation(
                                 "proof.remaining_by_layer must be an object".into(),
-                            ))
+                            ));
                         }
                     };
                 let cert = p_obj
@@ -765,10 +772,22 @@ impl AssuranceReport {
                                 "model lemma cases must be a nonnegative integer".into(),
                             )
                         })?;
+                    let count = |key: &str| {
+                        row.get(key)
+                            .and_then(|v| v.as_i64())
+                            .and_then(|n| u64::try_from(n).ok())
+                            .ok_or_else(|| {
+                                ReportError::Validation(format!(
+                                    "model lemma {key} must be a nonnegative integer"
+                                ))
+                            })
+                    };
                     Ok(ModelLemmaEvidence {
                         id: text("id")?,
                         name: text("name")?,
                         cases,
+                        discarded: count("discarded")?,
+                        admitted: count("admitted")?,
                         verdict: text("verdict")?,
                     })
                 })

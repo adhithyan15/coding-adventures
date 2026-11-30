@@ -3,10 +3,13 @@ warrant v9_lemmas v1
   labels unused:
     a public
     b public
+  record Pair(flag: Bool, value: U8)
   model reflexive(x: U8) -> Bool = x == x
 
   claim finite_model:
     forall x: U8. reflexive(x)
+  claim finite_record:
+    forall pair: Pair. pair == pair
   claim closed_true:
     true
   claim closed_false:
