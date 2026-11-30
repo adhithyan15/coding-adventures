@@ -540,14 +540,16 @@ filesystem adapter remain separate responsibilities; the latter performs
 path and link checks before passing captured bytes to the former.
 Reuse or extract the bounded structural walker in
 `warrant-ir::source_equivalence::crate_root_source_from_snapshot` without
-importing that helper's crate-root `lib.rs` or frontend-refusal policy; this
-validator needs the generic frame structure and contents only.
+importing that helper's crate-root `lib.rs`, frontend-refusal policy, or
+nonempty-root restriction; the producer can emit a valid empty source tree.
+This validator needs the generic frame structure and contents only and MUST
+NOT tighten the existing full-loader legacy behavior.
 The framing follows VER04h section 8.1's magic and little-endian length-prefix
 format. Source limits remain the `test-bootstrap` limits: at most 4,096 Rust
 files, 8,192 tree entries, depth 32, 8 MiB per file, and 64 MiB aggregate
-source bytes. The implementation MUST also bound total framed bytes and each
-path length before allocating, while accepting every frame the bounded
-producer can emit.
+source bytes. The frame is bounded at 128 MiB and each relative path at 16 KiB.
+The parser MUST enforce these limits before allocating, while accepting every
+frame the bounded producer can emit, including the valid zero-file frame.
 For a generated implementation document the adapter MUST compare the exact
 Warrant bytes with the canonical assembly of the approved contract parts and
 implementation fragment before validation. Hashing, parsing and semantic
