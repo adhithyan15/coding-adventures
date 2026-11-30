@@ -7,6 +7,10 @@ mod harness {
         include!("support/b1_cross_subject.rs");
     }
     include!("generated/b1_cross_evidence.rs");
+
+    pub fn set_fixture_source_digest(digest: &str) {
+        mixed_set_source_digest_for_next_suite(digest);
+    }
 }
 
 #[path = "support/b1_runner.rs"]
@@ -19,9 +23,13 @@ use harness::Fault;
 fn repeated_calls_are_counted_as_two_actual_exports_per_operation() {
     harness::b1_cross_subject::TAG_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
     harness::b1_cross_subject::MEASURE_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let run = runner::run_filtered_suite("mixed_repeated_calls", "b1_cross_native", || {
-        harness::build_suite(Fault::None)
-    });
+    let run = runner::run_filtered_suite(
+        "mixed_repeated_calls",
+        "b1_cross_native",
+        include_bytes!("support/b1_cross_subject.rs"),
+        harness::set_fixture_source_digest,
+        || harness::build_suite(Fault::None),
+    );
     assert_eq!(run.outcomes.len(), 1, "filter selects one named point");
     assert!(
         run.outcomes[0].passed(),
