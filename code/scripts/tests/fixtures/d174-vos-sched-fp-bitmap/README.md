@@ -8,9 +8,10 @@ manifest is
 `.git/vos-d174-locks/run-ef5ae62ccc427e93b8e141ab320d6c31/positive.manifest.json`;
 its bytes match this fixture exactly and have SHA-256
 `0470265162ccc5bec8ed627b2532183c738cbdeb4a94fb7f7527aa36cb91999d`.
-The manifest blob committed at earlier source checkpoint
-`33e3725463df3deecdf4b2ff99f830d88a4cb7c0` was byte-identical; the fixture is
-that later test-only copy, not a claim that the pilot ran at the earlier head.
+The package manifest committed at source head
+`33e3725463df3deecdf4b2ff99f830d88a4cb7c0` has identical bytes; this test
+fixture copies those bytes. The recorded pilot executed at
+`0ba5ddfab3e3f1e9033b7bd944f23379a30e6079`.
 
 The manifest's source and Warrant spec pins are checked against the checked-in
 `vos-sched-fp-bitmap/src/` tree and `code/specs/vos-sched-fp-bitmap.warrant` by
