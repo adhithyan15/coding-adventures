@@ -741,7 +741,7 @@ def _write_d174_capture(stdout: bytes, stderr: bytes) -> None:
     private_text = os.environ.get("VOS_D174_PRIVATE_DIR")
     if tap_text is None or stderr_text is None or not private_text:
         raise ValueError("D174 raw control capture paths are incomplete")
-    from warrant_prebuilt import _check_path, _write_private_bytes
+    from warrant_prebuilt import _check_path, _write_diagnostic_handoff_bytes
 
     private = Path(private_text)
     _check_path(private, expect="dir")
@@ -755,8 +755,8 @@ def _write_d174_capture(stdout: bytes, stderr: bytes) -> None:
         or tap_path.name[:-4] != stderr_path.name[:-7]
     ):
         raise ValueError("D174 raw control capture path is outside the private run directory")
-    _write_private_bytes(private, tap_path.name, stdout)
-    _write_private_bytes(private, stderr_path.name, stderr)
+    _write_diagnostic_handoff_bytes(private, tap_path.name, stdout)
+    _write_diagnostic_handoff_bytes(private, stderr_path.name, stderr)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

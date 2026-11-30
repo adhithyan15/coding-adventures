@@ -57,12 +57,17 @@ def _wait_permit(
             )
         except (json.JSONDecodeError, ValueError):
             return False
-        if value != {
-            "decision": "launch",
-            "executable_size": executable_size,
-            "executable_sha256": executable_sha256,
-            "nonce": nonce,
-        }:
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"decision", "executable_size", "executable_sha256", "nonce"}
+            or value.get("decision") != "launch"
+            or type(value.get("executable_size")) is not int
+            or value.get("executable_size") != executable_size
+            or type(value.get("executable_sha256")) is not str
+            or value.get("executable_sha256") != executable_sha256
+            or type(value.get("nonce")) is not str
+            or value.get("nonce") != nonce
+        ):
             return False
         permit.unlink()
         return True
