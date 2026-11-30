@@ -4979,6 +4979,7 @@ name = "coding_adventures_pif_grammar"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "lean-kernel",
  "lexer",
  "parser",
 ]
@@ -8440,6 +8441,10 @@ dependencies = [
  "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
 ]
+
+[[package]]
+name = "indian-percussion"
+version = "0.1.0"
 
 [[package]]
 name = "inout"

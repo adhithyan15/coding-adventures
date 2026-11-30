@@ -15,7 +15,7 @@
  * - Edge cases (empty tree, single element, duplicates)
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { BPlusTree } from "../src/index.js";
 
 const numCmp = (a: number, b: number) => a - b;

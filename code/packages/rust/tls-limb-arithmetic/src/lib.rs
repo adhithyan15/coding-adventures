@@ -1,10 +1,11 @@
 //! # TLS Fixed-Width Limb Arithmetic
 //!
-//! This crate is the first Rust candidate for the fixed-width unsigned limb
-//! equations in `code/specs/tls-fixed-width-limb-arithmetic.md`. One call
-//! handles exactly one limb. A caller may chain the returned one-bit carry or
-//! borrow across a fixed little-endian limb array, but this crate deliberately
-//! does not expose a multi-limb container or a general big integer.
+//! This crate is the Rust candidate for the fixed-width unsigned limb
+//! equations in the arithmetic specifications. One call handles exactly one
+//! limb. A caller may chain add/sub's returned bit across a fixed little-endian
+//! limb array or use the two-limb product representation, but this crate
+//! deliberately does not expose a multi-limb container or a general big
+//! integer.
 //!
 //! ## Supported domain
 //!
@@ -20,6 +21,9 @@
 //! and the actual `borrow_out` such that
 //! `a - b - borrow_in = difference - B * borrow_out`. `borrow_out == Bit::One`
 //! means a borrow occurred; it is not an inverted no-borrow carry.
+//! [`wide_mul`] returns exact low/high limbs for one product. The
+//! [`multiply_accumulate`] operation adds one addend and one full-limb incoming
+//! carry; its outgoing carry is also a full limb, not a one-bit flag.
 //!
 //! ## Security boundary
 //!
@@ -133,6 +137,24 @@ pub struct SubResult {
     pub borrow_out: Bit,
 }
 
+/// The exact low and high limbs of one unsigned limb product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WideProduct {
+    /// The low limb.
+    pub lo: u64,
+    /// The high limb, at most `2^width - 2`.
+    pub hi: u64,
+}
+
+/// One product plus one addend and one full-limb incoming carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MultiplyAccumulateResult {
+    /// The low limb.
+    pub lo: u64,
+    /// The full high limb, not a one-bit flag.
+    pub carry_out: u64,
+}
+
 /// An input limb was outside the selected width's unsigned domain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LimbError {
@@ -159,6 +181,38 @@ impl fmt::Display for LimbError {
 }
 
 impl std::error::Error for LimbError {}
+
+/// An input to multiply-accumulate was outside the selected unsigned domain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MultiplyAccumulateError {
+    /// A multiplicand was at least `2^width`.
+    OperandOutOfRange { operand: Operand, width: LimbWidth },
+    /// The addend was at least `2^width`.
+    AddendOutOfRange { width: LimbWidth },
+    /// The full-limb incoming carry was at least `2^width`.
+    CarryInOutOfRange { width: LimbWidth },
+}
+
+impl fmt::Display for MultiplyAccumulateError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OperandOutOfRange { operand, width } => {
+                write!(
+                    formatter,
+                    "operand {operand} is outside the {width}-bit limb domain"
+                )
+            }
+            Self::AddendOutOfRange { width } => {
+                write!(formatter, "addend is outside the {width}-bit limb domain")
+            }
+            Self::CarryInOutOfRange { width } => {
+                write!(formatter, "carry_in is outside the {width}-bit limb domain")
+            }
+        }
+    }
+}
+
+impl std::error::Error for MultiplyAccumulateError {}
 
 /// Check operand A and then B without including operand values in diagnostics.
 fn validate_operands(width: LimbWidth, a: u64, b: u64) -> Result<(), LimbError> {
@@ -227,6 +281,61 @@ pub fn sub_with_borrow(
         ((a_wide - subtrahend) as u64, Bit::Zero)
     };
     Ok(SubResult { limb, borrow_out })
+}
+
+/// Multiply two unsigned limbs and return the exact little-endian pair.
+///
+/// The `u128` product is exact for all supported widths, including the
+/// maximum `u64 * u64`.
+///
+/// # Errors
+///
+/// Returns the existing [`LimbError`] if `a` or `b` is outside the selected
+/// width; `a` is checked first.
+pub fn wide_mul(width: LimbWidth, a: u64, b: u64) -> Result<WideProduct, LimbError> {
+    validate_operands(width, a, b)?;
+    let product = u128::from(a) * u128::from(b);
+    let radix = width.radix();
+    Ok(WideProduct {
+        lo: (product % radix) as u64,
+        hi: (product / radix) as u64,
+    })
+}
+
+/// Multiply two limbs, add one limb, and add one full-limb incoming carry.
+///
+/// The largest supported total is `2^128 - 1`, which is representable in
+/// `u128`. The output carry is a limb, not a bit.
+///
+/// # Errors
+///
+/// Checks `a`, `b`, `addend`, then `carry_in`, returning the first invalid
+/// field. Multiplicand errors retain the same operand names as [`LimbError`].
+pub fn multiply_accumulate(
+    width: LimbWidth,
+    a: u64,
+    b: u64,
+    addend: u64,
+    carry_in: u64,
+) -> Result<MultiplyAccumulateResult, MultiplyAccumulateError> {
+    validate_operands(width, a, b).map_err(|error| match error {
+        LimbError::OperandOutOfRange { operand, width } => {
+            MultiplyAccumulateError::OperandOutOfRange { operand, width }
+        }
+    })?;
+    let maximum = width.maximum_limb();
+    if addend > maximum {
+        return Err(MultiplyAccumulateError::AddendOutOfRange { width });
+    }
+    if carry_in > maximum {
+        return Err(MultiplyAccumulateError::CarryInOutOfRange { width });
+    }
+    let total = u128::from(a) * u128::from(b) + u128::from(addend) + u128::from(carry_in);
+    let radix = width.radix();
+    Ok(MultiplyAccumulateResult {
+        lo: (total % radix) as u64,
+        carry_out: (total / radix) as u64,
+    })
 }
 
 #[cfg(test)]
