@@ -430,7 +430,12 @@
       "paths": [
         "code/specs/data/adj-facts-stdlib/**",
         "code/specs/data/adj-formula-stdlib/**",
+        "code/specs/data/adj-stdlib-coverage/**",
+        "code/specs/data/adj-stdlib-provenance/**",
         "code/specs/data/mycin-2026/**",
+        "code/packages/rust/Cargo.toml",
+        "code/packages/rust/Cargo.lock",
+        ".cargo/config.toml",
         "code/scripts/adj_stdlib_report.py",
         "code/scripts/adj_stdlib_manifest.py",
         "code/scripts/adj_stdlib_provenance.py",
