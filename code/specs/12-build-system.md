@@ -570,6 +570,17 @@ descendant, or any `CHANGELOG.md`, `required_capabilities.json`,
 `effect_certificate.json` or `assurance_report.json`). Reading those files as
 data (`include_str!`, `--check assurance_report.json`) is allowed.
 
+The Go validator may skip running the existing regular-expression patterns on
+a source line only when that line contains none of the exact literal markers
+owned by `metadataExecBasenames` and `metadataExecDirectories`. Those two maps
+remain the sole source of marker names: the four basename markers and two
+directory markers that `IsMetadataClassPath` already recognizes. The prefilter
+may admit extra lines for pattern matching; it must not reject a line that
+could yield a path accepted by `IsMetadataClassPath`. Comment handling,
+patterns, match order, returned references, and diagnostics remain unchanged.
+This is only a necessary-literal fast path for the existing tripwire, not a
+broader parser or a security boundary.
+
 That check is a best-effort tripwire for honest mistakes, not a security
 boundary. It matches literal paths in a fixed set of syntactic forms, so
 indirection gets past it: a variable (`F=evidence/x; sh $F`), a pipe or
