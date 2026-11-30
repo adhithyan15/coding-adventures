@@ -3,9 +3,12 @@
 **Status: proposal only; no PIF-020 amendment is adopted by this document.** This is a
 handoff for the owner to decide whether, and on what exact terms, to adopt the amendments
 already drafted in [VER31 §13](VER31-tiered-release-standard.md#13-amendments-proposed-2026-11-25-pif-020-adl-006b-pending-owner-signature).
-Until an explicit owner adoption is completed, VER31 §13 remains proposed and pending
-signature, sections 1–12 remain in force, and the production PIF-020 gate remains
-**UNSTARTED**. This proposal changes no gate, bucket, key, signature, or admission behavior.
+Until an explicit owner adoption is completed through the governed process in VER31 §13.8,
+VER31 §13 remains proposed and pending signature, sections 1–12 remain in force, and the
+production PIF-020 gate remains **UNSTARTED**. This proposal changes no gate, bucket, key,
+signature, or admission behavior. Once adopted, verifier implementation may begin; missing
+policy or failed runtime checks block admission but do not undo the adoption or reset completed
+implementation work to UNSTARTED.
 
 ## 1. Existing contract and boundary
 
@@ -19,15 +22,16 @@ VER31 §9.1 supplies the main-branch signer history, allowed namespace, hardware
 and user-presence/user-verification checks. VER31 §9.6 treats the signer chain and bucket
 file as trust roots.
 
-Before implementation, reconcile the VER31 §13.1 example with the complete role language in
-VER32 §3.9/E8. The signed base must use the full ordered, role-qualified sequence: `prelude`,
-zero or more `adl`, zero or more eligible `library`, then at most one `model`, then optional
-`axioms`; it cannot contain `proof` or `claim`. No file role may be dropped because the short
-VER31 example omitted it. The `pif-signoff 1` file also contains exactly one `rules` digest and
-one `profile` (`adl` or `plain`) whenever it has goals, and one unique, valid goal row for every
-claimed goal plus the complete `goals-sha256` aggregate. A signer/date field is not added to
-version 1; if the owner chooses that change, it requires a separately specified sign-off
-version.
+Before release admission, reconcile the VER31 §13.1 example with VER32 §3.9/E8. The signed base
+must use the full ordered, role-qualified sequence: `prelude`, zero or more `adl`, zero or more
+eligible `library`, then at most one `model`, then optional `axioms`; it cannot contain `proof`
+or `claim`. No role may be dropped because the short VER31 example omitted it. For nonempty
+goal sets, `pif-signoff 1` contains exactly one `rules` digest and one `profile` (`adl` or
+`plain`), one unique valid row for each goal, and the complete `goals-sha256` aggregate. The
+existing v1 parser/resolver defines its syntax and byte bounds: do not invent a goal-row order,
+reject a valid control-field order, or tighten digest spelling beyond VER32 §3.9. The physical
+base-role order and each PIF import order remain enforced by their existing contracts. A
+signer/date field is not added to v1; that requires a separately specified version.
 
 This handoff concerns authentication and complete rechecking, not whether a model or source
 is faithful. The sign-off does not sign proof-side or claim-file bytes; it signs the immutable
@@ -39,67 +43,74 @@ ids listed by VER31 §13.1. It never closes bucket-(c) ids or substitutes for a 
 The owner must make and record these decisions against the exact proposed text and its digest.
 None is inferred from this proposal, a passing test, an unsigned file, or a prior branch result.
 
-1. **Adoption text and version.** Adopt VER31 §13.1 as drafted with the role-list
-   reconciliation above, adopt a governed amendment to it, or defer. Confirm that version 1
-   has no signer/date fields and retains `coding-adventures-statement`; choosing different
-   bytes, a namespace, or a signer field requires the corresponding reviewed spec change first.
-2. **Authoritative signer chain.** Confirm that the current-main `.github/release-signers`
-   first-parent history and its signed transitions are the authority for this namespace, and
-   that the active key is an owner-authorized FIDO2 security key. Establish the literal
-   principal to use through a real verification run. Do not place a private key, PIN, or
-   hardware token material in the repository, CI, or this record.
-3. **Concrete policy artifact.** Select the actual immutable base, eligible role-qualified
-   allow-list entries, `pif-rules 2` file, profile, claim goals, and corresponding review
-   artifacts. Review the exact bytes before signing them. The owner performs any real hardware
-   signing; implementation agents do not create or simulate owner signatures.
-4. **Bucket decision.** Decide separately whether PIF-020's named assumption ids require a
-   bucket-file change. This proposal moves no ids. Any new or moved id stays at the existing
-   conservative/default bucket until the owner reviews and signs the exact bucket-file bytes
-   under VER31 §§3 and 9.6. PIF-016a registration is a separate acceptance item.
-5. **Subsection scope.** State which of VER31 §13.1–13.7 is adopted. Any unadopted subsection
-   remains proposed. Adoption of the sign-off contract does not silently adopt unrelated
-   certificate, model-theorem, rung, `solver-attested`, or bucket changes.
+1. **Governed adoption.** Adopt/revise/defer the precise VER31 §13 amendments by approving the
+   governed amendment PR as described in §13.8. If only §13.1 is adopted, record that exact
+   scope in a governed amendment;
+   do not infer adoption of §13.2–13.7. Any changed sign-off bytes, namespace, or signer field
+   needs its own reviewed spec change before implementation. Keep v1's no-signer/no-date rule.
+2. **Trust authority.** Confirm the existing current-main `.github/release-signers` history and
+   signed transitions as the authority for the adopted namespace. Confirm its active key is the
+   owner's authorized FIDO2 key. Do not create another PIF ACL when adopting this existing chain.
+   This confirms an implementation dependency; a live hardware signing exercise is required for
+   release admission, not to start coding the verifier.
+3. **Admission artifacts.** For a release attempt, the owner selects and reviews the immutable
+   base, eligible role-qualified allow-list, `pif-rules 2`, profile, goals, Claim/proof bytes, and
+   related review artifacts. A particular package, B8 rules base, signature, or bucket revision
+   is not required before verifier implementation begins. Do not put private keys, PINs, or
+   hardware-token material in the repository, CI, or this record.
+4. **Separate bucket decision.** Decide separately whether named assumption ids require a
+   bucket-file change. This proposal moves no ids. A changed bucket file is applied only after
+   the catalogue prerequisites and its own revision-2 signature over the applied bytes, as
+   §13.8 and VER31 §§3/9.6 require; PIF-016a registration is separate. That signature is
+   distinct from approving the VER31 amendment PR and adopting the sign-off verifier.
 
-If the owner defers or requests different policy, stop before implementation and amend the
-specification through its governed review path. Do not invent an additional PIF ACL when the
-owner adopts the existing signer chain, and do not make PIF-020 depend on ADL-003a or G4 in a
-way that makes either prerequisite circular.
+If the owner defers, stop before implementation. Do not add ADL-003a or G4 as reciprocal
+authoring prerequisites for PIF-020; PIF-020 governs eventual G-M1 signing, while those
+independent workstreams retain their own criteria.
 
 ## 3. Finite post-adoption implementation and acceptance
 
-These are bounded slices under the existing PIF-020 item, not new authority. They start only
-after the owner adoption in §2 is explicit. The production gate remains unstarted until all
-applicable slices pass their acceptance and the owner-approved artifacts are present.
+These bounded slices are implementation work under the existing PIF-020 item, not new
+authority. Implementation starts only after the governed adoption in §2. Admission starts only
+when a real current policy, authorized signature, and complete independent rerun all pass; a
+runtime refusal does not undo adoption or completed implementation.
 
 | Slice | Outcome | Required acceptance |
 |---|---|---|
-| A. Canonical sign-off input | Strict `pif-signoff 1` parser and immutable-byte resolver, using VER32 §3.9 exactly | Accept only the complete field set, byte spelling, ordered full base roles (including eligible libraries), rules/profile pair, unique complete goal set, and aggregate. Refuse truncation, duplicate/reordered fields, unknown roles, omitted controls, stale digests, malformed imports, and non-regular input. |
-| B. Authenticated owner identity | Verify the exact detached signature over the exact resolved sign-off bytes | Load `.github/release-signers` and its verified transition history from trusted `main`, never from the candidate tree. Run `ssh-keygen -Y find-principals` with the adopted namespace and require exactly one literal principal; verify with that principal and namespace. Require the authorized security-key type and both UP (`0x01`) and UV (`0x04`) flags. Refuse absent, ambiguous, inactive/revoked, wrong-namespace, stale, or invalid signatures. Print only the principal and verification result required by the adopted report contract. |
-| C. Independent gate recheck | Re-run the real acceptance path on one retained immutable commit and its resolved bytes | Recompute the base environment fold, imports, allow-list roles, profile, rules digest and complete rule obligations, every goal type/digest, and the aggregate. Require exact agreement with the signed sign-off and the claim's entire goal set. Keep all reads bound to the same immutable commit/object bytes used for signature verification. Do not authorize from JSON self-report, a diagnostic-only mode, or a partial result. |
-| D. PIF-020 evidence/report | Implement only the adopted VER31 §13 certificate and model-theorem reporting behavior | Preserve the separation between claim rung and model-theorem category/link status; record the kernel and reader identity required by the adopted certificate. Validate the report by an independent consumer. Keep bucket-file adoption and any bucket moves separately signed and reviewed. |
+| A. Canonical sign-off input | Reuse `parse_signoff_control_binding` and the existing immutable-byte resolver; add only missing PIF-020 integration | Enforce the existing v1 syntax, completeness, and byte bounds. Do not create a second parser, invent goal-row order, reject arbitrary valid control order, or duplicate semantic digest validation. Syntax/completeness errors stop here; semantic staleness is judged later. |
+| B. Authenticated owner identity | Verify the detached signature over the exact resolved sign-off bytes | Read the trusted-main signer history/policy snapshot independently of the candidate snapshot. Run exactly `ssh-keygen -Y find-principals -s <same-signature> -f <same-trusted-snapshot>` and require exactly one original, nonempty literal principal (no trimming, normalization, alias, cache, or first-success selection). Then verify with `ssh-keygen -Y verify -f <same-trusted-snapshot> -I <principal> -n <adopted-namespace> -s <same-signature>`, passing the raw sign-off bytes on stdin. Require the adopted key type, UP (`0x01`) and UV (`0x04`), and a current non-revoked principal. Missing anchor, policy, or tool fails closed. |
+| C. Independent gate recheck | Rerun the full accepted gate on retained, resolved bytes and one immutable commit | Require a separately implemented/reviewed `pif-rules 2`/profile executor, pinned lemma provenance, and independently derived required-goal set. Refuse if any is absent; a `.3a` header/hash or incomplete B8 rules base is not an executor. Use the same `Loaded` value/prefix. Check imports/folds, each goal's binding CTE and digest by ID, required-list ↔ Claim ↔ signed-goal equality in both directions, and the sorted aggregate. Record base full-fold and Claim digest separately. Retain the exact control, proof, and Claim bytes used. A diagnostic report is never an executor. |
+| D. PIF-020 evidence/report | Implement only the adopted certificate and model-theorem reporting behavior | Preserve claim rung vs model-theorem category/link status. Implement checker identity and withdrawal behavior only in the adopted certificate path and only to its stated requirements. Keep bucket-file adoption separate. A release attempt must sign the real current policy and pass the independent rerun; runtime failure means refusal, not admission. |
 
-Acceptance includes a positive end-to-end case using a real authorized owner hardware-key
-operation over the final reviewed bytes; synthetic fixtures alone do not establish owner
-adoption or production authorization. Automated tests may use generated test-only keys, but
-must not include a private key or pretend such a key is the owner's. A release-gate check must
-also repeat over the retained/resolved object bytes, rather than trusting a mutable checkout or
-a prior successful diagnostic.
+Implementation acceptance may use generated test-only keys and fixtures, clearly labeled as
+such. Release admission additionally requires a real authorized owner hardware-key signature
+over the final reviewed current policy and a successful independent rerun. Retain and resolve the
+same immutable base, control, proof, and Claim bytes used in that verification; do not rely on a
+mutable checkout or an earlier diagnostic. The trusted-main key-policy snapshot is a separate
+input from the candidate snapshot. The unsigned suffix need not come from the policy commit and
+is not itself signed. Keep the base full-fold and Claim digest as separate recorded values.
 
 ## 4. Required refusal vectors
 
 The tests must show that each of these conditions refuses the candidate and leaves PIF-020
 unstarted or the applicable sign-off invalid:
 
-- no sign-off, missing signature, changed signed byte, stale base/rules/goal digest, or an
-  incomplete `pif-signoff 1` record;
+- no sign-off, missing signature, changed signed byte, stale semantic base/rules/goal digest, or
+  an incomplete `pif-signoff 1` record;
 - missing `rules` or `profile` for nonempty goals; missing, duplicate, invalid, extra, or
   omitted goal rows; a wrong aggregate; or any goal proved by the claim but not signed;
-- omitted/reordered/unknown base role, an `library` row omitted from the full base, mismatched
+- omitted/reordered/unknown base role, a `library` row omitted from the full base, mismatched
   role-qualified allow-list, bad full-prefix import, wrong environment fold, or a base that
   is not the one whose bytes were independently checked;
-- `find-principals` returns zero or more than one principal, the principal is not a literal
-  active entry in the trusted-main signer chain, the key is revoked/inactive, the namespace is
-  wrong, verification fails, or either hardware UP/UV flag is absent;
+- `find-principals` returns zero or multiple principals, the sole result is empty or not an
+  exact literal active entry in the independently loaded trusted-main chain, the key is
+  revoked/inactive, the namespace is wrong, verification fails, or either hardware UP/UV flag
+  is absent;
+- the required rules/profile executor or independent goal derivation is absent; a weaker goal is
+  rehashed and signed, or a valid profile inconsistent with the selected policy is signed;
+- a prior report/certificate is reused after an alternate unsigned proof with the same base/goals
+  changes the full fold or Claim digest; the verifier must detect the stale binding and refuse
+  that report rather than treating the sign-off as a signature over proof or Claim bytes;
 - the only purported success is a diagnostic report, an incomplete or unapproved B8
   rules-base, a self-consistent report without independent gate rechecking, or an unsigned
   bucket/catalogue change.
@@ -111,6 +122,7 @@ turn one of these refusals into admission.
 
 Until the owner adopts the exact amendment through the governed trust-root process, VER31 §13
 stays **proposed / pending owner signature**, VER31 sections 1–12 remain the rule, and the
-production PIF-020 gate stays **UNSTARTED**. This proposal is not owner approval, a signing
-request, a signature, a bucket decision, a PIF-020 implementation authorization, or a release
-claim.
+production PIF-020 gate stays **UNSTARTED**. After adoption, implementation can proceed, but
+release admission still requires current owner policy/signature, the real verifier, and every
+independent recheck. This proposal is not owner approval, a signing request, a signature, a
+bucket decision, implementation authorization before adoption, or a release claim.
