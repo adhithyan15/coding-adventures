@@ -52,6 +52,7 @@ use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
 mod driver_gen;
 mod inout;
+pub mod state_roles;
 
 /// The runtime prelude embedded verbatim in every generated harness.
 const PRELUDE: &str = include_str!("evidence_prelude.rs.txt");

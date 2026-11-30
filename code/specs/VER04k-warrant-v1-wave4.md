@@ -1729,6 +1729,24 @@ Two adapter rules carry the soundness of the design:
   bounded by the existing manifest/report resource and exact-integer ceilings;
   they do not add unbounded per-call traces or change WX-G/WX-H counters.
 
+  The assurance report exposes both the flattened `state_role_observations` and
+  a derived `state_role_summaries` array. The flattened rows sort by test ID and
+  retain the per-test/source-operation order; the summaries contain exactly one
+  record per checked role-bearing operation in Warrant declaration order. A
+  summary repeats `op`, `role`, `role_inv`, and alias-resolved `state_type`, plus
+  the source-derived selected witness identity: `closure_row` and
+  `closure_row_sha256` for a recognized step row, or `init_example`,
+  `init_example_sha256`, `init_config_sha256`, and `init_config_type` for a
+  selected initializer example. A step summary has only `closure` with value
+  `evidenced` or `open`; an init summary has only `init` with value `evidenced`
+  or `not-stated` (rendered as “not stated”). The checker derives these statuses
+  from the validated observations and parent verdicts and requires exact report
+  equality; reports cannot assert them directly. A role-bearing report includes
+  the complete summary roster even when every result is `open` or `not-stated`.
+  Reports without checked roles omit both arrays to preserve their legacy shape.
+  These fields do not change source counts, strength, E15/E0, or any other
+  assurance entitlement.
+
   **Positive-run telemetry.** For this mixed profile, each fault-free positive
   registered `example`, `table`, `exhaustive`, `property`, `fuzz`, and synthetic
   `post` or `output-bound` test row MUST carry a source-derived
