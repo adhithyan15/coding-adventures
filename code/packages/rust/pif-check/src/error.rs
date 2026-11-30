@@ -103,6 +103,8 @@ pub enum CheckError {
     AggregateMismatch { expected: String, actual: String },
     /// R-GOL-4: a proof-side or claim file declares a constant that occurs in a goal.
     GoalConstantRedeclared(String),
+    /// A bounded dependency-closure graph walk could not complete.
+    DependencyClosureRefused(&'static str),
     // ---- footprints ----------------------------------------------------------------------
     /// A constant in a term has no declaration in the environment (the walk cannot be sound).
     UnknownConstant(String),
@@ -155,6 +157,7 @@ impl CheckError {
             CheckError::SignedGoalMissing(_) => "SignedGoalMissing",
             CheckError::AggregateMismatch { .. } => "AggregateMismatch",
             CheckError::GoalConstantRedeclared(_) => "GoalConstantRedeclared",
+            CheckError::DependencyClosureRefused(_) => "DependencyClosureRefused",
             CheckError::UnknownConstant(_) => "UnknownConstant",
             CheckError::GoalNames { .. } => "GoalNames",
             CheckError::Printer { .. } => "PrinterCheckFailed",
@@ -258,6 +261,9 @@ impl CheckError {
             }
             CheckError::GoalConstantRedeclared(n) => {
                 format!("a proof-side or claim file declares {n}, which occurs in a goal")
+            }
+            CheckError::DependencyClosureRefused(why) => {
+                format!("dependency-closure diagnostic refused: {why}")
             }
         }
     }
