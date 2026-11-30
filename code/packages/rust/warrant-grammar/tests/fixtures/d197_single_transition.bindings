@@ -5,7 +5,7 @@ output code/packages/rust/warrant-grammar/tests/generated/d197_single_transition
 seed 0x443139375f53494e
 property_cases 1
 fuzz_iterations 8
-negctl_fuzz_iterations 1
+negctl_fuzz_iterations 8
 exhaustive_budget 4
 enum Reply path=d197_single_transition_subject::Reply ctors=Rejected,Chosen(value:u8)
 struct Image path=d197_single_transition_subject::Image fields=first:u8,last:u8,ready:bool

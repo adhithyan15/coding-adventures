@@ -256,7 +256,8 @@ fn d197_run_main_call_count_and_exact_fault_controls() {
     verify_full_tap(&honest.tap, true);
     verify_full_stats(&honest.stats_ids);
     assert_selected_bucket(&honest, 1, 1);
-    bucket_boundary_controls(&honest);
+    verify_internal_fuzz_entries(&honest);
+    bucket_boundary_controls(&honest, 1, 1, REGISTRATIONS.len());
     assert!(
         one_transition_accepts(&honest),
         "healthy selected claim must satisfy the shared one-transition gate"
@@ -268,6 +269,7 @@ fn d197_run_main_call_count_and_exact_fault_controls() {
     verify_full_tap(&duplicate.tap, true);
     verify_full_stats(&duplicate.stats_ids);
     assert_selected_bucket(&duplicate, 2, 1);
+    verify_internal_fuzz_entries(&duplicate);
     assert!(
         !one_transition_accepts(&duplicate),
         "duplicate call must fail the shared gate despite passing TAP"
@@ -290,6 +292,7 @@ fn d197_run_main_call_count_and_exact_fault_controls() {
         );
         assert_eq!(result.stats_ids, vec![CLAIM_ID]);
         assert_selected_bucket(&result, 1, expected_alpha);
+        bucket_boundary_controls(&result, 1, expected_alpha, 1);
         let diagnostics = std::str::from_utf8(&result.stderr).expect("fault diagnostics are UTF-8");
         assert!(diagnostics
             .contains("refusing to write an evidence manifest from a sabotaged or filtered run"));
@@ -321,6 +324,13 @@ fn run_fixture(mode: &Mode) -> ChildResult {
         .env(SRC_DIR, &scratch.src)
         .env("RUST_TEST_NOCAPTURE", "1")
         .env("RUST_TEST_THREADS", "1")
+        .env(
+            "D197_EXPECTED_ROWS",
+            match mode {
+                Mode::Fault { .. } => "1",
+                Mode::Honest | Mode::Duplicate => "15",
+            },
+        )
         .env("WARRANT_EVIDENCE_OUT", &scratch.manifest)
         .env_remove("WARRANT_EVIDENCE_FAULT")
         .env_remove("WARRANT_EVIDENCE_FILTER")
@@ -406,7 +416,12 @@ fn run_child_entrypoint() -> ! {
         harness::recorded_ids().is_empty(),
         "child has no prior registered outcomes"
     );
-    harness::d197_single_transition_subject::reset_counters();
+    let expected_rows = std::env::var("D197_EXPECTED_ROWS")
+        .expect("parent pins expected child roster")
+        .parse::<usize>()
+        .expect("expected row count is an integer");
+    assert!(expected_rows > 0 && expected_rows <= REGISTRATIONS.len());
+    harness::d197_single_transition_subject::reset_counters(expected_rows);
     let code = harness::run_main(&source);
     let buckets = harness::d197_single_transition_subject::counters();
     let ids = harness::recorded_ids();
@@ -444,6 +459,16 @@ struct StreamResult {
 struct Drain {
     result: mpsc::Receiver<StreamResult>,
     thread: thread::JoinHandle<()>,
+}
+
+struct ChildKillOnDrop(Child);
+
+impl Drop for ChildKillOnDrop {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+        }
+    }
 }
 
 type JoinedStream = Result<StreamResult, String>;
@@ -524,16 +549,32 @@ fn collect_bounded(
     cap: usize,
     cleanup: Duration,
 ) -> Captured {
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
+    collect_bounded_with_readers(child, started, limit, cap, cleanup, stdout, stderr)
+}
+
+fn collect_bounded_with_readers<Out: Read + Send + 'static, Err: Read + Send + 'static>(
+    child: Child,
+    started: Instant,
+    limit: Duration,
+    cap: usize,
+    cleanup: Duration,
+    stdout_reader: Out,
+    stderr_reader: Err,
+) -> Captured {
+    let mut child_guard = ChildKillOnDrop(child);
+    let child = &mut child_guard.0;
     let over_limit = Arc::new(AtomicBool::new(false));
     let read_failed = Arc::new(AtomicBool::new(false));
     let stdout_rx = drain(
-        child.stdout.take().expect("piped stdout"),
+        stdout_reader,
         cap,
         Arc::clone(&over_limit),
         Arc::clone(&read_failed),
     );
     let stderr_rx = drain(
-        child.stderr.take().expect("piped stderr"),
+        stderr_reader,
         cap,
         Arc::clone(&over_limit),
         Arc::clone(&read_failed),
@@ -544,7 +585,7 @@ fn collect_bounded(
         if over_limit.load(Ordering::Acquire) {
             let until = Instant::now() + cleanup;
             break (
-                terminate_bounded(&mut child, until, "captured output exceeded cap"),
+                terminate_bounded(child, until, "captured output exceeded cap"),
                 until,
                 Some("captured output exceeded cap".to_string()),
             );
@@ -552,7 +593,7 @@ fn collect_bounded(
         if read_failed.load(Ordering::Acquire) {
             let until = Instant::now() + cleanup;
             break (
-                terminate_bounded(&mut child, until, "captured stream read failed"),
+                terminate_bounded(child, until, "captured stream read failed"),
                 until,
                 Some("captured stream read failed".to_string()),
             );
@@ -560,7 +601,7 @@ fn collect_bounded(
         if Instant::now() >= deadline {
             let until = Instant::now() + cleanup;
             break (
-                terminate_bounded(&mut child, until, "child deadline expired"),
+                terminate_bounded(child, until, "child deadline expired"),
                 until,
                 Some("child deadline expired".to_string()),
             );
@@ -572,7 +613,7 @@ fn collect_bounded(
             Ok(None) => thread::sleep(Duration::from_millis(2)),
             Err(error) => {
                 let until = Instant::now() + cleanup;
-                let status = terminate_bounded(&mut child, until, "child poll failed");
+                let status = terminate_bounded(child, until, "child poll failed");
                 break (status, until, Some(format!("poll child status: {error}")));
             }
         }
@@ -656,35 +697,95 @@ fn parse_tap(tap: &[u8]) -> (usize, Vec<(usize, bool, String)>) {
     assert!(!text.contains("Bail out!"), "TAP bailed out: {text}");
     let mut plans = Vec::new();
     let mut points = Vec::new();
+    let mut headers = 0usize;
+    let mut lanes = 0usize;
+    let mut seeds = 0usize;
+    let mut failure_detail = 0u8;
     for line in text
         .lines()
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
     {
         assert!(!is_bare_tap_point(line), "bare TAP point is incomplete");
+        if line == "TAP version 14" {
+            assert!(plans.is_empty() && points.is_empty(), "header is not first");
+            headers += 1;
+            assert_eq!(headers, 1, "duplicate TAP header");
+            continue;
+        }
+        if line == "# tf-lane: rust" {
+            assert!(
+                plans.is_empty() && points.is_empty(),
+                "lane comment after plan"
+            );
+            lanes += 1;
+            assert_eq!(lanes, 1, "duplicate lane comment");
+            assert_eq!(failure_detail, 0, "lane comment inside failure block");
+            continue;
+        }
+        if let Some(seed) = line.strip_prefix("# tf-seed: ") {
+            assert!(
+                plans.is_empty() && points.is_empty(),
+                "seed comment after plan"
+            );
+            seeds += 1;
+            assert_eq!(seeds, 1, "duplicate seed comment");
+            assert!(seed.parse::<u64>().is_ok(), "malformed TAP seed comment");
+            assert_eq!(failure_detail, 0, "seed comment inside failure block");
+            continue;
+        }
         if let Some(number) = line.strip_prefix("1..") {
+            assert_eq!(failure_detail, 0, "plan inside failure block");
+            assert_eq!((headers, lanes, seeds), (1, 1, 1));
             plans.push(number.parse::<usize>().expect("numeric TAP plan"));
+            continue;
         }
         let (passed, rest) = if let Some(rest) = line.strip_prefix("ok ") {
             (true, rest)
         } else if let Some(rest) = line.strip_prefix("not ok ") {
             (false, rest)
         } else {
-            continue;
+            if line == "  ---" {
+                assert_eq!(failure_detail, 1, "unexpected YAML diagnostic start");
+                failure_detail = 2;
+                continue;
+            }
+            if line.starts_with("  failure_id: ") {
+                assert_eq!(failure_detail, 2, "misordered failure_id diagnostic");
+                failure_detail = 3;
+                continue;
+            }
+            if line.starts_with("  message: ") {
+                assert_eq!(failure_detail, 3, "misordered message diagnostic");
+                failure_detail = 4;
+                continue;
+            }
+            if line == "  ..." {
+                assert_eq!(failure_detail, 4, "misordered YAML diagnostic end");
+                failure_detail = 0;
+                continue;
+            }
+            panic!("unknown or malformed TAP line: {line:?}");
         };
+        assert_eq!(plans.len(), 1, "TAP point appears before the plan");
+        assert_eq!(failure_detail, 0, "nested point inside failure block");
         let mut parts = rest.splitn(2, " - ");
         let number = parts
             .next()
             .unwrap()
             .parse::<usize>()
             .expect("numbered TAP point");
-        let id = parts.next().unwrap_or("").to_string();
+        let id = parts.next().expect("TAP point description").to_string();
+        assert!(!id.is_empty(), "TAP point description cannot be empty");
         assert!(
             !line.to_ascii_lowercase().contains("# todo")
                 && !line.to_ascii_lowercase().contains("# skip"),
             "TODO/SKIP point forbidden: {line}"
         );
         points.push((number, passed, id));
+        failure_detail = if passed { 0 } else { 1 };
     }
+    assert_eq!(failure_detail, 0, "incomplete failure diagnostics");
+    assert_eq!((headers, lanes, seeds), (1, 1, 1));
     assert_eq!(plans.len(), 1, "exactly one TAP plan required");
     (plans[0], points)
 }
@@ -770,6 +871,43 @@ fn verify_full_stats(ids: &[String]) {
     assert_eq!(actual, expected, "STATS must be complete for full run");
 }
 
+fn verify_internal_fuzz_entries(result: &ChildResult) {
+    let (_, points) = parse_tap(&result.tap);
+    for (id, operation) in [
+        (
+            "warrant/d197_single_transition/negctl/fuzz/step/tuple0-wrong-ctor",
+            "step",
+        ),
+        (
+            "warrant/d197_single_transition/negctl/fuzz/step/tuple1-field-flip-last",
+            "step",
+        ),
+        (
+            "warrant/d197_single_transition/negctl/fuzz/step/tuple1-bool-field-flip",
+            "step",
+        ),
+        (
+            "warrant/d197_single_transition/negctl/fuzz/alpha_w/field-zero",
+            "alpha_w",
+        ),
+    ] {
+        let ordinal = points
+            .iter()
+            .position(|(_, _, point_id)| point_id == id)
+            .expect("fuzz negative-control row is registered");
+        let entries = result
+            .buckets
+            .get(&ordinal)
+            .expect("every healthy full-run row has a counter pair");
+        let count = if operation == "alpha_w" {
+            entries.abstraction
+        } else {
+            entries.transition
+        };
+        assert!(count > 0, "{id} did not enter its native target: {entries:?}");
+    }
+}
+
 fn assert_child_deadline(result: &ChildResult) {
     assert!(
         result.elapsed <= CHILD_LIMIT,
@@ -782,7 +920,35 @@ fn assert_child_deadline(result: &ChildResult) {
 }
 
 fn assert_selected_bucket(result: &ChildResult, transitions: usize, alpha: usize) {
+    let (_, points) = parse_tap(&result.tap);
+    assert!(
+        validate_bucket_roster(&result.buckets, points.len()).is_ok(),
+        "counter roster mismatch: buckets={:?} rows={} tap={:?}",
+        result.buckets,
+        points.len(),
+        points
+    );
     assert!(validate_selected_bucket(&result.buckets, &result.tap, transitions, alpha).is_ok());
+}
+
+fn validate_bucket_roster(
+    buckets: &BTreeMap<usize, RowEntries>,
+    expected_rows: usize,
+) -> Result<(), String> {
+    if buckets.len() != expected_rows
+        || !(0..expected_rows).all(|ordinal| buckets.contains_key(&ordinal))
+    {
+        return Err(format!(
+            "counter buckets do not cover exactly 0..{expected_rows}"
+        ));
+    }
+    if buckets
+        .values()
+        .any(|entry| entry.transition == 0 && entry.abstraction == 0)
+    {
+        return Err("empty counter row is not an observation".to_string());
+    }
+    Ok(())
 }
 
 fn validate_selected_bucket(
@@ -810,11 +976,19 @@ fn validate_selected_bucket(
     Ok(())
 }
 
-fn bucket_boundary_controls(result: &ChildResult) {
+fn bucket_boundary_controls(
+    result: &ChildResult,
+    transitions: usize,
+    alpha: usize,
+    expected_rows: usize,
+) {
     let (_, points) = parse_tap(&result.tap);
+    assert_eq!(points.len(), expected_rows);
+    assert!(validate_bucket_roster(&result.buckets, expected_rows).is_ok());
+    assert!(validate_selected_bucket(&result.buckets, &result.tap, transitions, alpha).is_ok());
     let mut extra = result.buckets.clone();
     extra.insert(points.len(), RowEntries::default());
-    assert!(validate_selected_bucket(&extra, &result.tap, 1, 1).is_err());
+    assert!(validate_bucket_roster(&extra, expected_rows).is_err());
 
     let selected = points
         .iter()
@@ -822,10 +996,25 @@ fn bucket_boundary_controls(result: &ChildResult) {
         .expect("exact claim point present");
     let mut missing = result.buckets.clone();
     missing.remove(&selected);
-    assert!(validate_selected_bucket(&missing, &result.tap, 1, 1).is_err());
+    assert!(validate_bucket_roster(&missing, expected_rows).is_err());
+    if expected_rows > 1 {
+        let other = (0..expected_rows)
+            .find(|ordinal| *ordinal != selected)
+            .expect("full run has nonselected rows");
+        let mut missing_other = result.buckets.clone();
+        missing_other.remove(&other);
+        assert!(!one_transition_accepts_with_buckets(result, &missing_other));
+    }
 }
 
 fn one_transition_accepts(result: &ChildResult) -> bool {
+    one_transition_accepts_with_buckets(result, &result.buckets)
+}
+
+fn one_transition_accepts_with_buckets(
+    result: &ChildResult,
+    buckets: &BTreeMap<usize, RowEntries>,
+) -> bool {
     if result.elapsed > CHILD_LIMIT || result.started.elapsed() > CHILD_LIMIT {
         return false;
     }
@@ -846,11 +1035,7 @@ fn one_transition_accepts(result: &ChildResult) -> bool {
     if plan != expected.len() || points.len() != expected.len() {
         return false;
     }
-    if result
-        .buckets
-        .keys()
-        .any(|ordinal| *ordinal >= points.len())
-    {
+    if validate_bucket_roster(buckets, points.len()).is_err() {
         return false;
     }
     if points
@@ -876,7 +1061,7 @@ fn one_transition_accepts(result: &ChildResult) -> bool {
         return false;
     };
     points[index].1
-        && result.buckets.get(&index)
+        && buckets.get(&index)
             == Some(&RowEntries {
                 transition: 1,
                 abstraction: 1,
@@ -1086,31 +1271,56 @@ impl Read for ErrorReader {
 }
 
 fn reader_error_control() {
-    let exceeded = Arc::new(AtomicBool::new(false));
-    let read_failed = Arc::new(AtomicBool::new(false));
-    let reader = drain(
+    #[cfg(windows)]
+    let interpreter = "python";
+    #[cfg(not(windows))]
+    let interpreter = "python3";
+    let started = Instant::now();
+    let mut command = Command::new(interpreter);
+    command
+        .args(["-E", "-s", "-S", "-c", "import time; time.sleep(30)"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("spawn bounded reader-error child");
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    let captured = collect_bounded_with_readers(
+        child,
+        started,
+        CHILD_LIMIT,
+        MAX_CAPTURE,
+        CLEANUP_LIMIT,
         ErrorReader,
-        8,
-        Arc::clone(&exceeded),
-        Arc::clone(&read_failed),
+        std::io::Cursor::new(Vec::<u8>::new()),
     );
-    let result = reader
-        .result
-        .recv_timeout(Duration::from_secs(1))
-        .expect("injected reader returns promptly");
-    reader.thread.join().expect("injected reader thread joins");
-    assert!(read_failed.load(Ordering::Acquire));
-    assert_eq!(
-        result.read_error.as_deref(),
-        Some("injected D197 reader error")
+    assert!(
+        captured
+            .failure
+            .as_deref()
+            .is_some_and(|message| message.contains("read failed")),
+        "injected read error must refuse the child: {:?}",
+        captured.failure
     );
-    assert!(!result.over_limit);
+    assert_ne!(captured.status.code(), Some(0));
+    assert!(captured.elapsed < CLEANUP_LIMIT);
 }
 
 fn tap_parser_rejects_bare_point() {
-    assert!(is_bare_tap_point("ok"));
-    assert!(is_bare_tap_point("not ok"));
-    assert!(!is_bare_tap_point("not ok 1 - expected"));
+    let previous_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    for malformed in [
+        "ok",
+        "not ok",
+        "ok\t1 - ghost",
+        "not ok\t1 - ghost",
+        "unrecognized line",
+    ] {
+        let transcript =
+            format!("TAP version 14\n# tf-lane: rust\n# tf-seed: 0\n1..1\n{malformed}\n");
+        assert!(std::panic::catch_unwind(|| parse_tap(transcript.as_bytes())).is_err());
+    }
+    std::panic::set_hook(previous_hook);
 }
 
 fn is_bare_tap_point(line: &str) -> bool {

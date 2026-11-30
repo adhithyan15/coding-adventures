@@ -24,7 +24,9 @@ fn record_entry(abstraction: bool) {
         "D197 completed-row ordinal exceeded the fixed registration roster"
     );
     let mut rows = lock_rows();
-    let entry = rows.entry(ordinal).or_default();
+    let entry = rows
+        .get_mut(&ordinal)
+        .expect("ordinal was initialized from the expected run roster");
     if abstraction {
         entry.abstraction = entry
             .abstraction
@@ -92,8 +94,12 @@ pub fn alpha_w(image: Image) -> Summary {
     }
 }
 
-pub fn reset_counters() {
-    lock_rows().clear();
+pub fn reset_counters(expected_rows: usize) {
+    let mut rows = lock_rows();
+    rows.clear();
+    for ordinal in 0..expected_rows {
+        assert!(rows.insert(ordinal, RowEntries::default()).is_none());
+    }
 }
 
 pub fn counters() -> BTreeMap<usize, RowEntries> {
