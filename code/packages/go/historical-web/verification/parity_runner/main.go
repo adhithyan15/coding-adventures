@@ -37,11 +37,17 @@ type http10RequestLineJSON struct {
 	Target string `json:"target"`
 }
 
+type http10StatusLineJSON struct {
+	StatusCode int    `json:"status_code"`
+	ReasonHex  string `json:"reason_hex"`
+}
+
 type outputCase struct {
 	ID          string                 `json:"id"`
 	Tree        []any                  `json:"tree"`
 	Error       *errorJSON             `json:"error"`
 	RequestLine *http10RequestLineJSON `json:"request_line,omitempty"`
+	StatusLine  *http10StatusLineJSON  `json:"status_line,omitempty"`
 }
 
 func convertNode(node historicalweb.Node) (any, error) {
@@ -72,6 +78,20 @@ func convertNode(node historicalweb.Node) (any, error) {
 }
 
 func run(input inputCase) (outputCase, error) {
+	if input.Profile == "http-1.0-status-line-1996" {
+		wire, err := hex.DecodeString(input.WireHex)
+		if err != nil {
+			return outputCase{}, fmt.Errorf("invalid parity status-line hex: %w", err)
+		}
+		status, err := historicalweb.ParseHTTP10StatusLine(wire)
+		if err != nil {
+			if !errors.Is(err, historicalweb.ErrInvalidHTTP10StatusLine) {
+				return outputCase{}, fmt.Errorf("unexpected status-line error: %w", err)
+			}
+			return outputCase{ID: input.ID}, nil
+		}
+		return outputCase{ID: input.ID, StatusLine: &http10StatusLineJSON{StatusCode: status.StatusCode, ReasonHex: hex.EncodeToString([]byte(status.Reason))}}, nil
+	}
 	if input.Profile == "http-1.0-request-line-1996" {
 		wire, err := hex.DecodeString(input.WireHex)
 		if err != nil {

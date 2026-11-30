@@ -1,0 +1,1 @@
+  model abs_free(m: Pool, id: U8) -> (Free, Pool) = (OutOfRange, m)

@@ -249,3 +249,61 @@ slice, and encoding returns fresh bytes. Invalid inputs return the stable
 This line-only profile follows RFC 1945 §5.1 and does not parse headers or
 bodies. The source-level proof checks finite method, target, framing, and
 capacity-guard domains only.
+
+## HWEB34 HTTP/1.0 status line
+
+The HWEB34 parser source is commit `cefa0ffa`, SHA-256
+`8f45680bafd78aa51568dd6045e3e18ebca7fcf26453308cd3b2e2aa2e480e35`.
+Pinned Go 1.26.1 `BUILD`, race tests, and `go vet` passed. Package coverage was
+96.9%. Validation and parsing had 100% coverage. Encoding had 92.3%, with only
+the defensive `MaxInt` capacity guard unexecuted. The shared fixture contains
+14 accepted, 22 invalid-wire, 6 invalid-status, and 7 invalid-reason rows.
+
+Reproduce from this package directory with pinned Go 1.26.1 on `PATH`:
+
+```sh
+bash -e BUILD
+```
+
+Finite native checks cover all 1,000 three-digit status spellings, 65,793
+reason byte strings of lengths zero through two, 3,840 structural-octet
+mutations, 262,144 adjacent-byte seam pairs, truncation and suffix cases, and
+two generated 512-case properties. Stress coverage includes a 65,536-byte
+reason. The two HWEB34 coverage-guided fuzz targets each ran 2,500 iterations.
+Windows amd64 cross-compilation passed.
+
+The package parity runner compared 70,669 lines against Python HWEB23 and an
+independent byte oracle. A separate independent comparison checked 147,618
+cross-language inputs, with 105,935 accepted, and confirmed output ownership.
+The full Go suite and vet also passed on the complete HWEB33 overlay. The
+projected fixture-only Python and Go route selected exactly the historical-web
+packages on Linux, macOS, and Windows.
+
+The source-coupled proof and exact-helper runner passed in normal and optimized
+Python modes with the pinned Go CDCL bridge. Run from this package directory:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_status_line.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_status_line.py
+```
+
+The runner pins parser source SHA-256
+`8f45680bafd78aa51568dd6045e3e18ebca7fcf26453308cd3b2e2aa2e480e35`. Its
+isolated same-package Go probe passed 3,034 checks, including all 1,000
+three-digit status spellings and all 256 reason octets across helper and public
+API representations. The Go CDCL models passed 18 status-line framing queries,
+numeric range, narrowing and minimum-width controls, plus three `MaxInt`
+reason-capacity boundary queries with weakened controls.
+
+These checks cover finite code, reason-octet, framing, and allocation-boundary
+domains. They do not establish arbitrary-length parser or encoder equivalence.
+
+HWEB34 parses and encodes one exact HTTP/1.0 status line. It requires the
+`HTTP/1.0` version spelling, one status/reason separator even for an empty
+reason, three ASCII digits in the 100–599 range, and terminal CRLF. Reason
+bytes preserve HT and `0x20`–`0xff` except DEL. Parsing returns a detached Go
+string and encoding produces fresh bytes. The shared reference vectors and
+contract are
+[`HWEB34`](../../../../specs/HWEB34-http10-status-line-go.md) and
+[`historical-web-http10-status-line-v1`](../../../../specs/fixtures/historical-web-http10-status-line-v1/vectors.json).
+The profile follows RFC 1945 §§2.2 and 6.1–6.1.1.
