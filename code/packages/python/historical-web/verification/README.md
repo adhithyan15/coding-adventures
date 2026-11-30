@@ -457,10 +457,14 @@ HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O ver
 
 The runner pins parser source SHA-256
 `119bb540350f1a069acae83f1aca8f8a11789a45a06f11bdc95e350ccc9358fa`. It
-passed 790 source API checks, nine digit-class and five boundary SAT queries,
-and 30 exact `q−1`, `q`, `q+1` by digit-count checks. The arithmetic argument
-and finite queries address the checked decimal accumulation boundary. They do
-not prove behavior outside the stated source and value domains.
+passed 790 source API checks, nine byte-class SAT controls, and five finite
+boundary controls. Its equivalence model enumerates 30 pairs formed from the
+three accumulator values `q−1`, `q`, and `q+1` and digits 0–9. The table-coded
+guard and multiply-add results have an equality witness (SAT), while a required
+mismatch is UNSAT. These are finite checks of the selected table rows around
+the signed 64-bit teaching limit. The source-pinned API probe also replays a
+10,000-zero prefix and a 10,000-digit overflow. The earlier independent
+comparison above includes a 250,000-digit case.
 
 The full Go overlay and vet passed. The exact fixture-only full-workspace
 route changed only the HWEB38 vector path and selected only
