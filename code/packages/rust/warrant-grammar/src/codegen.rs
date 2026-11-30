@@ -2402,28 +2402,29 @@ fn find_applied_operations_with_lists<'a>(
         op_names: &HashSet<&str>,
         lists: bool,
         found: &mut Vec<&'a str>,
+        seen: &mut HashSet<&'a str>,
     ) {
         match expr {
             Expression::Reference { name, args, .. } => {
                 if args.is_some() && name.segments.len() == 1 {
                     let candidate = name.segments[0];
-                    if op_names.contains(candidate) && !found.contains(&candidate) {
+                    if op_names.contains(candidate) && seen.insert(candidate) {
                         found.push(candidate);
                     }
                 }
                 if let Some(args) = args {
                     for arg in args {
-                        visit(arg, op_names, lists, found);
+                        visit(arg, op_names, lists, found, seen);
                     }
                 }
             }
             Expression::Quantified { binders, body, .. } => {
                 for binder in binders {
                     if let Some(refinement) = &binder.refinement {
-                        visit(refinement, op_names, lists, found);
+                        visit(refinement, op_names, lists, found, seen);
                     }
                 }
-                visit(body, op_names, lists, found);
+                visit(body, op_names, lists, found, seen);
             }
             Expression::Conditional {
                 condition,
@@ -2431,40 +2432,41 @@ fn find_applied_operations_with_lists<'a>(
                 else_branch,
                 ..
             } => {
-                visit(condition, op_names, lists, found);
-                visit(then_branch, op_names, lists, found);
-                visit(else_branch, op_names, lists, found);
+                visit(condition, op_names, lists, found, seen);
+                visit(then_branch, op_names, lists, found, seen);
+                visit(else_branch, op_names, lists, found, seen);
             }
             Expression::Match { target, arms, .. } => {
-                visit(target, op_names, lists, found);
+                visit(target, op_names, lists, found, seen);
                 for arm in arms {
-                    visit(&arm.body, op_names, lists, found);
+                    visit(&arm.body, op_names, lists, found, seen);
                 }
             }
             Expression::Binary { left, right, .. } => {
-                visit(left, op_names, lists, found);
-                visit(right, op_names, lists, found);
+                visit(left, op_names, lists, found, seen);
+                visit(right, op_names, lists, found, seen);
             }
-            Expression::Unary { operand, .. } => visit(operand, op_names, lists, found),
+            Expression::Unary { operand, .. } => visit(operand, op_names, lists, found, seen),
             Expression::List { elements, .. } if lists => {
                 for element in elements {
-                    visit(element, op_names, lists, found);
+                    visit(element, op_names, lists, found, seen);
                 }
             }
             Expression::List { .. } => {}
             Expression::Tuple { elements, .. } => {
                 for element in elements {
-                    visit(element, op_names, lists, found);
+                    visit(element, op_names, lists, found, seen);
                 }
             }
-            Expression::Grouped { inner, .. } => visit(inner, op_names, lists, found),
-            Expression::Project { base, .. } => visit(base, op_names, lists, found),
+            Expression::Grouped { inner, .. } => visit(inner, op_names, lists, found, seen),
+            Expression::Project { base, .. } => visit(base, op_names, lists, found, seen),
             Expression::Literal { .. } => {}
         }
     }
 
     let mut found = Vec::new();
-    visit(expr, op_names, lists, &mut found);
+    let mut seen = HashSet::new();
+    visit(expr, op_names, lists, &mut found, &mut seen);
     found
 }
 
