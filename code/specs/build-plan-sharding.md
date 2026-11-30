@@ -214,6 +214,31 @@ suites and native OS jobs keep their existing conditions and platform
 coverage; repeated global validation, and splitting macOS or Windows PR builds,
 are separate work.
 
+### Reviewed workflow-contract consumers
+
+The adaptive planner changes the `Plan build matrix` run block in
+`.github/workflows/ci.yml`. OCAML03 deliberately pins that exact block with
+`GENERIC_MATRIX_PLAN_RUN_SHA256`, in addition to checking the OCaml routing
+fragments. A planner expansion must continue to fail closed until a reviewer
+has checked the complete new block and approved its exact digest. Keep the
+`NEEDS_OCAML` input, language list, OCaml eligibility, and the separate setup,
+bootstrap, and serialization assertions intact; do not remove or broaden the
+digest check to make an unrelated workflow edit pass.
+
+The OCaml serialization regression fixture must inject its `-jobs 1`
+counterexample at the current incremental build command site. The workflow now
+stores its optional arguments in Bash arrays, so mutation anchors must track
+that active command shape and the injected variable must be part of the
+validator's input. A stale assignment-string anchor is a fixture failure, not
+a reason to drop the negative case.
+
+When changing this workflow block, validate the OCaml lock contract first,
+then run the remaining static metadata-job workflow consumers that appear
+after it in `.github/workflows/ci.yml`, including CI-gate registry and verdict
+contracts and the platform acceptance wiring checks. The workflow is a shared
+contract input, so passing only the first validator does not establish that its
+other exact job, command, or action consumers still agree.
+
 ### Cross-OS daily full build
 
 The 6-hourly and `ci-full-build` runs are Linux-only. One scheduled run a day
