@@ -1019,6 +1019,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_sha_haskell_build_front.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_haskell_darwin_cabal_linker.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_toolchain_lock.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_windows_bootstrap_probe.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_capability_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_generate_tracked_artifact_unicode17.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_setup_lua.py'
@@ -1282,223 +1283,20 @@ jobs:
     name: Kiln sandbox (linux/amd64, ${{ matrix.os }})
     needs: detect
     if: needs.detect.outputs.run_kiln_sandbox == 'true'
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
-    timeout-minutes: 30
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: ${{ env.LEAN_SPARSE_PATTERNS }}
-          sparse-checkout-cone-mode: false
-          filter: blob:none
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13.17'
-          allow-prereleases: true
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.26.1'
-          cache-dependency-path: 'code/**/go.sum'
-
-      - name: Allow unprivileged user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Install strace for the real-strace sandbox test
-        timeout-minutes: 10  # apt can stall on a mirror; fail fast, not at 6h (#12163)
-        # Both runner images ship strace, so only touch apt when it is missing:
-        # refreshing the apt index against a stalled mirror failed this required job
-        # with nothing Kiln-related wrong (2026-11-19, PR #19689).
-        run: |
-          if command -v strace >/dev/null 2>&1; then
-            echo "strace preinstalled: $(strace -V | head -1)"
-          else
-            bash code/scripts/ci/apt-install.sh strace
-          fi
-          strace -V | head -1
-
-      - name: Run the sandbox tests (skips are failures)
-        working-directory: code/programs/go/kiln
-        env:
-          KILN_REQUIRE_SANDBOX: '1'
-          # D24 (KILN04 section 4.9): every trace real strace produces here is
-          # parsed by BOTH the old scanner and the grammar path, and a
-          # disagreement fails the test with a bounded, sanitised window of the
-          # lines around it in the job log.  (No artifact is uploaded: the
-          # window is the only thing kept, and it stays in this job's log.)
-          KILN_TRACE_DIFF: '1'
-          # Gate G1 (grammar-path pass-1 throughput floor, KILN04 4.9) is enforced
-          # only in this dedicated job.  The general build job runs kiln's tests in
-          # parallel with many other packages, so a floor there measures the runner.
-          # assert_sandbox_tests.py requires a gated=1 synthetic-slice line, so a
-          # job without this variable fails.
-          KILN_G1_GATE: '1'
-        shell: bash
-        run: |
-          set -euo pipefail
-          strace --version | head -1
-          uname -r
-          # The runner fleet varies ~1.75x in CPU speed and G1 normalises by a
-          # reference kernel (KILN04 4.9), so record which CPU this leg got.
-          grep -m1 'model name' /proc/cpuinfo || true
-          nproc
-          go test -count=1 -run Sandbox -v -json . > "$RUNNER_TEMP/kiln-sandbox.json"
-
-      # A nondeterministic refusal (strace splits a call only when another
-      # tracee's stop lands inside it) passes most single runs, so the two tests
-      # that run the structure probes through the real strace are repeated.  A
-      # failure prints the refusing call's name (record prepare's probe error).
-      # Without -v, go test prints a failing test's whole output, so this step needs
-      # no -json report: every failed iteration is already in the log in full.
-      # Runs even when the first run failed, so one log shows both.
-      - name: Repeat the probe-exercising sandbox tests (flake class)
-        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_build))
-        working-directory: code/programs/go/kiln
-        timeout-minutes: 10
-        env:
-          KILN_REQUIRE_SANDBOX: '1'
-        shell: bash
-        run: |
-          set -euo pipefail
-          go test -count=8 -run '^(TestSandboxRecordProbe|TestSandboxRecordEmit)$' .
-
-      # KILN04 D50 and the D46 lesson: a trace refusal rule that passed ONE run
-      # against the real recorder is not evidence (it is how the D46 flake got in).
-      # The test whose traces can contain a restarted spawn (`= ? ERESTARTNOINTR`)
-      # runs twenty times in a row, and the neighbours that already tolerate
-      # kernel-timing refusals run five times.  They are two invocations, each with
-      # its own -timeout (go test's default is 10 minutes for the whole binary run,
-      # and one invocation of all three hit it): about 10 s per RestartedSpawn
-      # iteration and 20 s per Signals+DyingThreads iteration at the speed seen on
-      # ubuntu-26.04, so 12 and 10 minutes leave margin inside the step's 30.  A
-      # skip is a failure (KILN_REQUIRE_SANDBOX), and the grammar cross-check inside
-      # each run must stay at zero mismatches and zero allowed divergences.
-      #
-      # Whether rule 2b FIRES is only a warning: the ERESTARTNOINTR fork race is not
-      # reproducible on demand on GitHub runners (54 real-kernel subtests, none
-      # fired), so requiring it would fail every run.  The census counter
-      # parse_restarted_spawns is what shows whether it occurs in real builds.
-      #
-      # Both runs use -json so that a failed iteration prints IN FULL.  This step
-      # used to print only a grep and `tail -n 200` of a multi-thousand-line log:
-      # seven of nine failures of TestSandboxStraceDyingThreads showed no message
-      # at all, because the failing iteration's t.Fatalf text was long gone.  The
-      # two causes strace can have (its own PTRACE_LISTEN race, retried inside the
-      # tests; a real trace problem) must be told apart from the log alone.
-      - name: Repeat the restart and signal real-strace tests
-        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_build))
-        timeout-minutes: 30
-        working-directory: code/programs/go/kiln
-        env:
-          KILN_REQUIRE_SANDBOX: '1'
-          KILN_TRACE_DIFF: '1'
-        shell: bash
-        run: |
-          set +e
-          report="$GITHUB_WORKSPACE/code/programs/go/kiln/ci/assert_sandbox_tests.py"
-          json1="$RUNNER_TEMP/kiln-sandbox-repeat-restart.json"
-          json2="$RUNNER_TEMP/kiln-sandbox-repeat-signals.json"
-          log="$RUNNER_TEMP/kiln-sandbox-repeat.log"
-          go test -json -timeout 12m -count=20 -run '^TestSandboxStraceRestartedSpawn$' -v . > "$json1" 2>&1
-          rc1=$?
-          go test -json -timeout 10m -count=5 -run '^(TestSandboxStraceSignals|TestSandboxStraceDyingThreads)$' -v . > "$json2" 2>&1
-          rc2=$?
-          rc=0
-          if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then
-            rc=1
-          fi
-          # The counters below read the text `go test -v` prints; the -json stream
-          # is turned back into exactly that text.  A conversion that fails leaves
-          # the counters short, so it fails the step too.
-          : > "$log"
-          python3 "$report" --text "$json1" >> "$log"
-          rcc1=$?
-          python3 "$report" --text "$json2" >> "$log"
-          rcc2=$?
-          if [ "$rcc1" -ne 0 ] || [ "$rcc2" -ne 0 ]; then
-            echo "could not turn the go test -json stream into text (exit $rcc1, $rcc2)"
-            rc=1
-          fi
-          echo "go test exit codes: restarted-spawn=$rc1 signals-and-dying=$rc2"
-          # The log is rebuilt unescaped from test output, so a printed line that
-          # starts with `::` would be a workflow command.  The runner trims leading
-          # whitespace before it looks for `::`, so a space in front is no defence:
-          # carriage returns go and EVERY printed line gets a fixed visible `| `
-          # prefix, so none can start with `::` even after trimming.
-          grep -E '^(--- FAIL|FAIL|ok|PASS)|D50 on the real kernel' "$log" | tail -n 80 | tr -d '\r' | sed 's/^/| /'
-          if [ "$rc" -ne 0 ]; then
-            # Every failed iteration, in full: with -count=N the same test fails
-            # in one run of N, and a log tail loses exactly that run's message.
-            python3 "$report" --failures "$json1"
-            python3 "$report" --failures "$json2"
-            tail -n 40 "$log" | tr -d '\r' | sed 's/^/| /'
-          fi
-          # strace has a known race on a dying thread (PTRACE_LISTEN, EIO); the
-          # sandbox tests re-run a step that hit exactly that, and each test logs
-          # `STRACE_LISTEN_RETRIES=N`.  Count them so the rate stays visible.
-          listen_retries=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^STRACE_LISTEN_RETRIES=[0-9]+$/) { split($i, a, "="); n += a[2] } } END { print n + 0 }' "$log")
-          echo "STRACE_LISTEN_RETRIES total across the repeated runs: $listen_retries"
-          if [ "$listen_retries" -gt 0 ]; then
-            echo "::notice::strace hit its PTRACE_LISTEN race $listen_retries time(s) in the repeated sandbox tests and the step was re-run each time"
-          fi
-          # The retries keep CI green, which would hide a race that gets worse.  One
-          # CI run is about 100 DyingThreads exposures and the race hit roughly one
-          # run in six, so a healthy total is 0 or 1; more than 5 in a single run is
-          # far above that and deserves a look (a new strace, a new kernel, a change
-          # that makes threads die in more calls), so it is a warning, not a failure.
-          if [ "$listen_retries" -gt 5 ]; then
-            echo "::warning::strace's PTRACE_LISTEN race hit $listen_retries times in one run (more than 5; about one hit per six CI runs was the rate when the retry was added); the tests passed on retries, but the race rate is rising"
-          fi
-          # Each RestartedSpawn subtest logs one `RESTARTED_SPAWNS=N REFUSED=0|1` line.
-          fired=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^RESTARTED_SPAWNS=[0-9]+$/) { split($i, a, "="); n += a[2] } } END { print n + 0 }' "$log")
-          refused=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "REFUSED=1") n++ } END { print n + 0 }' "$log")
-          runs=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^REFUSED=[01]$/) n++ } END { print n + 0 }' "$log")
-          echo "D50 rule 2b across the repeated runs: restarted spawns dropped=$fired, subtest runs=$runs, refused on purpose=$refused"
-          if [ "$fired" -eq 0 ]; then
-            echo "::warning::D50 rule 2b never fired in $runs real-kernel subtests (refused on purpose: $refused); the race is not reproducible on demand, see the census parse_restarted_spawns"
-          fi
-          # The zero-mismatch grep is vacuous unless the cross-check ran: every real
-          # strace trace logs a `PROBE: trace` line (probeTraceWall, which runs the
-          # cross-check).  RestartedSpawn alone has 3 subtests x 20 repeats.
-          checks=$(grep -c 'PROBE: trace ' "$log")
-          echo "cross-checked traces=$checks (need at least 60)"
-          if [ "$checks" -lt 60 ]; then
-            echo "the grammar cross-check did not run in every repeat"
-            rc=1
-          fi
-          if grep -q -E 'mismatches=[1-9]|allowed=[1-9]' "$log"; then
-            echo "the grammar cross-check disagreed or allowed a divergence on a real trace"
-            rc=1
-          fi
-          exit $rc
-
-      # The assertion script's own tests (the G1 gate, the D34 cross-check census
-      # and this job's wiring). No workflow discovered this file before D34.
-      - name: Test the sandbox assertion script
-        if: always()
-        shell: bash
-        run: |
-          python3 -m unittest discover -s code/scripts/tests -p 'test_assert_kiln_sandbox_tests.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_census_not_clean.py'
-
-      # Runs even when the tests failed: the JSON stream is the only record of
-      # which test failed and why, and this step prints it. It also fails the
-      # job when a test was skipped or did not run.
-      - name: Assert every sandbox test ran and passed
-        if: always()
-        shell: bash
-        run: |
-          python3 "$GITHUB_WORKSPACE/code/programs/go/kiln/ci/assert_sandbox_tests.py" "$RUNNER_TEMP/kiln-sandbox.json"
+    uses: ./.github/workflows/kiln-sandbox.yml
+    with:
+      os: ${{ matrix.os }}
+      sparse_checkout: |
+        /*
+        !/code/learning/human-languages/
+        /code/learning/human-languages/_fonts/
+      full_build: ${{ inputs.full_build == true }}
 
   d18f-message-conformance:
     name: D18F message conformance
@@ -5209,7 +5007,7 @@ jobs:
             test -d "$opam_cygwin_bin_posix"
             export PATH="$(printf '%s:%s' "$opam_cygwin_bin_posix" "$PATH" | awk -v RS=: '!seen[$0]++ { if (n++) printf ":"; printf "%s", $0 }')"
             printf '%s\n' "$opam_cygwin_bin" >> "$GITHUB_PATH"
-            opam exec -- bash -c '
+            opam exec -- bash -s <<'OCAML_MINGW_PROBE'
               set -euo pipefail
               command -v x86_64-w64-mingw32-gcc
               command -v x86_64-w64-mingw32-ar
@@ -5217,12 +5015,12 @@ jobs:
               test "$(x86_64-w64-mingw32-gcc -dumpmachine)" = "x86_64-w64-mingw32"
               x86_64-w64-mingw32-ar --version
               tmpdir="$(mktemp -d)"
-              trap "rm -rf \"$tmpdir\"" EXIT
-              printf "int ocaml_toolchain_probe(void) { return 0; }\n" > "$tmpdir/probe.c"
+              trap 'rm -rf -- "$tmpdir"' EXIT
+              printf 'int ocaml_toolchain_probe(void) { return 0; }\n' > "$tmpdir/probe.c"
               x86_64-w64-mingw32-gcc -c "$tmpdir/probe.c" -o "$tmpdir/probe.o"
               x86_64-w64-mingw32-ar rcs "$tmpdir/libprobe.a" "$tmpdir/probe.o"
               test -s "$tmpdir/libprobe.a"
-            '
+          OCAML_MINGW_PROBE
             python_cmd=python
           else
             python_cmd=python3
