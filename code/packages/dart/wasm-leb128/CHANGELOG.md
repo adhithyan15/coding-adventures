@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Width-aware `decodeUnsignedBounded`/`decodeSignedBounded` with reference-compatible overlong/out-of-range errors; `Leb128Exception` gains an offset and value equality.
 - Port test suite from external `package:test` onto internal
   `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14),
   eliminating external pub.dev dependencies.
