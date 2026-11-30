@@ -22,11 +22,11 @@ pub enum JsonValue {
     /// A parsed number whose integral-looking `f64` value lost decimal detail.
     ///
     /// The payload is opaque so callers cannot inject arbitrary text into JSON
-    /// serialization. Only the parser constructs this variant.
+    /// serialization. The parser and checked typed integer factory construct it.
     InexactNumber(InexactNumber),
 }
 
-/// Exact source token retained when parsing an integral-looking rounded float.
+/// Exact integer token retained when its `f64` view would serialize differently.
 ///
 /// The private fields prevent constructing an unchecked raw JSON token outside
 /// this module while still allowing serializers to preserve the parsed value.
@@ -49,6 +49,24 @@ impl InexactNumber {
 }
 
 impl JsonValue {
+    /// Construct a JSON integer without losing any bits of a `u64` value.
+    ///
+    /// Values that round-trip through the legacy `f64` representation keep the
+    /// `Number` variant. Larger values retain their canonical decimal token so
+    /// serialization cannot round them into an accepted count.
+    pub fn from_u64(value: u64) -> Self {
+        let raw = value.to_string();
+        let number = value as f64;
+        if format!("{number:.0}") == raw {
+            JsonValue::Number(number)
+        } else {
+            JsonValue::InexactNumber(InexactNumber {
+                value: number,
+                raw,
+            })
+        }
+    }
+
     pub fn as_str(&self) -> Option<&str> {
         match self {
             JsonValue::String(s) => Some(s.as_str()),
@@ -647,6 +665,28 @@ mod tests {
             JsonValue::Number(-9_223_372_036_854_775_808.0).as_i64(),
             Some(i64::MIN)
         );
+    }
+
+    #[test]
+    fn typed_u64_values_serialize_without_rounding() {
+        let cases = [
+            (1u64 << 53, Some(1i64 << 53)),
+            ((1u64 << 53) + 1, Some((1i64 << 53) + 1)),
+            (i64::MAX as u64, Some(i64::MAX)),
+            ((i64::MAX as u64) + 1, None),
+            (u64::MAX, None),
+        ];
+
+        for (integer, expected_i64) in cases {
+            let value = JsonValue::from_u64(integer);
+            let raw = integer.to_string();
+            let rendered = value.to_pretty_string(0);
+            assert_eq!(rendered, raw);
+
+            let reparsed = JsonValue::parse(&rendered).unwrap();
+            assert_eq!(reparsed.to_pretty_string(0), raw);
+            assert_eq!(reparsed.as_i64(), expected_i64);
+        }
     }
 
     #[test]
