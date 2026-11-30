@@ -1,6 +1,6 @@
 # KILN S15 — Mac acceptance phase timing
 
-Status: implementation in progress. This measurement-only change adds labeled timings to existing required checks; it does not change their results or the under-600-second target.
+Status: implemented; review pending. This measurement-only change adds labeled timings to existing required checks; it does not change their results or the under-600-second target.
 
 ## Purpose
 
