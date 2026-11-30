@@ -1561,6 +1561,7 @@ members = [
   "vos-shape-check",
   "vos-manifest",
   "vos-sched-contract",
+  "vos-thread-contract",
   "vos-sched-any",
   "vos-probe-ready",
   "vos-sched-fp-bitmap",
