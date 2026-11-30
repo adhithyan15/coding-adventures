@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   bzhFactor,
   content,
@@ -12,7 +12,7 @@ import {
   kroneckerFactor,
   normalize,
   primitivePart,
-} from "../src/index";
+} from "../src/index.js";
 
 function sortedFactors(factors: Array<[bigint[], number]>): Array<[string, number]> {
   return factors.map(([poly, mult]) => [poly.join(","), mult] as [string, number]).sort();
