@@ -711,6 +711,10 @@ complete VER33i §4 acceptance passes as one unit. None of the immediate equatio
 Bool/container reflection, source/evaluator equivalence, G4, ADL-003a or ADL-004a completion, or
 ADL-008a completion.
 
+The operational publication and review sequence for this already-adopted finite inventory is
+specified in [VER33u](VER33u-adl-core-support-publication.md); it adds no adoption authority or
+stage-specific `main` prerequisite.
+
 **Candidate initial L1 sequence.** Reviewed local candidate bytes define the incomplete
 initial L1 sequence as `[adl-core.pif, adl-nat.pif, adl-int.pif]`, in that order after the PIF
 prelude. The local B3 candidates for `adl-core.pif` and `adl-nat.pif` are prerequisites for the
