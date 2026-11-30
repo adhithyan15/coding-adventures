@@ -30,7 +30,8 @@ use vos_shape_check::manifest::{parse_vos_toml, Kind, CARGO_TOML_MAX_BYTES, VOS_
 use vos_shape_check::syntax::FileCtx;
 use vos_shape_check::toml::{
     parse_with_origins as parse_cargo_toml, Entry as CargoEntry, EntryOrigin as CargoEntryOrigin,
-    HeaderKind as CargoHeaderKind, Value as CargoValue,
+    HeaderKind as CargoHeaderKind, InlineTableOrigin as CargoInlineTableOrigin,
+    Value as CargoValue,
 };
 
 use crate::fsio::{ensure_plain_dirs, read_regular_opt};
@@ -118,6 +119,7 @@ struct ParsedCargo {
     entries: Vec<CargoEntry>,
     headers: Vec<vos_shape_check::toml::Header>,
     origins: Vec<CargoEntryOrigin>,
+    inline_tables: Vec<CargoInlineTableOrigin>,
 }
 
 /// The exact generic host result plus borrowed checked inputs for a VOS join.
@@ -815,7 +817,7 @@ fn reject_closed_inline_ancestor(
     consumed_field: &[&str],
     label: &str,
 ) -> Result<(), AdapterInputError> {
-    let (consumed_index, consumed_origin) = cargo
+    let consumed_index = cargo
         .entries
         .iter()
         .enumerate()
@@ -827,36 +829,82 @@ fn reject_closed_inline_ancestor(
                 .map(String::as_str)
                 .eq(consumed_field.iter().copied())
         })
-        .and_then(|(index, _)| {
-            cargo
-                .origins
-                .get(index)
-                .copied()
-                .map(|origin| (index, origin))
-        })
+        .map(|(index, _)| index)
         .ok_or_else(|| {
             AdapterInputError::new(format!(
                 "Cargo.toml is missing the {label} identity field {}",
                 consumed_field.join(".")
             ))
         })?;
-    let has_closed_inline_ancestor = cargo.entries.iter().enumerate().any(|(index, entry)| {
-        if !matches!(entry.value, CargoValue::Table) || index == consumed_index {
-            return false;
-        }
-        let Some(CargoEntryOrigin::Assignment(origin)) = cargo.origins.get(index).copied() else {
-            return false;
-        };
-        if consumed_origin == CargoEntryOrigin::Assignment(origin) {
-            return false;
-        }
+    if cargo.entries.iter().any(|entry| {
         let entry_path = entry.path.iter().map(String::as_str).collect::<Vec<_>>();
-        entry_path.len() < consumed_field.len() && consumed_field.starts_with(entry_path.as_slice())
-    });
-    if has_closed_inline_ancestor {
+        entry_path.len() > consumed_field.len() && entry_path.starts_with(consumed_field)
+    }) {
         return Err(AdapterInputError::new(format!(
-            "Cargo.toml {label} extends a closed inline table"
+            "Cargo.toml {label} scalar field has descendant keys"
         )));
+    }
+    for prefix_len in 1..consumed_field.len() {
+        let prefix = &consumed_field[..prefix_len];
+        let mut tables = cargo.inline_tables.iter().filter(|table| {
+            cargo.entries.get(table.marker_entry).is_some_and(|entry| {
+                entry
+                    .path
+                    .iter()
+                    .map(String::as_str)
+                    .eq(prefix.iter().copied())
+            })
+        });
+        let Some(table) = tables.next() else {
+            continue;
+        };
+        if tables.next().is_some() {
+            return Err(AdapterInputError::new(format!(
+                "Cargo.toml {label} has multiple inline definitions for {}",
+                prefix.join(".")
+            )));
+        }
+        let marker_valid = cargo
+            .entries
+            .get(table.marker_entry)
+            .zip(cargo.origins.get(table.marker_entry))
+            .is_some_and(|(entry, origin)| {
+                matches!(entry.value, CargoValue::Table)
+                    && entry
+                        .path
+                        .iter()
+                        .map(String::as_str)
+                        .eq(prefix.iter().copied())
+                    && matches!(origin, CargoEntryOrigin::Assignment(_))
+            });
+        if !marker_valid {
+            return Err(AdapterInputError::new(format!(
+                "Cargo.toml {label} has inconsistent inline table provenance"
+            )));
+        }
+        if cargo.headers.iter().any(|header| {
+            header
+                .path
+                .iter()
+                .map(String::as_str)
+                .eq(prefix.iter().copied())
+        }) {
+            return Err(AdapterInputError::new(format!(
+                "Cargo.toml {label} mixes an inline table with an explicit table"
+            )));
+        }
+        let interval = table.first_entry..table.end_entry;
+        let has_entry_outside_inline = cargo.entries.iter().enumerate().any(|(index, entry)| {
+            let entry_path = entry.path.iter().map(String::as_str).collect::<Vec<_>>();
+            entry_path.starts_with(prefix)
+                && index != table.marker_entry
+                && !interval.contains(&index)
+        });
+        if has_entry_outside_inline || !interval.contains(&consumed_index) {
+            return Err(AdapterInputError::new(format!(
+                "Cargo.toml {label} extends a closed inline table"
+            )));
+        }
     }
     Ok(())
 }
@@ -892,9 +940,13 @@ fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<ParsedCargo, Adapter
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|error| AdapterInputError::new(format!("{label} is not UTF-8: {error}")))?;
-    let (entries, headers, origins) = parse_cargo_toml(text).map_err(|error| {
+    let parsed = parse_cargo_toml(text).map_err(|error| {
         AdapterInputError::new(format!("{label}: line {}: {}", error.line, error.message))
     })?;
+    let entries = parsed.entries;
+    let headers = parsed.headers;
+    let origins = parsed.entry_origins;
+    let inline_tables = parsed.inline_tables;
     if entries.len() != origins.len() {
         return Err(AdapterInputError::new(format!(
             "{label} parser origin index is inconsistent"
@@ -904,6 +956,7 @@ fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<ParsedCargo, Adapter
         entries,
         headers,
         origins,
+        inline_tables,
     })
 }
 

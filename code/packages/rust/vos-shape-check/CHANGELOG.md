@@ -7,7 +7,7 @@ All notable changes to this package are documented here.
 ### Added (VOS-D171b)
 
 - TOML parsing can return source-order table-header kinds alongside the existing flattened entries. Cargo identity admission uses these headers to distinguish `[package]`/direct dependency tables from array-of-tables lookalikes while preserving the existing flattened parser API.
-- An additive origin-aware projection groups nested inline-table members with their defining assignment, allowing bound identity readers to reject later dotted-key extension without changing the legacy flattened APIs.
+- An additive origin-aware projection groups nested inline-table members with their defining assignment and records exact member intervals for each inline table. Bound identity readers can reject later dotted-key extension without changing the legacy flattened APIs.
 
 ### Fixed (VOS-D156)
 

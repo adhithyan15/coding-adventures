@@ -31,9 +31,11 @@ The TOML module keeps its original flattened `parse` interface. Consumers that
 must bind a particular Cargo table can use `parse_with_headers`, which also
 retains regular-table versus array-of-tables header syntax from the parsed AST.
 `parse_with_origins` adds a parallel origin vector that marks header entries or
-groups nested inline-table members by their defining key/value statement. This
-lets a consumer detect attempts to extend a closed inline table with a later
-dotted key while leaving the original flattened APIs unchanged.
+groups nested inline-table members by their defining key/value statement. It
+also returns entry intervals for each inline-table AST node, so consumers can
+distinguish members of a nested closed table from sibling dotted keys in the
+same outer assignment. These helpers leave the original flattened APIs
+unchanged.
 
 ## Where it fits
 

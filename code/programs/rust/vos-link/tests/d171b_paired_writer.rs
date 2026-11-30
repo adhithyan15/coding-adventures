@@ -293,6 +293,10 @@ fn paired_transition_uses_one_real_writer_publication() {
         b"package = {}\npackage.name = \"d171b-paired-fixture\"\npackage.version = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
         b"dependencies.d171b-paired-contract = {}\ndependencies.d171b-paired-contract.path = \"../d171b-paired-contract\"\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
         b"dependencies = { d171b-paired-contract = {} }\ndependencies.d171b-paired-contract.path = \"../d171b-paired-contract\"\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
+        b"dependencies = { d171b-paired-contract = {}, d171b-paired-contract.path = \"../d171b-paired-contract\" }\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
+        b"dependencies = { d171b-paired-contract.path = \"../d171b-paired-contract\", d171b-paired-contract = {} }\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
+        b"dependencies = { d171b-paired-contract = { path = \"../d171b-paired-contract\" }, d171b-paired-contract.extra = \"ignored\" }\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
+        b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\npath.extra = \"ignored\"\n".as_slice(),
     ]
     .into_iter()
     .enumerate()
