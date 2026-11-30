@@ -166,11 +166,13 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
                 )
             }
         )
-        env["EVENT_NAME"] = "workflow_dispatch"
-        # The workflow always wires this detector output into the gate. Keep
-        # ordinary harness cases explicit rather than inheriting a missing
-        # Actions value into a `set -u` shell.
-        env["PR_SHARDED"] = "false"
+        env.update(
+            EVENT_NAME="workflow_dispatch",
+            PR_SHARDED="false",
+            ADJ_CONSUMER_REQUIRED="false",
+            BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            CONSUMER_VALIDATION_RESULT="skipped",
+        )
         cases = [
             ("true", "success", True),
             ("false", "skipped", True),
@@ -203,10 +205,8 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
                     completed.stdout + completed.stderr,
                 )
 
-        # An adaptive partition requires a successful aggregate build even
-        # though the ordinary aggregate permits a skipped build. Exercise the
-        # selected branch against every result shape while keeping the neural
-        # framework gate itself in its valid optional state.
+        # Selected adaptive shards require a successful aggregate build, while
+        # the ordinary build result retains its historical success/skip rules.
         build_cases = (
             ("false", "success", True),
             ("false", "skipped", True),
@@ -240,6 +240,61 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
                     completed.stdout + completed.stderr,
                 )
 
+    @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash, available on CI")
+    def test_actual_rollup_requires_selected_metadata_consumers(self) -> None:
+        script = textwrap.dedent(self.rollup.split("        run: |\n", 1)[1])
+        env = os.environ.copy()
+        env.update(
+            {
+                name: "success"
+                for name in re.findall(
+                    r"^          ([A-Z_0-9]+_RESULT):", self.rollup, re.MULTILINE
+                )
+            }
+        )
+        env.update(
+            EVENT_NAME="workflow_dispatch",
+            NEURAL_FRAMEWORK_REQUIRED="false",
+            NEURAL_FRAMEWORK_RESULT="skipped",
+            PR_SHARDED="false",
+        )
+        cases = (
+            ("false", "false", "skipped", True),
+            ("true", "false", "success", True),
+            ("false", "true", "success", True),
+            ("true", "true", "success", True),
+            ("true", "false", "skipped", False),
+            ("false", "true", "failure", False),
+            ("false", "false", "success", False),
+            ("true", "true", "cancelled", False),
+            ("true", "false", "", False),
+            ("", "false", "skipped", False),
+            ("false", "malformed", "skipped", False),
+        )
+        for adj_required, conformance_required, consumer_result, accepted in cases:
+            with self.subTest(
+                adj=adj_required,
+                conformance=conformance_required,
+                result=consumer_result,
+            ):
+                env.update(
+                    ADJ_CONSUMER_REQUIRED=adj_required,
+                    BUILD_TOOL_CONFORMANCE_REQUIRED=conformance_required,
+                    CONSUMER_VALIDATION_RESULT=consumer_result,
+                )
+                completed = subprocess.run(
+                    [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    completed.returncode == 0,
+                    accepted,
+                    completed.stdout + completed.stderr,
+                )
 
 if __name__ == "__main__":
     unittest.main()
