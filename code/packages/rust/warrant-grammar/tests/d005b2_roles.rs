@@ -147,6 +147,7 @@ fn source_context_codegen_emits_the_role_wire_without_b1_activation() {
     assert!(generated.contains("const STATE_ROLE_BINDINGS_SHA256"));
     assert!(generated.contains("const STATE_ROLE_OPS"));
     assert!(generated.contains("state_role_observations"));
+    assert!(generated.contains("postcondition-unevaluable"));
     assert!(!generated.contains("operation_observations"));
 
     let mut mismatched_options = options.clone();
