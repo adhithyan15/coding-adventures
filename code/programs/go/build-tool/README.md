@@ -921,6 +921,16 @@ external `resolution-go-field-aware.json` fixture consumed by resolver tests.
 Selector tests pin the package and path inputs, keep unrelated Go packages out,
 and run the required roll-up against selected and unselected job outcomes.
 
+D203 corrects the resolver snapshot tests after a native Windows run exposed a
+spelling mismatch between the temporary fixture root and the guarded reader's
+physical path. Snapshot fixtures now canonicalize only the trusted `t.TempDir`
+root; deliberate aliases and package diagnostic paths remain as constructed.
+The mutation and alias-retarget callbacks are asserted before resolver results
+are inspected, and the filtered-run fixture also proves one selected read.
+Focused and full resolver tests plus `go vet ./internal/resolver` pass locally,
+including with `TMPDIR` set to a symlink. The new native run for this head is
+still pending; the previous Windows run's one-second test itself passed.
+
 ## How it fits in the stack
 
 This is a **program** (not a library). It uses the `directed-graph` package from `code/packages/go/directed-graph` for dependency graph operations (topological sort, independent groups, transitive dependents).
