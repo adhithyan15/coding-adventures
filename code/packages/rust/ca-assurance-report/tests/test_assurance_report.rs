@@ -15,7 +15,9 @@ use coding_adventures_ca_assurance_report::matrix::{
 };
 use coding_adventures_ca_assurance_report::Evidence;
 use coding_adventures_ca_assurance_report::registry::WeaknessRegistry;
-use coding_adventures_ca_assurance_report::report::AssuranceReport;
+use coding_adventures_ca_assurance_report::report::{
+    AssuranceReport, ExhaustiveEvidence, FuzzEvidence, ProofEvidence,
+};
 
 /// The real, checked-in evidence of `rust/ct-compare` (VER04h): the report is
 /// derived from it, never written by hand.
@@ -823,4 +825,94 @@ fn test_report_deserialization_failures() {
     assert!(AssuranceReport::from_json_str("{}").is_err());
     assert!(AssuranceReport::from_json_str(r#"{"package": "rust/foo"}"#).is_err());
     assert!(AssuranceReport::from_json_str(r#"{"package": "rust/foo", "capabilities": {}}"#).is_err());
+}
+
+#[test]
+fn typed_report_counts_reject_present_invalid_numbers_and_keep_legacy_defaults() {
+    let registry = WeaknessRegistry::embedded();
+    let mut report = generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    let claim = &mut report.claims[0];
+    claim.property.cases = 0;
+    claim.exhaustive = Some(ExhaustiveEvidence {
+        cases: 0,
+        status: "pass".into(),
+    });
+    claim.fuzz = Some(FuzzEvidence {
+        iterations: 0,
+        status: "pass".into(),
+    });
+    let mut remaining_by_layer = std::collections::BTreeMap::new();
+    remaining_by_layer.insert("test_count".into(), 0);
+    claim.proof = Some(ProofEvidence {
+        label: "proved".into(),
+        assumptions: vec![],
+        certificate: "".into(),
+        certificate_kind: "".into(),
+        stack: "host-rustc".into(),
+        rung: "R0".into(),
+        discharged: vec![],
+        remaining_by_layer,
+    });
+    let baseline = report.to_json_string();
+
+    fn replace_numeric_field(
+        json: &str,
+        object_key: &str,
+        field: &str,
+        replacement: &str,
+    ) -> String {
+        let object_marker = format!("\"{object_key}\": {{");
+        let object_start = json.find(&object_marker).expect("count object exists") + object_marker.len();
+        let field_marker = format!("\"{field}\": ");
+        let value_start = object_start
+            + json[object_start..].find(&field_marker).expect("count field exists")
+            + field_marker.len();
+        let value_end = value_start
+            + json[value_start..]
+                .find([',', '\n', '}'])
+                .expect("count value ends");
+        format!("{}{}{}", &json[..value_start], replacement, &json[value_end..])
+    }
+
+    let count_fields = [
+        ("property", "cases"),
+        ("exhaustive", "cases"),
+        ("fuzz", "iterations"),
+        ("remaining_by_layer", "test_count"),
+    ];
+
+    for (object, field) in count_fields {
+        for invalid in ["1.0000000000000001", "1e-999", "-1", "9007199254740993"] {
+            let json = replace_numeric_field(&baseline, object, field, invalid);
+            assert!(
+                AssuranceReport::from_json_str(&json).is_err(),
+                "present {object}.{field}={invalid} must fail instead of becoming zero or rounding"
+            );
+        }
+    }
+
+    for exact in ["9007199254740992", "9007199254740992.0", "9007199254740992e0"] {
+        let mut json = baseline.clone();
+        for (object, field) in count_fields {
+            json = replace_numeric_field(&json, object, field, exact);
+        }
+        let parsed = AssuranceReport::from_json_str(&json)
+            .unwrap_or_else(|error| panic!("exact count form {exact} must parse: {error}"));
+        assert_eq!(parsed.claims[0].property.cases, 1 << 53);
+        assert_eq!(parsed.claims[0].exhaustive.as_ref().unwrap().cases, 1 << 53);
+        assert_eq!(parsed.claims[0].fuzz.as_ref().unwrap().iterations, 1 << 53);
+        assert_eq!(
+            parsed.claims[0].proof.as_ref().unwrap().remaining_by_layer["test_count"],
+            1 << 53
+        );
+    }
+
+    let missing_optional_counts = baseline
+        .replace("\"cases\": 0,\n", "")
+        .replace("\"iterations\": 0,\n", "");
+    let legacy = AssuranceReport::from_json_str(&missing_optional_counts)
+        .expect("missing legacy property/exhaustive/fuzz counters still default to zero");
+    assert_eq!(legacy.claims[0].property.cases, 0);
+    assert_eq!(legacy.claims[0].exhaustive.as_ref().unwrap().cases, 0);
+    assert_eq!(legacy.claims[0].fuzz.as_ref().unwrap().iterations, 0);
 }

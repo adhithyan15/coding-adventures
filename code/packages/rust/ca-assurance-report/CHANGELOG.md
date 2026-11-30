@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **VOS-D168 exact JSON integer counts.** Retain numeric tokens when floating-point rounding would change their integer value, recover exact signed integers before applying evidence limits, and preserve retained tokens in both renderers. Fractions, underflow, and integers beyond the count ceiling cannot become accepted counts through rounding; ordinary floating-point metrics remain supported.
+- **VOS-D168 exact JSON integer counts.** Retain numeric tokens when floating-point rounding would change their integer value, recover exact signed integers before applying evidence limits, and preserve retained tokens in both renderers. Typed report fields reject present fractional, underflowed, negative, or oversized counters instead of substituting zero; absent optional legacy counters still default to zero. Ordinary floating-point metrics remain supported.
 
 - **VER-P048 missing cost-bound disposition.** A `407: applicable` profile row is accepted only when the current nonempty Warrant has operations without `steps` bounds. The reporter derives unapproved, evidence-empty CWE-400 and CWE-407 exemptions with typed ids and an exact missing-operation list; partial bounds cannot discharge CWE-400, and existing CWE-407 exclusions with gaps remain invalid. The verifier now compares every computed exemption field, not just its rationale.
 

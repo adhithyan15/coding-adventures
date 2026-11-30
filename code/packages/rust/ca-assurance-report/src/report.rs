@@ -532,10 +532,7 @@ impl AssuranceReport {
                 .and_then(|v| v.as_object())
                 .ok_or_else(|| ReportError::Validation("claim missing 'property'".into()))?;
 
-            let prop_cases = prop_obj
-                .get("cases")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0) as u64;
+            let prop_cases = report_count(prop_obj.get("cases"), "property.cases")?;
 
             let prop_status = prop_obj
                 .get("status")
@@ -548,16 +545,21 @@ impl AssuranceReport {
                 status: prop_status,
             };
 
-            let exhaustive = c_obj.get("exhaustive").and_then(|v| v.as_object()).map(|e| {
-                ExhaustiveEvidence {
-                    cases: e.get("cases").and_then(|v| v.as_i64()).unwrap_or(0) as u64,
+            let exhaustive = if let Some(e) = c_obj
+                .get("exhaustive")
+                .and_then(|v| v.as_object())
+            {
+                Some(ExhaustiveEvidence {
+                    cases: report_count(e.get("cases"), "exhaustive.cases")?,
                     status: e
                         .get("status")
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .to_string(),
-                }
-            });
+                })
+            } else {
+                None
+            };
             let evidence: Vec<String> = c_obj
                 .get("evidence")
                 .and_then(|v| v.as_array())
@@ -565,10 +567,7 @@ impl AssuranceReport {
                 .unwrap_or_default();
 
             let fuzz = if let Some(f_obj) = c_obj.get("fuzz").and_then(|v| v.as_object()) {
-                let iters = f_obj
-                    .get("iterations")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0) as u64;
+                let iters = report_count(f_obj.get("iterations"), "fuzz.iterations")?;
                 let status = f_obj
                     .get("status")
                     .and_then(|v| v.as_str())
@@ -607,9 +606,10 @@ impl AssuranceReport {
                     Some(m) => {
                         let mut out = BTreeMap::new();
                         for (k, v) in m {
-                            let n = v.as_i64().and_then(|n| u64::try_from(n).ok()).ok_or_else(|| {
-                                ReportError::Validation(format!("proof.remaining_by_layer.{k} must be a count"))
-                            })?;
+                            let n = report_count(
+                                Some(v),
+                                &format!("proof.remaining_by_layer.{k}"),
+                            )?;
                             out.insert(k.clone(), n);
                         }
                         out
@@ -761,6 +761,29 @@ impl AssuranceReport {
 
 /// Upper bound on the length of any id list in a report.
 pub const MAX_REPORT_LIST: usize = 4096;
+
+/// Largest count accepted from a JSON report: the exact-integer limit shared
+/// with evidence manifests and JavaScript-number consumers.
+const MAX_REPORT_COUNT: u64 = 1 << 53;
+
+/// Parse a present count exactly and keep the historical zero default only for
+/// absent optional legacy fields. A present but invalid count is a validation
+/// error, so fractions and rounded values cannot silently become zero.
+fn report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportError> {
+    let Some(value) = value else {
+        return Ok(0);
+    };
+    let count = value
+        .as_i64()
+        .and_then(|count| u64::try_from(count).ok())
+        .filter(|count| *count <= MAX_REPORT_COUNT)
+        .ok_or_else(|| {
+            ReportError::Validation(format!(
+                "{what} must be an integer between 0 and {MAX_REPORT_COUNT}"
+            ))
+        })?;
+    Ok(count)
+}
 
 fn strings(items: &[String]) -> JsonValue {
     JsonValue::Array(items.iter().map(|s| JsonValue::String(s.clone())).collect())
