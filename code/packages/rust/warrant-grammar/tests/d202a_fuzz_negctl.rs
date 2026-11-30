@@ -20,7 +20,9 @@ mod child;
 #[allow(dead_code)]
 mod runner;
 
+use std::io::Read;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use child::Scratch;
 use runner::{number, object_with_string, objects_in_array};
@@ -44,6 +46,7 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
 
     let scratch = Scratch::new(SUBJECT);
     let executable = std::env::current_exe().expect("integration-test executable");
+    let decision_started = Instant::now();
     let output = child::run(&executable, &scratch.src, &scratch.manifest, CHILD);
     assert_eq!(
         output.status.code(),
@@ -80,10 +83,35 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
     );
     assert!(counts.next().is_none());
 
-    let manifest = std::fs::read_to_string(&scratch.manifest).expect("real writer output exists");
     let metadata = std::fs::symlink_metadata(&scratch.manifest).expect("writer file metadata");
     assert!(metadata.file_type().is_file(), "manifest is a regular file");
     assert!(scratch.manifest.starts_with(&scratch.root));
+    const MAX_MANIFEST: u64 = 1024 * 1024;
+    assert!(
+        metadata.len() <= MAX_MANIFEST,
+        "manifest exceeds fixture cap"
+    );
+    let file = std::fs::File::open(&scratch.manifest).expect("real writer output exists");
+    let opened = file.metadata().expect("opened manifest metadata");
+    assert!(opened.file_type().is_file(), "opened manifest is regular");
+    assert!(
+        opened.len() <= MAX_MANIFEST,
+        "opened manifest exceeds fixture cap"
+    );
+    let mut manifest_bytes = Vec::new();
+    file.take(MAX_MANIFEST + 1)
+        .read_to_end(&mut manifest_bytes)
+        .expect("read bounded manifest");
+    assert!(
+        manifest_bytes.len() as u64 <= MAX_MANIFEST,
+        "manifest grew past fixture cap while reading"
+    );
+    assert_eq!(
+        manifest_bytes.len() as u64,
+        opened.len(),
+        "manifest length remained stable during bounded read"
+    );
+    let manifest = String::from_utf8(manifest_bytes).expect("manifest UTF-8");
     let framed = coding_adventures_test_bootstrap::manifest::source_tree_framing(&scratch.src)
         .expect("frame exact private source tree");
     let source_digest = coding_adventures_sha256::sha256_hex(&framed);
@@ -150,4 +178,8 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
             object_with_string(&tests, "id", &format!("warrant/d202a_fuzz/fuzz/{claim}"));
         assert_eq!(number(zero_row, "admitted"), 0, "{zero_row}");
     }
+    assert!(
+        decision_started.elapsed() <= Duration::from_secs(30),
+        "D202a child through manifest validation exceeded total decision bound"
+    );
 }

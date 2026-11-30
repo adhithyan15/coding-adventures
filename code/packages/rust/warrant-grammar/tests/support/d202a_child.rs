@@ -183,6 +183,7 @@ pub fn run(executable: &Path, source: &Path, manifest: &Path, marker: &str) -> C
         .env_remove("WARRANT_EVIDENCE_FAULT")
         .env_remove("WARRANT_EVIDENCE_FILTER")
         .env_remove("WARRANT_EVIDENCE_ATTACK")
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
