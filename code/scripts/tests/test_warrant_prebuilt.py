@@ -1,6 +1,7 @@
 """Adversarial and fixture tests for VOS-D174's bounded pilot helpers."""
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import pathlib
@@ -1354,6 +1355,7 @@ class WindowsJobCompletion(unittest.TestCase):
 
         class Process:
             def __init__(self):
+                self.pid = 99
                 self.stdout = Stream()
                 self.stderr = Stream()
                 self.returncode = None if unsignalled else 0
@@ -1484,8 +1486,122 @@ class WindowsJobCompletion(unittest.TestCase):
     def test_initial_live_descendant_refusal_stays_uncertain_after_cleanup(self):
         result, job, _process = self.run_windows_with_counts([(2, 1), (2, 0), (2, 0)])
         self.assertIn("total=2 active=1", result[3] or "")
+        self.assertIn("Job members=unavailable", result[3] or "")
         self.assertFalse(result[6])
         self.assertTrue(job.terminated)
+
+    def test_member_snapshot_checks_job_membership_before_identity_or_state(self):
+        class ProcessIds(ctypes.Structure):
+            _fields_ = [
+                ("assigned", ctypes.c_uint32),
+                ("listed", ctypes.c_uint32),
+                ("pids", ctypes.c_size_t * d174.MAX_JOB_DIAGNOSTIC_PIDS),
+            ]
+
+        calls = []
+
+        def query_job(_job, info_class, out, _size, returned):
+            self.assertEqual(info_class, 3)
+            record = ctypes.cast(out, ctypes.POINTER(ProcessIds)).contents
+            record.assigned = 2
+            record.listed = 2
+            record.pids[0] = 111
+            record.pids[1] = 222
+            ctypes.cast(returned, ctypes.POINTER(ctypes.c_uint32)).contents.value = (
+                ProcessIds.pids.offset + 2 * ctypes.sizeof(ctypes.c_size_t)
+            )
+            calls.append(("snapshot",))
+            return 1
+
+        def is_in_job(handle, _job, member):
+            calls.append(("member", handle))
+            ctypes.cast(member, ctypes.POINTER(ctypes.c_int)).contents.value = int(handle == 1222)
+            return 1
+
+        def query_image(handle, _flags, buffer, length):
+            calls.append(("image", handle))
+            value = "C:\\private\\worker.exe"
+            for index, char in enumerate(value):
+                buffer[index] = char
+            buffer[len(value)] = "\0"
+            ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32)).contents.value = len(value)
+            return 1
+
+        kernel = type(
+            "Kernel",
+            (),
+            {
+                "QueryInformationJobObject": mock.Mock(side_effect=query_job),
+                "OpenProcess": mock.Mock(side_effect=lambda _access, _inherit, pid: pid + 1000),
+                "IsProcessInJob": mock.Mock(side_effect=is_in_job),
+                "QueryFullProcessImageNameW": mock.Mock(side_effect=query_image),
+                "WaitForSingleObject": mock.Mock(
+                    side_effect=lambda handle, _timeout: (calls.append(("state", handle)) or 0)
+                ),
+                "CloseHandle": mock.Mock(
+                    side_effect=lambda handle: (calls.append(("close", handle)) or 1)
+                ),
+            },
+        )()
+        job = type("Job", (), {"_handle": 7, "_kernel32": kernel})()
+
+        report = d174._job_process_diagnostic(
+            job, root_pid=99, deadline=d174.time.monotonic() + 10
+        )
+
+        self.assertIn("root_pid=99; truncated=false", report)
+        self.assertIn("pid=111 member=no image=unavailable state=unavailable", report)
+        self.assertIn("pid=222 member=yes image=worker.exe state=signalled", report)
+        self.assertEqual(
+            [call for call in calls if call[0] in ("image", "state")],
+            [("image", 1222), ("state", 1222)],
+        )
+        self.assertEqual([call for call in calls if call[0] == "close"], [("close", 1111), ("close", 1222)])
+
+    def test_member_snapshot_is_fixed_cap_and_reports_truncation(self):
+        class ProcessIds(ctypes.Structure):
+            _fields_ = [
+                ("assigned", ctypes.c_uint32),
+                ("listed", ctypes.c_uint32),
+                ("pids", ctypes.c_size_t * d174.MAX_JOB_DIAGNOSTIC_PIDS),
+            ]
+
+        def query_job(_job, _info_class, out, _size, returned):
+            record = ctypes.cast(out, ctypes.POINTER(ProcessIds)).contents
+            record.assigned = d174.MAX_JOB_DIAGNOSTIC_PIDS + 1
+            record.listed = d174.MAX_JOB_DIAGNOSTIC_PIDS
+            for index in range(record.listed):
+                record.pids[index] = index + 1
+            ctypes.cast(returned, ctypes.POINTER(ctypes.c_uint32)).contents.value = ctypes.sizeof(
+                ProcessIds
+            )
+            return 1
+
+        kernel = type(
+            "Kernel",
+            (),
+            {
+                "QueryInformationJobObject": mock.Mock(side_effect=query_job),
+                "OpenProcess": mock.Mock(return_value=0),
+                "IsProcessInJob": mock.Mock(return_value=0),
+                "QueryFullProcessImageNameW": mock.Mock(return_value=0),
+                "WaitForSingleObject": mock.Mock(return_value=258),
+                "CloseHandle": mock.Mock(return_value=1),
+            },
+        )()
+        job = type("Job", (), {"_handle": 7, "_kernel32": kernel})()
+        report = d174._job_process_diagnostic(
+            job, root_pid=99, deadline=d174.time.monotonic() + 10
+        )
+        self.assertIn("truncated=true omitted=1", report)
+        self.assertEqual(kernel.OpenProcess.call_count, d174.MAX_JOB_DIAGNOSTIC_PIDS)
+
+    def test_member_snapshot_skips_native_query_after_deadline(self):
+        kernel = type("Kernel", (), {"QueryInformationJobObject": mock.Mock()})()
+        job = type("Job", (), {"_handle": 7, "_kernel32": kernel})()
+        report = d174._job_process_diagnostic(job, root_pid=99, deadline=d174.time.monotonic() - 1)
+        self.assertEqual(report, "Job members=omitted(deadline)")
+        kernel.QueryInformationJobObject.assert_not_called()
 
     def test_changed_settling_counts_stay_uncertain_after_cleanup(self):
         result, job, process = self.run_windows_with_counts(

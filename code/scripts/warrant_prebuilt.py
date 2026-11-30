@@ -60,6 +60,8 @@ MAX_INVENTORY_BYTES = 128 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_DIAGNOSTIC_BYTES = 128 * 1024 * 1024
 MAX_DIAGNOSTIC_FILES = 64
+MAX_JOB_DIAGNOSTIC_PIDS = 16
+MAX_JOB_DIAGNOSTIC_BASENAME = 128
 EXPECTED_ROWS = 73
 # SHA-256 of the ASCII IDs in the reviewed checked-in bitmap manifest, sorted
 # lexically and joined with LF plus one final LF. This closed pilot roster is
@@ -2394,6 +2396,210 @@ def _job_process_counts(job: Any) -> tuple[int, int]:
     return int(record.total_processes), int(record.active_processes)
 
 
+def _safe_process_basename(image_path: str) -> str | None:
+    """Return a short, printable basename without retaining its full path."""
+    tail = image_path.replace("/", "\\").rsplit("\\", 1)[-1]
+    if not tail:
+        return None
+    safe = "".join(ch if ch.isascii() and ch.isprintable() else "?" for ch in tail)
+    if not safe:
+        return None
+    if len(safe) > MAX_JOB_DIAGNOSTIC_BASENAME:
+        safe = safe[: MAX_JOB_DIAGNOSTIC_BASENAME - 3] + "..."
+    return safe
+
+
+def _job_process_diagnostic(job: Any, *, root_pid: int | None, deadline: float) -> str:
+    """Take one bounded, refusal-only PID snapshot from an already-owned Job.
+
+    This helper is deliberately best-effort. It does not wait for a process,
+    retry a query, retain an opened process handle, or affect the supervisor's
+    completion classification.
+    """
+    if time.monotonic() >= deadline:
+        return "Job members=omitted(deadline)"
+
+    class BasicProcessIdList(ctypes.Structure):
+        _fields_ = [
+            ("number_of_assigned_processes", ctypes.c_uint32),
+            ("number_of_process_ids_in_list", ctypes.c_uint32),
+            ("process_id_list", ctypes.c_size_t * MAX_JOB_DIAGNOSTIC_PIDS),
+        ]
+
+    kernel = getattr(job, "_kernel32", None)
+    if kernel is None:
+        return "Job members=unavailable"
+    try:
+        query = kernel.QueryInformationJobObject
+        query.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        query.restype = ctypes.c_int
+        record = BasicProcessIdList()
+        returned = ctypes.c_uint32(0)
+        if not query(
+            job._handle,
+            3,  # JobObjectBasicProcessIdList
+            ctypes.byref(record),
+            ctypes.sizeof(record),
+            ctypes.byref(returned),
+        ):
+            return "Job members=unavailable"
+        if time.monotonic() >= deadline:
+            return "Job members=omitted(deadline)"
+
+        assigned = int(record.number_of_assigned_processes)
+        listed = int(record.number_of_process_ids_in_list)
+        entry_offset = BasicProcessIdList.process_id_list.offset
+        required_size = entry_offset + listed * ctypes.sizeof(ctypes.c_size_t)
+        if (
+            listed > MAX_JOB_DIAGNOSTIC_PIDS
+            or assigned < listed
+            or required_size > ctypes.sizeof(record)
+            or returned.value < required_size
+            or returned.value > ctypes.sizeof(record)
+        ):
+            return "Job members=unavailable(malformed snapshot)"
+    except Exception:  # noqa: BLE001 - diagnostics cannot replace the refusal.
+        return "Job members=unavailable"
+
+    truncated = assigned > listed
+    omitted = assigned - listed if truncated else 0
+    try:
+        open_process = kernel.OpenProcess
+        open_process.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        open_process.restype = ctypes.c_void_p
+        in_job = kernel.IsProcessInJob
+        in_job.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_int),
+        ]
+        in_job.restype = ctypes.c_int
+        query_image = kernel.QueryFullProcessImageNameW
+        query_image.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_wchar),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        query_image.restype = ctypes.c_int
+        wait = kernel.WaitForSingleObject
+        wait.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        wait.restype = ctypes.c_uint32
+        close = kernel.CloseHandle
+        close.argtypes = [ctypes.c_void_p]
+        close.restype = ctypes.c_int
+    except Exception:  # noqa: BLE001 - a missing API is a bounded diagnostic failure.
+        return "Job members=unavailable"
+
+    members: list[str] = []
+    image_buffer = ctypes.create_unicode_buffer(32_768)
+    for index in range(listed):
+        if time.monotonic() >= deadline:
+            members.append("remaining=omitted(deadline)")
+            break
+        pid = int(record.process_id_list[index])
+        if pid <= 0 or pid > 0xFFFFFFFF:
+            members.append(f"pid={pid} member=unavailable")
+            continue
+        try:
+            handle = open_process(0x1000 | 0x00100000, False, pid)
+        except Exception:  # noqa: BLE001 - no native error text is emitted.
+            handle = None
+        if not handle:
+            members.append(f"pid={pid} member=unavailable")
+            continue
+
+        member_state = "unavailable"
+        basename_state = "unavailable"
+        process_state = "unavailable"
+        try:
+            if time.monotonic() >= deadline:
+                members.append(f"pid={pid} member=unavailable inspection=omitted(deadline)")
+                continue
+            belongs = ctypes.c_int(0)
+            try:
+                is_member = bool(in_job(handle, job._handle, ctypes.byref(belongs)))
+            except Exception:  # noqa: BLE001 - don't expose native query details.
+                members.append(f"pid={pid} member=unavailable")
+                continue
+            if time.monotonic() >= deadline:
+                members.append(f"pid={pid} member=unavailable inspection=omitted(deadline)")
+                continue
+            if not is_member:
+                members.append(f"pid={pid} member=unavailable")
+                continue
+            if not belongs.value:
+                # The PID may have raced out of the Job or been reused. Do
+                # not query or attach an unrelated process identity to it.
+                members.append(f"pid={pid} member=no image=unavailable state=unavailable")
+                continue
+            member_state = "yes"
+
+            if time.monotonic() >= deadline:
+                members.append(f"pid={pid} member=yes inspection=omitted(deadline)")
+                continue
+            image_length = ctypes.c_uint32(len(image_buffer))
+            try:
+                if query_image(handle, 0, image_buffer, ctypes.byref(image_length)) and (
+                    0 < image_length.value <= len(image_buffer)
+                ):
+                    basename = _safe_process_basename(image_buffer[: image_length.value])
+                    if basename is not None:
+                        basename_state = basename
+            except Exception:  # noqa: BLE001, S110 - omit identity on any query error.
+                pass
+
+            if time.monotonic() >= deadline:
+                basename_state = "unavailable"
+                members.append(
+                    f"pid={pid} member={member_state} image={basename_state} "
+                    "state=unavailable inspection=omitted(deadline)"
+                )
+                continue
+            try:
+                state_result = int(wait(handle, 0))
+                if state_result == 0:
+                    process_state = "signalled"
+                elif state_result == 258:
+                    process_state = "running"
+                if time.monotonic() >= deadline:
+                    process_state = "unavailable"
+                    members.append(
+                        f"pid={pid} member={member_state} image={basename_state} "
+                        "state=unavailable inspection=omitted(deadline)"
+                    )
+                    continue
+            except Exception:  # noqa: BLE001, S110 - omit state on any query error.
+                pass
+            members.append(
+                f"pid={pid} member={member_state} image={basename_state} "
+                f"state={process_state}"
+            )
+        finally:
+            try:
+                if not close(handle):
+                    members.append(f"pid={pid} diagnostic_handle_close=failed")
+            except Exception:  # noqa: BLE001 - do not disclose native details.
+                members.append(f"pid={pid} diagnostic_handle_close=failed")
+
+    if time.monotonic() >= deadline:
+        members.append("remaining=omitted(deadline)")
+    if root_pid is None:
+        root = "root_pid=unavailable"
+    else:
+        root = f"root_pid={int(root_pid)}"
+    truncation = f"truncated={'true' if truncated else 'false'}"
+    if truncated:
+        truncation += f" omitted={omitted}"
+    return f"{root}; {truncation}; Job member snapshot=[{' ; '.join(members)}]"
+
+
 def _job_active_count(job: Any) -> int:
     # Cleanup callers only need the live count; normal completion uses both
     # fields to distinguish an accounting lag for the sole owned process.
@@ -2484,6 +2690,21 @@ def _run_windows(
     root_handle_released = False
     completion_settled = False
     normal_eof_completed = False
+    diagnostic_requested = False
+    diagnostic: str | None = None
+
+    def refusal_diagnostic() -> str:
+        nonlocal diagnostic
+        if diagnostic is None:
+            try:
+                diagnostic = _job_process_diagnostic(
+                    job,
+                    root_pid=None if process is None else getattr(process, "pid", None),
+                    deadline=deadline,
+                )
+            except Exception:  # noqa: BLE001 - diagnostics cannot replace the refusal.
+                diagnostic = "Job members=unavailable"
+        return diagnostic
 
     def accounting_context() -> str:
         if completion.initial is None:
@@ -2576,12 +2797,16 @@ def _run_windows(
             # owned root signals, before pipe draining can hide a live child.
             process_code = poll_process()
             if process_code is not None and completion.initial is None:
+                diagnostic_requested = True
                 try:
                     total, active = _job_process_counts(job)
                     completion.observe_initial(total, active)
                 except BaseException:
                     completion_refused = True
                     cleanup_complete = False
+                    if cleanup_deadline is None:
+                        cleanup_deadline = time.monotonic() + 5.0
+                    refusal_diagnostic()
                     raise
                 code = process_code
             if completion.mode == "root-only-lag" and stdout_eof and stderr_eof:
@@ -2600,6 +2825,10 @@ def _run_windows(
                 except BaseException:
                     completion_refused = True
                     cleanup_complete = False
+                    diagnostic_requested = True
+                    if cleanup_deadline is None:
+                        cleanup_deadline = time.monotonic() + 5.0
+                    refusal_diagnostic()
                     raise
                 if settled:
                     if time.monotonic() >= deadline:
@@ -2710,6 +2939,8 @@ def _run_windows(
         if process is not None:
             cleanup_complete = False
             failure += f"; {accounting_context()}"
+        if diagnostic_requested and diagnostic is not None:
+            failure += f"; {diagnostic}"
         if cleanup_deadline is None:
             cleanup_deadline = time.monotonic() + 5.0
         try:

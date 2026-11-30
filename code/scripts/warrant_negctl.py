@@ -912,10 +912,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("negctl: NEGATIVE CONTROL FAILED for: {}".format(" ".join(rest)), file=out)
     for problem in problems:
         print(f"negctl:   - {problem}", file=out)
-    print(
-        f"negctl: exit status: {'none (not started)' if launch_error else code}",
-        file=out,
-    )
+    if parsed.exact_generated and launch_error is not None:
+        exit_status = "unavailable"
+    elif launch_error is not None:
+        exit_status = "none (not started)"
+    else:
+        exit_status = str(code)
+    print(f"negctl: exit status: {exit_status}", file=out)
     print("negctl: ---- captured stdout ----", file=out)
     print(_clip(stdout), file=out)
     print("negctl: ---- captured stderr ----", file=out)

@@ -121,11 +121,27 @@ class ExactGeneratedRunner(unittest.TestCase):
         child = [
             sys.executable,
             "-c",
-            "import sys; sys.stdout.buffer.write(b'x' * 4096); sys.stdout.flush()",
+            "import sys, time; sys.stdout.buffer.write(b'x' * 4096); sys.stdout.flush(); time.sleep(30)",
         ]
         result = negctl.run_command_bounded(child, 5, max_stream_bytes=128)
         self.assertTrue(result[5], result)
         self.assertTrue(result[6], result)
+
+    def test_exact_mode_does_not_claim_exit_status_after_spawn_failure(self):
+        with unittest.mock.patch.object(
+            negctl,
+            "run_command_bounded",
+            return_value=(-1, GOOD, b"", "supervisor lost reliable exit status", False, False, True, None),
+        ):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                status = negctl.main(
+                    ["--exact-generated", "--expect-failure-id", TARGET, "--", sys.executable, "-c", "pass"]
+                )
+        self.assertEqual(status, 1)
+        self.assertIn("negctl: exit status: unavailable", stdout.getvalue())
+        self.assertNotIn("none (not started)", stdout.getvalue())
+        self.assertIn("---- captured stdout ----", stdout.getvalue())
 
     def test_exact_mode_requires_expected_id(self):
         with self.assertRaises(SystemExit) as caught:
