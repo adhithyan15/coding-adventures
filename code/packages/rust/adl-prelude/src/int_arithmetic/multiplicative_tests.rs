@@ -106,6 +106,11 @@ fn pi(writer: &mut Writer, binder: &str, ty: Expr, body: Expr) -> Expr {
     writer.pi(BinderInfo::Default, name, ty, body)
 }
 
+fn lam(writer: &mut Writer, binder: &str, ty: Expr, body: Expr) -> Expr {
+    let name = writer.name(binder).unwrap();
+    writer.lam(BinderInfo::Default, name, ty, body)
+}
+
 fn eq(writer: &mut Writer, carrier: Expr, left: Expr, right: Expr) -> Expr {
     let level = writer.level_succ(Level::ZERO);
     let eq = writer.name("Eq").unwrap();
@@ -230,9 +235,18 @@ fn proof_side_with_expected_types(candidate: &[u8]) -> String {
     );
     for (source, ty) in expected {
         let actual = constant(&mut writer, source);
-        let check = writer
-            .name(&format!("Checks.{}", source.replace('.', "_")))
-            .unwrap();
+        let check_name = match source {
+            "Adl.Nat.mul" => "Checks.Nat.mul_function_type",
+            "Adl.Int.mul" => "Checks.Int.mul_function_type",
+            "Adl.Nat.mul_zero" => "Checks.Nat.mul_zero",
+            "Adl.Nat.mul_succ" => "Checks.Nat.mul_succ",
+            "Adl.Int.mul_ofNat_ofNat" => "Checks.Int.mul_ofNat_ofNat",
+            "Adl.Int.mul_ofNat_negSucc" => "Checks.Int.mul_ofNat_negSucc",
+            "Adl.Int.mul_negSucc_ofNat" => "Checks.Int.mul_negSucc_ofNat",
+            "Adl.Int.mul_negSucc_negSucc" => "Checks.Int.mul_negSucc_negSucc",
+            _ => unreachable!("expected declaration inventory is closed"),
+        };
+        let check = writer.name(check_name).unwrap();
         let (statement, proof) = match source {
             "Adl.Nat.mul" | "Adl.Int.mul" => {
                 let statement = eq(&mut writer, ty, actual, actual);
@@ -324,26 +338,23 @@ fn all_six_equations_and_two_signatures_match_independent_types() {
     let probe = proof_side_with_expected_types(generated.as_bytes());
     let checked = read_probe(generated.as_bytes(), probe.as_bytes())
         .expect("six equations and two signatures match independent types");
-    assert_eq!(checked.decls.len(), 8);
-    let actual: Vec<_> = checked.decls.iter().map(|d| d.name.to_string()).collect();
-    let mut sorted = actual.clone();
-    sorted.sort();
-    sorted.dedup();
-    assert_eq!(sorted.len(), 8);
-    assert_eq!(
-        actual,
-        [
-            "Checks.Adl_Nat_mul",
-            "Checks.Adl_Int_mul",
-            "Checks.Adl_Nat_mul_zero",
-            "Checks.Adl_Nat_mul_succ",
-            "Checks.Adl_Int_mul_ofNat_ofNat",
-            "Checks.Adl_Int_mul_ofNat_negSucc",
-            "Checks.Adl_Int_mul_negSucc_ofNat",
-            "Checks.Adl_Int_mul_negSucc_negSucc",
-        ]
-        .map(str::to_owned)
-    );
+    let expected = [
+        "Checks.Nat.mul_function_type",
+        "Checks.Int.mul_function_type",
+        "Checks.Nat.mul_zero",
+        "Checks.Nat.mul_succ",
+        "Checks.Int.mul_ofNat_ofNat",
+        "Checks.Int.mul_ofNat_negSucc",
+        "Checks.Int.mul_negSucc_ofNat",
+        "Checks.Int.mul_negSucc_negSucc",
+    ];
+    assert_eq!(checked.decls.len(), expected.len());
+    let actual: Vec<_> = checked.decls.iter().map(|d| d.name.clone()).collect();
+    assert_eq!(actual, expected.map(Name::from_dotted));
+    assert!(checked
+        .decls
+        .iter()
+        .all(|declaration| declaration.kind == lean_kernel::pif::Kind::Theorem));
 }
 
 #[test]
@@ -373,6 +384,7 @@ fn nat_and_signed_multiplication_ground_cases_reduce_by_reflexivity() {
     let five = successor(&mut writer, four);
     let six = successor(&mut writer, five);
     let p0 = writer.app(of_nat, zero);
+    let p1 = writer.app(of_nat, one);
     let p2 = writer.app(of_nat, two);
     let p3 = writer.app(of_nat, three);
     let p6 = writer.app(of_nat, six);
@@ -380,6 +392,7 @@ fn nat_and_signed_multiplication_ground_cases_reduce_by_reflexivity() {
     let n2 = writer.app(neg_succ, two);
     let n5 = writer.app(neg_succ, five);
     let neg_zero = writer.app(neg, p0);
+    let int_p1_p0 = writer.app_many(mul_int, &[p1, p0]);
     let int_0_n3 = writer.app_many(mul_int, &[p0, n2]);
     let int_n0_n3 = writer.app_many(mul_int, &[neg_zero, n2]);
     let int_n2_n3 = writer.app_many(mul_int, &[n1, n2]);
@@ -398,6 +411,8 @@ fn nat_and_signed_multiplication_ground_cases_reduce_by_reflexivity() {
             writer.app_many(mul_nat, &[zero, three]),
             zero,
         ),
+        ("int_one_zero", int, int_p1_p0, p0),
+        ("negative_zero_fact", int, neg_zero, p0),
         ("int_zero_negative", int, int_0_n3, p0),
         ("int_negative_zero", int, int_n0_n3, p0),
         ("int_negative_negative", int, int_n2_n3, p6),
@@ -443,9 +458,12 @@ fn false_nat_and_int_constructor_equations_are_rejected_as_type_mismatch() {
     let refl_name = writer.name("Eq.refl").unwrap();
     let refl = writer.constant(refl_name, &[refl_level]);
 
-    let nat_lhs = writer.app_many(nat_mul, &[one, zero]);
-    let nat_ty = eq(&mut writer, nat, nat_lhs, one);
+    let m = writer.var(0);
+    let nat_lhs = writer.app_many(nat_mul, &[m, zero]);
+    let nat_body = eq(&mut writer, nat, nat_lhs, one);
+    let nat_ty = pi(&mut writer, "m", nat, nat_body);
     let nat_proof = writer.app_many(refl, &[nat, one]);
+    let nat_proof = lam(&mut writer, "m", nat, nat_proof);
     let nat_name = writer.name("Checks.false_nat_mul_zero").unwrap();
     writer.theorem(nat_name, &[], nat_ty, nat_proof).unwrap();
     let nat_error = match read_probe(generated.as_bytes(), writer.to_text().as_bytes()) {
@@ -465,20 +483,28 @@ fn false_nat_and_int_constructor_equations_are_rejected_as_type_mismatch() {
         writer.import(&digest).unwrap();
     }
     let int = constant(&mut writer, "Int");
-    let zero = constant(&mut writer, "Nat.zero");
-    let one = successor(&mut writer, zero);
+    let nat = constant(&mut writer, "Nat");
     let int_mul = constant(&mut writer, "Adl.Int.mul");
+    let nat_mul = constant(&mut writer, "Adl.Nat.mul");
     let of_nat = constant(&mut writer, "Int.ofNat");
     let neg_succ = constant(&mut writer, "Int.negSucc");
     let refl_level = writer.level_succ(Level::ZERO);
     let refl_name = writer.name("Eq.refl").unwrap();
     let refl = writer.constant(refl_name, &[refl_level]);
-    let positive_one = writer.app(of_nat, one);
-    let negative_one = writer.app(neg_succ, zero);
-    let int_lhs = writer.app_many(int_mul, &[positive_one, negative_one]);
-    let int_rhs = positive_one;
-    let int_ty = eq(&mut writer, int, int_lhs, int_rhs);
+    let m = writer.var(1);
+    let n = writer.var(0);
+    let positive_m = writer.app(of_nat, m);
+    let negative_n = writer.app(neg_succ, n);
+    let int_lhs = writer.app_many(int_mul, &[positive_m, negative_n]);
+    let next_n = successor(&mut writer, n);
+    let product = writer.app_many(nat_mul, &[m, next_n]);
+    let int_rhs = writer.app(of_nat, product);
+    let int_body = eq(&mut writer, int, int_lhs, int_rhs);
+    let int_body = pi(&mut writer, "n", nat, int_body);
+    let int_ty = pi(&mut writer, "m", nat, int_body);
     let int_proof = writer.app_many(refl, &[int, int_rhs]);
+    let int_proof = lam(&mut writer, "n", nat, int_proof);
+    let int_proof = lam(&mut writer, "m", nat, int_proof);
     let int_name = writer.name("Checks.false_int_mixed_mul").unwrap();
     writer.theorem(int_name, &[], int_ty, int_proof).unwrap();
     let int_error = match read_probe(generated.as_bytes(), writer.to_text().as_bytes()) {
