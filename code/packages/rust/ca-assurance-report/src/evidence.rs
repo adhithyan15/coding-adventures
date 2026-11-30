@@ -2481,12 +2481,14 @@ pub fn derive_claims(ev: &Evidence) -> Result<Vec<ClaimEvidence>, EvidenceError>
         // Checked: a hostile manifest must not wrap the totals (audit N3).
         let sum = |kind: &str, f: fn(&TestEntry) -> u64| -> Result<u64, EvidenceError> {
             ev.entries(kind, &op.name).try_fold(0u64, |acc, t| {
-                acc.checked_add(f(t)).ok_or_else(|| {
-                    EvidenceError(format!(
-                        "{kind} counts for operation `{}` overflow",
-                        op.name
-                    ))
-                })
+                acc.checked_add(f(t))
+                    .filter(|total| *total <= MAX_COUNT)
+                    .ok_or_else(|| {
+                        EvidenceError(format!(
+                        "{kind} counts for operation `{}` overflow the exact count limit",
+                            op.name
+                        ))
+                    })
             })
         };
         let weakest = obligations

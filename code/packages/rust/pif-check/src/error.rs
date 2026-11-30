@@ -51,8 +51,6 @@ pub enum CheckError {
     RoleOrder { index: usize },
     /// A role that may appear once appears twice (prelude, model, axioms, claim).
     DuplicateRole { index: usize },
-    /// The control files recognize `proof`, but this gate version does not load proof-side files.
-    ProofSideUnsupported { index: usize },
     /// E4: a base-chain file is not on the gate's allow-list.
     NotAllowListed { index: usize, digest: String },
     /// E1: the chain file's base disagrees with the sign-off's base chain.
@@ -77,7 +75,7 @@ pub enum CheckError {
     BadGoalsList { line: usize, why: &'static str },
     /// A claim id occurs twice in the goals list (G3).
     DuplicateListedGoal(String),
-    /// A `goal` record in a base file: models and preludes hold definitions only (VER32 9.2).
+    /// A `goal` record appears outside a claim file (VER32 9.2).
     GoalInBaseFile { index: usize },
     /// G4: the digest in the `goal` record is not the digest the gate computed.
     GoalDigestMismatch {
@@ -103,8 +101,7 @@ pub enum CheckError {
     SignedGoalMissing(String),
     /// The sign-off's aggregate (PIF-020) is not the aggregate computed.
     AggregateMismatch { expected: String, actual: String },
-    /// R-GOL-4, checked again by the gate from the stored goal term: the claim file declares
-    /// a constant that occurs in a goal.
+    /// R-GOL-4: a proof-side or claim file declares a constant that occurs in a goal.
     GoalConstantRedeclared(String),
     // ---- footprints ----------------------------------------------------------------------
     /// A constant in a term has no declaration in the environment (the walk cannot be sound).
@@ -139,7 +136,6 @@ impl CheckError {
             CheckError::ClaimNotLast => "ClaimNotLast",
             CheckError::RoleOrder { .. } => "RoleOrder",
             CheckError::DuplicateRole { .. } => "DuplicateRole",
-            CheckError::ProofSideUnsupported { .. } => "ProofSideUnsupported",
             CheckError::NotAllowListed { .. } => "NotAllowListed",
             CheckError::SignoffChainMismatch => "SignoffChainMismatch",
             CheckError::Unvetted => "Unvetted",
@@ -197,9 +193,6 @@ impl CheckError {
             }
             CheckError::RoleOrder { index } => format!("file {index} is out of role order"),
             CheckError::DuplicateRole { index } => format!("file {index} repeats a once-only role"),
-            CheckError::ProofSideUnsupported { index } => format!(
-                "file {index} has the proof role, whose loading is not implemented by this gate version"
-            ),
             CheckError::NotAllowListed { index, digest } => {
                 format!("base file {index} ({digest}) is not on the allow-list")
             }
@@ -224,7 +217,7 @@ impl CheckError {
                 format!("claim {c} occurs twice in the goals list")
             }
             CheckError::GoalInBaseFile { index } => {
-                format!("base file {index} holds a goal record")
+                format!("non-claim file {index} holds a goal record")
             }
             CheckError::GoalDigestMismatch {
                 claim,
@@ -264,7 +257,7 @@ impl CheckError {
                 format!("{subject}: printer check failed: {why}")
             }
             CheckError::GoalConstantRedeclared(n) => {
-                format!("the claim file declares {n}, which occurs in a goal")
+                format!("a proof-side or claim file declares {n}, which occurs in a goal")
             }
         }
     }

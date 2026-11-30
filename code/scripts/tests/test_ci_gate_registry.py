@@ -56,6 +56,12 @@ class CIGateRegistryTests(unittest.TestCase):
 
     # -- registry shape ----------------------------------------------------
 
+    def test_kiln_reusable_workflow_is_an_exact_kiln_owned_input(self) -> None:
+        path = ".github/workflows/kiln-sandbox.yml"
+        owners = [gate_id for gate_id, gate in self.gates.items() if path in gate.get("paths", [])]
+        self.assertEqual(owners, ["kiln-sandbox"])
+        self.assertNotIn("**", self.gates["kiln-sandbox"]["paths"])
+
     def test_schema_version_is_current(self) -> None:
         self.assertEqual(self.registry["schema_version"], 1)
 

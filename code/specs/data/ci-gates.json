@@ -627,7 +627,8 @@
         "code/packages/go/state-machine/**",
         "code/packages/go/directed-graph/**",
         "code/grammars/strace/**",
-        "code/scripts/tests/test_assert_kiln_sandbox_tests.py"
+        "code/scripts/tests/test_assert_kiln_sandbox_tests.py",
+        ".github/workflows/kiln-sandbox.yml"
       ]
     }
   }

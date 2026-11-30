@@ -635,7 +635,7 @@ fn decision_diff_authenticates_the_rerun_before_comparing() {
     is_usage(&r, "not a verify file");
     let committed_file = committed_path().to_string_lossy().into_owned();
     let (r, _, _) = dd(&committed_file, &committed_file);
-    is_usage(&r, "not a verify file");
+    is_usage(&r, "run 45486250172 is superseded unsigned");
 
     // A mode `record` file, joined or not, is not a verification either.
     let mut as_record = good.clone();
