@@ -7,25 +7,11 @@ mod harness {
     }
     include!("generated/b1_list_evidence.rs");
 
-    /// Test-only adapter computes the same framed source digest the generated
-    /// main path uses, then delegates bytes unchanged to the real writer.
-    pub fn write_manifest_for_source(outcomes: &[Outcome], src_dir: &std::path::Path) {
-        let framed = manifest::source_tree_framing(src_dir).expect("frame prepared fixture source");
-        let digest = sha256_hex(&framed);
-        let mut stored = lock_or_recover(&SOURCE_SHA256);
-        assert!(
-            stored.is_empty(),
-            "source pin is initialized once per harness process"
-        );
+    /// Install the prepared package's source digest before the mixed suite
+    /// ticket is created.
+    pub fn set_fixture_source_digest(digest: &str) {
         assert!(!digest.is_empty(), "the source tree has a framed digest");
-        *stored = digest.clone();
-        drop(stored);
-        let output = std::env::var_os("WARRANT_EVIDENCE_OUT").expect("writer output is set");
-        write_manifest_for(outcomes);
-        let written =
-            std::fs::read_to_string(output).expect("real generated writer emitted the manifest");
-        assert!(written.contains(&format!("\"source_sha256\": \"{digest}\"")));
-        assert!(written.contains(&format!("\"spec_sha256\": \"{SPEC_SHA256}\"")));
+        mixed_set_source_digest_for_next_suite(digest);
     }
 }
 
@@ -39,12 +25,13 @@ use runner::{number, object_with_string, objects_in_array, operation, run_suite}
 #[test]
 fn list_heap_post_and_limit_monitors_compose() {
     let run = run_suite(
-        harness::build_suite(Fault::None),
         "b1_list",
         include_str!("fixtures/b1_list.warrant"),
         include_str!("fixtures/b1_list.bindings"),
         include_bytes!("support/b1_list_subject.rs"),
-        harness::write_manifest_for_source,
+        harness::set_fixture_source_digest,
+        || harness::build_suite(Fault::None),
+        harness::write_manifest_for,
     );
     assert!(
         !run.manifest.is_empty(),

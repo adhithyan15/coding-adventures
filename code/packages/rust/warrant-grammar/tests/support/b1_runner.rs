@@ -2,7 +2,7 @@
 //! harnesses each install one process-global observer allocator, so each
 //! including test target contains one harness and one runner.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use coding_adventures_test_bootstrap::run::{Options, Outcome, Suite, Summary};
 
@@ -25,12 +25,13 @@ fn manifest_path(module: &str) -> PathBuf {
 /// Run one generated suite. The writer is called only for the fault-free
 /// accepted artifact; a deliberate fault run intentionally leaves no manifest.
 pub fn run_suite(
-    suite: Suite,
     module: &str,
     spec: &str,
     bindings: &str,
     subject_source: &[u8],
-    write_manifest: impl FnOnce(&[Outcome], &Path),
+    set_source_digest: impl FnOnce(&str),
+    build_suite: impl FnOnce() -> Suite,
+    write_manifest: impl FnOnce(&[Outcome]),
 ) -> Run {
     let package_dir = prepare_fixture_package(module, spec, bindings, subject_source);
     let path = package_dir.join("evidence/test-manifest.json");
@@ -42,14 +43,29 @@ pub fn run_suite(
     std::env::remove_var("WARRANT_EVIDENCE_ATTACK");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
 
+    let src_dir = package_dir.join("src");
+    let framed = coding_adventures_test_bootstrap::manifest::source_tree_framing(&src_dir)
+        .expect("frame fixture source before suite construction");
+    let source_sha256 = coding_adventures_sha256::sha256_hex(&framed);
+    assert!(
+        !source_sha256.is_empty(),
+        "the source tree has a framed digest"
+    );
+    set_source_digest(&source_sha256);
+
+    // Ticket creation happens only after the owner-specific digest is installed.
+    let suite = build_suite();
     let mut tap = Vec::new();
     let (summary, outcomes) = suite
         .run_recorded(&Options::default(), &mut tap)
         .expect("generated suite runs");
     std::env::set_var("WARRANT_EVIDENCE_OUT", &path);
-    write_manifest(&outcomes, &package_dir.join("src"));
+    write_manifest(&outcomes);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let manifest = std::fs::read_to_string(&path).expect("writer produced the real manifest");
+    assert!(manifest.contains(&format!("\"source_sha256\": \"{source_sha256}\"")));
+    let spec_sha256 = coding_adventures_sha256::sha256_hex(spec.as_bytes());
+    assert!(manifest.contains(&format!("\"spec_sha256\": \"{spec_sha256}\"")));
     Run {
         summary,
         outcomes,
