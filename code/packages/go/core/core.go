@@ -640,6 +640,16 @@ func (c *Core) hazardCallback(stages []*cpupipeline.PipelineToken) cpupipeline.H
 	case hazarddetection.ActionFlush:
 		response.Action = cpupipeline.HazardFlush
 		response.FlushCount = result.FlushCount
+		// The generic control-hazard detector has no topology information and
+		// reports the classic two front-end slots. A Core knows the configured
+		// stage order, so when its first EX stage resolves a mispredicted branch,
+		// flush every earlier younger slot. This preserves the classic two-slot
+		// behavior while covering deeper single-issue front ends (for example an
+		// IF/IFBUF/ID/EX topology). The generic Pipeline still honors explicit
+		// caller-supplied flush counts unchanged.
+		if exTok != nil && exTok.IsBranch && exStageIndex > 0 {
+			response.FlushCount = exStageIndex
+		}
 		if exTok != nil && exTok.IsBranch {
 			if exTok.BranchTaken {
 				response.RedirectPC = exTok.BranchTarget

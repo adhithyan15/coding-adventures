@@ -249,3 +249,154 @@ See [HWEB33](../../../specs/HWEB33-http10-request-line-go.md) and its Python
 reference [HWEB08](../../../specs/HWEB08-http10-request-line.md). This API
 consumes one line only. Headers, bodies, responses, sockets, and URI
 normalization remain outside its scope.
+
+`ParseHTTP10StatusLine` and `EncodeHTTP10StatusLine` implement HWEB34's strict
+HTTP/1.0 status-line slice. The entire line is exactly
+`HTTP/1.0 SP 3DIGIT SP reason CRLF`. The status must be between 100 and 599,
+inclusive. The second space is required even for an empty reason. Reason
+bytes may be HT or `0x20` through `0xff` except DEL and are preserved without
+UTF-8 decoding.
+
+The parser returns an `HTTP10StatusLine` whose `Reason` string owns the
+original bytes independently of the input slice. Encoding returns a fresh
+byte slice. Both operations reject malformed or out-of-profile values with
+`ErrInvalidHTTP10StatusLine`, which callers can check with `errors.Is`.
+Statuses are parsed as numbers only. HWEB34 does not interpret them or parse
+headers and response bodies.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	// HWEB00 sees this same line as an opaque HTTP/0.9 body.
+	wire := []byte("HTTP/1.0 200 OK\r\n")
+	body, err := historicalweb.DecodeHTTP09Response(wire)
+	if err != nil || body != "HTTP/1.0 200 OK\r\n" {
+		panic("unexpected HTTP/0.9 response body")
+	}
+
+	status, err := historicalweb.ParseHTTP10StatusLine(wire)
+	if err != nil || status != (historicalweb.HTTP10StatusLine{StatusCode: 200, Reason: "OK"}) {
+		panic("unexpected HTTP/1.0 status line")
+	}
+	encoded, err := historicalweb.EncodeHTTP10StatusLine(status.StatusCode, status.Reason)
+	if err != nil || string(encoded) != string(wire) {
+		panic("status-line round trip changed the wire")
+	}
+
+	// The separator remains mandatory when the reason is empty.
+	empty, err := historicalweb.ParseHTTP10StatusLine([]byte("HTTP/1.0 204 \r\n"))
+	if err != nil || empty.Reason != "" {
+		panic("expected an empty reason phrase")
+	}
+	if _, err := historicalweb.ParseHTTP10StatusLine([]byte("HTTP/1.0 204\r\n")); !errors.Is(err, historicalweb.ErrInvalidHTTP10StatusLine) {
+		panic("expected the status/reason separator")
+	}
+
+	// High reason octets are preserved as bytes inside the Go string.
+	raw := []byte("HTTP/1.0 200 OK\xff\r\n")
+	parsed, err := historicalweb.ParseHTTP10StatusLine(raw)
+	if err != nil || parsed.Reason != string([]byte{'O', 'K', 0xff}) {
+		panic("reason bytes were changed")
+	}
+	fmt.Printf("HTTP/0.9 body: %q\n", body)
+	fmt.Printf("HTTP/1.0 status: %d reason=%q\n", status.StatusCode, status.Reason)
+	fmt.Printf("empty reason: %q\n", empty.Reason)
+}
+```
+
+Save as `/tmp/hweb34-example.go` and run from this package directory with
+`GOTOOLCHAIN=local go run /tmp/hweb34-example.go`. Expected output:
+
+```text
+HTTP/0.9 body: "HTTP/1.0 200 OK\r\n"
+HTTP/1.0 status: 200 reason="OK"
+empty reason: ""
+```
+
+HWEB34 follows [RFC 1945 §§2.2 and 6.1–6.1.1](https://www.rfc-editor.org/rfc/rfc1945)
+with the deliberate 100–599 teaching range and exact single-space grammar.
+The shared vectors are
+[historical-web-http10-status-line-v1](../../../specs/fixtures/historical-web-http10-status-line-v1/vectors.json).
+See [HWEB34](../../../specs/HWEB34-http10-status-line-go.md), its Python
+reference [HWEB23](../../../specs/HWEB23-http10-status-line.md), and the
+earlier [HTTP/0.9 contract](../../../specs/HWEB00-historical-web.md). This
+API consumes one status line only. Headers, body framing, sockets, and
+status-code meaning remain outside its scope.
+
+## HWEB35 HTTP/1.0 header field line
+
+`ParseHTTP10HeaderFieldLine` implements HWEB35's one-line HTTP/1.0 field
+profile. The first colon separates a nonempty ASCII token name from the value.
+The exact terminal CRLF is required. The first value byte immediately follows
+the colon, so `X:word\r\n` has value `word`, while the leading space in
+`X: word\r\n` belongs to the value. Original name case is retained. Values
+are opaque bytes represented in Go strings, including HT, high octets, extra
+colons, and trailing whitespace. No UTF-8 decoding or trimming occurs.
+
+Returned name and value strings own their bytes independently of the caller's
+mutable input. The parser does not modify that slice. A malformed line returns
+the zero `HTTP10HeaderFieldLine` and `ErrInvalidHTTP10HeaderFieldLine`, which
+can be checked with `errors.Is`. HWEB35 has no encoder and does not interpret
+or compare field names, fold lines, combine fields, or parse header blocks.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	wire := []byte("X-Trace: one:two\t \xff\r\n")
+	field, err := historicalweb.ParseHTTP10HeaderFieldLine(wire)
+	if err != nil {
+		panic(err)
+	}
+	if field.Name != "X-Trace" || field.Value != string([]byte{' ', 'o', 'n', 'e', ':', 't', 'w', 'o', '\t', ' ', 0xff}) {
+		panic("field bytes changed")
+	}
+
+	// Mutating the input cannot change the detached result strings.
+	for index := range wire {
+		wire[index] = 0
+	}
+	if field.Name != "X-Trace" || field.Value[len(field.Value)-1] != 0xff {
+		panic("parsed fields alias the caller's wire slice")
+	}
+
+	empty, err := historicalweb.ParseHTTP10HeaderFieldLine([]byte("X:\r\n"))
+	if err != nil || empty.Name != "X" || empty.Value != "" {
+		panic("expected an empty field value")
+	}
+	if _, err := historicalweb.ParseHTTP10HeaderFieldLine([]byte("X:word\n")); !errors.Is(err, historicalweb.ErrInvalidHTTP10HeaderFieldLine) {
+		panic("expected the exact CRLF terminator")
+	}
+	fmt.Printf("name=%q value=%q\n", field.Name, field.Value)
+	fmt.Printf("empty value=%q\n", empty.Value)
+}
+```
+
+Save as `/tmp/hweb35-example.go` and run from this package directory with
+`GOTOOLCHAIN=local go run /tmp/hweb35-example.go`. Expected output:
+
+```text
+name="X-Trace" value=" one:two\t \xff"
+empty value=""
+```
+
+The profile follows [RFC 1945 §§2.2 and 4.2](https://www.rfc-editor.org/rfc/rfc1945)
+for token and field-value octets. Its canonical shared vectors are
+[historical-web-http10-header-field-line-v1](../../../specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json),
+which are also used by the Python reference [HWEB29](../../../specs/HWEB29-http10-header-field-line.md).
+HWEB34 provides the shared byte predicate. HWEB35 parses one field line only.
