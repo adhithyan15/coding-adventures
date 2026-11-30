@@ -14,8 +14,21 @@ func snapshotPackage(root, rel, name, language string) discovery.Package {
 	return discovery.Package{Name: name, Path: filepath.Join(root, filepath.FromSlash(rel)), Language: language}
 }
 
+// makeCanonicalSnapshotFixture canonicalizes only the trusted t.TempDir root
+// used to create resolver fixtures. Individual package paths and deliberate
+// symlink aliases remain untouched so logical-path behavior stays covered.
+func makeCanonicalSnapshotFixture(t *testing.T, tree map[string]string) string {
+	t.Helper()
+	root := makeFixture(t, tree)
+	canonical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("canonicalize trusted snapshot fixture root: %v", err)
+	}
+	return canonical
+}
+
 func TestResolveWithTestTriggersAdmitsBeforeGraphAndLanguageNames(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"subject/Cargo.toml":  "[package]\nname = \"subject\"\n[dev-dependencies]\ncompiler = { path = \"../compiler\", features = [\n" + strings.Repeat("\"x\",\n", maxCargoEntryLines+1) + "] }\n",
 		"compiler/Cargo.toml": "[package]\nname = \"compiler\"\n",
 		"compiler/BUILD":      "",
@@ -41,7 +54,7 @@ func TestResolveWithTestTriggersAdmitsBeforeGraphAndLanguageNames(t *testing.T) 
 }
 
 func TestSelectedCargoRefusalsUseCallerOrder(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"first/Cargo.toml":  "[package]\nname = \"first\"\n[dev-dependencies]\n[[dev-dependencies]]\n",
 		"second/Cargo.toml": "[package]\nname = \"second\"\n[dev-dependencies]\nsecond = { workspace = true }\n",
 	})
@@ -63,7 +76,7 @@ func TestSelectedCargoRefusalsUseCallerOrder(t *testing.T) {
 }
 
 func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"app/Cargo.toml": "[package]\nname = \"app\"\n[dependencies]\nold = { package = \"shared-old\", path = \"../shared\" }\n" +
 			"[dev-dependencies]\nshared = { path = \"../shared\" }\n",
 		"shared/Cargo.toml": "[package]\nname = \"shared-old\"\n[dependencies]\nleaf = { path = \"../leaf\" }\n",
@@ -76,11 +89,13 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 	}
 	sharedManifest := filepath.Join(root, "shared", "Cargo.toml")
 	var firstReads = make(map[string]int)
+	mutationCalls := 0
 	readFirst := func(path string) ([]byte, bool, error) {
 		key := filepath.Clean(path)
 		firstReads[key]++
 		data, found, err := readCargoManifestBytes(path)
 		if err == nil && found && key == filepath.Clean(sharedManifest) {
+			mutationCalls++
 			// Change the file after the guarded read. Every role in this resolver
 			// call must still use the captured package name, link and trigger data.
 			changed := "[package]\nname = \"shared-new\"\n"
@@ -107,6 +122,9 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 			t.Fatalf("first invocation read %s %d times, want exactly once; reads=%v", manifest, firstReads[manifest], firstReads)
 		}
 	}
+	if mutationCalls != 1 {
+		t.Fatalf("post-capture mutation callback ran %d times, want exactly once", mutationCalls)
+	}
 
 	var secondReads = make(map[string]int)
 	readSecond := func(path string) ([]byte, bool, error) {
@@ -129,7 +147,7 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 }
 
 func TestSelectedRootAndClosureKeepDifferentCargoRoles(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"root/Cargo.toml": "[package]\nname = \"root\"\n[dependencies.lib]\npath = \"../lib\"\n",
 		"app/Cargo.toml":  "[package]\nname = \"app\"\n[dev-dependencies]\nroot = { path = \"../root\" }\n",
 		"lib/Cargo.toml":  "[package]\nname = \"lib\"\n",
@@ -147,7 +165,7 @@ func TestSelectedRootAndClosureKeepDifferentCargoRoles(t *testing.T) {
 }
 
 func TestFilteredRunIgnoresInvalidKnownOnlyTriggerManifest(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"selected/Cargo.toml": "[package]\nname = \"selected\"\n",
 		"known/Cargo.toml":    "[package]\nname = \"known\"\n[[dev-dependencies]]\nignored = { path = \"../missing\" }\n",
 	})
@@ -161,15 +179,23 @@ func TestFilteredRunIgnoresInvalidKnownOnlyTriggerManifest(t *testing.T) {
 	if _, _, err := resolveWithTestTriggersAgainst([]discovery.Package{selected}, []discovery.Package{selected, known}, read); err != nil {
 		t.Fatalf("unselected known-only trigger table vetoed filtered run: %v", err)
 	}
+	selectedManifest := filepath.Clean(filepath.Join(selected.Path, "Cargo.toml"))
+	selectedReads := 0
 	for _, path := range reads {
+		if filepath.Clean(path) == selectedManifest {
+			selectedReads++
+		}
 		if path == filepath.Clean(filepath.Join(known.Path, "Cargo.toml")) {
 			t.Fatal("filtered run read a known-only package's trigger manifest")
 		}
 	}
+	if selectedReads != 1 {
+		t.Fatalf("filtered run read selected package manifest %d times, want exactly once; reads=%v", selectedReads, reads)
+	}
 }
 
 func TestCargoSnapshotMissingRootVersusReachedLinkedManifest(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"empty/BUILD":    "",
 		"app/Cargo.toml": "[package]\nname = \"app\"\n[dev-dependencies]\nmissing = { path = \"../missing\" }\n",
 		"missing/BUILD":  "",
@@ -187,7 +213,7 @@ func TestCargoSnapshotMissingRootVersusReachedLinkedManifest(t *testing.T) {
 }
 
 func TestMosaicCollisionPrecedesSelectedCargoRefusal(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"rust/subject/Cargo.toml":      "[package]\nname = \"subject\"\n[dev-dependencies]\nnot-a-key = { workspace = true }\n",
 		"mosaic/a/mosaic-package.toml": "[package]\nname = \"duplicate\"\n",
 		"mosaic/b/mosaic-package.toml": "[package]\nname = \"duplicate\"\n",
@@ -215,7 +241,7 @@ func TestOnePhysicalManifestKeepsEachSelectedLanguageRole(t *testing.T) {
 	for _, order := range [][]string{{"rust", "mosaic"}, {"mosaic", "rust"}} {
 		name := strings.Join(order, "-then-")
 		t.Run(name, func(t *testing.T) {
-			root := makeFixture(t, map[string]string{
+			root := makeCanonicalSnapshotFixture(t, map[string]string{
 				".git/HEAD":                  "ref: refs/heads/main\n",
 				"shared/Cargo.toml":          "[package]\nname = \"shared\"\n[dependencies]\nlib = { path = \"../lib\" }\n",
 				"lib/Cargo.toml":             "[package]\nname = \"lib\"\n",
@@ -255,7 +281,7 @@ func TestOnePhysicalManifestDefersSecondaryRoleRefusalInCallerOrder(t *testing.T
 	for _, order := range [][]string{{"rust", "mosaic"}, {"mosaic", "rust"}} {
 		name := strings.Join(order, "-then-")
 		t.Run(name, func(t *testing.T) {
-			root := makeFixture(t, map[string]string{
+			root := makeCanonicalSnapshotFixture(t, map[string]string{
 				".git/HEAD":         "ref: refs/heads/main\n",
 				"shared/Cargo.toml": "[package]\nname = \"shared\"\n[dependencies.lib]\npath = \"../lib\"\n",
 				"lib/Cargo.toml":    "[package]\nname = \"lib\"\n",
@@ -285,7 +311,7 @@ func TestOnePhysicalManifestDefersSecondaryRoleRefusalInCallerOrder(t *testing.T
 }
 
 func TestSecondaryRoleRefusalDoesNotPreemptInterleavedSelectedRoot(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		".git/HEAD":         "ref: refs/heads/main\n",
 		"shared/Cargo.toml": "[package]\nname = \"shared\"\n[dependencies.lib]\npath = \"../lib\"\n",
 		"bad/Cargo.toml":    "[package]\nname = \"bad\"\n[dev-dependencies]\nlib = { path = \"../lib\", features = [\n" + strings.Repeat("\"x\",\n", maxCargoEntryLines+1) + "] }\n",
@@ -340,7 +366,7 @@ func TestSecondaryRoleRefusalDoesNotPreemptInterleavedSelectedRoot(t *testing.T)
 }
 
 func TestAliasRetargetCannotRekeyCapturedCargoFacts(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		".git/HEAD":         "ref: refs/heads/main\n",
 		"real-a/Cargo.toml": "[package]\nname = \"shared-a\"\n[dev-dependencies]\nleaf = { path = \"../leaf-a\" }\n",
 		"real-b/Cargo.toml": "[package]\nname = \"shared-b\"\n[dependencies]\nleaf = { path = \"../leaf-b\" }\n",
@@ -397,7 +423,7 @@ func TestAliasRetargetCannotRekeyCapturedCargoFacts(t *testing.T) {
 }
 
 func TestClosureRefusesAliasRetargetDuringCanonicalRead(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		".git/HEAD":         "ref: refs/heads/main\n",
 		"real-a/Cargo.toml": "[package]\nname = \"shared-a\"\n[dependencies.leaf]\npath = \"../leaf-a\"\n",
 		"real-b/Cargo.toml": "[package]\nname = \"shared-b\"\n",
@@ -448,7 +474,7 @@ func TestClosureRefusesAliasRetargetDuringCanonicalRead(t *testing.T) {
 }
 
 func TestSelectedManifestWithUnresolvedDirectoryAndFoundBytesRefuses(t *testing.T) {
-	root := makeFixture(t, map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
+	root := makeCanonicalSnapshotFixture(t, map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
 	pkg := discovery.Package{Name: "rust/missing", Path: filepath.Join(root, "missing"), Language: "rust"}
 	snapshots := newCargoManifestSnapshots(func(path string) ([]byte, bool, error) {
 		if path != filepath.Join(pkg.Path, "Cargo.toml") {
@@ -465,7 +491,7 @@ func TestSelectedManifestWithUnresolvedDirectoryAndFoundBytesRefuses(t *testing.
 }
 
 func TestStrictRootRefusalPrecedesIdentityAndLenientProjections(t *testing.T) {
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"subject/Cargo.toml": "[package]\nname = \"subject\"\n[dev-dependencies]\ncompiler = { path = \"../compiler\", features = [\n" +
 			strings.Repeat("\"x\",\n", maxCargoEntryLines+1) + "] }\n",
 	})
@@ -491,7 +517,7 @@ func TestStrictRootRefusalPrecedesIdentityAndLenientProjections(t *testing.T) {
 
 func TestDeferredClosureErrorRetainsOnlyBoundedDiagnostic(t *testing.T) {
 	longKey := strings.Repeat("x", 128<<10)
-	root := makeFixture(t, map[string]string{
+	root := makeCanonicalSnapshotFixture(t, map[string]string{
 		"source/Cargo.toml": "[package]\nname = \"source\"\n[dependencies." + longKey + "]\n",
 		"app/Cargo.toml":    "[package]\nname = \"app\"\n[dev-dependencies]\nsource = { path = \"../source\" }\n",
 	})
