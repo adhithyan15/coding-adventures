@@ -176,6 +176,14 @@ pub struct StateRoleSummary {
     pub init: Option<String>,
 }
 
+/// Exact checked inputs that give meaning to the by-value role arrays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateRoleContext {
+    pub spec_sha256: String,
+    pub source_sha256: String,
+    pub bindings_sha256: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PostRowObservation {
     pub row: u64,
@@ -261,6 +269,7 @@ pub struct AssuranceReport {
     /// Both are absent for roleless reports to preserve their legacy shape.
     pub state_role_observations: Option<Vec<StateRoleObservation>>,
     pub state_role_summaries: Option<Vec<StateRoleSummary>>,
+    pub state_role_context: Option<StateRoleContext>,
     pub rungs: RungsSummary,
     /// One rung per language lane the consumer registry lists (VER04i 8.3).
     /// Isolated from every Rust-only field of the report, and never part of
@@ -495,6 +504,25 @@ impl AssuranceReport {
             map.insert(
                 "state_role_summaries".into(),
                 JsonValue::Array(summaries.iter().map(state_role_summary_to_json).collect()),
+            );
+        }
+        if let Some(context) = &self.state_role_context {
+            map.insert(
+                "state_role_context".into(),
+                JsonValue::Object(BTreeMap::from([
+                    (
+                        "spec_sha256".into(),
+                        JsonValue::String(context.spec_sha256.clone()),
+                    ),
+                    (
+                        "source_sha256".into(),
+                        JsonValue::String(context.source_sha256.clone()),
+                    ),
+                    (
+                        "bindings_sha256".into(),
+                        JsonValue::String(context.bindings_sha256.clone()),
+                    ),
+                ])),
             );
         }
 
@@ -987,6 +1015,19 @@ impl AssuranceReport {
                     .collect::<Result<Vec<_>, ReportError>>()?,
             ),
         };
+        let state_role_context = obj
+            .get("state_role_context")
+            .map(state_role_context_from_json)
+            .transpose()?;
+        let has_role_observations = state_role_observations.is_some();
+        let has_role_summaries = state_role_summaries.is_some();
+        let has_role_context = state_role_context.is_some();
+        if has_role_observations != has_role_summaries || has_role_observations != has_role_context
+        {
+            return Err(ReportError::Validation(
+                "state-role observations, summaries, and context must be present together".into(),
+            ));
+        }
 
         let r_obj = obj
             .get("rungs")
@@ -1126,6 +1167,7 @@ impl AssuranceReport {
             operation_observations,
             state_role_observations,
             state_role_summaries,
+            state_role_context,
             rungs,
             lanes,
             public_symbols_without_claims,
@@ -2031,6 +2073,13 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
                     "summary closure digest presence must match a selected row".into(),
                 ));
             }
+            if closure.as_deref() == Some("evidenced")
+                && !closure_row.is_some_and(|row| row.is_some())
+            {
+                return Err(ReportError::Validation(
+                    "closure cannot be evidenced without a recognized source row".into(),
+                ));
+            }
             if init_example.is_some()
                 || init_example_sha256.is_some()
                 || init_config_sha256.is_some()
@@ -2060,6 +2109,11 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
                     "summary selected init identity is incomplete".into(),
                 ));
             }
+            if init.as_deref() == Some("evidenced") && present != 4 {
+                return Err(ReportError::Validation(
+                    "init cannot be evidenced without its selected example and configuration identity".into(),
+                ));
+            }
             if closure_row.is_some() || closure_row_sha256.is_some() {
                 return Err(ReportError::Validation(
                     "init summary cannot contain closure identity".into(),
@@ -2085,6 +2139,28 @@ fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, R
         init_config_type,
         closure,
         init,
+    })
+}
+
+fn state_role_context_from_json(value: &JsonValue) -> Result<StateRoleContext, ReportError> {
+    let context = value
+        .as_object()
+        .ok_or_else(|| ReportError::Validation("state_role_context must be an object".into()))?;
+    exact_keys(
+        context,
+        &["spec_sha256", "source_sha256", "bindings_sha256"],
+        "state_role_context",
+    )?;
+    Ok(StateRoleContext {
+        spec_sha256: role_digest(context.get("spec_sha256"), "state_role_context.spec_sha256")?,
+        source_sha256: role_digest(
+            context.get("source_sha256"),
+            "state_role_context.source_sha256",
+        )?,
+        bindings_sha256: role_digest(
+            context.get("bindings_sha256"),
+            "state_role_context.bindings_sha256",
+        )?,
     })
 }
 
@@ -2393,5 +2469,68 @@ mod state_role_report_tests {
         let mut invalid = map.clone();
         invalid.insert("init".into(), JsonValue::String("evidenced".into()));
         assert!(state_role_summary_from_json(&JsonValue::Object(invalid)).is_err());
+
+        let mut no_row = step_summary.clone();
+        no_row.closure_row = Some(None);
+        no_row.closure_row_sha256 = None;
+        let no_row_json = state_role_summary_to_json(&no_row);
+        assert!(state_role_summary_from_json(&no_row_json)
+            .unwrap_err()
+            .to_string()
+            .contains("without a recognized source row"));
+
+        let init_without_witness = StateRoleSummary {
+            op: "start".into(),
+            role: "init".into(),
+            role_inv: "thread_inv".into(),
+            state_type: "Thread".into(),
+            closure_row: None,
+            closure_row_sha256: None,
+            init_example: None,
+            init_example_sha256: None,
+            init_config_sha256: None,
+            init_config_type: None,
+            closure: None,
+            init: Some("evidenced".into()),
+        };
+        let init_json = state_role_summary_to_json(&init_without_witness);
+        assert!(state_role_summary_from_json(&init_json)
+            .unwrap_err()
+            .to_string()
+            .contains("without its selected example"));
+    }
+
+    #[test]
+    fn state_role_context_requires_all_three_exact_digests() {
+        let expected = StateRoleContext {
+            spec_sha256: "a".repeat(64),
+            source_sha256: "b".repeat(64),
+            bindings_sha256: "c".repeat(64),
+        };
+        let value = JsonValue::Object(BTreeMap::from([
+            (
+                "spec_sha256".into(),
+                JsonValue::String(expected.spec_sha256.clone()),
+            ),
+            (
+                "source_sha256".into(),
+                JsonValue::String(expected.source_sha256.clone()),
+            ),
+            (
+                "bindings_sha256".into(),
+                JsonValue::String(expected.bindings_sha256.clone()),
+            ),
+        ]));
+        assert_eq!(state_role_context_from_json(&value).unwrap(), expected);
+
+        let mut missing = value.as_object().unwrap().clone();
+        missing.remove("bindings_sha256");
+        assert!(state_role_context_from_json(&JsonValue::Object(missing)).is_err());
+        let mut extra = value.as_object().unwrap().clone();
+        extra.insert(
+            "host_mapping_sha256".into(),
+            JsonValue::String("d".repeat(64)),
+        );
+        assert!(state_role_context_from_json(&JsonValue::Object(extra)).is_err());
     }
 }

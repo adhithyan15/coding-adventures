@@ -46,6 +46,9 @@ use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{
     classify_claims, find_operation_in_expr, ClaimKind,
 };
+use coding_adventures_warrant_grammar::evidence::state_roles::{
+    derive_checked_state_roles, CheckedStateRole, CheckedStateRolePlan, EvidenceSourceContext,
+};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
     parse_document, Declaration, ParserLimits, WarrantFile,
@@ -62,7 +65,7 @@ use crate::matrix::{AuditEvidence, LanguageSafetyProfile, PackageAuditContext, W
 use crate::profile::AuditProfile;
 use crate::report::{
     AssuranceReport, ClaimEvidence, ExhaustiveEvidence, FuzzEvidence, OperationObservation,
-    ProofEvidence, PropertyEvidence, RungsSummary,
+    ProofEvidence, PropertyEvidence, RungsSummary, StateRoleObservation,
 };
 
 /// Why evidence could not be loaded or derived.
@@ -232,6 +235,8 @@ pub struct SpecFacts {
     pub table_operations: Vec<(String, Vec<String>)>,
     /// Operations in document order with their evidence obligations.
     pub ops: Vec<OpFacts>,
+    /// Fully checked by-value roles, absent for roleless legacy packages.
+    pub state_roles: Option<CheckedStateRolePlan>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -280,6 +285,11 @@ pub struct Evidence {
     pub spec: SpecFacts,
     pub cert: CertFacts,
     pub source_sha256: String,
+    /// Exact raw bindings digest asserted by a role-bearing test manifest.
+    pub state_role_bindings_sha256: Option<String>,
+    /// Presence-sensitive role observation arrays by registered positive id.
+    /// `Some([])` remains distinguishable from a missing array.
+    pub state_role_test_observations: BTreeMap<String, Option<Vec<StateRoleObservation>>>,
     /// The package's audit profile, read from `assurance-profile.json` with
     /// the digest of its exact bytes (`profile.sha256`), which a report binds
     /// as `profile_sha256`.  There is no default profile.
@@ -361,6 +371,23 @@ fn req_text(v: &JsonValue, key: &str, what: &str) -> Result<String, EvidenceErro
     }
 }
 
+fn opt_sha256(v: &JsonValue, key: &str, what: &str) -> Result<Option<String>, EvidenceError> {
+    match v.get(key) {
+        None => Ok(None),
+        Some(JsonValue::String(value))
+            if value.len() == 64
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
+        {
+            Ok(Some(value.clone()))
+        }
+        Some(_) => err(format!(
+            "{what}: `{key}` must be 64 lowercase hexadecimal digits"
+        )),
+    }
+}
+
 fn text(v: &JsonValue, key: &str) -> String {
     v.get(key)
         .and_then(|x| x.as_str())
@@ -422,7 +449,7 @@ fn schema(v: &JsonValue, want: &str, path: &Path) -> Result<(), EvidenceError> {
     }
 }
 
-fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
+fn load_spec(path: &Path, binding_bytes: Option<&[u8]>) -> Result<SpecFacts, EvidenceError> {
     let source = read_capped(path, MAX_MANIFEST_BYTES)?;
     let doc = SourceDocument::admit(&source, SourceLimits::default())
         .map_err(|e| EvidenceError(format!("spec admission: {e:?}")))?;
@@ -430,12 +457,33 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
         .map_err(|e| EvidenceError(format!("spec layout: {e:?}")))?;
     let file: WarrantFile<'_> = parse_document(&layout, &doc, ParserLimits::default())
         .map_err(|e| EvidenceError(format!("spec parse: {e:?}")))?;
-    check_warrant(&file).map_err(|e| EvidenceError(format!("spec typecheck: {e:?}")))?;
+    let checked =
+        check_warrant(&file).map_err(|e| EvidenceError(format!("spec typecheck: {e:?}")))?;
     let mut facts = SpecFacts {
         module: file.name.to_string(),
         sha256: sha256_hex(&source),
         ..SpecFacts::default()
     };
+    if let Some(binding_bytes) = binding_bytes {
+        let binding_text = std::str::from_utf8(binding_bytes)
+            .map_err(|_| EvidenceError("evidence.bindings is not UTF-8".into()))?;
+        let bindings = parse_evidence_bindings(binding_text)
+            .map_err(|e| EvidenceError(format!("evidence.bindings: {e}")))?;
+        if !bindings.state_roles.is_empty() {
+            let plan = derive_checked_state_roles(
+                &file,
+                &checked,
+                &bindings,
+                EvidenceSourceContext {
+                    warrant: &doc,
+                    bindings: binding_bytes,
+                },
+                &facts.sha256,
+            )
+            .map_err(|e| EvidenceError(format!("checked by-value roles: {e}")))?;
+            facts.state_roles = Some(plan);
+        }
+    }
     let op_names: BTreeSet<&str> = file
         .declarations
         .iter()
@@ -548,6 +596,23 @@ fn expected_test_operations(
     test: &TestEntry,
     spec: &SpecFacts,
 ) -> Result<Vec<String>, EvidenceError> {
+    let called = expected_test_called_operations(test, spec)?;
+    let called: BTreeSet<&str> = called.iter().map(String::as_str).collect();
+    Ok(spec
+        .ops
+        .iter()
+        .filter(|op| {
+            called.contains(op.name.as_str())
+                && (op.has_heap_bound || op.has_output_bound || op.has_postcondition)
+        })
+        .map(|op| op.name.clone())
+        .collect())
+}
+
+fn expected_test_called_operations(
+    test: &TestEntry,
+    spec: &SpecFacts,
+) -> Result<Vec<String>, EvidenceError> {
     let prefix = format!("warrant/{}/", spec.module);
     let id_suffix = test.id.strip_prefix(&prefix).ok_or_else(|| {
         EvidenceError(format!(
@@ -587,12 +652,381 @@ fn expected_test_operations(
     Ok(spec
         .ops
         .iter()
-        .filter(|op| {
-            called.contains(op.name.as_str())
-                && (op.has_heap_bound || op.has_output_bound || op.has_postcondition)
-        })
+        .filter(|op| called.contains(op.name.as_str()))
         .map(|op| op.name.clone())
         .collect())
+}
+
+fn check_state_role_observations(
+    spec: &SpecFacts,
+    tests: &[TestEntry],
+    by_test: &BTreeMap<String, Option<Vec<StateRoleObservation>>>,
+    mixed: bool,
+) -> Result<(), EvidenceError> {
+    let Some(plan) = &spec.state_roles else {
+        if by_test.values().any(Option::is_some) {
+            return err("state_role_observations appear without checked source roles");
+        }
+        return Ok(());
+    };
+    let b1_by_test: BTreeMap<(&str, &str), &OperationObservation> = tests
+        .iter()
+        .filter_map(|test| test.operation_observations.as_ref())
+        .flat_map(|rows| rows.iter())
+        .map(|row| ((row.test_id.as_str(), row.op.as_str()), row))
+        .collect();
+    let positive_kinds = ["example", "table", "exhaustive", "property", "fuzz"];
+    for test in tests {
+        let positive = positive_kinds.contains(&test.kind.as_str());
+        let recorded = by_test.get(&test.id).and_then(Option::as_ref);
+        if !positive {
+            if recorded.is_some() {
+                return err(format!(
+                    "{} carries state-role observations outside positive tests",
+                    test.id
+                ));
+            }
+            continue;
+        }
+        let rows = recorded.ok_or_else(|| {
+            EvidenceError(format!(
+                "{} is missing its required state_role_observations array",
+                test.id
+            ))
+        })?;
+        let calls = expected_test_called_operations(test, spec)?;
+        let expected: Vec<&CheckedStateRole> = plan
+            .roles
+            .iter()
+            .filter(|role| calls.iter().any(|called| called == &role.op))
+            .collect();
+        if rows.len() != expected.len()
+            || rows
+                .iter()
+                .zip(expected.iter())
+                .any(|(row, role)| row.op != role.op)
+        {
+            return err(format!(
+                "{} state-role roster {:?} does not match its source-derived applied-call set {:?}",
+                test.id,
+                rows.iter().map(|row| row.op.as_str()).collect::<Vec<_>>(),
+                expected
+                    .iter()
+                    .map(|role| role.op.as_str())
+                    .collect::<Vec<_>>()
+            ));
+        }
+        for (row, role) in rows.iter().zip(expected) {
+            check_state_role_observation(test, row, role, spec, &b1_by_test, mixed)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_state_role_observation(
+    test: &TestEntry,
+    observation: &StateRoleObservation,
+    role: &CheckedStateRole,
+    spec: &SpecFacts,
+    b1_by_test: &BTreeMap<(&str, &str), &OperationObservation>,
+    mixed: bool,
+) -> Result<(), EvidenceError> {
+    let fail = |message: &str| {
+        EvidenceError(format!(
+            "{} state-role observation for `{}` {message}",
+            test.id, role.op
+        ))
+    };
+    if observation.test_id != test.id
+        || observation.op != role.op
+        || observation.role != role.role.as_str()
+        || observation.role_inv != role.role_inv
+        || observation.state_type != role.state_type
+    {
+        return Err(fail(
+            "has source identity that differs from the checked role",
+        ));
+    }
+    if observation.calls_completed > observation.calls_attempted {
+        return Err(fail("requires 0 <= calls_completed <= calls_attempted"));
+    }
+
+    match role.role {
+        coding_adventures_warrant_grammar::binding::StateRole::Step => {
+            let Some(closure_row) = observation.closure_row else {
+                return Err(fail("is missing its closure_row field"));
+            };
+            match (&role.closure, closure_row) {
+                (None, None) => {
+                    if observation.closure_row_sha256.is_some()
+                        || observation.post_outside_refinement.is_some()
+                        || observation.post_refinement_unavailable.is_some()
+                        || observation.closure_reached.is_some()
+                        || observation.closure_satisfied.is_some()
+                        || observation.closure_violated.is_some()
+                        || observation.closure_unevaluable.is_some()
+                        || observation.closure_not_reached.is_some()
+                        || observation.true_antecedent_satisfied.is_some()
+                    {
+                        return Err(fail("has row counters without a recognized source row"));
+                    }
+                }
+                (Some(identity), Some(index)) if identity.row == index => {
+                    if observation.closure_row_sha256.as_deref()
+                        != Some(identity.expression_sha256.as_str())
+                    {
+                        return Err(fail("has a closure-row digest that differs from source"));
+                    }
+                    let (
+                        Some(outside),
+                        Some(unavailable),
+                        Some(reached),
+                        Some(satisfied),
+                        Some(violated),
+                        Some(unevaluable),
+                        Some(not_reached),
+                        Some(true_sat),
+                    ) = (
+                        observation.post_outside_refinement,
+                        observation.post_refinement_unavailable,
+                        observation.closure_reached,
+                        observation.closure_satisfied,
+                        observation.closure_violated,
+                        observation.closure_unevaluable,
+                        observation.closure_not_reached,
+                        observation.true_antecedent_satisfied,
+                    )
+                    else {
+                        return Err(fail("is missing counters for its source closure row"));
+                    };
+                    let eligible = observation
+                        .calls_completed
+                        .checked_sub(outside)
+                        .and_then(|value| value.checked_sub(unavailable));
+                    let reached_total = satisfied
+                        .checked_add(violated)
+                        .and_then(|value| value.checked_add(unevaluable));
+                    if eligible.is_none()
+                        || reached_total != Some(reached)
+                        || eligible
+                            .is_some_and(|count| count.checked_sub(reached) != Some(not_reached))
+                        || true_sat > satisfied
+                    {
+                        return Err(fail("violates the closure counter equations"));
+                    }
+                    if mixed {
+                        let is_b1_monitored = spec.ops.iter().any(|op| {
+                            op.name == role.op
+                                && (op.has_heap_bound
+                                    || op.has_output_bound
+                                    || op.has_postcondition)
+                        });
+                        if is_b1_monitored {
+                            let Some(b1) = b1_by_test.get(&(test.id.as_str(), role.op.as_str()))
+                            else {
+                                return Err(fail("is missing the overlapping B1 observation"));
+                            };
+                            let post_rows = b1.post_rows.as_deref().unwrap_or(&[]);
+                            let matching =
+                                post_rows.iter().find(|candidate| candidate.row == index);
+                            if b1.post_outside_refinement != Some(outside)
+                                || b1.post_refinement_unavailable != Some(unavailable)
+                                || matching.is_none_or(|candidate| {
+                                    candidate.satisfied != satisfied
+                                        || candidate.violated != violated
+                                        || candidate.unevaluable != unevaluable
+                                        || candidate.not_reached != not_reached
+                                })
+                            {
+                                return Err(fail("differs from overlapping B1 counters"));
+                            }
+                        }
+                    }
+                }
+                _ => return Err(fail("closure row identity differs from checked source")),
+            }
+        }
+        coding_adventures_warrant_grammar::binding::StateRole::Init => {
+            if observation.closure_row.is_some()
+                || observation.closure_row_sha256.is_some()
+                || observation.post_outside_refinement.is_some()
+                || observation.post_refinement_unavailable.is_some()
+                || observation.closure_reached.is_some()
+                || observation.closure_satisfied.is_some()
+                || observation.closure_violated.is_some()
+                || observation.closure_unevaluable.is_some()
+                || observation.closure_not_reached.is_some()
+                || observation.true_antecedent_satisfied.is_some()
+            {
+                return Err(fail("contains step-only closure fields"));
+            }
+            let selected = role.init_example.as_ref().is_some_and(|example| {
+                test.id == format!("warrant/{}/example/{}", spec.module, example.name)
+            });
+            if selected {
+                let Some(identity) = role.init_example.as_ref() else {
+                    return Err(fail(
+                        "has a selected-example observation without a source selector",
+                    ));
+                };
+                if observation.init_example.as_deref() != Some(identity.name.as_str())
+                    || observation.init_example_sha256.as_deref()
+                        != Some(identity.expression_sha256.as_str())
+                    || observation.init_config_sha256.as_deref()
+                        != Some(identity.config_sha256.as_str())
+                    || observation.init_config_type.as_deref()
+                        != Some(identity.config_type.as_str())
+                {
+                    return Err(fail(
+                        "has initializer witness identity that differs from source",
+                    ));
+                }
+                let Some(admitted) = observation.init_admitted_completed else {
+                    return Err(fail(
+                        "is missing init_admitted_completed on its selected example",
+                    ));
+                };
+                if admitted > observation.calls_completed
+                    || observation.calls_completed > observation.calls_attempted
+                    || observation.calls_attempted > 1
+                {
+                    return Err(fail("violates the selected initializer call bounds"));
+                }
+            } else if observation.init_example.is_some()
+                || observation.init_example_sha256.is_some()
+                || observation.init_config_sha256.is_some()
+                || observation.init_config_type.is_some()
+                || observation.init_admitted_completed.is_some()
+            {
+                return Err(fail(
+                    "has initializer witness fields outside the selected example",
+                ));
+            }
+        }
+    }
+    if mixed {
+        let is_b1_monitored = spec.ops.iter().any(|op| {
+            op.name == role.op && (op.has_heap_bound || op.has_output_bound || op.has_postcondition)
+        });
+        if is_b1_monitored {
+            let Some(b1) = b1_by_test.get(&(test.id.as_str(), role.op.as_str())) else {
+                return Err(fail("is missing the overlapping B1 observation"));
+            };
+            if b1.calls_attempted != observation.calls_attempted
+                || b1.calls_completed != observation.calls_completed
+            {
+                return Err(fail("differs from overlapping B1 A/C counters"));
+            }
+            if role.role == coding_adventures_warrant_grammar::binding::StateRole::Init
+                && observation.init_admitted_completed.is_some()
+                && spec
+                    .ops
+                    .iter()
+                    .any(|op| op.name == role.op && op.has_postcondition)
+            {
+                let (Some(outside), Some(unavailable)) =
+                    (b1.post_outside_refinement, b1.post_refinement_unavailable)
+                else {
+                    return Err(fail("is missing overlapping B1 refinement counters"));
+                };
+                let admitted = b1
+                    .calls_completed
+                    .checked_sub(outside)
+                    .and_then(|value| value.checked_sub(unavailable));
+                if admitted != observation.init_admitted_completed {
+                    return Err(fail(
+                        "initializer admission differs from overlapping B1 counters",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn derive_state_role_summary(
+    role: &CheckedStateRole,
+    tests: &[TestEntry],
+    observations: &BTreeMap<String, Vec<StateRoleObservation>>,
+    module: &str,
+) -> crate::report::StateRoleSummary {
+    use coding_adventures_warrant_grammar::binding::StateRole;
+    let mut summary = crate::report::StateRoleSummary {
+        op: role.op.clone(),
+        role: role.role.as_str().to_string(),
+        role_inv: role.role_inv.clone(),
+        state_type: role.state_type.clone(),
+        closure_row: None,
+        closure_row_sha256: None,
+        init_example: None,
+        init_example_sha256: None,
+        init_config_sha256: None,
+        init_config_type: None,
+        closure: None,
+        init: None,
+    };
+    match role.role {
+        StateRole::Step => {
+            let mut has_passing_witness = false;
+            let mut contrary = role.closure.is_none();
+            if let Some(identity) = &role.closure {
+                summary.closure_row = Some(Some(identity.row));
+                summary.closure_row_sha256 = Some(identity.expression_sha256.clone());
+                for test in tests {
+                    let Some(row) = observations
+                        .get(&test.id)
+                        .and_then(|rows| rows.iter().find(|row| row.op == role.op))
+                    else {
+                        continue;
+                    };
+                    if row.closure_violated.unwrap_or(0) > 0
+                        || row.closure_unevaluable.unwrap_or(0) > 0
+                        || row.post_refinement_unavailable.unwrap_or(0) > 0
+                    {
+                        contrary = true;
+                    }
+                    if test.verdict == "pass" && row.true_antecedent_satisfied.unwrap_or(0) > 0 {
+                        has_passing_witness = true;
+                    }
+                }
+            }
+            summary.closure = Some(if has_passing_witness && !contrary {
+                "evidenced".into()
+            } else {
+                "open".into()
+            });
+        }
+        StateRole::Init => {
+            let mut evidenced = false;
+            if let Some(identity) = &role.init_example {
+                summary.init_example = Some(identity.name.clone());
+                summary.init_example_sha256 = Some(identity.expression_sha256.clone());
+                summary.init_config_sha256 = Some(identity.config_sha256.clone());
+                summary.init_config_type = Some(identity.config_type.clone());
+                for test in tests {
+                    if test.id != format!("warrant/{module}/example/{}", identity.name) {
+                        continue;
+                    }
+                    if test.verdict == "pass" {
+                        evidenced = observations
+                            .get(&test.id)
+                            .and_then(|rows| rows.iter().find(|row| row.op == role.op))
+                            .is_some_and(|row| {
+                                row.calls_attempted == 1
+                                    && row.calls_completed == 1
+                                    && row.init_admitted_completed == Some(1)
+                            });
+                    }
+                }
+            }
+            summary.init = Some(if evidenced {
+                "evidenced".into()
+            } else {
+                "not-stated".into()
+            });
+        }
+    }
+    summary
 }
 
 /// Match an operation-bearing diagnostic template in either plain source
@@ -1616,6 +2050,53 @@ impl Evidence {
         Some(observations)
     }
 
+    /// The source-owned by-value observations flattened in report order.
+    /// Roleless manifests retain the prior report shape.
+    pub fn state_role_observations_for_report(&self) -> Option<Vec<StateRoleObservation>> {
+        self.spec.state_roles.as_ref()?;
+        let mut observations: Vec<StateRoleObservation> = self
+            .state_role_test_observations
+            .values()
+            .filter_map(Option::as_ref)
+            .flat_map(|rows| rows.iter().cloned())
+            .collect();
+        observations.sort_by(|left, right| left.test_id.cmp(&right.test_id));
+        Some(observations)
+    }
+
+    /// Source-derived, report-facing status per role in Warrant declaration order.
+    pub fn state_role_summaries_for_report(&self) -> Option<Vec<crate::report::StateRoleSummary>> {
+        let plan = self.spec.state_roles.as_ref()?;
+        let observations = self.state_role_test_observations_for_roles();
+        Some(
+            plan.roles
+                .iter()
+                .map(|role| {
+                    derive_state_role_summary(role, &self.tests, &observations, &self.spec.module)
+                })
+                .collect(),
+        )
+    }
+
+    fn state_role_test_observations_for_roles(
+        &self,
+    ) -> BTreeMap<String, Vec<StateRoleObservation>> {
+        self.state_role_test_observations
+            .iter()
+            .filter_map(|(id, rows)| rows.as_ref().map(|rows| (id.clone(), rows.clone())))
+            .collect()
+    }
+
+    /// The exact source context that gives meaning to role records.
+    pub fn state_role_context_for_report(&self) -> Option<crate::report::StateRoleContext> {
+        let plan = self.spec.state_roles.as_ref()?;
+        Some(crate::report::StateRoleContext {
+            spec_sha256: plan.spec_sha256.clone(),
+            source_sha256: self.source_sha256.clone(),
+            bindings_sha256: plan.bindings_sha256.clone(),
+        })
+    }
+
     /// Load every manifest under `<package_dir>/evidence`.
     pub fn load(package_dir: &Path) -> Result<Evidence, EvidenceError> {
         let dir = package_dir.join("evidence");
@@ -1627,14 +2108,19 @@ impl Evidence {
         let (tv, tdigest) = parse_with_digest(&tpath)?;
         manifest_sha256.insert("test".to_string(), tdigest);
         schema(&tv, "warrant-test-evidence-v1", &tpath)?;
+        let state_role_bindings_sha256 =
+            opt_sha256(&tv, "state_role_bindings_sha256", "test manifest")?;
         let mut tests = Vec::new();
+        let mut state_role_test_observations = BTreeMap::new();
         for t in tv
             .get("tests")
             .and_then(|x| x.as_array())
             .ok_or_else(|| EvidenceError("test manifest has no tests".into()))?
         {
             let what = "test manifest";
-            if t.get("operation_observations").is_some() {
+            if t.get("operation_observations").is_some()
+                || t.get("state_role_observations").is_some()
+            {
                 let raw_id = t
                     .get("id")
                     .and_then(JsonValue::as_str)
@@ -1687,6 +2173,32 @@ impl Evidence {
                     Some(parsed)
                 }
             };
+            let state_role_observations = match t.get("state_role_observations") {
+                None => None,
+                Some(value) => {
+                    let rows = value
+                        .as_array()
+                        .filter(|rows| rows.len() <= 4096)
+                        .ok_or_else(|| EvidenceError(format!(
+                            "test manifest `{id}` state_role_observations must be an array of at most 4096 rows"
+                        )))?;
+                    let mut parsed = Vec::with_capacity(rows.len());
+                    for row in rows {
+                        let mut observation = crate::report::state_role_observation_from_json(
+                            row, false,
+                        )
+                        .map_err(|e| {
+                            EvidenceError(format!(
+                                "test manifest `{id}` state role observation: {e}"
+                            ))
+                        })?;
+                        observation.test_id = id.clone();
+                        parsed.push(observation);
+                    }
+                    Some(parsed)
+                }
+            };
+            state_role_test_observations.insert(id.clone(), state_role_observations);
             tests.push(TestEntry {
                 id,
                 kind,
@@ -1819,8 +2331,27 @@ impl Evidence {
             }
         }
         let spec_path = find_spec(package_dir, &want_spec)?;
-        let spec = load_spec(&spec_path)?;
+        let binding_path = package_dir.join("evidence.bindings");
+        let binding_bytes = if binding_path.is_file() {
+            Some(read_capped(&binding_path, MAX_MANIFEST_BYTES)?)
+        } else {
+            None
+        };
+        let spec = load_spec(&spec_path, binding_bytes.as_deref())?;
+        let derived_bindings_sha256 = spec
+            .state_roles
+            .as_ref()
+            .map(|plan| plan.bindings_sha256.as_str());
+        if state_role_bindings_sha256.as_deref() != derived_bindings_sha256 {
+            return err("state_role_bindings_sha256 does not match the checked role bindings");
+        }
         check_mixed_observations(&spec, &tests)?;
+        check_state_role_observations(
+            &spec,
+            &tests,
+            &state_role_test_observations,
+            mixed_observation_profile(&spec),
+        )?;
         for (who, v) in [
             ("test", Some(&tv)),
             ("proof", Some(&pv)),
@@ -1936,6 +2467,8 @@ impl Evidence {
             spec,
             cert,
             source_sha256: current_source_sha256,
+            state_role_bindings_sha256,
+            state_role_test_observations,
             profile,
             proofs_dir: dir.join("proofs"),
             package_id,
@@ -2710,6 +3243,14 @@ pub fn verify_evidence(
     if report.operation_observations != ev.operation_observations_for_report() {
         return Err(E::EvidenceMismatch(
             "operation_observations differ from the validated test manifest".into(),
+        ));
+    }
+    if report.state_role_observations != ev.state_role_observations_for_report()
+        || report.state_role_summaries != ev.state_role_summaries_for_report()
+        || report.state_role_context != ev.state_role_context_for_report()
+    {
+        return Err(E::EvidenceMismatch(
+            "by-value state-role observations, summaries, or source context differ from the validated manifest and checked source".into(),
         ));
     }
 
@@ -3639,5 +4180,181 @@ mod operation_observation_tests {
         .render()
         .len();
         assert_eq!(actual, expected);
+    }
+}
+
+#[cfg(test)]
+mod state_role_validation_tests {
+    use super::*;
+    use coding_adventures_warrant_grammar::binding::StateRole;
+    use coding_adventures_warrant_grammar::evidence::state_roles::{
+        ClosureRowIdentity, InitExampleIdentity,
+    };
+
+    fn step_role() -> CheckedStateRole {
+        CheckedStateRole {
+            op: "advance".into(),
+            role: StateRole::Step,
+            role_inv: "Inv".into(),
+            state_type: "State".into(),
+            closure: Some(ClosureRowIdentity {
+                row: 1,
+                expression_sha256: "a".repeat(64),
+            }),
+            init_example: None,
+        }
+    }
+
+    fn step_observation(test_id: &str) -> StateRoleObservation {
+        StateRoleObservation {
+            test_id: test_id.into(),
+            op: "advance".into(),
+            role: "step".into(),
+            role_inv: "Inv".into(),
+            state_type: "State".into(),
+            calls_attempted: 1,
+            calls_completed: 1,
+            closure_row: Some(Some(1)),
+            closure_row_sha256: Some("a".repeat(64)),
+            post_outside_refinement: Some(0),
+            post_refinement_unavailable: Some(0),
+            closure_reached: Some(1),
+            closure_satisfied: Some(1),
+            closure_violated: Some(0),
+            closure_unevaluable: Some(0),
+            closure_not_reached: Some(0),
+            true_antecedent_satisfied: Some(1),
+            init_example: None,
+            init_example_sha256: None,
+            init_config_sha256: None,
+            init_config_type: None,
+            init_admitted_completed: None,
+        }
+    }
+
+    fn test_entry(name: &str, verdict: &str) -> TestEntry {
+        TestEntry {
+            id: format!("warrant/model/example/{name}"),
+            kind: "example".into(),
+            verdict: verdict.into(),
+            ..TestEntry::default()
+        }
+    }
+
+    fn one_role_spec(role: CheckedStateRole, example: &str) -> SpecFacts {
+        SpecFacts {
+            module: "model".into(),
+            examples: vec![(example.into(), role.op.clone())],
+            example_operations: vec![(example.into(), vec![role.op.clone()])],
+            ops: vec![OpFacts {
+                name: role.op.clone(),
+                ..OpFacts::default()
+            }],
+            state_roles: Some(CheckedStateRolePlan {
+                spec_sha256: "b".repeat(64),
+                bindings_sha256: "c".repeat(64),
+                roles: vec![role],
+            }),
+            ..SpecFacts::default()
+        }
+    }
+
+    #[test]
+    fn source_derived_step_roster_and_summary_accept_only_consistent_witnesses() {
+        let role = step_role();
+        let spec = one_role_spec(role.clone(), "step_ok");
+        let test = test_entry("step_ok", "pass");
+        let observation = step_observation(&test.id);
+        let by_test = BTreeMap::from([(test.id.clone(), Some(vec![observation.clone()]))]);
+        check_state_role_observations(&spec, std::slice::from_ref(&test), &by_test, false).unwrap();
+        let summary = derive_state_role_summary(
+            &role,
+            std::slice::from_ref(&test),
+            &BTreeMap::from([(test.id.clone(), vec![observation.clone()])]),
+            "model",
+        );
+        assert_eq!(summary.closure.as_deref(), Some("evidenced"));
+
+        let mut forged = observation;
+        forged.closure_row_sha256 = Some("d".repeat(64));
+        let invalid = BTreeMap::from([(test.id.clone(), Some(vec![forged]))]);
+        assert!(
+            check_state_role_observations(&spec, std::slice::from_ref(&test), &invalid, false)
+                .is_err()
+        );
+
+        let mut contradicted = step_observation(&test.id);
+        contradicted.closure_violated = Some(1);
+        contradicted.closure_satisfied = Some(0);
+        contradicted.closure_reached = Some(1);
+        contradicted.true_antecedent_satisfied = Some(0);
+        let summary = derive_state_role_summary(
+            &role,
+            std::slice::from_ref(&test),
+            &BTreeMap::from([(test.id.clone(), vec![contradicted])]),
+            "model",
+        );
+        assert_eq!(summary.closure.as_deref(), Some("open"));
+    }
+
+    #[test]
+    fn init_witness_is_selected_by_exact_example_id_and_pass_verdict() {
+        let role = CheckedStateRole {
+            op: "start".into(),
+            role: StateRole::Init,
+            role_inv: "Inv".into(),
+            state_type: "State".into(),
+            closure: None,
+            init_example: Some(InitExampleIdentity {
+                name: "start_honest".into(),
+                expression_sha256: "a".repeat(64),
+                config_sha256: "b".repeat(64),
+                config_type: "Config".into(),
+            }),
+        };
+        let spec = one_role_spec(role.clone(), "start_honest");
+        let test = test_entry("start_honest", "pass");
+        let observation = StateRoleObservation {
+            test_id: test.id.clone(),
+            op: "start".into(),
+            role: "init".into(),
+            role_inv: "Inv".into(),
+            state_type: "State".into(),
+            calls_attempted: 1,
+            calls_completed: 1,
+            closure_row: None,
+            closure_row_sha256: None,
+            post_outside_refinement: None,
+            post_refinement_unavailable: None,
+            closure_reached: None,
+            closure_satisfied: None,
+            closure_violated: None,
+            closure_unevaluable: None,
+            closure_not_reached: None,
+            true_antecedent_satisfied: None,
+            init_example: Some("start_honest".into()),
+            init_example_sha256: Some("a".repeat(64)),
+            init_config_sha256: Some("b".repeat(64)),
+            init_config_type: Some("Config".into()),
+            init_admitted_completed: Some(1),
+        };
+        let by_test = BTreeMap::from([(test.id.clone(), Some(vec![observation.clone()]))]);
+        check_state_role_observations(&spec, std::slice::from_ref(&test), &by_test, false).unwrap();
+        let summary = derive_state_role_summary(
+            &role,
+            std::slice::from_ref(&test),
+            &BTreeMap::from([(test.id.clone(), vec![observation])]),
+            "model",
+        );
+        assert_eq!(summary.init.as_deref(), Some("evidenced"));
+
+        let failed_test = test_entry("start_honest", "fail");
+        let summary = derive_state_role_summary(
+            &role,
+            std::slice::from_ref(&failed_test),
+            &BTreeMap::new(),
+            "model",
+        );
+        assert_eq!(summary.init.as_deref(), Some("not-stated"));
     }
 }

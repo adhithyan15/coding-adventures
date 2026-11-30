@@ -164,6 +164,7 @@ fn test_checker_rejects_illegal_cwe208_exclusion_for_crypto_package() {
         operation_observations: None,
         state_role_observations: None,
         state_role_summaries: None,
+        state_role_context: None,
         capabilities: CapabilitiesSummary {
             declared: vec![],
             analyzer: "pass".into(),
@@ -257,6 +258,7 @@ fn test_non_crypto_package_reaches_pass_verdict_with_cwe208_excluded() {
         operation_observations: None,
         state_role_observations: None,
         state_role_summaries: None,
+        state_role_context: None,
         capabilities: CapabilitiesSummary {
             declared: vec![],
             analyzer: "pass".into(),

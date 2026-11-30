@@ -141,8 +141,9 @@ pub fn generate_package_report(
         claims,
         model_lemmas,
         operation_observations: evidence.operation_observations_for_report(),
-        state_role_observations: None,
-        state_role_summaries: None,
+        state_role_observations: evidence.state_role_observations_for_report(),
+        state_role_summaries: evidence.state_role_summaries_for_report(),
+        state_role_context: evidence.state_role_context_for_report(),
         rungs,
         // Derived from the consumer registry and the lane loader only (VER04i
         // 8.3): never from the Rust proof, effect or weakness evidence above.
