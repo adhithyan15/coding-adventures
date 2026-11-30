@@ -4,11 +4,9 @@
 
 - **VOS-D189:** CC11 recognizes only a checked natural `(Out, Impl)` successor as eligible for `tuple1-field-flip-last`; it requires the exact fault and a contract-owned exhaustive claim with `attack=<same operation>`. The legacy successor census and `field-flip-last` rule remain unchanged for every other successor shape.
 - **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
+- **VOS-D165:** `gen-build` passes the exact positive claim/example TAP id to `warrant_negctl.py`; `check-component` requires it in both canonical BUILD variants and tests reject passing, missing, duplicate, TODO/SKIP, prefix-sibling, and wrong-module targets while preserving generic mode.
 - **VOS-D173:** The Windows CC08 junction test uses a fixed cmd.exe tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
-
 - Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
-- **VOS-D165:** `gen-build` now passes the exact positive claim/example TAP id (from the parsed Warrant module and sabotage plan) to `warrant_negctl.py`; `check-component` requires this in both canonical BUILD variants.
-- **VOS-D165:** `check-component` tests pin exact TAP descriptions and reject a passing, missing, duplicate, TODO/SKIP, prefix-sibling, or wrong-module target while preserving the generic checker mode.
 
 All notable changes to this package are documented here.
 
@@ -27,7 +25,7 @@ All notable changes to this package are documented here.
 ### Added (VOS-D158, common-part isolation slice)
 
 - `check-contract` and `gen-contract` independently type-check `warrant/contract.part` without generated `cfg_<KEY>` models before running the existing combined contract-and-lemmas check. An unused reference to an evaluator-only config helper now fails with CK02, matching the fact that `gen-doc` embeds the shared part without that preamble. The config-dependent lemmas and their V-1/V+1 checks remain unchanged. This does not type-check operation-bound tier obligation parts; reusable declaration contexts for those remain queued.
-- Regression: `ck02_contract_part_cannot_depend_on_the_generated_config_preamble` verifies both commands reject an unused `cfg_N()` reference and that failed generation leaves `warrant/lemmas.table` unchanged.
+- Regression: `ck02_contract_part_cannot_depend_on_the_generated_config_preamble` verifies both commands reject an unused `cfg_N()` reference and that a failed generation leaves `warrant/lemmas.table` unchanged.
 
 ### Added (VOS-040c, VOS31 section 10)
 

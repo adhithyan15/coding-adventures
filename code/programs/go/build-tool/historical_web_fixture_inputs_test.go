@@ -88,17 +88,20 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages[1:], "python"); err == nil {
 		t.Fatal("missing Python HTML 2.0 lists consumer must fail closed")
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
-		t.Fatalf("HTML 2.0 document-shell selection = %v, err %v; want Python only", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTML 2.0 document-shell selection = %v, err %v; want Python and Go", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only HTML 2.0 document-shell selection = %v, err %v", selected, err)
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "go"); err != nil || len(selected) != 0 {
-		t.Fatalf("Go document-shell selection = %v, err %v; want none", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only document-shell selection = %v, err %v", selected, err)
 	}
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Python HTML 2.0 document-shell consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages[:1], "all"); err == nil {
+		t.Fatal("missing Go HTML 2.0 document-shell consumer must fail closed")
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderFieldLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("HTTP/1.0 header-field-line selection = %v, err %v; want Python only", selected, err)
