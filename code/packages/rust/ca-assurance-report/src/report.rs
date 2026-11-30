@@ -461,12 +461,9 @@ impl AssuranceReport {
                     let mut row = BTreeMap::new();
                     row.insert("id".into(), JsonValue::String(lemma.id.clone()));
                     row.insert("name".into(), JsonValue::String(lemma.name.clone()));
-                    row.insert("cases".into(), JsonValue::Number(lemma.cases as f64));
-                    row.insert(
-                        "discarded".into(),
-                        JsonValue::Number(lemma.discarded as f64),
-                    );
-                    row.insert("admitted".into(), JsonValue::Number(lemma.admitted as f64));
+                    row.insert("cases".into(), JsonValue::from_u64(lemma.cases));
+                    row.insert("discarded".into(), JsonValue::from_u64(lemma.discarded));
+                    row.insert("admitted".into(), JsonValue::from_u64(lemma.admitted));
                     row.insert("verdict".into(), JsonValue::String(lemma.verdict.clone()));
                     JsonValue::Object(row)
                 })
@@ -1260,7 +1257,7 @@ pub(crate) fn observation_to_json(
         m.insert("test_id".into(), JsonValue::String(value.test_id.clone()));
     }
     m.insert("op".into(), JsonValue::String(value.op.clone()));
-    let count = |n: u64| JsonValue::Number(n as f64);
+    let count = JsonValue::from_u64;
     m.insert("calls_attempted".into(), count(value.calls_attempted));
     m.insert("calls_completed".into(), count(value.calls_completed));
     m.insert("host_unreachable".into(), count(value.host_unreachable));
@@ -1650,7 +1647,7 @@ pub(crate) fn state_role_observation_to_json(
         "state_type".into(),
         JsonValue::String(value.state_type.clone()),
     );
-    let count = |number: u64| JsonValue::Number(number as f64);
+    let count = JsonValue::from_u64;
     map.insert("calls_attempted".into(), count(value.calls_attempted));
     map.insert("calls_completed".into(), count(value.calls_completed));
     if let Some(row) = value.closure_row {
@@ -1984,8 +1981,7 @@ fn state_role_summary_to_json(value: &StateRoleSummary) -> JsonValue {
     if let Some(row) = value.closure_row {
         map.insert(
             "closure_row".into(),
-            row.map(|n| JsonValue::Number(n as f64))
-                .unwrap_or(JsonValue::Null),
+            row.map(JsonValue::from_u64).unwrap_or(JsonValue::Null),
         );
     }
     for (key, field) in [
@@ -2273,6 +2269,22 @@ mod operation_observation_tests {
     }
 
     #[test]
+    fn typed_b1_counts_keep_exact_max_and_oversized_json_tokens() {
+        let mut at_limit = valid();
+        at_limit.calls_attempted = crate::evidence::MAX_COUNT;
+        let rendered = observation_to_json(&at_limit, true).to_pretty_string(2);
+        assert!(rendered.contains("\"calls_attempted\": 9007199254740992"));
+
+        let mut over_limit = valid();
+        over_limit.calls_attempted = crate::evidence::MAX_COUNT + 1;
+        let rendered = observation_to_json(&over_limit, true).to_pretty_string(2);
+        assert!(rendered.contains("\"calls_attempted\": 9007199254740993"));
+        let decoded = JsonValue::parse(&rendered).unwrap();
+        let error = observation_from_json(&decoded, true).unwrap_err();
+        assert!(error.to_string().contains("calls_attempted"), "{error}");
+    }
+
+    #[test]
     fn zero_peak_null_and_absent_heap_feature_are_distinct() {
         let mut unobserved = valid();
         unobserved.worker_entered = None;
@@ -2408,6 +2420,22 @@ mod state_role_report_tests {
             let parsed = state_role_observation_from_json(&json, true).unwrap();
             assert_eq!(parsed, value);
         }
+    }
+
+    #[test]
+    fn typed_b2_counts_keep_exact_max_and_oversized_json_tokens() {
+        let mut at_limit = step(Some(1));
+        at_limit.calls_attempted = crate::evidence::MAX_COUNT;
+        let rendered = state_role_observation_to_json(&at_limit, true).to_pretty_string(2);
+        assert!(rendered.contains("\"calls_attempted\": 9007199254740992"));
+
+        let mut over_limit = step(Some(1));
+        over_limit.calls_attempted = crate::evidence::MAX_COUNT + 1;
+        let rendered = state_role_observation_to_json(&over_limit, true).to_pretty_string(2);
+        assert!(rendered.contains("\"calls_attempted\": 9007199254740993"));
+        let decoded = JsonValue::parse(&rendered).unwrap();
+        let error = state_role_observation_from_json(&decoded, true).unwrap_err();
+        assert!(error.to_string().contains("calls_attempted"), "{error}");
     }
 
     #[test]
