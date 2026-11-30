@@ -696,8 +696,8 @@ Bool `beq` (`1eb7b6a4b88f765d56cead0efe12346fd86f8eb9`, with comparator-selectio
 (`9b2bc98f8acd59d10117da2b181c5c0b94803469`); Result `beqBy`
 (`4957cf0b19898a5802ca0148c5c01efbdb214ece`); and Prod `beqBy`
 (`84d64b4d731ce766173f199e0cba841541558223`). These revisions are the member contracts, not
-permission to alter their terms for the combined file. The same exact inventory is adopted by the
-corresponding ADL-004a.7g row in the authoritative backlog.
+permission to alter their terms for the combined file. The corresponding normative adoption appears in the prose subsection
+[ADL-004a.7g of the authoritative backlog](VER-BACKLOG.d/warrant-adl.md#adl-004a7g-finite-b8-inventory-adoption).
 
 This spec-only adoption changes no fixture, generator, CLI, API, route, pin, allow-list entry,
 Claim, signature, or signed base, and asserts no current-main B8 file or validated prefix. Do not
