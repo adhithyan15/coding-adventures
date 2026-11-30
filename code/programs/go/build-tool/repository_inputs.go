@@ -718,6 +718,16 @@ var (
 	}
 )
 
+// pifPreludePifPaths is the committed generator output embedded by
+// rust/pif-prelude's drift test; the generator itself writes this file.
+var pifPreludePifPaths = []string{"code/specs/data/pif/prelude.pif"}
+
+// isPifPreludeInput selects only the generated PIF file embedded by the
+// pif-prelude package's fixture-drift test.
+func isPifPreludeInput(changed string) bool {
+	return changed == pifPreludePifPaths[0]
+}
+
 const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
@@ -1212,6 +1222,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  func(changed string) bool { return isVosGrammarInput(changed) || isVosPublishInput(changed) },
 		paths:    vosGrammarPaths,
 		globs:    vosPublishGlobs,
+	},
+	// PIF-INPUT-001: pif-prelude's generator test embeds the committed output;
+	// it is not a Cargo dependency edge and must be selected directly on edits.
+	{
+		name:     "rust/pif-prelude",
+		language: "rust",
+		inputs:   "the committed PIF prelude that the generator drift test embeds",
+		matches:  isPifPreludeInput,
+		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
 	vosImplementationRow("vos-sched-any"),
@@ -2684,6 +2703,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	switch packageName {
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
+	case "rust/pif-prelude":
+		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
