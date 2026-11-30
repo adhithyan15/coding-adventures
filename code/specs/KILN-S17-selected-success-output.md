@@ -25,14 +25,14 @@ Add an optional single-package selector:
 
 The CI build invocation may pass `--show-success-output go/programs/build-tool` to expose the already-captured output for that package. This option is diagnostic-only: it does not change package selection, command execution, concurrency, test inventory, environment, timeouts, cache behavior, or exit status.
 
-After the ordinary build report, print labeled stdout and stderr payload sections only when the exact selected package has status `built`. Preserve the captured payload bytes and identify the package and stream in each section. Print the selected package's successful payload once. Failed package output continues through the existing failure-report path and must not be duplicated. Skipped, absent, unsupported, and dry-run results produce no successful-output sections. A selected package that is not built does not turn an otherwise successful build into a failure.
+After the ordinary build report, write both labeled stdout and stderr payload sections to the same writer used for the existing report (stdout). Emit them only when the exact selected package has status `built`. Preserve each captured payload byte-for-byte and untrimmed. Section headers and separator newlines must sit outside the payload bytes; do not add executor or per-stream I/O plumbing. Print the selected package's successful payload once. Failed package output continues through the existing failure-report path and must not be duplicated. Skipped, absent, unsupported, `would-build`, and dry-run results produce no successful-output sections. A selected package that is not built does not turn an otherwise successful build into a failure.
 
-With the option omitted, output must remain byte-for-byte identical to the existing behavior. Do not print command text, environment variables, configuration, or output from any unselected package. Keep the target fixed to one qualified package per invocation; do not add wildcard, multiple-target, or all-successful-package modes.
+With the option omitted, output must remain byte-for-byte identical to the existing behavior. Do not add command text, environment variables, configuration, or output from any unselected package. The selected successful output itself is shown verbatim: do not filter or redact its contents by matching test-output text. Keep the target fixed to one qualified package per invocation; do not add wildcard, multiple-target, or all-successful-package modes.
 
 ## Required checks
 
 - Test the default reporter/CLI path for byte-identical output when the option is omitted.
-- Test that a built selected package emits both captured streams once, after the normal report, with labels that distinguish stdout from stderr.
+- Test that a built selected package emits both captured streams once to the normal report writer, after the report, with labels that distinguish stdout from stderr and payload bytes unchanged.
 - Test that a failed selected package remains reported once through the current failure path, and that skipped or absent targets add no output.
 - Test that the option does not change the build result or final exit status, including a build with an unrelated failed package.
 - Confirm the Windows CI command passes only the exact Go build-tool package selector and retains its existing arguments, validation, language selection, and test commands.
