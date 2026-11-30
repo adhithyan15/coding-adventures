@@ -62,9 +62,11 @@ file from the existing three candidate inputs, pin its SHA-256, then read it and
 check theorem types and empty assumption footprints.
 Unit tests also contain a private, in-memory `adl-order-preparation 0.1`
 candidate for `Adl.Nat.ble` and `Adl.Nat.blt`, using the exact six B6 files.
-It checks the ordered eight-declaration subset and printer round trip. This
-test-only preparation emits no stable PIF file, public generator, CLI mode, or
-repository-input route.
+The tests independently check both signatures and all six equations, the
+structured declaration names and kinds, empty footprints, eleven ground cases,
+reader acceptance, and printer round trip. Wrong prefixes, reordered imports,
+and a false reflexivity claim are rejected. This test-only preparation emits
+no stable PIF file, public generator, CLI mode, or repository-input route.
 
 Run the package tests from `code/packages/rust` with:
 
