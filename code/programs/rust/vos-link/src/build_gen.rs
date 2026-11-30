@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
-use vos_manifest::warrant::{claim_calls, declared_names};
+use vos_manifest::warrant::{claim_calls, declared_names, document_module, example_calls};
 use vos_shape_check::manifest::{is_backlog_ref, Excuse, SatLane};
 use vos_shape_check::DEFAULT_EVIDENCE_FEATURES;
 
@@ -56,6 +56,8 @@ pub const TOLERANCE_SCRIPT: &str = "warrant/check_evidence.sh";
 const EVIDENCE_TEST_PROFILE: &str = "--config profile.test.opt-level=3";
 /// The record fault that cancels itself when two operations list it (VER04j 4.8).
 pub const FIELD_FLIP: &str = "field-flip";
+const TARGETED_FAULTS: &[&str] = &["tuple0-wrong-ctor", "tuple1-wrong-ctor", "tuple1-field-zero", "tuple1-field-flip", "tuple1-bool-field-flip", "tuple1-field-flip-last", "record-change", "tuple1-record-change", "drop-state-update"];
+fn requires_attack(fault: &str) -> bool { fault == FIELD_FLIP || TARGETED_FAULTS.contains(&fault) }
 
 const PLAN_MAX_BYTES: usize = 64 * 1024;
 const BINDINGS_MAX_BYTES: usize = 256 * 1024;
@@ -83,6 +85,8 @@ pub struct PlanEntry {
 pub struct GenInputs {
     /// The crate name.
     pub krate: String,
+    /// The module name in the parsed Warrant document header.
+    pub document_module: String,
     /// `vos.toml` `evidence-features`.
     pub features: Vec<String>,
     /// `vos.toml` `coverage-floor`.
@@ -99,6 +103,8 @@ pub struct GenInputs {
     pub faults: BTreeMap<String, Vec<String>>,
     /// For each claim, the bound operations its text calls (lexical, VOS-D108).
     pub calls: Vec<(String, Vec<String>)>,
+    /// For each example, the bound operations its expression directly calls.
+    pub example_calls: Vec<(String, Vec<String>)>,
     /// `evidence.bindings` `property_cases`.
     pub property_cases: u64,
     /// `evidence.bindings` `fuzz_iterations`.
@@ -165,9 +171,10 @@ pub fn parse_plan(text: &str) -> (Vec<PlanEntry>, Vec<String>) {
                 }
             },
         };
-        if (fault == FIELD_FLIP) != attack.is_some() {
+        if requires_attack(fault) != attack.is_some() {
             problems.push(at(format!(
-                "`{FIELD_FLIP}` takes `attack=<op>` and no other fault does"
+                "fault `{fault}` {} `attack=<op>`",
+                if requires_attack(fault) { "requires" } else { "does not take" }
             )));
             continue;
         }
@@ -201,6 +208,7 @@ pub fn validate_plan(
     claims: &[String],
     examples: &[String],
     calls: &[(String, Vec<String>)],
+    example_calls: &[(String, Vec<String>)],
     excused: &[Excuse],
 ) -> Vec<String> {
     let mut p = Vec::new();
@@ -227,31 +235,33 @@ pub fn validate_plan(
         if let Some(op) = &e.attack {
             if !faults
                 .get(op)
-                .is_some_and(|f| f.iter().any(|x| x == FIELD_FLIP))
+                .is_some_and(|f| f.iter().any(|x| x == &e.fault))
             {
                 p.push(at(format!(
-                    "attack={} names no operation that lists `{FIELD_FLIP}`",
-                    esc(op)
+                    "attack={} names no operation that lists `{}`",
+                    esc(op), esc(&e.fault)
                 )));
+            } else {
+                let selected = if e.tier == "exhaustive" { calls } else { example_calls };
+                if !selected.iter().any(|(name, ops)| name == &e.name && ops.contains(op)) {
+                    p.push(at(format!("{} `{}` does not directly call attacked operation `{}`",
+                        if e.tier == "exhaustive" { "claim" } else { "example" }, esc(&e.name), esc(op))));
+                }
             }
         }
     }
     for f in &bound {
-        if *f != FIELD_FLIP && !plan.iter().any(|e| e.fault == *f) {
+        if !requires_attack(f) && !plan.iter().any(|e| e.fault == *f) {
             p.push(format!(
                 "{PLAN_FILE}: no entry attacks the bound fault `{f}`: nothing proves the evidence can fail on it"
             ));
         }
     }
     for (op, fs) in faults {
-        if fs.iter().any(|f| f == FIELD_FLIP)
-            && !plan
-                .iter()
-                .any(|e| e.fault == FIELD_FLIP && e.attack.as_deref() == Some(op))
-        {
-            p.push(format!(
-                "{PLAN_FILE}: no entry attacks `{FIELD_FLIP}` on operation `{op}` (`attack={op}`)"
-            ));
+        for fault in fs.iter().filter(|f| requires_attack(f)) {
+            if !plan.iter().any(|e| e.fault == *fault && e.attack.as_deref() == Some(op)) {
+                p.push(format!("{PLAN_FILE}: no entry attacks `{fault}` on operation `{op}` (`attack={op}`)"));
+            }
         }
     }
     // Every claim that calls a bound operation is attacked at least once (review M3): an
@@ -300,6 +310,19 @@ pub fn interpolation_problems(g: &GenInputs) -> Vec<String> {
         p.push(format!(
             "crate name {} is not [a-z][a-z0-9-]*",
             esc(&g.krate)
+        ));
+    }
+    if g.document_module.is_empty()
+        || g.document_module.len() > 64
+        || !g.document_module.is_ascii()
+        || !g
+            .document_module
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        p.push(format!(
+            "Warrant document module {} is not a plain ASCII token",
+            esc(&g.document_module)
         ));
     }
     for f in &g.features {
@@ -404,7 +427,8 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
     l("# Line 9: sabotage.  Each fault must make the suite of the claim it names report `not ok` (the shared checker, VOS-D099).".to_string());
     for e in &g.plan {
         let filter = format!("/{}/{}", e.tier, e.name);
-        let tail = format!("../../../scripts/warrant_negctl.py -- cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence");
+        let expected_id = format!("warrant/{}/{}/{}", g.document_module, e.tier, e.name);
+        let tail = format!("../../../scripts/warrant_negctl.py --expect-failure-id {expected_id} -- cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence");
         if windows {
             let mut x = format!("set WARRANT_EVIDENCE_FAULT={}&& ", e.fault);
             if let Some(a) = &e.attack {
@@ -637,7 +661,9 @@ pub fn load_inputs(
 
     // The document's claims and examples, and which bound operations each claim calls.
     let doc_path = layout.specs_dir().join(layout.doc_name());
-    let (mut claims, mut examples, mut calls) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut parsed_module, mut claims, mut examples, mut calls) =
+        (String::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut ex_calls = Vec::new();
     match read_text(&doc_path, DOC_MAX_BYTES)? {
         None => f.push(Finding::new(
             "CC04",
@@ -650,18 +676,27 @@ pub fn load_inputs(
             let ops: Vec<String> = faults.keys().cloned().collect();
             let h = std::thread::Builder::new()
                 .stack_size(WARRANT_STACK_BYTES)
-                .spawn(move || (declared_names(&t), claim_calls(&t, &ops)))
+                .spawn(move || {
+                    (
+                        document_module(&t),
+                        declared_names(&t),
+                        claim_calls(&t, &ops),
+                        example_calls(&t, &ops),
+                    )
+                })
                 .map_err(|e| NoVerdict::new(format!("cannot start the Warrant thread: {e}")))?;
             match h
                 .join()
                 .map_err(|_| NoVerdict::new("the Warrant thread panicked"))?
             {
-                (Ok((c, e)), Ok(k)) => {
+                (Ok(module), Ok((c, e)), Ok(k), Ok(ek)) => {
+                    parsed_module = module;
                     claims = c;
                     examples = e;
                     calls = k;
+                    ex_calls = ek;
                 }
-                (Err(e), _) | (_, Err(e)) => f.push(Finding::new(
+                (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => f.push(Finding::new(
                     "CC04",
                     format!("{}: {}", layout.doc_display(), esc(&e.to_string())),
                 )),
@@ -711,6 +746,7 @@ pub fn load_inputs(
                     &claims,
                     &examples,
                     &calls,
+                    &ex_calls,
                     &vt.excused_controls,
                 ) {
                     f.push(Finding::new("CC04", m));
@@ -724,6 +760,7 @@ pub fn load_inputs(
     }
     let g = GenInputs {
         krate,
+        document_module: parsed_module,
         features: vt.evidence_features.clone(),
         floor,
         excused: vt.excused_controls.clone(),
@@ -732,6 +769,7 @@ pub fn load_inputs(
         examples,
         faults,
         calls,
+        example_calls: ex_calls,
         property_cases,
         fuzz_iterations,
     };
