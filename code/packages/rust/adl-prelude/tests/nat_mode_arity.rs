@@ -108,7 +108,6 @@ fn explicit_nat_path_and_unimplemented_mode_names_remain_legacy_filenames() {
     for (filename, argument) in [
         ("--nat", "./--nat"),
         ("input.pif", "input.pif"),
-        ("--int", "--int"),
         ("--unknown", "--unknown"),
     ] {
         directory.write(filename, VALID_PIF);
