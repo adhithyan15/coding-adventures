@@ -619,7 +619,7 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 
 | Layer | Contents | Needed by |
 |---|---|---|
-| L1 `adl.core` | Intended helpers: `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, and generic `beq` combinators. The finite initial prefix is specified below; the remaining helpers are pending. | every model |
+| L1 `adl.core` | Intended helpers: `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, and generic `beq` combinators. The finite B8 companion below adopts six helper groups as one inventory; its materialization remains separately gated. Other listed helpers remain pending. | every model |
 | L2 `adl.int-additive` | signed natural difference, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, and their constructor equations (5.4) | models using Int/Nat `+`, `-`, or unary `-` |
 | L3 `adl.int-multiplicative` | `Adl.Nat.mul`, `Adl.Int.mul`, and their constructor equations (5.4) | models using Int/Nat `*` |
 | L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
@@ -638,9 +638,9 @@ signatures are not supplied by this specification change. The earlier `.4a` impl
 its files are not on current `main`, and no unsigned proof file is a base prerequisite for these
 definitions.
 
-**Reviewed helper member contracts.** The following exact ABIs and immediate equations restore
-reviewed member specifications; this subsection does not adopt a complete core-support inventory
-or authorize a combined artifact.
+**Reviewed helper member contracts.** The following exact ABIs and immediate equations are the
+reviewed member specifications used by the finite B8 inventory below. They do not by themselves
+authorize a combined artifact.
 
 - `Adl.Option.isSome.{u}` has implicit `{alpha : Sort (succ u)}` followed by explicit
   `(o : Option.{u} alpha)`, and returns `Bool`. Raw PIF applications supply `alpha` as the first
@@ -659,6 +659,57 @@ or authorize a combined artifact.
   `Adl.Bool.beq_false_left : beq Bool.false b = Pif.not b` and
   `Adl.Bool.beq_true_left : beq Bool.true b = b`, each with one explicit default `b : Bool`
   binder and no universe parameters.
+
+#### ADL-004a.7g — adopted finite B8 core-support companion
+
+By this separate two-document inventory adoption amendment, adopt exactly one proposed
+`adl-core-support.pif` as the eighth physical file, appended after
+`[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif, adl-int-additive.pif,
+adl-int-multiplicative.pif, adl-order.pif]` and before the still-unpublished L4 list and L5
+fixed families. The companion imports those seven predecessor digests in order, and preserves
+their bytes. This is one finite companion, not a standing one-file-per-helper policy. The
+standalone manifest and combined acceptance are specified in
+[VER33i](VER33i-adl-004a-7g-core-support-manifest.md).
+
+The adopted inventory is exactly six interleaved groups, each definition immediately followed
+by its universal immediate equations, for 21 declarations total:
+
+1. `Adl.Option.isSome` (**Definition**); `Adl.Option.isSome_none` and
+   `Adl.Option.isSome_some` (**Theorems**).
+2. `Adl.Bool.beq` (**Definition**); `Adl.Bool.beq_false_left` and
+   `Adl.Bool.beq_true_left` (**Theorems**).
+3. `Adl.foldRange` (**Definition**); `Adl.foldRange_zero` and
+   `Adl.foldRange_succ` (**Theorems**).
+4. `Adl.Option.beqBy` (**Definition**); `Adl.Option.beqBy_none_none`,
+   `Adl.Option.beqBy_none_some`, `Adl.Option.beqBy_some_none`, and
+   `Adl.Option.beqBy_some_some` (**Theorems**).
+5. `Adl.Result.beqBy` (**Definition**); `Adl.Result.beqBy_ok_ok`,
+   `Adl.Result.beqBy_ok_err`, `Adl.Result.beqBy_err_ok`, and
+   `Adl.Result.beqBy_err_err` (**Theorems**).
+6. `Adl.Prod.beqBy` (**Definition**); `Adl.Prod.beqBy_mk_mk` (**Theorem**).
+
+Each group's ABI, body, theorem telescopes, universe levels, and raw binder visibility remain
+exactly those in its reviewed member specification: Option `isSome` (`530c13486b9dab6c29a7bd3eaf01a56f1ed7f318`);
+Bool `beq` (`1eb7b6a4b88f765d56cead0efe12346fd86f8eb9`, with comparator-selection clarification
+`15d667f10a71e6ff141cc0fdfff625ee8e03233c`); `foldRange`
+(`276f77389ab3478d78b652f0ce71a64b23c93c63`); Option `beqBy`
+(`9b2bc98f8acd59d10117da2b181c5c0b94803469`); Result `beqBy`
+(`4957cf0b19898a5802ca0148c5c01efbdb214ece`); and Prod `beqBy`
+(`84d64b4d731ce766173f199e0cba841541558223`). These revisions are the member contracts, not
+permission to alter their terms for the combined file. The same exact inventory is adopted by the
+corresponding ADL-004a.7g row in the authoritative backlog.
+
+This spec-only adoption changes no fixture, generator, CLI, API, route, pin, allow-list entry,
+Claim, signature, or signed base, and asserts no current-main B8 file or validated prefix. Do not
+begin B8 generator, API, or CLI implementation until all three prerequisites in VER33i §5 are
+met: all six member leaves and their required tests are separately approved, the standalone
+manifest is approved, and this dual-document inventory adoption has passed review. After those
+prerequisites, local candidate generation and staging needed for the VER33i §4 checks is
+permitted. Source publication requires the exact B7 parents on main and fresh prefix checks; the
+B8 file must not be published, admitted, pinned, or released as an accepted prelude until the
+complete VER33i §4 acceptance passes as one unit. None of the immediate equations proves
+Bool/container reflection, source/evaluator equivalence, G4, ADL-003a or ADL-004a completion, or
+ADL-008a completion.
 
 **Candidate initial L1 sequence.** Reviewed local candidate bytes define the incomplete
 initial L1 sequence as `[adl-core.pif, adl-nat.pif, adl-int.pif]`, in that order after the PIF
