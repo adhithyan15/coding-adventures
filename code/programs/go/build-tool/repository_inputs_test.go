@@ -2087,7 +2087,10 @@ func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T)
 	if got := repositoryInputsForPackage("typescript/os-architecture-simulator"); !reflect.DeepEqual(got, tsInputs) {
 		t.Fatalf("TypeScript package hash inputs = %v, want exactly %v", got, tsInputs)
 	}
-	goInputs := []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
+	goInputs := []string{
+		osArchitectureProfilesPath, osArchitectureGoConformancePath,
+		virtualIOFixturePath, virtualIOGoReplayPath,
+	}
 	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, goInputs) {
 		t.Fatalf("Go package hash inputs = %v, want exactly %v", got, goInputs)
 	}
