@@ -332,6 +332,14 @@ selector relation names a package discovery did not find, if a package path
 cannot be made repo-relative, or if the output path is a symlink. The file is
 written atomically (temp file, fsync, rename).
 
+The package-root BUILD-front lookup is indexed once per validated snapshot
+instead of rescanning and sorting all fronts for each orphan root. On a
+Linux/amd64 repository checkout, a same-worktree Go 1.26.1
+control-to-candidate pair measured graph-plus-steps export at 32.873s to
+30.386s and the three-shard all-language plan at 33.516s to 29.001s. All three
+export files were byte-identical. These are local metadata-export phase times;
+they exclude a cold compiler build and do not predict hosted CI wall time.
+
 ### Kiln tracing hooks
 
 Kiln traces legacy BUILD steps (KILN04 section 4.3) by running this tool with
