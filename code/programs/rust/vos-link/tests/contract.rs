@@ -294,6 +294,38 @@ fn ck02_the_evaluation_document_must_type_check() {
     assert!(o.findings.iter().all(|f| f.code == "CK02"), "{}", show(&o));
 }
 
+#[test]
+fn ck02_contract_part_cannot_depend_on_the_generated_config_preamble() {
+    let r = generated("ck02-shared-contract");
+    let table_before = r.read(TABLE);
+    let part_path = pkg_path("warrant/contract.part");
+    let part_before = r.read(&part_path);
+    r.write(
+        &part_path,
+        format!("{part_before}  model leaked() -> U8 = cfg_N()\n"),
+    );
+
+    // `cfg_N()` is available in the combined lemma-evaluation document.  It is deliberately
+    // unused here: every declaration body in the shared block must still type-check alone.
+    let generated = gen(&r);
+    only(
+        &generated,
+        "CK02",
+        "warrant/contract.part does not type-check by itself",
+    );
+    let checked = chk(&r);
+    only(
+        &checked,
+        "CK02",
+        "warrant/contract.part does not type-check by itself",
+    );
+    assert_eq!(
+        r.read(TABLE),
+        table_before,
+        "a failed check never rewrites the table"
+    );
+}
+
 // --- CK03: the budget and the domain ---------------------------------------------------------------
 
 fn add_lemma(r: &Repo, text: &str) {
