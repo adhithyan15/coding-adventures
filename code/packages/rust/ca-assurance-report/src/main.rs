@@ -10,22 +10,17 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::exit;
 
-use coding_adventures_ca_assurance_report::lane_report::{
-    lane_status, render_not_live, LaneStatus,
-};
 use coding_adventures_ca_assurance_report::{
-    check_assumptions, generate_package_report, verify_assurance_report, verify_evidence,
-    verify_profile, verify_rederivation, AssuranceReport, CheckVerdict, Evidence, ProfileKind,
-    WeaknessRegistry,
+    check_assumptions, generate_package_report, verify_assurance_report, verify_evidence, verify_profile,
+    verify_rederivation, AssuranceReport, CheckVerdict, ProfileKind, Evidence, WeaknessRegistry,
 };
+use coding_adventures_ca_assurance_report::lane_report::{lane_status, render_not_live, LaneStatus};
 
 /// `rust/<directory name>` and the `version = "..."` of the package's
 /// `Cargo.toml`: the report names the package it was generated for, it does not
 /// carry a hardcoded identity.
 fn package_identity(dir: &std::path::Path) -> Result<(String, String), String> {
-    let canon = dir
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    let canon = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
     let name = canon
         .file_name()
         .and_then(|n| n.to_str())
@@ -38,10 +33,8 @@ fn package_identity(dir: &std::path::Path) -> Result<(String, String), String> {
         coding_adventures_ca_assurance_report::evidence::MAX_MANIFEST_BYTES,
     )
     .map_err(|e| format!("{}/Cargo.toml: {}", canon.display(), e.0))?;
-    let cargo = String::from_utf8(cargo)
-        .map_err(|_| format!("{}/Cargo.toml is not UTF-8", canon.display()))?;
-    let version = coding_adventures_ca_assurance_report::evidence::package_version(&cargo)
-        .map_err(|e| e.0)?;
+    let cargo = String::from_utf8(cargo).map_err(|_| format!("{}/Cargo.toml is not UTF-8", canon.display()))?;
+    let version = coding_adventures_ca_assurance_report::evidence::package_version(&cargo).map_err(|e| e.0)?;
     Ok((format!("rust/{name}"), version))
 }
 
@@ -63,9 +56,7 @@ fn print_usage() {
     eprintln!("  --strict               Fail on VER13 rule AC-10 (a catalogue entry naming the package that");
     eprintln!("                         no claim uses) instead of printing a warning");
     eprintln!();
-    eprintln!(
-        "The VER13 assumption catalogue (code/assumptions/) is found above the package directory;"
-    );
+    eprintln!("The VER13 assumption catalogue (code/assumptions/) is found above the package directory;");
     eprintln!("--check fails closed when the report's catalogue pin differs from it (AC-14).");
     eprintln!("  --check-lane <PKG>     Load one non-Rust lane (<lane>/<name>, e.g. python/ct-compare) with the lane loader");
     eprintln!("                         and print its readiness (VER04i section 8.3). An active lane that fails to load");
@@ -236,10 +227,7 @@ fn main() {
         }
         let root = repo_root.unwrap_or_else(|| PathBuf::from("."));
         // Say which tree was checked: a wrong --repo-root must be visible.
-        let shown_root = std::path::absolute(&root)
-            .unwrap_or_else(|_| root.clone())
-            .display()
-            .to_string();
+        let shown_root = std::path::absolute(&root).unwrap_or_else(|_| root.clone()).display().to_string();
         match lane_status(&root, &package) {
             Ok(LaneStatus::Live(loaded)) => {
                 println!("repo root: {shown_root}");
@@ -251,9 +239,7 @@ fn main() {
                 println!("repo root: {shown_root}");
                 print!("{}", render_not_live(&package, &status));
                 if require_active {
-                    eprintln!(
-                        "LANE CHECK FAILED: {package} is not an active lane (--require-active)"
-                    );
+                    eprintln!("LANE CHECK FAILED: {package} is not an active lane (--require-active)");
                     exit(1);
                 }
                 exit(0);
@@ -296,12 +282,12 @@ fn main() {
 
         // Cross-check the report against the evidence manifests (VER04h §9).
         // The package directory is the report's own directory unless given.
-        let dir = package_dir
-            .clone()
-            .unwrap_or_else(|| match file_path.parent() {
+        let dir = package_dir.clone().unwrap_or_else(|| {
+            match file_path.parent() {
                 Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
                 _ => PathBuf::from("."),
-            });
+            }
+        });
         let evidence = match Evidence::load(&dir) {
             Ok(ev) => ev,
             Err(e) => {
@@ -315,10 +301,7 @@ fn main() {
         }
         // The pin is also held to the file itself (name and kind): BUILD may only assert which
         // profile it means, and what kind of package it is.
-        if let Err(e) = evidence
-            .profile
-            .verify_pin(profile_requested.as_deref(), profile_kind_requested)
-        {
+        if let Err(e) = evidence.profile.verify_pin(profile_requested.as_deref(), profile_kind_requested) {
             eprintln!("ASSURANCE VERIFICATION FAILED: {e}");
             exit(1);
         }
@@ -368,10 +351,7 @@ fn main() {
         match check_assumptions(&report, &evidence, strict) {
             Ok(summary) => {
                 for id in &summary.unused {
-                    println!(
-                        "warning: AC-10 UnusedAssumption: {id} names {} but matches no claim",
-                        report.package
-                    );
+                    println!("warning: AC-10 UnusedAssumption: {id} names {} but matches no claim", report.package);
                 }
             }
             Err(e) => {
@@ -412,10 +392,7 @@ fn main() {
                 exit(1);
             }
         };
-        if let Err(e) = evidence
-            .profile
-            .verify_pin(profile_requested.as_deref(), profile_kind_requested)
-        {
+        if let Err(e) = evidence.profile.verify_pin(profile_requested.as_deref(), profile_kind_requested) {
             eprintln!("Error: {e}");
             exit(2);
         }
@@ -426,15 +403,19 @@ fn main() {
                 exit(1);
             }
         };
-        let report =
-            match generate_package_report(&package_id, &version, &commit_sha, &registry, &evidence)
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    eprintln!("Error generating report: {e}");
-                    exit(1);
-                }
-            };
+        let report = match generate_package_report(
+            &package_id,
+            &version,
+            &commit_sha,
+            &registry,
+            &evidence,
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("Error generating report: {e}");
+                exit(1);
+            }
+        };
 
         // Self-check before writing: shape, then evidence cross-check.
         if let Err(e) = verify_assurance_report(&report, &registry) {
