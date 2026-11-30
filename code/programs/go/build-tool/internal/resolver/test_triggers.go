@@ -299,6 +299,188 @@ func readCargoManifestBytes(path string) ([]byte, bool, error) {
 	return data, true, nil
 }
 
+// cargoLineIterator yields the same final empty line as strings.Split(text,
+// "\n") without allocating a slice of headers for the whole manifest.
+type cargoLineIterator struct {
+	text   string
+	offset int
+	line   int
+	done   bool
+}
+
+type cargoManifestReadFunc func(string) ([]byte, bool, error)
+
+// cargoManifestFacts stores only role-specific results, never the full source
+// buffer. A selected root's closure parse is retained as data or as a latent
+// error so a later closure walk can preserve role semantics without reopening
+// the file or making an unneeded closure refusal visible.
+type cargoManifestFacts struct {
+	manifest       string
+	found          bool
+	packageName    string
+	rootTriggers   []cargoEntry
+	linkNames      []string
+	linkErr        error
+	closureEntries []cargoEntry
+	closureFound   bool
+	closureErr     error
+}
+
+type cargoManifestSnapshots struct {
+	read       cargoManifestReadFunc
+	byManifest map[string]*cargoManifestFacts
+	byRealDir  map[string]*cargoManifestFacts
+}
+
+func newCargoManifestSnapshots(read cargoManifestReadFunc) *cargoManifestSnapshots {
+	if read == nil {
+		read = readCargoManifestBytes
+	}
+	return &cargoManifestSnapshots{
+		read:       read,
+		byManifest: make(map[string]*cargoManifestFacts),
+		byRealDir:  make(map[string]*cargoManifestFacts),
+	}
+}
+
+func cloneCargoEntries(entries []cargoEntry) []cargoEntry {
+	cloned := make([]cargoEntry, len(entries))
+	for index, entry := range entries {
+		cloned[index] = cargoEntry{key: strings.Clone(entry.key), path: strings.Clone(entry.path)}
+	}
+	return cloned
+}
+
+func cloneCargoManifestError(err error) error {
+	if cargoErr, ok := err.(*CargoManifestError); ok {
+		return &CargoManifestError{Path: strings.Clone(cargoErr.Path), Reason: strings.Clone(cargoErr.Reason)}
+	}
+	return err
+}
+
+func (snapshots *cargoManifestSnapshots) prepareSelected(packages []discovery.Package) error {
+	for _, pkg := range packages {
+		if !usesCargoDevDependencies(pkg.Language) {
+			continue
+		}
+		manifest := filepath.Join(pkg.Path, "Cargo.toml")
+		key := filepath.Clean(manifest)
+		if _, exists := snapshots.byManifest[key]; exists {
+			continue
+		}
+		data, found, err := snapshots.read(manifest)
+		if err != nil {
+			return err
+		}
+		facts := &cargoManifestFacts{manifest: manifest, found: found, closureFound: found}
+		snapshots.byManifest[key] = facts
+		if real, realErr := realDirectory(pkg.Path); realErr == nil {
+			snapshots.byRealDir[real] = facts
+		}
+		if !found {
+			continue
+		}
+
+		text := string(data)
+		screenLinks := pkg.Language == "rust" || pkg.Language == "wasm"
+		rootEntries, _, err := parseCargoTriggerEntries(manifest, text, triggerTableNames(pkg.Language), screenLinks)
+		if err != nil {
+			return err
+		}
+		facts.rootTriggers = rootEntries
+		if screenLinks {
+			facts.packageName = strings.Clone(cargoPackageNameFromText(text))
+			facts.linkNames, err = cargoLinkDependencyNames(text)
+			if err != nil {
+				facts.linkErr = &CargoManifestError{Path: manifest, Reason: err.Error()}
+			}
+		}
+		facts.linkNames = cloneStrings(facts.linkNames)
+		// Compute the compact closure result without exposing its error yet.
+		// Root screening accepts some link shapes that closure mode refuses;
+		// whether that refusal matters depends on later path traversal.
+		closureEntries, closureFound, closureErr := parseCargoTriggerEntries(
+			manifest, text, dependencyTableNames(), false,
+		)
+		facts.closureEntries = cloneCargoEntries(closureEntries)
+		facts.closureFound = closureFound
+		facts.closureErr = cloneCargoManifestError(closureErr)
+		facts.rootTriggers = cloneCargoEntries(facts.rootTriggers)
+	}
+	return nil
+}
+
+func cloneStrings(values []string) []string {
+	cloned := make([]string, len(values))
+	for index, value := range values {
+		cloned[index] = strings.Clone(value)
+	}
+	return cloned
+}
+
+func (snapshots *cargoManifestSnapshots) root(pkg discovery.Package) *cargoManifestFacts {
+	return snapshots.byManifest[filepath.Clean(filepath.Join(pkg.Path, "Cargo.toml"))]
+}
+
+func (snapshots *cargoManifestSnapshots) cargoName(pkgPath string) string {
+	if facts := snapshots.byManifest[filepath.Clean(filepath.Join(pkgPath, "Cargo.toml"))]; facts != nil {
+		return facts.packageName
+	}
+	return ""
+}
+
+func reattributeCargoError(err error, manifest string) error {
+	if cargoErr, ok := err.(*CargoManifestError); ok {
+		return &CargoManifestError{Path: manifest, Reason: cargoErr.Reason}
+	}
+	return err
+}
+
+func (snapshots *cargoManifestSnapshots) closure(target, real, manifest string) ([]cargoEntry, bool, error) {
+	if facts := snapshots.byRealDir[real]; facts != nil {
+		return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
+	}
+	key := filepath.Clean(manifest)
+	if facts := snapshots.byManifest[key]; facts != nil {
+		return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
+	}
+	data, found, err := snapshots.read(manifest)
+	if err != nil || !found {
+		return nil, found, err
+	}
+	entries, found, err := parseCargoTriggerEntries(manifest, string(data), dependencyTableNames(), false)
+	facts := &cargoManifestFacts{
+		manifest:       manifest,
+		found:          true,
+		closureEntries: cloneCargoEntries(entries),
+		closureFound:   found,
+		closureErr:     cloneCargoManifestError(err),
+	}
+	snapshots.byManifest[key] = facts
+	snapshots.byRealDir[real] = facts
+	return facts.closureEntries, facts.closureFound, reattributeCargoError(facts.closureErr, manifest)
+}
+
+func newCargoLineIterator(text string) cargoLineIterator {
+	return cargoLineIterator{text: text}
+}
+
+func (it *cargoLineIterator) next() (string, int, bool) {
+	if it.done {
+		return "", 0, false
+	}
+	it.line++
+	if relative := strings.IndexByte(it.text[it.offset:], '\n'); relative >= 0 {
+		start := it.offset
+		end := start + relative
+		it.offset = end + 1
+		return it.text[start:end], it.line, true
+	}
+	line := it.text[it.offset:]
+	it.done = true
+	return line, it.line, true
+}
+
 // decodeTomlKey decodes a header or key into its dotted segments. Each
 // segment is a bare key (letters, digits, '-', '_') or a one-line quoted key
 // without escapes:
@@ -542,11 +724,19 @@ func readCargoTriggerEntries(manifest string, names map[string]bool, screenLinks
 	if err != nil || !found {
 		return nil, found, err
 	}
+	return parseCargoTriggerEntries(manifest, string(data), names, screenLinks)
+}
+
+// parseCargoTriggerEntries applies one role's strict rules to an already
+// guarded immutable Cargo snapshot. Keeping this separate from the reader
+// lets one resolver invocation derive several role projections without
+// reopening the manifest.
+func parseCargoTriggerEntries(manifest, text string, names map[string]bool, screenLinks bool) (entries []cargoEntry, found bool, err error) {
 	refuse := func(format string, args ...any) ([]cargoEntry, bool, error) {
 		return nil, true, &CargoManifestError{Path: manifest, Reason: fmt.Sprintf(format, args...)}
 	}
-	data = bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))
-	if bytes.Contains(data, []byte(`"""`)) || bytes.Contains(data, []byte("'''")) {
+	text = strings.TrimPrefix(text, "\ufeff")
+	if strings.Contains(text, `"""`) || strings.Contains(text, "'''") {
 		return refuse("uses a multi-line string, which could hide a dependency table")
 	}
 
@@ -559,8 +749,8 @@ func readCargoTriggerEntries(manifest string, names map[string]bool, screenLinks
 	var pendingBytes int          // its length so far, capped at maxCargoEntryBytes
 	var pendingLine int           // where it started, for messages
 
-	for number, rawLine := range strings.Split(string(data), "\n") {
-		lineNumber := number + 1
+	lines := newCargoLineIterator(text)
+	for rawLine, lineNumber, hasLine := lines.next(); hasLine; rawLine, lineNumber, hasLine = lines.next() {
 		line := strings.TrimSpace(stripTomlComment(rawLine))
 		if line == "" {
 			continue
@@ -878,6 +1068,7 @@ type triggerWalk struct {
 	// directory); expanding marks the crates currently being expanded.
 	closures  map[string]map[string]bool
 	expanding map[string]bool
+	cargo     *cargoManifestSnapshots
 }
 
 // realDirectory resolves every symlink in path. A path that does not exist
@@ -950,6 +1141,10 @@ func hasExactPathSpelling(fromDir, path string) bool {
 }
 
 func newTriggerWalk(known []discovery.Package) *triggerWalk {
+	return newTriggerWalkWithSnapshots(known, newCargoManifestSnapshots(nil))
+}
+
+func newTriggerWalkWithSnapshots(known []discovery.Package, cargo *cargoManifestSnapshots) *triggerWalk {
 	walk := &triggerWalk{
 		index:     make(map[string]string, len(known)),
 		roots:     make(map[string]string),
@@ -957,6 +1152,7 @@ func newTriggerWalk(known []discovery.Package) *triggerWalk {
 		configs:   make(map[string]error),
 		closures:  make(map[string]map[string]bool),
 		expanding: make(map[string]bool),
+		cargo:     cargo,
 	}
 	for _, pkg := range known {
 		directory := filepath.Clean(pkg.Path)
@@ -1100,7 +1296,7 @@ func (walk *triggerWalk) crateClosure(target, real, manifest, path, root string,
 	defer delete(walk.expanding, key)
 
 	crateManifest := filepath.Join(target, "Cargo.toml")
-	entries, found, err := readCargoTriggerEntries(crateManifest, dependencyTableNames(), false)
+	entries, found, err := walk.cargo.closure(target, real, crateManifest)
 	if err != nil {
 		return nil, err
 	}
@@ -1181,7 +1377,8 @@ func scanCargoConfig(path string, data []byte) error {
 	}
 	var table []string
 	var stack []byte
-	for number, rawLine := range strings.Split(string(data), "\n") {
+	lines := newCargoLineIterator(string(data))
+	for rawLine, lineNumber, hasLine := lines.next(); hasLine; rawLine, lineNumber, hasLine = lines.next() {
 		line := strings.TrimSpace(stripTomlComment(rawLine))
 		if line == "" {
 			continue
@@ -1189,7 +1386,7 @@ func scanCargoConfig(path string, data []byte) error {
 		var ok bool
 		if len(stack) > 0 {
 			if stack, ok = tomlBracketStack(line, stack); !ok {
-				return refuse("line %d: unbalanced brackets or an unterminated string", number+1)
+				return refuse("line %d: unbalanced brackets or an unterminated string", lineNumber)
 			}
 			continue
 		}
@@ -1200,27 +1397,27 @@ func scanCargoConfig(path string, data []byte) error {
 			}
 			header, decoded := decodeTomlKey(inner)
 			if !decoded || !strings.HasSuffix(line, "]") {
-				return refuse("line %d: cannot decode the table header %q", number+1, line)
+				return refuse("line %d: cannot decode the table header %q", lineNumber, line)
 			}
 			if redirects(header) {
-				return refuse("line %d: redirects dependencies with %q, which no test trigger can see", number+1, line)
+				return refuse("line %d: redirects dependencies with %q, which no test trigger can see", lineNumber, line)
 			}
 			table = header
 			continue
 		}
 		eq := tomlKeyValueSplit(line)
 		if eq < 0 {
-			return refuse("line %d: %q is neither a table header nor a key = value line", number+1, line)
+			return refuse("line %d: %q is neither a table header nor a key = value line", lineNumber, line)
 		}
 		key, decoded := decodeTomlKey(line[:eq])
 		if !decoded {
-			return refuse("line %d: cannot decode the key %q", number+1, strings.TrimSpace(line[:eq]))
+			return refuse("line %d: cannot decode the key %q", lineNumber, strings.TrimSpace(line[:eq]))
 		}
 		if redirects(append(append([]string{}, table...), key...)) {
-			return refuse("line %d: redirects dependencies with %q, which no test trigger can see", number+1, strings.TrimSpace(line[:eq]))
+			return refuse("line %d: redirects dependencies with %q, which no test trigger can see", lineNumber, strings.TrimSpace(line[:eq]))
 		}
 		if stack, ok = tomlBracketStack(strings.TrimSpace(line[eq+1:]), nil); !ok {
-			return refuse("line %d: unbalanced brackets or an unterminated string", number+1)
+			return refuse("line %d: unbalanced brackets or an unterminated string", lineNumber)
 		}
 	}
 	if len(stack) > 0 {
@@ -1234,13 +1431,12 @@ func scanCargoConfig(path string, data []byte) error {
 // for a package without a Cargo.toml.
 func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, error) {
 	manifest := filepath.Join(pkg.Path, "Cargo.toml")
-	// A Rust or WASM package's link tables are the build graph's edges, read
-	// leniently by parseRustDeps; screen them here so a shape that reader
-	// would drop fails closed. (A Mosaic harness reads them as triggers.)
-	screenLinks := pkg.Language == "rust" || pkg.Language == "wasm"
-	entries, found, err := readCargoTriggerEntries(manifest, triggerTableNames(pkg.Language), screenLinks)
-	if err != nil || !found {
-		return nil, err
+	facts := walk.cargo.root(pkg)
+	if facts == nil {
+		return nil, &CargoManifestError{Path: manifest, Reason: "selected manifest was not admitted"}
+	}
+	if !facts.found {
+		return nil, nil
 	}
 	directory := filepath.Clean(pkg.Path)
 	real, err := realDirectory(directory)
@@ -1252,7 +1448,7 @@ func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, erro
 		return nil, err
 	}
 	out := make(map[string]bool)
-	for _, entry := range entries {
+	for _, entry := range facts.rootTriggers {
 		if entry.path == "" {
 			continue
 		}
@@ -1275,7 +1471,15 @@ func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, erro
 // like an unlisted orphan. Self-references are dropped. A malformed manifest
 // anywhere is an error for the whole resolution.
 func resolveTestTriggers(packages, known []discovery.Package) (TestTriggers, error) {
-	walk := newTriggerWalk(append(append([]discovery.Package{}, known...), packages...))
+	snapshots := newCargoManifestSnapshots(nil)
+	if err := snapshots.prepareSelected(packages); err != nil {
+		return nil, err
+	}
+	return resolveTestTriggersWithSnapshots(packages, known, snapshots)
+}
+
+func resolveTestTriggersWithSnapshots(packages, known []discovery.Package, snapshots *cargoManifestSnapshots) (TestTriggers, error) {
+	walk := newTriggerWalkWithSnapshots(append(append([]discovery.Package{}, known...), packages...), snapshots)
 	sets := make(map[string]map[string]bool)
 	for _, pkg := range packages {
 		if !usesCargoDevDependencies(pkg.Language) {
