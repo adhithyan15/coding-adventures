@@ -879,13 +879,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTypeScriptRiscvD05Input,
 		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
 	},
-	// HOS07b's workbench directly imports the canonical program input and also
-	// runs the fixture-adjacent adapter test from its BUILD front.
+	// HOS07b's workbench directly imports the canonical D05 input and runs
+	// its fixture-adjacent verifier; D07 adds a direct topology input import.
 	{
 		name: "typescript/programs/unix-history-simulator", language: "typescript",
-		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
-		matches: isTypeScriptRiscvD05Input,
-		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
+		inputs:  "the canonical D05 and D07 inputs and external D05 staged-adapter verifier",
+		matches: isTypeScriptRiscvWorkbenchInput,
+		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
 	},
 	// HOS-002b: each reusable port replays the canonical shared trace. The
 	// helper/build drivers and external adapters are narrower inputs read only
@@ -2574,6 +2574,10 @@ func isTypeScriptRiscvD05Input(changed string) bool {
 	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
 }
 
+func isTypeScriptRiscvWorkbenchInput(changed string) bool {
+	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath
+}
+
 func isGoRiscvD05FixtureInput(changed string) bool {
 	for _, path := range goRiscvD05FixturePaths {
 		if changed == path {
@@ -2650,7 +2654,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "typescript/programs/unix-history-simulator" {
-		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+		return []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "elixir/unix_history_simulator" {
 		return []string{
