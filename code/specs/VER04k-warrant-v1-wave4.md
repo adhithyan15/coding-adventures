@@ -1730,8 +1730,11 @@ Two adapter rules carry the soundness of the design:
   deterministic execution order, including simultaneous heap, postcondition,
   and output-bound findings; do not collapse distinct notes to the first
   failure. The registered test id remains the enclosing failure id. Store at
-  most 4096 monitor-failure entries and 1 MiB of their UTF-8 serialized data
-  per manifest. If either limit is exceeded, continue the bounded suite
+  most 4096 monitor-failure entries and 1 MiB per manifest. The byte count
+  is the sum of each complete failure object rendered independently by the
+  shared manifest `Json::render`, including its two-space indentation,
+  trailing newline, and escaped UTF-8 bytes; it excludes enclosing-array or
+  object indentation. If either limit is exceeded, continue the bounded suite
   execution and exact aggregate counting, but refuse to emit an accepted
   observation manifest; partial diagnostics MUST NOT be accepted.
   Assign `allocation-cap`, `observer-refusal`, and preflight kinds from their
