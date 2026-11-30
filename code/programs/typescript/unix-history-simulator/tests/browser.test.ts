@@ -183,3 +183,63 @@ it("runs the optional staged Core from live cycle snapshots without coupling the
   expect(text("#core-retirements")).toBe(completedRetirements);
   expect(text("#cpu-count")).toBe("1");
 });
+
+
+it("runs both D07 register-only topologies from live Core snapshots", async () => {
+  await mountWorkbench();
+
+  const mode = document.querySelector<HTMLSelectElement>("#cpu-execution-mode")!;
+  mode.value = "staged-core";
+  mode.dispatchEvent(new Event("change"));
+  const layout = document.querySelector<HTMLSelectElement>("#core-layout")!;
+  const cases = [
+    {
+      layout: "d07-four-stage",
+      cycles: 6,
+      retirementCycles: [4, 5, 6],
+      stages: ["IF", "ID", "EX", "WB"],
+      absent: "MEM",
+    },
+    {
+      layout: "d07-five-stage",
+      cycles: 7,
+      retirementCycles: [5, 6, 7],
+      stages: ["IF", "ID", "EX", "MEM", "WB"],
+      absent: "IFBUF",
+    },
+  ];
+
+  for (const testCase of cases) {
+    layout.value = testCase.layout;
+    layout.dispatchEvent(new Event("change"));
+    expect(text("#core-cycle")).toBe("0");
+    expect(text("#core-description")).toContain("D07 register-only program");
+
+    click("#core-step");
+    expect(text("#core-cycle")).toBe("1");
+    expect(text("#core-stages")).toContain("0x0000");
+    for (const stage of testCase.stages) expect(text("#core-stages")).toContain(stage);
+    expect(text("#core-stages")).not.toContain(testCase.absent);
+
+    click("#core-run");
+    expect(text("#core-status")).toBe("Halted");
+    expect(text("#core-cycle")).toBe(String(testCase.cycles));
+    expect(text("#core-stall-count")).toBe("0");
+    expect(text("#core-flush-count")).toBe("0");
+    const retirements = text("#core-retirements")!;
+    expect(retirements).toContain(`Cycle ${testCase.retirementCycles[0]} · 0x0000`);
+    expect(retirements).toContain(`Cycle ${testCase.retirementCycles[1]} · 0x0004`);
+    expect(retirements).toContain(`Cycle ${testCase.retirementCycles[2]} · 0x0008`);
+    expect(text("#core-registers")).toContain("x0 · 00000000");
+    expect(text("#core-registers")).toContain("x1 · 00000007");
+    expect(text("#core-registers")).toContain("x2 · 0000000b");
+    expect(text("#core-memory")).toContain("No data-memory marker");
+
+    click("#core-reset");
+    expect(text("#core-cycle")).toBe("0");
+    expect(text("#core-status")).toBe("Ready");
+    click("#core-run");
+    expect(text("#core-cycle")).toBe(String(testCase.cycles));
+    expect(text("#core-retirements")).toBe(retirements);
+  }
+});

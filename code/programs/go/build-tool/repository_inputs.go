@@ -718,6 +718,16 @@ var (
 	}
 )
 
+// pifPreludePifPaths is the committed generator output embedded by
+// rust/pif-prelude's drift test; the generator itself writes this file.
+var pifPreludePifPaths = []string{"code/specs/data/pif/prelude.pif"}
+
+// isPifPreludeInput selects only the generated PIF file embedded by the
+// pif-prelude package's fixture-drift test.
+func isPifPreludeInput(changed string) bool {
+	return changed == pifPreludePifPaths[0]
+}
+
 const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
@@ -869,13 +879,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTypeScriptRiscvD05Input,
 		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
 	},
-	// HOS07b's workbench directly imports the canonical program input and also
-	// runs the fixture-adjacent adapter test from its BUILD front.
+	// HOS07b's workbench directly imports the canonical D05 input and runs
+	// its fixture-adjacent verifier; D07 adds a direct topology input import.
 	{
 		name: "typescript/programs/unix-history-simulator", language: "typescript",
-		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
-		matches: isTypeScriptRiscvD05Input,
-		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
+		inputs:  "the canonical D05 and D07 inputs and external D05 staged-adapter verifier",
+		matches: isTypeScriptRiscvWorkbenchInput,
+		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
 	},
 	// HOS-002b: each reusable port replays the canonical shared trace. The
 	// helper/build drivers and external adapters are narrower inputs read only
@@ -1212,6 +1222,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  func(changed string) bool { return isVosGrammarInput(changed) || isVosPublishInput(changed) },
 		paths:    vosGrammarPaths,
 		globs:    vosPublishGlobs,
+	},
+	// PIF-INPUT-001: pif-prelude's generator test embeds the committed output;
+	// it is not a Cargo dependency edge and must be selected directly on edits.
+	{
+		name:     "rust/pif-prelude",
+		language: "rust",
+		inputs:   "the committed PIF prelude that the generator drift test embeds",
+		matches:  isPifPreludeInput,
+		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
 	vosImplementationRow("vos-pool-bitmap"),
@@ -2557,6 +2576,10 @@ func isTypeScriptRiscvD05Input(changed string) bool {
 	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
 }
 
+func isTypeScriptRiscvWorkbenchInput(changed string) bool {
+	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath
+}
+
 func isGoRiscvD05FixtureInput(changed string) bool {
 	for _, path := range goRiscvD05FixturePaths {
 		if changed == path {
@@ -2633,7 +2656,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "typescript/programs/unix-history-simulator" {
-		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+		return []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "elixir/unix_history_simulator" {
 		return []string{
@@ -2686,6 +2709,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	switch packageName {
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
+	case "rust/pif-prelude":
+		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
