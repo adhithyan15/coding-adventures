@@ -1685,7 +1685,10 @@ Two adapter rules carry the soundness of the design:
   reordered, mismatched, or identity-inconsistent records. Every record joins the
   test ID/kind and operation, exact Warrant spec/source identity, the
   SHA-256 of the exact on-disk UTF-8 binding bytes, role and `role_inv`, alias-
-  resolved nominal state type, and the applicable row or example identity.
+  resolved nominal state type, and the applicable row or example identity. Any
+  missing required record field, identity, counter, or roster entry is malformed
+  and refuses; only the explicitly defined absent closure row or optional
+  `init_example` selector may yield an open/not-stated result.
   `lemma`, `negctl`, filtered, faulted, and sabotage executions are not positive
   role witnesses.
 

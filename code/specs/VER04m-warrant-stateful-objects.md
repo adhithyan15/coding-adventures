@@ -430,8 +430,8 @@ a witness. Closure is
 parent and no failed, unevaluable, or contradictory visit for that row anywhere
 in the honest positive run. All contrary row observations are retained, including
 observations attached to a failing parent; they cannot be cherry-picked away.
-Missing row or runtime witness is `closure: open`; a missing identity is
-open/not stated; malformed or contradictory evidence is rejected.
+A legitimately absent recognized row or runtime witness remains `closure: open`;
+a missing required identity, counter, or roster field is malformed and rejected.
 
 For the initializer role, a present `init_example` names one checked straight-line
 positive `example` whose expression has the exact form
