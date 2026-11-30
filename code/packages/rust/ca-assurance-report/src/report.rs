@@ -860,10 +860,10 @@ impl AssuranceReport {
             Some(value) => Some(
                 value
                     .as_array()
-                    .filter(|items| items.len() <= MAX_REPORT_LIST)
+                    .filter(|items| items.len() <= MAX_OPERATION_OBSERVATIONS)
                     .ok_or_else(|| {
                         ReportError::Validation(format!(
-                        "'operation_observations' must be a list of at most {MAX_REPORT_LIST} rows"
+                        "'operation_observations' must be a list of at most {MAX_OPERATION_OBSERVATIONS} rows"
                     ))
                     })?
                     .iter()
@@ -1025,6 +1025,12 @@ impl AssuranceReport {
 
 /// Upper bound on the length of any id list in a report.
 pub const MAX_REPORT_LIST: usize = 4096;
+
+/// The report reader is byte-capped at 16 MiB. Observation rows are not id
+/// lists: one monitored row is much larger than 64 bytes, so this independent
+/// ceiling stays below that input budget while allowing valid flattening across
+/// many test suites (including more than 4096 operation rows).
+pub const MAX_OPERATION_OBSERVATIONS: usize = (crate::evidence::MAX_MANIFEST_BYTES / 64) as usize;
 
 fn strings(items: &[String]) -> JsonValue {
     JsonValue::Array(items.iter().map(|s| JsonValue::String(s.clone())).collect())

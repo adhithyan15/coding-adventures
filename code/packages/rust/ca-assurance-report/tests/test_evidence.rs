@@ -214,6 +214,25 @@ fn mixed_observations_derive_report_roundtrip_and_reject_report_tampering() {
 }
 
 #[test]
+fn flattened_mixed_report_accepts_more_than_four_thousand_rows() {
+    let sb = Sandbox::new("mixed-observations-many-rows");
+    install_synthetic_mixed_observations(&sb);
+    let (mut report, _) = build(&sb);
+    let observations = report.operation_observations.as_mut().unwrap();
+    let template = observations[0].clone();
+    observations.clear();
+    for index in 0..4_110 {
+        let mut row = template.clone();
+        row.test_id = format!("warrant/b1/property/step/{index}");
+        observations.push(row);
+    }
+
+    let decoded = AssuranceReport::from_json_str(&report.to_json_string())
+        .expect("valid flattened observations may exceed id-list limit");
+    assert_eq!(decoded, report);
+}
+
+#[test]
 fn mixed_observation_manifest_requires_explicit_zero_counts() {
     let sb = Sandbox::new("mixed-observations-explicit-zero");
     install_synthetic_mixed_observations(&sb);
