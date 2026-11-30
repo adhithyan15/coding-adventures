@@ -1,11 +1,14 @@
 //! Consumer regressions over manifests written by the real Warrant B2 fixtures.
 
 use coding_adventures_ca_assurance_report::evidence::Evidence;
+use coding_adventures_ca_assurance_report::{verify_evidence, AssuranceReport, EvidenceCheckError};
 use coding_adventures_sha256::sha256_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const FIXTURE_ROOT: &str = "tests/fixtures/b2_consumer";
+static SNAPSHOT_ID: AtomicUsize = AtomicUsize::new(0);
 
 struct Snapshot {
     root: PathBuf,
@@ -35,8 +38,9 @@ fn snapshot(case: &str, package: &str) -> Snapshot {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let fixture_root = manifest_dir.join(FIXTURE_ROOT);
     let case_root = fixture_root.join(case);
+    let snapshot_id = SNAPSHOT_ID.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!(
-        "ca-assurance-b2-role-{case}-{}",
+        "ca-assurance-b2-role-{case}-{}-{snapshot_id}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&root);
@@ -102,6 +106,41 @@ fn assert_snapshot_pins(package_dir: &Path, pins: Pins) {
         coding_adventures_test_bootstrap::manifest::source_tree_framing(&package_dir.join("src"))
             .unwrap();
     assert_eq!(sha256_hex(&framed_source), pins.source);
+}
+
+fn mutate_manifest_row_field(manifest: &[u8], id: &str, field: &str, replacement: &str) -> Vec<u8> {
+    let text = std::str::from_utf8(manifest).unwrap();
+    let id_marker = format!("\"id\": \"{id}\"");
+    let id_position = text.find(&id_marker).expect("registered row exists");
+    let row_start = text[..id_position]
+        .rfind("    {\n")
+        .expect("row object starts with four spaces")
+        + 5;
+    let row_end = text[id_position..]
+        .find("\n    }")
+        .map(|relative| id_position + relative)
+        .expect("registered row has a closing brace");
+    let row = &text[row_start..row_end];
+    let field_marker = format!("\"{field}\":");
+    let relative = row.find(&field_marker).expect("field exists in the row");
+    let line_start = row[..relative].rfind('\n').map_or(0, |index| index + 1);
+    let line_end = row[relative..]
+        .find('\n')
+        .map(|index| relative + index)
+        .unwrap_or(row.len());
+    let mut output = text.to_string();
+    let absolute_start = row_start + line_start;
+    let absolute_end = row_start + line_end;
+    let suffix = if text[absolute_start..absolute_end].trim_end().ends_with(',') {
+        ","
+    } else {
+        ""
+    };
+    output.replace_range(
+        absolute_start..absolute_end,
+        &format!("      \"{field}\": {replacement}{suffix}"),
+    );
+    output.into_bytes()
 }
 
 fn checked_in_input(name: &str) -> PathBuf {
@@ -210,6 +249,39 @@ fn actual_writer_diagnostics_keep_failed_and_unevaluable_closure_observations() 
         "fail"
     );
 
+    let false_antecedent_id = "warrant/b2_roles/example/advance_false_antecedent";
+    let false_antecedent = observations
+        .iter()
+        .find(|row| row.test_id == false_antecedent_id && row.op == "advance")
+        .expect("false-antecedent success remains a recorded non-witness");
+    assert_eq!(false_antecedent.closure_satisfied, Some(1));
+    assert_eq!(false_antecedent.true_antecedent_satisfied, Some(0));
+    assert_eq!(
+        evidence
+            .tests
+            .iter()
+            .find(|row| row.id == false_antecedent_id)
+            .unwrap()
+            .verdict,
+        "pass"
+    );
+
+    let prior_row_failure_id = "warrant/b2_roles/example/advance_prior_row_false";
+    let prior_row_failure = observations
+        .iter()
+        .find(|row| row.test_id == prior_row_failure_id && row.op == "advance")
+        .expect("later-row short-circuit remains a diagnostic");
+    assert_eq!(prior_row_failure.closure_not_reached, Some(1));
+    assert_eq!(
+        evidence
+            .tests
+            .iter()
+            .find(|row| row.id == prior_row_failure_id)
+            .unwrap()
+            .verdict,
+        "fail"
+    );
+
     let summaries = evidence.state_role_summaries_for_report().unwrap();
     let step = summaries.iter().find(|row| row.op == "advance").unwrap();
     assert_eq!(step.closure.as_deref(), Some("open"));
@@ -297,5 +369,120 @@ fn actual_post_only_bundle_does_not_create_roles_for_an_unroled_operation() {
             .unwrap()
             .verdict,
         "fail"
+    );
+}
+
+#[test]
+fn full_loader_rejects_passing_parent_contradicted_by_valid_role_counters() {
+    let fixture = snapshot("post_only", "b2_post_only_subject");
+    let manifest_path = fixture.package_dir.join("evidence/test-manifest.json");
+    let original = fs::read(&manifest_path).unwrap();
+    Evidence::load(&fixture.package_dir).expect("genuine sidecar-complete bundle loads");
+
+    // Preserve the row equation (reached = satisfied + violated + unevaluable)
+    // while making the registered passing parent incompatible with its result.
+    let violated = mutate_manifest_row_field(
+        &original,
+        "warrant/b2_post_only/example/advance_honest",
+        "closure_satisfied",
+        "0",
+    );
+    let violation = mutate_manifest_row_field(
+        &violated,
+        "warrant/b2_post_only/example/advance_honest",
+        "closure_violated",
+        "1",
+    );
+    let contradictory = mutate_manifest_row_field(
+        &violation,
+        "warrant/b2_post_only/example/advance_honest",
+        "true_antecedent_satisfied",
+        "0",
+    );
+    fs::write(&manifest_path, contradictory).unwrap();
+    let error = Evidence::load(&fixture.package_dir)
+        .expect_err("the full loader must reject a passing parent with a violated closure row");
+    assert!(error.0.contains("passing parent contradicts"), "{error}");
+}
+
+#[test]
+fn full_loader_keeps_unary_initializer_nonwitness_and_rejects_impossible_pass_parent() {
+    let fixture = snapshot("init_only", "b2_init_only_subject");
+    let manifest_path = fixture.package_dir.join("evidence/test-manifest.json");
+    let original = fs::read(&manifest_path).unwrap();
+    Evidence::load(&fixture.package_dir).expect("genuine init-only bundle loads");
+
+    // A completed unary call that was not admitted is a diagnostic non-witness,
+    // not a contradictory parent verdict. It remains loadable as not-stated.
+    let nonwitness = mutate_manifest_row_field(
+        &original,
+        "warrant/b2_init_only/example/start_honest",
+        "init_admitted_completed",
+        "0",
+    );
+    fs::write(&manifest_path, &nonwitness).unwrap();
+    let evidence =
+        Evidence::load(&fixture.package_dir).expect("unary A=C=1,D=0 remains a valid non-witness");
+    let summary = evidence.state_role_summaries_for_report().unwrap();
+    assert_eq!(summary[0].init.as_deref(), Some("not-stated"));
+
+    // A passing selected initializer with no attempted or completed call is
+    // producer-impossible even though all individual counters remain in range.
+    let no_attempt = mutate_manifest_row_field(
+        &original,
+        "warrant/b2_init_only/example/start_honest",
+        "calls_attempted",
+        "0",
+    );
+    let no_completion = mutate_manifest_row_field(
+        &no_attempt,
+        "warrant/b2_init_only/example/start_honest",
+        "calls_completed",
+        "0",
+    );
+    let no_admission = mutate_manifest_row_field(
+        &no_completion,
+        "warrant/b2_init_only/example/start_honest",
+        "init_admitted_completed",
+        "0",
+    );
+    fs::write(&manifest_path, no_admission).unwrap();
+    let error = Evidence::load(&fixture.package_dir)
+        .expect_err("pass cannot claim a selected initializer without the actual call");
+    assert!(error.0.contains("passing selected initializer"), "{error}");
+}
+
+#[test]
+fn verify_evidence_rechecks_public_evidence_parent_consistency() {
+    let fixture = snapshot("post_only", "b2_post_only_subject");
+    let mut evidence = Evidence::load(&fixture.package_dir).expect("genuine full bundle loads");
+    let report_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ct-compare/assurance_report.json");
+    let mut report = AssuranceReport::from_json_str(
+        &fs::read_to_string(report_path).expect("tracked report fixture exists"),
+    )
+    .expect("tracked report fixture parses");
+    // The existing real report is used only as a typed input to exercise the
+    // verifier's early consistency check; align its public package label so
+    // the check reaches the loaded B2 Evidence before later report comparisons.
+    report.package = "rust/b2_post_only_subject".into();
+
+    // Evidence is a public mutable value. Corrupt its observation without
+    // touching the report; the helper must reject for parent consistency before
+    // an ordinary report/manifest mismatch could mask that reason.
+    let rows = evidence
+        .state_role_test_observations
+        .get_mut("warrant/b2_post_only/example/advance_honest")
+        .and_then(Option::as_mut)
+        .expect("the registered point has role rows");
+    let advance = rows.iter_mut().find(|row| row.op == "advance").unwrap();
+    advance.closure_satisfied = Some(0);
+    advance.closure_violated = Some(1);
+    advance.true_antecedent_satisfied = Some(0);
+
+    let error = verify_evidence(&report, &evidence).expect_err("mutated evidence is inconsistent");
+    assert!(
+        matches!(error, EvidenceCheckError::EvidenceMismatch(ref message) if message.contains("passing parent contradicts")),
+        "expected reason-specific parent consistency refusal, got {error}"
     );
 }

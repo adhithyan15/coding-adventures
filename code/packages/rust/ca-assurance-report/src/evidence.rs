@@ -1029,7 +1029,7 @@ pub fn validate_host_snapshot(
         mixed_observation_profile(&spec),
     )?;
     if let Some(plan) = &plan {
-        validate_host_parent_verdict_consistency(
+        validate_parent_verdict_consistency(
             &spec,
             plan.state_role_plan(),
             &parsed.tests,
@@ -1323,10 +1323,11 @@ fn validate_host_registration_details(
     Ok(())
 }
 
-/// Enforce producer-known role/parent relationships for the bounded host API.
-/// The historical full Evidence loader keeps its existing acceptance rules;
-/// this stricter check is specific to returning an opaque validated host view.
-fn validate_host_parent_verdict_consistency(
+/// Enforce the E8a producer-known relationship between registered parent
+/// verdicts and their validated role observations. Both the host snapshot API
+/// and full report path call this predicate after checking row shape and source
+/// identity.
+fn validate_parent_verdict_consistency(
     spec: &SpecFacts,
     role_plan: Option<&CheckedStateRolePlan>,
     tests: &[TestEntry],
@@ -3149,6 +3150,12 @@ impl Evidence {
             &state_role_test_observations,
             mixed_observation_profile(&spec),
         )?;
+        validate_parent_verdict_consistency(
+            &spec,
+            spec.state_roles.as_ref(),
+            &tests,
+            &state_role_test_observations,
+        )?;
         for (who, v) in [
             ("test", Some(&tv)),
             ("proof", Some(&pv)),
@@ -4034,6 +4041,17 @@ pub fn verify_evidence(
             report.package, ev.package_id
         )));
     }
+
+    // Evidence is a public, mutable value. Recheck producer-known role/parent
+    // consistency here as well as during loading, so a caller cannot change a
+    // registered verdict or observation after the manifests were validated.
+    validate_parent_verdict_consistency(
+        &ev.spec,
+        ev.spec.state_roles.as_ref(),
+        &ev.tests,
+        &ev.state_role_test_observations,
+    )
+    .map_err(|error| E::EvidenceMismatch(error.0))?;
 
     // B1: this is copied from the parsed test manifest only after its roster,
     // counters and monitor outcomes have been checked against the complete
