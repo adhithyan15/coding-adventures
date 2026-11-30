@@ -544,12 +544,17 @@ importing that helper's crate-root `lib.rs`, frontend-refusal policy, or
 nonempty-root restriction; the producer can emit a valid empty source tree.
 This validator needs the generic frame structure and contents only and MUST
 NOT tighten the existing full-loader legacy behavior.
-The framing follows VER04h section 8.1's magic and little-endian length-prefix
-format. Source limits remain the `test-bootstrap` limits: at most 4,096 Rust
-files, 8,192 tree entries, depth 32, 8 MiB per file, and 64 MiB aggregate
-source bytes. The frame is bounded at 128 MiB and each relative path at 16 KiB.
-The parser MUST enforce these limits before allocating, while accepting every
-frame the bounded producer can emit, including the valid zero-file frame.
+The framing follows VER04h section 8's magic and little-endian length-prefix
+format. Source acquisition retains the `test-bootstrap` limits: at most 4,096
+Rust files, 8,192 tree entries, depth 32, 8 MiB per file, and 64 MiB aggregate
+source bytes. The host validator additionally caps the complete frame at
+128 MiB and each relative path at 16 KiB before allocating. Its portable path
+profile requires normalized UTF-8 `/`-separated relative paths and rejects
+absolute paths, empty, `.` or `..` components, and components containing a
+colon or backslash. This deliberately excludes some names a POSIX producer can
+emit; it is a host-validator restriction only and MUST NOT change the writer or
+legacy full-loader behavior. Within that profile, the parser accepts a generic valid
+zero-file frame and does not require `lib.rs` or apply frontend-refusal policy.
 For a generated implementation document the adapter MUST compare the exact
 Warrant bytes with the canonical assembly of the approved contract parts and
 implementation fragment before validation. Hashing, parsing and semantic
