@@ -1606,7 +1606,11 @@ Two adapter rules carry the soundness of the design:
   syntactic occurrence counts. Multiple observation windows within a logical
   invocation still count as one attempted/completed call.
 
-  The allocation window continues to cover only the export call (VER04j §6.3).
+  The allocation window continues to cover only the export call (VER04j §6.3),
+  including the observed Drop of the original result. Preserve the existing
+  `obs_call!` Clone/marshalling split and its refusal when a result with drop
+  glue cannot be cloned; composition must not move the original-result Drop or
+  marshalling into or out of the observed window.
   Heap-bound evaluation uses pre-call arguments outside the window; return
   conversion, `ensures` evaluation, and output-size evaluation are also outside
   it. For every valid finalized peak, compare that peak with the `heap`
@@ -1645,9 +1649,11 @@ Two adapter rules carry the soundness of the design:
   suite also includes its designated operation. The array is `[]` when no
   monitored operation may be called. `lemma`, `negctl`, filtered, faulted, and
   sabotage executions do not publish these accepted telemetry records.
-  Counters reset at each registered positive test-row boundary; the cap latch
-  and abandoned-worker totals remain process-scoped. The existing observer and
-  postcondition checks still run in controls; only their telemetry is excluded.
+  Counters reset at each registered positive test boundary. The per-point
+  tripped-call latch also resets at each registered point as in VER04j §14.3;
+  only abandoned-worker and held-byte limits remain process-scoped. The
+  existing observer and postcondition checks still run in controls; only their
+  telemetry is excluded.
 
   Each operation record always reports nonnegative `calls_attempted` (`A`) and
   `calls_completed` (`C`), where `0 <= C <= A`; `A - C` is the no-result count.
@@ -1657,11 +1663,13 @@ Two adapter rules carry the soundness of the design:
   finalized peak. Multiple windows in one call still count once. Require
   `0 <= H <= W <= A`. `max_peak` is present and may be zero only when `H > 0`;
   it is null when `H = 0`. For an operation with a `heap` expression,
-  `heap_bound_checks` (`B`) counts finalized peak comparisons and
-  `heap_bound_violations` (`V`) counts comparisons over the limit, with
-  `0 <= V <= B <= H`; un-compared attempts are derived as `A - B`. These heap
-  objects and comparison fields are absent when the corresponding feature is
-  absent, not marked unavailable.
+  `heap_bound_checks` (`B`) counts each finalized peak's bound-evaluation
+  attempt, and `heap_bound_violations` (`V`) counts evaluations over the limit,
+  with `0 <= V <= B <= H`; every finalized peak MUST be checked, so `B = H`.
+  A genuine bound-evaluation failure is an explicit failing
+  `heap-bound-unevaluable` outcome, never a silent missing comparison. These
+  heap objects and comparison fields are absent when the corresponding feature
+  is absent, not marked unavailable.
 
   For a completed call of an operation with `ensures`, evaluate the operation's
   input refinements. `post_outside_refinement` (`F`) counts completed calls
@@ -1678,8 +1686,12 @@ Two adapter rules carry the soundness of the design:
 
   For an operation with an `output` expression, the designated synthetic
   `<op>/output-bound` row reports `output_checks` (`Q`), `output_passed` (`P`),
-  and `output_violations` (`X`), with `Q = P + X <= C`; unavailable output
-  cases are derived as `A - Q`. This object appears only on that operation's
+  and `output_violations` (`X`), and `output_unevaluable` (`Y`), with
+  `Q = P + X + Y <= C`; for supported output semantics every completed call
+  with a usable result MUST be checked, so `Q = C`. A genuine
+  output-evaluation failure is an explicit failing `output-unevaluable`
+  outcome, never a silent missing check. Unavailable output cases are derived
+  as `A - Q`. This object appears only on that operation's
   synthetic output-bound row. It does not introduce tuple or other new result
   size semantics. Applicable numeric counters are explicit even at zero; an
   absent feature object means the feature was not declared. AST calls determine
@@ -1688,16 +1700,22 @@ Two adapter rules carry the soundness of the design:
   repeatedly.
 
   Each operation record also has a `monitor_failures` array, empty when no
-  monitor failed. An entry identifies its one-based `call_index` (the dynamic
-  invocation ordinal for this operation within this registered test row), a
-  monitor kind (`heap-bound`, `allocation-cap`, `postcondition`, or
-  `output-bound`), optional one-based postcondition `row`, and existing
-  diagnostic `note`. Retain every applicable failure for a call in
+  monitor failed. Retain all monitor outcomes while running every registered
+  table row and every fuzz case; do not assume execution stops at the first
+  failed instance. An entry identifies its one-based `call_index` (the dynamic
+  invocation ordinal for this operation within this registered test), a
+  monitor kind (`heap-bound`, `heap-bound-preflight`, `allocation-cap`,
+  `postcondition`, `heap-bound-unevaluable`, `output-bound`,
+  `output-bound-preflight`, or `output-unevaluable`), optional one-based
+  postcondition `row`, and existing diagnostic `note`. Retain every applicable
+  failure for a call in
   deterministic execution order, including simultaneous heap, postcondition,
   and output-bound findings; do not collapse distinct notes to the first
-  failure. The registered test id remains the enclosing failure id. This
-  bounded list follows from the finite checked expression and the existing
-  stop-on-first-failing-instance suite behavior.
+  failure. The registered test id remains the enclosing failure id. Store at
+  most 4096 monitor-failure entries and 1 MiB of their UTF-8 serialized data
+  per manifest. If either limit is exceeded, continue the bounded suite
+  execution and exact aggregate counting, but refuse to emit an accepted
+  observation manifest; partial diagnostics MUST NOT be accepted.
 
   The test-manifest schema remains `warrant-test-evidence-v1`; the telemetry is
   required only for the mixed profile. The assurance report MUST preserve it
@@ -1705,14 +1723,16 @@ Two adapter rules carry the soundness of the design:
   pairs, ordered by test id then source operation order. `--check` MUST derive
   the positive-run roster from complete checked applied-call sets, verify every
   field and source row index, enforce the equations above, and reconcile report
-  values with the test manifest. If a recorded applicable heap/output violation,
-  false or unevaluable postcondition, or unavailable postcondition refinement
-  exists, its honest parent test row MUST have a failing verdict; `--check`
-  rejects a contradictory passing row. Failure notes and counters MUST agree:
-  each failure note has a matching nonzero monitor outcome, and each recorded
-  violation or unevaluable post row has its corresponding note. This does not
-  require every attempt to complete: an existing host-unreachable skip remains
-  valid when it is the recorded reason for no result. Missing, duplicate,
+  values with the test manifest. If a recorded applicable heap/output
+  violation, allocation-cap or preflight failure, false or unevaluable
+  postcondition, unavailable postcondition refinement, or any other recorded
+  monitor failure exists, its honest parent test row MUST have a failing
+  verdict; `--check` rejects a contradictory passing row. Failure notes and
+  counters MUST agree: each failure note has a
+  matching nonzero monitor outcome, and each recorded violation or unevaluable
+  check has its corresponding note. This does not require every attempt to
+  complete: an existing host-unreachable skip remains valid when it is the
+  recorded reason for no result and no monitor failure. Missing, duplicate,
   extra, swapped, malformed, or inconsistent records fail closed, including a
   missing zero-valued field.
   Report checking reconciles serialized evidence; it is not a second runtime
@@ -1799,9 +1819,12 @@ type, and `result` is bound only inside `ensures` rows.
   first-row short-circuit, a conditional zero-call branch, repeated calls, and
   counter reset across registered rows. Distinguish a valid measured zero-byte
   peak from no worker entry, and a hard-cap request from a valid peak. Exercise
-  no-result/panic and cap-latch paths to confirm derived unavailability; a
-  timed-out or lost-worker run must not produce an accepted manifest. Tamper
-  with serialized manifest and report records by deleting, duplicating,
+  no-result/panic and cap-latch paths to confirm derived unavailability and
+  per-point latch reset while abandoned-worker/held-byte limits persist. A
+  table with multiple failing rows must retain every applicable note. Tamper
+  with a manifest to remove a mandatory finalized-peak comparison and require
+  refusal. A timed-out or lost-worker run must not produce an accepted
+  manifest. Tamper with serialized manifest and report records by deleting, duplicating,
   swapping, or changing an operation/row counter, including zero-valued fields;
   also relabel a failed monitor-bearing row as passing and require `--check` to
   reject each contradiction. The wxg-only and wxh-only fixtures and
