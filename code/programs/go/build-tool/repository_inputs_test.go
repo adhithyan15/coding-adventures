@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -2382,7 +2384,10 @@ func TestGoRiscvTopologyFixtureRoutesExactFilesAndCacheInputs(t *testing.T) {
 		for _, changed := range goRiscvTopologyFixturePaths {
 			wantAll := map[string]bool{"go/riscv-simulator": true}
 			tsWant := map[string]bool{}
+			rustWant := map[string]bool{}
 			if changed == goRiscvTopologyInputPath {
+				wantAll["rust/riscv-simulator"] = true
+				rustWant["rust/riscv-simulator"] = true
 				wantAll["typescript/riscv-core-adapter"] = true
 				wantAll["typescript/programs/unix-history-simulator"] = true
 				tsWant["typescript/riscv-core-adapter"] = true
@@ -2391,7 +2396,7 @@ func TestGoRiscvTopologyFixtureRoutesExactFilesAndCacheInputs(t *testing.T) {
 			for language, want := range map[string]map[string]bool{
 				"all":        wantAll,
 				"go":         {"go/riscv-simulator": true},
-				"rust":       {},
+				"rust":       rustWant,
 				"typescript": tsWant,
 			} {
 				got, err := repositoryInputConsumersForChange([]string{changed}, platformPackages, language)
@@ -2442,6 +2447,7 @@ func TestTypeScriptD07WorkbenchInputHasExactConsumerAndCacheScope(t *testing.T) 
 	}
 	wantAll := map[string]bool{
 		"go/riscv-simulator":                         true,
+		"rust/riscv-simulator":                       true,
 		"typescript/riscv-core-adapter":              true,
 		"typescript/programs/unix-history-simulator": true,
 	}
@@ -2453,7 +2459,7 @@ func TestTypeScriptD07WorkbenchInputHasExactConsumerAndCacheScope(t *testing.T) 
 		"all":        wantAll,
 		"go":         {"go/riscv-simulator": true},
 		"typescript": wantTypeScript,
-		"rust":       {},
+		"rust":       {"rust/riscv-simulator": true},
 	} {
 		got, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, packages, language)
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -2713,8 +2719,9 @@ func TestRustD05InputSelectsOnlyRustSimulatorAndHashesExactInput(t *testing.T) {
 	}
 	wantInputs := []string{goRiscvD05FixtureInputPath}
 	wantInputs = append(wantInputs, rustRiscvDmemReadyPaths...)
+	wantInputs = append(wantInputs, goRiscvTopologyInputPath)
 	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, wantInputs) {
-		t.Fatalf("Rust cache inputs = %v; want exact D05 + D-MEM inputs %v", got, wantInputs)
+		t.Fatalf("Rust cache inputs = %v; want exact D05 + D-MEM + D07 inputs %v", got, wantInputs)
 	}
 
 	root := t.TempDir()
@@ -2826,6 +2833,98 @@ func TestRustD05RouteMatchesPhysicalPackageAndBothBuildFronts(t *testing.T) {
 	}
 }
 
+func TestRustD07TopologyFixtureSelectsExactNativeAndSharedConsumers(t *testing.T) {
+	root := findRepoRoot("")
+	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code", "packages", "rust"))
+	if err != nil {
+		t.Fatalf("discover Rust packages: %v", err)
+	}
+	var rustPackage *discovery.Package
+	for i := range packages {
+		if packages[i].Name == "rust/riscv-simulator" {
+			rustPackage = &packages[i]
+			break
+		}
+	}
+	if rustPackage == nil {
+		t.Fatal("physical rust/riscv-simulator package was not discovered")
+	}
+	contents, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(goRiscvTopologyInputPath)))
+	if err != nil {
+		t.Fatalf("read canonical D07 input: %v", err)
+	}
+	digest := sha256.Sum256(contents)
+	if got := hex.EncodeToString(digest[:]); got != "b7505044a95610ebbd0f07482b9e4bb267f0c14f0bcf65a840963102cb3e6b22" {
+		t.Fatalf("canonical D07 input SHA-256 = %s", got)
+	}
+
+	consumers := []discovery.Package{
+		*rustPackage,
+		{Name: "go/riscv-simulator", Language: "go"},
+		{Name: "typescript/riscv-core-adapter", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
+	}
+	wantAll := map[string]bool{
+		"go/riscv-simulator": true, "rust/riscv-simulator": true,
+		"typescript/riscv-core-adapter":              true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	for language, want := range map[string]map[string]bool{
+		"all":        wantAll,
+		"go":         {"go/riscv-simulator": true},
+		"rust":       {"rust/riscv-simulator": true},
+		"typescript": {"typescript/riscv-core-adapter": true, "typescript/programs/unix-history-simulator": true},
+	} {
+		got, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, consumers, language)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s D07 route selected %v, err %v; want %v", language, got, err, want)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"rust/riscv-simulator", []string{goRiscvD05FixtureInputPath, goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvTopologyInputPath}},
+		{"typescript/riscv-core-adapter", []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath, goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath}},
+		{"typescript/programs/unix-history-simulator", []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}},
+	} {
+		if got := repositoryInputsForPackage(tc.name); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s exact hashed inputs = %v; want %v", tc.name, got, tc.want)
+		}
+	}
+	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...)) {
+		t.Errorf("Go D05/D-MEM/D07 input union changed: %v", got)
+	}
+	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, []string{goRiscvD05FixtureInputPath, goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvTopologyInputPath}) {
+		t.Errorf("Rust D05/D-MEM/D07 input union = %v", got)
+	}
+	for _, unrelated := range []string{
+		goRiscvTopologyInputPath + ".bak",
+		"code/specs/fixtures/rv32i-topology-v1/schema.json",
+		"code/specs/fixtures/rv32i-topology-v1/README.md",
+		"code/specs/fixtures/rv32i-topology-v1/input.json/child",
+		goRiscvTopologyAdapterPath,
+	} {
+		got, err := repositoryInputConsumersForChange([]string{unrelated}, consumers, "rust")
+		if err != nil || len(got) != 0 {
+			t.Errorf("Rust D07 near miss %q selected %v, err %v", unrelated, got, err)
+		}
+	}
+	for _, platform := range []string{"linux", "windows"} {
+		build := discovery.GetBuildFileForPlatform(rustPackage.Path, platform)
+		if build == "" {
+			t.Fatalf("no Rust BUILD front for %s", platform)
+		}
+		contents, err := os.ReadFile(build)
+		if err != nil {
+			t.Fatalf("read %s: %v", build, err)
+		}
+		if !strings.Contains(string(contents), "cargo test -p riscv-simulator") {
+			t.Errorf("%s BUILD front does not build the routed package", platform)
+		}
+	}
+}
+
 func TestRustDmemReadyFixtureRoutesExactInputAndOracle(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "go/riscv-simulator", Language: "go"},
@@ -2891,6 +2990,7 @@ func TestRustDmemReadyFixtureRoutesExactInputAndOracle(t *testing.T) {
 		t.Errorf("missing Rust D-MEM consumer selected %v, err %v; want fail closed", got, err)
 	}
 	want := append([]string{goRiscvD05FixtureInputPath}, rustRiscvDmemReadyPaths...)
+	want = append(want, goRiscvTopologyInputPath)
 	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Rust RISC-V cache inputs %v; want exact %v", got, want)
 	}
