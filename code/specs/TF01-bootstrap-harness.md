@@ -207,6 +207,12 @@ or the default runner's bytes. A caller that must preserve a resource-owning
 state on failure may terminate without unwinding inside its hook; the runner
 does not catch or convert that termination.
 
+An opt-in run that encounters a protocol bailout (including an invalid failure
+id or registration problem) emits the existing bailout line but returns an error
+rather than a successful partial `(Summary, outcomes)` result. The opt-in
+`main_recorded` path does not call `finish` for a bailed or incomplete result.
+The default runner retains its existing bailout summary behavior.
+
 If writing a test result fails after test execution has begun, the runner also
 invokes an uncalled finalizer before returning the write error. It does not run
 the hook for header or plan-write errors that occur before any test body. In
