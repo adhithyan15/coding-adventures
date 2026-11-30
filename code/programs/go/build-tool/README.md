@@ -918,6 +918,8 @@ one-second assertion and input limits unchanged. The ordinary Linux `BUILD`
 continues to run the complete Go test suite; this targeted native job is not a
 full cross-platform build of every Go package. Its selector also covers the
 external `resolution-go-field-aware.json` fixture consumed by resolver tests.
+Selector tests pin the package and path inputs, keep unrelated Go packages out,
+and run the required roll-up against selected and unselected job outcomes.
 
 ## How it fits in the stack
 
