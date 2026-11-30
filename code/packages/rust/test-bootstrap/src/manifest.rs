@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 /// A JSON value restricted to what manifests need.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Json {
+    Null,
     Bool(bool),
     Num(u64),
     Str(String),
@@ -51,6 +52,7 @@ impl Json {
 
     fn write(&self, out: &mut String, depth: usize) {
         match self {
+            Json::Null => out.push_str("null"),
             Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Json::Num(n) => out.push_str(&n.to_string()),
             Json::Str(s) => quote(s, out),
@@ -447,11 +449,12 @@ mod tests {
             ("a", Json::str("x\"y\n\u{1}")),
             ("c", Json::Arr(vec![Json::Bool(true), Json::Arr(vec![])])),
             ("d", Json::Obj(BTreeMap::new())),
+            ("z", Json::Null),
         ]);
         let text = doc.render();
         assert_eq!(
             text,
-            "{\n  \"a\": \"x\\\"y\\n\\u0001\",\n  \"b\": 2,\n  \"c\": [\n    true,\n    []\n  ],\n  \"d\": {}\n}\n"
+            "{\n  \"a\": \"x\\\"y\\n\\u0001\",\n  \"b\": 2,\n  \"c\": [\n    true,\n    []\n  ],\n  \"d\": {},\n  \"z\": null\n}\n"
         );
         assert_eq!(text, doc.render());
     }

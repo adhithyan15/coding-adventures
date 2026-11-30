@@ -3805,6 +3805,7 @@ fn generate_evidence_harness_with_tables_checked(
         }
     }
     let obs = !obs_ops.is_empty();
+    let mixed_monitors = has_post && obs;
 
     let mut models = HashSet::new();
     let mut errors = HashSet::new();
@@ -3845,6 +3846,11 @@ fn generate_evidence_harness_with_tables_checked(
     }
     if has_post {
         features.insert("post");
+    }
+    if mixed_monitors {
+        features.insert("mixed");
+    } else {
+        features.insert("obs_legacy");
     }
     if !table_decls.is_empty() {
         features.insert("vec");
@@ -3895,7 +3901,7 @@ fn generate_evidence_harness_with_tables_checked(
                     e.span,
                 ));
             };
-            if obs_ops.contains_key(e.op) {
+            if obs_ops.contains_key(e.op) && !mixed_monitors {
                 return Err(unsupported(
                     format!(
                         "operation `{}` has both an `ensures` block and an observed `bound`",
@@ -3904,15 +3910,28 @@ fn generate_evidence_harness_with_tables_checked(
                     o.span,
                 ));
             }
-            body.push_str(&inout::post_monitor(
-                o,
-                e,
-                &models,
-                &ops,
-                &errors,
-                &env.ctors,
-                &mut widths,
-            )?);
+            let generated_post = if mixed_monitors {
+                inout::post_monitor_mixed(
+                    o,
+                    e,
+                    &models,
+                    &ops,
+                    &errors,
+                    &env.ctors,
+                    &mut widths,
+                )?
+            } else {
+                inout::post_monitor(
+                    o,
+                    e,
+                    &models,
+                    &ops,
+                    &errors,
+                    &env.ctors,
+                    &mut widths,
+                )?
+            };
+            body.push_str(&generated_post);
             ensures_of.insert(e.op, e);
         }
     }
@@ -3952,7 +3971,16 @@ fn generate_evidence_harness_with_tables_checked(
                 v1,
                 ctors: &env.ctors,
             };
-            if obs {
+            if mixed_monitors {
+                // Mixed monitors record soft failures without unwinding, so the
+                // expression can finish and every applicable monitor can run.
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n",
+                    ex.name,
+                    emit(&ex.body, &mut cx)?
+                );
+            } else if obs {
                 // An observed instance that the observer fails is a failed
                 // example, not a panic (VER04j section 14.2 item 34).
                 let _ = write!(
@@ -4188,10 +4216,17 @@ fn generate_evidence_harness_with_tables_checked(
                     .iter()
                     .map(|p| format!("b_{}.clone()", p.name))
                     .collect();
-                format!(
-                    "V::Bool({{ let bound = op_{op}_output(env); obs_output_ok(op_{op}(&[], &[{}], fault), bound) }})",
-                    args.join(", ")
-                )
+                if mixed_monitors {
+                    format!(
+                        "V::Bool(mixed_output_suite(\"{op}\", || op_{op}_output(env), |call_index| op_{op}_mixed_invoke(&[], &[{}], fault, call_index)))",
+                        args.join(", ")
+                    )
+                } else {
+                    format!(
+                        "V::Bool({{ let bound = op_{op}_output(env); obs_output_ok(op_{op}(&[], &[{}], fault), bound) }})",
+                        args.join(", ")
+                    )
+                }
             }
         };
         let tys_src: Vec<String> = tys.iter().map(|t| t.rust()).collect();
@@ -4242,10 +4277,17 @@ fn generate_evidence_harness_with_tables_checked(
         if comp {
             // A value a host integer cannot hold raises `Unreachable`: the case
             // is skipped and counted, never narrowed (VER04j section 4.6).
-            let _ = write!(
-                body,
-                "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
-            );
+            if mixed_monitors {
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n"
+                );
+            } else {
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
+                );
+            }
             let _ = write!(
                 body,
                 "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}{lemma_zero_guard}    (v, s)\n}}\n\n"
@@ -4348,6 +4390,15 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             ""
         };
+        let mixed_table_body = if mixed_monitors {
+            format!(
+                "    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n{obs_arm}        Err(_) => false,\n    }};\n    result && !mixed_case_failed()\n"
+            )
+        } else {
+            format!(
+                "    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n{obs_arm}        Err(_) => false,\n    }}\n"
+            )
+        };
         let (n, up) = (v.name, v.name.to_uppercase());
         let _ = write!(
             body,
@@ -4355,12 +4406,13 @@ fn generate_evidence_harness_with_tables_checked(
              const TABLE_{up}_SHA256: &str = \"{sha}\";\n\
              const TABLE_{up}_ROWS: usize = {rows};\n\
              const TABLE_{up}_COLUMNS: &[(&str, Ty)] = &[{cols}];\n\n\
-             #[allow(unused_variables, unused_mut)]\nfn table_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n{obs_arm}        Err(_) => false,\n    }}\n}}\n\n\
+             #[allow(unused_variables, unused_mut)]\nfn table_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{mixed_table_body}}}\n\n\
              pub fn tab_{n}(fault: Fault) -> (Verdict, TableStats) {{\n    run_table(\"{n}\", TABLE_{up}_BYTES, TABLE_{up}_SHA256, TABLE_{up}_ROWS, TABLE_{up}_COLUMNS, table_{n}_holds, fault)\n}}\n\n",
             dir = table_set.dir,
             sha = t.sha256,
             rows = t.rows.len(),
             cols = cols.join(", "),
+            mixed_table_body = mixed_table_body,
         );
         tabs.push(Tb {
             name: v.name.to_string(),
@@ -4640,7 +4692,70 @@ fn generate_evidence_harness_with_tables_checked(
                     .collect(),
             );
         }
-        if let Some(rows) = obs_ops.get(op.name) {
+        let mixed_obs = mixed_monitors.then(|| obs_ops.get(op.name)).flatten();
+        let mixed_post = mixed_monitors && ensures_of.contains_key(op.name);
+        if mixed_monitors && (mixed_obs.is_some() || mixed_post) {
+            let emitted = adapters.split_off(adapters_before);
+            let from = format!("fn op_{}(", op.name);
+            let raw_name = format!("op_{}_mixed_raw", op.name);
+            let to = format!("fn {raw_name}(");
+            if !emitted.contains(&from) {
+                return Err(unsupported(
+                    format!("operation `{}` has no adapter for mixed monitoring", op.name),
+                    op.span,
+                ));
+            }
+            let emitted = if mixed_obs.is_some() && shape != Shape::Driver {
+                scope_export_calls(&emitted, export).ok_or_else(|| {
+                    unsupported(
+                        format!("the adapter of `{}` has no call of `{}` to observe", op.name, export),
+                        op.span,
+                    )
+                })?
+            } else {
+                emitted
+            };
+            adapters.push_str(&emitted.replacen(&from, &to, 1));
+            let mut core = raw_name.clone();
+            if let Some(rows) = mixed_obs {
+                let observed_name = format!("op_{}_mixed_observed", op.name);
+                let resolve = if shape.scoped() {
+                    format!("    let fault = fault_for(\"{}\", fault);\n", op.name)
+                } else {
+                    String::new()
+                };
+                let heap = if rows.heap.is_some() {
+                    format!("    let heap = Some(match catch_unwind(AssertUnwindSafe(|| op_{}_heap(args))) {{ Ok(bound) => bound, Err(payload) => mixed_raise_obs_failure(\"{}\", call_index, \"heap-bound-preflight\", payload), }});\n", op.name, op.name)
+                } else {
+                    "    let heap: Option<i128> = None;\n".to_string()
+                };
+                let _ = writeln!(
+                    adapters,
+                    "#[allow(unused_variables)]\nfn {observed_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{resolve}{heap}    let (w, a) = (w.to_vec(), args.to_vec());\n    obs_observe_mixed(\"{}\", call_index, heap, move || {raw_name}(&w, &a, fault))\n}}\n",
+                    op.name,
+                );
+                core = observed_name;
+            }
+            let core_call = if mixed_obs.is_some() {
+                format!("{core}(w, args, fault, call_index)")
+            } else {
+                format!("{core}(w, args, fault)")
+            };
+            let invoke_name = format!("op_{}_mixed_invoke", op.name);
+            if mixed_post {
+                let _ = writeln!(
+                    adapters,
+                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\"); post_{}(args, &value, call_index); value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
+                    op.name, op.name, op.name, op.name, op.name,
+                );
+            } else {
+                let _ = writeln!(
+                    adapters,
+                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\"); value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
+                    op.name, op.name, op.name, op.name,
+                );
+            }
+        } else if let Some(rows) = obs_ops.get(op.name) {
             // The adapter just emitted becomes `op_<n>_raw`; `op_<n>` runs it on
             // the observer worker inside an allocation window and compares the
             // peak with the `heap` row (VER04j section 6.3).
@@ -4685,7 +4800,7 @@ fn generate_evidence_harness_with_tables_checked(
                 "#[allow(unused_variables)]\nfn op_{n}(w: &[u64], args: &[V], fault: Fault) -> V {{\n{resolve}{heap}    let (w, a) = (w.to_vec(), args.to_vec());\n    obs_observe(\"{n}\", heap, move || op_{n}_raw(&w, &a, fault))\n}}\n\n"
             );
         }
-        if ensures_of.contains_key(op.name) {
+        if ensures_of.contains_key(op.name) && !mixed_monitors {
             // WX-G: every call of a monitored operation goes through the wrapper.
             let emitted = adapters.split_off(adapters_before);
             let from = format!("fn op_{}(", op.name);
@@ -4717,19 +4832,80 @@ fn generate_evidence_harness_with_tables_checked(
             rows.join(", ")
         );
     }
+    if mixed_monitors {
+        let monitored: Vec<String> = op_decls
+            .iter()
+            .filter_map(|op| {
+                let observed = obs_ops.get(op.name);
+                let post = ensures_of.get(op.name);
+                (observed.is_some() || post.is_some()).then(|| {
+                    format!(
+                        "(\"{}\", {}, {}, {}, {})",
+                        op.name,
+                        observed.is_some(),
+                        observed.is_some_and(|rows| rows.heap.is_some()),
+                        post.map_or(0, |ensures| ensures.rows.len()),
+                        observed.is_some_and(|rows| rows.output.is_some()),
+                    )
+                })
+            })
+            .collect();
+        let _ = writeln!(
+            adapters,
+            "/// Operations covered by the mixed WX-G/WX-H telemetry profile.\nconst MIXED_OPS: &[(&str, bool, bool, u64, bool)] = &[{}];\n",
+            monitored.join(", ")
+        );
+    }
 
     // Suite registration.
     let id = |kind: &str, rest: &str| format!("warrant/{module}/{kind}/{rest}");
+    let telemetry_ops_literal = |called: &[String]| {
+        let called: HashSet<&str> = called.iter().map(String::as_str).collect();
+        let tracked: Vec<&str> = op_decls
+            .iter()
+            .filter(|op| {
+                called.contains(op.name)
+                    && (obs_ops.contains_key(op.name) || ensures_of.contains_key(op.name))
+            })
+            .map(|op| op.name)
+            .collect();
+        format!(
+            "&[{}]",
+            tracked
+                .iter()
+                .map(|op| format!("\"{op}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
     let mut suite = String::new();
-    suite.push_str(
-        "pub fn build_suite(fault: Fault) -> Suite {\n    let mut suite = Suite::new();\n",
-    );
+    if mixed_monitors {
+        suite.push_str(
+            "pub fn build_suite(fault: Fault) -> Suite {\n    mixed_run_start(fault == Fault::None);\n    let mut suite = Suite::new();\n",
+        );
+    } else {
+        suite.push_str(
+            "pub fn build_suite(fault: Fault) -> Suite {\n    let mut suite = Suite::new();\n",
+        );
+    }
     for ex in &examples {
+        let meta = if mixed_monitors {
+            format!(
+                "Meta::new(\"{}\", \"example\", \"{}\", \"\").with_operations({})",
+                id("example", &ex.name),
+                ex.op,
+                telemetry_ops_literal(&ex.ops),
+            )
+        } else {
+            format!(
+                "Meta::new(\"{}\", \"example\", \"{}\", \"\")",
+                id("example", &ex.name),
+                ex.op,
+            )
+        };
         let _ = write!(
             suite,
-            "    reg(&mut suite, Meta::new(\"{}\", \"example\", \"{}\", \"\"), move || {{\n        (example_verdict(example_{}(fault)), Stats::default(), String::new())\n    }});\n",
-            id("example", &ex.name),
-            ex.op,
+            "    reg(&mut suite, {meta}, move || {{\n        (example_verdict(example_{}(fault)), Stats::default(), String::new())\n    }});\n",
             ex.name
         );
     }
@@ -4744,14 +4920,47 @@ fn generate_evidence_harness_with_tables_checked(
             );
             continue;
         }
+        let operations = telemetry_ops_literal(&c.ops);
+        let meta = if mixed_monitors {
+            format!(
+                "Meta::new(\"{}\", \"exhaustive\", \"{}\", \"{}\").with_operations({operations})",
+                id("exhaustive", &c.name),
+                c.op,
+                c.name,
+            )
+        } else {
+            format!(
+                "Meta::new(\"{}\", \"exhaustive\", \"{}\", \"{}\")",
+                id("exhaustive", &c.name),
+                c.op,
+                c.name,
+            )
+        };
+        let property_meta = if mixed_monitors {
+            format!(
+                "Meta::new(\"{id2}\", \"property\", \"{op}\", \"{label}\").with_operations({operations})",
+                id2 = id("property", &c.name), op = c.op, label = c.name, operations = operations,
+            )
+        } else {
+            format!("Meta::new(\"{}\", \"property\", \"{}\", \"{}\")", id("property", &c.name), c.op, c.name)
+        };
+        let fuzz_meta = if mixed_monitors {
+            format!(
+                "Meta::new(\"{id3}\", \"fuzz\", \"{op}\", \"{label}\").with_operations({operations})",
+                id3 = id("fuzz", &c.name), op = c.op, label = c.name, operations = operations,
+            )
+        } else {
+            format!("Meta::new(\"{}\", \"fuzz\", \"{}\", \"{}\")", id("fuzz", &c.name), c.op, c.name)
+        };
         let _ = write!(
             suite,
-            "    reg(&mut suite, Meta {{ domain: {describe}, {demoted}..Meta::new(\"{id1}\", \"exhaustive\", \"{op}\", \"{label}\") }}, move || {{\n        let (v, s) = exh_{n}(fault);\n        (v, s, String::new())\n    }});\n\
-             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"claim/{module}/{label}\").to_string(), ..Meta::new(\"{id2}\", \"property\", \"{op}\", \"{label}\") }}, move || {{\n        let (v, s) = prop_{n}(fault);\n        (v, s, String::new())\n    }});\n\
-             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"fuzz/{module}/{label}\").to_string(), ..Meta::new(\"{id3}\", \"fuzz\", \"{op}\", \"{label}\") }}, move || {{\n        let (v, s) = fuz_{n}(fault, FUZZ_ITERATIONS);\n        (v, s, String::new())\n    }});\n",
+            "    reg(&mut suite, Meta {{ domain: {describe}, {demoted}..{meta} }}, move || {{\n        let (v, s) = exh_{n}(fault);\n        (v, s, String::new())\n    }});\n\
+             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"claim/{module}/{label}\").to_string(), ..{property_meta} }}, move || {{\n        let (v, s) = prop_{n}(fault);\n        (v, s, String::new())\n    }});\n\
+             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"fuzz/{module}/{label}\").to_string(), ..{fuzz_meta} }}, move || {{\n        let (v, s) = fuz_{n}(fault, FUZZ_ITERATIONS);\n        (v, s, String::new())\n    }});\n",
             n = c.ident,
             label = c.name,
-            op = c.op,
+            property_meta = property_meta,
+            fuzz_meta = fuzz_meta,
             describe = if v1 {
                 format!(
                     "describe(CLAIM_{}_TYS, CLAIM_{}_NAMES)",
@@ -4769,17 +4978,28 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 String::new()
             },
-            id1 = id("exhaustive", &c.name),
-            id2 = id("property", &c.name),
-            id3 = id("fuzz", &c.name),
         );
     }
     for t in &tabs {
+        let operations = telemetry_ops_literal(&t.ops);
+        let meta = if mixed_monitors {
+            format!(
+                "Meta::new(\"{}\", \"table\", \"{}\", \"{}\").with_operations({operations})",
+                id("table", &t.name),
+                t.op,
+                t.name,
+            )
+        } else {
+            format!(
+                "Meta::new(\"{}\", \"table\", \"{}\", \"{}\")",
+                id("table", &t.name),
+                t.op,
+                t.name,
+            )
+        };
         let _ = write!(
             suite,
-            "    reg(&mut suite, Meta::new(\"{id}\", \"table\", \"{op}\", \"{n}\"), move || {{\n        let (v, _) = tab_{n}(fault);\n        (v, Stats::default(), String::new())\n    }});\n",
-            id = id("table", &t.name),
-            op = t.op,
+            "    reg(&mut suite, {meta}, move || {{\n        let (v, _) = tab_{n}(fault);\n        (v, Stats::default(), String::new())\n    }});\n",
             n = t.name,
         );
     }
