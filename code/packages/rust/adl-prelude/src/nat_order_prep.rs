@@ -30,163 +30,8 @@ fn prepare(prefix: &[&[u8]]) -> Result<String, PrefixError> {
     let writer =
         writer_with_prefix(prefix, "adl-order-preparation 0.1").map_err(PrefixError::Invalid)?;
     let mut g = Generator { writer };
-    nat_ble(&mut g);
-    nat_ble_equations(&mut g);
-    nat_blt(&mut g);
-    nat_blt_equations(&mut g);
+    order::write_nat(&mut g);
     Ok(g.writer.to_text())
-}
-
-fn nat_ble(g: &mut Generator) {
-    let nat = g.constant("Nat", &[]);
-    let bool_type = g.constant("Bool", &[]);
-    let true_value = g.constant("Bool.true", &[]);
-    let false_value = g.constant("Bool.false", &[]);
-    let rec_level = g.writer.level_succ(Level::ZERO);
-    let rec = g.constant("Nat.rec", std::slice::from_ref(&rec_level));
-
-    let right_type = g.pi("right", nat, bool_type);
-    let outer_motive = g.lam("left_index", nat, right_type);
-    let zero_row = g.lam("right", nat, true_value);
-
-    // At a positive left operand, recurse through the right operand. Its
-    // successor branch uses the outer induction hypothesis at that predecessor.
-    let inner_motive = g.lam("right_index", nat, bool_type);
-    let right_predecessor = g.var(1);
-    let outer_ih = g.var(2);
-    let result = g.app(outer_ih, &[right_predecessor]);
-    let inner_successor = g.lam("right_ih", bool_type, result);
-    let inner_successor = g.lam("right_predecessor", nat, inner_successor);
-    let inner_row = g.app(rec, &[inner_motive, false_value, inner_successor]);
-
-    let outer_ih_type = g.pi("right", nat, bool_type);
-    let successor_row = g.lam("left_ih", outer_ih_type, inner_row);
-    let successor_row = g.lam("left_predecessor", nat, successor_row);
-
-    let value = g.app(rec, &[outer_motive, zero_row, successor_row]);
-    let right_type = g.pi("right", nat, bool_type);
-    let ty = g.pi("left", nat, right_type);
-    let definition = g.name("Adl.Nat.ble");
-    g.writer
-        .definition(definition, &[], ty, value, Hint::Regular(1))
-        .unwrap();
-}
-
-fn nat_blt(g: &mut Generator) {
-    let nat = g.constant("Nat", &[]);
-    let succ = g.constant("Nat.succ", &[]);
-    let ble = g.constant("Adl.Nat.ble", &[]);
-    let bool_type = g.constant("Bool", &[]);
-    let left = g.var(1);
-    let right = g.var(0);
-    let next_left = g.app(succ, &[left]);
-    let value = g.app(ble, &[next_left, right]);
-    let value = g.lam("right", nat, value);
-    let value = g.lam("left", nat, value);
-    let right_type = g.pi("right", nat, bool_type);
-    let ty = g.pi("left", nat, right_type);
-    let definition = g.name("Adl.Nat.blt");
-    g.writer
-        .definition(definition, &[], ty, value, Hint::Regular(1))
-        .unwrap();
-}
-
-fn nat_ble_equations(g: &mut Generator) {
-    let nat = g.constant("Nat", &[]);
-    let bool_type = g.constant("Bool", &[]);
-    let zero = g.constant("Nat.zero", &[]);
-    let succ = g.constant("Nat.succ", &[]);
-    let true_value = g.constant("Bool.true", &[]);
-    let false_value = g.constant("Bool.false", &[]);
-    let ble = g.constant("Adl.Nat.ble", &[]);
-    let eq_level = g.writer.level_succ(Level::ZERO);
-    let refl = g.constant("Eq.refl", std::slice::from_ref(&eq_level));
-
-    let right = g.var(0);
-    let lhs = g.app(ble, &[zero, right]);
-    let body = equality(g, bool_type, lhs, true_value);
-    let ty = g.pi("right", nat, body);
-    let proof = g.app(refl, &[bool_type, true_value]);
-    let proof = g.lam("right", nat, proof);
-    theorem(g, "Adl.Nat.ble_zero", ty, proof);
-
-    let left = g.var(0);
-    let next_left = g.app(succ, &[left]);
-    let lhs = g.app(ble, &[next_left, zero]);
-    let body = equality(g, bool_type, lhs, false_value);
-    let ty = g.pi("left", nat, body);
-    let proof = g.app(refl, &[bool_type, false_value]);
-    let proof = g.lam("left", nat, proof);
-    theorem(g, "Adl.Nat.ble_succ_zero", ty, proof);
-
-    let left = g.var(1);
-    let right = g.var(0);
-    let next_left = g.app(succ, &[left]);
-    let next_right = g.app(succ, &[right]);
-    let lhs = g.app(ble, &[next_left, next_right]);
-    let rhs = g.app(ble, &[left, right]);
-    let body = equality(g, bool_type, lhs, rhs);
-    let with_right = g.pi("right", nat, body);
-    let ty = g.pi("left", nat, with_right);
-    let proof = g.app(refl, &[bool_type, rhs]);
-    let proof = g.lam("right", nat, proof);
-    let proof = g.lam("left", nat, proof);
-    theorem(g, "Adl.Nat.ble_succ_succ", ty, proof);
-}
-
-fn nat_blt_equations(g: &mut Generator) {
-    let nat = g.constant("Nat", &[]);
-    let bool_type = g.constant("Bool", &[]);
-    let zero = g.constant("Nat.zero", &[]);
-    let succ = g.constant("Nat.succ", &[]);
-    let false_value = g.constant("Bool.false", &[]);
-    let ble = g.constant("Adl.Nat.ble", &[]);
-    let blt = g.constant("Adl.Nat.blt", &[]);
-    let eq_level = g.writer.level_succ(Level::ZERO);
-    let refl = g.constant("Eq.refl", std::slice::from_ref(&eq_level));
-
-    // Keep the open two-variable definition equation as a theorem. It pins the
-    // intended definitional reduction even if a different extensionally equal
-    // implementation would satisfy only the closed constructor equations.
-    let left = g.var(1);
-    let right = g.var(0);
-    let lhs = g.app(blt, &[left, right]);
-    let next_left = g.app(succ, &[left]);
-    let rhs = g.app(ble, &[next_left, right]);
-    let body = equality(g, bool_type, lhs, rhs);
-    let with_right = g.pi("right", nat, body);
-    let ty = g.pi("left", nat, with_right);
-    let proof = g.app(refl, &[bool_type, rhs]);
-    let proof = g.lam("right", nat, proof);
-    let proof = g.lam("left", nat, proof);
-    theorem(g, "Adl.Nat.blt_eq_ble_succ", ty, proof);
-
-    let left = g.var(0);
-    let lhs = g.app(blt, &[left, zero]);
-    let body = equality(g, bool_type, lhs, false_value);
-    let ty = g.pi("left", nat, body);
-    let proof = g.app(refl, &[bool_type, false_value]);
-    let proof = g.lam("left", nat, proof);
-    theorem(g, "Adl.Nat.blt_zero", ty, proof);
-
-    let left = g.var(1);
-    let right = g.var(0);
-    let next_right = g.app(succ, &[right]);
-    let lhs = g.app(blt, &[left, next_right]);
-    let rhs = g.app(ble, &[left, right]);
-    let body = equality(g, bool_type, lhs, rhs);
-    let with_right = g.pi("right", nat, body);
-    let ty = g.pi("left", nat, with_right);
-    let proof = g.app(refl, &[bool_type, rhs]);
-    let proof = g.lam("right", nat, proof);
-    let proof = g.lam("left", nat, proof);
-    theorem(g, "Adl.Nat.blt_succ", ty, proof);
-}
-
-fn equality(g: &mut Generator, ty: Expr, left: Expr, right: Expr) -> Expr {
-    let level = g.writer.level_succ(Level::ZERO);
-    let eq = g.constant("Eq", &[level]);
-    g.app(eq, &[ty, left, right])
 }
 
 fn name(dotted: &str) -> Name {
@@ -360,6 +205,10 @@ fn private_preparation_loads_after_exact_b6_and_roundtrips() {
     let prefix: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
     files.push(prepare(&prefix).unwrap().into_bytes());
     let candidate = files.last().unwrap();
+    assert_eq!(
+        sha256_hex(candidate),
+        "8fb851d9ebb5026dfd8d430109cddc34c7097c737532558710682591238f6f20"
+    );
     let report = load_chain(&files);
     assert_eq!(
         report.profile,
@@ -612,4 +461,60 @@ fn rejects_private_wrong_arity_reordered_imports_and_false_reflexivity() {
         ),
         Err(PifError::Kernel(KernelError::TypeMismatch { .. }))
     ));
+}
+
+#[test]
+fn public_order_candidate_has_exact_kat_inventory_and_reader_roundtrip() {
+    let mut files = files_b6();
+    let prefix: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    let candidate = generate_order(&prefix).unwrap();
+    assert_eq!(candidate.len(), 5239);
+    assert_eq!(
+        sha256_hex(candidate.as_bytes()),
+        "1e9dd8c75c5e600eb70fe29dbf9f22dcbf0444efee56db1c0feec2073abfd180"
+    );
+    files.push(candidate.into_bytes());
+    let report = load_chain(&files);
+    let expected_names = [
+        "Adl.Nat.ble",
+        "Adl.Nat.ble_zero",
+        "Adl.Nat.ble_succ_zero",
+        "Adl.Nat.ble_succ_succ",
+        "Adl.Nat.blt",
+        "Adl.Nat.blt_eq_ble_succ",
+        "Adl.Nat.blt_zero",
+        "Adl.Nat.blt_succ",
+        "Adl.Int.le",
+        "Adl.Int.le_ofNat_ofNat",
+        "Adl.Int.le_ofNat_negSucc",
+        "Adl.Int.le_negSucc_ofNat",
+        "Adl.Int.le_negSucc_negSucc",
+        "Adl.Int.lt",
+        "Adl.Int.lt_ofNat_ofNat",
+        "Adl.Int.lt_ofNat_negSucc",
+        "Adl.Int.lt_negSucc_ofNat",
+        "Adl.Int.lt_negSucc_negSucc",
+    ]
+    .map(name);
+    assert_eq!(
+        report
+            .decls
+            .iter()
+            .map(|declaration| declaration.name.clone())
+            .collect::<Vec<_>>(),
+        expected_names
+    );
+    assert!(report.goals.is_empty());
+    for (index, declaration) in report.decls.iter().enumerate() {
+        let is_definition = matches!(index, 0 | 4 | 8 | 13);
+        assert_eq!(
+            declaration.kind,
+            if is_definition {
+                Kind::Definition
+            } else {
+                Kind::Theorem
+            }
+        );
+    }
+    check_reviewed_file(files.last().unwrap(), &report.env, &report.decls).unwrap();
 }

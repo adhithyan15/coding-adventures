@@ -35,6 +35,7 @@ use pif_writer::{BinderInfo, Expr, Hint, Level, Name, Writer};
 mod int_arithmetic;
 mod proof_helpers;
 pub use proof_helpers::{generate_proof_helpers, ProofLayerError, MAX_PROOF_IMPORTS};
+mod order;
 
 #[cfg(test)]
 mod nat_order_prep;
@@ -55,6 +56,8 @@ pub enum LayerInputError {
     WrongArithmeticPrefixLength { count: usize, expected: usize },
     /// The complete multiplicative layer requires exactly the five-file B5 prefix.
     WrongMultiplicativePrefixLength { count: usize, expected: usize },
+    /// The complete order layer requires exactly the six-file B6 prefix.
+    WrongOrderPrefixLength { count: usize, expected: usize },
 }
 
 /// A writer with shortcuts for the few PIF terms used in this definition.
@@ -177,6 +180,14 @@ pub fn generate_int_multiplicative(base_prefix: &[&[u8]]) -> Result<String, Laye
         base_prefix[4],
     ];
     Ok(int_arithmetic::generate_multiplicative(fixed_prefix))
+}
+
+/// Generate the complete Nat/Int order candidate over the exact six-file B6 prefix.
+///
+/// The producer hashes the supplied bytes without authenticating their meaning. The ordinary
+/// PIF reader decides whether the candidate belongs after a selected B6 chain.
+pub fn generate_order(base_prefix: &[&[u8]]) -> Result<String, LayerInputError> {
+    order::generate(base_prefix)
 }
 
 /// Validate an additive prefix before the producer constructs a writer or hashes any bytes.

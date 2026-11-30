@@ -60,6 +60,12 @@ goal record, committed PIF fixture, CLI route, allow-list entry, signature, or c
 three helpers do not establish `Adl.Nat.beq_spec` or complete ADL-004a/G-M1. Tests generate the
 file from the existing three candidate inputs, pin its SHA-256, then read it and independently
 check theorem types and empty assumption footprints.
+`generate_order` accepts the exact six-file B6 prefix and builds the complete
+Nat/Int comparison candidate in memory. It emits `Adl.Nat.ble`/`blt` and
+`Adl.Int.le`/`lt`, with their immediate equations; a known-answer test pins
+the 18-declaration output. This API does not add a committed fixture, CLI
+mode, or repository-input route.
+
 Unit tests also contain a private, in-memory `adl-order-preparation 0.1`
 candidate for `Adl.Nat.ble` and `Adl.Nat.blt`, using the exact six B6 files.
 The tests independently check both signatures and all six equations, the

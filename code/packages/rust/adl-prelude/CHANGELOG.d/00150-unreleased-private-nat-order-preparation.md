@@ -1,6 +1,7 @@
-Add a `cfg(test)`-only, in-memory Nat order preparation over the exact six B6
-files. Independently check its two signatures and six equations, all eight
-structured names and kinds, empty footprints, eleven ground cases, wrong
-prefixes and reordered imports, and a false reflexivity refusal. The private
-`adl-order-preparation 0.1` profile adds no public generator, stable artifact,
-CLI mode, repository-input route, or release evidence.
+Add `generate_order` for the complete in-memory Nat/Int order candidate over
+the exact six-file B6 prefix. A known-answer test checks its 18 declarations,
+reader acceptance, and printer round trip. The existing test-only
+`adl-order-preparation 0.1` candidate now shares its Nat builders and pins its
+private bytes; it emits no Nat-only file, CLI mode, repository-input route, or
+release evidence. Full independent A2 acceptance follows in a separate test
+change.
