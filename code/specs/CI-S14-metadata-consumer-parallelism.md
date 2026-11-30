@@ -2,7 +2,9 @@
 
 ## Status
 
-Planned implementation on the S14 branch. This specification describes one
+Implementation began in `53960f69119c8d50f40ab70fc3b68e6acc6157cc`; review
+corrections and exact full-versus-projection parity are in progress, and hosted
+required-check validation remains pending. This specification describes one
 bounded change to the required pull-request workflow. It does not change the
 full-tree metadata contract inventory or promise that the whole workflow is
 under ten minutes.
@@ -77,10 +79,14 @@ lesson remains excluded. Keep current-index semantics; no evidence found that
 these consumers need historical blob lookup. Do not change global lean patterns,
 full-tree metadata checkout, or introduce a persistent cache/artifact handoff.
 
-Duplicate only the setup required by the moved bodies: Python with
-`jsonschema==4.26.0`, Go 1.26.1, Node 22.23.5, uv 0.13.7, Rust 1.100.0 for ADJ,
-and Temurin 21, Gradle, and Dart 3.12.2 for conformance. Keep the original
-metadata job's setup and conditions unchanged.
+Use the runner's existing `python3` for the moved bodies and install
+`jsonschema==4.26.0`. Duplicate Go 1.26.1, Node 22.23.5, and uv 0.13.7 setup
+unconditionally, as the original metadata job does. Disable persistent Go,
+Node, and uv caches; Gradle may read but must not write its shared cache. Install
+Rust 1.100.0 when ADJ or capability-cage is selected, preserving the original
+Rust setup eligibility. Install Temurin 21, Gradle, and Dart 3.12.2 only for
+build-tool conformance. Keep the original metadata job's setup and conditions
+unchanged.
 
 Move the existing ADJ step body and conformance step body without dropping,
 reordering, or weakening commands or assertions. Keep ADJ cgroup create, trap,
