@@ -29,15 +29,16 @@ The reference product is the ordinary four-by-four schoolbook product, with
 four rows and four multiply-accumulate cells per row, using the full-limb MAC relation in [TLS-F03e1](tls-fixed-width-limb-multiply.md).
 The later candidate may reuse the F03e3 Rust operation, but this mathematical
 contract does not depend on that implementation. Store the eight-limb result
-in `t[0..8]`, initialized to zero. For row `i=0..3`,
-start `carry=0`; for each `j=0..3`, set
+in `t[0]` through `t[7]`, initialized to zero. For row index `i` with
+`0 <= i < 4`, start `carry=0`; for each cell index `j` with `0 <= j < 4`, set
 `S=a_i*b_j+t[i+j]+carry`, then set `t[i+j]=S mod B` and
 `carry=floor(S/B)`. The one-limb bound is
 `S <= (B-1)^2 + 2(B-1) = B^2-1`, hence both outputs fit one limb.
 
 At the start of row `i`, the exact prefix invariant is
 `Σ t[k]B^k = b*Σ_{h<i} a_h B^h`; untouched higher limbs are zero. After
-processing cells `j=0..m-1` of the row, the exact prefix invariant is
+processing the first `m` cells, where `0 <= m <= 4` and cell indices satisfy
+`0 <= j < m`, the exact prefix invariant is
 `Σ t[k]B^k + carry*B^(i+m) = b*Σ_{h<i} a_h B^h +
 a_i*Σ_{j<m} b_j B^(i+j)`. After four cells, the carry term is assigned to
 `t[i+4]`, and the row sum has been incorporated exactly:
