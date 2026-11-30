@@ -68,8 +68,8 @@ references [HWEB26](../../../specs/HWEB26-html2-lists-1995.md) and
 
 ## Runnable list example
 
-Save this as `/tmp/hweb27-example.go` and run it from this package directory
-with `GOTOOLCHAIN=local go run /tmp/hweb27-example.go`:
+Save the following as `/tmp/hweb27-example.go` and run it from this package
+directory with `GOTOOLCHAIN=local go run /tmp/hweb27-example.go`:
 
 ```go
 package main
@@ -98,7 +98,7 @@ func main() {
 		list.Children[0].(historicalweb.Element).Children[0].(historicalweb.TextNode).Text,
 		list.Children[1].(historicalweb.Element).Children[0].(historicalweb.TextNode).Text)
 
-	// Go strings can carry arbitrary bytes. HWEB27 preserves them in item text.
+	// A Go string can carry arbitrary bytes. HWEB27 preserves them in item text.
 	raw := []byte{0xff}
 	byteTree, err := historicalweb.ParseHTML2Lists1995("<UL><LI>" + string(raw) + "</UL>")
 	if err != nil {
@@ -112,12 +112,12 @@ func main() {
 	}
 	fmt.Printf("preserved item bytes: %x\n", []byte(text))
 
-	// The unsupported tag follows an 8-byte prefix and 2-byte UTF-8 é.
+	// The unsupported tag starts after an 8-byte prefix and 2-byte UTF-8 é.
 	_, err = historicalweb.ParseHTML2Lists1995("<UL><LI>é</BOG></UL>")
 	var diagnostic *historicalweb.HTML2ListsError
 	if !errors.As(err, &diagnostic) ||
 		diagnostic.Kind != historicalweb.HTML2ListsUnsupportedMarkup || diagnostic.Offset != 10 {
-		panic("expected unsupported markup at original byte offset 10")
+		panic("expected an unsupported-markup error at original byte offset 10")
 	}
 	fmt.Printf("%s at byte %d\n", diagnostic.Kind, diagnostic.Offset)
 }
@@ -130,7 +130,6 @@ ul: "One", "Two" (same as HWEB00)
 preserved item bytes: ff
 unsupported markup at byte 10
 ```
-
 ## Runnable document-shell example
 
 Save this as `/tmp/hweb32-example.go` and run from this package directory
@@ -161,7 +160,7 @@ func main() {
 	fmt.Printf("%s/%s/%s body=%q\n", html.Tag, head.Tag, title.Tag, bodyText)
 	fmt.Printf("title=%q\n", titleText)
 
-	// Diagnostics count original UTF-8 bytes, not Python characters.
+	// Diagnostics count original UTF-8 bytes.
 	bad := "<TITLE>é</TITLE><P>"
 	_, err = historicalweb.ParseHTML2DocumentShell1995(bad)
 	var diagnostic *historicalweb.HTML2DocumentShellError
@@ -182,6 +181,5 @@ unsupported markup at byte 17
 
 The canonical shell vectors are
 [historical-web-html2-document-shell-v1](../../../specs/fixtures/historical-web-html2-document-shell-v1/vectors.json).
-HWEB32 follows [RFC 1866 §§5.1–5.3 and §9.1](https://www.rfc-editor.org/rfc/rfc1866)
-for shell omission while remaining a text-only subset. It is not a general
-SGML or HTML parser.
+HWEB32 is the bounded, text-only document-shell slice described by
+[RFC 1866 §§5.1–5.3 and §9.1](https://www.rfc-editor.org/rfc/rfc1866).

@@ -48,11 +48,20 @@ at widths 6, 7, and 8 with legal, out-of-bounds, and weakened controls. This
 is finite structural and arithmetic evidence. It does not prove the complete
 parser or behavior outside the stated domains.
 
-The full Go suite and vet also passed with HWEB32 overlaid on the complete
-HWEB29 checkout. A fixture-only full-workspace discovery plan used the exact
-HWEB32 overlay and only the HWEB32 vector path in the scratch diff. Its
-top-level route and Linux, macOS, and Windows overrides selected exactly the
-Python and Go historical-web packages.
+### Exact release validation
+
+At release head `6d75c780012c3b1fb7f26da8511b481315ecc643`, the pinned Go
+`BUILD`, race tests, and `go vet` passed. The full build-tool suite passed all
+16 Go packages and vet. Windows amd64 package tests and the build-tool driver
+were cross-compiled on Linux. HWEB32 and HWEB27 source checks passed in normal
+and optimized Python modes.
+
+Exact one-fixture discovery checks used HWEB32 shell commit
+`c49c7350ac993c265facb647e4dcec20ddf70afc`, HWEB27 lists commit
+`55d6ff6ac8872c597103f67f08c688d6d382caa0`, and HWEB31 response-head commit
+`83842055475e02e7d2f1a7294ecf93d503ee76ed`. At the top level and on Darwin,
+Linux, and Windows, shell and lists selected exactly `go/historical-web` plus
+`python/historical-web`. Response head selected exactly `python/historical-web`.
 
 HWEB32 returns the fixed `html/head/title` and `html/body` tree shape. TITLE
 must be written and closed explicitly. HTML, HEAD, and BODY tags may be
