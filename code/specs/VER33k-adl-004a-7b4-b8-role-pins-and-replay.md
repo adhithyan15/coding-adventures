@@ -3,8 +3,9 @@
 **Status: reviewed bounded candidate specification.** This slice defines an opt-in conformance
 test for role-qualified pins of the private B8 candidate and a real replay through `pif-check`.
 It does not authorize release admission, a signature, or a production trust/configuration change.
-It does not complete ADL-004a, G-M1, G4, or the B8 publication gate in VER33i. Future replay or
-source implementation requires the exact B8 prefix on `main` and fresh checks.
+It does not complete ADL-004a, G-M1, G4, or the B8 publication gate in VER33i. Publishing
+the replay/source implementation requires the exact B8 prefix on `main` and fresh checks; local
+preparation remains scoped to the accepted private candidate.
 
 ## 1. Fixed B8 input snapshot
 
