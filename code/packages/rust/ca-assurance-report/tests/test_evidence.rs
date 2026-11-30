@@ -9,7 +9,6 @@ mod common;
 use common::Sandbox;
 
 use coding_adventures_ca_assurance_report::evidence::{label_rank, MAX_COUNT, MEMORY_SAFETY_CWES};
-use coding_adventures_ca_assurance_report::json::JsonValue;
 use coding_adventures_ca_assurance_report::{
     derive_claims, generate_ct_compare_report, verify_evidence, AssuranceReport, Evidence,
     EvidenceCheckError as E, WeaknessRegistry, WeaknessStatus,
