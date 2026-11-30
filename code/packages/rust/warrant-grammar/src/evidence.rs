@@ -32,19 +32,21 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::binding::{
-    BindingManifest, EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm,
-    MAX_EXPORT_SEGMENTS, is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec,
+    is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
+    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
 };
-use crate::checker::{CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType};
+use crate::checker::{
+    CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
+};
 use crate::codegen::{
-    ClaimKind, CodegenError, CodegenErrorKind, DiagnosticCode, classify_claims,
-    find_all_operations_in_expr, find_operation_in_expr, hex_decode,
+    classify_claims, find_all_operations_in_expr, find_operation_in_expr, hex_decode, ClaimKind,
+    CodegenError, CodegenErrorKind, DiagnosticCode,
 };
-use crate::driver::{NEEDY_FAULTS, validate_driver_consistency, validate_driver_record_strings};
+use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{
-    BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter, Pattern, ProjKey,
-    TypeExpr, UnaryOp, Version, WarrantFile, Width, valid_table_path,
+    valid_table_path, BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter,
+    Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile, Width,
 };
 use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
@@ -1354,9 +1356,15 @@ const WXA_FAULTS: &[(&str, &str)] = &[
     ("drop-state-update", "DropStateUpdate"),
 ];
 const D021_FAULTS: &[&str] = &[
-    "tuple0-wrong-ctor", "tuple1-wrong-ctor", "tuple1-field-zero", "tuple1-field-flip",
-    "tuple1-bool-field-flip", "tuple1-field-flip-last", "record-change",
-    "tuple1-record-change", "drop-state-update",
+    "tuple0-wrong-ctor",
+    "tuple1-wrong-ctor",
+    "tuple1-field-zero",
+    "tuple1-field-flip",
+    "tuple1-bool-field-flip",
+    "tuple1-field-flip-last",
+    "record-change",
+    "tuple1-record-change",
+    "drop-state-update",
 ];
 
 /// Faults for an operation whose result is a byte string (a digest, a codec
@@ -2646,49 +2654,108 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
 /// a rewrite of the final value and is checked, at generation, to apply to the
 /// declared result type (W0701 otherwise).
 #[derive(Clone, Copy)]
-enum RecordChange { Bool, Numeric, Variant }
+enum RecordChange {
+    Bool,
+    Numeric,
+    Variant,
+}
 
 fn supported_predecessor_payload(t: &Ty, depth: usize) -> bool {
-    if depth > 64 { return false; }
+    if depth > 64 {
+        return false;
+    }
     match t {
         Ty::Bool | Ty::Fx(_) | Ty::FxEdge(_) => true,
-        Ty::Data { ctors, record: false, .. } if !ctors.is_empty() =>
-            ctors.iter().all(|(_, fields)| fields.iter().all(|field| supported_predecessor_payload(field, depth + 1))),
+        Ty::Data {
+            ctors,
+            record: false,
+            ..
+        } if !ctors.is_empty() => ctors.iter().all(|(_, fields)| {
+            fields
+                .iter()
+                .all(|field| supported_predecessor_payload(field, depth + 1))
+        }),
         _ => false,
     }
 }
 
 fn first_value_expr(t: &Ty, depth: usize) -> Option<String> {
-    if depth > 64 { return None; }
+    if depth > 64 {
+        return None;
+    }
     Some(match t {
         Ty::Bool => "V::Bool(false)".to_string(),
         Ty::Fx(f) | Ty::FxEdge(f) => format!("V::Fixed(F::{}, F::{}.min())", f.name(), f.name()),
-        Ty::Data { name, ctors, record: false } if !ctors.is_empty() => {
+        Ty::Data {
+            name,
+            ctors,
+            record: false,
+        } if !ctors.is_empty() => {
             let (ctor, fields) = &ctors[0];
-            let args = fields.iter().map(|f| first_value_expr(f, depth + 1)).collect::<Option<Vec<_>>>()?;
-            format!("V::Con(\"{name}\", 0, \"{ctor}\", vec![{}])", args.join(", "))
+            let args = fields
+                .iter()
+                .map(|f| first_value_expr(f, depth + 1))
+                .collect::<Option<Vec<_>>>()?;
+            format!(
+                "V::Con(\"{name}\", 0, \"{ctor}\", vec![{}])",
+                args.join(", ")
+            )
         }
         _ => return None,
     })
 }
 
 fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
-    let Ty::Data { name, ctors, record: false } = t else { return None };
-    if ctors.len() < 2 || !supported_predecessor_payload(t, 0) { return None; }
-    ctors.iter().enumerate().map(|(i, (ctor, fields))| {
-        let args = fields.iter().map(|f| first_value_expr(f, 0)).collect::<Option<Vec<_>>>()?;
-        Some(format!("V::Con(\"{name}\", {i}, \"{ctor}\", vec![{}])", args.join(", ")))
-    }).collect()
+    let Ty::Data {
+        name,
+        ctors,
+        record: false,
+    } = t
+    else {
+        return None;
+    };
+    if ctors.len() < 2 || !supported_predecessor_payload(t, 0) {
+        return None;
+    }
+    ctors
+        .iter()
+        .enumerate()
+        .map(|(i, (ctor, fields))| {
+            let args = fields
+                .iter()
+                .map(|f| first_value_expr(f, 0))
+                .collect::<Option<Vec<_>>>()?;
+            Some(format!(
+                "V::Con(\"{name}\", {i}, \"{ctor}\", vec![{}])",
+                args.join(", ")
+            ))
+        })
+        .collect()
 }
 
-fn fault_source_values(t: &Ty) -> String { predecessor_values(t).unwrap_or_default().join(", ") }
+fn fault_source_values(t: &Ty) -> String {
+    predecessor_values(t).unwrap_or_default().join(", ")
+}
 
 fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
-    let Ty::Data { ctors, record: true, .. } = t else { return None };
-    let [(_, fields)] = ctors.as_slice() else { return None };
+    let Ty::Data {
+        ctors,
+        record: true,
+        ..
+    } = t
+    else {
+        return None;
+    };
+    let [(_, fields)] = ctors.as_slice() else {
+        return None;
+    };
     for (i, field) in fields.iter().enumerate() {
-        if matches!(field, Ty::Bool) { return Some((i, RecordChange::Bool, Vec::new())); }
-        if is_numeric(field) { return Some((i, RecordChange::Numeric, Vec::new())); }
+        if matches!(field, Ty::Bool) {
+            return Some((i, RecordChange::Bool, Vec::new()));
+        }
+        if is_numeric(field) {
+            return Some((i, RecordChange::Numeric, Vec::new()));
+        }
         if matches!(field, Ty::Data { record: false, ctors, .. } if ctors.len() >= 2) {
             return Some((i, RecordChange::Variant, predecessor_values(field)?));
         }
@@ -2697,8 +2764,10 @@ fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
 }
 
 fn drop_state_update_applies(checked_op: Option<&CheckedOp>) -> bool {
-    checked_op.is_some_and(|checked| matches!((&checked.return_type, checked.params.first()),
-        (CheckedType::Tuple(cs), Some((_, first))) if cs.len() == 2 && first == &cs[1]))
+    checked_op.is_some_and(|checked| {
+        matches!((&checked.return_type, checked.params.first()),
+        (CheckedType::Tuple(cs), Some((_, first))) if cs.len() == 2 && first == &cs[1])
+    })
 }
 
 struct CompositeTypeContext<'file, 'context> {
@@ -2767,13 +2836,25 @@ fn composite_adapter<'file, 'context>(
     };
     for f in faults {
         let ok = match f.as_str() {
-            "tuple0-wrong-ctor" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[0]).is_some()),
-            "tuple1-wrong-ctor" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some()),
-            "tuple1-field-zero" | "tuple1-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric))),
-            "tuple1-bool-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bool)))),
-            "tuple1-field-flip-last" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().filter(|t| is_numeric(t)).count() >= 2)),
+            "tuple0-wrong-ctor" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[0]).is_some())
+            }
+            "tuple1-wrong-ctor" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some())
+            }
+            "tuple1-field-zero" | "tuple1-field-flip" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric)))
+            }
+            "tuple1-bool-field-flip" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bool))))
+            }
+            "tuple1-field-flip-last" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().filter(|t| is_numeric(t)).count() >= 2))
+            }
             "record-change" => record_change(&full).is_some(),
-            "tuple1-record-change" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && record_change(&cs[1]).is_some()),
+            "tuple1-record-change" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && record_change(&cs[1]).is_some())
+            }
             "drop-state-update" => drop_state_update_applies(checked_op),
             "drop-consumed" | "off-by-one-consumed" => {
                 matches!(&core, Ty::Tuple(cs) if cs.len() >= 2 && is_numeric(&cs[1]))
@@ -2973,22 +3054,41 @@ fn composite_adapter<'file, 'context>(
             "wrong-ctor" => format!("fault_wrong_ctor(v, {})", core.rust()),
             "tuple0-wrong-ctor" | "tuple1-wrong-ctor" => {
                 let i = if f == "tuple0-wrong-ctor" { 0 } else { 1 };
-                let Ty::Tuple(cs) = &full else { unreachable!("validated tuple fault") };
-                format!("fault_tuple_wrong_ctor(v, {i}, &[{}])", fault_source_values(&cs[i]))
+                let Ty::Tuple(cs) = &full else {
+                    unreachable!("validated tuple fault")
+                };
+                format!(
+                    "fault_tuple_wrong_ctor(v, {i}, &[{}])",
+                    fault_source_values(&cs[i])
+                )
             }
             "tuple1-field-zero" => "fault_tuple_component(v, 1, fault_field_zero)".to_string(),
             "tuple1-field-flip" => "fault_tuple_component(v, 1, fault_field_flip)".to_string(),
             "tuple1-bool-field-flip" => "fault_tuple_bool_field_flip(v)".to_string(),
-            "tuple1-field-flip-last" => "fault_tuple_component(v, 1, fault_field_flip_last)".to_string(),
+            "tuple1-field-flip-last" => {
+                "fault_tuple_component(v, 1, fault_field_flip_last)".to_string()
+            }
             "drop-state-update" => "fault_drop_state_update(v, args[0].clone())".to_string(),
             "record-change" | "tuple1-record-change" => {
-                let (t, component) = if f == "record-change" { (&full, "None") } else {
-                    let Ty::Tuple(cs) = &full else { unreachable!("validated tuple fault") };
+                let (t, component) = if f == "record-change" {
+                    (&full, "None")
+                } else {
+                    let Ty::Tuple(cs) = &full else {
+                        unreachable!("validated tuple fault")
+                    };
                     (&cs[1], "Some(1)")
                 };
-                let (field, mode, values) = record_change(t).expect("validated record-change shape");
-                let mode = match mode { RecordChange::Bool => 0, RecordChange::Numeric => 1, RecordChange::Variant => 2 };
-                format!("fault_record_change(v, {component}, {field}, {mode}, &[{}])", values.join(", "))
+                let (field, mode, values) =
+                    record_change(t).expect("validated record-change shape");
+                let mode = match mode {
+                    RecordChange::Bool => 0,
+                    RecordChange::Numeric => 1,
+                    RecordChange::Variant => 2,
+                };
+                format!(
+                    "fault_record_change(v, {component}, {field}, {mode}, &[{}])",
+                    values.join(", ")
+                )
             }
             "ok-as-err" => format!("fault_ok_as_err(v, \"{}\")", cases[0]),
             _ => continue,
@@ -3455,7 +3555,13 @@ pub fn compile_rust_evidence_harness_with_tables(
             span: e.span,
         }
     })?;
-    generate_evidence_harness_with_tables_checked(file, &bindings.manifest, options, tables, Some(checked))
+    generate_evidence_harness_with_tables_checked(
+        file,
+        &bindings.manifest,
+        options,
+        tables,
+        Some(checked),
+    )
 }
 
 /// [`compile_rust_evidence_harness`] without the binding/contract validation
@@ -4159,10 +4265,22 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 format!("    {holds}.truthy()")
             };
+            let exhaustive_fn = if claim_kind == ClaimKind::Lemma {
+                format!(
+                    "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n{lemma_zero_guard}    (v, s)\n}}\n\n"
+                )
+            } else {
+                format!(
+                    "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n"
+                )
+            };
             let _ = write!(
                 body,
-                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n\
-                 pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n{lemma_zero_guard}    (v, s)\n}}\n\n"
+                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n{exhaustive_fn}",
+                n = n,
+                binds = binds,
+                holds_fn = holds_fn,
+                exhaustive_fn = exhaustive_fn,
             );
             if claim_kind == ClaimKind::Subject {
                 let _ = write!(
@@ -4357,7 +4475,13 @@ fn generate_evidence_harness_with_tables_checked(
                 ));
             }
             if D021_FAULTS.contains(&f.as_str()) && shape != Shape::Composite {
-                return Err(unsupported(format!("fault `{f}` of operation `{}` needs a composite-adapter operation", op.name), op.span));
+                return Err(unsupported(
+                    format!(
+                        "fault `{f}` of operation `{}` needs a composite-adapter operation",
+                        op.name
+                    ),
+                    op.span,
+                ));
             }
         }
         let empty = BTreeSet::new();
@@ -4845,11 +4969,20 @@ fn generate_evidence_harness_with_tables_checked(
     if D021_FAULTS.iter().any(|fault| used_faults.contains(*fault)) {
         features.insert("tuplefaults");
         features.insert("d021attack");
-        let pairs: Vec<String> = op_faults.iter().flat_map(|(op, faults)| {
-            faults.iter().filter(|(fault, _)| D021_FAULTS.contains(&fault.as_str()))
-                .map(move |(fault, _)| format!("({op:?}, {fault:?})"))
-        }).collect();
-        let _ = writeln!(adapters, "const HARNESS_D021_ATTACKS: &[(&str, &str)] = &[{}];\n", pairs.join(", "));
+        let pairs: Vec<String> = op_faults
+            .iter()
+            .flat_map(|(op, faults)| {
+                faults
+                    .iter()
+                    .filter(|(fault, _)| D021_FAULTS.contains(&fault.as_str()))
+                    .map(move |(fault, _)| format!("({op:?}, {fault:?})"))
+            })
+            .collect();
+        let _ = writeln!(
+            adapters,
+            "const HARNESS_D021_ATTACKS: &[(&str, &str)] = &[{}];\n",
+            pairs.join(", ")
+        );
         if used_faults.contains("tuple1-field-flip") {
             features.insert("fieldfliphelper");
         }
@@ -4857,7 +4990,8 @@ fn generate_evidence_harness_with_tables_checked(
             features.insert("lastflip");
         }
     }
-    if used_faults.contains("field-flip") || used_faults.contains("bool-field-flip")
+    if used_faults.contains("field-flip")
+        || used_faults.contains("bool-field-flip")
         || D021_FAULTS.iter().any(|fault| used_faults.contains(*fault))
     {
         // `fieldflip` is the shared, existing targeted-sabotage infrastructure.
@@ -4956,7 +5090,7 @@ fn generate_evidence_harness_with_tables_checked(
 
 #[cfg(test)]
 mod scope_tests {
-    use super::{Ty, bool_field_flip_applies, scope_export_calls};
+    use super::{bool_field_flip_applies, scope_export_calls, Ty};
 
     fn record(fields: Vec<Ty>) -> Ty {
         Ty::Data {
@@ -5082,9 +5216,9 @@ mod scope_tests {
 
 #[cfg(test)]
 mod type_mentions_tests {
-    use super::{Ty, TyEnv, ty_of_type, type_mentions};
-    use crate::layout::{LayoutLimits, capture_layout};
-    use crate::parser::{Declaration, ParserLimits, parse_document};
+    use super::{ty_of_type, type_mentions, Ty, TyEnv};
+    use crate::layout::{capture_layout, LayoutLimits};
+    use crate::parser::{parse_document, Declaration, ParserLimits};
     use crate::source::{SourceDocument, SourceLimits};
 
     /// Does the generator's resolved `Ty` contain the record named `n`?
@@ -5151,23 +5285,45 @@ mod d021a_type_tests {
     use super::{drop_state_update_applies, predecessor_values, record_change, Ty};
     use crate::checker::{CheckedOp, Type};
     fn op(arg: Type, state: Type) -> CheckedOp {
-        CheckedOp { name: "step".into(), static_params: vec![], params: vec![("s".into(), arg)],
-            return_type: Type::Tuple(vec![Type::Bool, state]), is_fresh: false, span: (0, 0) }
+        CheckedOp {
+            name: "step".into(),
+            static_params: vec![],
+            params: vec![("s".into(), arg)],
+            return_type: Type::Tuple(vec![Type::Bool, state]),
+            is_fresh: false,
+            span: (0, 0),
+        }
     }
     #[test]
     fn drop_state_update_uses_exact_resolved_type_identity() {
         let state = Type::Adt("Cell".into());
-        assert!(drop_state_update_applies(Some(&op(state.clone(), state.clone()))));
-        assert!(!drop_state_update_applies(Some(&op(Type::Adt("Other".into()), Type::Adt("Cell".into())))));
+        assert!(drop_state_update_applies(Some(&op(
+            state.clone(),
+            state.clone()
+        ))));
+        assert!(!drop_state_update_applies(Some(&op(
+            Type::Adt("Other".into()),
+            Type::Adt("Cell".into())
+        ))));
         assert!(drop_state_update_applies(Some(&op(Type::U8, Type::U8))));
         assert!(!drop_state_update_applies(Some(&op(Type::Nat, Type::U8))));
-        assert!(drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "Failure".into()), Type::Result(Box::new(Type::Bool), "Failure".into())))));
-        assert!(!drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "FailureA".into()), Type::Result(Box::new(Type::Bool), "FailureB".into())))));
+        assert!(drop_state_update_applies(Some(&op(
+            Type::Result(Box::new(Type::Bool), "Failure".into()),
+            Type::Result(Box::new(Type::Bool), "Failure".into())
+        ))));
+        assert!(!drop_state_update_applies(Some(&op(
+            Type::Result(Box::new(Type::Bool), "FailureA".into()),
+            Type::Result(Box::new(Type::Bool), "FailureB".into())
+        ))));
     }
 
     #[test]
     fn a_single_constructor_variant_is_not_a_record_fault_target() {
-        let only = Ty::Data { name: "Only".into(), ctors: vec![("Only".into(), vec![Ty::Bool])], record: false };
+        let only = Ty::Data {
+            name: "Only".into(),
+            ctors: vec![("Only".into(), vec![Ty::Bool])],
+            record: false,
+        };
         assert!(predecessor_values(&only).is_none());
         assert!(record_change(&only).is_none());
     }

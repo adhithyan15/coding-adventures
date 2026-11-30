@@ -2389,7 +2389,20 @@ pub fn find_applied_operations_in_expr<'a>(
     expr: &'a Expression<'a>,
     op_names: &HashSet<&str>,
 ) -> Vec<&'a str> {
-    fn visit<'a>(expr: &'a Expression<'a>, op_names: &HashSet<&str>, found: &mut Vec<&'a str>) {
+    find_applied_operations_with_lists(expr, op_names, true)
+}
+
+fn find_applied_operations_with_lists<'a>(
+    expr: &'a Expression<'a>,
+    op_names: &HashSet<&str>,
+    lists: bool,
+) -> Vec<&'a str> {
+    fn visit<'a>(
+        expr: &'a Expression<'a>,
+        op_names: &HashSet<&str>,
+        lists: bool,
+        found: &mut Vec<&'a str>,
+    ) {
         match expr {
             Expression::Reference { name, args, .. } => {
                 if args.is_some() && name.segments.len() == 1 {
@@ -2400,17 +2413,17 @@ pub fn find_applied_operations_in_expr<'a>(
                 }
                 if let Some(args) = args {
                     for arg in args {
-                        visit(arg, op_names, found);
+                        visit(arg, op_names, lists, found);
                     }
                 }
             }
             Expression::Quantified { binders, body, .. } => {
                 for binder in binders {
                     if let Some(refinement) = &binder.refinement {
-                        visit(refinement, op_names, found);
+                        visit(refinement, op_names, lists, found);
                     }
                 }
-                visit(body, op_names, found);
+                visit(body, op_names, lists, found);
             }
             Expression::Conditional {
                 condition,
@@ -2418,34 +2431,40 @@ pub fn find_applied_operations_in_expr<'a>(
                 else_branch,
                 ..
             } => {
-                visit(condition, op_names, found);
-                visit(then_branch, op_names, found);
-                visit(else_branch, op_names, found);
+                visit(condition, op_names, lists, found);
+                visit(then_branch, op_names, lists, found);
+                visit(else_branch, op_names, lists, found);
             }
             Expression::Match { target, arms, .. } => {
-                visit(target, op_names, found);
+                visit(target, op_names, lists, found);
                 for arm in arms {
-                    visit(&arm.body, op_names, found);
+                    visit(&arm.body, op_names, lists, found);
                 }
             }
             Expression::Binary { left, right, .. } => {
-                visit(left, op_names, found);
-                visit(right, op_names, found);
+                visit(left, op_names, lists, found);
+                visit(right, op_names, lists, found);
             }
-            Expression::Unary { operand, .. } => visit(operand, op_names, found),
-            Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
+            Expression::Unary { operand, .. } => visit(operand, op_names, lists, found),
+            Expression::List { elements, .. } if lists => {
                 for element in elements {
-                    visit(element, op_names, found);
+                    visit(element, op_names, lists, found);
                 }
             }
-            Expression::Grouped { inner, .. } => visit(inner, op_names, found),
-            Expression::Project { base, .. } => visit(base, op_names, found),
+            Expression::List { .. } => {}
+            Expression::Tuple { elements, .. } => {
+                for element in elements {
+                    visit(element, op_names, lists, found);
+                }
+            }
+            Expression::Grouped { inner, .. } => visit(inner, op_names, lists, found),
+            Expression::Project { base, .. } => visit(base, op_names, lists, found),
             Expression::Literal { .. } => {}
         }
     }
 
     let mut found = Vec::new();
-    visit(expr, op_names, &mut found);
+    visit(expr, op_names, lists, &mut found);
     found
 }
 
@@ -2618,16 +2637,16 @@ pub fn find_operation_in_expr<'a>(
         .or_else(|| applied.into_iter().next())
 }
 
-/// Version-compatible spelling of [`find_operation_in_expr`]. The complete
-/// AST traversal applies to both document versions; `version` remains in the
-/// API for callers that classify a whole document.
+/// Version-compatible spelling of [`find_operation_in_expr`]. V1 descends
+/// into list literals; V0 preserves its historical list-opaque behavior.
 pub fn find_operation_for_version<'a>(
     expr: &'a Expression<'a>,
     op_names: &HashSet<&str>,
-    _version: Version,
+    version: Version,
 ) -> Option<&'a str> {
-    let applied = find_applied_operations_in_expr(expr, op_names);
-    legacy_primary_candidate(expr, op_names, _version == Version::V1)
+    let lists = version == Version::V1;
+    let applied = find_applied_operations_with_lists(expr, op_names, lists);
+    legacy_primary_candidate(expr, op_names, lists)
         .filter(|name| applied.contains(name))
         .or_else(|| applied.into_iter().next())
 }
