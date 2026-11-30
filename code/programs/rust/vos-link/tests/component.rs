@@ -398,6 +398,53 @@ fn bitmap_d174_build_has_native_supervision_and_darwin_legacy_fallback() {
 }
 
 #[test]
+fn bitmap_d174_generator_refuses_unreviewed_feature_or_excused_control_shapes() {
+    let r = Repo::new("d174-bitmap-closed-generator-inputs");
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    common::copy_dir(
+        &repo.join("../../../packages/rust/vos-sched-fp-bitmap"),
+        &r.pkg("vos-sched-fp-bitmap"),
+    );
+    std::fs::copy(
+        repo.join("../../../specs/vos-sched-fp-bitmap.warrant"),
+        r.path("code/specs/vos-sched-fp-bitmap.warrant"),
+    )
+    .unwrap();
+
+    let original = gen_build(&r.pkg("vos-sched-fp-bitmap"), None).unwrap();
+    assert!(original.findings.is_empty(), "{}", show(&original));
+    let original_build = r.read("code/packages/rust/vos-sched-fp-bitmap/BUILD");
+    let manifest = r.read("code/packages/rust/vos-sched-fp-bitmap/vos.toml");
+
+    r.write(
+        "code/packages/rust/vos-sched-fp-bitmap/vos.toml",
+        manifest.replace("evidence-features = [\"ghost\"]", "evidence-features = [\"ghost\", \"extra\"]"),
+    );
+    let rejected_features = gen_build(&r.pkg("vos-sched-fp-bitmap"), None).unwrap();
+    assert_eq!(codes(&rejected_features), ["CC04"]);
+    assert_eq!(
+        r.read("code/packages/rust/vos-sched-fp-bitmap/BUILD"),
+        original_build,
+        "unsupported profile must not erase the generated lifecycle and CC08"
+    );
+
+    r.write(
+        "code/packages/rust/vos-sched-fp-bitmap/vos.toml",
+        manifest.replace(
+            "coverage-floor = 95",
+            "coverage-floor = 95\nexcused-controls = [{ id = \"x/negctl/exhaustive/a/fault\", reason = \"VOS-D098\" }]",
+        ),
+    );
+    let rejected_excuse = gen_build(&r.pkg("vos-sched-fp-bitmap"), None).unwrap();
+    assert_eq!(codes(&rejected_excuse), ["CC04"]);
+    assert_eq!(
+        r.read("code/packages/rust/vos-sched-fp-bitmap/BUILD"),
+        original_build,
+        "excused-control profile must not take the tolerance-only generator branch"
+    );
+}
+
+#[test]
 fn check_component_requires_the_exact_target_option_in_generated_builds() {
     let r = good("gb-exact-target-required", PROD, "production", false);
     let build_path = p(PROD, "BUILD");

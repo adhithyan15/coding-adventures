@@ -6,6 +6,7 @@ import contextlib
 import io
 import pathlib
 import sys
+import tempfile
 import unittest
 import unittest.mock
 
@@ -135,6 +136,35 @@ class ExactGeneratedRunner(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", {"WARRANT_NEGCTL_TIMEOUT_SECS": "0.01"}):
             status, output = self.main(GOOD)
         self.assertEqual(status, 0, output)
+
+    def test_exact_mode_writes_raw_capture_only_to_named_private_run_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            private = pathlib.Path(temporary)
+            tap = private / "control-01.tap"
+            stderr = private / "control-01.stderr"
+            environment = {
+                "VOS_D174_PRIVATE_DIR": str(private),
+                "VOS_D174_CONTROL_TAP_FILE": str(tap),
+                "VOS_D174_CONTROL_STDERR_FILE": str(stderr),
+            }
+            with unittest.mock.patch.dict("os.environ", environment):
+                status, output = self.main(GOOD)
+            self.assertEqual(status, 0, output)
+            self.assertEqual(tap.read_bytes(), GOOD)
+            self.assertEqual(stderr.read_bytes(), b"")
+
+    def test_exact_mode_refuses_partial_capture_configuration(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with unittest.mock.patch.dict(
+                "os.environ",
+                {
+                    "VOS_D174_PRIVATE_DIR": temporary,
+                    "VOS_D174_CONTROL_TAP_FILE": str(pathlib.Path(temporary) / "control-01.tap"),
+                },
+            ):
+                status, output = self.main(GOOD)
+            self.assertEqual(status, 1)
+            self.assertIn("raw control capture", output)
 
 
 if __name__ == "__main__":

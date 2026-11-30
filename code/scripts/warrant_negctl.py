@@ -159,13 +159,12 @@ import argparse
 import json
 import os
 import re
-import threading
 import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
 from collections.abc import Sequence
+from pathlib import Path
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
 _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
@@ -734,6 +733,32 @@ def _write_d174_timing(
         os.close(descriptor)
 
 
+def _write_d174_capture(stdout: bytes, stderr: bytes) -> None:
+    tap_text = os.environ.get("VOS_D174_CONTROL_TAP_FILE")
+    stderr_text = os.environ.get("VOS_D174_CONTROL_STDERR_FILE")
+    if tap_text is None and stderr_text is None:
+        return
+    private_text = os.environ.get("VOS_D174_PRIVATE_DIR")
+    if tap_text is None or stderr_text is None or not private_text:
+        raise ValueError("D174 raw control capture paths are incomplete")
+    from warrant_prebuilt import _check_path, _write_private_bytes
+
+    private = Path(private_text)
+    _check_path(private, expect="dir")
+    tap_path = Path(tap_text)
+    stderr_path = Path(stderr_text)
+    if (
+        tap_path.parent != private
+        or stderr_path.parent != private
+        or re.fullmatch(r"control-[0-9]{2}\.tap", tap_path.name) is None
+        or re.fullmatch(r"control-[0-9]{2}\.stderr", stderr_path.name) is None
+        or tap_path.name[:-4] != stderr_path.name[:-7]
+    ):
+        raise ValueError("D174 raw control capture path is outside the private run directory")
+    _write_private_bytes(private, tap_path.name, stdout)
+    _write_private_bytes(private, stderr_path.name, stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="warrant_negctl.py",
@@ -783,7 +808,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         reconfigure(errors="replace")
 
     if parsed.exact_generated:
-        if sys.version_info < (3, 11):
+        if sys.version_info < (3, 11):  # noqa: UP036 - exact mode has an explicit runtime floor.
             parser.error("--exact-generated requires Python 3.11 or newer")
         now = time.monotonic()
         deadline_text = os.environ.get("VOS_D174_CONTROL_DEADLINE")
@@ -815,6 +840,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         stdout = stdout_bytes.decode("utf-8", errors="replace")
         stderr = stderr_bytes.decode("utf-8", errors="replace")
         problems = []
+        if parsed.exact_generated:
+            try:
+                _write_d174_capture(stdout_bytes, stderr_bytes)
+            except (OSError, ValueError, RuntimeError) as error:
+                problems.append(f"could not retain D174 raw control output: {error}")
+            if time.monotonic() >= exact_deadline:
+                timed_out = True
+                problems.insert(0, "D174 control deadline expired while retaining raw output")
         if launch_error is not None:
             problems.append(launch_error)
         else:

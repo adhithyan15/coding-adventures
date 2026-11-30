@@ -21,8 +21,9 @@ class CargoConfigBoundary(unittest.TestCase):
         d174._reject_target_overrides(config, {})
 
     def test_build_target_presence_is_rejected_even_when_empty(self):
-        with self.assertRaises(d174.GateError):
-            d174._reject_target_overrides({}, {"CARGO_BUILD_TARGET": ""})
+        for name in ("CARGO_BUILD_TARGET", "cargo_build_target"):
+            with self.subTest(name=name), self.assertRaises(d174.GateError):
+                d174._reject_target_overrides({}, {name: ""})
 
     def test_configured_host_runner_is_rejected(self):
         config = {"target": {"x86_64-unknown-linux-gnu": {"runner": ["python", "wrap.py"]}}}
@@ -43,6 +44,78 @@ class CargoConfigBoundary(unittest.TestCase):
         for key in ("WARRANT_EVIDENCE_OUT", "VOS_D174_PRIVATE_DIR", "CARGO_TARGET_X_RUNNER"):
             with self.subTest(key=key), self.assertRaises(d174.GateError):
                 d174._reject_target_overrides({"env": {key: "value"}}, {})
+
+    def test_workspace_patch_and_dependency_indirection_are_refused(self):
+        with self.assertRaisesRegex(d174.GateError, "workspace dependency-source"):
+            d174._reject_workspace_source_overrides({"patch": {"crates-io": {}}})
+        with self.assertRaisesRegex(d174.GateError, "workspace dependency indirection"):
+            d174._reject_workspace_source_overrides({"workspace": {"dependencies": {"x": "1"}}})
+
+    def test_workspace_membership_is_exact_for_the_bitmap_pilot(self):
+        workspace = d174._parse_toml(d174.WORKSPACE / "Cargo.toml")
+        d174._validate_workspace_membership(workspace)
+        broken = {"workspace": {"resolver": "1", "members": ["vos-sched-fp-bitmap"]}}
+        with self.assertRaisesRegex(d174.GateError, "membership or resolver"):
+            d174._validate_workspace_membership(broken)
+
+    def test_layered_rustflags_and_profile_override_flags_are_refused(self):
+        merged = {}
+        d174._deep_merge(merged, {"build": {"rustflags": ["-Copt-level=0"]}})
+        d174._deep_merge(merged, {"build": {"rustflags": []}})
+        with self.assertRaisesRegex(d174.GateError, "build.rustflags"):
+            d174._reject_target_overrides(merged, {})
+        for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"):
+            with self.subTest(key=key), self.assertRaises(d174.GateError):
+                d174._reject_target_overrides({}, {key: "-Coverflow-checks=no"})
+
+    def test_subject_target_layout_refuses_build_and_external_target_sources(self):
+        document = d174._parse_toml(d174.PACKAGE / "Cargo.toml")
+        d174._validate_closed_cargo_targets(d174.PACKAGE / "Cargo.toml", document, subject=True)
+        mutated = json.loads(json.dumps(document))
+        mutated["test"][0]["path"] = "../outside/warrant_evidence.rs"
+        with self.assertRaisesRegex(d174.GateError, "closed D174 target roster"):
+            d174._validate_closed_cargo_targets(d174.PACKAGE / "Cargo.toml", mutated, subject=True)
+        mutated = json.loads(json.dumps(document))
+        mutated["lib"]["path"] = "../outside/lib.rs"
+        with self.assertRaisesRegex(d174.GateError, "library source path"):
+            d174._validate_closed_cargo_targets(d174.PACKAGE / "Cargo.toml", mutated, subject=True)
+        mutated = json.loads(json.dumps(document))
+        mutated["package"]["build"] = "../outside/build.rs"
+        with self.assertRaisesRegex(d174.GateError, "build-script"):
+            d174._validate_closed_cargo_targets(d174.PACKAGE / "Cargo.toml", mutated, subject=True)
+        with tempfile.TemporaryDirectory() as temporary:
+            fake = pathlib.Path(temporary)
+            (fake / "build.rs").write_text("fn main() {}\n")
+            with self.assertRaisesRegex(d174.GateError, "build.rs execution"):
+                d174._validate_closed_cargo_targets(
+                    fake / "Cargo.toml",
+                    {"package": {"name": "fake", "version": "0.1.0"}},
+                    subject=False,
+                )
+
+    @unittest.skipIf(os.name == "nt", "symlink alias test is POSIX-only")
+    def test_inherited_loader_search_entries_cannot_change_through_a_link_alias(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            target = root / "target"
+            (target / "debug" / "deps").mkdir(parents=True)
+            original = root / "original"
+            other = root / "other"
+            original.mkdir()
+            other.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(other, target_is_directory=True)
+            d174._validate_runner_environment(
+                {"LD_LIBRARY_PATH": str(original)},
+                {"LD_LIBRARY_PATH": str(original)},
+                target,
+            )
+            with self.assertRaises(d174.GateError):
+                d174._validate_runner_environment(
+                    {"LD_LIBRARY_PATH": str(original)},
+                    {"LD_LIBRARY_PATH": str(alias / ".." / "original")},
+                    target,
+                )
 
     def test_profile_debug_uses_test_then_inherited_dev_settings(self):
         config = {"profile": {"dev": {"debug": "line-tables-only"}}}
@@ -107,6 +180,54 @@ class CargoConfigBoundary(unittest.TestCase):
         with self.assertRaisesRegex(d174.GateError, r"Cargo \[env\]"):
             d174._reject_target_overrides({"env": {"RUSTC_WRAPPER": "wrapper"}}, {})
 
+    def test_local_graph_refuses_new_path_dependency(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            app, first, second = (root / name for name in ("app", "first", "second"))
+            for package, name in ((app, "app"), (first, "first"), (second, "second")):
+                package.mkdir()
+                (package / "Cargo.toml").write_text(
+                    f'[package]\nname = "{name}"\nversion = "0.1.0"\n'
+                )
+            (app / "Cargo.toml").write_text(
+                '[package]\nname="app"\nversion="0.1.0"\n'
+                '[dependencies]\nfirst={path="../first"}\n'
+            )
+            (first / "Cargo.toml").write_text(
+                '[package]\nname="first"\nversion="0.1.0"\n'
+                '[dependencies]\nsecond={path="../second"}\n'
+            )
+            expected = {"first": first, "second": second}
+            self.assertEqual(
+                [row[0] for row in d174._local_dependency_packages(app / "Cargo.toml", expected_roots=expected)],
+                ["first", "second"],
+            )
+            extra = root / "extra"
+            extra.mkdir()
+            (extra / "Cargo.toml").write_text(
+                '[package]\nname="extra"\nversion="0.1.0"\n'
+            )
+            (first / "Cargo.toml").write_text(
+                '[package]\nname="first"\nversion="0.1.0"\n'
+                '[dependencies]\nsecond={path="../second"}\nextra={path="../extra"}\n'
+            )
+            with self.assertRaisesRegex(d174.GateError, "unsupported local Cargo dependency"):
+                d174._local_dependency_packages(app / "Cargo.toml", expected_roots=expected)
+
+    @unittest.skipIf(os.name == "nt", "symlink component test is POSIX-only")
+    def test_local_dependency_resolution_does_not_hide_symlink_components(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            base = root / "app"
+            base.mkdir()
+            dependency = root / "dependency"
+            dependency.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(dependency, target_is_directory=True)
+            self.assertEqual(d174._resolve_local_dependency(base, "../dependency"), dependency)
+            with self.assertRaisesRegex(d174.GateError, "link or reparse"):
+                d174._resolve_local_dependency(base, "../alias")
+
     def test_runner_accepts_only_target_local_cargo_search_path_additions(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
@@ -140,6 +261,28 @@ class CargoConfigBoundary(unittest.TestCase):
 
 
 class ArtifactAndInputIdentity(unittest.TestCase):
+    def test_runner_sizes_must_be_exact_json_integers(self):
+        self.assertTrue(d174._exact_size_matches(7, 7))
+        for value in (7.0, True, "7"):
+            with self.subTest(value=value):
+                self.assertFalse(d174._exact_size_matches(value, 7))
+
+    @unittest.skipIf(os.name == "nt", "native Windows file identity is covered by lease tests")
+    def test_same_bytes_manifest_replacement_changes_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = pathlib.Path(temporary) / "manifest.json"
+            manifest.write_bytes(b"{}\n")
+            raw, identity = d174._read_file_with_identity(manifest, 16)
+            digest = d174.hashlib.sha256(raw).hexdigest()
+            old = manifest.with_suffix(".old")
+            manifest.rename(old)
+            manifest.write_bytes(b"{}\n")
+            with (
+                mock.patch.object(d174, "MANIFEST", manifest),
+                self.assertRaisesRegex(d174.GateError, "bytes or file identity changed"),
+            ):
+                d174._check_manifest_identity(digest, identity)
+
     def test_source_digest_matches_the_checked_manifest_framing(self):
         files = d174._source_files(d174.PACKAGE / "src")
         manifest = json.loads(d174._read_file(d174.MANIFEST, d174.MAX_MANIFEST_BYTES))
@@ -204,26 +347,59 @@ class ArtifactAndInputIdentity(unittest.TestCase):
             "features": ["ghost"],
             "fresh": False,
             "executable": str(d174.PACKAGE / "target" / "warrant_evidence"),
+            "filenames": [str(d174.PACKAGE / "target" / "warrant_evidence")],
+        }
+        facts = {
+            "debug": 2,
+            "package_version": "0.1.0",
+            "local_package_ids": {event["package_id"]},
         }
         self.assertEqual(
-            d174._artifact_event(event, {"debug": 2, "package_version": "0.1.0"}),
+            d174._artifact_event(event, facts),
             pathlib.Path(event["executable"]),
         )
         event["features"] = []
         with self.assertRaises(d174.GateError):
-            d174._artifact_event(event, {"debug": 2, "package_version": "0.1.0"})
+            d174._artifact_event(event, facts)
         event["features"] = ["ghost"]
+        event["filenames"] = [event["executable"]]
         event["package_id"] = f"path+{d174.PACKAGE.resolve().as_uri()}#9.9.9"
         with self.assertRaises(d174.GateError):
-            d174._artifact_event(event, {"debug": 2, "package_version": "0.1.0"})
+            d174._artifact_event(event, facts)
         event["package_id"] = f"path+{d174.PACKAGE.resolve().as_uri()}#0.1.0"
+        facts["local_package_ids"] = {event["package_id"]}
         event["profile"]["opt_level"] = 3
         with self.assertRaises(d174.GateError):
-            d174._artifact_event(event, {"debug": 2, "package_version": "0.1.0"})
+            d174._artifact_event(event, facts)
         event["profile"]["opt_level"] = "3"
         event["profile"]["debuginfo"] = True
         with self.assertRaises(d174.GateError):
-            d174._artifact_event(event, {"debug": 1, "package_version": "0.1.0"})
+            facts["debug"] = 1
+            d174._artifact_event(event, facts)
+
+    def test_artifact_rejects_missing_or_malformed_filename_list(self):
+        executable = str(d174.PACKAGE / "target" / "warrant_evidence")
+        event = {
+            "reason": "compiler-artifact",
+            "package_id": f"path+{d174.PACKAGE.resolve().as_uri()}#0.1.0",
+            "manifest_path": str((d174.PACKAGE / "Cargo.toml").resolve()),
+            "target": {
+                "name": "warrant_evidence",
+                "src_path": str((d174.PACKAGE / "tests" / "warrant_evidence.rs").resolve()),
+                "kind": ["test"], "crate_types": ["bin"], "test": True,
+            },
+            "profile": {
+                "opt_level": "3", "debuginfo": 2, "debug_assertions": True,
+                "overflow_checks": True, "test": True,
+            },
+            "features": ["ghost"], "fresh": False, "executable": executable,
+        }
+        facts = {"debug": 2, "package_version": "0.1.0", "local_package_ids": {event["package_id"]}}
+        for filenames in (None, [executable, executable], [3], [executable, "x" * (d174.MAX_PATH_BYTES + 1)]):
+            with self.subTest(filenames=filenames), self.assertRaises(d174.GateError):
+                candidate = dict(event)
+                candidate["filenames"] = filenames
+                d174._artifact_event(candidate, facts)
 
     def test_inventory_pins_local_compiled_dependencies_and_windows_guard(self):
         paths = set(d174._inventory_paths(d174._source_files(d174.PACKAGE / "src"), []))
@@ -242,6 +418,24 @@ class ArtifactAndInputIdentity(unittest.TestCase):
         self.assertGreater(d174._json_depth(b"[" * 65 + b"0" + b"]" * 65), d174.MAX_JSON_DEPTH)
         with self.assertRaises(d174.GateError):
             d174._json_object(b"[" * 65 + b"0" + b"]" * 65)
+
+    def test_inventory_tree_and_byte_budgets_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            tree = root / "tree"
+            tree.mkdir()
+            (tree / "a").write_bytes(b"a")
+            (tree / "b").write_bytes(b"b")
+            with (
+                mock.patch.object(d174, "MAX_INVENTORY_FILES", 1),
+                self.assertRaisesRegex(d174.GateError, "4,096 entries"),
+            ):
+                list(d174._tree_entries(tree, entries_seen=[0], label="bounded test tree"))
+            with (
+                mock.patch.object(d174, "MAX_INVENTORY_BYTES", 1),
+                self.assertRaisesRegex(d174.GateError, "file exceeds 0 bytes"),
+            ):
+                d174._inventory_digest([tree / "a", tree / "b"])
 
     def test_cargo_json_rejects_duplicate_keys_and_nonfinite_numbers(self):
         for raw in (b'{"reason":"x","reason":"y"}', b'{"reason":NaN}'):
@@ -272,6 +466,99 @@ class ArtifactAndInputIdentity(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 d174._write_once(path, {"nonce": "other"})
 
+    def test_diagnostic_retention_copies_only_bounded_outputs_not_handoff_receipts(self):
+        class Diagnostic:
+            def __init__(self, path):
+                self.path = path
+
+            def verify_name(self):
+                return None
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            handoff = root / "handoff"
+            diagnostic = root / "diagnostic"
+            handoff.mkdir()
+            diagnostic.mkdir()
+            (diagnostic / "status.json").write_text('{"status":"incomplete"}\n')
+            (handoff / "cargo.jsonl").write_bytes(b'{"reason":"compiler-artifact"}\n')
+            (handoff / "stdout.tap").write_bytes(b"TAP version 14\n")
+            (handoff / "ready.json").write_bytes(b'{"environment":{"SECRET":"no"}}')
+            (handoff / "permit.json").write_bytes(b'{"decision":"launch"}')
+            (handoff / "result.json").write_bytes(b'{"environment":{"SECRET":"no"}}')
+            d174._retain_diagnostic_bundle(
+                Diagnostic(diagnostic),
+                handoff,
+                summary={"phase_outcomes": {"cc08_exit": 0}, "not_a_receipt": True},
+                deadline=d174.time.monotonic() + 30,
+            )
+            self.assertTrue((diagnostic / "cargo.jsonl").is_file())
+            self.assertTrue((diagnostic / "stdout.tap").is_file())
+            self.assertTrue((diagnostic / "summary.json").is_file())
+            self.assertEqual(json.loads((diagnostic / "status.json").read_text())["status"], "incomplete")
+            for private_receipt in ("ready.json", "permit.json", "result.json"):
+                self.assertFalse((diagnostic / private_receipt).exists())
+            self.assertNotIn(b"SECRET", b"".join(path.read_bytes() for path in diagnostic.iterdir()))
+            d174._complete_diagnostic_bundle(
+                Diagnostic(diagnostic), d174.time.monotonic() + 30
+            )
+            self.assertEqual(json.loads((diagnostic / "status.json").read_text())["status"], "complete")
+
+    def test_incomplete_diagnostic_capture_does_not_read_handoff(self):
+        class Diagnostic:
+            def __init__(self, path):
+                self.path = path
+
+            def verify_name(self):
+                return None
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            handoff = root / "handoff"
+            diagnostic = root / "diagnostic"
+            handoff.mkdir()
+            diagnostic.mkdir()
+            (handoff / "cargo.jsonl").write_bytes(b"must not be read")
+            d174._retain_diagnostic_bundle(
+                Diagnostic(diagnostic),
+                handoff,
+                summary=None,
+                deadline=d174.time.monotonic() + 30,
+                safe_to_copy=False,
+            )
+            self.assertFalse((diagnostic / "cargo.jsonl").exists())
+            status = json.loads((diagnostic / "status.json").read_text())
+            self.assertEqual(status["status"], "incomplete")
+            self.assertTrue(status["not_a_receipt"])
+
+    def test_diagnostic_bundle_limit_leaves_explicit_incomplete_status(self):
+        class Diagnostic:
+            def __init__(self, path):
+                self.path = path
+
+            def verify_name(self):
+                return None
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            handoff = root / "handoff"
+            diagnostic = root / "diagnostic"
+            handoff.mkdir()
+            diagnostic.mkdir()
+            (diagnostic / "status.json").write_text('{"status":"incomplete"}\n')
+            (handoff / "cargo.jsonl").write_bytes(b"too large")
+            with (
+                mock.patch.object(d174, "MAX_DIAGNOSTIC_BYTES", 4),
+                self.assertRaises(d174.GateError),
+            ):
+                d174._retain_diagnostic_bundle(
+                    Diagnostic(diagnostic),
+                    handoff,
+                    summary=None,
+                    deadline=d174.time.monotonic() + 30,
+                )
+            self.assertEqual(json.loads((diagnostic / "status.json").read_text())["status"], "incomplete")
+
     def test_package_lease_serializes_and_dirty_fence_refuses_restart(self):
         if os.name == "nt":
             self.skipTest("native Windows lease backend has its own tests")
@@ -300,14 +587,39 @@ class ArtifactAndInputIdentity(unittest.TestCase):
             package.mkdir()
             lease = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
             lease.mark_dirty()
-            lease.reset_idle(all_trees_quiescent=True)
+            lease.reset_idle(all_trees_quiescent=False)
             lease.close()
-            lease = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
+            with self.assertRaisesRegex(d174.GateError, "DIRTY"):
+                d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
+            other_package = root / "other-component"
+            other_package.mkdir()
+            lease = d174._PackageLease(root, other_package, {}, deadline=d174.time.monotonic() + 30)
             lease.mark_dirty()
             lease.reset_idle(all_trees_quiescent=True)
             lease.close()
-            reopened = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
+            reopened = d174._PackageLease(root, other_package, {}, deadline=d174.time.monotonic() + 30)
             reopened.close()
+
+    @unittest.skipIf(os.name == "nt", "native Windows private directory is covered by lease tests")
+    def test_private_run_directory_is_lease_owned_and_kept_when_quiescence_is_unknown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            (root / ".git").mkdir()
+            package = root / "component"
+            package.mkdir()
+            lease = d174._PackageLease(root, package, {}, deadline=d174.time.monotonic() + 30)
+            lease.mark_dirty()
+            private = lease.create_private_run_directory()
+            private.verify_name()
+            marker = private.path / "positive.tap"
+            marker.write_bytes(b"retained\n")
+            private.cleanup(all_trees_quiescent=False)
+            self.assertEqual(marker.read_bytes(), b"retained\n")
+            private.cleanup(all_trees_quiescent=True)
+            private.close()
+            self.assertFalse(private.path.exists())
+            lease.reset_idle(all_trees_quiescent=True)
+            lease.close()
 
     def test_git_common_dir_handles_linked_worktree_and_rejects_overrides(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -58,6 +58,8 @@ MAX_EXECUTABLE_BYTES = 512 * 1024 * 1024
 MAX_INVENTORY_FILES = 4096
 MAX_INVENTORY_BYTES = 128 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_DIAGNOSTIC_BYTES = 128 * 1024 * 1024
+MAX_DIAGNOSTIC_FILES = 64
 EXPECTED_ROWS = 73
 # SHA-256 of the ASCII IDs in the reviewed checked-in bitmap manifest, sorted
 # lexically and joined with LF plus one final LF. This closed pilot roster is
@@ -135,7 +137,23 @@ def _check_existing_ancestors(path: pathlib.Path) -> None:
         raise GateError(f"Cargo target path is not a real directory: {absolute}")
 
 
-def _read_file(path: pathlib.Path, limit: int) -> bytes:
+def _file_identity_from_fd(fd: int) -> tuple[int, bytes | int]:
+    if os.name == "nt":
+        from warrant_lease_windows import file_identity_from_fd
+
+        return file_identity_from_fd(fd)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        raise GateError("opened manifest is not a regular file")
+    return info.st_dev, info.st_ino
+
+
+def _read_file_with_identity(
+    path: pathlib.Path,
+    limit: int,
+    *,
+    identity_reader: Callable[[int], tuple[int, bytes | int]] | None = None,
+) -> tuple[bytes, tuple[int, bytes | int]]:
     metadata = _check_path(path, expect="file")
     if metadata.st_size > limit:
         raise GateError(f"file exceeds {limit} bytes: {path}")
@@ -145,6 +163,7 @@ def _read_file(path: pathlib.Path, limit: int) -> bytes:
         opened = os.fstat(fd)
         if not os.path.samestat(metadata, opened):
             raise GateError(f"file changed between path inspection and open: {path}")
+        identity = (identity_reader or _file_identity_from_fd)(fd)
         chunks: list[bytes] = []
         total = 0
         while True:
@@ -160,9 +179,13 @@ def _read_file(path: pathlib.Path, limit: int) -> bytes:
             raise GateError(f"file path changed while being read: {path}")
         if total != metadata.st_size or total != opened.st_size:
             raise GateError(f"file changed while being read: {path}")
-        return b"".join(chunks)
+        return b"".join(chunks), identity
     finally:
         os.close(fd)
+
+
+def _read_file(path: pathlib.Path, limit: int) -> bytes:
+    return _read_file_with_identity(path, limit)[0]
 
 
 def _deep_merge(destination: dict[str, Any], source: Mapping[str, Any]) -> None:
@@ -173,6 +196,10 @@ def _deep_merge(destination: dict[str, Any], source: Mapping[str, Any]) -> None:
             nested: dict[str, Any] = {}
             _deep_merge(nested, value)
             destination[key] = nested
+        elif isinstance(value, list) and isinstance(destination.get(key), list):
+            # Cargo concatenates layered config arrays. Replacing an earlier
+            # rustflags array here could hide a profile/target override.
+            destination[key] = destination[key] + value
         else:
             destination[key] = value
 
@@ -289,12 +316,16 @@ def _cargo_config(package: pathlib.Path, environ: Mapping[str, str]) -> tuple[di
 def _reject_target_overrides(config: Mapping[str, Any], environ: Mapping[str, str]) -> None:
     if "paths" in config:
         raise GateError("Cargo path overrides are not allowed in the D174 dependency graph")
-    if "CARGO_BUILD_TARGET" in environ:
-        raise GateError("CARGO_BUILD_TARGET is set; D174 requires Cargo's native default target")
+    if "patch" in config or "replace" in config:
+        raise GateError("Cargo dependency-source overrides are not allowed in D174 config")
+    for name in environ:
+        if name.upper() == "CARGO_BUILD_TARGET":
+            raise GateError("CARGO_BUILD_TARGET is set; D174 requires Cargo's native default target")
     for name, value in environ.items():
         upper = name.upper()
         if upper.startswith("CARGO_TARGET_") and upper.endswith("_RUNNER") and value:
             raise GateError(f"unapproved Cargo runner environment override: {name}")
+    environment_names = {name.upper(): name for name in environ}
     for name in (
         "RUSTC_WRAPPER",
         "RUSTC_WORKSPACE_WRAPPER",
@@ -302,8 +333,8 @@ def _reject_target_overrides(config: Mapping[str, Any], environ: Mapping[str, st
         "CARGO_BUILD_RUSTC_WRAPPER",
         "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
     ):
-        if name in environ:
-            raise GateError(f"compiler wrapper is not allowed in D174: {name}")
+        if name in environment_names:
+            raise GateError(f"compiler wrapper is not allowed in D174: {environment_names[name]}")
     build = config.get("build", {})
     if not isinstance(build, Mapping):
         raise GateError("Cargo build configuration is not a table")
@@ -320,22 +351,27 @@ def _reject_target_overrides(config: Mapping[str, Any], environ: Mapping[str, st
             if values.get("runner") is not None:
                 raise GateError(f"preconfigured Cargo runner is not allowed: target.{selector}.runner")
             flag_sources.append((f"target.{selector}.rustflags", values.get("rustflags", [])))
-    for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
-        value = environ.get(name, "")
-        pieces = value.split("\x1f") if name == "CARGO_ENCODED_RUSTFLAGS" else value.split()
-        if any(piece == "--target" or piece.startswith("--target=") for piece in pieces):
-            raise GateError(f"{name} contains a target override")
+    for name, value in environ.items():
+        upper = name.upper()
+        if (
+            upper in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS"}
+            or (
+                upper.startswith("CARGO_TARGET_")
+                and upper.endswith("_RUSTFLAGS")
+            )
+        ) and value != "":
+            raise GateError(f"nonempty compiler rustflags are not allowed in D174: {name}")
     for name, value in flag_sources:
         if isinstance(value, str):
-            pieces = value.split()
+            pieces = [value] if value else []
         elif isinstance(value, list) and all(isinstance(piece, str) for piece in value):
             pieces = value
         elif value in (None, []):
             pieces = []
         else:
             raise GateError(f"Cargo {name} is not a string/list of strings")
-        if any(piece == "--target" or piece.startswith("--target=") for piece in pieces):
-            raise GateError(f"Cargo {name} contains a target override")
+        if pieces:
+            raise GateError(f"nonempty Cargo {name} is not allowed in D174")
     configured_env = config.get("env", {})
     if not isinstance(configured_env, Mapping):
         raise GateError("Cargo env configuration is not a table")
@@ -345,6 +381,7 @@ def _reject_target_overrides(config: Mapping[str, Any], environ: Mapping[str, st
         "RUSTC_WORKSPACE_WRAPPER",
         "RUSTFLAGS",
         "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS",
         "CARGO_BUILD_RUSTC",
         "CARGO_BUILD_RUSTC_WRAPPER",
         "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
@@ -360,8 +397,37 @@ def _reject_target_overrides(config: Mapping[str, Any], environ: Mapping[str, st
             or (
                 normalized.startswith("CARGO_TARGET_") and normalized.endswith("_RUNNER")
             )
+            or (
+                normalized.startswith("CARGO_TARGET_")
+                and normalized.endswith("_RUSTFLAGS")
+            )
         ):
             raise GateError(f"Cargo [env] configuration overrides a D174 toolchain input: {key}")
+
+
+def _reject_workspace_source_overrides(workspace: Mapping[str, Any]) -> None:
+    if "patch" in workspace or "replace" in workspace:
+        raise GateError("Cargo workspace dependency-source overrides are unsupported in D174")
+    body = workspace.get("workspace", {})
+    if not isinstance(body, Mapping):
+        raise GateError("Cargo workspace configuration is malformed")
+    if body.get("dependencies"):
+        raise GateError("Cargo workspace dependency indirection is unsupported in D174")
+
+
+def _validate_workspace_membership(workspace: Mapping[str, Any]) -> None:
+    body = workspace.get("workspace")
+    if not isinstance(body, Mapping):
+        raise GateError("Cargo workspace configuration is malformed")
+    members = body.get("members")
+    member = PACKAGE.relative_to(WORKSPACE).as_posix()
+    if (
+        body.get("resolver") != "2"
+        or not isinstance(members, list)
+        or not all(isinstance(value, str) for value in members)
+        or member not in members
+    ):
+        raise GateError("Cargo workspace membership or resolver differs from the closed D174 workspace")
 
 
 def _debug_value(config: Mapping[str, Any], manifest: Mapping[str, Any], environ: Mapping[str, str]) -> Any:
@@ -425,7 +491,13 @@ def _debug_value(config: Mapping[str, Any], manifest: Mapping[str, Any], environ
     raise GateError(f"unsupported effective Cargo debug setting: {raw!r}")
 
 
-def _host_facts(environ: Mapping[str, str], config: Mapping[str, Any]) -> dict[str, str]:
+def _host_facts(
+    environ: Mapping[str, str],
+    config: Mapping[str, Any],
+    *,
+    deadline: float,
+    run_guarded: Callable[..., tuple[int, bytes, bytes, str | None, bool, bool, bool]],
+) -> dict[str, str]:
     build = config.get("build", {})
     configured_rustc = build.get("rustc") if isinstance(build, Mapping) else None
     rustc = environ.get("RUSTC", configured_rustc or "rustc")
@@ -433,49 +505,51 @@ def _host_facts(environ: Mapping[str, str], config: Mapping[str, Any]) -> dict[s
         raise GateError("effective Cargo rustc setting is not one executable path")
     if "\x00" in rustc:
         raise GateError("RUSTC path contains a NUL character")
-    rustc_path = shutil.which(rustc)
+    search_path = environ.get("PATH")
+    rustc_path = shutil.which(rustc, path=search_path)
     if rustc_path is None:
         raise GateError("cannot resolve rustc")
-    try:
-        result = subprocess.run(
-            [rustc_path, "-vV"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=30,
-            check=False,
-            env=dict(environ),
+
+    def query(argv: Sequence[str], label: str) -> tuple[bytes, bytes]:
+        now = time.monotonic()
+        if now >= deadline:
+            raise GateError(f"overall D174 deadline expired before {label}")
+        query_deadline = min(deadline, now + 30.0)
+        code, stdout, stderr, error, timed_out, overflow, clean = run_guarded(
+            argv,
+            cwd=PACKAGE,
+            env=environ,
+            deadline=query_deadline,
+            max_bytes=64 * 1024,
         )
-        cargo = shutil.which("cargo")
-        if cargo is None or result.returncode != 0:
-            raise GateError("cannot query the active Rust compiler/Cargo")
-        cargo_version = subprocess.run(
-            [cargo, "--version"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=30,
-            check=False,
-            env=dict(environ),
-        )
-        if cargo_version.returncode != 0:
-            raise GateError("Cargo --version failed")
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise GateError(f"cannot query the active Rust toolchain: {exc}") from exc
-    text = result.stdout.decode("utf-8", "strict")
+        if error or timed_out or overflow or clean is not True:
+            raise GateError(
+                f"{label} failed under process-tree supervision: "
+                f"{error or 'timed out, overflowed, or left a live process'}"
+            )
+        if code != 0:
+            raise GateError(f"{label} exited with status {code}")
+        if len(stdout) > 64 * 1024 or len(stderr) > 64 * 1024:
+            raise GateError(f"{label} output exceeds the 64 KiB query limit")
+        if time.monotonic() >= query_deadline:
+            raise GateError(f"{label} exceeded its bounded query deadline")
+        return stdout, stderr
+
+    rustc_stdout, _rustc_stderr = query([rustc_path, "-vV"], "rustc -vV")
+    text = rustc_stdout.decode("utf-8", "strict")
     match = re.search(r"(?m)^host: ([A-Za-z0-9_.-]+)$", text)
     if match is None:
         raise GateError("rustc -vV did not report one host triple")
     host = match.group(1)
-    runtime_query = subprocess.run(
+    cargo = shutil.which("cargo", path=search_path)
+    if cargo is None:
+        raise GateError("cannot resolve Cargo")
+    cargo_stdout, _cargo_stderr = query([cargo, "--version"], "cargo --version")
+    runtime_stdout, _runtime_stderr = query(
         [rustc_path, "--print", "target-libdir", "--target", host],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=30,
-        check=False,
-        env=dict(environ),
+        "rustc target-libdir query",
     )
-    if runtime_query.returncode != 0:
-        raise GateError("rustc could not report the native target runtime library directory")
-    runtime_libdir_text = runtime_query.stdout.decode("utf-8", "strict").strip()
+    runtime_libdir_text = runtime_stdout.decode("utf-8", "strict").strip()
     if not runtime_libdir_text:
         raise GateError("rustc reported an empty native runtime library directory")
     runtime_libdir = pathlib.Path(runtime_libdir_text)
@@ -488,11 +562,11 @@ def _host_facts(environ: Mapping[str, str], config: Mapping[str, Any]) -> dict[s
         raise GateError(f"active rustc host {host!r} is not native Windows")
     return {
         "cargo": cargo,
-        "cargo_version": cargo_version.stdout.decode("utf-8", "replace").strip(),
+        "cargo_version": cargo_stdout.decode("utf-8", "replace").strip(),
         "host": host,
         "runtime_libdir": str(runtime_libdir.resolve(strict=True)),
         "rustc": rustc_path,
-        "rustc_version": result.stdout.decode("utf-8", "replace").splitlines()[0],
+        "rustc_version": rustc_stdout.decode("utf-8", "replace").splitlines()[0],
     }
 
 
@@ -580,37 +654,59 @@ def _path_identity(path: pathlib.Path, target: pathlib.Path) -> tuple[int, str]:
 
 
 def _source_files(src: pathlib.Path) -> list[tuple[str, bytes]]:
-    root_meta = _check_path(src, expect="dir")
-    del root_meta
     result: list[tuple[str, bytes]] = []
-    entries_seen = 0
+    entries_seen = [0]
     byte_count = 0
-
-    def walk_error(error: OSError) -> None:
-        raise GateError(f"cannot enumerate source tree {src}: {error}") from error
-
-    for current, dirs, files in os.walk(src, followlinks=False, onerror=walk_error):
-        directory = pathlib.Path(current)
-        entries_seen += len(dirs) + len(files)
-        if entries_seen > MAX_INVENTORY_FILES:
-            raise GateError("source tree exceeds 4,096 entries")
-        for name in list(dirs):
-            candidate = directory / name
-            metadata = _check_path(candidate, expect="dir")
-            del metadata
-        for name in files:
-            candidate = directory / name
-            _check_path(candidate, expect="file")
-            if not name.endswith(".rs"):
-                continue
-            data = _read_file(candidate, MAX_INVENTORY_BYTES)
-            byte_count += len(data)
-            if byte_count > MAX_INVENTORY_BYTES:
-                raise GateError("source tree exceeds 128 MiB")
-            relative = candidate.relative_to(src).as_posix()
-            result.append((relative, data))
+    for candidate, metadata in _tree_entries(
+        src,
+        entries_seen=entries_seen,
+        label="source tree",
+    ):
+        if not candidate.name.endswith(".rs"):
+            continue
+        remaining = MAX_INVENTORY_BYTES - byte_count
+        data = _read_file(candidate, remaining)
+        byte_count += len(data)
+        relative = candidate.relative_to(src).as_posix()
+        result.append((relative, data))
     result.sort(key=lambda item: item[0].encode("utf-8", "strict"))
     return result
+
+
+def _tree_entries(
+    root: pathlib.Path,
+    *,
+    entries_seen: list[int],
+    label: str,
+) -> Sequence[tuple[pathlib.Path, os.stat_result]]:
+    """Walk a bounded tree with scandir, charging each entry before retaining it."""
+    _check_path(root, expect="dir")
+    pending = [root]
+    files: list[tuple[pathlib.Path, os.stat_result]] = []
+    while pending:
+        directory = pending.pop()
+        try:
+            with os.scandir(directory) as stream:
+                for entry in stream:
+                    entries_seen[0] += 1
+                    if entries_seen[0] > MAX_INVENTORY_FILES:
+                        raise GateError(f"{label} exceeds 4,096 entries")
+                    candidate = pathlib.Path(entry.path)
+                    try:
+                        metadata = entry.stat(follow_symlinks=False)
+                    except OSError as exc:
+                        raise GateError(f"cannot inspect {label} entry {candidate}: {exc}") from exc
+                    if not _no_link_component(metadata):
+                        raise GateError(f"link or reparse point in {label}: {candidate}")
+                    if stat.S_ISDIR(metadata.st_mode):
+                        pending.append(candidate)
+                    elif stat.S_ISREG(metadata.st_mode):
+                        files.append((candidate, metadata))
+                    else:
+                        raise GateError(f"unsupported filesystem entry in {label}: {candidate}")
+        except OSError as exc:
+            raise GateError(f"cannot enumerate {label} {directory}: {exc}") from exc
+    return files
 
 
 def _source_digest(source_files: Sequence[tuple[str, bytes]]) -> str:
@@ -623,6 +719,199 @@ def _source_digest(source_files: Sequence[tuple[str, bytes]]) -> str:
         frame.extend(len(contents).to_bytes(8, "little"))
         frame.extend(contents)
     return hashlib.sha256(frame).hexdigest()
+
+
+_LOCAL_DEPENDENCY_ROOTS = {
+    "vos-sched-contract": WORKSPACE / "vos-sched-contract",
+    "coding_adventures_test_bootstrap": WORKSPACE / "test-bootstrap",
+    "coding_adventures_sha256": WORKSPACE / "sha256",
+    "coding_adventures_zeroize": WORKSPACE / "zeroize",
+}
+
+
+def _dependency_specs(document: Mapping[str, Any], *, include_dev: bool) -> list[tuple[str, Any]]:
+    sections = ["dependencies", "build-dependencies"]
+    if include_dev:
+        sections.append("dev-dependencies")
+    result: list[tuple[str, Any]] = []
+
+    def add(table: Any, label: str) -> None:
+        if table is None:
+            return
+        if not isinstance(table, Mapping):
+            raise GateError(f"Cargo {label} dependency table is malformed")
+        result.extend((name, specification) for name, specification in table.items())
+
+    for section in sections:
+        add(document.get(section), section)
+    targets = document.get("target", {})
+    if not isinstance(targets, Mapping):
+        raise GateError("Cargo target dependency table is malformed")
+    for target, tables in targets.items():
+        if not isinstance(tables, Mapping):
+            raise GateError(f"Cargo target dependency table {target} is malformed")
+        for section in sections:
+            add(tables.get(section), f"target.{target}.{section}")
+    return result
+
+
+def _validate_closed_cargo_targets(
+    manifest_path: pathlib.Path, document: Mapping[str, Any], *, subject: bool
+) -> None:
+    """Refuse Cargo target discovery or build-script inputs outside the pilot inventory."""
+    package = document.get("package")
+    if not isinstance(package, Mapping):
+        raise GateError(f"Cargo package metadata is malformed: {manifest_path}")
+    if "build" in package and package.get("build") is not False:
+        raise GateError(f"Cargo build-script indirection is unsupported: {manifest_path}")
+    build_script = manifest_path.parent / "build.rs"
+    try:
+        _check_path(build_script, expect="file")
+    except FileNotFoundError:
+        pass
+    else:
+        raise GateError(f"Cargo build.rs execution is unsupported in the D174 local graph: {build_script}")
+
+    # Cargo can discover additional targets from conventional paths even when
+    # the selected [[test]] looks correct. This pilot pins a closed target
+    # layout rather than attempting to emulate all Cargo target resolution.
+    for key in ("bin", "example", "bench"):
+        if document.get(key):
+            raise GateError(f"Cargo {key} targets are outside the closed D174 target roster")
+    if subject:
+        for directory in ("examples", "benches"):
+            candidate = manifest_path.parent / directory
+            try:
+                os.lstat(candidate)
+            except FileNotFoundError:
+                continue
+            raise GateError(f"Cargo auto-discovered {directory} targets are outside the closed D174 roster")
+    lib = document.get("lib", {})
+    if lib is not None and not isinstance(lib, Mapping):
+        raise GateError(f"Cargo [lib] target is malformed: {manifest_path}")
+    if lib and lib.get("path", "src/lib.rs") != "src/lib.rs":
+        raise GateError(f"Cargo library source path is outside the D174 inventory: {manifest_path}")
+    if not subject:
+        return
+    expected_tests = [
+        {"name": "warrant_evidence", "path": "tests/warrant_evidence.rs", "harness": False,
+         "required-features": ["ghost"]},
+        {"name": "behaviour", "path": "tests/behaviour.rs"},
+    ]
+    if document.get("test") != expected_tests:
+        raise GateError("Cargo test targets differ from the closed D174 target roster")
+    src = manifest_path.parent / "src"
+    tests = manifest_path.parent / "tests"
+    source_entries = _tree_entries(src, entries_seen=[0], label="D174 subject source tree")
+    source_names = {path.relative_to(src).as_posix() for path, _ in source_entries}
+    if source_names != {"lib.rs"}:
+        raise GateError("Cargo subject source tree contains an undisclosed target or input")
+    test_entries = _tree_entries(tests, entries_seen=[0], label="D174 subject test tree")
+    test_names = {path.relative_to(tests).as_posix() for path, _ in test_entries}
+    if test_names != {
+        "behaviour.rs",
+        "warrant_evidence.rs",
+        "generated/warrant_evidence.rs",
+    }:
+        raise GateError("Cargo subject test tree differs from the closed D174 target inputs")
+
+
+def _resolve_local_dependency(base: pathlib.Path, spelling: str) -> pathlib.Path:
+    """Resolve Cargo's relative path without erasing a symlink/reparse traversal."""
+    relative = pathlib.Path(spelling)
+    if relative.is_absolute() or "\0" in spelling:
+        raise GateError("local Cargo dependency path must be a relative, NUL-free path")
+    if len(relative.parts) != 2 or relative.parts[0] != ".." or relative.parts[1] in {".", ".."}:
+        raise GateError("local Cargo dependency path is outside the closed D174 spelling")
+    current = base
+    _check_path(current, expect="dir")
+    for component in relative.parts:
+        if component in ("", "."):
+            continue
+        if component == "..":
+            current = current.parent
+            _check_path(current, expect="dir")
+            continue
+        current = current / component
+        metadata = os.lstat(current)
+        if not _no_link_component(metadata):
+            raise GateError(f"link or reparse point in local Cargo dependency path: {current}")
+    _check_path(current, expect="dir")
+    return current.resolve(strict=True)
+
+
+def _local_dependency_packages(
+    package_manifest: pathlib.Path = PACKAGE / "Cargo.toml",
+    *,
+    expected_roots: Mapping[str, pathlib.Path] = _LOCAL_DEPENDENCY_ROOTS,
+) -> list[tuple[str, pathlib.Path, pathlib.Path, str]]:
+    """Validate the pilot's exact local Cargo dependency closure from manifests."""
+    expected = {
+        name: path.resolve(strict=True)
+        for name, path in expected_roots.items()
+    }
+    root_manifest = package_manifest.resolve(strict=True)
+    queue: list[tuple[pathlib.Path, bool]] = [(root_manifest, True)]
+    visited: set[pathlib.Path] = set()
+    discovered: dict[str, tuple[pathlib.Path, pathlib.Path, str]] = {}
+    while queue:
+        manifest_path, include_dev = queue.pop()
+        manifest_path = manifest_path.resolve(strict=True)
+        if manifest_path in visited:
+            continue
+        visited.add(manifest_path)
+        document = _parse_toml(manifest_path)
+        if "patch" in document or "replace" in document:
+            raise GateError(f"Cargo dependency source overrides are not supported: {manifest_path}")
+        package = document.get("package")
+        if not isinstance(package, Mapping):
+            raise GateError(f"Cargo package metadata is malformed: {manifest_path}")
+        _validate_closed_cargo_targets(
+            manifest_path,
+            document,
+            subject=(manifest_path == PACKAGE.resolve(strict=True)),
+        )
+        package_name = package.get("name")
+        package_version = package.get("version")
+        if not isinstance(package_name, str) or not isinstance(package_version, str):
+            raise GateError(f"Cargo package name/version is malformed: {manifest_path}")
+        for alias, specification in _dependency_specs(document, include_dev=include_dev):
+            if isinstance(specification, str):
+                continue
+            if not isinstance(specification, Mapping):
+                raise GateError(f"Cargo dependency {alias} is malformed in {manifest_path}")
+            if specification.get("workspace") is True:
+                raise GateError(f"Cargo workspace dependency indirection is unsupported: {alias}")
+            relative = specification.get("path")
+            if relative is None:
+                continue
+            if not isinstance(relative, str) or not relative:
+                raise GateError(f"Cargo dependency path is malformed: {alias}")
+            dependency_root = _resolve_local_dependency(manifest_path.parent, relative)
+            dependency_manifest = dependency_root / "Cargo.toml"
+            dependency_document = _parse_toml(dependency_manifest)
+            metadata = dependency_document.get("package")
+            if not isinstance(metadata, Mapping):
+                raise GateError(f"local Cargo dependency has no package table: {dependency_manifest}")
+            name = metadata.get("name")
+            version = metadata.get("version")
+            if not isinstance(name, str) or not isinstance(version, str):
+                raise GateError(f"local Cargo dependency name/version is malformed: {dependency_manifest}")
+            if expected.get(name) != dependency_root:
+                raise GateError(f"unsupported local Cargo dependency {name!r} at {dependency_root}")
+            prior = discovered.get(name)
+            observed = (dependency_root, dependency_manifest, version)
+            if prior is not None and prior[:2] != observed[:2]:
+                raise GateError(f"local Cargo package {name!r} resolves to multiple paths")
+            discovered[name] = observed
+            queue.append((dependency_manifest, False))
+    if set(discovered) != set(expected):
+        missing = sorted(set(expected) - set(discovered))
+        raise GateError(f"local Cargo dependency closure differs from the D174 roster: {missing}")
+    return [
+        (name, *discovered[name])
+        for name in sorted(discovered)
+    ]
 
 
 def _inventory_paths(
@@ -652,6 +941,8 @@ def _inventory_paths(
         SCRIPT.with_name("adj_stdlib_provenance.py"),
         *config_paths,
     ]
+    if len(paths) + len(source_files) > MAX_INVENTORY_FILES:
+        raise GateError("source/config inventory exceeds 4,096 files")
     paths.extend(PACKAGE / "src" / pathlib.Path(name) for name, _data in source_files)
     package_build_script = PACKAGE / "build.rs"
     try:
@@ -664,31 +955,19 @@ def _inventory_paths(
     # digest in test-manifest.json describes the subject crate only; this
     # separate inventory protects the contract, TF01 runner, and transitive
     # zeroize implementation that Cargo also compiles.
-    dependency_roots = (
-        WORKSPACE / "vos-sched-contract",
-        WORKSPACE / "test-bootstrap",
-        WORKSPACE / "sha256",
-        WORKSPACE / "zeroize",
-    )
-    entries_seen = 0
-
-    def walk_error(error: OSError) -> None:
-        raise GateError(f"cannot enumerate compiled dependency inputs: {error}") from error
-
-    for root in dependency_roots:
-        paths.append(root / "Cargo.toml")
-        for current, dirs, files in os.walk(root, followlinks=False, onerror=walk_error):
-            directory = pathlib.Path(current)
-            entries_seen += len(dirs) + len(files)
-            if entries_seen > MAX_INVENTORY_FILES:
-                raise GateError("compiled dependency inputs exceed 4,096 entries")
-            for name in dirs:
-                _check_path(directory / name, expect="dir")
-            for name in files:
-                candidate = directory / name
-                if name.endswith(".rs") or name == "build.rs":
-                    _check_path(candidate, expect="file")
-                    paths.append(candidate)
+    entries_seen = [0]
+    for _name, root, manifest, _version in _local_dependency_packages():
+        paths.append(manifest)
+        for candidate, _metadata in _tree_entries(
+            root,
+            entries_seen=entries_seen,
+            label="compiled dependency inputs",
+        ):
+            # Pin all regular local-crate files: a build.rs may include data
+            # that is not itself Rust source.
+            if len(paths) >= MAX_INVENTORY_FILES:
+                raise GateError("source/config inventory exceeds 4,096 files")
+            paths.append(candidate)
     paths = list(dict.fromkeys(path.absolute() for path in paths))
     return paths
 
@@ -697,7 +976,7 @@ def _inventory_digest(paths: Sequence[pathlib.Path]) -> tuple[str, int, int]:
     records: list[tuple[bytes, bytes]] = []
     total = 0
     for path in paths:
-        data = _read_file(path, MAX_INVENTORY_BYTES)
+        data = _read_file(path, MAX_INVENTORY_BYTES - total)
         total += len(data)
         if total > MAX_INVENTORY_BYTES:
             raise GateError("source/config inventory exceeds 128 MiB")
@@ -862,6 +1141,49 @@ def _verify_posix_lease_file(
     return info
 
 
+class _PosixPrivateRunDirectory:
+    """Unique private handoff directory whose name and handle stay pinned."""
+
+    def __init__(self, lease: _PackageLease, name: str, path: pathlib.Path, fd: int):
+        self.lease = lease
+        self.name = name
+        self.path = path
+        self.fd = fd
+        self.closed = False
+
+    def verify_name(self) -> None:
+        self.lease._verify_name()
+        info = os.fstat(self.fd)
+        named = os.stat(self.name, dir_fd=self.lease.directory_fd, follow_symlinks=False)
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or not os.path.samestat(info, named)
+            or not _no_link_component(named)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+        ):
+            raise GateError("D174 private run directory identity or permissions changed")
+
+    def cleanup(self, *, all_trees_quiescent: bool) -> None:
+        if not all_trees_quiescent:
+            return
+        self.verify_name()
+        shutil.rmtree(self.path)
+        try:
+            os.stat(self.name, dir_fd=self.lease.directory_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise GateError("D174 private run directory still exists after cleanup")
+        os.fsync(self.lease.directory_fd)
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        os.close(self.fd)
+
+
 class _PackageLease:
     """Stable nonblocking owner lock with a persistent fail-closed crash fence."""
 
@@ -1010,6 +1332,53 @@ class _PackageLease:
         self._check_idle()
         self._write_state(b"D")
 
+    def create_private_run_directory(self):
+        if self._windows is not None:
+            return self._windows.create_private_run_directory()
+        if self.closed or not self.locked:
+            raise GateError("D174 private run storage requires the live package lease")
+        import secrets
+
+        for _attempt in range(8):
+            name = f"run-{secrets.token_hex(16)}"
+            try:
+                os.mkdir(name, 0o700, dir_fd=self.directory_fd)
+            except FileExistsError:
+                continue
+            path = self.path.parent / name
+            fd = -1
+            try:
+                flags = (
+                    os.O_RDONLY
+                    | getattr(os, "O_DIRECTORY", 0)
+                    | getattr(os, "O_NOFOLLOW", 0)
+                    | getattr(os, "O_CLOEXEC", 0)
+                )
+                fd = os.open(name, flags, dir_fd=self.directory_fd)
+                os.set_inheritable(fd, False)
+                info = os.fstat(fd)
+                named = os.stat(name, dir_fd=self.directory_fd, follow_symlinks=False)
+                if (
+                    not stat.S_ISDIR(info.st_mode)
+                    or not os.path.samestat(info, named)
+                    or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) & 0o077
+                ):
+                    raise GateError("D174 private run directory is not protected")
+                os.fsync(self.directory_fd)
+                result = _PosixPrivateRunDirectory(self, name, path, fd)
+                result.verify_name()
+                return result
+            except BaseException:
+                if fd >= 0:
+                    os.close(fd)
+                try:
+                    os.rmdir(name, dir_fd=self.directory_fd)
+                except OSError:
+                    pass
+                raise
+        raise GateError("cannot allocate a unique D174 private run directory")
+
     def reset_idle(self, *, all_trees_quiescent: bool) -> None:
         if self._windows is not None:
             self._windows.reset_idle(all_trees_quiescent=all_trees_quiescent)
@@ -1127,9 +1496,148 @@ def _write_once(path: pathlib.Path, value: Mapping[str, Any]) -> None:
             pass
 
 
+def _write_private_bytes(directory: pathlib.Path, name: str, raw: bytes) -> None:
+    if pathlib.PurePath(name).name != name or not name or "\0" in name:
+        raise GateError("invalid D174 private output name")
+    _check_path(directory, expect="dir")
+    path = directory / name
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.set_inheritable(fd, False)
+    try:
+        view = memoryview(raw)
+        written = 0
+        while written < len(view):
+            count = os.write(fd, view[written:])
+            if count <= 0:
+                raise GateError(f"short write to D174 private output {name}")
+            written += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    _check_path(path, expect="file")
+
+
+def _replace_diagnostic_status(diagnostic: Any, raw: bytes) -> None:
+    diagnostic.verify_name()
+    descriptor, temporary = tempfile.mkstemp(prefix=".status-", dir=diagnostic.path)
+    temporary_path = pathlib.Path(temporary)
+    try:
+        os.set_inheritable(descriptor, False)
+        with os.fdopen(descriptor, "wb") as stream:
+            if stream.write(raw) != len(raw):
+                raise GateError("short write to D174 diagnostic status")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, diagnostic.path / "status.json")
+        _check_path(diagnostic.path / "status.json", expect="file")
+    finally:
+        try:
+            temporary_path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _retain_diagnostic_bundle(
+    diagnostic: Any,
+    handoff: pathlib.Path,
+    *,
+    summary: Mapping[str, Any] | None,
+    deadline: float,
+    safe_to_copy: bool = True,
+) -> None:
+    """Copy only reviewed output files; never copy ready/permit/result receipts."""
+    diagnostic.verify_name()
+    allowed = ["cargo.jsonl", "stdout.tap", "stderr.bin", "positive.manifest.json", "pins.json"]
+    allowed.extend(f"control-{index:02}.{suffix}" for index in range(1, 18) for suffix in ("tap", "stderr", "json"))
+    total_bytes = 0
+    file_count = 0
+    for name in (allowed if safe_to_copy else ()):
+        if time.monotonic() >= deadline:
+            raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
+        source = handoff / name
+        try:
+            os.lstat(source)
+        except FileNotFoundError:
+            continue
+        remaining = MAX_DIAGNOSTIC_BYTES - total_bytes
+        raw = _read_file(source, remaining)
+        if len(raw) > remaining:
+            raise GateError("D174 diagnostic bundle exceeds 128 MiB")
+        if file_count + 1 > MAX_DIAGNOSTIC_FILES:
+            raise GateError("D174 diagnostic bundle exceeds 64 files")
+        _write_private_bytes(diagnostic.path, name, raw)
+        file_count += 1
+        total_bytes += len(raw)
+        if time.monotonic() >= deadline:
+            raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
+    if summary is not None:
+        if time.monotonic() >= deadline:
+            raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
+        encoded = (json.dumps(summary, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+        if file_count + 1 > MAX_DIAGNOSTIC_FILES or len(encoded) > MAX_DIAGNOSTIC_BYTES - total_bytes:
+            raise GateError("D174 diagnostic bundle exceeds its file or byte cap")
+        _write_private_bytes(diagnostic.path, "summary.json", encoded)
+        file_count += 1
+        total_bytes += len(encoded)
+        if time.monotonic() >= deadline:
+            raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
+    if file_count + 1 > MAX_DIAGNOSTIC_FILES:
+        raise GateError("D174 diagnostic bundle exceeds 64 files")
+    status = {
+        "schema": "vos-d174-diagnostics-v1",
+        # Keep this incomplete until outer lease cleanup and deadline checks pass.
+        "status": "incomplete",
+        "files": file_count + 1,
+        "bytes": total_bytes,
+        "not_a_receipt": True,
+    }
+    status_bytes = (json.dumps(status, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+    if len(status_bytes) > MAX_DIAGNOSTIC_BYTES - total_bytes:
+        raise GateError("D174 diagnostic status exceeds its byte cap")
+    if time.monotonic() >= deadline:
+        raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
+    _replace_diagnostic_status(diagnostic, status_bytes)
+    if time.monotonic() >= deadline:
+        raise GateError("D174 diagnostic retention exceeded the aggregate deadline")
+    diagnostic.verify_name()
+
+
+def _complete_diagnostic_bundle(diagnostic: Any, deadline: float) -> None:
+    """Mark captured output complete only after outer lease cleanup succeeds."""
+    if time.monotonic() >= deadline:
+        raise GateError("D174 deadline expired before diagnostic completion")
+    diagnostic.verify_name()
+    status_path = diagnostic.path / "status.json"
+    status = _json_object(_read_file(status_path, 4096))
+    if (
+        status.get("schema") != "vos-d174-diagnostics-v1"
+        or status.get("status") != "incomplete"
+        or status.get("not_a_receipt") is not True
+        or type(status.get("files")) is not int
+        or type(status.get("bytes")) is not int
+    ):
+        raise GateError("D174 diagnostic status is not a valid incomplete bundle marker")
+    status["status"] = "complete"
+    encoded = (json.dumps(status, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+    _replace_diagnostic_status(diagnostic, encoded)
+    if time.monotonic() >= deadline:
+        raise GateError("D174 deadline expired during diagnostic completion")
+    diagnostic.verify_name()
+
+
+def _exact_size_matches(value: Any, expected: int) -> bool:
+    """JSON booleans and floats compare equal to integers in Python; reject both."""
+    return type(value) is int and value == expected
+
+
 def _artifact_event(event: Mapping[str, Any], facts: Mapping[str, Any]) -> pathlib.Path | None:
     if event.get("reason") != "compiler-artifact":
         return None
+    package_id = event.get("package_id")
+    if not isinstance(package_id, str):
+        raise GateError("Cargo compiler-artifact package identity is not a string")
+    if package_id.startswith("path+") and package_id not in facts["local_package_ids"]:
+        raise GateError("Cargo selected an unapproved local path package")
     target = event.get("target")
     if not isinstance(target, Mapping):
         return None
@@ -1141,7 +1649,6 @@ def _artifact_event(event: Mapping[str, Any], facts: Mapping[str, Any]) -> pathl
         raise GateError("Cargo selected the wrong target kind for warrant_evidence")
     if event.get("manifest_path") != str((PACKAGE / "Cargo.toml").resolve()):
         raise GateError("Cargo selected a different package manifest")
-    package_id = event.get("package_id")
     expected_id = f"path+{PACKAGE.resolve(strict=True).as_uri()}#{facts['package_version']}"
     if package_id != expected_id:
         observed = package_id[:512] if isinstance(package_id, str) else repr(package_id)
@@ -1171,6 +1678,24 @@ def _artifact_event(event: Mapping[str, Any], facts: Mapping[str, Any]) -> pathl
     executable = event.get("executable")
     if not isinstance(executable, str) or not executable:
         raise GateError("Cargo artifact event has no executable")
+    try:
+        if len(executable.encode("utf-8", "strict")) > MAX_PATH_BYTES or "\0" in executable:
+            raise GateError("Cargo artifact executable path exceeds the 16 KiB limit")
+    except UnicodeEncodeError as exc:
+        raise GateError("Cargo artifact executable path is not valid UTF-8") from exc
+    filenames = event.get("filenames")
+    if not isinstance(filenames, list) or not 1 <= len(filenames) <= 64:
+        raise GateError("Cargo artifact filenames are missing or exceed 64 entries")
+    for filename in filenames:
+        if not isinstance(filename, str) or "\0" in filename:
+            raise GateError("Cargo artifact filename is not a valid path string")
+        try:
+            if len(filename.encode("utf-8", "strict")) > MAX_PATH_BYTES:
+                raise GateError("Cargo artifact filename exceeds the 16 KiB limit")
+        except UnicodeEncodeError as exc:
+            raise GateError("Cargo artifact filename is not valid UTF-8") from exc
+    if executable not in filenames or len(set(filenames)) != len(filenames):
+        raise GateError("Cargo artifact filenames do not uniquely include the executable")
     return pathlib.Path(executable)
 
 
@@ -1401,8 +1926,7 @@ def _validate_ready(
     if value.get("nonce") != nonce or value.get("executable") != str(executable.absolute()):
         raise GateError("Cargo runner receipt does not match this artifact and nonce")
     if (
-        type(value.get("executable_size")) is not int
-        or value.get("executable_size") != artifact_size
+        not _exact_size_matches(value.get("executable_size"), artifact_size)
         or value.get("executable_sha256") != artifact_sha256
     ):
         raise GateError("Cargo runner ready receipt does not bind the approved artifact bytes")
@@ -1466,9 +1990,10 @@ def _validate_runner_environment(
         unmatched: list[str] = []
         cursor = 0
         for item in actual_parts:
-            if cursor < len(original_parts) and os.path.normcase(
-                os.path.abspath(item)
-            ) == os.path.normcase(os.path.abspath(original_parts[cursor])):
+            # Preserve inherited entries byte-for-byte and in their original
+            # order. Canonicalizing here would let a link plus `..` replace a
+            # distinct search directory while still looking equivalent.
+            if cursor < len(original_parts) and item == original_parts[cursor]:
                 cursor += 1
             else:
                 unmatched.append(item)
@@ -1483,9 +2008,9 @@ def _validate_runner_environment(
                     (os.path.normcase(str(target)), os.path.normcase(str(resolved)))
                 ) == os.path.normcase(str(target))
                 runtime_match = (
-                    normalized != "path"
-                    and runtime_libdir is not None
+                    runtime_libdir is not None
                     and resolved == runtime_libdir.resolve(strict=True)
+                    and (normalized != "path" or os.name == "nt")
                 )
                 if not target_match and not runtime_match:
                     raise GateError(
@@ -1508,10 +2033,18 @@ def _run_linux(
     env: Mapping[str, str],
     deadline: float,
     on_stdout: Callable[[bytes], None] | None = None,
+    max_bytes: int = MAX_JSON_BYTES,
 ) -> tuple[int, bytes, bytes, str | None, bool, bool, bool]:
     from warrant_process_linux import run_linux
 
-    return run_linux(argv, cwd=cwd, env=env, deadline=deadline, on_stdout=on_stdout)
+    return run_linux(
+        argv,
+        cwd=cwd,
+        env=env,
+        deadline=deadline,
+        on_stdout=on_stdout,
+        max_stream_bytes=max_bytes,
+    )
 
 
 def _windows_guard():
@@ -1771,7 +2304,14 @@ def _run_guarded(
     max_bytes: int = MAX_JSON_BYTES,
 ) -> tuple[int, bytes, bytes, str | None, bool, bool, bool]:
     if sys.platform == "linux":
-        return _run_linux(argv, cwd=cwd, env=env, deadline=deadline, on_stdout=on_stdout)
+        return _run_linux(
+            argv,
+            cwd=cwd,
+            env=env,
+            deadline=deadline,
+            on_stdout=on_stdout,
+            max_bytes=max_bytes,
+        )
     if os.name == "nt":
         return _run_windows(
             argv,
@@ -1792,12 +2332,25 @@ def _supervise_locked(
     deadline: float,
     lease: _PackageLease,
     all_trees_quiescent: list[bool],
+    *,
+    keep_diagnostics: bool,
+    diagnostic_paths: list[str],
+    diagnostic_holder: list[Any],
 ) -> int:
     env = dict(os.environ)
 
     def run_guarded(*args: Any, **kwargs: Any):
-        result = _run_guarded(*args, **kwargs)
-        if not result[6]:
+        if not all_trees_quiescent[0]:
+            raise GateError("an earlier supervised command left process-tree state uncertain")
+        all_trees_quiescent[0] = False
+        try:
+            result = _run_guarded(*args, **kwargs)
+        except BaseException:
+            all_trees_quiescent[0] = False
+            raise
+        if result[6] is True:
+            all_trees_quiescent[0] = True
+        else:
             all_trees_quiescent[0] = False
         return result
     config, config_paths = _cargo_config(PACKAGE, env)
@@ -1805,9 +2358,19 @@ def _supervise_locked(
     package_toml = _parse_toml(PACKAGE / "Cargo.toml")
     target_name, version = _validate_harness_target(package_toml)
     workspace_toml = _parse_toml(WORKSPACE / "Cargo.toml")
-    facts = _host_facts(env, config)
+    _reject_workspace_source_overrides(workspace_toml)
+    _validate_workspace_membership(workspace_toml)
+    # The first toolchain probe is an owned child, so persist the crash fence
+    # before any external command can run.
+    lease.mark_dirty()
+    facts = _host_facts(env, config, deadline=deadline, run_guarded=run_guarded)
     facts["target_name"] = target_name
     facts["package_version"] = version
+    local_packages = _local_dependency_packages()
+    facts["local_package_ids"] = {
+        f"path+{root.as_uri()}#{local_version}"
+        for _name, root, _manifest, local_version in local_packages
+    } | {f"path+{PACKAGE.resolve(strict=True).as_uri()}#{version}"}
     facts["debug"] = _debug_value(config, workspace_toml, env)
     target_dir = _artifact_target_dir(config, env)
     _check_existing_ancestors(target_dir)
@@ -1835,8 +2398,8 @@ def _supervise_locked(
     spec_sha = hashlib.sha256(_read_file(SPEC, 16 * 1024 * 1024)).hexdigest()
     output = PACKAGE / "evidence" / "test-manifest.json"
 
-    private_dir = pathlib.Path(tempfile.mkdtemp(prefix="vos-d174-"))
-    _check_path(private_dir, expect="dir")
+    private_run = lease.create_private_run_directory()
+    private_dir = private_run.path
     nonce = os.urandom(32).hex()
     env["VOS_D174_PRIVATE_DIR"] = str(private_dir)
     env["VOS_D174_NONCE"] = nonce
@@ -1847,7 +2410,14 @@ def _supervise_locked(
     env.pop("WARRANT_EVIDENCE_FILTER", None)
     env.pop("WARRANT_EVIDENCE_ATTACK", None)
     env["WARRANT_EVIDENCE_OUT"] = "evidence/test-manifest.json"
-    runner_env = _env_snapshot(env)
+    try:
+        runner_env = _env_snapshot(env)
+    except BaseException:
+        try:
+            private_run.cleanup(all_trees_quiescent=True)
+        finally:
+            private_run.close()
+        raise
     runner_config = json.dumps(
         [sys.executable, "-E", "-s", "-S", str(RUNNER.resolve(strict=True))],
         separators=(",", ":"),
@@ -1894,6 +2464,43 @@ def _supervise_locked(
     build_success: list[bool] = []
     permit_written = False
     runner_dir = private_dir
+    phase_outcomes: dict[str, Any] = {"controls": []}
+    diagnostic = None
+    diagnostic_complete = False
+    diagnostic_retain_attempted = False
+    cargo_log_fd: int | None = None
+    try:
+        diagnostic = lease.create_private_run_directory() if keep_diagnostics else None
+        if diagnostic is not None:
+            diagnostic_paths.append(str(diagnostic.path))
+            if time.monotonic() >= deadline:
+                raise GateError("D174 deadline expired before diagnostic initialization")
+            _write_private_bytes(
+                diagnostic.path,
+                "status.json",
+                b'{"schema":"vos-d174-diagnostics-v1","status":"incomplete","not_a_receipt":true}\n',
+            )
+            if time.monotonic() >= deadline:
+                raise GateError("D174 deadline expired during diagnostic initialization")
+            private_run.verify_name()
+            cargo_log_fd = os.open(
+                private_dir / "cargo.jsonl",
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+            )
+            os.set_inheritable(cargo_log_fd, False)
+    except BaseException:
+        if cargo_log_fd is not None:
+            os.close(cargo_log_fd)
+        try:
+            if diagnostic is not None:
+                diagnostic.close()
+        finally:
+            try:
+                private_run.cleanup(all_trees_quiescent=True)
+            finally:
+                private_run.close()
+        raise
 
     def handle_record(raw_line: bytes) -> None:
         nonlocal record_count, total_json_bytes
@@ -1955,6 +2562,14 @@ def _supervise_locked(
 
     def on_cargo_stdout(chunk: bytes) -> None:
         if chunk:
+            if cargo_log_fd is not None:
+                view = memoryview(chunk)
+                offset = 0
+                while offset < len(view):
+                    count = os.write(cargo_log_fd, view[offset:])
+                    if count <= 0:
+                        raise GateError("short write to bounded Cargo diagnostic stream")
+                    offset += count
             stream_buffer.extend(chunk)
             if len(stream_buffer) > MAX_JSON_RECORD and b"\n" not in stream_buffer:
                 raise GateError("Cargo emitted an overlong JSON record")
@@ -1973,7 +2588,6 @@ def _supervise_locked(
 
     try:
         metadata["cargo_started_monotonic"] = time.monotonic()
-        lease.mark_dirty()
         clear_argv = [
             str(facts["cargo"]),
             "run",
@@ -1996,6 +2610,7 @@ def _supervise_locked(
                 f"safe clear-evidence failed ({clear_code}): "
                 f"{clear_error or _capture_text(clear_out) + ' ' + _capture_text(clear_err)}"
             )
+        phase_outcomes["clear_evidence_exit"] = clear_code
         try:
             os.lstat(output)
         except FileNotFoundError:
@@ -2010,6 +2625,10 @@ def _supervise_locked(
             deadline=deadline,
             on_stdout=on_cargo_stdout,
         )
+        if cargo_log_fd is not None:
+            os.fsync(cargo_log_fd)
+            os.close(cargo_log_fd)
+            cargo_log_fd = None
         if stream_buffer:
             handle_record(bytes(stream_buffer))
         metadata["cargo_finished_monotonic"] = time.monotonic()
@@ -2023,6 +2642,7 @@ def _supervise_locked(
             raise GateError("Cargo process tree did not clean up completely")
         if code != 0:
             raise GateError(f"positive Cargo invocation failed with exit status {code}: {_capture_text(cargo_err)}")
+        phase_outcomes["positive_cargo_exit"] = code
         if len(artifact_paths) != 1 or metadata["artifact"] is None:
             raise GateError("Cargo did not emit exactly one eligible warrant_evidence artifact")
         if metadata["build_finished"] != 1 or build_success != [True]:
@@ -2061,7 +2681,9 @@ def _supervise_locked(
             or runner_result.get("cwd") != str(PACKAGE.resolve(strict=True))
             or runner_result.get("environment") != metadata["runner_ready"].get("environment")
             or runner_result.get("executable") != metadata["artifact"]["executable"]
-            or runner_result.get("executable_size") != metadata["artifact"]["size"]
+            or not _exact_size_matches(
+                runner_result.get("executable_size"), metadata["artifact"]["size"]
+            )
             or runner_result.get("executable_sha256") != metadata["artifact"]["sha256"]
             or type(runner_result.get("child_exit")) is not int
             or type(runner_result.get("stdout_bytes")) is not int
@@ -2072,6 +2694,7 @@ def _supervise_locked(
             raise GateError("Cargo runner result does not match its approved ready receipt")
         if type(runner_result.get("child_exit")) is not int or runner_result.get("child_exit") != 0:
             raise GateError("positive warrant_evidence executable did not exit zero")
+        phase_outcomes["positive_harness_exit"] = runner_result["child_exit"]
         positive_runner_env = runner_result["environment"]
         tap_path = private_dir / "stdout.tap"
         tap = _read_file(tap_path, 64 * 1024 * 1024)
@@ -2087,13 +2710,42 @@ def _supervise_locked(
             raise GateError("positive stderr capture does not match runner receipt")
         _validate_positive_stderr(stderr_bytes)
         ids = _validate_positive_tap(tap)
-        manifest_raw = _read_file(MANIFEST, MAX_MANIFEST_BYTES)
+        manifest_raw, manifest_identity = _read_file_with_identity(
+            MANIFEST,
+            MAX_MANIFEST_BYTES,
+            identity_reader=_file_identity_from_fd,
+        )
         _manifest, manifest_hash = _validate_manifest(
             manifest_raw,
             ids,
             source_sha=source_sha,
             spec_sha=spec_sha,
         )
+        if diagnostic is not None:
+            if time.monotonic() >= deadline:
+                raise GateError("D174 deadline expired before retaining the positive manifest")
+            _write_private_bytes(private_dir, "positive.manifest.json", manifest_raw)
+            pins = {
+                "cargo_argv": cargo_argv,
+                "cargo_version": facts["cargo_version"],
+                "host": facts["host"],
+                "inventory": {
+                    "bytes": before_inventory[2],
+                    "digest": before_inventory[0],
+                    "files": before_inventory[1],
+                },
+                "manifest_sha256": manifest_hash,
+                "package": PACKAGE_NAME,
+                "profile_debug": facts["debug"],
+                "rustc_version": facts["rustc_version"],
+                "spec_sha256": spec_sha,
+                "source_sha256": source_sha,
+                "target_dir": str(target_dir.resolve(strict=True)),
+            }
+            pin_bytes = (json.dumps(pins, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+            _write_private_bytes(private_dir, "pins.json", pin_bytes)
+            if time.monotonic() >= deadline:
+                raise GateError("D174 deadline expired during approved pin retention")
         verify_current_inputs("during positive build")
         size, digest = _path_identity(artifact_paths[0], target_dir)
         if size != metadata["artifact"]["size"] or digest != metadata["artifact"]["sha256"]:
@@ -2128,6 +2780,10 @@ def _supervise_locked(
             neg_env["VOS_D174_CONTROL_DEADLINE"] = f"{control_deadline:.9f}"
             control_event_path = private_dir / f"control-{index:02}.json"
             neg_env["VOS_D174_CONTROL_EVENT_FILE"] = str(control_event_path)
+            if diagnostic is not None:
+                neg_env["VOS_D174_PRIVATE_DIR"] = str(private_dir)
+                neg_env["VOS_D174_CONTROL_TAP_FILE"] = str(private_dir / f"control-{index:02}.tap")
+                neg_env["VOS_D174_CONTROL_STDERR_FILE"] = str(private_dir / f"control-{index:02}.stderr")
             neg_argv = [
                 sys.executable,
                 "-E",
@@ -2140,7 +2796,7 @@ def _supervise_locked(
                 "--",
                 str(artifact_paths[0]),
             ]
-            neg_code, neg_out, neg_err, neg_error, neg_timeout, neg_overflow, neg_clean = _run_guarded(
+            neg_code, neg_out, neg_err, neg_error, neg_timeout, neg_overflow, neg_clean = run_guarded(
                 neg_argv,
                 cwd=PACKAGE,
                 env=neg_env,
@@ -2160,6 +2816,12 @@ def _supervise_locked(
                     f"control {index} failed for {target_id}: "
                     f"{_capture_text(neg_out)} {_capture_text(neg_err)}"
                 )
+            if diagnostic is not None:
+                tap_capture = _read_file(private_dir / f"control-{index:02}.tap", MAX_JSON_BYTES)
+                stderr_capture = _read_file(private_dir / f"control-{index:02}.stderr", MAX_JSON_BYTES)
+                raw_problems = warrant_negctl.judge_exact_generated(1, tap_capture, stderr_capture, target_id)
+                if raw_problems:
+                    raise GateError(f"control {index} raw TAP recheck failed: {raw_problems[0]}")
             control_event_raw = _read_file(control_event_path, 4096)
             try:
                 control_event = json.loads(
@@ -2198,13 +2860,14 @@ def _supervise_locked(
                     "harness_exit": control_event["harness_exit"],
                 }
             )
+            phase_outcomes["controls"].append(
+                {"id": target_id, "negctl_exit": neg_code, "harness_exit": control_event["harness_exit"]}
+            )
             size, digest = _path_identity(artifact_paths[0], target_dir)
             if size != metadata["artifact"]["size"] or digest != metadata["artifact"]["sha256"]:
                 raise GateError(f"warrant_evidence executable changed after control {index}")
             verify_current_inputs(f"after control {index}")
-            current_manifest = _read_file(MANIFEST, MAX_MANIFEST_BYTES)
-            if hashlib.sha256(current_manifest).hexdigest() != manifest_hash:
-                raise GateError(f"positive manifest changed during controls (control {index})")
+            _check_manifest_identity(manifest_hash, manifest_identity)
             if time.monotonic() >= control_deadline:
                 raise GateError(f"control {index} exceeded its complete 1200-second deadline")
         if time.monotonic() >= deadline:
@@ -2213,7 +2876,7 @@ def _supervise_locked(
         metadata["positive_tap_sha256"] = tap_hash
         metadata["runner_result"] = runner_result
         metadata["completed_at_monotonic"] = time.monotonic()
-        _check_manifest_identity(manifest_hash)
+        _check_manifest_identity(manifest_hash, manifest_identity)
         verify_current_inputs("before coverage and final CC08")
         if sys.platform == "linux":
             coverage_floor = _coverage_floor()
@@ -2248,7 +2911,8 @@ def _supervise_locked(
                     f"Linux coverage failed ({cov_code}): "
                     f"{cov_error or _capture_text(cov_out) + ' ' + _capture_text(cov_err)}"
                 )
-            _check_manifest_identity(manifest_hash)
+            phase_outcomes["linux_coverage_exit"] = cov_code
+            _check_manifest_identity(manifest_hash, manifest_identity)
             verify_current_inputs("after Linux coverage")
         cc08_argv = [
             str(facts["cargo"]),
@@ -2260,7 +2924,7 @@ def _supervise_locked(
             "check-component",
             ".",
         ]
-        _check_manifest_identity(manifest_hash)
+        _check_manifest_identity(manifest_hash, manifest_identity)
         verify_current_inputs("immediately before final CC08")
         cc_code, cc_out, cc_err, cc_error, cc_timeout, cc_overflow, cc_clean = run_guarded(
             cc08_argv,
@@ -2274,13 +2938,68 @@ def _supervise_locked(
                 f"final check-component failed ({cc_code}): "
                 f"{cc_error or _capture_text(cc_out) + ' ' + _capture_text(cc_err)}"
             )
-        _check_manifest_identity(manifest_hash)
+        phase_outcomes["cc08_exit"] = cc_code
+        _check_manifest_identity(manifest_hash, manifest_identity)
         verify_current_inputs("after final CC08")
-        print("D174: native harness artifact, 73 positive rows, 17 controls, coverage, and CC08 passed")
+        if time.monotonic() >= deadline:
+            raise GateError("the single 90-minute D174 BUILD-line deadline expired before diagnostic retention")
+        if sys.platform != "linux":
+            phase_outcomes["linux_coverage"] = "not run on Windows"
+        if diagnostic is not None:
+            summary = {
+                "schema": "vos-d174-diagnostics-v1",
+                "phase_outcomes": phase_outcomes,
+                "source_sha256": source_sha,
+                "spec_sha256": spec_sha,
+                "manifest_sha256": manifest_hash,
+                "artifact_size": metadata["artifact"]["size"],
+                "artifact_sha256": metadata["artifact"]["sha256"],
+                "artifact_event": metadata["artifact"]["event"],
+                "inventory": metadata["inventory"],
+                "cargo_argv": cargo_argv,
+                "cwd": str(PACKAGE.resolve(strict=True)),
+                "host": facts["host"],
+                "cargo_version": facts["cargo_version"],
+                "rustc_version": facts["rustc_version"],
+                "profile_debug": facts["debug"],
+                "target_dir": str(target_dir.resolve(strict=True)),
+                "not_a_receipt": True,
+            }
+            diagnostic_retain_attempted = True
+            _retain_diagnostic_bundle(diagnostic, private_dir, summary=summary, deadline=deadline)
+            diagnostic_holder.append(diagnostic)
+            diagnostic = None
+            diagnostic_complete = True
         return 0
     finally:
-        if all_trees_quiescent[0]:
-            shutil.rmtree(private_dir, ignore_errors=True)
+        if cargo_log_fd is not None:
+            try:
+                os.fsync(cargo_log_fd)
+            finally:
+                os.close(cargo_log_fd)
+        if diagnostic is not None:
+            try:
+                if not diagnostic_complete and not diagnostic_retain_attempted:
+                    diagnostic_retain_attempted = True
+                    _retain_diagnostic_bundle(
+                        diagnostic,
+                        private_dir,
+                        summary=None,
+                        deadline=deadline,
+                        safe_to_copy=all_trees_quiescent[0],
+                    )
+                elif not diagnostic_complete:
+                    diagnostic.verify_name()
+                    _replace_diagnostic_status(
+                        diagnostic,
+                        b'{"schema":"vos-d174-diagnostics-v1","status":"incomplete","not_a_receipt":true}\n',
+                    )
+            finally:
+                diagnostic.close()
+        try:
+            private_run.cleanup(all_trees_quiescent=all_trees_quiescent[0])
+        finally:
+            private_run.close()
 
 
 def _coverage_floor() -> int:
@@ -2291,10 +3010,20 @@ def _coverage_floor() -> int:
     return value
 
 
-def _check_manifest_identity(expected_sha256: str) -> None:
-    current = _read_file(MANIFEST, MAX_MANIFEST_BYTES)
-    if hashlib.sha256(current).hexdigest() != expected_sha256:
-        raise GateError("positive evidence manifest changed during the D174 lifecycle")
+def _check_manifest_identity(
+    expected_sha256: str,
+    expected_file_identity: tuple[int, bytes | int],
+) -> None:
+    current, identity = _read_file_with_identity(
+        MANIFEST,
+        MAX_MANIFEST_BYTES,
+        identity_reader=_file_identity_from_fd,
+    )
+    if (
+        hashlib.sha256(current).hexdigest() != expected_sha256
+        or identity != expected_file_identity
+    ):
+        raise GateError("positive evidence manifest bytes or file identity changed during D174")
 
 
 def _supervise() -> int:
@@ -2306,15 +3035,62 @@ def _supervise() -> int:
         raise GateError("run D174 from the vos-sched-fp-bitmap package directory")
     _check_path(PACKAGE, expect="dir")
     env = dict(os.environ)
+    retention_value = env.get("VOS_D174_KEEP_DIAGNOSTICS")
+    if retention_value is not None and retention_value != "1":
+        raise GateError("VOS_D174_KEEP_DIAGNOSTICS must be unset or exactly 1")
+    keep_diagnostics = retention_value == "1"
     lease = _PackageLease(REPO, PACKAGE, env, deadline=deadline)
     all_trees_quiescent = [True]
+    diagnostic_paths: list[str] = []
+    diagnostic_holder: list[Any] = []
+    result = 1
     try:
-        return _supervise_locked(deadline, lease, all_trees_quiescent)
-    finally:
         try:
-            lease.reset_idle(all_trees_quiescent=all_trees_quiescent[0])
+            result = _supervise_locked(
+                deadline,
+                lease,
+                all_trees_quiescent,
+                keep_diagnostics=keep_diagnostics,
+                diagnostic_paths=diagnostic_paths,
+                diagnostic_holder=diagnostic_holder,
+            )
         finally:
-            lease.close()
+            try:
+                lease.reset_idle(all_trees_quiescent=all_trees_quiescent[0])
+            finally:
+                lease.close()
+    except BaseException:
+        for retained in diagnostic_holder:
+            try:
+                retained.close()
+            except OSError:
+                pass
+        if diagnostic_paths:
+            print(f"D174: incomplete diagnostic bundle retained at {diagnostic_paths[0]}", file=sys.stderr)
+        raise
+    if time.monotonic() >= deadline:
+        for retained in diagnostic_holder:
+            try:
+                retained.close()
+            except OSError:
+                pass
+        if diagnostic_paths:
+            print(f"D174: diagnostic bundle retained at {diagnostic_paths[0]}", file=sys.stderr)
+        raise GateError("the single 90-minute D174 BUILD-line deadline expired during final cleanup")
+    if result == 0:
+        if diagnostic_holder:
+            try:
+                _complete_diagnostic_bundle(diagnostic_holder[0], deadline)
+            finally:
+                diagnostic_holder[0].close()
+        coverage = "Linux coverage" if sys.platform == "linux" else "Linux-only coverage not run on Windows"
+        print(f"D174: native harness artifact, 73 positive rows, 17 controls, {coverage}, and CC08 passed")
+        if diagnostic_paths:
+            print(f"D174: diagnostic bundle retained at {diagnostic_paths[0]}")
+    else:
+        for retained in diagnostic_holder:
+            retained.close()
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -506,6 +506,8 @@ var (
 		"code/scripts/tests/test_warrant_process_windows.py",
 		"code/scripts/warrant_lease_windows.py",
 		"code/scripts/tests/test_warrant_lease_windows.py",
+		// The prebuilt supervisor imports the shared kill-on-close Job helper.
+		"code/scripts/adj_stdlib_provenance.py",
 		"code/scripts/tfv.py",
 		"code/specs/VER04-warrant-language.md",
 		"code/specs/VER04a-warrant-source-admission.md",
@@ -734,6 +736,7 @@ var (
 		"code/scripts/warrant_process_linux.py",
 		"code/scripts/warrant_process_windows.py",
 		"code/scripts/warrant_lease_windows.py",
+		"code/scripts/adj_stdlib_provenance.py",
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_prebuilt.py",
 		"code/scripts/tests/test_warrant_negctl_exact.py",

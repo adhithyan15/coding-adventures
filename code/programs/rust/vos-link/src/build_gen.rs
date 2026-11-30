@@ -642,6 +642,20 @@ pub fn load_inputs(
 ) -> Result<Result<GenInputs, Vec<Finding>>, NoVerdict> {
     let mut f: Vec<Finding> = Vec::new();
     let krate = layout.impl_pkg.clone();
+    if krate == "vos-sched-fp-bitmap" {
+        if vt.evidence_features != vec!["ghost".to_string()] {
+            return Ok(Err(vec![Finding::new(
+                "CC04",
+                "VOS-D174 bitmap pilot requires exactly evidence-features = [\"ghost\"]",
+            )]));
+        }
+        if !vt.excused_controls.is_empty() {
+            return Ok(Err(vec![Finding::new(
+                "CC04",
+                "VOS-D174 bitmap pilot does not support excused-controls",
+            )]));
+        }
+    }
     let Some(floor) = vt.coverage_floor else {
         f.push(Finding::new(
             "CC07",
@@ -723,6 +737,13 @@ pub fn load_inputs(
                 )),
             }
         }
+    }
+
+    if krate == "vos-sched-fp-bitmap" && parsed_module != "vos_sched_fp_bitmap" {
+        f.push(Finding::new(
+            "CC04",
+            "VOS-D174 bitmap pilot requires the vos_sched_fp_bitmap document module",
+        ));
     }
 
     // Each excuse names a backlog row that exists and is not done (review M4).
