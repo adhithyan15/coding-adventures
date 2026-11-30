@@ -831,6 +831,12 @@ nonpositive bounds. An already-`Nat` count passes through unchanged. Do not add 
 helper. This is a future lowering rule only: WX-D2 remains refused with W0202 until its separate
 implementation is reviewed.
 
+The complete Nat and Int comparison helper inventory, local preparation, independent checks, and
+later single-file publication contract are specified in
+[VER33t §1–7](VER33t-adl-order-publication.md). That contract adds only the finite comparison
+definitions and their immediate equations; it does not establish order laws, G4, or release
+evidence.
+
 For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
 when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
 when both source operands are `Nat`. Thus unary negation, addition, subtraction and multiplication
