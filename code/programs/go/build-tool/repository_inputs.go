@@ -193,6 +193,9 @@ var (
 	goRiscvDmemReadyPackagePaths    = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
 	goRiscvDmemReadyFixturePaths    = goRiscvDmemReadyPackagePaths
 	rustRiscvDmemReadyPaths         = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
+	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
+	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
+	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -382,6 +385,8 @@ var (
 	tls13HkdfLabelOraclePath           = "code/packages/rust/tls13-hkdf-label/tests/fixtures/hkdf_label_oracle.py"
 	tlsLimbArithmeticCasesPath         = "code/specs/data/tls-fixed-width-limb-arithmetic/cases.json"
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
+	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
+	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -713,6 +718,16 @@ var (
 	}
 )
 
+// pifPreludePifPaths is the committed generator output embedded by
+// rust/pif-prelude's drift test; the generator itself writes this file.
+var pifPreludePifPaths = []string{"code/specs/data/pif/prelude.pif"}
+
+// isPifPreludeInput selects only the generated PIF file embedded by the
+// pif-prelude package's fixture-drift test.
+func isPifPreludeInput(changed string) bool {
+	return changed == pifPreludePifPaths[0]
+}
+
 const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
@@ -739,12 +754,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTls13HkdfLabelInput,
 		paths:   []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath},
 	},
-	// F03c's Rust candidate replays the independent F03b arithmetic corpus.
+	// F03c and F03e3's Rust candidate replays the independent add/sub and
+	// multiplication corpora through the same public limb package.
 	{
 		name: "rust/tls-limb-arithmetic", language: "rust",
-		inputs:  "the pinned TLS limb arithmetic cases and independent Python oracle",
+		inputs:  "the pinned TLS limb arithmetic and multiplication cases and independent Python oracles",
 		matches: isTlsLimbArithmeticInput,
-		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath},
+		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -780,6 +796,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the Go D-MEM input, oracle, trace, and external replay adapter",
 		matches: isGoRiscvDmemReadyFixtureInput,
 		paths:   goRiscvDmemReadyFixturePaths,
+	},
+	// D07: the Go topology adapter reads only the canonical input; the package
+	// BUILD invokes this fixture-side adapter directly from its package root.
+	{
+		name: "go/riscv-simulator", language: "go",
+		inputs:  "the canonical RV32I topology input and Go fixture adapter",
+		matches: isGoRiscvTopologyFixtureInput,
+		paths:   goRiscvTopologyFixturePaths,
 	},
 	// HOS03d: the native Go semantic simulator replays both canonical OS
 	// profiles through its external fixture verifier.
@@ -861,13 +885,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTypeScriptRiscvD05Input,
 		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
 	},
-	// HOS07b's workbench directly imports the canonical program input and also
-	// runs the fixture-adjacent adapter test from its BUILD front.
+	// HOS07b's workbench directly imports the canonical D05 input and runs
+	// its fixture-adjacent verifier; D07 adds a direct topology input import.
 	{
 		name: "typescript/programs/unix-history-simulator", language: "typescript",
-		inputs:  "the canonical D05 input and external TypeScript staged-adapter verifier",
-		matches: isTypeScriptRiscvD05Input,
-		paths:   []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath},
+		inputs:  "the canonical D05 and D07 inputs and external D05 staged-adapter verifier",
+		matches: isTypeScriptRiscvWorkbenchInput,
+		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
 	},
 	// HOS-002b: each reusable port replays the canonical shared trace. The
 	// helper/build drivers and external adapters are narrower inputs read only
@@ -1114,6 +1138,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    []string{microbenchmarkPairsFixturePath},
 	},
 	{
+		name:     "typescript/rank-statistics",
+		language: "typescript",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
 		name:     "dart/hash-map",
 		language: "dart",
 		inputs:   "the shared DT18 hash-map contract and v1 fixture",
@@ -1197,6 +1228,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  func(changed string) bool { return isVosGrammarInput(changed) || isVosPublishInput(changed) },
 		paths:    vosGrammarPaths,
 		globs:    vosPublishGlobs,
+	},
+	// PIF-INPUT-001: pif-prelude's generator test embeds the committed output;
+	// it is not a Cargo dependency edge and must be selected directly on edits.
+	{
+		name:     "rust/pif-prelude",
+		language: "rust",
+		inputs:   "the committed PIF prelude that the generator drift test embeds",
+		matches:  isPifPreludeInput,
+		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
 	vosImplementationRow("vos-sched-any"),
@@ -2486,7 +2526,8 @@ func isTls13HkdfLabelInput(changed string) bool {
 }
 
 func isTlsLimbArithmeticInput(changed string) bool {
-	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath
+	return changed == tlsLimbArithmeticCasesPath || changed == tlsLimbArithmeticOraclePath ||
+		changed == tlsLimbMultiplyCasesPath || changed == tlsLimbMultiplyOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2539,6 +2580,10 @@ func isTypeScriptRiscvD05Input(changed string) bool {
 	return changed == riscvD05InputPath || changed == riscvD05TypeScriptAdapterPath
 }
 
+func isTypeScriptRiscvWorkbenchInput(changed string) bool {
+	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath
+}
+
 func isGoRiscvD05FixtureInput(changed string) bool {
 	for _, path := range goRiscvD05FixturePaths {
 		if changed == path {
@@ -2561,6 +2606,15 @@ func isGoGMNAABatchMonitorFixtureInput(changed string) bool {
 	return changed == gmnaaBatchFixturePath || changed == gmnaaGoReplayPath
 }
 
+func isGoRiscvTopologyFixtureInput(changed string) bool {
+	for _, path := range goRiscvTopologyFixturePaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
@@ -2570,7 +2624,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
-		return append(inputs, goRiscvDmemReadyPackagePaths...)
+		inputs = append(inputs, goRiscvDmemReadyPackagePaths...)
+		return append(inputs, goRiscvTopologyFixturePaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
@@ -2605,7 +2660,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "typescript/programs/unix-history-simulator" {
-		return []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}
+		return []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "elixir/unix_history_simulator" {
 		return []string{
@@ -2657,7 +2712,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	switch packageName {
 	case "rust/tls-limb-arithmetic":
-		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath}
+		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
+	case "rust/pif-prelude":
+		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":
 		return []string{tls13HkdfLabelCasesPath, tls13HkdfLabelOraclePath}
 	case "python/historical-web":
@@ -2702,7 +2759,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{dartPbtV1CasesPath}
 	case "dart/fuzz":
 		return []string{dartFuzzV1CasesPath}
-	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics":
+	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics", "typescript/rank-statistics":
 		return []string{microbenchmarkPairsFixturePath}
 	case "rust/game-clock":
 		return gameClockInputPaths

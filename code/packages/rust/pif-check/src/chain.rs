@@ -26,6 +26,10 @@
 //! It stops at the first failure and returns *no environment*: the reader's environment is
 //! consumed by value, so a half-loaded chain cannot be used by mistake.
 //!
+//! Unsigned `proof` and `claim` bytes share one gate-owned allowance. The loader charges each
+//! resolved file length before passing it to the PIF reader; signed base files are excluded.
+//! This limits accepted wire bytes, not transient resolver buffers, decoded memory, or CPU.
+//!
 //! The base environment digest is folded over the base chain only (everything but a claim
 //! file); the full digest continues over the claim file. The signature binds the first, the
 //! certificate records the second (E3, E6).
@@ -39,6 +43,9 @@ use crate::resolver::Resolver;
 use lean_kernel::pif::{read, Accepted, GateInputs, Goal};
 use lean_kernel::{Environment, Expr, ExprStore, Name};
 use std::collections::{BTreeSet, HashSet};
+
+/// Default aggregate byte allowance for unsigned `proof` plus `claim` files (VER32 7).
+pub const DEFAULT_MAX_UNSIGNED_CHAIN_BYTES: u64 = 64 << 20;
 
 /// What the gate hands the loader besides the chain itself.
 #[derive(Default)]
@@ -55,6 +62,9 @@ pub struct LoadOptions<'a> {
     /// R-AX-1 (gate-fed): the axiom registry the claim file's axioms are matched against.
     /// `None` rejects every axiom of a claim file.
     pub registry: Option<&'a Registry>,
+    /// Optional lower gate limit for unsigned proof-side and claim bytes. `None` uses the
+    /// default, and a larger value cannot raise it. Input files and certificates do not set it.
+    pub max_unsigned_chain_bytes: Option<u64>,
 }
 
 /// One file of the chain, as accepted.
@@ -89,14 +99,29 @@ pub fn load_chain(
     chain: &[ChainEntry],
     opts: &LoadOptions,
 ) -> Result<Loaded, CheckError> {
+    // PIF-003e is being implemented in bounded steps. Until base/full digest handling and
+    // the gate-side R-GOL-4 check land together, refuse every proof-side chain before even
+    // asking the resolver for its first byte. Never interpret `proof` as a signed base role.
+    if let Some(index) = chain.iter().position(|entry| entry.role == Role::Proof) {
+        return Err(CheckError::ProofSideUnsupported { index });
+    }
     let mut env = Environment::new();
     let mut files: Vec<LoadedFile> = Vec::with_capacity(chain.len());
     let mut state = Digest::env_start();
     let mut base_environment = state;
     let mut prior: Vec<String> = Vec::with_capacity(chain.len());
     let mut prior_ids = std::collections::HashSet::new();
+    let unsigned_limit = effective_unsigned_limit(opts.max_unsigned_chain_bytes);
+    let mut unsigned_bytes = 0;
     for (index, entry) in chain.iter().enumerate() {
         let bytes = resolver.resolve(&entry.digest)?;
+        charge_unsigned_bytes(
+            &mut unsigned_bytes,
+            entry.role,
+            index,
+            bytes.len(),
+            unsigned_limit,
+        )?;
         let is_base = entry.role != Role::Claim;
         if is_base
             && opts
@@ -162,4 +187,77 @@ pub fn load_chain(
         base_environment,
         environment: state,
     })
+}
+
+/// Configuration can make the gate stricter but cannot raise its fixed default.
+fn effective_unsigned_limit(configured: Option<u64>) -> u64 {
+    configured
+        .unwrap_or(DEFAULT_MAX_UNSIGNED_CHAIN_BYTES)
+        .min(DEFAULT_MAX_UNSIGNED_CHAIN_BYTES)
+}
+
+/// Charge one resolved file against the aggregate policy. The cumulative check is deliberately
+/// in the loader, before `read`; the resolver has already returned a per-file buffer.
+fn charge_unsigned_bytes(
+    charged: &mut u64,
+    role: Role,
+    index: usize,
+    len: usize,
+    limit: u64,
+) -> Result<(), CheckError> {
+    if !matches!(role, Role::Proof | Role::Claim) {
+        return Ok(());
+    }
+    let attempted = u128::from(*charged) + len as u128;
+    if attempted > u128::from(limit) {
+        return Err(CheckError::UnsignedChainBytesExceeded {
+            index,
+            role: role.word(),
+            attempted,
+            limit,
+        });
+    }
+    *charged = attempted as u64;
+    Ok(())
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::{
+        charge_unsigned_bytes, effective_unsigned_limit, DEFAULT_MAX_UNSIGNED_CHAIN_BYTES,
+    };
+    use crate::control::Role;
+    use crate::error::CheckError;
+
+    #[test]
+    fn configuration_can_lower_but_not_raise_the_default() {
+        assert_eq!(
+            effective_unsigned_limit(None),
+            DEFAULT_MAX_UNSIGNED_CHAIN_BYTES
+        );
+        assert_eq!(effective_unsigned_limit(Some(7)), 7);
+        assert_eq!(
+            effective_unsigned_limit(Some(DEFAULT_MAX_UNSIGNED_CHAIN_BYTES + 1)),
+            DEFAULT_MAX_UNSIGNED_CHAIN_BYTES
+        );
+    }
+
+    #[test]
+    fn signed_base_is_excluded_and_proof_plus_claim_share_one_budget() {
+        let mut charged = 0;
+        charge_unsigned_bytes(&mut charged, Role::Prelude, 0, 900, 10).unwrap();
+        assert_eq!(charged, 0);
+        charge_unsigned_bytes(&mut charged, Role::Proof, 1, 6, 10).unwrap();
+        assert_eq!(charged, 6);
+        assert_eq!(
+            charge_unsigned_bytes(&mut charged, Role::Claim, 2, 5, 10),
+            Err(CheckError::UnsignedChainBytesExceeded {
+                index: 2,
+                role: "claim",
+                attempted: 11,
+                limit: 10,
+            })
+        );
+        assert_eq!(charged, 6, "a rejected charge must not change the budget");
+    }
 }

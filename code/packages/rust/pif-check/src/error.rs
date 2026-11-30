@@ -21,6 +21,13 @@ pub enum CheckError {
     DigestMismatch { expected: String, actual: String },
     /// The file is larger than the gate's size cap.
     FileTooLarge(String),
+    /// Unsigned proof-side and claim bytes exceed the gate's aggregate allowance.
+    UnsignedChainBytesExceeded {
+        index: usize,
+        role: &'static str,
+        attempted: u128,
+        limit: u64,
+    },
     /// The store entry is not a regular file (a symbolic link, a directory).
     NotRegularFile(String),
     /// Any other I/O failure, with the `std::io::ErrorKind` as text.
@@ -40,10 +47,12 @@ pub enum CheckError {
     PreludeNotFirst,
     /// A `claim` file appears before the last position (E1: the claim file is last).
     ClaimNotLast,
-    /// A role appears out of order (prelude, adl, library, model, axioms, claim).
+    /// A role appears out of order (prelude, adl, library, model, axioms, proof, claim).
     RoleOrder { index: usize },
     /// A role that may appear once appears twice (prelude, model, axioms, claim).
     DuplicateRole { index: usize },
+    /// The control files recognize `proof`, but this gate version does not load proof-side files.
+    ProofSideUnsupported { index: usize },
     /// E4: a base-chain file is not on the gate's allow-list.
     NotAllowListed { index: usize, digest: String },
     /// E1: the chain file's base disagrees with the sign-off's base chain.
@@ -120,6 +129,7 @@ impl CheckError {
             CheckError::FileMissing(_) => "FileMissing",
             CheckError::DigestMismatch { .. } => "DigestMismatch",
             CheckError::FileTooLarge(_) => "FileTooLarge",
+            CheckError::UnsignedChainBytesExceeded { .. } => "UnsignedChainBytesExceeded",
             CheckError::NotRegularFile(_) => "NotRegularFile",
             CheckError::Io { .. } => "Io",
             CheckError::BadControlFile { .. } => "BadControlFile",
@@ -129,6 +139,7 @@ impl CheckError {
             CheckError::ClaimNotLast => "ClaimNotLast",
             CheckError::RoleOrder { .. } => "RoleOrder",
             CheckError::DuplicateRole { .. } => "DuplicateRole",
+            CheckError::ProofSideUnsupported { .. } => "ProofSideUnsupported",
             CheckError::NotAllowListed { .. } => "NotAllowListed",
             CheckError::SignoffChainMismatch => "SignoffChainMismatch",
             CheckError::Unvetted => "Unvetted",
@@ -163,6 +174,14 @@ impl CheckError {
                 format!("asked for {expected}, the bytes hash to {actual}")
             }
             CheckError::FileTooLarge(d) => format!("file {d} exceeds the size cap"),
+            CheckError::UnsignedChainBytesExceeded {
+                index,
+                role,
+                attempted,
+                limit,
+            } => format!(
+                "file {index} ({role}) would bring unsigned chain bytes to {attempted}, over the {limit}-byte limit"
+            ),
             CheckError::NotRegularFile(d) => format!("store entry {d} is not a regular file"),
             CheckError::Io { digest, kind } => format!("reading {digest}: {kind}"),
             CheckError::BadControlFile { what, line, why } => {
@@ -178,6 +197,9 @@ impl CheckError {
             }
             CheckError::RoleOrder { index } => format!("file {index} is out of role order"),
             CheckError::DuplicateRole { index } => format!("file {index} repeats a once-only role"),
+            CheckError::ProofSideUnsupported { index } => format!(
+                "file {index} has the proof role, whose loading is not implemented by this gate version"
+            ),
             CheckError::NotAllowListed { index, digest } => {
                 format!("base file {index} ({digest}) is not on the allow-list")
             }

@@ -133,6 +133,16 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
     def test_checked_in_generic_ci_bootstrap_is_valid(self) -> None:
         toolchain.validate_generic_ci_workflow_text(self.manifest, self.workflow)
 
+    def test_generic_ci_provisions_mingw_under_cygwin_matching_dedicated_workflow(self) -> None:
+        # Generic CI runs on windows-2025 with Cygwin's GCC 14 MinGW toolchain
+        # (MSYS2's rolling GCC 15 fails to compile OCaml 5.2.1's CAMLnoret
+        # runtime) and exports opam's internal Cygwin bin directory onto PATH.
+        toolchain.validate_generic_ci_workflow_text(self.manifest, self.workflow)
+        dedicated = (
+            REPO_ROOT / ".github/workflows/build-ocaml.yml"
+        ).read_text(encoding="utf-8")
+        toolchain.validate_workflow_text(self.manifest, dedicated)
+
     def test_rejects_ci_yml_dropping_or_gating_its_own_lock_tests(self) -> None:
         """build-ocaml.yml no longer runs on ci.yml edits (OCAML03 "Triggers"),
         so ci.yml's contracts job must keep running this test, unconditionally."""
@@ -224,6 +234,9 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
 
     def test_rejects_missing_runtime_repository_or_checksum_evidence(self) -> None:
         cases = (
+            self.mutate(
+                "              command -v x86_64-w64-mingw32-gcc\n", ""
+            ),
             self.mutate_last(
                 'test "$(opam --version)" = "2.5.2"',
                 'test "$(opam --version)" = "2.4.0"',
