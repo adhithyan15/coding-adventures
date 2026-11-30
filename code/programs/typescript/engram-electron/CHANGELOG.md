@@ -23,6 +23,8 @@
 
 ### Changed
 
+- **`BUILD_windows`** — install and build the local `test-bootstrap` package
+  before `engram-app`, matching its transitive TypeScript dependency closure.
 - **`electron/main.ts`** — factored `DEFAULT_WINDOW_OPTIONS`,
   `rendererIndexPath()`, `createWindow()`, and `registerAppLifecycle()` and
   guarded top-level `app.whenReady()` auto-registration so compiled
