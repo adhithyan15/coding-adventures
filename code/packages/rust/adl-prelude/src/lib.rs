@@ -32,6 +32,11 @@
 use coding_adventures_sha256::sha256_hex;
 use pif_writer::{BinderInfo, Expr, Hint, Level, Name, Writer};
 
+// Stage A1 keeps the first arithmetic helpers private until the complete B5
+// producer is reviewed. The same module is enabled for production in A2.
+#[cfg(test)]
+mod int_arithmetic;
+
 /// The reader permits at most 64 imports in one PIF file (VER32 §3.7).
 pub const MAX_LAYER_IMPORTS: usize = 64;
 
