@@ -18,6 +18,13 @@ roles and host observations for a later VOS-specific descriptor join; it does
 not by itself establish a paired-step contract, configuration identity,
 implementation invariant, full-report strength, or compiled-code result.
 
+`capture_dependency_files` can also capture the component and sibling contract
+metadata through the host tool's bounded path reader. It checks their existing
+VOS/Cargo/contract syntax and incorporates the raw file digests into the
+snapshot fingerprint. The configuration label remains explicitly absent until
+a reviewed descriptor joins the pinned contract value, getter, typed example,
+and that example's actual validated parent verdict.
+
 An implementation of a contract package (VOS02 R1-R4) does not write its own
 `.warrant`.  The document is **generated**: the contract package's contract block, the
 implementation's hand-written block, and the obligation blocks the implementation carries,

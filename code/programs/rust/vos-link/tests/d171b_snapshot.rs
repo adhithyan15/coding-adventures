@@ -6,7 +6,9 @@ use coding_adventures_ca_assurance_report::evidence::{
 };
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_test_bootstrap::manifest::source_tree_framing;
-use vos_link::adopter::{validate_vos_adapter_snapshot, VOSAdapterSnapshotInput};
+use vos_link::adopter::{
+    capture_dependency_files, validate_vos_adapter_snapshot, VOSAdapterSnapshotInput,
+};
 
 const FIXTURE_ROOT_FROM_LINK: &str =
     "../../../packages/rust/ca-assurance-report/tests/fixtures/b2_consumer/roles_diagnostic";
@@ -100,7 +102,9 @@ fn roleless_real_writer_snapshot_with_bindings_remains_no_roles() {
     let bindings = fs::read(package.join("evidence.bindings")).unwrap();
     let manifest = fs::read(package.join("evidence/test-manifest.json")).unwrap();
     let frame = source_tree_framing(&package.join("src")).unwrap();
-    let run = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::from_host_snapshot(
+    let dependencies = capture_dependency_files(&root, "rust/vos-sched-rr", true)
+        .expect("capture the component and sibling contract metadata once");
+    let run = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
         HostSnapshotInput {
             package_id: "rust/vos-sched-rr",
             expected_spec_path: "code/specs/vos-sched-rr.warrant",
@@ -110,10 +114,25 @@ fn roleless_real_writer_snapshot_with_bindings_remains_no_roles() {
             test_manifest: &manifest,
             expected: HostSnapshotExpectations::default(),
         },
+        &dependencies,
     ))
     .expect("the current real scheduler writer snapshot has valid roleless bindings");
     assert!(run.state_roles().is_none());
     assert!(run.host_run().state_role_summaries().is_none());
+    assert!(run.has_dependency_snapshot());
+    assert!(run.dependency_fingerprint().is_some());
+    assert_eq!(run.configuration_label(), None);
+
+    let b2_root = fixture_root();
+    let b2_frame =
+        source_tree_framing(&b2_root.join("code/packages/rust/b2_roles_subject/src")).unwrap();
+    assert!(
+        validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
+            input(&b2_frame),
+            &dependencies,
+        ))
+        .is_err()
+    );
 }
 
 #[test]
