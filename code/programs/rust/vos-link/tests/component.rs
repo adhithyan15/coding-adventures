@@ -50,7 +50,7 @@ const DOC: &str = "warrant vos_fix_comp v1
   claim c1:
     forall v: Bool. f(v) == f(v)
   claim c2:
-    forall v: Bool. h(v) == h(v)
+    forall v: Bool. h(v) == h(v) and g() == g()
   example e1:
     1u8 == 1u8
 ";
@@ -89,7 +89,7 @@ fn any_doc() -> String {
         "forall v: Bool. f(Impl(1u8, 2u8), 3u8).c == 2u8",
         1,
     )
-    .replacen("forall v: Bool. h(v) == h(v)", "forall v: Bool. h() == h()", 1)
+    .replacen("forall v: Bool. h(v) == h(v) and g() == g()", "forall v: Bool. h() == h() and g() == g()", 1)
     // The type checker wants a secrecy label for every parameter of every operation.
     .replacen(
         "  claim c1:",
@@ -114,7 +114,7 @@ fn any_plan() -> String {
     format!("{PLAN}exhaustive/c1 field-flip-last\n")
 }
 
-const PLAN: &str = "# plan\nexhaustive/c1 field-zero\nexhaustive/c2 wrong-ctor\nexample/e1 field-zero\nexhaustive/c1 field-flip attack=g\nexhaustive/c2 field-flip attack=h\n";
+const PLAN: &str = "# plan\nexhaustive/c1 field-zero\nexhaustive/c2 wrong-ctor\nexample/e1 field-zero\nexhaustive/c2 field-flip attack=g\nexhaustive/c2 field-flip attack=h\n";
 
 /// A manifest of the fixture document.  `failing` ids get verdict `fail`.
 fn manifest(claims: &[&str], property: i64, fuzz: i64, cases: i64, failing: &[&str]) -> String {
@@ -313,7 +313,7 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
         "WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
         "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c1 -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
         "WARRANT_EVIDENCE_FILTER=/example/e1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/example/e1 -- ",
-        "WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=g WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c1 -- ",
+        "WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=g WARRANT_EVIDENCE_FILTER=/exhaustive/c2 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c2 -- ",
         "if [ \"$(uname)\" = \"Linux\" ]; then cargo tarpaulin -p vos-fix-comp --features ghost --lib --test behaviour --ignore-tests --engine llvm --include-files 'vos-fix-comp/src/*' --fail-under 95 --skip-clean; fi\n",
         "Cargo.toml -- check-component .\n",
         MARKER,
@@ -492,7 +492,7 @@ fn the_windows_build_has_set_lines_python_and_no_coverage_gate() {
     // Both generated variants use the same fixed-target, link-checked cleanup command.
     assert!(w.contains("\ncargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\nset WARRANT_EVIDENCE_OUT"));
     assert!(w.contains("\nset WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n"));
-    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c1&& python ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c1 -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
+    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c2&& python ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c2 -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
     assert!(!w.contains("python3"));
 }
 
@@ -930,6 +930,20 @@ fn a_plan_that_leaves_a_field_flip_operation_unattacked_fails() {
 }
 
 #[test]
+fn a_stale_attack_target_must_directly_call_the_selected_operation() {
+    let r = good("stale-target", PROD, "production", false);
+    r.write(
+        &format!("code/specs/{PROD}.warrant"),
+        DOC.replace(" and g() == g()", ""),
+    );
+    only(
+        &run(&r, PROD),
+        "CC04",
+        "claim `\"c2\"` does not directly call attacked operation `\"g\"`",
+    );
+}
+
+#[test]
 fn plan_entries_are_held_to_the_document_and_the_bindings() {
     let o = with_plan(
         "pl-claim",
@@ -951,7 +965,7 @@ fn plan_entries_are_held_to_the_document_and_the_bindings() {
     only(
         &o,
         "CC04",
-        "attack=\"f\" names no operation that lists `field-flip`",
+        "attack=\"f\" names no operation that lists `\"field-flip\"`",
     );
 }
 
@@ -969,11 +983,11 @@ fn malformed_and_repeated_plan_entries_fail_with_their_line() {
         ("exhaustive/c1 Field_Zero\n", "is not a plain fault name"),
         (
             "exhaustive/c1 field-zero attack=g\n",
-            "takes `attack=<op>` and no other fault does",
+            "fault `field-zero` does not take `attack=<op>`",
         ),
         (
             "exhaustive/c1 field-flip\n",
-            "takes `attack=<op>` and no other fault does",
+            "fault `field-flip` requires `attack=<op>`",
         ),
         (
             "exhaustive/c1 field-flip attacks=g\n",
@@ -1000,9 +1014,41 @@ fn parse_plan_and_validate_plan_are_pure() {
     let faults = [("f".to_string(), vec!["field-zero".to_string()])]
         .into_iter()
         .collect();
-    let v = validate_plan(&e[..1], &faults, &["c1".to_string()], &[], &[], &[]);
+    let v = validate_plan(&e[..1], &faults, &["c1".to_string()], &[], &[], &[], &[]);
     assert!(v.is_empty(), "{v:?}");
-    assert!(!validate_plan(&[], &faults, &[], &[], &[], &[]).is_empty());
+    assert!(!validate_plan(&[], &faults, &[], &[], &[], &[], &[]).is_empty());
+}
+
+#[test]
+fn d021_faults_require_exact_attacked_pair_and_direct_claim_or_example_call() {
+    use vos_link::build_gen::{canonical_build, parse_plan, validate_plan};
+    let faults = [("step".to_string(), vec!["tuple1-field-flip".to_string()])].into_iter().collect();
+    let claims = vec!["c".to_string()];
+    let examples = vec!["e".to_string()];
+    let claim_calls = vec![("c".to_string(), vec!["step".to_string()])];
+    let example_calls = vec![("e".to_string(), vec!["step".to_string()])];
+    let (good, problems) = parse_plan("exhaustive/c tuple1-field-flip attack=step\nexample/e tuple1-field-flip attack=step\n");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(validate_plan(&good, &faults, &claims, &examples, &claim_calls, &example_calls, &[]).is_empty());
+    let (_, no_attack) = parse_plan("exhaustive/c tuple1-field-flip\n");
+    assert!(no_attack.iter().any(|p| p.contains("requires `attack=<op>`")), "{no_attack:?}");
+    let (_, wrong_fault) = parse_plan("exhaustive/c field-zero attack=step\n");
+    assert!(wrong_fault.iter().any(|p| p.contains("does not take `attack=<op>`")), "{wrong_fault:?}");
+    let wrong_pair = validate_plan(&good[..1], &faults, &claims, &examples, &[], &example_calls, &[]);
+    assert!(wrong_pair.iter().any(|p| p.contains("does not directly call attacked operation")), "{wrong_pair:?}");
+    let wrong_op_faults = [("other".to_string(), vec!["tuple1-field-flip".to_string()])].into_iter().collect();
+    let wrong_op = validate_plan(&good[..1], &wrong_op_faults, &claims, &examples, &claim_calls, &[], &[]);
+    assert!(wrong_op.iter().any(|p| p.contains("names no operation that lists")), "{wrong_op:?}");
+    assert!(wrong_op.iter().any(|p| p.contains("no entry attacks `tuple1-field-flip` on operation `other`")), "{wrong_op:?}");
+    let gen = GenInputs { krate: "vos-d021-fixture".into(), document_module: "d021_fixture".into(),
+        features: vec!["ghost".into()], floor: 95, excused: vec![], plan: vec![good[0].clone()],
+        claims, examples, faults, calls: claim_calls, example_calls, property_cases: 32, fuzz_iterations: 32 };
+    let unix = canonical_build(&gen, false);
+    let windows = canonical_build(&gen, true);
+    assert!(unix.contains("WARRANT_EVIDENCE_FAULT=tuple1-field-flip WARRANT_EVIDENCE_ATTACK=step WARRANT_EVIDENCE_FILTER=/exhaustive/c python3"), "{unix}");
+    assert!(windows.contains("set WARRANT_EVIDENCE_FAULT=tuple1-field-flip&& set WARRANT_EVIDENCE_ATTACK=step&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c&& python"), "{windows}");
+    assert!(unix.contains("--expect-failure-id warrant/d021_fixture/exhaustive/c"));
+    assert!(windows.contains("--expect-failure-id warrant/d021_fixture/exhaustive/c"));
 }
 
 #[test]
@@ -1600,6 +1646,7 @@ fn m1_every_interpolated_value_is_checked_in_one_place() {
         examples: vec![],
         faults: Default::default(),
         calls: vec![],
+        example_calls: vec![],
         property_cases: 4096,
         fuzz_iterations: 5000,
     };
@@ -1824,12 +1871,12 @@ fn m3_a_claim_whose_faults_are_all_excused_is_exempt() {
         id: "m/negctl/exhaustive/g/field-flip".into(),
         reason: "VOS-D098".into(),
     }];
-    let none = validate_plan(&plan, &faults, &claims, &[], &calls, &[]);
+    let none = validate_plan(&plan, &faults, &claims, &[], &calls, &[], &[]);
     assert!(
         none.iter().any(|m| m.contains("claim `k` calls")),
         "{none:?}"
     );
-    let some = validate_plan(&plan, &faults, &claims, &[], &calls, &excused);
+    let some = validate_plan(&plan, &faults, &claims, &[], &calls, &[], &excused);
     assert!(
         !some.iter().any(|m| m.contains("claim `k` calls")),
         "{some:?}"
