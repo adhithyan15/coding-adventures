@@ -31,10 +31,12 @@ existing guarded query,
 exactly two nonempty absolute UTF-8 lines in order; accept CRLF line endings but
 do not trim whitespace or canonicalize a spelling into a match. After checking
 each path component for links/reparse points and verifying canonical identity,
-the sole extra permission is at most one exact absolute lexical
+after the existing target-tree and exact target-libdir allowances, the only
+additional unmatched path permitted is at most one exact absolute lexical
 `<sysroot>/lib` entry in native Linux `LD_LIBRARY_PATH`. It may be absent. Keep
-the current baseline spelling/order checks and reject sibling/subtree paths,
-aliases, duplicates, `PATH`/`DYLD_*` additions, and all Windows/Darwin additions.
+the current baseline spelling/order checks and reject query spellings that
+path construction would normalize, sibling/subtree paths, aliases, duplicates,
+`PATH`/`DYLD_*` additions, and all Windows/Darwin additions.
 The normative D174 text records this boundary; its source change still needs
 focused negative tests and independent review before another VOS pilot.
 

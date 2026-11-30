@@ -997,15 +997,21 @@ checks do not claim race-free loader behavior or compiler authenticity.
 
 On native Linux, Cargo 1.100.0's test runner can append the selected Rustup
 sysroot's `lib` directory to `LD_LIBRARY_PATH`, in addition to the target-tree
-and target-libdir entries. The Linux preflight may admit at most one unmatched
-loader entry, and only when it is the exact absolute lexical path
-`<observed rustc sysroot>/lib`. Obtain the sysroot and target-libdir together
+and target-libdir entries. Preserve the existing target-tree and exact native
+target-libdir allowances. After those existing allowances and the original
+loader baseline entries are matched, the Linux preflight may admit at most one
+additional unmatched `LD_LIBRARY_PATH` entry, and only when it is the exact
+absolute lexical path `<observed rustc sysroot>/lib`. Obtain the sysroot and target-libdir together
 with one guarded `rustc --print sysroot --print target-libdir --target <host>`
 query, replacing the existing target-libdir-only query; retain the same overall
 deadline, per-query 30-second limit, 64 KiB output cap and process-tree
 quiescence requirement. Parse exactly two nonempty absolute UTF-8 output lines
 in the reported order; remove only the line-ending CR in CRLF output, without
-whitespace trimming or canonicalizing a spelling into a match. Check every
+whitespace trimming or canonicalizing a spelling into a match. Refuse query
+path spellings containing dot components, redundant separators, or trailing
+separators whenever path construction would rewrite them. The extra Cargo
+entry must byte-match the recorded derived sysroot-lib spelling before path
+and identity checks. Check every
 component of the reported sysroot, its derived `lib` directory and the
 target-libdir for links/reparse points, then verify the canonical identity of
 the exact derived directory before accepting it. Preserve the approved
