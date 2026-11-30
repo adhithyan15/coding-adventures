@@ -456,12 +456,22 @@ HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_http10_go_response_he
 HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_http10_go_response_head.py
 ```
 
-The runner pins HWEB37, HWEB36, HWEB35, and HWEB34 source hashes. Its
-exact-source Go composition probe passed 288 checks. The bounded structural
-model passed nine queries over four slots where STATUS and BLOCK are
-already-validated atoms. Three finite queries exercise the `MaxInt` status
-split boundary, including a weakened guard witness. The proof does not model
-the component grammars or establish arbitrary-length parser equivalence.
+The verifier SHA-256 is
+`7244380f2713ff11481283c310364838543d249a1d73e7635231dbce7d2aef19`. It pins
+HWEB37, HWEB36, HWEB35, HWEB34, and the authenticated HWEB36 arithmetic helper.
+Its exact Go API probe passed 288 checks. The bounded composition model passed
+nine queries over four slots, treating STATUS and BLOCK as already-validated
+atoms.
+
+The signed-Go-int arithmetic model passed 14 queries, seven at each of 32 and
+64 bits. Its subtraction model checks the source guard against borrow and a
+`statusEnd` beyond `len - 2`, which excludes both addition carry and a computed
+end beyond `len`. A separate addition comparator checks that a successful
+two-byte `bytes.Index` range implies the source guard. The model includes the
+exact `MaxInt` boundary, the negative search-miss case, and a positive witness
+from a synthetic control that deliberately relaxes both the source guard and
+the successful-`Index` contract. These are fixed-width arithmetic checks over
+the modeled domains.
 
 The full pinned Go overlay and `go vet` passed. The exact fixture-only route
 selected Python and Go on Linux, macOS, and Windows. HWEB37 requires one status
