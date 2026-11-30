@@ -109,14 +109,16 @@ the expected-probe check are separate: the former checks two definitions and six
 theorems; the latter checks eight distinct theorem probes.
 
 Build all eight probe declarations independently of the producer's term builder, in a separate
-writer over the complete B6 environment. For `Checks.Nat.mul_function_type`, independently build
-`Nat → Nat → Nat` and prove equality of that type to the actual constant's inferred type using
-`Eq.refl` at the actual `Adl.Nat.mul` constant. Do the same for
-`Checks.Int.mul_function_type` and `Adl.Int.mul : Int → Int → Int`. Build the other six expected
-universal equation types independently, and use only the corresponding actual equation theorem
-constants as their proof values. The probe file imports all six files in `[prelude, core, Nat, Int,
-additive, multiplicative]` order. It never reuses the five-file prefix as its imports or derives
-expected propositions with production helpers.
+writer over the complete B6 environment. For `Checks.Nat.mul_function_type`, set the expected type
+literally to `@Eq.{1} T f f`, where `T = Nat → Nat → Nat` and `f = Adl.Nat.mul`; use
+`@Eq.refl.{1} T f` as its proof. Do the same for `Checks.Int.mul_function_type`, with
+`T = Int → Int → Int` and `f = Adl.Int.mul`. Applying equality at the separately constructed `T`
+requires the actual constant to have that function type; do not construct a term for or compare
+against the constant's inferred type. Build the other six expected universal equation types
+independently, and use only the corresponding actual equation theorem constants as their proof
+values. The probe file imports all six files in `[prelude, core, Nat, Int, additive,
+multiplicative]` order. It never reuses the five-file prefix as its imports or derives expected
+propositions with production helpers.
 
 The eight probe theorem names are full, unique names: `Checks.Nat.mul_function_type`,
 `Checks.Int.mul_function_type`, `Checks.Nat.mul_zero`, `Checks.Nat.mul_succ`,
@@ -154,9 +156,12 @@ child working directory, without changing process-global CWD. The explicit relat
 legacy inputs, and future mode names are not reserved before introduction. Preserve prior modes.
 
 Route the new fixture as the sixth literal ADL PIF input in the Go build-tool consumer. Verify the
-real selector, filter, missing-input, fallback, and Kiln consumer behavior for that canonical path;
-exclude backup-extension, `pifx`, docs-tree, backslash, prefix, and suffix lookalikes. Test the actual
-consumer path and required-file behavior, not a substring or path-match alone.
+real selector and filter behavior, plus the missing-required-consumer control: with Rust enabled,
+a changed canonical fixture path, and `rust/adl-prelude` absent from discovered packages, selection
+must error. Also test fallback and Kiln consumer behavior for the canonical path; exclude
+backup-extension, `pifx`, docs-tree, backslash, prefix, and suffix lookalikes. Test the actual
+consumer path and required-consumer behavior, not an absent-fixture condition or a substring/path
+match alone.
 
 ## 6. Boundaries
 
