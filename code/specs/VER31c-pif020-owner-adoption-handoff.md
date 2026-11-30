@@ -58,10 +58,12 @@ or a prior branch result.
    implementation; the verifier must fail closed in that state. A current owner-authorized
    FIDO2 key in the trusted policy is an admission prerequisite, not a coding prerequisite.
 3. **Admission artifacts.** For a release attempt, the owner selects and reviews the immutable
-   base, eligible role-qualified allow-list, `pif-rules 2`, profile, goals, Claim/proof bytes, and
-   related review artifacts. A particular package, B8 rules base, signature, or bucket revision
-   is not required before verifier implementation begins. Do not put private keys, PINs, or
-   hardware-token material in the repository, CI, or this record.
+   signed base, eligible role-qualified allow-list, `pif-rules 2`, profile, and required goals.
+   The independent judge retains and rechecks the chosen Claim/proof bytes; owner review of
+   those unsigned bytes is voluntary, not an additional gate. A particular package, B8 rules
+   base, signature, or bucket revision is not required before verifier implementation begins.
+   Do not put private keys, PINs, or hardware-token material in the repository, CI, or this
+   record.
 4. **Separate bucket decision.** Decide separately whether named assumption ids require a
    bucket-file change. This proposal moves no ids. A changed bucket file is applied only after
    the catalogue prerequisites and its own revision-2 signature over the applied bytes, as
