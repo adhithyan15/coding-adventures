@@ -1289,6 +1289,27 @@ reads files can check **now** and what the `contract.<impl>.<...>` id would add
 | capability | Read `effect_certificate.json` and the capability audit; require the empty set. Permanent until VQ5 settles how a capability strength is classified | `contract.<impl>.capability.<category>` |
 | timing | `timing: none claimed`. A profile that requires a timing tier fails closed (VOS-031) | `contract.<impl>.timing.<op>` |
 
+**VOS-D171: by-value state-role credit and full functional reports are separate
+gates.** `vos-link check-component` CC08 validates the native-source and Warrant
+spec pins plus registered-suite coverage; CC09 checks declared ceilings and
+CC11 checks the `any` oracle rule. None validates D005b2/D167 role identities,
+complete role-observation rosters, parent-verdict-derived initializer/closure
+statuses, or the adopter's configuration-to-getter/example join. Before an
+adopter receives closure or initialization credit, a source-pinned manifest
+validator MUST validate those role records and join the raw contract's declared
+configuration to the exact direct bound getter and literal example with a
+passing observation in the same run/window/source/context. CC08 coverage alone
+is insufficient.
+
+The separate functional report in this section still requires
+`ca-assurance-report --check` over truthful supporting proof/profile/effect
+artifacts and anchors. A Warrant test manifest—even with valid D005b2/D167
+records—does not replace that report, establish the full VOS X1 claim, or prove
+compiled behavior. `vos-link check-evidence` does not currently exist, and five
+kit validators have no generated report command. D171 requires both explicit
+gates before adopter closure/init credit and before D021b's final adopter
+regeneration; it does not block mechanical migrations that make no such claim.
+
 ### 8.1 A new finding: contract-less dependencies withhold three kinds
 
 VER29 section 7.2.1 says a timing, resource or capability strength is **withheld**
