@@ -1289,28 +1289,59 @@ reads files can check **now** and what the `contract.<impl>.<...>` id would add
 | capability | Read `effect_certificate.json` and the capability audit; require the empty set. Permanent until VQ5 settles how a capability strength is classified | `contract.<impl>.capability.<category>` |
 | timing | `timing: none claimed`. A profile that requires a timing tier fails closed (VOS-031) | `contract.<impl>.timing.<op>` |
 
-**VOS-D171: by-value state-role and functional-report gates are distinct.**
-`vos-link check-component` CC08 validates the native-source and Warrant spec
-pins plus registered-suite coverage; CC09 checks declared ceilings and CC11
-checks the `any` oracle rule. None validates D005b2/D167 role identities,
-complete role-observation rosters, or parent-verdict-derived initializer and
-closure statuses. Before reporting observed host closure/init credit, a
-source-pinned manifest validator MUST validate those role records and derived
-statuses. A **configuration-labelled** observation additionally requires an
-exact, same-manifest/window/source/context join from the raw contract
-configuration to its direct bound getter and literal example, with an actual
-passing observation. CC08 coverage alone cannot establish either role evidence
-or that additional join.
+**VOS-D171a: generic host snapshot validation.** `vos-link check-component`
+CC08 validates native-source and Warrant pins plus registered-suite coverage;
+CC09 checks declared ceilings and CC11 checks the `any` oracle rule. None
+validates D005b2/D167 role identities, the complete set of registered points,
+or parent-verdict-derived initializer and closure statuses. Before reporting
+observed host closure/init data, the report library MUST expose the E8b
+`ValidatedHostRun` path. It validates one exact bounded Warrant/binding/native
+frame/test-manifest snapshot using the complete expected registration plan from
+the checked source and producer rules. The snapshot must retain every point,
+including the sole failed or unevaluable point; deletion or reclassification
+cannot turn an open result into `evidenced`. This is a generic checked host-data
+boundary only: it does not consume proof/profile/effect sidecars, produce a
+full report, establish a VER29 strength or complete X1, or attest compiled
+behavior. It does not change the Warrant syntax, binding format, or producer
+manifest schema.
 
-Publishing a functional result in this section, or claiming complete X1,
-separately requires `ca-assurance-report --check` over truthful supporting
-proof/profile/effect artifacts and anchors plus the other required X1 evidence.
-A Warrant test manifest—even with valid D005b2/D167 records—does not replace the
-full report, establish complete X1, or prove compiled behavior. `vos-link
-check-evidence` does not currently exist, and five kit validators have no
-generated report command. Before D021b's single final adopter regeneration,
-resolve shared input, registration, or pin changes required by either gate.
-Mechanical migration may proceed while publication claims are withheld.
+**VOS-D171b: VOS role and configuration join.** The adopter adapter is a
+separate gate. Its implementation invariant `inv_impl(Impl)` is concrete and
+must remain distinct from the abstract contract invariant `inv(M)`; for
+example, the scheduler's `inv_impl` constrains `ptr < 8`, while the abstract
+scheduler invariant is `true`. The adapter requires the expected concrete
+implementation type, canonical initializer role and paired step roles, and
+source-pinned model body/implementation fragment identities. It MUST NOT
+promote an arbitrary unary model, a name-only hash, or a `role_inv` by itself
+to an abstract contract invariant. Abstract correspondence requires the
+separately audited alpha/contract obligations; a pure model cannot call the
+operational alpha function to create that correspondence.
+
+A **configuration-labelled** observation additionally requires the exact
+canonical raw contract configuration value to join to the direct getter bound
+by the expected trait/implementation identity and its typed literal example,
+with an actual passing observation in the same artifact, source, spec,
+bindings and publication context. The current scheduler and pool examples are
+`N = 8`/`n_is_eight` and `B = 8`/`b_is_eight` respectively; they do not imply a
+generic build-configuration attestation. The getter identity must be checked
+beyond SH17's current projection-syntax rule, which does not by itself identify
+the expected trait receiver. If an existing monitored point records `A`/`C`,
+the adapter uses those actual counts; it MUST NOT invent call counts for an
+unmonitored example. Any new getter-call observation must be a real checked
+registration and land before D021b's final adopter regeneration. This join
+does not claim a compiled Cargo setting or operational alpha execution.
+
+Before that one D021b regeneration, settle the shared role signatures, closure
+rows, initializer examples, alpha/config getter identities, CC11/tier/plan/BUILD
+and registration inputs. A mechanical migration may proceed while publication
+credit is withheld. Publishing a functional result in this section, or claiming
+complete X1, separately requires `ca-assurance-report --check` over truthful
+supporting proof/profile/effect artifacts and anchors plus the other required
+X1 evidence. A Warrant test manifest—even with valid D005b2/D167 records and a
+validated host snapshot—does not replace the full report, establish complete
+X1, or prove compiled behavior. `vos-link check-evidence` does not currently
+exist; D171a does not add that VOS command, and five kit validators have no
+generated report command. D171b must specify any VOS-facing adapter separately.
 
 ### 8.1 A new finding: contract-less dependencies withhold three kinds
 

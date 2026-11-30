@@ -511,6 +511,106 @@ does not establish hidden-state coverage, complete state-space reachability,
 functional equivalence, an E15 obligation, a VER29 strength, or a universal trace
 claim. Those require their own specified and satisfied obligations.
 
+**E8b.** (Validated host-run snapshots; VOS-D171a.) A caller that needs the
+source-checked, host-observed portion of E8a without constructing a full
+assurance report MAY use the report library's single snapshot validator. Its
+input is one bounded immutable bundle containing a caller-trusted expected
+package identity and expected logical Warrant path, the exact UTF-8 Warrant
+bytes, exact raw `evidence.bindings` bytes (including the established legacy
+absence semantics), one `warrant-src-v1` framed native-source snapshot, and the
+exact bytes of one `warrant-test-evidence-v1` test manifest. The validator
+returns either an error or an opaque `ValidatedHostRun` value with private
+state. It exposes only read-only access to validated registered points,
+source-ordered applied-operation identities, actual parent verdicts, validated
+B1 operation telemetry, B2 role observations and derived role summaries, and
+the exact test-manifest, Warrant, native-source and binding digests. Callers
+MUST NOT construct, mutate, or supply a replacement expected-registration
+plan. The manifest's own `spec` path MUST NOT choose or locate the Warrant
+input. The expected path and package are bounded trusted inputs and MUST agree
+with the document and manifest identities.
+
+The host adapter captures each input once under its path and resource limits;
+reads MUST reject linked parents/reparse points and special-file substitutions.
+For a generated implementation document the adapter MUST compare the exact
+Warrant bytes with the canonical assembly of the approved contract parts and
+implementation fragment before validation. Hashing, parsing and semantic
+validation MUST use those same captured bytes. The validator MUST reject a
+missing, duplicate, foreign, reordered or mismatched source/spec/binding/test
+identity, including disagreement with any `source_sha256`, `spec_sha256`, or
+role-active `state_role_bindings_sha256` pin. The returned manifest digest is
+computed from the exact received manifest bytes. This is a single-snapshot
+consistency check, not an authentication protocol.
+
+Before exposing any role summary, the validator MUST derive a complete,
+authoritative registration plan from the checked Warrant and exact bindings by
+the same producer-side registration rules that build the generated suite. It
+MUST NOT infer the plan from test-manifest rows, a caller-supplied ID list, or
+counts. The plan covers every expected example, table, subject claim suite,
+synthetic per-operation post/output-bound suite, model-lemma registration and
+negative-control classification that applies to that input. For every
+registration it includes the exact ID, kind, claim, operation identity, and
+complete ordered applied-operation set from checked source. The received test
+manifest MUST equal that plan: every required point is present once, no extra
+point is admitted, and no point can be removed or reclassified as a lemma,
+negative control, or other kind to hide a contrary observation. Positive-point
+parent verdicts are taken from their registered result, not inferred from
+counter arithmetic. Faulted, filtered, sabotage and negative-control rows never
+donate role credit.
+
+For each required positive point, the validator checks the complete source-
+derived B1 and B2 operation rosters, including explicit empty arrays when no
+role-bearing operation applies. It checks the applied-operation order, all
+source identities and exact raw binding-byte identity, all bounded counters,
+and every existing B1/B2 shared A/C, refinement, row and postcondition equality.
+Every counter is parsed as an exact nonnegative integer no greater than 2^53;
+the existing manifest, path, collection, and source-size limits apply before
+allocation or iteration. The existing equations, one-publication-window rules,
+and parent-verdict rules of VER04k section 4.12 and VER04m E8a remain in force.
+An omitted sole failed or unevaluable point, a reclassified point, a changed
+parent verdict, an incomplete or reordered call roster, a missing empty roster,
+or any B1/B2 disagreement MUST refuse before status derivation. A passing
+sibling cannot erase a contrary row elsewhere in the complete honest run.
+
+The returned role result distinguishes `NoRoles` (the checked source has no
+by-value role metadata and no role credit) from a valid `Open` step closure or
+`NotStated` initializer and from malformed input, which is an error. Unexpected
+role fields, or a missing role array when checked source activates roles, are
+malformed; they cannot be relabeled `NoRoles`. A role
+summary is derived only from the complete registration set and validated
+observations. `closure: evidenced` and `init: evidenced` retain all E8a
+requirements, including a passing registered parent for the actual witness;
+counts or a source digest alone cannot promote either status. An init-only
+document with no postcondition or cost bound remains valid and does not acquire
+a closure row. A document with no roles remains a legacy no-role input, not a
+role validation pass.
+
+`ValidatedHostRun` fingerprints the exact snapshot it checked but does not
+attest that a native test process actually ran, that a manifest is unforgeable,
+that the binary was compiled from the framed source, or that a host observation
+is a proof. A coherently forged snapshot can be internally consistent; no
+signature or execution witness is introduced here. The API does not load or
+optionally accept proof, certificate, assurance-profile, effect, bench,
+catalogue, or anchor sidecars and MUST NOT return VER29 strength, E0/E2/E5/E15,
+functional-report, or complete-X1 credit. Full `Evidence::load`,
+`verify_evidence`, `ca-assurance-report --check`, their sidecar requirements,
+cross-manifest ID checks and legacy refusals remain unchanged and stricter.
+This API is not a weaker command-line check mode and cannot replace the full
+report path.
+
+The D171a tests use actual writer-produced B2 snapshots, not hand-authored
+passing telemetry. They cover a passing parent (`A=C=1`), an honest false-model
+failure (`A=C=1`), a native panic (`A=1,C=0`), a sole violated closure point, a
+sole unevaluable closure point, D167 initializer outcomes, a role-only
+init document without `ensures` or bounds, a roleless legacy document, and an
+explicit empty roster. Tamper controls remove the sole contrary point,
+reclassify it as lemma/negative-control, add or duplicate an ID, change
+kind/claim/op, change applied-operation order, omit an empty roster, forge the
+parent verdict or summary, corrupt a counter, break B1/B2 equality, or alter
+each source/spec/binding/frame/manifest identity; each MUST refuse before
+returning summaries. The full report path separately continues to reject
+missing or mismatched proof/profile/effect/catalogue inputs and unverified
+attestations under its ordinary check mode.
+
 **E9.** (`inv=total`.) With `inv=total`, a step claim whose reach class is not R1 is
 W0732. `inv=total` is realistic only for small state types (a record of `Bool`
 fields; the `d_flip_flop` record with `U8` fields is `inv=bit_state`, not total).
@@ -1756,3 +1856,10 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   configuration identity. It is not evidence for a compiled setting; configuration-labelled
   adopter claims still require a separate source-pinned getter/example join before D021b where
   applicable. The nullary implementation and compiled fixtures remain pending review.
+* VOS-D171a (2026-11-30): E8b defines an opaque host-run snapshot validator over one exact,
+  bounded source/spec/binding/test-manifest snapshot. The expected registration plan comes from
+  the checked source and producer rules, so omission or reclassification of a contrary point
+  cannot manufacture a summary. It exposes read-only host facts without loading proof/profile/
+  effect sidecars or claiming strength, execution authenticity, compiled behavior or X1. Full
+  `Evidence::load` and report-check requirements remain unchanged; VOS-specific configuration
+  joins are the separate D171b gate.
