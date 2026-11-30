@@ -1923,3 +1923,9 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   configuration to the exact bound getter and passing typed example. It adds no test-manifest
   schema, execution-authentication, compiled-setting, full-report, strength, or X1 claim; current
   split adopter wrappers remain ineligible until the D021b migration.
+* VOS-D194 (2026-11-30): VOS02 section 8 requires a selected D171b descriptor to pin the exact
+  validated implementation kind and canonical ordered component-obligation list, independently
+  of the optional configuration label. Descriptor matching requires the same captured dependency
+  snapshot and refuses metadata mismatch before configuration-label evaluation. Only the reviewed-
+  match fingerprint changes to v2; generic E8b validation and fingerprints remain unchanged. This
+  adds no compiled-behavior or assurance-strength claim.

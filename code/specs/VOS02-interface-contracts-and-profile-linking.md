@@ -1334,6 +1334,21 @@ constant, and typed literal example identity. Unknown, duplicate,
 missing-required, or contradictory descriptor fields MUST refuse. Input
 manifest data MUST NOT select or redefine the expected descriptor.
 
+Every selected reviewed descriptor MUST also pin the exact typed implementation
+kind (`production`, `reference`, or `any`) and the canonical ordered list of
+component obligations. These are descriptor fields, independent of the
+optional configuration pin. Selecting a descriptor requires a captured
+dependency snapshot and exact equality with the component kind and ordered
+obligation list validated from those captured bytes against the captured
+contract. A missing snapshot, different kind, or different valid obligation
+list MUST refuse before any configuration label is considered. Generic E8b
+host-snapshot validation remains dependency-optional; this requirement applies
+only when matching a reviewed VOS descriptor. This comparison does not change
+GD02/GD05 admission, infer compiled behavior, or increase assurance strength.
+The reviewed-match fingerprint MUST include the expected kind and the
+obligation count and ordered canonical tier names in a length-delimited v2
+record. Generic host and dependency fingerprints remain unchanged.
+
 `inv_impl(Impl)` is a concrete implementation predicate and MUST remain
 distinct from the abstract contract invariant `inv(M)`. For example, a
 scheduler's `inv_impl` can constrain `ptr < 8` while its abstract invariant is
