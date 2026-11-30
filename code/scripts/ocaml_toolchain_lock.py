@@ -1223,6 +1223,10 @@ def _extract_workflow_job(workflow_text: str, job_name: str) -> Mapping[str, obj
 GENERIC_CI_LOCK_TEST_COMMAND = (
     "python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_toolchain_lock.py'"
 )
+GENERIC_CI_WINDOWS_PROBE_TEST_COMMAND = (
+    "python3 -m unittest discover -s code/scripts/tests -p "
+    "'test_ocaml_windows_bootstrap_probe.py'"
+)
 GENERIC_CI_LOCK_TEST_STEP = "Verify repo-wide metadata contracts"
 
 
@@ -1231,8 +1235,9 @@ def _require_generic_ci_runs_lock_tests(workflow_text: str) -> None:
 
     build-ocaml.yml no longer runs when ci.yml changes, so the only check of
     ci.yml's OCaml bootstrap on such a change is this test, run by ci.yml's own
-    ``contracts`` job. A ci.yml edit that dropped the line, or gated the job or
-    step behind a condition, would otherwise pass unchecked. Text-level on
+    ``contracts`` job. The workflow-extracted Windows probe regression is also
+    scheduled there. A ci.yml edit that dropped either line, or gated the job
+    or step behind a condition, would otherwise pass unchecked. Text-level on
     purpose: the contracts job uses YAML the restricted parser does not accept.
     """
 
@@ -1288,10 +1293,17 @@ def _require_generic_ci_runs_lock_tests(workflow_text: str) -> None:
             raise ContractError(
                 f"generic CI {GENERIC_CI_LOCK_TEST_STEP!r} step must not set {key[:-1]}"
             )
-    if not any(line.strip() == GENERIC_CI_LOCK_TEST_COMMAND for line in step):
-        raise ContractError(
-            "generic CI contracts step must run test_ocaml_toolchain_lock.py"
-        )
+    for command, test_name in (
+        (GENERIC_CI_LOCK_TEST_COMMAND, "test_ocaml_toolchain_lock.py"),
+        (
+            GENERIC_CI_WINDOWS_PROBE_TEST_COMMAND,
+            "test_ocaml_windows_bootstrap_probe.py",
+        ),
+    ):
+        if not any(line.strip() == command for line in step):
+            raise ContractError(
+                f"generic CI contracts step must run {test_name}"
+            )
 
 
 def validate_generic_ci_workflow_text(
