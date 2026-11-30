@@ -177,8 +177,11 @@ The `.7i` acceptance is complete only when both stages pass together. If the Rus
 and Go routing do not fit one reviewable slice, freeze stage 1 first and make stage 2 its
 explicit dependent child; do not drop either contract or count the candidate file alone as
 acceptance. Private preparation may use the accepted private B8 candidate after spec review.
-Publishing these source/control inputs and ordinary replay requires the exact B8 and common-parent
-sources on `main` and fresh checks.
+Publishing Stage 1's source/control inputs requires this `.7i` contract and the exact B8
+source/artifact on `main`, plus fresh checks that the physical files, Rust consumer, and Go route
+are selected and pass; it does not require the common proof/Claim APIs. Publishing Stage 2
+additionally requires the common proof/Claim sources on `main` and fresh successful 15-file
+ordinary CLI replay/refusal checks. Both stages are required for `.7i` acceptance.
 
 **Sources:** VER32 §§3.7, 3.9, 5.3, 8.3; VER33 §5.2; VER33i §4; VER33k §§1–5; VER33l §§1–5;
 `pif-check::control::parse_allow`, `chain::load_chain`, and the ordinary `cli::run` path.
