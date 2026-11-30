@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **VOS-D173:** The Windows CC08 junction test passes paths through typed environment values to a fixed `cmd.exe` tail, reports creation diagnostics, and verifies the resulting reparse point. The scratch path includes shell metacharacters to exercise quoting.
+- **VOS-D173:** The Windows CC08 junction test uses a fixed `cmd.exe` tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
 - **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
 
 - Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
