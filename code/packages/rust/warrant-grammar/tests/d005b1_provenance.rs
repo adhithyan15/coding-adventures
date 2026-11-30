@@ -17,7 +17,13 @@ use std::process::Command;
 fn run(suite: &Suite, seed: u64) -> Vec<Outcome> {
     let mut tap = Vec::new();
     let (_, outcomes) = suite
-        .run_recorded(&Options { seed, sabotage: false }, &mut tap)
+        .run_recorded(
+            &Options {
+                seed,
+                sabotage: false,
+            },
+            &mut tap,
+        )
         .expect("suite runs");
     outcomes
 }
@@ -56,6 +62,7 @@ fn publication_cases_run_in_isolated_processes() {
         "honest_shuffled_and_empty_roster",
         "faulty_then_honest_build_cannot_launder",
         "removed_filter_cannot_launder",
+        "non_utf8_filter_cannot_launder",
         "writer_before_callbacks_refuses",
         "duplicate_outcome_refuses",
         "partial_outcome_refuses",
@@ -87,7 +94,7 @@ fn case_honest_shuffled_and_empty_roster() {
     run_if("honest_shuffled_and_empty_roster", || {
         let path = output_path("honest");
         let suite = harness::build_suite(harness::Fault::None);
-        let outcomes = run(&suite, 0xD005_B1);
+        let outcomes = run(&suite, 0x00D0_05B1);
         assert!(!outcomes.is_empty());
         harness::write_manifest_for(&outcomes);
         let manifest = std::fs::read_to_string(&path).expect("honest manifest");
@@ -129,6 +136,25 @@ fn case_removed_filter_cannot_launder() {
         std::env::remove_var("WARRANT_EVIDENCE_FILTER");
         let outcomes = run(&suite, 2);
         let path = output_path("removed-filter");
+        harness::write_manifest_for(&outcomes);
+        assert!(!path.exists());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn case_non_utf8_filter_cannot_launder() {
+    run_if("non_utf8_filter_cannot_launder", || {
+        use std::os::unix::ffi::OsStringExt;
+
+        std::env::set_var(
+            "WARRANT_EVIDENCE_FILTER",
+            std::ffi::OsString::from_vec(vec![0xff]),
+        );
+        let suite = harness::build_suite(harness::Fault::None);
+        std::env::remove_var("WARRANT_EVIDENCE_FILTER");
+        let outcomes = run(&suite, 12);
+        let path = output_path("non-utf8-filter");
         harness::write_manifest_for(&outcomes);
         assert!(!path.exists());
     });

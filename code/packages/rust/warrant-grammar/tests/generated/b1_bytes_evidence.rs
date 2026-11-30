@@ -4070,10 +4070,11 @@ fn neg_fuz_transform_post(fault: Fault) -> Verdict {
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
-    let mixed_filter = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
+    let mixed_filter_os = std::env::var_os("WARRANT_EVIDENCE_FILTER");
+    let mixed_filter = mixed_filter_os.as_ref().and_then(|value| value.to_str().map(str::to_owned));
     let mixed_allowed = fault == Fault::None
         && std::env::var_os("WARRANT_EVIDENCE_FAULT").is_none()
-        && mixed_filter.is_none()
+        && mixed_filter_os.is_none()
         && std::env::var_os("WARRANT_EVIDENCE_ATTACK").is_none();
     let mixed_ticket = mixed_run_start(mixed_allowed, mixed_filter);
     let mut suite = Suite::new();
