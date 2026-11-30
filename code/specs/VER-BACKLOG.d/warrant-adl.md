@@ -195,6 +195,7 @@ keep the proposal in the warehouse.
 | P1 / ADL-004a.7e | **Result comparator implementation `6ed5849e1b07dec5153e8cb895d6009c984b4f67` passed root/Astra/security and is included in accepted warehouse `895debfcc948c04301acceafc31db2e4c3e72496`** | Implements the native `Pif.Result` with two explicit arbitrary comparators, four constructor equations, and distinct universes. Do not infer unconditional Result reflection or expand the finite adopted manifest beyond its approved inventory. |
 | P1 / ADL-004a.7f | **`Adl.Prod.beqBy` source `546acea71f1eb899bcb94eded52c8a8d746ea372` and lesson `8599fc5c831a5ae46ad1a00e25e4bf9378ae5d97` passed root/Astra/security and are included in accepted warehouse `895debfcc948c04301acceafc31db2e4c3e72496`** | Implements implicit payload types `A` and `B` at distinct universes, two explicit arbitrary payload comparators, and left/right `Prod` operands. State one universal `Eq Bool` constructor equation using ordered `Pif.and`. Reflection is conditional and deferred; add no stable manifest/API, Claim, or G4 result. |
 | P1 / ADL-004a.7g | **Full VER33i §4 materialization is accepted at warehouse head `027721699a4bd25c2dadb78a7439887ab5f3a705` (parent warehouse `1c6c3d358aad24504c0134fb80d1e2dc34c0957e`); root/Astra and exact-head security review passed; unpublished** | The independent API/CLI/fixture review covered 595 lines / 12,385 bytes (SHA-256 `47b5c487be3b71ab26ac8a02cebb008533b5dc5962f080900fa72e2bf4a7e436`), with all seven B7 hashes unchanged. 118 ADL tests, fmt/clippy/library build, Go tests/vet, literal route/fallback/Kiln/filter/lookalike cases, 209-case/328-doc boundary sync, Warrant 461-v1/1628-v2 and lessons 2339+12 passed. This is complete local materialization only: do not claim G4, full ADL-004a, source equivalence, pins, signatures, output admission or publication. |
+| P1 / ADL-004a.7g publication sequence | **Operational contract in [VER33u](../VER33u-adl-core-support-publication.md), pending review; no publication branch or artifact is authorized by this row** | Refines VER33i after the six-member adoption. Keep A–D implementation/review commits attributable; they are internal content boundaries, not extra `main` gates. Private member preparation follows each member contract; the three prerequisites gate combined Stage B public generator/API and later artifact work. Stable publication requires exact B7 on main, the complete B8 candidate acceptance, atomic fixture/API/CLI/Go route, independent exact-head reviews, and protected CI before merge. The accepted local B8 hash is candidate provenance only. Do not infer B8 on main, admission, pins, signatures, G4, or ADL-004a completion. |
 | P2 / ADL-004a.7g CLI arity | **Queued; no implementation assigned** | Existing bare modes `--nat`, `--int`, `--int-additive`, `--int-multiplicative` and `--order` can fall through to generic single-path mode at zero prefixes. Add real-binary zero-prefix/CWD-named-file regressions for each while preserving `./--flag` legacy paths. This is separate from the accepted `--core-support` mode and follows P0 core/loader work and B8 final fixture/Go acceptance. |
 | P1 / PIF-002b | **Merged PR #20402 exact head `3c0090ed3be9ca0c64a8dff2d1e477f84a8781c6`; merge `c278fbe1de2ba7c665c0e331a89737095ff212cf` verified on `main`** | Adds the `ProofSide` reader class and VER32 5.3 tests. This is not a G-M1 blocker; it is a prerequisite for PIF-003e. |
 | P0 / PIF-LIMIT-001 | **Merged PR #20458 exact head `0e73947e1f06b4f16ddce201e07d502a4094a390`; merge `18a52882bcc9356fd3c7f0dda8f7ac31d19a96a` verified on main** | Reader/kernel budgets reset per file or declaration while the environment and expression store persist across files, and there is no chain-wide byte/work cap. Sixty-three proof/claim files under the 65-file chain limit could carry about 4 GiB of unsigned wire input; this is a reasoned raw-input bound, not a measured memory peak. Adds a gate-owned cumulative raw-byte quota for `Proof` plus `Claim` files, defaulting to the former single-claim 64 MiB limit. Charge bytes before PIF decoding (and before I/O where feasible); exclude the signed base. This is gate policy, not PIF wire validity. Exact/reduced combined boundaries, including Claim, are covered; certificates cannot increase the quota. Quota is now merged; promotion of the held full-loader still requires its refreshed exact-head review and required gates. |
@@ -220,7 +221,7 @@ keep the proposal in the warehouse.
 | P1 / ADL-020.3b | **Final head `392fa36cf250e09fd93a0e90231418fa1a13d594` passed root/Astra/security and is integrated in accepted warehouse `895debfcc948c04301acceafc31db2e4c3e72496`; focused delivery still needs decomposition and a fresh parent stack** | Implements the reviewed single-goal declaration-dependency closure diagnostic as a child of ADL-020.3. The proposed `--dependency-closure <claim-id>` is available only with `--control-binding-diagnostic` and emits counts only. Prior two-phase reachability/provenance, old report API, exact per-goal, lower-only fuel-constructor and unrelated-row charging findings were fixed and tested. Rules-v2 execution remains deferred because no checked-in obligation catalogue exists and lemma-name encoding needs clarification. This diagnostic adds no certificate acceptance, authorization, or rules execution. |
 | P1 / ADL-020.3b delivery prep (warehouse task; not a new protocol ID) | **Astra-approved five-child local promotion; `.3b.1` passed root/Astra/security and `.3b.2` graph work is active; P0/core remains priority** | Use a fresh base at reviewed `.3a` refresh `06531ea5e5d5afb163f94ef82ec19614892999e8`, porting only closure-owned source/spec/tests from reviewed closure `392fa36cf250e09fd93a0e90231418fa1a13d594`; do not copy the old warehouse ancestry or PIF-LIMIT-002a/resource paths. Astra’s final census is 1,178 lines in `dependency_closure.rs` (514 production, 664 tests), with all original seven module tests and the 58-line integration test plus errors row retained. Loader #20477 is now merged; any focused `.3b` publication must follow refreshed `.3a` on actual main and pass exact-head review. No certificate acceptance, authorization, rules execution or release claim changes. |
 | P1 / ADL-020.3b.1 | **Frozen `33baf0d0e70eb791f63483d5cea152ef1a3b7b31`; root/Astra/security passed, root reran the real fixture test; PR #20495 refreshes this six-path spec-and-fixture child onto current main** | The 82-line VER33d spec uses exact commit `38fde705886f2f342e023c84da908234934e3ba8`; the shared executable `cfg(test)` real-chain fixture has 265–300 lines (about 370 total) and was separately committed. This establishes the fixture seam only; preserve complete parent acceptance. Graph child `.3b.2` is now active; `.3b.3`–`.3b.5` remain held for review of preceding slices. | after `.3a`-based fixture; `.3b.2` follows review |
-| P1 / ADL-020.3b.2 | **Graph child active with Luna quota in the fresh local promotion worktree** | Implement bounded graph reachability over `Work`/queues and all seven declaration kinds, test-only, estimated 190–245 lines. Compile and assert invariants; no dead scaffold or broad allow-dead-code. | after `.3b.1` review |
+| P1 / ADL-020.3b.2 | **Graph source `f5de5c4c96399062465fba9a00b4dae21cbc8b92` passed review; local publication candidate prepared after S+T** | Implements bounded graph reachability over `Work`/queues and all seven declaration kinds under `cfg(test)`. The public `CheckError` enum gains `DependencyClosureRefused`; no provenance/family checks, summaries, CLI/report exposure, certificate behavior, or resource-limit work is included. | after `.3b.1`; before `.3b.3` review |
 | P1 / ADL-020.3b.3 | **Planned, held for `.3b.2` review** | Add provenance and family validation, estimated 325–390 lines, sharing the same budget. Keep invariant tests and full assertion coverage. | after `.3b.2` review |
 | P1 / ADL-020.3b.4 | **Planned, held for `.3b.3` review** | Add exact summaries, all original golden vectors and lower-only budget behavior, estimated 275–360 lines; preserve the full original validation set. | after `.3b.3` review |
 | P1 / ADL-020.3b.5 | **Planned, held for `.3b.4` review** | Add final CLI/report exposure, estimated 205–240 lines, preserving the public `.3a` API and no-option output. Compile and retain invariant tests. | after `.3b.4` review; final delivery child |
@@ -251,6 +252,50 @@ before all digest, claim-guard, report and CLI checks exist would leave a partia
 boundary. Together the slices fit the current estimated 350–700-line change into reviewable
 control and loader units without relaxing any existing rule.
 
+### ADL-004a.7g finite B8 inventory adoption
+
+This separate amendment to the primary VER33 specification and this authoritative backlog adopts
+exactly one proposed `adl-core-support.pif` as the eighth physical file after the canonical B7
+prefix `[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif, adl-int-additive.pif,
+adl-int-multiplicative.pif, adl-order.pif]` and before unpublished L4/L5. It imports all seven
+predecessor digests in order and preserves their bytes. This is one finite companion, not a
+one-helper-per-file policy. The standalone manifest VER33i specifies the inventory contract and
+combined acceptance; this dual-document amendment is the adoption.
+
+The inventory has exactly six interleaved groups and 21 declarations, each definition immediately
+followed by its universal immediate equations:
+
+1. `Adl.Option.isSome` (Definition), `Adl.Option.isSome_none` and
+   `Adl.Option.isSome_some` (Theorems).
+2. `Adl.Bool.beq` (Definition), `Adl.Bool.beq_false_left` and
+   `Adl.Bool.beq_true_left` (Theorems).
+3. `Adl.foldRange` (Definition), `Adl.foldRange_zero` and
+   `Adl.foldRange_succ` (Theorems).
+4. `Adl.Option.beqBy` (Definition), `Adl.Option.beqBy_none_none`,
+   `Adl.Option.beqBy_none_some`, `Adl.Option.beqBy_some_none` and
+   `Adl.Option.beqBy_some_some` (Theorems).
+5. `Adl.Result.beqBy` (Definition), `Adl.Result.beqBy_ok_ok`,
+   `Adl.Result.beqBy_ok_err`, `Adl.Result.beqBy_err_ok` and
+   `Adl.Result.beqBy_err_err` (Theorems).
+6. `Adl.Prod.beqBy` (Definition) and `Adl.Prod.beqBy_mk_mk` (Theorem).
+
+The exact reviewed member contracts remain unchanged: Option `isSome`
+(`530c13486b9dab6c29a7bd3eaf01a56f1ed7f318`); Bool `beq`
+(`1eb7b6a4b88f765d56cead0efe12346fd86f8eb9`, clarified by
+`15d667f10a71e6ff141cc0fdfff625ee8e03233c`); `foldRange`
+(`276f77389ab3478d78b652f0ce71a64b23c93c63`); Option `beqBy`
+(`9b2bc98f8acd59d10117da2b181c5c0b94803469`); Result `beqBy`
+(`4957cf0b19898a5802ca0148c5c01efbdb214ece`); and Prod `beqBy`
+(`84d64b4d731ce766173f199e0cba841541558223`).
+
+Implementation still requires three separate approvals in VER33i §5: all six member leaves and
+their tests, the standalone manifest, and this dual-document inventory adoption. After those
+prerequisites, local candidate generation and staging needed for VER33i §4 checks is permitted.
+Stable publication requires B7 on main, fresh exact-prefix checks and complete VER33i §4
+acceptance; no fixture, API, CLI, route, pin, allow-list entry, Claim, signature, reflection or
+equivalence result is supplied or admitted by this adoption. It does not claim G4, ADL-003a,
+ADL-004a or ADL-008a completion.
+
 ## M0. Spec and decisions
 
 | Priority / ID | Work | Prerequisite and acceptance |
@@ -275,7 +320,8 @@ control and loader units without relaxing any existing rule.
 | P1 / ADL-004a.5a | **Specification only; no arithmetic code before this lands** | Specify VER04/VER04d's exact Int/Nat arithmetic mapping and all universally quantified constructor equations in VER33 5.4 and 5.10. Every Nat operand is widened with `Int.ofNat`; all `+`, `-`, `*`, and unary `-` combinations return Int. Define signed natural difference `Adl.Int.subNatNat`, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, and internal `Adl.Nat.mul`/`Adl.Int.mul`. Pin the finite append order: the future additive file after `[prelude, core, Nat, Int]`, then the future multiplicative file after that; preserve old bytes and do not add pins/signatures here. This is a specification of planned work only; the earlier `.4a` implementation is not on current `main`. |
 | P1 / ADL-004a.5b | **Stage A1: test-only signed difference and negation; no stable partial PIF** | After `.5a` and review of exact B4, add `subNatNat`/`neg` and seven equations in the private writer module under `cfg(test)`. Independently check types; reader/kernel/printer, empty footprints, B4-plus-candidate ProofSide aliases, `D 0 0`, `D 1 2`, `neg P 0`, and a genuine `D` TypeMismatch forgery. No production API or intermediate PIF. Acceptance: [VER33q §2](../VER33q-adl-int-additive-publication.md). |
 | P1 / ADL-004a.5c | **Stage A2 generator, followed by separate atomic Stage B publication** | After A1, enable the same module in production and expose only `generate_int_additive`; complete `add`/`sub`, all 16 declaration kinds/order and 12 independent equation types, B5 reader/printer/footprints/ground probes, D+add TypeMismatch forgeries, and the exact SHA-256 KAT. No fixture or CLI in A2. Stage B alone adds the 258-line fixture, exact four-path CLI, and fifth Go input route; rerun against landed exact B4. No partial file, role pin, signature, ADL-008a law, or G4 claim. Acceptance: [VER33q §§3–4](../VER33q-adl-int-additive-publication.md). |
-| P1 / ADL-004a.5d | **Finish and freeze the multiplicative file** | After `.5c`, define `Adl.Nat.mul` by the specified recursion using `Pif.Nat.add`, then `Adl.Int.mul` with all signed constructor equations; check each universal statement independently and emit one `adl-int-multiplicative.pif` importing all five preceding files in order. Split preparation before publishing if this exceeds one PR-sized slice. This closes only the definitions and immediate equations, not the algebraic laws deferred to ADL-008a or G4. |
+| P1 / ADL-004a.5d.1 | **Complete in-memory multiplicative producer; spec-first under VER33r** | After review of VER33r, local prep may use the reviewed B5 candidate. Publish only after `.5c` is on main and exact five-file checks repeat. Expose exactly `pub fn generate_int_multiplicative(prefix: &[&[u8]]) -> Result<String, LayerInputError>`; validate prefix/error precedence before writer creation or hashing. Emit no partial fixture or CLI route. Independently check the two definition signatures, six equation types, 8-declaration inventory, 8 theorem probes, empty footprints, ground cases, false-equation `TypeMismatch`, reader and byte KAT. | reviewed VER33r; local prep may precede `.5c` merge; publish after `.5c` and exact B5 refresh |
+| P1 / ADL-004a.5d.2 | **Atomic multiplicative fixture and CLI route; no partial artifact** | After `.5d.1` review, local prep may check the complete fixture against B5. Publish only after `.5d.1` is on main and exact B5/B6 checks repeat. Add the single 175-line/3,487-byte B6 artifact with the specified SHA-256, exact five-file CLI mode and real-binary arity/path controls, plus the sixth literal Go ADL-PIF route with selection/filter/missing/fallback/Kiln/lookalike checks. Preserve all B5 files byte-for-byte; no pins, signatures, or algebra/G4 claim. | local prep after `.5d.1` review; publish after `.5d.1` main and exact refresh |
 | P2 / ADL-004b | **Layer `adl.list`**, appended (never an edit of `adl.core`), with lemmas | after ADL-004a |
 
 ## M2. Elaborator and the evidence for its meaning (A2)
