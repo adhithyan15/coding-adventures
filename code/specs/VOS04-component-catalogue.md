@@ -931,6 +931,105 @@ before the child command starts. A valid but absent or wrong-module target fails
 control after the command runs. The rest of the existing pass rules (exit status,
 single plan, no bailout and complete in-order point sequence) still apply.
 
+**Exact prebuilt supervision (VOS-D174; first slice).** For `vos-sched-fp-bitmap`
+only, both BUILD variants run the existing `ghost` full positive invocation once,
+then its 17 generated controls serially against the exact test executable Cargo
+launched. The positive run and all controls occupy the same single BUILD command
+line and existing 90-minute timer. There is no `--no-run`, second build, extra
+build timer, or extension of the existing 1200-second negative-control timeout.
+The normal Linux coverage line remains outside this orchestration and
+`check-component` remains the final BUILD line.
+
+The positive Cargo invocation emits machine-readable JSON and configures one
+allowlisted, positive-only Cargo target runner for the active `rustc -vV` host
+triple. It must use Cargo's default host target: no `--target`, `CARGO_BUILD_TARGET`,
+or Cargo `build.target` override is permitted. The exact runner config and
+executable command are part of the invocation receipt. The runner records the
+actual executable path and argv, cwd, and approved child environment; it clears
+inherited child variables except for the fixed allowlist, captures stdout/TAP
+and stderr separately, and forwards the child's exact exit status. It never
+starts Cargo or uses shell interpolation. Cross-target builds, unapproved
+runners/wrappers, and ambiguous executable selection are refused.
+
+The test runner pauses before launching the positive child until the
+orchestrator has parsed and accepted its matching `compiler-artifact` record and
+issued a one-use nonce permit. The artifact event must match package ID and
+manifest, integration-test target `warrant_evidence`, `kind=["test"]`,
+`crate_types=["bin"]`, `test=true`, and `src_path=tests/warrant_evidence.rs`.
+The event must report `opt_level="3"`, `debuginfo=2`,
+`debug_assertions=true`, `overflow_checks=true`, `test=true`, and `features=["ghost"]`;
+record its `fresh` boolean and accept either value only from this successful
+current invocation. The checked source/config inventory must also confirm the
+declared test target has `harness=false`. The Cargo event does not supply the
+native host triple, named profile, file size, or content digest: record the
+first two as invocation facts and measure the latter two locally. Exactly one
+matching artifact event, one successful `build-finished` event, and one runner
+invocation are allowed.
+
+The private nonce-bound receipt contains the exact invocation and artifact
+event, approved environment, source/config inventory digest and its file/byte
+counts, and positive-manifest identity. It is run-scoped and no larger than
+64 KiB. The executable is checked as a regular, non-symlink/non-reparse file
+contained beneath the resolved target directory, with every existing parent
+component checked without following links. Verify length and SHA-256 after the
+artifact event and immediately before and after the positive run and each
+negative dispatch. The source/config inventory covers the Warrant spec, raw
+bindings, generated harness, test shim, Rust source, Cargo manifest/config and
+other pinned component inputs; it excludes the expected output manifest,
+build output, receipt and temporary captures. Inventory drift refuses all
+subsequent controls. These static path and digest checks do not claim race-free
+loader behavior or compiler authenticity.
+
+Immediately before the positive run, preserve the existing safe
+`clear-evidence .` command and require `evidence/test-manifest.json` to be
+absent. After full successful Cargo and runner completion, require a newly
+present regular non-link manifest with schema `warrant-test-evidence-v1`, module
+`vos_sched_fp_bitmap`, current Warrant path/version/spec and source hashes,
+expected evidence seed, exactly the current 73 positive-suite rows and IDs, all
+passing and exactly matching the complete positive TAP plan and points. The
+manifest has no completion marker or timestamp; freshness is established by
+absence after safe clear and the newly written, fully validated content. Retain
+its bytes and identity through the final `check-component`, which independently
+checks current pins. If Cargo, runner, TAP or manifest validation fails, no
+negative control is dispatched.
+
+Each negative run invokes `warrant_negctl.py --exact-generated` with the
+captured executable directly, package-root cwd, the exact plan fault/filter/
+attack and expected positive registered ID, and `WARRANT_EVIDENCE_OUT` unset.
+No Cargo process or package lock is involved in this interval. A control passes
+only on the exact expected registered failure, a complete valid TAP plan and
+point sequence, no TODO/SKIP/bailout/signal/exception, no child left after
+cleanup, and the normal TF01 exit status 1. `test-bootstrap` uses exit 1 for
+failed outcomes or bailout, exit 2 for invalid arguments or generated-run
+setup, and exit 0 for all-pass; every other status fails. Timeout expiration
+always fails even if the expected TAP point appeared. Process-tree cleanup may
+use a bounded post-deadline grace period but cannot convert an expired run to a
+pass. The unchanged 1200-second deadline includes receipt/source/executable
+verification, launch, wait, TAP/exit checks and cleanup. All positive and
+negative work remains inside the single existing 90-minute BUILD timer.
+
+`--exact-generated` does not change generic `warrant_negctl.py` callers. Before
+whole-stream/list construction or generic-judge handoff, exact mode checks raw
+TAP line length/count, decimal token length and value, declared plan count and
+the complete in-order sequence. It rejects non-ASCII or signed numeric
+spellings, leading zeros, overlong tokens and oversized counts before integer
+conversion, `range`, or expansion. For this pilot, the positive plan is exactly
+73 points, controls may declare at most 73, and decimal values are canonical
+ASCII digits of at most three bytes. The plan is at most 64 KiB/512 rows, the
+17 control IDs are at most 255 ASCII bytes, each JSON record is at most 1 MiB,
+Cargo JSON is at most 64 MiB/65,536 records/depth 64, paths at most 16 KiB,
+Windows child environment blocks at most 32,767 UTF-16 code units including
+entry terminators and the final NUL, the executable at most 512 MiB, source
+inventory at most 4,096 files/128 MiB, TAP lines at most 1 MiB and 65,536
+lines per stream, and each captured stream at most 64 MiB. Exceeding any cap
+fails before controls run.
+
+A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
+runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
+only; it is not VOS target evidence or Windows runtime validation. The generic
+legacy TAP numeric-parsing risk is separate VOS-D177; D174 changes no generic
+mode semantics.
+
 **The sabotage plan** `warrant/sabotage.plan`: one entry per line,
 `<tier>/<name> <fault> [attack=<op>]`, `#` comments. `<tier>` is `exhaustive` (the
 name must be a claim of the document) or `example` (an example of the document);
