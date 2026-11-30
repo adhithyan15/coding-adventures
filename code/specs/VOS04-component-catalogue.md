@@ -1303,8 +1303,9 @@ or reclassify any existing successor as non-state.
 
 A successor is an **exact natural pair** only when the checked Warrant signature has one state input at parameter
 0, passed by value and resolving exactly to `Impl`, no other state-bearing or `inout` parameter, and a resolved
-return type that is exactly a two-element tuple `(Out, Impl)`: slot 0 is not state-bearing and slot 1 resolves
-exactly to `Impl`. Resolve aliases through the same checked type representation used by Warrant generation. Do not
+return type that is exactly a two-element tuple `(Out, Impl)`: slot 0 is not itself a tuple and is not
+state-bearing, and slot 1 resolves exactly to `Impl`. Resolve aliases through the same checked type representation
+used by Warrant generation. Do not
 infer this shape from an operation name, a suffix such as `_out`/`_img`, a binding spelling alone, a Rust source
 scan, or the fact that a return type merely contains `Impl`. A wrapper, nested tuple, tuple of another arity,
 state in slot 0, multiple state inputs, `inout`, or unresolved type is not an exact natural pair. If such an
@@ -1314,7 +1315,10 @@ closed; it cannot borrow the natural-pair fault.
 The existing `build` cone and last-numeric-field requirements apply to both classes. For a legacy successor, the
 binding must continue to list `field-flip-last`. For an exact natural pair, the binding for that same operation
 must list `tuple1-field-flip-last`, and the evidence generator's existing D021a fault-eligibility check must accept
-the actual checked `(Out, Impl)` output. One fault is not a substitute for the other: CC11 does not accept
+the actual checked `(Out, Impl)` output. CC11 must use that same eligibility predicate rather than infer
+eligibility from the natural-pair signature: slot 1 must be a one-constructor record with at least two numeric
+fields, as required by D021a's tuple-slot-last mutation. A natural-pair operation whose output does not satisfy
+that predicate is ineligible and cannot fall back to the legacy fault. One fault is not a substitute for the other: CC11 does not accept
 `field-flip-last OR tuple1-field-flip-last`, and the existing legacy obligation is not weakened to accommodate a
 tuple return.
 
