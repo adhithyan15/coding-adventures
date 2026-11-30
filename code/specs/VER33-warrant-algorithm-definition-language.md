@@ -716,6 +716,12 @@ the kernel, not only by review.
 | `forall x: T \| p. q` (claims) | `∀ x : ⟦T⟧, Eq Bool ⟦p⟧ true → Eq Bool ⟦q⟧ true` |
 | `exists x: T \| p. q` (claims) | `Exists (fun x => And (Eq Bool ⟦p⟧ true) (Eq Bool ⟦q⟧ true))` |
 
+The complete Nat and Int comparison helper inventory, local preparation, independent checks, and
+later single-file publication contract are specified in
+[VER33t §1–7](VER33t-adl-order-publication.md). That contract adds only the finite comparison
+definitions and their immediate equations; it does not establish order laws, G4, or release
+evidence.
+
 For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
 when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
 when both source operands are `Nat`. Thus unary negation, addition, subtraction and multiplication
@@ -760,6 +766,9 @@ the equality at the result type (`Int` for `D`, `neg`, `add`, `sub`, and `Int.mu
 is fixed above. The signed-difference equations use no Nat comparison or truncated subtraction.
 These constructor equations do not discharge the additional algebraic laws deferred to
 ADL-008a, including commutativity/associativity of addition and `sub a a = 0`.
+The `.5b` preparation, `.5c` in-memory generator, and later atomic B5 fixture publication are
+staged in [VER33q](VER33q-adl-int-additive-publication.md); none adds those deferred laws,
+G4, a role pin, or a signature.
 
 **Pattern compilation (finding 21).** Warrant matching is **first-match** (VER04j 4.5), with
 `_` wildcards in v1. The K0 elaborator accepts only **flat** matches: each arm a single
