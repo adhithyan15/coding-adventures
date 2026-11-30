@@ -542,42 +542,76 @@ mod tests {
         assert!(error.to_string().contains("drive-relative"), "{error}");
     }
 
+    const MKLINK_JUNCTION_COMMAND: &str = concat!(
+        "\"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\"",
+        "\""
+    );
+
+    #[test]
+    fn mklink_command_keeps_the_s_command_envelope_and_target_quotes() {
+        let bytes = MKLINK_JUNCTION_COMMAND.as_bytes();
+        assert!(bytes.starts_with(b"\""));
+        assert!(bytes.ends_with(b"\"\""));
+        assert_eq!(
+            &bytes[1..bytes.len() - 1],
+            b"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\""
+        );
+    }
+
     #[cfg(windows)]
-    fn cmd_path(path: &Path) -> PathBuf {
-        let Some(text) = path.to_str() else {
-            return path.to_path_buf();
-        };
-        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{rest}"));
-        }
-        if let Some(rest) = text.strip_prefix(r"\\?\") {
+    fn cmd_path(path: &Path) -> Result<PathBuf, &'static str> {
+        let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
+        let normalized = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{rest}")
+        } else if let Some(rest) = text.strip_prefix(r"\\?\") {
             let bytes = rest.as_bytes();
             if bytes.len() >= 3
                 && bytes[0].is_ascii_alphabetic()
                 && bytes[1] == b':'
                 && bytes[2] == b'\\'
             {
-                return PathBuf::from(rest);
+                rest.to_string()
+            } else {
+                return Err("unexpected Windows namespace for cmd");
             }
+        } else {
+            if text.starts_with(r"\\.\") || text.starts_with(r"\??\") {
+                return Err("unexpected Windows namespace for cmd");
+            }
+            text.to_string()
+        };
+        if normalized.contains('"') || normalized.chars().any(char::is_control) {
+            return Err("cmd path contains a quote or control character");
         }
-        path.to_path_buf()
+        let bytes = normalized.as_bytes();
+        let drive_rooted = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\';
+        let unc_rooted = normalized.starts_with(r"\\")
+            && !normalized.starts_with(r"\\?\")
+            && !normalized.starts_with(r"\\.\");
+        if !drive_rooted && !unc_rooted {
+            return Err("cmd path is not a drive-rooted or UNC path");
+        }
+        Ok(PathBuf::from(normalized))
     }
 
     #[cfg(windows)]
     #[test]
     fn cmd_path_strips_only_recognized_verbatim_drive_and_unc_roots() {
         assert_eq!(
-            cmd_path(Path::new(r"\\?\C:\temp\evidence")),
+            cmd_path(Path::new(r"\\?\C:\temp\evidence")).unwrap(),
             PathBuf::from(r"C:\temp\evidence")
         );
         assert_eq!(
-            cmd_path(Path::new(r"\\?\UNC\server\share\evidence")),
+            cmd_path(Path::new(r"\\?\UNC\server\share\evidence")).unwrap(),
             PathBuf::from(r"\\server\share\evidence")
         );
-        assert_eq!(
-            cmd_path(Path::new(r"\\.\PhysicalDrive0")),
-            PathBuf::from(r"\\.\PhysicalDrive0")
-        );
+        assert!(cmd_path(Path::new(r"\\.\PhysicalDrive0")).is_err());
+        assert!(cmd_path(Path::new(r"\\?\GLOBALROOT\Device")).is_err());
+        assert!(cmd_path(Path::new(r#"C:\bad"quote"#)).is_err());
+        assert!(cmd_path(Path::new("C:\\bad\npath")).is_err());
     }
 
     #[test]
@@ -763,26 +797,44 @@ mod tests {
     fn a_windows_junction_parent_is_refused_by_write_remove_and_read_validation() {
         use std::process::Command;
 
-        let dir = trusted_temp_dir().join(format!("tb-manifest-junction-{}", std::process::id()));
+        let dir = trusted_temp_dir().join(format!(
+            "tb manifest & ! %VOS_JUNCTION_LINK% junction-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         let outside = dir.join("outside");
         std::fs::create_dir_all(&outside).unwrap();
         let victim = outside.join("test-manifest.json");
         std::fs::write(&victim, "precious").unwrap();
         let junction = dir.join("evidence");
-        let command = format!(
-            "mklink /J \"{}\" \"{}\"",
-            cmd_path(&junction).display(),
-            cmd_path(&outside).display()
-        );
-        let status = Command::new("cmd").args(["/C", &command]).status().unwrap();
+        use std::os::windows::process::CommandExt as _;
+        let link = cmd_path(&junction).unwrap();
+        let target = cmd_path(&outside).unwrap();
+        let output = Command::new("cmd")
+            .args(["/D", "/V:OFF", "/S", "/C"])
+            .env("VOS_JUNCTION_LINK", link.as_os_str())
+            .env("VOS_JUNCTION_TARGET", target.as_os_str())
+            .raw_arg(MKLINK_JUNCTION_COMMAND)
+            .output()
+            .unwrap();
         assert!(
-            status.success(),
-            "mklink /J failed for {}",
-            junction.display()
+            output.status.success(),
+            "mklink /J failed for {:?} -> {:?}: status={:?}, stdout={}, stderr={}",
+            link,
+            target,
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let junction_metadata = std::fs::symlink_metadata(&junction).unwrap();
+        assert!(
+            is_link_or_reparse(&junction_metadata),
+            "mklink did not create a reparse-point parent: {:?}",
+            junction_metadata
         );
         let path = junction.join("test-manifest.json");
 
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "precious");
         assert!(write(&path, &Json::obj([("k", Json::Num(2))])).is_err());
         assert!(remove_if_present(&path).is_err());
         assert!(validate_regular_file(&path).is_err());
