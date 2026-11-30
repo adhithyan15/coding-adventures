@@ -1,0 +1,13 @@
+package d202a_fuzz
+revision 0.0.0
+spec code/packages/rust/warrant-grammar/tests/fixtures/d202a_fuzz.warrant
+output code/packages/rust/warrant-grammar/tests/generated/d202a_fuzz_evidence.rs
+seed 0xD202A001
+property_cases 16
+fuzz_iterations 16
+negctl_fuzz_iterations 16
+exhaustive_budget 400000
+struct Outcome path=d202a_fuzz::Outcome fields=ok:bool,tag:u64
+op echo export=echo args=bool ret=Outcome faults=bool-field-flip
+op same_u64 export=same_u64 args=u64,u64 ret=Outcome faults=bool-field-flip
+op never export=never args=bool ret=Outcome faults=bool-field-flip

@@ -1,0 +1,29 @@
+warrant d202a_fuzz v1
+  record Outcome(ok: Bool, tag: U64)
+
+  op echo(value: Bool) -> Outcome
+  op same_u64(a: U64, b: U64) -> Outcome
+  op never(value: Bool) -> Outcome
+
+  labels echo:
+    value public
+  labels same_u64:
+    a public
+    b public
+  labels never:
+    value public
+
+  model echo_model(value: Bool) -> Outcome = Outcome(value, 0u64)
+  model same_u64_model(a: U64, b: U64) -> Outcome = Outcome(a == b, 0u64)
+  model never_model(value: Bool) -> Outcome = Outcome(value, 0u64)
+
+  claim zero_echo:
+    forall value: Bool | value == true and value == false. echo(value) == echo_model(value)
+  claim echo_is_identity:
+    forall value: Bool. echo(value) == echo_model(value)
+  claim zero_same:
+    forall a: U64, b: U64 | a == 7u64 and a == 8u64. same_u64(a, b) == same_u64_model(a, b)
+  claim same_u64_agrees:
+    forall a: U64, b: U64. same_u64(a, b) == same_u64_model(a, b)
+  claim zero_only:
+    forall value: Bool | value == true and value == false. never(value) == never_model(value)
