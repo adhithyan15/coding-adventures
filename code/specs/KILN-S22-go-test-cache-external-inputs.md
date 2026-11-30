@@ -1,6 +1,6 @@
 # KILN-S22: Verify external Go test-cache inputs
 
-**Status:** Accepted; correctness witness passed; implementation pending review.
+**Status:** Implemented; focused local checks passed; hosted platform validation pending.
 
 ## Existing command and test
 
