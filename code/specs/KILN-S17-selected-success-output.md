@@ -1,6 +1,6 @@
 # KILN-S17: Selected Successful Package Output
 
-**Status:** Proposed, measurement only. No runtime change is authorized until this specification is reviewed.
+**Status:** Implemented; hosted validation pending. Measurement only.
 
 ## Motivation and evidence
 

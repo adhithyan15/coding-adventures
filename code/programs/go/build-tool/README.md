@@ -251,6 +251,9 @@ This produces a single static binary with no runtime dependencies.
 
 # Custom cache file location
 ./build-tool -cache-file /tmp/my-cache.json
+
+# Print captured output after the report when this exact package builds
+./build-tool -show-success-output go/programs/build-tool
 ```
 
 On Windows, use the compiled `.exe`:
@@ -283,6 +286,7 @@ On Windows, use the compiled `.exe`:
 | `-exec-wrapper` | (none) | JSON array of strings: a prefix for every BUILD step, run as `wrapper... sh -c <line>`. The wrapper (not the BUILD) gets `KILN_ACTION`, `KILN_STEP`, `KILN_STEP_COUNT`. Incompatible with `-clippy` and `-prune-leaf-targets` |
 | `-command-timeout` | `90m` | Kill any single BUILD command that runs longer than this (Go duration such as `45m`; `0` disables; negative is an error). See [Command timeout](#command-timeout) |
 | `-emit-results` | (none) | After the run, write the `kiln-legacy-results/1` record (status and step counts per package) to this path |
+| `-show-success-output` | (none) | Print captured stdout and stderr for one exact package after the report, only when it built successfully |
 
 ### Command timeout
 
