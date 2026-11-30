@@ -2546,16 +2546,21 @@ fn drop_state_update_applies(checked_op: Option<&CheckedOp>) -> bool {
         (CheckedType::Tuple(cs), Some((_, first))) if cs.len() == 2 && first == &cs[1]))
 }
 
-fn composite_adapter<'a>(
-    op: &OpDecl<'a>,
-    checked_op: Option<&CheckedOp>,
-    env: &TyEnv<'a>,
+struct CompositeTypeContext<'file, 'context> {
+    env: &'context TyEnv<'file>,
+    checked_op: Option<&'context CheckedOp>,
+}
+
+fn composite_adapter<'file, 'context>(
+    op: &OpDecl<'file>,
+    types: CompositeTypeContext<'file, 'context>,
     export: &str,
     err_case: Option<&str>,
     faults: &[String],
     options: &EvidenceOptions,
     limit: Option<usize>,
 ) -> Result<String, CodegenError> {
+    let CompositeTypeContext { env, checked_op } = types;
     let n = op.name;
     let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
     // A `fresh` result is satisfied by construction here: a host `Vec<u8>` or
@@ -4166,8 +4171,10 @@ fn generate_evidence_harness_with_tables_checked(
             }
             adapters.push_str(&composite_adapter(
                 op,
-                checked.and_then(|module| module.operations.get(op.name)),
-                &env,
+                CompositeTypeContext {
+                    checked_op: checked.and_then(|module| module.operations.get(op.name)),
+                    env: &env,
+                },
                 export,
                 err_case,
                 &binding.negative_controls,
