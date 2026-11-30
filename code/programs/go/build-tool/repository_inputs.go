@@ -193,6 +193,9 @@ var (
 	goRiscvDmemReadyPackagePaths    = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
 	goRiscvDmemReadyFixturePaths    = goRiscvDmemReadyPackagePaths
 	rustRiscvDmemReadyPaths         = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
+	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
+	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
+	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -778,6 +781,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isGoRiscvDmemReadyFixtureInput,
 		paths:   goRiscvDmemReadyFixturePaths,
 	},
+	// D07: the Go topology adapter reads only the canonical input; the package
+	// BUILD invokes this fixture-side adapter directly from its package root.
+	{
+		name: "go/riscv-simulator", language: "go",
+		inputs:  "the canonical RV32I topology input and Go fixture adapter",
+		matches: isGoRiscvTopologyFixtureInput,
+		paths:   goRiscvTopologyFixturePaths,
+	},
 	// HOS03d: the native Go semantic simulator replays both canonical OS
 	// profiles through its external fixture verifier.
 	{
@@ -1106,6 +1117,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/rank-statistics",
 		language: "python",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "typescript/rank-statistics",
+		language: "typescript",
 		inputs:   "the shared paired microbenchmark results fixture",
 		matches:  isMicrobenchmarkPairsFixture,
 		paths:    []string{microbenchmarkPairsFixturePath},
@@ -2559,6 +2577,15 @@ func isGoGMNAABatchMonitorFixtureInput(changed string) bool {
 	return changed == gmnaaBatchFixturePath || changed == gmnaaGoReplayPath
 }
 
+func isGoRiscvTopologyFixtureInput(changed string) bool {
+	for _, path := range goRiscvTopologyFixturePaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
@@ -2568,7 +2595,8 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
-		return append(inputs, goRiscvDmemReadyPackagePaths...)
+		inputs = append(inputs, goRiscvDmemReadyPackagePaths...)
+		return append(inputs, goRiscvTopologyFixturePaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
@@ -2700,7 +2728,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{dartPbtV1CasesPath}
 	case "dart/fuzz":
 		return []string{dartFuzzV1CasesPath}
-	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics":
+	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics", "typescript/rank-statistics":
 		return []string{microbenchmarkPairsFixturePath}
 	case "rust/game-clock":
 		return gameClockInputPaths
