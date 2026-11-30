@@ -42,7 +42,10 @@ use std::path::{Path, PathBuf};
 
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
-use coding_adventures_warrant_grammar::codegen::{extract_claim_cases, find_operation_in_expr};
+use coding_adventures_warrant_grammar::checker::check_warrant;
+use coding_adventures_warrant_grammar::codegen::{
+    classify_claims, find_operation_in_expr, ClaimKind,
+};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
     parse_document, Declaration, ParserLimits, WarrantFile,
@@ -213,6 +216,10 @@ pub struct SpecFacts {
     pub sha256: String,
     /// (claim name, operation) in document order.
     pub claims: Vec<(String, String)>,
+    /// Complete source-derived applied-operation set for each subject claim.
+    pub claim_operations: Vec<(String, Vec<String>)>,
+    /// Model-only claims, separate from subject evidence and strength.
+    pub model_lemmas: Vec<String>,
     pub examples: Vec<(String, String)>,
     /// Operations in document order with their evidence obligations.
     pub ops: Vec<OpFacts>,
@@ -393,6 +400,7 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
         .map_err(|e| EvidenceError(format!("spec layout: {e:?}")))?;
     let file: WarrantFile<'_> = parse_document(&layout, &doc, ParserLimits::default())
         .map_err(|e| EvidenceError(format!("spec parse: {e:?}")))?;
+    check_warrant(&file).map_err(|e| EvidenceError(format!("spec typecheck: {e:?}")))?;
     let mut facts = SpecFacts {
         module: file.name.to_string(),
         sha256: sha256_hex(&source),
@@ -407,8 +415,19 @@ fn load_spec(path: &Path) -> Result<SpecFacts, EvidenceError> {
         })
         .collect();
     let names_set: std::collections::HashSet<&str> = op_names.iter().copied().collect();
-    for c in extract_claim_cases(&file).map_err(|e| EvidenceError(format!("spec claims: {e}")))? {
-        facts.claims.push((c.id.to_string(), c.op_name));
+    for c in classify_claims(&file).map_err(|e| EvidenceError(format!("spec claims: {e}")))? {
+        match c.kind {
+            ClaimKind::Subject => {
+                let primary = c.primary_op.ok_or_else(|| {
+                    EvidenceError(format!("subject claim `{}` has no applied operation", c.id))
+                })?;
+                facts.claims.push((c.id.to_string(), primary));
+                facts
+                    .claim_operations
+                    .push((c.id.to_string(), c.operations));
+            }
+            ClaimKind::Lemma => facts.model_lemmas.push(c.id.to_string()),
+        }
     }
     for d in &file.declarations {
         match d {
@@ -1633,6 +1652,9 @@ impl Evidence {
     /// Names of the operations the Warrant document states claims about: the
     /// ones whose exhaustive, property and fuzz evidence is *required*.
     fn claimed_ops(&self) -> BTreeSet<&str> {
+        // Strength remains attached to the canonical primary attribution.
+        // The complete applied-call set is retained for controls; per-call
+        // attempt accounting belongs to the later D005b monitor contract.
         self.spec.claims.iter().map(|(_, op)| op.as_str()).collect()
     }
 
@@ -2130,14 +2152,73 @@ pub fn verify_evidence(
     }
 
     // 3. Coverage: everything the Warrant document declares has evidence.
+    let mut expected_test_ids = BTreeSet::new();
     for (name, op) in &ev.spec.claims {
         for kind in ["exhaustive", "property", "fuzz"] {
             let id = format!("warrant/{}/{kind}/{name}", ev.spec.module);
-            if !ev.tests.iter().any(|t| t.id == id) {
+            expected_test_ids.insert(id.clone());
+            let Some(entry) = ev.tests.iter().find(|t| t.id == id) else {
                 return Err(E::UncoveredClaim(format!(
                     "claim `{name}` (op {op}) has no {kind} entry"
                 )));
+            };
+            if entry.kind != kind || entry.claim != *name || entry.op != *op {
+                return Err(E::EvidenceMismatch(format!(
+                    "test entry `{id}` must have kind `{kind}`, claim `{name}`, and op `{op}`"
+                )));
             }
+        }
+    }
+    for name in &ev.spec.model_lemmas {
+        let id = format!("warrant/{}/lemma/{name}", ev.spec.module);
+        expected_test_ids.insert(id.clone());
+        let Some(entry) = ev.tests.iter().find(|t| t.id == id) else {
+            return Err(E::UncoveredClaim(format!(
+                "model lemma `{name}` has no lemma entry"
+            )));
+        };
+        if entry.kind != "lemma" || entry.claim != *name || !entry.op.is_empty() {
+            return Err(E::EvidenceMismatch(format!(
+                "model lemma entry `{id}` must have kind `lemma`, claim `{name}`, and an empty op"
+            )));
+        }
+    }
+    for op in ev.spec.ops.iter().filter(|op| op.has_output_bound) {
+        let name = format!("{}/output-bound", op.name);
+        for kind in ["exhaustive", "property", "fuzz"] {
+            let id = format!("warrant/{}/{kind}/{name}", ev.spec.module);
+            expected_test_ids.insert(id.clone());
+            let Some(entry) = ev.tests.iter().find(|t| t.id == id) else {
+                return Err(E::UncoveredClaim(format!(
+                    "output-bound claim `{name}` (op {}) has no {kind} entry",
+                    op.name
+                )));
+            };
+            if entry.kind != kind || entry.claim != name || entry.op != op.name {
+                return Err(E::EvidenceMismatch(format!(
+                    "output-bound entry `{id}` must have kind `{kind}`, claim `{name}`, and op `{}`",
+                    op.name
+                )));
+            }
+        }
+    }
+    for entry in &ev.tests {
+        if entry.kind == "lemma" && !expected_test_ids.contains(&entry.id) {
+            return Err(E::EvidenceMismatch(format!(
+                "test manifest contains undeclared model lemma entry `{}`",
+                entry.id
+            )));
+        }
+        if ["exhaustive", "property", "fuzz"].iter().any(|kind| {
+            entry
+                .id
+                .starts_with(&format!("warrant/{}/{kind}/", ev.spec.module))
+        }) && !expected_test_ids.contains(&entry.id)
+        {
+            return Err(E::EvidenceMismatch(format!(
+                "test manifest contains undeclared subject-suite entry `{}`",
+                entry.id
+            )));
         }
     }
     for (name, _) in &ev.spec.examples {
@@ -2325,6 +2406,26 @@ pub fn verify_evidence(
             report.claims.len(),
             derived.len()
         )));
+    }
+    let expected_lemmas: Vec<crate::report::ModelLemmaEvidence> = ev
+        .spec
+        .model_lemmas
+        .iter()
+        .map(|name| {
+            let id = format!("warrant/{}/lemma/{name}", ev.spec.module);
+            let entry = ev.tests.iter().find(|t| t.id == id);
+            crate::report::ModelLemmaEvidence {
+                id,
+                name: name.clone(),
+                cases: entry.map_or(0, |test| test.cases),
+                verdict: entry.map_or_else(|| "missing".into(), |test| test.verdict.clone()),
+            }
+        })
+        .collect();
+    if report.model_lemmas != expected_lemmas {
+        return Err(E::EvidenceMismatch(
+            "model_lemmas do not match the source-derived lemma manifest entries".into(),
+        ));
     }
     // 6. Weakness rows that rest on a proof kind are re-derived against every
     //    obligation of that kind, live or not.  A report whose CWE-400 row
