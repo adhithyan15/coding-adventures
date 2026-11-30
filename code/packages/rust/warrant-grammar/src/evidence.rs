@@ -32,21 +32,21 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::binding::{
-    is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
-    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
+    BindingManifest, EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm,
+    MAX_EXPORT_SEGMENTS, is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec,
 };
 use crate::checker::{
     CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
 };
 use crate::codegen::{
-    classify_claims, find_all_operations_in_expr, find_operation_in_expr, hex_decode, ClaimKind,
-    CodegenError, CodegenErrorKind, DiagnosticCode,
+    ClaimKind, CodegenError, CodegenErrorKind, DiagnosticCode, classify_claims,
+    find_all_operations_in_expr, find_operation_in_expr, hex_decode,
 };
-use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
+use crate::driver::{NEEDY_FAULTS, validate_driver_consistency, validate_driver_record_strings};
 use crate::fixed::{self, FixedTy};
 use crate::parser::{
-    valid_table_path, BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter,
-    Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile, Width,
+    BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter, Pattern, ProjKey,
+    TypeExpr, UnaryOp, Version, WarrantFile, Width, valid_table_path,
 };
 use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
@@ -1538,22 +1538,42 @@ fn fault_block(used: &BTreeSet<String>) -> String {
 /// features `v0` and `v1`, so a v0 document's output is the v0 text unchanged.
 fn expand_prelude(faults: &str, features: &BTreeSet<&str>) -> String {
     let mut out = String::new();
-    let mut stack: Vec<bool> = Vec::new();
+    let mut stack: Vec<(bool, bool)> = Vec::new();
+    let mut skip_empty_after_disabled_state_roles = false;
     for line in PRELUDE.lines() {
         if let Some(f) = line.strip_prefix("//@if ") {
-            let outer = stack.last().copied().unwrap_or(true);
-            stack.push(outer && features.contains(f.trim()));
+            let outer = stack.last().map(|(active, _)| *active).unwrap_or(true);
+            let enabled = outer && features.contains(f.trim());
+            stack.push((enabled, f.trim() == "state_roles" && !enabled));
             continue;
         }
         if line == "//@endif" {
-            stack.pop();
+            if stack
+                .pop()
+                .is_some_and(|(_, disabled_state_roles)| disabled_state_roles)
+            {
+                skip_empty_after_disabled_state_roles = true;
+            }
             continue;
         }
-        if !stack.last().copied().unwrap_or(true) {
+        if !stack.last().map(|(active, _)| *active).unwrap_or(true) {
             continue;
         }
+        if skip_empty_after_disabled_state_roles && line.is_empty() && out.ends_with("\n\n") {
+            skip_empty_after_disabled_state_roles = false;
+            continue;
+        }
+        skip_empty_after_disabled_state_roles = false;
         if line == "//@@FAULTS@@" {
             out.push_str(faults);
+        } else if line.contains("//@@STATE_ROLE_PUBLICATION_GUARD@@") {
+            let guard = if features.contains("state_roles") {
+                "\n        && publication.source_sha256.len() == 64\n        && publication.source_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())\n        && STATE_ROLE_BINDINGS_SHA256.len() == 64\n        && STATE_ROLE_BINDINGS_SHA256.bytes().all(|byte| byte.is_ascii_hexdigit());"
+            } else {
+                ";"
+            };
+            out.push_str(&line.replace("//@@STATE_ROLE_PUBLICATION_GUARD@@", guard));
+            out.push('\n');
         } else {
             out.push_str(line);
             out.push('\n');
@@ -3583,9 +3603,6 @@ pub fn compile_rust_evidence_harness_with_source_context(
     tables: &TableSet<'_>,
     context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
 ) -> Result<String, CodegenError> {
-    if bindings.state_roles.is_empty() {
-        return compile_rust_evidence_harness_with_tables(file, checked, bindings, options, tables);
-    }
     let matches_bindings = options.package_crate == bindings.manifest.package
         && options.spec_path == bindings.spec
         && options.seed == bindings.seed
@@ -3608,6 +3625,9 @@ pub fn compile_rust_evidence_harness_with_source_context(
         context,
         &options.spec_sha256,
     )?;
+    if plan.roles.is_empty() {
+        return compile_rust_evidence_harness_with_tables(file, checked, bindings, options, tables);
+    }
     validate_bindings(checked, &bindings.manifest).map_err(|e| CodegenError {
         code: DiagnosticCode::W0704,
         kind: CodegenErrorKind::MissingBinding(format!("{:?}", e.kind)),
@@ -4028,6 +4048,9 @@ fn generate_evidence_harness_with_tables_checked(
                         .filter(|role| role.role == crate::binding::StateRole::Step)
                         .and_then(|role| role.closure.as_ref())
                         .and_then(|row| usize::try_from(row.row).ok()),
+                    role_by_op.get(e.op).is_some_and(|role| {
+                        role.role == crate::binding::StateRole::Init && role.init_example.is_some()
+                    }),
                 )?
             } else {
                 inout::post_monitor(o, e, &models, &ops, &errors, &env.ctors, &mut widths)?
@@ -4069,13 +4092,13 @@ fn generate_evidence_harness_with_tables_checked(
                         .as_ref()
                         .is_some_and(|identity| identity.name == ex.name)
                     && all_ops.iter().any(|called| called == &role.op))
-                .then(|| role.op.as_str())
+                .then_some(role.op.as_str())
             });
             let init_scope_begin = init_scope.map_or_else(String::new, |op| {
-                format!("    mixed_begin_init_example({op:?}, {:?});\n", ex.name)
-            });
-            let init_scope_end = init_scope.map_or_else(String::new, |_| {
-                "    mixed_end_init_example();\n".to_string()
+                format!(
+                    "    let _init_example_scope = mixed_begin_init_example({op:?}, {:?});\n",
+                    ex.name
+                )
             });
             let mut cx = Cx {
                 binders: HashSet::new(),
@@ -4088,15 +4111,19 @@ fn generate_evidence_harness_with_tables_checked(
                 ctors: &env.ctors,
             };
             if mixed_monitors {
+                let unroled_post_error = if role_enabled && has_post {
+                    "        Err(p) if p.is::<PostViolation>() => post_failed(p),\n"
+                } else {
+                    ""
+                };
                 // Mixed monitors record soft failures without unwinding, so the
                 // expression can finish and every applicable monitor can run.
                 let _ = write!(
                     body,
-                    "#[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    mixed_reset_case();\n{init_scope_begin}    let result = match catch_unwind(AssertUnwindSafe(|| {}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }};\n{init_scope_end}    result && !mixed_case_failed()\n}}\n\n",
+                    "#[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    mixed_reset_case();\n{init_scope_begin}    let result = match catch_unwind(AssertUnwindSafe(|| {}.truthy())) {{\n        Ok(v) => v,\n{unroled_post_error}        Err(p) => obs_failed(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n",
                     ex.name,
                     emit(&ex.body, &mut cx)?,
                     init_scope_begin = init_scope_begin,
-                    init_scope_end = init_scope_end,
                 );
             } else if obs {
                 // An observed instance that the observer fails is a failed
@@ -4920,7 +4947,7 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 format!("{core}(w, args, fault)")
             };
-            let init_probe = if selected_init.is_some() {
+            let init_probe = if selected_init.is_some() && !mixed_post {
                 format!(
                     "    let role_init_admitted = mixed_init_example_active(\"{}\") && op_{}_role_init_admitted(args);\n",
                     op.name, op.name,
@@ -4930,18 +4957,26 @@ fn generate_evidence_harness_with_tables_checked(
             };
             let init_credit = if selected_init.is_some() {
                 format!(
-                    " if role_init_admitted {{ mixed_init_admitted_completed(\"{}\"); }}",
-                    op.name
+                    " if mixed_init_example_active(\"{}\") && role_init_admitted {{ mixed_init_admitted_completed(\"{}\"); }}",
+                    op.name, op.name
                 )
             } else {
                 String::new()
+            };
+            let post_completion = if selected_init.is_some() {
+                format!(
+                    "let role_init_admitted = post_{}(args, &value, call_index);{init_credit}",
+                    op.name
+                )
+            } else {
+                format!("post_{}(args, &value, call_index);", op.name)
             };
             let invoke_name = format!("op_{}_mixed_invoke", op.name);
             if mixed_post {
                 let _ = writeln!(
                     adapters,
-                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{init_probe}    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\");{init_credit} post_{}(args, &value, call_index); value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
-                    op.name, op.name, op.name, op.name, op.name,
+                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{init_probe}    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\"); {post_completion} value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
+                    op.name, op.name, op.name, op.name,
                 );
             } else {
                 let _ = writeln!(
@@ -5052,7 +5087,7 @@ fn generate_evidence_harness_with_tables_checked(
             .collect();
         let _ = writeln!(
             adapters,
-            "/// Operations registered in the shared honest telemetry window.\nconst MIXED_OPS: &[(&str, bool, bool, u64, bool)] = &[{}];\n",
+            "/// Operations covered by the mixed WX-G/WX-H telemetry profile.\nconst MIXED_OPS: &[(&str, bool, bool, u64, bool)] = &[{}];\n",
             monitored.join(", "),
         );
     }
@@ -5589,7 +5624,7 @@ fn generate_evidence_harness_with_tables_checked(
 
 #[cfg(test)]
 mod scope_tests {
-    use super::{bool_field_flip_applies, scope_export_calls, Ty};
+    use super::{Ty, bool_field_flip_applies, scope_export_calls};
 
     fn record(fields: Vec<Ty>) -> Ty {
         Ty::Data {
@@ -5715,9 +5750,9 @@ mod scope_tests {
 
 #[cfg(test)]
 mod type_mentions_tests {
-    use super::{ty_of_type, type_mentions, Ty, TyEnv};
-    use crate::layout::{capture_layout, LayoutLimits};
-    use crate::parser::{parse_document, Declaration, ParserLimits};
+    use super::{Ty, TyEnv, ty_of_type, type_mentions};
+    use crate::layout::{LayoutLimits, capture_layout};
+    use crate::parser::{Declaration, ParserLimits, parse_document};
     use crate::source::{SourceDocument, SourceLimits};
 
     /// Does the generator's resolved `Ty` contain the record named `n`?
@@ -5781,7 +5816,7 @@ mod type_mentions_tests {
 
 #[cfg(test)]
 mod d021a_type_tests {
-    use super::{drop_state_update_applies, predecessor_values, record_change, Ty};
+    use super::{Ty, drop_state_update_applies, predecessor_values, record_change};
     use crate::checker::{CheckedOp, Type};
     fn op(arg: Type, state: Type) -> CheckedOp {
         CheckedOp {

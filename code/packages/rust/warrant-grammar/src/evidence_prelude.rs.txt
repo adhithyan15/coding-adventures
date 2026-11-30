@@ -2028,8 +2028,16 @@ fn mixed_complete(op: &str) {
 }
 
 //@if state_roles
-fn mixed_begin_init_example(op: &str, example: &str) {
+fn mixed_begin_init_example(op: &str, example: &str) -> MixedInitExampleScope {
     MIXED_INIT_EXAMPLE.with(|current| *current.borrow_mut() = Some((op.to_string(), example.to_string())));
+    MixedInitExampleScope
+}
+
+struct MixedInitExampleScope;
+impl Drop for MixedInitExampleScope {
+    fn drop(&mut self) {
+        mixed_end_init_example();
+    }
 }
 
 fn mixed_end_init_example() {
@@ -2298,6 +2306,14 @@ fn mixed_observation_json(stats: &[MixedOpStats]) -> Json {
     Json::Arr(
         stats
             .iter()
+//@if state_roles
+            .filter(|stats| {
+                stats.has_observer
+                    || stats.has_heap
+                    || stats.output_suite
+                    || !stats.post_rows.is_empty()
+            })
+//@endif
             .map(|stats| {
                 let mut item = BTreeMap::new();
                 item.insert("op".into(), Json::Str(stats.op.clone()));
@@ -4486,14 +4502,7 @@ fn write_manifest(outcomes: &[Outcome]) {
         && !publication.publishing
         && !MIXED_OVERFLOW.load(std::sync::atomic::Ordering::SeqCst)
         && outcomes_match
-        && records_match
-//@if state_roles
-        && publication.source_sha256.len() == 64
-        && publication.source_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && STATE_ROLE_BINDINGS_SHA256.len() == 64
-        && STATE_ROLE_BINDINGS_SHA256.bytes().all(|byte| byte.is_ascii_hexdigit())
-//@endif
-        ;
+        && records_match//@@STATE_ROLE_PUBLICATION_GUARD@@
     if !valid_publication {
         publication.poisoned = true;
         eprintln!("refusing mixed-monitor telemetry without one complete honest suite publication");

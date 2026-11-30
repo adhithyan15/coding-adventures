@@ -667,6 +667,7 @@ pub(super) fn post_monitor<'a>(
 /// same completed result can still reach the allocation/output monitor. The
 /// enclosing registered claim turns any recorded monitor failure into a
 /// failed instance after its expression has finished evaluating.
+#[allow(clippy::too_many_arguments)] // The adapter supplies the checked document context as separate borrowed tables.
 pub(super) fn post_monitor_mixed<'a>(
     op: &OpDecl<'a>,
     ens: &EnsuresDecl<'a>,
@@ -676,6 +677,7 @@ pub(super) fn post_monitor_mixed<'a>(
     ctors: &HashMap<String, (String, usize, usize)>,
     widths: &mut BTreeMap<String, BTreeSet<u64>>,
     witness_row: Option<usize>,
+    returns_admission: bool,
 ) -> Result<String, CodegenError> {
     let n = op.name;
     if !op.static_params.is_empty() {
@@ -706,9 +708,10 @@ pub(super) fn post_monitor_mixed<'a>(
     }
 
     let mut body = String::from("#[allow(unused_variables, unused_mut)]\n");
+    let return_type = if returns_admission { " -> bool" } else { "" };
     let _ = writeln!(
         body,
-        "fn post_{n}(args: &[V], result: &V, call_index: u64) {{"
+        "fn post_{n}(args: &[V], result: &V, call_index: u64){return_type} {{"
     );
     for (i, p) in op.params.iter().enumerate() {
         let _ = writeln!(body, "    let b_{} = args[{i}].clone();", p.name);
@@ -724,9 +727,15 @@ pub(super) fn post_monitor_mixed<'a>(
         );
     }
     body.push_str("        true\n    }));\n    match admitted {\n");
-    body.push_str(&format!(
-        "        Ok(true) => {{}},\n        Ok(false) => {{ mixed_post_outside(\"{n}\"); return; }},\n        Err(_) => {{ mixed_post_refinement_unavailable(\"{n}\", call_index, \"postcondition-refinement-unevaluable: {n}\"); return; }},\n    }}\n"
-    ));
+    if returns_admission {
+        body.push_str(&format!(
+            "        Ok(true) => {{}},\n        Ok(false) => {{ mixed_post_outside(\"{n}\"); return false; }},\n        Err(_) => {{ mixed_post_refinement_unavailable(\"{n}\", call_index, \"postcondition-refinement-unevaluable: {n}\"); return false; }},\n    }}\n"
+        ));
+    } else {
+        body.push_str(&format!(
+            "        Ok(true) => {{}},\n        Ok(false) => {{ mixed_post_outside(\"{n}\"); return; }},\n        Err(_) => {{ mixed_post_refinement_unavailable(\"{n}\", call_index, \"postcondition-refinement-unevaluable: {n}\"); return; }},\n    }}\n"
+        ));
+    }
     body.push_str("    let b_result = result.clone();\n");
     let _ = writeln!(body, "    post_count(\"{n}\");");
     for (i, row) in ens.rows.iter().enumerate() {
@@ -750,32 +759,46 @@ pub(super) fn post_monitor_mixed<'a>(
             let antecedent = emit(left, &mut cx)?;
             let consequent = emit(right, &mut cx)?;
             let k = i + 1;
+            let (fail_false, fail_error) = if returns_admission {
+                ("return true;", "return true;")
+            } else {
+                ("return;", "return;")
+            };
             let _ = writeln!(
                 body,
                 r#"    match catch_unwind(AssertUnwindSafe(|| {antecedent}.truthy())) {{
         Ok(false) => mixed_post_row_satisfied("{n}", call_index, {k}),
         Ok(true) => match catch_unwind(AssertUnwindSafe(|| {consequent}.truthy())) {{
             Ok(true) => {{ mixed_post_row_satisfied("{n}", call_index, {k}); mixed_true_antecedent_satisfied("{n}", {k}); }},
-            Ok(false) => {{ mixed_post_row_failed("{n}", call_index, {k}, false); return; }},
-            Err(_) => {{ mixed_post_row_failed("{n}", call_index, {k}, true); return; }},
+            Ok(false) => {{ mixed_post_row_failed("{n}", call_index, {k}, false); {fail_false} }},
+            Err(_) => {{ mixed_post_row_failed("{n}", call_index, {k}, true); {fail_error} }},
         }},
-        Err(_) => {{ mixed_post_row_failed("{n}", call_index, {k}, true); return; }},
+        Err(_) => {{ mixed_post_row_failed("{n}", call_index, {k}, true); {fail_error} }},
     }}"#
             );
             continue;
         }
         let r = emit(row, &mut cx)?;
         let k = i + 1;
+        let (fail_false, fail_error) = if returns_admission {
+            ("return true;", "return true;")
+        } else {
+            ("return;", "return;")
+        };
         let _ = writeln!(
             body,
             "    match catch_unwind(AssertUnwindSafe(|| {r}.truthy())) {{\n\
              \x20       Ok(true) => mixed_post_row_satisfied(\"{n}\", call_index, {k}),\n\
-             \x20       Ok(false) => {{ mixed_post_row_failed(\"{n}\", call_index, {k}, false); return; }},\n\
-             \x20       Err(_) => {{ mixed_post_row_failed(\"{n}\", call_index, {k}, true); return; }},\n\
+             \x20       Ok(false) => {{ mixed_post_row_failed(\"{n}\", call_index, {k}, false); {fail_false} }},\n\
+             \x20       Err(_) => {{ mixed_post_row_failed(\"{n}\", call_index, {k}, true); {fail_error} }},\n\
              \x20   }}"
         );
     }
-    body.push_str("}\n\n");
+    if returns_admission {
+        body.push_str("    true\n}\n\n");
+    } else {
+        body.push_str("}\n\n");
+    }
     Ok(body)
 }
 
@@ -798,7 +821,7 @@ pub(super) fn check_examples_against_ensures<'a>(
     file: &'a WarrantFile<'a>,
     ensures_of: &BTreeMap<&str, &'a EnsuresDecl<'a>>,
 ) -> Result<(), CodegenError> {
-    use crate::codegen::{extract_example_case, CodegenLimits, EvalValue, Evaluator};
+    use crate::codegen::{CodegenLimits, EvalValue, Evaluator, extract_example_case};
     if ensures_of.is_empty() {
         return Ok(());
     }

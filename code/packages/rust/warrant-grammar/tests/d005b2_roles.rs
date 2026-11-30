@@ -1,14 +1,14 @@
 use coding_adventures_sha256::sha256_hex;
-use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, StateRole};
+use coding_adventures_warrant_grammar::binding::{StateRole, parse_evidence_bindings};
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::evidence::state_roles::{
-    derive_checked_state_roles, EvidenceSourceContext,
+    EvidenceSourceContext, derive_checked_state_roles,
 };
 use coding_adventures_warrant_grammar::evidence::{
-    compile_rust_evidence_harness_with_source_context, EvidenceOptions, TableSet,
+    EvidenceOptions, TableSet, compile_rust_evidence_harness_with_source_context,
 };
-use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
-use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
+use coding_adventures_warrant_grammar::layout::{LayoutLimits, capture_layout};
+use coding_adventures_warrant_grammar::parser::{ParserLimits, parse_document};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 const SPEC: &str = r"warrant role_demo v1
@@ -151,18 +151,39 @@ fn source_context_codegen_emits_the_role_wire_without_b1_activation() {
 
     let mut mismatched_options = options.clone();
     mismatched_options.seed += 1;
-    assert!(compile_rust_evidence_harness_with_source_context(
-        &file,
-        &checked,
-        &parsed_bindings,
-        &mismatched_options,
-        &TableSet::NONE,
-        EvidenceSourceContext {
-            warrant: &source,
-            bindings: raw_bindings.as_bytes()
-        },
-    )
-    .is_err());
+    assert!(
+        compile_rust_evidence_harness_with_source_context(
+            &file,
+            &checked,
+            &parsed_bindings,
+            &mismatched_options,
+            &TableSet::NONE,
+            EvidenceSourceContext {
+                warrant: &source,
+                bindings: raw_bindings.as_bytes()
+            },
+        )
+        .is_err()
+    );
+
+    // The public source-context entry point must validate the raw binding bytes
+    // even when a caller clears the parsed role map to reach the legacy path.
+    let mut roles_removed = parsed_bindings.clone();
+    roles_removed.state_roles.clear();
+    assert!(
+        compile_rust_evidence_harness_with_source_context(
+            &file,
+            &checked,
+            &roles_removed,
+            &options,
+            &TableSet::NONE,
+            EvidenceSourceContext {
+                warrant: &source,
+                bindings: raw_bindings.as_bytes(),
+            },
+        )
+        .is_err()
+    );
 
     let b1_spec = SPEC.replace(
         "  ensures step:",
@@ -275,12 +296,14 @@ fn initializer_ground_values_include_signed_and_error_values_but_not_calls() {
     invariant(make(helper(true))) == true
 ";
     let raw_bindings = b"package role_ground\nrevision 0.0.0\nspec code/specs/role_ground.warrant\noutput code/packages/rust/role_ground/tests/generated/role_ground.rs\nseed 1\nproperty_cases 1\nfuzz_iterations 1\nnegctl_fuzz_iterations 1\nop make export=make faults=bad state_role=init role_inv=invariant init_example=witness\n";
-    assert!(derive(
-        call_config.as_bytes(),
-        raw_bindings,
-        &sha256_hex(call_config.as_bytes())
-    )
-    .is_err());
+    assert!(
+        derive(
+            call_config.as_bytes(),
+            raw_bindings,
+            &sha256_hex(call_config.as_bytes())
+        )
+        .is_err()
+    );
 }
 
 #[test]
