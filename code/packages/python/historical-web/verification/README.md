@@ -2,7 +2,12 @@
 
 ## HWEB30 HTTP/1.0 header block
 
-The native receipt is for commit `39c0a0e970`. The HWEB30 parser module has SHA-256
+The recorded package, differential, proof, routing, and wheel results below
+include pre-release scratch-tree runs. Exact release-head reruns are pending
+coordinator confirmation.
+
+The native receipt is for rebased commit `e402b5ff8f`. The HWEB30 parser
+module has SHA-256
 `2b9fa8b7c09bf59074db2d6d4e20663be3037e4698b2dc8586ff11b4fbd9fe0b`.
 Pinned offline CPython 3.13.17 `bash -e BUILD` passed 141 tests with 99.14%
 package coverage. The parser has 19/19 statements and 8/8 branch outcomes
@@ -47,9 +52,9 @@ framing. The exact-source public API replay checks 13 cases covering empty,
 ordered and duplicate fields, opaque values, invalid boundaries, and input
 types. These are finite, bounded checks rather than whole-parser proof.
 
-The sparse-tree fixture-routing check at `3e160c1d` selected the Python
-historical-web package, and its focused and vet checks passed. A separate
-full-workspace fixture-only discovery plan overlaid the HWEB30 code on the
+The sparse-tree fixture-routing check at rebased commit `fbd2c71ac2` selected
+the Python historical-web package, and its focused and vet checks passed. A
+separate full-workspace fixture-only discovery plan overlaid the HWEB30 code on the
 HWEB29 tree with only the HWEB30 vectors in the scratch Git diff. Its top-level
 route and Linux, macOS, and Windows overrides each selected exactly
 `python/historical-web`. The combined HWEB28, HWEB29, and HWEB30 proof runners
