@@ -2962,8 +2962,9 @@ func TestRustD07TopologyFixtureSelectsExactNativeAndSharedConsumers(t *testing.T
 			t.Errorf("%s exact hashed inputs = %v; want %v", tc.name, got, tc.want)
 		}
 	}
-	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...)) {
-		t.Errorf("Go D05/D-MEM/D07 input union changed: %v", got)
+	wantGoInputs := append(append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...), rv32iBranchDepthGoPaths...)
+	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, wantGoInputs) {
+		t.Errorf("Go D05/D-MEM/D07/D08 input union changed: %v", got)
 	}
 	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, []string{goRiscvD05FixtureInputPath, goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvTopologyInputPath}) {
 		t.Errorf("Rust D05/D-MEM/D07 input union = %v", got)
