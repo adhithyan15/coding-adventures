@@ -355,9 +355,9 @@ impl AssuranceReport {
                     let mut row = BTreeMap::new();
                     row.insert("id".into(), JsonValue::String(lemma.id.clone()));
                     row.insert("name".into(), JsonValue::String(lemma.name.clone()));
-                    row.insert("cases".into(), JsonValue::Number(lemma.cases as f64));
-                    row.insert("discarded".into(), JsonValue::Number(lemma.discarded as f64));
-                    row.insert("admitted".into(), JsonValue::Number(lemma.admitted as f64));
+                    row.insert("cases".into(), JsonValue::from_u64(lemma.cases));
+                    row.insert("discarded".into(), JsonValue::from_u64(lemma.discarded));
+                    row.insert("admitted".into(), JsonValue::from_u64(lemma.admitted));
                     row.insert("verdict".into(), JsonValue::String(lemma.verdict.clone()));
                     JsonValue::Object(row)
                 })
@@ -758,31 +758,17 @@ impl AssuranceReport {
                                 ReportError::Validation(format!("model lemma missing '{key}'"))
                             })
                     };
-                    let cases = row
-                        .get("cases")
-                        .and_then(|v| v.as_i64())
-                        .and_then(|n| u64::try_from(n).ok())
-                        .ok_or_else(|| {
-                            ReportError::Validation(
-                                "model lemma cases must be a nonnegative integer".into(),
-                            )
-                        })?;
-                    let count = |key: &str| {
-                        row.get(key)
-                            .and_then(|v| v.as_i64())
-                            .and_then(|n| u64::try_from(n).ok())
-                            .ok_or_else(|| {
-                                ReportError::Validation(format!(
-                                    "model lemma {key} must be a nonnegative integer"
-                                ))
-                            })
-                    };
+                    let cases = required_report_count(row.get("cases"), "model_lemmas.cases")?;
+                    let discarded =
+                        required_report_count(row.get("discarded"), "model_lemmas.discarded")?;
+                    let admitted =
+                        required_report_count(row.get("admitted"), "model_lemmas.admitted")?;
                     Ok(ModelLemmaEvidence {
                         id: text("id")?,
                         name: text("name")?,
                         cases,
-                        discarded: count("discarded")?,
-                        admitted: count("admitted")?,
+                        discarded,
+                        admitted,
                         verdict: text("verdict")?,
                     })
                 })
@@ -964,6 +950,14 @@ fn report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportErro
     Ok(count)
 }
 
+
+/// Decode a required model-lemma count without the legacy zero default.
+fn required_report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportError> {
+    let value = value.ok_or_else(|| {
+        ReportError::Validation(format!("{what} is required and must be an exact count"))
+    })?;
+    report_count(Some(value), what)
+}
 
 fn strings(items: &[String]) -> JsonValue {
     JsonValue::Array(items.iter().map(|s| JsonValue::String(s.clone())).collect())
