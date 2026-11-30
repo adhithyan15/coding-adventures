@@ -106,6 +106,9 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 		return data, found, err
 	}
 	graph, triggers, err := resolveWithTestTriggersAgainst(packages, packages, readFirst)
+	if mutationCalls != 1 {
+		t.Fatalf("post-capture mutation callback ran %d times, want exactly once", mutationCalls)
+	}
 	if err != nil {
 		t.Fatalf("first resolution: %v", err)
 	}
@@ -122,10 +125,6 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 			t.Fatalf("first invocation read %s %d times, want exactly once; reads=%v", manifest, firstReads[manifest], firstReads)
 		}
 	}
-	if mutationCalls != 1 {
-		t.Fatalf("post-capture mutation callback ran %d times, want exactly once", mutationCalls)
-	}
-
 	var secondReads = make(map[string]int)
 	readSecond := func(path string) ([]byte, bool, error) {
 		secondReads[filepath.Clean(path)]++
@@ -404,17 +403,18 @@ func TestAliasRetargetCannotRekeyCapturedCargoFacts(t *testing.T) {
 		return data, found, err
 	}
 	snapshots := newCargoManifestSnapshots(read)
-	if err := snapshots.prepareSelected(packages); err != nil {
-		t.Fatalf("prepare selected snapshots: %v", err)
+	prepareErr := snapshots.prepareSelected(packages)
+	if !retargeted || counts[filepath.Join(realA, "Cargo.toml")] != 1 {
+		t.Fatalf("selected alias retarget injection did not fire exactly once before checking preparation: retargeted=%t reads=%v", retargeted, counts)
+	}
+	if prepareErr != nil {
+		t.Fatalf("prepare selected snapshots: %v", prepareErr)
 	}
 	_, err := resolveTestTriggersWithSnapshots(packages, known, snapshots)
 	var manifestErr *CargoManifestError
 	if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(alias, "Cargo.toml") ||
 		!strings.Contains(manifestErr.Reason, "directory changed") || strings.Contains(manifestErr.Reason, "not admitted") {
 		t.Fatalf("retargeted selected manifest error = %v, want explicit directory-drift refusal", err)
-	}
-	if !retargeted {
-		t.Fatal("reader did not capture the canonical real-a manifest before alias retarget")
 	}
 	if counts[filepath.Join(realA, "Cargo.toml")] != 1 || counts[filepath.Join(realB, "Cargo.toml")] != 1 ||
 		counts[filepath.Join(root, "leaf-a", "Cargo.toml")] != 0 {
@@ -463,13 +463,13 @@ func TestClosureRefusesAliasRetargetDuringCanonicalRead(t *testing.T) {
 		t.Fatalf("prepare selected snapshots: %v", err)
 	}
 	_, err := resolveTestTriggersWithSnapshots(packages, known, snapshots)
+	if !retargeted || counts[filepath.Join(realA, "Cargo.toml")] != 1 || counts[filepath.Join(realB, "Cargo.toml")] != 0 {
+		t.Fatalf("closure alias retarget injection did not fire exactly once before result evaluation: retargeted=%t reads=%v", retargeted, counts)
+	}
 	var manifestErr *CargoManifestError
 	if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(alias, "Cargo.toml") ||
 		!strings.Contains(manifestErr.Reason, "directory changed") {
 		t.Fatalf("closure retarget result = %v, want alias-attributed directory-drift refusal", err)
-	}
-	if !retargeted || counts[filepath.Join(realA, "Cargo.toml")] != 1 || counts[filepath.Join(realB, "Cargo.toml")] != 0 {
-		t.Fatalf("retarget/read state: retargeted=%t reads=%v", retargeted, counts)
 	}
 }
 
