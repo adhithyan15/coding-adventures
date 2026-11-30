@@ -715,6 +715,12 @@ the kernel, not only by review.
 | `forall x: T \| p. q` (claims) | `∀ x : ⟦T⟧, Eq Bool ⟦p⟧ true → Eq Bool ⟦q⟧ true` |
 | `exists x: T \| p. q` (claims) | `Exists (fun x => And (Eq Bool ⟦p⟧ true) (Eq Bool ⟦q⟧ true))` |
 
+The complete Nat and Int comparison helper inventory, local preparation, independent checks, and
+later single-file publication contract are specified in
+[VER33t §1–7](VER33t-adl-order-publication.md). That contract adds only the finite comparison
+definitions and their immediate equations; it does not establish order laws, G4, or release
+evidence.
+
 For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
 when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
 when both source operands are `Nat`. Thus unary negation, addition, subtraction and multiplication
