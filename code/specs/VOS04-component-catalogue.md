@@ -1002,7 +1002,9 @@ target-libdir allowances. After those existing allowances and the original
 loader baseline entries are matched, the Linux preflight may admit at most one
 additional unmatched `LD_LIBRARY_PATH` entry under this exception, beyond the
 existing target-tree and exact target-libdir allowances, and only when it is the exact
-absolute lexical path `<observed rustc sysroot>/lib`. Obtain the sysroot and target-libdir together
+absolute lexical path `<observed rustc sysroot>/lib`. Count only this one
+sysroot-lib exception; the existing target-tree and native target-libdir
+allowances remain independent and unchanged. Obtain the sysroot and target-libdir together
 with one guarded `rustc --print sysroot --print target-libdir --target <host>`
 query, replacing the existing target-libdir-only query; retain the same overall
 deadline, per-query 30-second limit, 64 KiB output cap and process-tree
@@ -1012,10 +1014,15 @@ whitespace trimming or canonicalizing a spelling into a match. Refuse query
 path spellings containing dot components, redundant separators, or trailing
 separators whenever path construction would rewrite them. The extra Cargo
 entry must byte-match the recorded derived sysroot-lib spelling before path
-and identity checks. Check every
-component of the reported sysroot, its derived `lib` directory and the
-target-libdir for links/reparse points, then verify the canonical identity of
-the exact derived directory before accepting it. Preserve the approved
+and identity checks. Check every component of the reported sysroot and the
+queried target-libdir for links/reparse points. The target-libdir must remain
+within that sysroot and end in `rustlib/<host>/lib`, but its intermediate
+installation directory is the exact path rustc reported; do not assume it is
+named `lib` rather than `lib64`, `lib32`, or another configured libdir. Derive
+`<sysroot>/lib` separately. Enable the optional exception only when that exact
+derived directory exists as a safe canonical non-link directory; if it is
+absent or unsafe, keep the existing target-libdir allowance and refuse any
+sysroot-lib addition. Preserve the approved
 loader-variable baseline spellings and order. The optional sysroot-lib entry
 may be absent. This exception applies only to native Linux `LD_LIBRARY_PATH`;
 it does not allow a prefix/subtree, path alias, `PATH`, `DYLD_*`, Windows, or
