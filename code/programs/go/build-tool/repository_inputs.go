@@ -738,6 +738,12 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTML2ListsPath,
 }
 
+var historicalWebGoInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+	historicalWebHTML2ListsPath,
+}
+
 var repositoryInputConsumers = []repositoryInputConsumer{
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -927,9 +933,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00 and HTML 2.0 paragraph vectors",
+		inputs:   "the shared HWEB-00 and HTML 2.0 paragraph and list vectors",
 		matches:  isHistoricalWebGoInput,
-		paths:    []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath},
+		paths:    historicalWebGoInputPaths,
 	},
 	{
 		name:     "rust/historical-web",
@@ -2513,7 +2519,7 @@ func isHistoricalWebPythonInput(changed string) bool {
 }
 
 func isHistoricalWebGoInput(changed string) bool {
-	return changed == historicalWebVectorsPath || changed == historicalWebHTML2ParagraphsPath
+	return slices.Contains(historicalWebGoInputPaths, changed)
 }
 
 func isTls13HkdfLabelInput(changed string) bool {
@@ -2715,7 +2721,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "python/historical-web":
 		return append([]string(nil), historicalWebPythonInputPaths...)
 	case "go/historical-web":
-		return []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}
+		return append([]string(nil), historicalWebGoInputPaths...)
 	case "rust/historical-web":
 		return []string{historicalWebVectorsPath}
 	case "rust/historical-web-twig":
