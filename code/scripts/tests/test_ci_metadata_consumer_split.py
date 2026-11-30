@@ -68,7 +68,6 @@ class MetadataConsumerSplitTests(unittest.TestCase):
 
     def test_consumer_setup_is_pinned_and_does_not_add_cache_writers(self) -> None:
         for exact in (
-            "python-version: '3.13.17'",
             "go-version: '1.26.1'",
             "node-version: '22.23.5'",
             'version: "0.13.7"',
@@ -77,16 +76,26 @@ class MetadataConsumerSplitTests(unittest.TestCase):
             "java-version: '21'",
             "sdk: '3.12.2'",
             "cache: false",
+            "package-manager-cache: false",
+            "enable-cache: false",
             "cache-read-only: true",
-            "pub-cache: false",
         ):
             with self.subTest(setting=exact):
                 self.assertIn(exact, self.consumer)
         self.assertIn("distribution: 'temurin'", self.consumer)
+        self.assertNotIn("setup-python@", self.consumer)
         self.assertIn("needs.detect.outputs." + ADJ_FLAG + " == 'true'", self.consumer)
         self.assertIn(
             "needs.detect.outputs." + CONFORMANCE_FLAG + " == 'true'", self.consumer
         )
+        for setup_name in ("Set up Go", "Set up Node", "Install uv"):
+            with self.subTest(setup=setup_name):
+                self.assertNotIn("if:", step(self.consumer, setup_name))
+        self.assertIn(
+            "if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'",
+            step(self.consumer, "Set up Rust for ADJ stdlib contracts"),
+        )
+        self.assertNotIn("pub-cache:", self.consumer)
 
     def test_original_metadata_job_keeps_its_full_tree_and_other_checks(self) -> None:
         checkout = step(self.contracts, "Checkout")
