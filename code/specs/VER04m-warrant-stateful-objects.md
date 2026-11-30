@@ -521,7 +521,7 @@ absence semantics), one `warrant-src-v1` framed native-source snapshot, and the
 exact bytes of one `warrant-test-evidence-v1` test manifest. The validator
 returns either an error or an opaque `ValidatedHostRun` value with private
 state. It exposes only read-only access to validated registered points,
-source-ordered applied-operation identities, actual parent verdicts, validated
+source-ordered applied-operation identities, registered parent verdicts, validated
 B1 operation telemetry, B2 role observations and derived role summaries, and
 the exact test-manifest, Warrant, native-source and binding digests. Callers
 MUST NOT construct, mutate, or supply a replacement expected-registration
@@ -531,58 +531,100 @@ with the document and manifest identities.
 
 The host adapter captures each input once under its path and resource limits;
 reads MUST reject linked parents/reparse points and special-file substitutions.
+The source-frame parser MUST validate the `warrant-src-v1` framing itself:
+bounded file counts and lengths, sorted unique normalized relative paths,
+complete consumption, and rejection of truncated, trailing, overflowing,
+duplicate, absolute, or traversal entries. Hashing arbitrary unparsed frame
+bytes is not source validation. A pure byte-snapshot validator and the
+filesystem adapter remain separate responsibilities; the latter performs
+path and link checks before passing captured bytes to the former.
+Reuse or extract the bounded structural walker in
+`warrant-ir::source_equivalence::crate_root_source_from_snapshot` without
+importing that helper's crate-root `lib.rs` or frontend-refusal policy; this
+validator needs the generic frame structure and contents only.
+The framing follows VER04h section 8.1's magic and little-endian length-prefix
+format. Source limits remain the `test-bootstrap` limits: at most 4,096 Rust
+files, 8,192 tree entries, depth 32, 8 MiB per file, and 64 MiB aggregate
+source bytes. The implementation MUST also bound total framed bytes and each
+path length before allocating, while accepting every frame the bounded
+producer can emit.
 For a generated implementation document the adapter MUST compare the exact
 Warrant bytes with the canonical assembly of the approved contract parts and
 implementation fragment before validation. Hashing, parsing and semantic
 validation MUST use those same captured bytes. The validator MUST reject a
-missing, duplicate, foreign, reordered or mismatched source/spec/binding/test
-identity, including disagreement with any `source_sha256`, `spec_sha256`, or
-role-active `state_role_bindings_sha256` pin. The returned manifest digest is
-computed from the exact received manifest bytes. This is a single-snapshot
-consistency check, not an authentication protocol.
+missing, duplicate, foreign, reordered or producer-inconsistent
+source/spec/binding/test identity, including disagreement with any
+`source_sha256`, `spec_sha256`, or role-active `state_role_bindings_sha256`
+pin. It MUST also reject disagreement with any independently trusted expected
+digest supplied by the host adapter. Without such an independent expectation,
+a different but internally coherent input is a different snapshot, not a
+detectable mismatch. The returned manifest digest is computed from the exact
+received manifest bytes. This is a single-snapshot consistency check, not an
+authentication protocol.
 
 Before exposing any role summary, the validator MUST derive a complete,
 authoritative registration plan from the checked Warrant and exact bindings by
-the same producer-side registration rules that build the generated suite. It
-MUST NOT infer the plan from test-manifest rows, a caller-supplied ID list, or
-counts. The plan covers every expected example, table, subject claim suite,
-synthetic per-operation post/output-bound suite, model-lemma registration and
-negative-control classification that applies to that input. For every
-registration it includes the exact ID, kind, claim, operation identity, and
-complete ordered applied-operation set from checked source. The received test
-manifest MUST equal that plan: every required point is present once, no extra
-point is admitted, and no point can be removed or reclassified as a lemma,
-negative control, or other kind to hide a contrary observation. Positive-point
-parent verdicts are taken from their registered result, not inferred from
-counter arithmetic. Faulted, filtered, sabotage and negative-control rows never
-donate role credit.
+the same shared checked registration planner that builds the generated suite;
+the report path MUST NOT maintain a weaker duplicate planner or infer the plan
+from test-manifest rows, a caller-supplied ID list, or counts. The planner keeps
+full source-ordered calls separate from profile-filtered B1/B2 telemetry
+rosters and retains the producer's registration ordering. It covers every
+expected example, table, subject claim suite,
+synthetic per-operation post/output-bound suite, model-lemma and
+negative-control registration, and WX-F `driver` registration/classification
+that applies to that input. Driver rows remain non-crediting for roles. For
+every registration it includes the exact ID, kind, claim, operation identity,
+and complete ordered applied-operation set from checked source. The received
+test manifest MUST equal that plan when the exact bindings make the plan
+authoritative: every required point is present once, no extra point is admitted,
+and no point can be removed or reclassified as a lemma, negative control,
+driver, or other kind to hide a contrary observation. A positive-point parent
+verdict is the registered verdict, not a fact inferred from counter arithmetic.
+The validator rejects malformed verdicts and verdicts contradicted by producer
+rules or other recorded facts. Faulted, filtered, sabotage, driver and
+negative-control rows never donate role credit. Planning MUST apply the
+existing bounded type/registration limits before cloning IDs or expanding
+registration edges; it MUST share or borrow repeated operation membership
+rather than introduce quadratic output growth.
 
-For each required positive point, the validator checks the complete source-
-derived B1 and B2 operation rosters, including explicit empty arrays when no
-role-bearing operation applies. It checks the applied-operation order, all
-source identities and exact raw binding-byte identity, all bounded counters,
-and every existing B1/B2 shared A/C, refinement, row and postcondition equality.
+For each required positive point, the validator checks each telemetry roster
+required by the active producer profile. When B1 telemetry is active, its
+source-derived operation roster is complete; when B2 state-role telemetry is
+active, its source-derived role roster is complete. An active roster includes an
+explicit empty array when no operation applies. An inactive profile does not
+require or accept that roster as a substitute for active telemetry. The
+validator checks the applied-operation order, all source identities and exact
+raw binding-byte identity, all bounded counters, and every existing B1/B2
+shared A/C, refinement, row and postcondition equality.
 Every counter is parsed as an exact nonnegative integer no greater than 2^53;
 the existing manifest, path, collection, and source-size limits apply before
 allocation or iteration. The existing equations, one-publication-window rules,
 and parent-verdict rules of VER04k section 4.12 and VER04m E8a remain in force.
-An omitted sole failed or unevaluable point, a reclassified point, a changed
-parent verdict, an incomplete or reordered call roster, a missing empty roster,
-or any B1/B2 disagreement MUST refuse before status derivation. A passing
-sibling cannot erase a contrary row elsewhere in the complete honest run.
+An omitted sole failed or unevaluable point, a reclassified point, an invalid
+or producer-contradicted parent verdict, an incomplete or reordered call
+roster, a missing active empty roster, or any B1/B2 disagreement MUST refuse
+before status derivation. A caller cannot supply a summary; summaries are
+derived locally only after validation. A coherent unsigned change to a recorded
+verdict and its dependent fields may form a different internally consistent
+snapshot. The validator returns its new fingerprint and recorded verdict but
+cannot prove which snapshot was executed. A passing sibling cannot erase a
+contrary row elsewhere in a complete authoritative run.
 
-The returned role result distinguishes `NoRoles` (the checked source has no
-by-value role metadata and no role credit) from a valid `Open` step closure or
-`NotStated` initializer and from malformed input, which is an error. Unexpected
-role fields, or a missing role array when checked source activates roles, are
-malformed; they cannot be relabeled `NoRoles`. A role
-summary is derived only from the complete registration set and validated
-observations. `closure: evidenced` and `init: evidenced` retain all E8a
-requirements, including a passing registered parent for the actual witness;
-counts or a source digest alone cannot promote either status. An init-only
-document with no postcondition or cost bound remains valid and does not acquire
-a closure row. A document with no roles remains a legacy no-role input, not a
-role validation pass.
+The returned role result distinguishes `NoRoles` from a valid `Open` step
+closure or `NotStated` initializer and from malformed input, which is an error.
+With exact usable bindings, a no-role document may still receive ordinary
+source-derived point and active telemetry validation, but earns no role credit.
+When legacy bindings are absent and binding-dependent registrations cannot be
+reconstructed, `NoRoles` exposes no validated point or telemetry view. A
+role-active document without enough exact binding input is an error, not
+`NoRoles`. Unexpected role fields, or a missing role roster when checked source
+and the active profile require it, are malformed; they cannot be relabeled
+`NoRoles`. A role summary is derived only from the complete authoritative
+registration set and validated observations. `closure: evidenced` and
+`init: evidenced` retain all E8a requirements, including a passing registered
+parent verdict for the witness; counts or a source digest alone cannot promote
+either status. An init-only document with no postcondition or cost bound remains
+valid and does not acquire a closure row.
 
 `ValidatedHostRun` fingerprints the exact snapshot it checked but does not
 attest that a native test process actually ran, that a manifest is unforgeable,
@@ -602,12 +644,17 @@ passing telemetry. They cover a passing parent (`A=C=1`), an honest false-model
 failure (`A=C=1`), a native panic (`A=1,C=0`), a sole violated closure point, a
 sole unevaluable closure point, D167 initializer outcomes, a role-only
 init document without `ensures` or bounds, a roleless legacy document, and an
-explicit empty roster. Tamper controls remove the sole contrary point,
-reclassify it as lemma/negative-control, add or duplicate an ID, change
-kind/claim/op, change applied-operation order, omit an empty roster, forge the
-parent verdict or summary, corrupt a counter, break B1/B2 equality, or alter
-each source/spec/binding/frame/manifest identity; each MUST refuse before
-returning summaries. The full report path separately continues to reject
+explicit empty roster. They also cover mixed positive and WX-F driver
+registrations, and legacy absent-binding `NoRoles` without a point/telemetry
+view where the producer plan cannot be reconstructed. Tamper controls remove
+the sole contrary point, reclassify it as lemma/negative-control/driver, add or
+duplicate an ID, change kind/claim/op, change applied-operation order, omit an
+active empty roster, provide a malformed or producer-contradicted verdict,
+corrupt a counter, break B1/B2 equality, or mismatch an independently trusted
+source/spec/binding/frame/manifest expectation; each MUST refuse before
+returning summaries. A coherent unsigned verdict-and-field change is checked
+as a distinct fingerprint, not promised to be detectable; summaries are never
+accepted as caller input. The full report path separately continues to reject
 missing or mismatched proof/profile/effect/catalogue inputs and unverified
 attestations under its ordinary check mode.
 

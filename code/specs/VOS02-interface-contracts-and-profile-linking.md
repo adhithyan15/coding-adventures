@@ -1297,13 +1297,19 @@ or parent-verdict-derived initializer and closure statuses. Before reporting
 observed host closure/init data, the report library MUST expose the E8b
 `ValidatedHostRun` path. It validates one exact bounded Warrant/binding/native
 frame/test-manifest snapshot using the complete expected registration plan from
-the checked source and producer rules. The snapshot must retain every point,
-including the sole failed or unevaluable point; deletion or reclassification
-cannot turn an open result into `evidenced`. This is a generic checked host-data
-boundary only: it does not consume proof/profile/effect sidecars, produce a
-full report, establish a VER29 strength or complete X1, or attest compiled
-behavior. It does not change the Warrant syntax, binding format, or producer
-manifest schema.
+the checked source and producer rules, including non-crediting WX-F driver
+registrations. It validates every registration and recorded verdict; telemetry
+rosters are required only when their B1/B2 producer profile is active. The
+snapshot must retain every expected point, including the sole failed or
+unevaluable point; deletion or reclassification cannot turn an open result
+into `evidenced`. A coherent unsigned change to a verdict and dependent fields
+can produce a new fingerprint, so this API does not authenticate which
+snapshot was executed. If legacy bindings are absent and prevent reconstruction
+of the authoritative registration plan, the result is `NoRoles` without a
+validated point or telemetry view. This is a generic checked host-data boundary
+only: it does not consume proof/profile/effect sidecars, produce a full report,
+establish a VER29 strength or complete X1, or attest compiled behavior. It does
+not change the Warrant syntax, binding format, or producer manifest schema.
 
 **VOS-D171b: VOS role and configuration join.** The adopter adapter is a
 separate gate. Its implementation invariant `inv_impl(Impl)` is concrete and
