@@ -1362,6 +1362,64 @@ with `Poke(usize)` and `Write { addr: u32 }` are rejected; `Pick::Run(u8)` passe
 takes the Rust-enum/Warrant-variant correspondence and `bound` rows against ceilings (which needs
 `evidence.bindings` to map `insert_out` and `insert_img` to `insert`).
 
+### 5.7 D197 preflight: one observed native transition
+
+Before D021b migrates the shared transition obligations to the five adopters, its fixture
+preflight MUST demonstrate one actual native trait transition for one admitted generated claim
+instance. This is a bounded generator fixture, not a new component check or a change to CC11.
+It grants no adopter, contract, proof-strength, compiled-platform, or production evidence credit.
+
+The miniature Warrant document MUST use one claim whose outer value-producing expression is one
+irrefutable two-slot tuple match. Its scrutinee contains exactly one direct bound step call; the
+pattern binds `(answer, post)`. The claim MUST check the full step output, the complete returned
+image (every declared field), and one bound abstraction projection of `post`. The claim MUST call
+that projection once, after the output and full-image checks, and compare it with an independently
+fixed expected abstract result from the known fixture input. It MUST NOT compute the pre-state
+projection by a second native call, repeat the transition in separate tuple projections, place
+the transition under a guard that can skip an admitted instance, or infer full-image equality from
+one projected field or a checksum. Use a fixture output enum with at least two distinguishable
+constructors and an image record with exactly (or at minimum) two numeric fields and one Boolean
+field, so the existing `tuple0-wrong-ctor`, `tuple1-field-flip-last`, and
+`tuple1-bool-field-flip` faults are applicable and non-inert. The bound abstraction operation
+MUST have a separately counted native entry; a suitable bound result shape MUST make its
+operation-targeted corruption control applicable.
+
+The test subject MUST increment a process-wide atomic counter at the concrete trait method entry,
+below the generated adapter, and a separate counter at the native abstraction-operation entry.
+The positive selected run MUST have one admitted claim instance, the exact registered positive
+TAP ID, a passing point and successful process exit, exactly one trait entry, and exactly one
+abstraction entry. A fixture-only duplicate-call switch MUST invoke the same deterministic
+transition twice with identical arguments while returning the second result: this run MUST retain
+the same passing claim point and exit status but report two trait entries, and the shared
+one-transition acceptance predicate MUST reject it. Thus the TAP relation alone is not treated as
+a dynamic call-count observation.
+
+The generated harness MUST run through its actual `run_main` entry and filtered TAP path in an
+isolated child. The child receives no command-line arguments, uses a private test marker and one
+test thread, resets both counters immediately before `run_main`, and emits counter sentinels on a
+separate diagnostic stream. Every other test in the integration-test binary MUST return early only
+when that private child marker is set. Child startup, execution, output capture and teardown MUST
+have a monotonic deadline and finite output caps; stdout and stderr MUST be drained independently,
+and timeout or cap breach MUST kill and reap the child. Parse exactly one well-formed counter
+sentinel of each expected kind; missing, duplicate, malformed, or unexpected sentinels fail.
+Keep raw TAP bytes separate from diagnostics. The selected positive TAP transcript MUST contain
+exactly one plan item whose full ID equals the registered claim ID. Each fault run uses a fresh
+child and the same exact claim filter: `tuple0-wrong-ctor`, `tuple1-field-flip-last`,
+`tuple1-bool-field-flip`, and the bound abstraction operation's applicable targeted fault MUST
+make that exact point fail while the trait entry count remains one. Because the claim checks the
+answer and whole image before abstraction, output/image faults MUST not increment the abstraction
+counter; an abstraction-targeted fault MUST increment it once. The duplicate-call run MUST retain
+one abstraction entry while its two trait entries make the one-transition acceptance predicate
+fail. The external `warrant_negctl.py --expect-failure-id` check MUST accept each raw fault
+transcript with the exact registered positive ID and refuse a wrong ID. These controls and
+counters remain fixture-local; they do not change the Warrant manifest schema or production
+generator behavior.
+
+This preflight observes one narrowly selected generated claim and its concrete Rust fixture. It
+does not prove a production adapter's invocation count, a property over every adopter, the broader
+Warrant evaluator's single-evaluation semantics, or any OS/compiler profile. D021b still requires
+its own adopter source, contract, registration, evidence and final-digest gates.
+
 ---
 
 ## 6. The serial order
