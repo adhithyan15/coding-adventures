@@ -112,6 +112,46 @@ fn initializer_selector_identity_is_source_derived_and_absence_is_distinct() {
 }
 
 #[test]
+fn b2_only_documents_isolate_initializer_and_postcondition_gates() {
+    let init_spec = include_str!("fixtures/b2_init_only.warrant");
+    assert!(!init_spec.contains("ensures"));
+    assert!(!init_spec.contains("bound"));
+    let init = derive_plan(
+        "init-only",
+        init_spec,
+        include_str!("fixtures/b2_init_only.bindings"),
+    )
+    .unwrap_or_else(|error| panic!("init-only role plan: {error}"));
+    assert_eq!(init.roles.len(), 1);
+    assert_eq!(init.roles[0].op, "start");
+    assert_eq!(init.roles[0].role, StateRole::Init);
+    assert_eq!(init.roles[0].closure, None);
+    assert_eq!(
+        init.roles[0]
+            .init_example
+            .as_ref()
+            .map(|example| example.name.as_str()),
+        Some("start_honest")
+    );
+
+    let post_spec = include_str!("fixtures/b2_post_only.warrant");
+    assert!(post_spec.contains("ensures advance:"));
+    assert!(post_spec.contains("ensures marker:"));
+    assert!(!post_spec.contains("  bound "));
+    let post = derive_plan(
+        "post-only",
+        post_spec,
+        include_str!("fixtures/b2_post_only.bindings"),
+    )
+    .unwrap_or_else(|error| panic!("post-only role plan: {error}"));
+    assert_eq!(post.roles.len(), 2);
+    assert_eq!(post.roles[0].op, "start");
+    assert_eq!(post.roles[1].op, "advance");
+    assert_eq!(post.roles[1].closure.as_ref().map(|row| row.row), Some(2));
+    assert!(!post.roles.iter().any(|role| role.op == "marker"));
+}
+
+#[test]
 fn b2_role_and_positive_bundle_specs_are_admitted() {
     for (name, spec, bindings) in [
         (

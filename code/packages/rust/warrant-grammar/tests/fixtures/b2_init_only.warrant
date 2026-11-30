@@ -1,0 +1,11 @@
+-- D005b2 initializer-only fixture: no postcondition or resource clause appears here.
+warrant b2_init_only v1
+  record State(live: Bool, code: U8)
+
+  model valid(s: State) -> Bool = s.live
+  op start(config: U8) -> State
+  labels start:
+    config public
+
+  example start_honest:
+    valid(start(0u8)) == true
