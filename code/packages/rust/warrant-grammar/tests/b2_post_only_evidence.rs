@@ -11,10 +11,6 @@ mod harness {
         assert!(!digest.is_empty());
         mixed_set_source_digest_for_next_suite(digest);
     }
-
-    pub fn post_note() -> Option<String> {
-        POST_NOTE.with(|note| note.borrow().clone())
-    }
 }
 
 #[path = "support/b2_runner.rs"]
@@ -87,15 +83,13 @@ fn post_only_writer_keeps_roled_and_unroled_post_failures() {
         .find(|outcome| outcome.id == "warrant/b2_post_only/example/marker_actual_post_failure")
         .expect("unroled failure outcome");
     assert!(
-        matches!(&marker_outcome.verdict, Verdict::Fail { .. }),
+        matches!(
+            &marker_outcome.verdict,
+            Verdict::Fail {
+                failure_id: "not-deep-equal",
+                message
+            } if message == "postcondition-violated: marker row 1"
+        ),
         "{marker_outcome:?}"
-    );
-
-    // The ordinary example wrapper reports a generic failed assertion. Confirm
-    // the exact underlying cause through the generated postcondition adapter.
-    assert!(!harness::example_marker_actual_post_failure(Fault::None));
-    assert_eq!(
-        harness::post_note().as_deref(),
-        Some("postcondition-violated: marker row 1")
     );
 }

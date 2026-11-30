@@ -3862,6 +3862,11 @@ fn example_verdict(ok: bool) -> Verdict {
     if ok {
         Verdict::Pass
     } else {
+        if let Some(note) = POST_NOTE.with(|slot| slot.take()) {
+            // Preserve the exact monitor note while using the registered
+            // example failure category accepted by the suite runner.
+            return Verdict::fail("not-deep-equal", note);
+        }
         Verdict::fail("not-deep-equal", "example expression did not evaluate to true")
     }
 }
