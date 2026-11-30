@@ -1,6 +1,6 @@
 # KILN-S19: Parallelize two independent repository input tests
 
-**Status:** specification draft; source changes and measurements are not yet authorized.
+**Status:** local experiment completed on 2026-11-30; the two-line candidate was rejected by the predeclared threshold and reverted.
 
 ## 1. Goal and evidence
 
@@ -30,8 +30,8 @@ does not claim that disk contention will permit a speedup.
 
 ## 2. Exact source scope
 
-The implementation, if approved after this spec, is limited to a first-statement
-`t.Parallel()` call in these existing top-level test functions:
+The tested candidate consisted only of a first-statement `t.Parallel()` call
+in each of these existing top-level test functions:
 
 - `code/programs/go/build-tool/checked_dsp_bootstrap_inputs_test.go`:
   `TestDSPFiltersBootstrapChangesSelectTheirConsumers`
@@ -143,8 +143,90 @@ or change test assertions to chase the threshold.
 
 ## 6. Approval boundary
 
-This commit records a proposal only. Root and independent architecture review
-must accept the specification before source edits, focused race/scheduling
-checks, or full-module timing runs begin. The final implementation head must
-receive root and security review before any push. No PR or production workflow
-change is part of this specification.
+Root and independent architecture review accepted this specification before
+the source edit and experiment. The candidate was reverted after it missed the
+predeclared performance threshold. No PR or production workflow change is part
+of this result.
+
+## 7. Local experiment result
+
+The controlled experiment ran in one full-source worktree at pinned
+`origin/main` `fd99e655e71fdb09d545bfeff803e4883bf2cf76`, with the same absolute
+checkout path for both variants. A used the two test files from the docs-only
+base `cf616ac965e4950b9fe90eea2a2e679a94b82d52`; B used candidate commit
+`9d68559e6934a887273e73cf647c602099402d88`. The candidate changed only the two
+calls in section 2. Every measured arm ran at HEAD `9d685...`; only those two
+working-tree files were switched between the A and B blobs. `origin/main` and
+all other source inputs stayed pinned throughout the six arms.
+
+The environment was Go 1.26.1, PowerShell 7.7.0, `GOMAXPROCS=4`,
+`GOTOOLCHAIN=local`, and `GOFLAGS` unset (effective `go env GOFLAGS` empty).
+`GOCACHE` was `/home/agent/.cache/go-build`; `GOMODCACHE` was
+`/home/agent/go/pkg/mod`. The effective environment fingerprint was identical
+for all six arms (`d09a282993b13588f44760182192bd05fd22c843f849d8c9164cc0901022f25e`).
+The SHA-256 of the two test files was identical within each variant:
+
+| Test file | A source SHA-256 | B source SHA-256 |
+| --- | --- | --- |
+| `checked_dsp_bootstrap_inputs_test.go` | `7916d2665c090599444278b8e10d58ae1477b4d223863a5b33abe81056cefff6` | `6a0478a32650b90b601bf91e94b9118be168ae3afd2566296916f4aeb8b4d5b5` |
+| `historical_web_twig_fixture_inputs_test.go` | `376c07aa361f81afd3d5b4451e526572b0ec834530a291aea9591ea1f019cf59` | `74881021685593a8b5aff3d25cd7bc36daebcc2344f483497c3764ddf0c95ec2` |
+
+The A working-tree diff against the fixed HEAD had SHA-256
+`731496ed055b25e092ffcc7c3997cffe2536b4db8511a62624757f50c9f90971`; B was
+clean at HEAD. Both variants passed the compile-only prewarm command
+`go test -run '^$' ./...`; that command did not run tests. The measured command
+was the full module command from section 4 with `-count=1`, so test-result
+caching was disabled. This is a warm/mixed-cache Linux result, not a cold build.
+
+| Arm | Variant | Go subprocess wall |
+| ---: | :---: | ---: |
+| 1 | A | 62.707 s |
+| 2 | B | 58.830 s |
+| 3 | B | 59.016 s |
+| 4 | A | 62.080 s |
+| 5 | A | 60.650 s |
+| 6 | B | 55.943 s |
+
+All six arms exited successfully with empty stderr. Each arm had 1,785 terminal
+test outcomes: 1,783 passed, 0 failed, and these same two platform skips:
+`TestHaskellITFWindowsFrontExitContract` (PowerShell/cabal exit propagation is
+exercised on Windows CI) and
+`TestShellCommandPreservesEmbeddedQuotesOnWindows` (the regression requires a
+real Windows process launch). All 16 package outcomes were `pass`. The complete
+normalized package/test terminal multisets, exact skip reasons, package
+outcomes, argv, working directory, Go environment, and environment fingerprint
+matched across arms. Every B arm emitted one `cont` event for each candidate;
+their test intervals overlapped in all three B arms.
+
+| Pair | A wall | B wall | Gain | Gain percent |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 (A then B) | 62.707 s | 58.830 s | 3.877 s | 6.18% |
+| 2 (B then A) | 62.080 s | 59.016 s | 3.065 s | 4.94% |
+| 3 (A then B) | 60.650 s | 55.943 s | 4.707 s | 7.76% |
+
+B was faster in all three pairs. The median paired gain was **3.877 seconds**
+and **6.18 percent**, below both required thresholds of 10 seconds and 10
+percent. The result therefore fails the predeclared adoption rule; the two
+`t.Parallel()` calls were reverted in commit `fb5c6ae06ea2c4bfa5afac7f4b7f64b82f3c6b9c`.
+
+The focused race probe also passed twice with both candidates and
+`TestRepositoryTriggerSnapshotReturnsIsolatedCopies`. The focused shuffled
+parallel probe passed both iterations with overlap; the serial probe passed
+without overlap.
+
+Memory evidence is **invalid for a process-tree peak claim**. The container's
+virtualized `/proc/<pid>/task/*/children` files were empty even while `ps`
+showed `build-tool.test` as a child of `go test`; the sampled 29–33 MiB values
+therefore covered only the Go parent process. Cgroup counters were collected
+from shared `/sys/fs/cgroup` (16 GiB limit); their peak was pre-existing and
+not attributable to one arm. The recorded `oom` and `oom_kill` deltas were
+zero, but these shared counters do not establish per-arm memory safety. No
+memory-pass conclusion is made. The run was not repeated with a replacement
+sampler because the measured speed already failed the adoption threshold.
+
+Raw arm stdout/stderr, per-arm source diff and hashes, environment, cgroup
+counters, and parsed summaries are retained locally under
+`/tmp/kiln-s19-parallel-repo-tests/`. These local measurements apply only to
+the pinned `fd99e655` source. The worktree later merged newer `origin/main`
+`2073a9b0bbd69bebdd81a4e27382d72a5da374ac`; no timing claim is made for that
+later source state. There is no Windows or macOS performance claim.
