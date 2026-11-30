@@ -1027,6 +1027,14 @@ pub fn validate_host_snapshot(
         &parsed.state_role_observations,
         mixed_observation_profile(&spec),
     )?;
+    if let Some(plan) = &plan {
+        validate_host_parent_verdict_consistency(
+            &spec,
+            &plan.state_role_plan().cloned(),
+            &parsed.tests,
+            &parsed.state_role_observations,
+        )?;
+    }
 
     let state_role_bindings_sha256 = opt_sha256(
         &manifest,
@@ -1287,9 +1295,7 @@ fn validate_host_registration_details(
             // future wire revision includes them, they must still agree with
             // the exact planned obligation.
             if let Some(value) = fault {
-                if registration.fault().is_none()
-                    || value.as_str() != registration.fault()
-                {
+                if registration.fault().is_none() || value.as_str() != registration.fault() {
                     return err(format!(
                         "host driver row `{}` has a fault outside its source registration",
                         registration.id()
@@ -1311,6 +1317,101 @@ fn validate_host_registration_details(
                 "host non-control row `{}` has unexpected fault or target metadata",
                 registration.id()
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Enforce producer-known role/parent relationships for the bounded host API.
+/// The historical full Evidence loader keeps its existing acceptance rules;
+/// this stricter check is specific to returning an opaque validated host view.
+fn validate_host_parent_verdict_consistency(
+    spec: &SpecFacts,
+    role_plan: &Option<CheckedStateRolePlan>,
+    tests: &[TestEntry],
+    by_test: &BTreeMap<String, Option<Vec<StateRoleObservation>>>,
+) -> Result<(), EvidenceError> {
+    let Some(role_plan) = role_plan else {
+        return Ok(());
+    };
+    for test in tests {
+        let rows = by_test.get(&test.id).and_then(Option::as_ref);
+        let Some(rows) = rows else {
+            continue;
+        };
+        for observation in rows {
+            let role = role_plan
+                .roles
+                .iter()
+                .find(|role| role.op == observation.op)
+                .ok_or_else(|| EvidenceError("validated role row has no checked role".into()))?;
+            match role.role {
+                coding_adventures_warrant_grammar::binding::StateRole::Step => {
+                    let Some(index) = observation.closure_row else {
+                        continue;
+                    };
+                    let Some(index) = index else {
+                        continue;
+                    };
+                    let not_reached = observation.closure_not_reached.unwrap_or(0);
+                    if index == 1 && not_reached != 0 {
+                        return err(format!(
+                            "{} first closure row must reach every eligible completed call",
+                            test.id
+                        ));
+                    }
+                    if test.verdict == "pass"
+                        && (observation.post_refinement_unavailable.unwrap_or(0) != 0
+                            || observation.closure_violated.unwrap_or(0) != 0
+                            || observation.closure_unevaluable.unwrap_or(0) != 0
+                            || not_reached != 0)
+                    {
+                        return err(format!(
+                            "{} passing parent contradicts its state-role closure counters",
+                            test.id
+                        ));
+                    }
+                }
+                coding_adventures_warrant_grammar::binding::StateRole::Init => {
+                    let Some(identity) = &role.init_example else {
+                        continue;
+                    };
+                    if test.id != format!("warrant/{}/example/{}", spec.module, identity.name) {
+                        continue;
+                    }
+                    let Some(admitted) = observation.init_admitted_completed else {
+                        return err(format!(
+                            "{} selected initializer is missing admission count",
+                            test.id
+                        ));
+                    };
+                    let no_argument = matches!(
+                        &identity.argument,
+                        coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentIdentity::NoArgument
+                    );
+                    if no_argument && admitted != observation.calls_completed {
+                        return err(format!(
+                            "{} zero-argument initializer admission count must equal completed calls",
+                            test.id
+                        ));
+                    }
+                    if test.verdict != "pass" {
+                        continue;
+                    }
+                    if observation.calls_attempted != 1 || observation.calls_completed != 1 {
+                        return err(format!(
+                            "{} passing selected initializer must record exactly one attempted and completed call",
+                            test.id
+                        ));
+                    }
+                    if no_argument && admitted != 1 {
+                        return err(format!(
+                            "{} passing zero-argument initializer must record one admitted call",
+                            test.id
+                        ));
+                    }
+                }
+            }
         }
     }
     Ok(())
