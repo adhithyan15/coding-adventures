@@ -232,6 +232,14 @@ that active command shape and the injected variable must be part of the
 validator's input. A stale assignment-string anchor is a fixture failure, not
 a reason to drop the negative case.
 
+The final CI gate receives the detector's `pr_sharded` selection as
+`PR_SHARDED`. The gate requires the aggregate build result to be `success` when
+the value is `true`; `false` leaves the existing ordinary build-result rules in
+force. The actual-shell test harness must seed `PR_SHARDED=false` for ordinary
+cases and exercise the selected case with both successful and unsuccessful
+aggregate results. This is a test environment default only: do not add a
+production shell default that can conceal a missing detector output.
+
 When changing this workflow block, validate the OCaml lock contract first,
 then run the remaining static metadata-job workflow consumers that appear
 after it in `.github/workflows/ci.yml`, including CI-gate registry and verdict
