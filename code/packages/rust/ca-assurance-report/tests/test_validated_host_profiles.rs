@@ -3,7 +3,8 @@
 //! full section-8 report or compiled-proof result.
 
 use coding_adventures_ca_assurance_report::evidence::{
-    validate_host_snapshot, HostSnapshotExpectations, HostSnapshotInput, ValidatedHostRun,
+    validate_host_snapshot, EvidenceError, HostSnapshotExpectations, HostSnapshotInput,
+    ValidatedHostRun,
 };
 use coding_adventures_test_bootstrap::manifest::source_tree_framing;
 use coding_adventures_warrant_grammar::evidence::RegistrationCredit;
@@ -19,21 +20,81 @@ fn fixture_path(relative: &str) -> PathBuf {
 }
 
 fn validate_fixture(root: &Path, module: &str) -> ValidatedHostRun {
+    let manifest = fs::read(
+        root.join("code/packages/rust")
+            .join(module)
+            .join("evidence/test-manifest.json"),
+    )
+    .unwrap();
+    validate_fixture_manifest(root, module, &manifest)
+        .expect("actual host snapshot validates against its exact source inputs")
+}
+
+fn validate_fixture_manifest(
+    root: &Path,
+    module: &str,
+    manifest: &[u8],
+) -> Result<ValidatedHostRun, EvidenceError> {
     let package = root.join("code/packages/rust").join(module);
     let spec = fs::read(root.join("code/specs").join(format!("{module}.warrant"))).unwrap();
     let bindings = fs::read(package.join("evidence.bindings")).unwrap();
     let source = source_tree_framing(&package.join("src")).unwrap();
-    let manifest = fs::read(package.join("evidence/test-manifest.json")).unwrap();
     validate_host_snapshot(HostSnapshotInput {
         package_id: &format!("rust/{module}"),
         expected_spec_path: &format!("code/specs/{module}.warrant"),
         spec_bytes: &spec,
         bindings_bytes: Some(&bindings),
         source_frame: &source,
-        test_manifest: &manifest,
+        test_manifest: manifest,
         expected: HostSnapshotExpectations::default(),
     })
-    .expect("actual host snapshot validates against its exact source inputs")
+}
+
+fn mutate_manifest_row_field(
+    manifest: &[u8],
+    id: &str,
+    field: &str,
+    replacement: Option<&str>,
+) -> Vec<u8> {
+    let text = std::str::from_utf8(manifest).unwrap();
+    let id_marker = format!("\"id\": \"{id}\"");
+    let id_position = text.find(&id_marker).expect("registered row exists");
+    let row_start = text[..id_position]
+        .rfind("    {\n")
+        .expect("row object starts with four spaces")
+        + 5;
+    let row_end = text[id_position..]
+        .find("\n    }")
+        .map(|relative| id_position + relative)
+        .expect("registered row has a closing brace");
+    let row = &text[row_start..row_end];
+    let field_marker = format!("\"{field}\":");
+    if let Some(relative) = row.find(&field_marker) {
+        let line_start = row[..relative].rfind('\n').map_or(0, |index| index + 1);
+        let line_end = row[relative..]
+            .find('\n')
+            .map(|index| relative + index)
+            .unwrap_or(row.len());
+        let mut output = text.to_string();
+        let absolute_start = row_start + line_start;
+        let absolute_end = row_start + line_end;
+        match replacement {
+            Some(value) => output.replace_range(
+                absolute_start..absolute_end,
+                &format!("      \"{field}\": {value},"),
+            ),
+            None => output.replace_range(absolute_start..absolute_end + 1, ""),
+        }
+        output.into_bytes()
+    } else {
+        let Some(value) = replacement else {
+            panic!("requested field {field} is absent already");
+        };
+        let mut output = text.to_string();
+        let id_line_start = text[..id_position].rfind('\n').unwrap() + 1;
+        output.insert_str(id_line_start, &format!("      \"{field}\": {value},\n"));
+        output.into_bytes()
+    }
 }
 
 fn point<'a>(
@@ -361,4 +422,94 @@ fn actual_writer_keeps_wxf_driver_rows_noncrediting_beside_a_nullary_role() {
             && point.calls().is_empty()
             && point.registration_credit() == RegistrationCredit::DriverDiagnostic
     }));
+}
+
+#[test]
+fn host_snapshot_refuses_malformed_empty_registration_fields_and_driver_selectors() {
+    let driver_root = fixture_path(ROLE_DRIVER_FIXTURE);
+    let driver_manifest_path =
+        driver_root.join("code/packages/rust/d171_role_driver/evidence/test-manifest.json");
+    let driver_manifest = fs::read(driver_manifest_path).unwrap();
+    let driver_id = "warrant/d171_role_driver/driver/digest_chunks/shape";
+    for (field, replacement) in [
+        ("op", None),
+        ("op", Some("false")),
+        ("claim", None),
+        ("claim", Some("null")),
+        ("fault", Some("false")),
+        ("fault", Some("\"drop-last-chunk\"")),
+        ("target", Some("null")),
+        ("target", Some("{}")),
+        ("target", Some("\"exhaustive\"")),
+    ] {
+        let changed = mutate_manifest_row_field(&driver_manifest, driver_id, field, replacement);
+        assert!(
+            validate_fixture_manifest(&driver_root, "d171_role_driver", &changed).is_err(),
+            "driver row accepts malformed or unexpected {field}={replacement:?}"
+        );
+    }
+}
+
+#[test]
+fn host_snapshot_refuses_pass_verdicts_contradicted_by_role_observations() {
+    let post_root = fixture_path(B2_FIXTURES).join("post_only");
+    let post_manifest_path =
+        post_root.join("code/packages/rust/b2_post_only_subject/evidence/test-manifest.json");
+    let post_manifest = fs::read(post_manifest_path).unwrap();
+    let step_id = "warrant/b2_post_only/example/advance_honest";
+    let violated =
+        mutate_manifest_row_field(&post_manifest, step_id, "closure_violated", Some("1"));
+    let contradictory =
+        mutate_manifest_row_field(&violated, step_id, "closure_satisfied", Some("0"));
+    assert!(
+        validate_fixture_manifest(&post_root, "b2_post_only_subject", &contradictory).is_err(),
+        "a B2-only passing step cannot carry a violated closure row"
+    );
+
+    let nullary_root = fixture_path(NULLARY_FIXTURE);
+    let nullary_manifest_path =
+        nullary_root.join("code/packages/rust/b2_nullary/evidence/test-manifest.json");
+    let nullary_manifest = fs::read(nullary_manifest_path).unwrap();
+    let init_id = "warrant/b2_nullary/example/start_honest";
+    let no_completion =
+        mutate_manifest_row_field(&nullary_manifest, init_id, "calls_completed", Some("0"));
+    let no_admission = mutate_manifest_row_field(
+        &no_completion,
+        init_id,
+        "init_admitted_completed",
+        Some("0"),
+    );
+    assert!(
+        validate_fixture_manifest(&nullary_root, "b2_nullary", &no_admission).is_err(),
+        "a passing nullary initializer requires its actual completed/admitted call"
+    );
+
+    let no_admission = mutate_manifest_row_field(
+        &nullary_manifest,
+        init_id,
+        "init_admitted_completed",
+        Some("0"),
+    );
+    assert!(
+        validate_fixture_manifest(&nullary_root, "b2_nullary", &no_admission).is_err(),
+        "a passing nullary initializer must report one admitted call"
+    );
+    let missing_admission =
+        mutate_manifest_row_field(&nullary_manifest, init_id, "init_admitted_completed", None);
+    assert!(
+        validate_fixture_manifest(&nullary_root, "b2_nullary", &missing_admission).is_err(),
+        "a passing nullary initializer cannot omit its admission fact"
+    );
+
+    let failed_init_id = "warrant/b2_nullary/example/bad_model";
+    let inconsistent_failure = mutate_manifest_row_field(
+        &nullary_manifest,
+        failed_init_id,
+        "init_admitted_completed",
+        Some("0"),
+    );
+    assert!(
+        validate_fixture_manifest(&nullary_root, "b2_nullary", &inconsistent_failure).is_err(),
+        "a failing nullary initializer still records D = C"
+    );
 }
