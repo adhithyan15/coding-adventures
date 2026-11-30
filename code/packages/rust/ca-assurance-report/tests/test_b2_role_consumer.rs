@@ -453,26 +453,55 @@ fn full_loader_keeps_unary_initializer_nonwitness_and_rejects_impossible_pass_pa
 }
 
 #[test]
-fn verify_evidence_rechecks_public_evidence_parent_consistency() {
-    let fixture = snapshot("post_only", "b2_post_only_subject");
-    let mut evidence = Evidence::load(&fixture.package_dir).expect("genuine full bundle loads");
-    let report_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ct-compare/assurance_report.json");
-    let mut report = AssuranceReport::from_json_str(
-        &fs::read_to_string(report_path).expect("tracked report fixture exists"),
-    )
-    .expect("tracked report fixture parses");
-    // The existing real report is used only as a typed input to exercise the
-    // verifier's early consistency check; align its public package label so
-    // the check reaches the loaded B2 Evidence before later report comparisons.
-    report.package = "rust/b2_post_only_subject".into();
+fn full_loader_rejects_unknown_verdict_in_role_profile() {
+    let fixture = snapshot("verified_positive", "b2_positive");
+    let manifest_path = fixture.package_dir.join("evidence/test-manifest.json");
+    let original = fs::read(&manifest_path).unwrap();
+    Evidence::load(&fixture.package_dir).expect("genuine full bundle loads");
 
-    // Evidence is a public mutable value. Corrupt its observation without
-    // touching the report; the helper must reject for parent consistency before
-    // an ordinary report/manifest mismatch could mask that reason.
+    let invalid = mutate_manifest_row_field(
+        &original,
+        "warrant/b2_positive/example/advance_true_antecedent_satisfied",
+        "verdict",
+        "\"unexpected\"",
+    );
+    fs::write(&manifest_path, invalid).unwrap();
+    let error = Evidence::load(&fixture.package_dir)
+        .expect_err("role-bearing registrations accept only pass or fail verdicts");
+    assert!(
+        error
+            .0
+            .contains("invalid verdict for a checked state-role profile"),
+        "{error}"
+    );
+}
+
+#[test]
+fn verify_evidence_rechecks_public_evidence_parent_consistency() {
+    let fixture = snapshot("verified_positive", "b2_positive");
+    assert_snapshot_pins(
+        &fixture.package_dir,
+        Pins {
+            manifest: "47614096baf33b5e37dd27275397be37efc29797339d0812813adc0b160a46f9",
+            source: "46ebfb4340146a2a57c66fb8b7728423995ceae89a13c9c4e2069d1776bbfa58",
+            spec: "71bb03e777d511a0692701e1cad9d1eff871a20503fce41965093f3f6368183d",
+            bindings: "7b145e60baae0e7de868d91e0909ba6f36f35312768db27786040b6ca8f2494f",
+        },
+    );
+    let mut evidence = Evidence::load(&fixture.package_dir).expect("genuine full bundle loads");
+    let report_path = fixture.package_dir.join("assurance_report.json");
+    let report = AssuranceReport::from_json_str(
+        &fs::read_to_string(report_path).expect("actual report fixture exists"),
+    )
+    .expect("actual report fixture parses");
+    verify_evidence(&report, &evidence)
+        .expect("the unmodified actual report and full evidence bundle agree");
+
+    // The public Evidence value can be mutated after load. Keep all row equations
+    // coherent while changing a passing parent into a producer-impossible row.
     let rows = evidence
         .state_role_test_observations
-        .get_mut("warrant/b2_post_only/example/advance_honest")
+        .get_mut("warrant/b2_positive/example/advance_true_antecedent_satisfied")
         .and_then(Option::as_mut)
         .expect("the registered point has role rows");
     let advance = rows.iter_mut().find(|row| row.op == "advance").unwrap();

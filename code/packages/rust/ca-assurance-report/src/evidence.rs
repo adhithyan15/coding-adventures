@@ -1342,6 +1342,12 @@ fn validate_parent_verdict_consistency(
         .map(|role| (role.op.as_str(), role))
         .collect();
     for test in tests {
+        if test.verdict != "pass" && test.verdict != "fail" {
+            return err(format!(
+                "{} has invalid verdict for a checked state-role profile",
+                test.id
+            ));
+        }
         let rows = by_test.get(&test.id).and_then(Option::as_ref);
         let Some(rows) = rows else {
             continue;
@@ -4042,9 +4048,8 @@ pub fn verify_evidence(
         )));
     }
 
-    // Evidence is a public, mutable value. Recheck producer-known role/parent
-    // consistency here as well as during loading, so a caller cannot change a
-    // registered verdict or observation after the manifests were validated.
+    // Evidence is a public, mutable value. Recheck producer-known parent/counter
+    // consistency after public-field mutations, as well as during loading.
     validate_parent_verdict_consistency(
         &ev.spec,
         ev.spec.state_roles.as_ref(),

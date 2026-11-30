@@ -1,0 +1,1400 @@
+{
+  "assumptions": [
+    "att.analyzer.name-allowlist-regex-free",
+    "att.ast-audit.no-compression-routines",
+    "att.ast-audit.no-deserialization",
+    "att.ast-audit.no-legacy-ciphers",
+    "att.ast-audit.no-protocol-sinks",
+    "att.ast-call-graph.acyclic",
+    "att.language-type-system.no-prototype-pollution",
+    "att.type-signatures.unconstrained-slices",
+    "gov.approval.blocked",
+    "gov.catalogue.integrity"
+  ],
+  "capabilities": {
+    "analyzer": "pass",
+    "certificate": "proved",
+    "declared": [],
+    "new_since_last_release": []
+  },
+  "catalogue": {
+    "evidence_kinds_sha256": "80ddc39cd9f4f3baaa245cb7fc6bfca998a5e526595eba95dae8930db9f2a391",
+    "non_claims_sha256": "22043eebae7626d36efe42f54e222e9486c61fb79c682b6a74140ad93c166f26",
+    "path": "code/assumptions/catalogue-v1.json",
+    "schema": "ver13-assumption-catalogue-v1",
+    "sha256": "8ad3cf2766136114b6f64a7c3830db6abd6fcdc614c2808a8de19091bde77a7a"
+  },
+  "claims": [
+    {
+      "evidence": [
+        "warrant/b2_positive/example/start_honest",
+        "warrant/b2_positive/example/start_other_config_honest",
+        "warrant/b2_positive/exhaustive/start/post",
+        "warrant/b2_positive/exhaustive/start_initializes_live",
+        "warrant/b2_positive/fuzz/start/post",
+        "warrant/b2_positive/fuzz/start_initializes_live",
+        "warrant/b2_positive/negctl/example/start/record-change",
+        "warrant/b2_positive/negctl/exhaustive/start/record-change",
+        "warrant/b2_positive/negctl/fuzz/start/record-change",
+        "warrant/b2_positive/negctl/property/start/record-change",
+        "warrant/b2_positive/property/start/post",
+        "warrant/b2_positive/property/start_initializes_live"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 512,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 32,
+        "status": "pass"
+      },
+      "id": "start_soundness",
+      "proof": null,
+      "property": {
+        "cases": 32,
+        "status": "pass"
+      },
+      "symbol": "start"
+    },
+    {
+      "evidence": [
+        "warrant/b2_positive/example/advance_dead_branch",
+        "warrant/b2_positive/example/advance_dead_branch_with_ordinary_call",
+        "warrant/b2_positive/example/advance_false_antecedent",
+        "warrant/b2_positive/example/advance_true_antecedent_satisfied",
+        "warrant/b2_positive/exhaustive/advance/post",
+        "warrant/b2_positive/exhaustive/advance_keeps_zero_tag",
+        "warrant/b2_positive/fuzz/advance/post",
+        "warrant/b2_positive/fuzz/advance_keeps_zero_tag",
+        "warrant/b2_positive/negctl/example/advance/drop-state-update",
+        "warrant/b2_positive/negctl/example/advance/tuple1-field-flip",
+        "warrant/b2_positive/negctl/exhaustive/advance/drop-state-update",
+        "warrant/b2_positive/negctl/exhaustive/advance/tuple1-field-flip",
+        "warrant/b2_positive/negctl/fuzz/advance/drop-state-update",
+        "warrant/b2_positive/negctl/fuzz/advance/tuple1-field-flip",
+        "warrant/b2_positive/negctl/property/advance/drop-state-update",
+        "warrant/b2_positive/negctl/property/advance/tuple1-field-flip",
+        "warrant/b2_positive/property/advance/post",
+        "warrant/b2_positive/property/advance_keeps_zero_tag"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 1026,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 32,
+        "status": "pass"
+      },
+      "id": "advance_soundness",
+      "proof": null,
+      "property": {
+        "cases": 32,
+        "status": "pass"
+      },
+      "symbol": "advance"
+    },
+    {
+      "evidence": [
+        "warrant/b2_positive/example/marker_empty_role_roster",
+        "warrant/b2_positive/exhaustive/marker/post",
+        "warrant/b2_positive/exhaustive/marker_initializes_live",
+        "warrant/b2_positive/fuzz/marker/post",
+        "warrant/b2_positive/fuzz/marker_initializes_live",
+        "warrant/b2_positive/negctl/example/marker/record-change",
+        "warrant/b2_positive/negctl/exhaustive/marker/record-change",
+        "warrant/b2_positive/negctl/fuzz/marker/record-change",
+        "warrant/b2_positive/negctl/property/marker/record-change",
+        "warrant/b2_positive/property/marker/post",
+        "warrant/b2_positive/property/marker_initializes_live"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 512,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 32,
+        "status": "pass"
+      },
+      "id": "marker_soundness",
+      "proof": null,
+      "property": {
+        "cases": 32,
+        "status": "pass"
+      },
+      "symbol": "marker"
+    }
+  ],
+  "closure": [
+    "rust/b2_positive"
+  ],
+  "commit": "HEAD",
+  "exemptions": [
+    {
+      "approved": false,
+      "assumptions": [],
+      "cwe": 400,
+      "evidence": [],
+      "id": "EXEMPT-CWE-400-MISSING-STEP-BOUNDS",
+      "kind": "missing-step-bounds",
+      "rationale": "computed exemption (unapproved; kind=missing-step-bounds; id=EXEMPT-CWE-400-MISSING-STEP-BOUNDS): no declared steps bounds for operations [start, advance, marker]"
+    },
+    {
+      "approved": false,
+      "assumptions": [],
+      "cwe": 407,
+      "evidence": [],
+      "id": "EXEMPT-CWE-407-MISSING-STEP-BOUNDS",
+      "kind": "missing-step-bounds",
+      "rationale": "computed exemption (unapproved; kind=missing-step-bounds; id=EXEMPT-CWE-407-MISSING-STEP-BOUNDS): no declared steps bounds for operations [start, advance, marker]"
+    }
+  ],
+  "lanes": [],
+  "model_lemmas": [
+    {
+      "admitted": 2,
+      "cases": 2,
+      "discarded": 0,
+      "id": "warrant/b2_positive/lemma/bool_identity",
+      "name": "bool_identity",
+      "verdict": "pass"
+    }
+  ],
+  "operation_observations": [
+    {
+      "calls_attempted": 0,
+      "calls_completed": 0,
+      "heap_bound_checks": 0,
+      "heap_bound_violations": 0,
+      "heap_measurements": 0,
+      "host_unreachable": 0,
+      "max_peak": null,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 0,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 0,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 0,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/advance_dead_branch",
+      "worker_entered": 0
+    },
+    {
+      "calls_attempted": 0,
+      "calls_completed": 0,
+      "heap_bound_checks": 0,
+      "heap_bound_violations": 0,
+      "heap_measurements": 0,
+      "host_unreachable": 0,
+      "max_peak": null,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 0,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 0,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 0,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/advance_dead_branch_with_ordinary_call",
+      "worker_entered": 0
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/advance_dead_branch_with_ordinary_call"
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "heap_bound_checks": 1,
+      "heap_bound_violations": 0,
+      "heap_measurements": 1,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/advance_false_antecedent",
+      "worker_entered": 1
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "heap_bound_checks": 1,
+      "heap_bound_violations": 0,
+      "heap_measurements": 1,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/advance_true_antecedent_satisfied",
+      "worker_entered": 1
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/marker_empty_role_roster"
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/start_honest"
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 1,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/example/start_other_config_honest"
+    },
+    {
+      "calls_attempted": 1024,
+      "calls_completed": 1024,
+      "heap_bound_checks": 1024,
+      "heap_bound_violations": 0,
+      "heap_measurements": 1024,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 1024,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 1024,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 1024,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/exhaustive/advance/post",
+      "worker_entered": 1024
+    },
+    {
+      "calls_attempted": 2,
+      "calls_completed": 2,
+      "heap_bound_checks": 2,
+      "heap_bound_violations": 0,
+      "heap_measurements": 2,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 2,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 2,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 2,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/exhaustive/advance_keeps_zero_tag",
+      "worker_entered": 2
+    },
+    {
+      "calls_attempted": 256,
+      "calls_completed": 256,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 256,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/exhaustive/marker/post"
+    },
+    {
+      "calls_attempted": 256,
+      "calls_completed": 256,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 256,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/exhaustive/marker_initializes_live"
+    },
+    {
+      "calls_attempted": 256,
+      "calls_completed": 256,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 256,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/exhaustive/start/post"
+    },
+    {
+      "calls_attempted": 256,
+      "calls_completed": 256,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 256,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/exhaustive/start_initializes_live"
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "heap_bound_checks": 24,
+      "heap_bound_violations": 0,
+      "heap_measurements": 24,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/fuzz/advance/post",
+      "worker_entered": 24
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "heap_bound_checks": 24,
+      "heap_bound_violations": 0,
+      "heap_measurements": 24,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/fuzz/advance_keeps_zero_tag",
+      "worker_entered": 24
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/fuzz/marker/post"
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/fuzz/marker_initializes_live"
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/fuzz/start/post"
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 24,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/fuzz/start_initializes_live"
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "heap_bound_checks": 16,
+      "heap_bound_violations": 0,
+      "heap_measurements": 16,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/property/advance/post",
+      "worker_entered": 16
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "heap_bound_checks": 16,
+      "heap_bound_violations": 0,
+      "heap_measurements": 16,
+      "host_unreachable": 0,
+      "max_peak": 0,
+      "monitor_failures": [],
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 2,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        },
+        {
+          "not_reached": 0,
+          "row": 3,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/property/advance_keeps_zero_tag",
+      "worker_entered": 16
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/property/marker/post"
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "marker",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/property/marker_initializes_live"
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/property/start/post"
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "host_unreachable": 0,
+      "monitor_failures": [],
+      "op": "start",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "post_rows": [
+        {
+          "not_reached": 0,
+          "row": 1,
+          "satisfied": 16,
+          "unevaluable": 0,
+          "violated": 0
+        }
+      ],
+      "test_id": "warrant/b2_positive/property/start_initializes_live"
+    }
+  ],
+  "package": "rust/b2_positive",
+  "profile": "b2-positive",
+  "profile_sha256": "0a01f543619bf703503269538fef5f155cbbec9e6d2806923bc370a89af64f46",
+  "public_symbols_without_claims": [],
+  "rungs": {
+    "E0": "pass",
+    "E1": "pass",
+    "E2": "not-live",
+    "E3": "pass",
+    "E4": "pass",
+    "E5": "not-live"
+  },
+  "state_role_context": {
+    "bindings_sha256": "7b145e60baae0e7de868d91e0909ba6f36f35312768db27786040b6ca8f2494f",
+    "source_sha256": "46ebfb4340146a2a57c66fb8b7728423995ceae89a13c9c4e2069d1776bbfa58",
+    "spec_sha256": "71bb03e777d511a0692701e1cad9d1eff871a20503fce41965093f3f6368183d"
+  },
+  "state_role_observations": [
+    {
+      "calls_attempted": 0,
+      "calls_completed": 0,
+      "closure_not_reached": 0,
+      "closure_reached": 0,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 0,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/example/advance_dead_branch",
+      "true_antecedent_satisfied": 0
+    },
+    {
+      "calls_attempted": 0,
+      "calls_completed": 0,
+      "closure_not_reached": 0,
+      "closure_reached": 0,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 0,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/example/advance_dead_branch_with_ordinary_call",
+      "true_antecedent_satisfied": 0
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "closure_not_reached": 0,
+      "closure_reached": 1,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 1,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/example/advance_false_antecedent",
+      "true_antecedent_satisfied": 0
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "closure_not_reached": 0,
+      "closure_reached": 1,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 1,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/example/advance_true_antecedent_satisfied",
+      "true_antecedent_satisfied": 1
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "init_admitted_completed": 1,
+      "init_config_sha256": "fa70033c8e86bdcd93975a80f42ab7364455d4e7552dccbfc22a09561d50e6c0",
+      "init_config_type": "U8",
+      "init_example": "start_honest",
+      "init_example_sha256": "966ac8dc773c6aa451bb8ecc8484a466fb26e57f00762f1e93f6670cac98e4ab",
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/example/start_honest"
+    },
+    {
+      "calls_attempted": 1,
+      "calls_completed": 1,
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/example/start_other_config_honest"
+    },
+    {
+      "calls_attempted": 1024,
+      "calls_completed": 1024,
+      "closure_not_reached": 0,
+      "closure_reached": 1024,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 1024,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/exhaustive/advance/post",
+      "true_antecedent_satisfied": 512
+    },
+    {
+      "calls_attempted": 2,
+      "calls_completed": 2,
+      "closure_not_reached": 0,
+      "closure_reached": 2,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 2,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/exhaustive/advance_keeps_zero_tag",
+      "true_antecedent_satisfied": 2
+    },
+    {
+      "calls_attempted": 256,
+      "calls_completed": 256,
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/exhaustive/start/post"
+    },
+    {
+      "calls_attempted": 256,
+      "calls_completed": 256,
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/exhaustive/start_initializes_live"
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "closure_not_reached": 0,
+      "closure_reached": 24,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 24,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/fuzz/advance/post",
+      "true_antecedent_satisfied": 11
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "closure_not_reached": 0,
+      "closure_reached": 24,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 24,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/fuzz/advance_keeps_zero_tag",
+      "true_antecedent_satisfied": 24
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/fuzz/start/post"
+    },
+    {
+      "calls_attempted": 24,
+      "calls_completed": 24,
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/fuzz/start_initializes_live"
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "closure_not_reached": 0,
+      "closure_reached": 16,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 16,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/property/advance/post",
+      "true_antecedent_satisfied": 7
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "closure_not_reached": 0,
+      "closure_reached": 16,
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "closure_satisfied": 16,
+      "closure_unevaluable": 0,
+      "closure_violated": 0,
+      "op": "advance",
+      "post_outside_refinement": 0,
+      "post_refinement_unavailable": 0,
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/property/advance_keeps_zero_tag",
+      "true_antecedent_satisfied": 16
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/property/start/post"
+    },
+    {
+      "calls_attempted": 16,
+      "calls_completed": 16,
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State",
+      "test_id": "warrant/b2_positive/property/start_initializes_live"
+    }
+  ],
+  "state_role_summaries": [
+    {
+      "init": "evidenced",
+      "init_config_sha256": "fa70033c8e86bdcd93975a80f42ab7364455d4e7552dccbfc22a09561d50e6c0",
+      "init_config_type": "U8",
+      "init_example": "start_honest",
+      "init_example_sha256": "966ac8dc773c6aa451bb8ecc8484a466fb26e57f00762f1e93f6670cac98e4ab",
+      "op": "start",
+      "role": "init",
+      "role_inv": "state_ok",
+      "state_type": "State"
+    },
+    {
+      "closure": "evidenced",
+      "closure_row": 3,
+      "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+      "op": "advance",
+      "role": "step",
+      "role_inv": "state_ok",
+      "state_type": "State"
+    }
+  ],
+  "verdict": "report-only",
+  "version": "0.0.0",
+  "weaknesses": [
+    {
+      "cwe": 416,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Use After Free",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 787,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Out-of-bounds Write",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 125,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Out-of-bounds Read",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 415,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Double Free",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 476,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "NULL Pointer Dereference",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 190,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Integer Overflow to Buffer Boundary",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 78,
+      "evidence": [
+        "capability-audit::proc-empty"
+      ],
+      "name": "OS Command Injection",
+      "reason": "pure computation: package declares no proc capability; analyzer verified zero process or shell execution",
+      "status": "excluded"
+    },
+    {
+      "cwe": 89,
+      "evidence": [
+        "capability-audit::no-database-sinks"
+      ],
+      "name": "SQL Injection",
+      "reason": "pure computation: package contains no database interaction or SQL query construction",
+      "status": "excluded"
+    },
+    {
+      "cwe": 22,
+      "evidence": [
+        "capability-audit::fs-empty"
+      ],
+      "name": "Path Traversal",
+      "reason": "pure computation: package declares no fs capability; analyzer verified zero filesystem operations",
+      "status": "excluded"
+    },
+    {
+      "cwe": 79,
+      "evidence": [
+        "capability-audit::ui-empty"
+      ],
+      "name": "Cross-Site Scripting (XSS)",
+      "reason": "pure computation: package declares no ui capability and renders no HTML or DOM structures",
+      "status": "excluded"
+    },
+    {
+      "cwe": 94,
+      "evidence": [
+        "capability-audit::banned-constructs-clean"
+      ],
+      "name": "Code Injection / Eval",
+      "reason": "compiled Rust: language has no dynamic code evaluation or runtime eval primitives; analyzer verified no dynamic loading",
+      "status": "excluded"
+    },
+    {
+      "cwe": 116,
+      "evidence": [
+        "unverified::ast-audit::no-protocol-sinks"
+      ],
+      "name": "Improper Output Encoding",
+      "reason": "pure computation: package performs no serialized protocol formatting with unescaped control delimiters [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 117,
+      "evidence": [
+        "capability-audit::stdout-empty"
+      ],
+      "name": "Log Injection",
+      "reason": "pure computation: package declares no stdout or logging capabilities; analyzer verified zero log sinks",
+      "status": "excluded"
+    },
+    {
+      "approved": false,
+      "cwe": 400,
+      "name": "Uncontrolled Resource Consumption",
+      "reason": "computed exemption (unapproved; kind=missing-step-bounds; id=EXEMPT-CWE-400-MISSING-STEP-BOUNDS): no declared steps bounds for operations [start, advance, marker]",
+      "status": "exemption"
+    },
+    {
+      "cwe": 409,
+      "evidence": [
+        "unverified::ast-audit::no-compression-routines"
+      ],
+      "name": "Decompression Bomb",
+      "reason": "pure computation: package implements no decompression or archive decoding routines [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 674,
+      "evidence": [
+        "unverified::ast-call-graph::acyclic"
+      ],
+      "name": "Uncontrolled Recursion",
+      "reason": "iterative algorithms: package contains zero recursive function calls; call graph is strictly acyclic [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 1333,
+      "evidence": [
+        "unverified::analyzer::name-allowlist-regex-free"
+      ],
+      "name": "Inefficient Regular Expression (ReDoS)",
+      "reason": "zero regular expressions: package contains no regular expression engines or pattern matching dependencies [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "approved": false,
+      "cwe": 407,
+      "name": "Inefficient Algorithmic Complexity",
+      "reason": "computed exemption (unapproved; kind=missing-step-bounds; id=EXEMPT-CWE-407-MISSING-STEP-BOUNDS): no declared steps bounds for operations [start, advance, marker]",
+      "status": "exemption"
+    },
+    {
+      "cwe": 208,
+      "evidence": [
+        "capability-audit::no-secret-inputs",
+        "warrant-spec::all-operands-public"
+      ],
+      "name": "Observable Timing Discrepancy",
+      "reason": "no secret inputs: package contains no secret operands or cryptographic comparison operations; timing variation reveals no sensitive data",
+      "status": "excluded"
+    },
+    {
+      "cwe": 330,
+      "evidence": [
+        "capability-audit::rand-empty"
+      ],
+      "name": "Use of Insufficiently Random Values",
+      "reason": "pure computation: package performs purely deterministic computation and declares no rand capability",
+      "status": "excluded"
+    },
+    {
+      "cwe": 327,
+      "evidence": [
+        "unverified::ast-audit::no-legacy-ciphers"
+      ],
+      "name": "Use of Broken or Risky Cryptographic Algorithm",
+      "reason": "fixture package has no cipher, hash, or MAC [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 326,
+      "evidence": [
+        "unverified::type-signatures::unconstrained-slices"
+      ],
+      "name": "Inadequate Encryption Strength",
+      "reason": "fixture package has no key material [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 362,
+      "evidence": [
+        "capability-audit::thread-empty"
+      ],
+      "name": "Concurrent Execution Race Condition",
+      "reason": "pure computation: package declares no thread capability and uses zero multithreading or shared mutable state",
+      "status": "excluded"
+    },
+    {
+      "cwe": 367,
+      "evidence": [
+        "capability-audit::no-external-resources"
+      ],
+      "name": "Time-of-check Time-of-use (TOCTOU) Race Condition",
+      "reason": "pure computation: package interacts with no external filesystem or process state",
+      "status": "excluded"
+    },
+    {
+      "cwe": 502,
+      "evidence": [
+        "unverified::ast-audit::no-deserialization"
+      ],
+      "name": "Deserialization of Untrusted Data",
+      "reason": "pure computation: package contains no dynamic object deserialization, polymorphic factories, or reflection [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 1321,
+      "evidence": [
+        "unverified::language-type-system::no-prototype-pollution"
+      ],
+      "name": "Prototype Pollution",
+      "reason": "strongly typed language: Rust has no object prototypes or dynamic prototype inheritance chains [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    }
+  ]
+}
