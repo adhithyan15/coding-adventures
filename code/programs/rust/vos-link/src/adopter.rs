@@ -5,7 +5,7 @@
 //! can join checked roles and native source without rereading a path or parsing
 //! the test manifest a second time.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
@@ -945,7 +945,7 @@ fn reject_conflicting_table_transitions(
     label: &str,
 ) -> Result<(), AdapterInputError> {
     let mut dotted_created = false;
-    let mut child_headers_seen = BTreeSet::<Box<[String]>>::new();
+    let mut explicit_header_seen = false;
     for event in &cargo.events {
         match *event {
             CargoSourceEvent::Header(index) => {
@@ -953,13 +953,13 @@ fn reject_conflicting_table_transitions(
                     AdapterInputError::new("Cargo.toml source header index is inconsistent")
                 })?;
                 let path = header.path.iter().map(String::as_str).collect::<Vec<_>>();
-                if path == prefix && dotted_created {
-                    return Err(AdapterInputError::new(format!(
-                        "Cargo.toml {label} table is reopened after a dotted key"
-                    )));
-                }
-                if path.len() >= prefix.len() && path.starts_with(prefix) {
-                    child_headers_seen.insert(header.path.clone().into_boxed_slice());
+                if path == prefix {
+                    if dotted_created {
+                        return Err(AdapterInputError::new(format!(
+                            "Cargo.toml {label} table is reopened after a dotted key"
+                        )));
+                    }
+                    explicit_header_seen = true;
                 }
             }
             CargoSourceEvent::Assignment(index) => {
@@ -967,30 +967,23 @@ fn reject_conflicting_table_transitions(
                     AdapterInputError::new("Cargo.toml source assignment index is inconsistent")
                 })?;
                 let header = assignment.header_path.clone();
-                let mut full_key = header.clone();
-                full_key.extend(assignment.key_path.iter().cloned());
-                let traverses_child =
-                    (prefix.len().max(header.len())..full_key.len()).any(|length| {
-                        header.len() < length
-                            && length < full_key.len()
-                            && child_headers_seen.contains(&full_key[..length])
-                    });
-                if traverses_child {
-                    return Err(AdapterInputError::new(format!(
-                        "Cargo.toml {label} dotted key traverses a previously declared child table"
-                    )));
-                }
                 let header_segments = header.iter().map(String::as_str).collect::<Vec<_>>();
+                let suffix_len = prefix.len().saturating_sub(header.len());
                 if header.len() < prefix.len()
                     && prefix.starts_with(&header_segments)
-                    && assignment.key_path.len() > prefix.len() - header.len()
+                    && assignment.key_path.len() > suffix_len
                     && assignment
                         .key_path
                         .iter()
                         .map(String::as_str)
-                        .take(prefix.len() - header.len())
+                        .take(suffix_len)
                         .eq(prefix[header.len()..].iter().copied())
                 {
+                    if explicit_header_seen {
+                        return Err(AdapterInputError::new(format!(
+                            "Cargo.toml {label} dotted key traverses a previously declared table"
+                        )));
+                    }
                     dotted_created = true;
                 }
             }
@@ -1088,6 +1081,11 @@ fn validate_dependency_files(
         ));
     }
     let dependency_prefix = ["dependencies", captured.contract_package.as_str()];
+    reject_conflicting_table_transitions(
+        &component_entries,
+        &["dependencies"],
+        "dependency table",
+    )?;
     reject_array_table_prefix(&component_entries, &dependency_prefix, "direct dependency")?;
     reject_duplicate_table_header(&component_entries, &dependency_prefix, "dependency")?;
     reject_conflicting_table_transitions(

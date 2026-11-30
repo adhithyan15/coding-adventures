@@ -231,6 +231,7 @@ fn value(
     origins: &mut Vec<EntryOrigin>,
     inline_tables: &mut Vec<InlineTableOrigin>,
     origin: EntryOrigin,
+    record_inline_origin: bool,
 ) -> Result<Value, TomlError> {
     let line = line_of(node);
     if let Some((kind, text)) = only_token(node) {
@@ -263,7 +264,7 @@ fn value(
                 crate::steps::tick();
                 for v in child_nodes(values) {
                     crate::steps::tick();
-                    items.push(value(v, &sub, out, origins, inline_tables, origin)?);
+                    items.push(value(v, &sub, out, origins, inline_tables, origin, false)?);
                 }
             }
             Ok(Value::Array(items))
@@ -278,7 +279,15 @@ fn value(
                     return err(line, "malformed inline table member");
                 };
                 full.extend(key_path(k)?);
-                let val = value(v, &full, out, origins, inline_tables, origin)?;
+                let val = value(
+                    v,
+                    &full,
+                    out,
+                    origins,
+                    inline_tables,
+                    origin,
+                    record_inline_origin,
+                )?;
                 out.push(Entry {
                     path: full,
                     value: val,
@@ -286,7 +295,7 @@ fn value(
                 });
                 origins.push(origin);
             }
-            if path.last().is_none_or(|part| part != "[]") {
+            if record_inline_origin {
                 inline_tables.push(InlineTableOrigin {
                     first_entry,
                     end_entry: out.len(),
@@ -383,7 +392,15 @@ pub fn parse_with_origins(text: &str) -> Result<ParsedTomlWithOrigins, TomlError
                     message: "TOML assignment-origin counter overflow".to_string(),
                 })?;
                 let origin = EntryOrigin::Assignment(assignment_id);
-                let val = value(v, &full, &mut out, &mut origins, &mut inline_tables, origin)?;
+                let val = value(
+                    v,
+                    &full,
+                    &mut out,
+                    &mut origins,
+                    &mut inline_tables,
+                    origin,
+                    true,
+                )?;
                 out.push(Entry {
                     path: full,
                     value: val,
@@ -439,7 +456,7 @@ mod tests {
     #[test]
     fn flattened_values_retain_their_defining_assignment_group() {
         let parsed = parse_with_origins(
-            "package = { name = 'demo', metadata = { tag = 'x' } }\narray = [{ nested = { item = 1 } }]\n[dependencies]\ndemo = { path = '../demo' }\n[dependencies.contract]\npath = '../contract'\n",
+            "package = { name = 'demo', metadata = { tag = 'x' } }\narray = [{ nested = { item = 1 } }]\n\"[]\" = { child = { value = 2 } }\n[dependencies]\ndemo = { path = '../demo' }\n[dependencies.contract]\npath = '../contract'\n",
         )
         .unwrap();
         assert_eq!(parsed.entries.len(), parsed.entry_origins.len());
@@ -472,13 +489,17 @@ mod tests {
             EntryOrigin::Header
         ));
         assert_eq!(parsed.headers.len(), 2);
-        assert_eq!(parsed.inline_tables.len(), 4);
+        assert_eq!(parsed.inline_tables.len(), 5);
         assert!(parsed.inline_tables.iter().all(|table| {
             parsed
                 .entries
                 .get(table.marker_entry)
                 .is_some_and(|entry| entry.value == super::Value::Table)
         }));
+        assert!(parsed
+            .inline_tables
+            .iter()
+            .any(|table| { parsed.entries[table.marker_entry].path == ["[]".to_string()] }));
         let closed_contract = parsed
             .inline_tables
             .iter()
