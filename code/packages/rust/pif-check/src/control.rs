@@ -12,6 +12,7 @@
 //!   prelude sha256:<64 hex>             base prelude sha256:<hex>      sha256:<64 hex>
 //!   adl     sha256:<64 hex>             base model   sha256:<hex>      sha256:<64 hex>
 //!   model   sha256:<64 hex>             base-environment <hex>
+//!   proof   sha256:<64 hex>             goal <claim-id> <hex>
 //!   claim   sha256:<64 hex>             goal <claim-id> <hex>
 //!                                       goals-sha256 <hex>
 //! ```
@@ -23,10 +24,10 @@
 //! # Roles
 //!
 //! A chain is the PIF prelude, then ADL layers, then libraries, then the model, then an
-//! optional axioms file, and last, on the proof side, the claim file (VER32 9.2, 3.7). The
+//! optional axioms file, then proof-side files, and last the claim file (VER32 9.2, 3.7). The
 //! role of a file decides which reader rules apply to it ([`FileClass`]):
 //! prelude, adl, model and axioms are *reviewed* (R-NAM-3, the ASCII class), a library is not,
-//! and the claim gets the strictest class (R-AX-1, R-GOL-4).
+//! proof uses the `ProofSide` class, and the claim gets the strictest class (R-AX-1, R-GOL-4).
 
 use crate::digest::Digest;
 use crate::error::CheckError;
@@ -41,6 +42,7 @@ pub enum Role {
     Library,
     Model,
     Axioms,
+    Proof,
     Claim,
 }
 
@@ -53,6 +55,7 @@ impl Role {
             Role::Library => "library",
             Role::Model => "model",
             Role::Axioms => "axioms",
+            Role::Proof => "proof",
             Role::Claim => "claim",
         }
     }
@@ -64,6 +67,7 @@ impl Role {
             Role::Library,
             Role::Model,
             Role::Axioms,
+            Role::Proof,
             Role::Claim,
         ]
         .into_iter()
@@ -75,6 +79,7 @@ impl Role {
     pub fn class(self) -> FileClass {
         match self {
             Role::Library => FileClass::Library,
+            Role::Proof => FileClass::ProofSide,
             Role::Claim => FileClass::Claim,
             _ => FileClass::Reviewed,
         }
@@ -183,7 +188,7 @@ pub fn check_shape(chain: &[ChainEntry]) -> Result<(), CheckError> {
         if b < a {
             return Err(CheckError::RoleOrder { index });
         }
-        let once = !matches!(b, Role::Adl | Role::Library);
+        let once = !matches!(b, Role::Adl | Role::Library | Role::Proof);
         if once && b == a {
             return Err(CheckError::DuplicateRole { index });
         }
@@ -202,7 +207,7 @@ pub fn claim_id_ok(id: &str) -> bool {
 /// A parsed sign-off: the base chain the signer fixed (E1) and what the signature covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Signoff {
-    /// The ordered base chain (prelude to model/axioms). Never contains a claim file.
+    /// The ordered signed base chain (prelude to model/axioms). Never contains proof or claim files.
     pub base: Vec<ChainEntry>,
     /// The base environment digest the signer recorded (E6, G6), if any.
     pub base_environment: Option<Digest>,
@@ -227,6 +232,9 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
                 if role == Role::Claim {
                     // E1: a sign-off records the base; the claim file is what is checked.
                     return Err(CheckError::ClaimNotLast);
+                }
+                if role == Role::Proof {
+                    return Err(bad(n, "proof-side files are not part of the signed base"));
                 }
                 s.base.push(ChainEntry {
                     role,
@@ -286,6 +294,13 @@ pub fn parse_allow(text: &str) -> Result<BTreeSet<(Role, Digest)>, CheckError> {
             // E4: the claim file is not on the allow-list, by design.
             return Err(CheckError::ClaimNotLast);
         }
+        if role == Role::Proof {
+            return Err(CheckError::BadControlFile {
+                what: "allow-list",
+                line: n,
+                why: "proof-side files cannot be allow-listed",
+            });
+        }
         out.insert((role, digest_at("allow-list", n, d)?));
     }
     Ok(out)
@@ -299,11 +314,19 @@ pub fn effective_chain(
     signoff: Option<&Signoff>,
 ) -> Result<Vec<ChainEntry>, CheckError> {
     let Some(s) = signoff else { return Ok(chain) };
-    let (claim, base): (Vec<_>, Vec<_>) = chain.into_iter().partition(|e| e.role == Role::Claim);
-    if !base.is_empty() && base != s.base {
+    // The chain file may repeat the signed base, then list the unsigned proof side and claim,
+    // or may list only that proof-side suffix. Keep the suffix byte-for-byte in chain order:
+    // a base role after the proof side is malformed input for `check_shape` to reject, not an
+    // invitation to normalize the chain.
+    let split = chain
+        .iter()
+        .position(|e| matches!(e.role, Role::Proof | Role::Claim))
+        .unwrap_or(chain.len());
+    let (base, suffix) = chain.split_at(split);
+    if !base.is_empty() && base != s.base.as_slice() {
         return Err(CheckError::SignoffChainMismatch);
     }
     let mut out = s.base.clone();
-    out.extend(claim);
+    out.extend_from_slice(suffix);
     Ok(out)
 }

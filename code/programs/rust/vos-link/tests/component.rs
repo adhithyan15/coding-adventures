@@ -170,7 +170,7 @@ fn p(name: &str, rel: &str) -> String {
 const BACKLOG: &str =
     "| VOS-D065 | x | y | P2 | **done** (somewhere) |\n| VOS-D098 | x | y | P2: later | queued |\n";
 
-const SRC: &str = "pub fn x() {}\n";
+const SRC: &str = "#![deny(clippy::arithmetic_side_effects)]\npub fn x() {}\n";
 
 /// Write a manifest, filling in the digests of the fixture's document and source.
 fn put_manifest(r: &Repo, name: &str, text: String) {
@@ -1508,7 +1508,10 @@ fn m2_a_manifest_with_the_wrong_spec_digest_is_refused() {
 #[test]
 fn m2_a_manifest_of_other_source_is_refused() {
     let r = good("m2-src", PROD, "production", false);
-    r.write(&p(PROD, "src/lib.rs"), "pub fn changed() {}\n");
+    r.write(
+        &p(PROD, "src/lib.rs"),
+        "#![deny(clippy::arithmetic_side_effects)]\npub fn changed() {}\n",
+    );
     only(
         &run(&r, PROD),
         "CC08",
@@ -1516,7 +1519,10 @@ fn m2_a_manifest_of_other_source_is_refused() {
     );
     let r = good("m2-nosrc", PROD, "production", false);
     std::fs::remove_dir_all(r.path(&p(PROD, "src"))).unwrap();
-    only(&run(&r, PROD), "CC08", "manifest: cannot digest src/");
+    let o = run(&r, PROD);
+    assert_eq!(o.findings.len(), 2, "{}", show(&o));
+    has(&o, "CC08", "manifest: cannot digest src/");
+    has(&o, "CC13", "src/lib.rs is missing");
     let r = good("m2-absent", PROD, "production", false);
     let path = p(PROD, "evidence/test-manifest.json");
     let m = r
@@ -2573,4 +2579,144 @@ fn cc12_a_continued_or_quoted_name_and_a_manifest_path_are_caught() {
         format!("{t}# see vos-model-sat \\\n# and lemmas.sat\n"),
     );
     assert!(run(&r, PROD).findings.is_empty());
+}
+
+// --- CC13 (VOS-D032): the arithmetic lint must be a real crate-root attribute -----------------
+
+#[test]
+fn cc13_accepts_a_direct_root_deny_or_stronger_forbid_for_each_implementation_kind() {
+    for (kind, label) in [
+        ("production", "production"),
+        ("reference", "reference"),
+        ("any", "any"),
+    ] {
+        let r = good(&format!("cc13-{label}"), PROD, kind, false);
+        assert!(
+            run(&r, PROD).findings.is_empty(),
+            "{}",
+            show(&run(&r, PROD))
+        );
+
+        let root = "#![forbid(clippy::arithmetic_side_effects)]\npub fn x() {}\n";
+        r.write(&p(PROD, "src/lib.rs"), root);
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        assert!(
+            run(&r, PROD).findings.is_empty(),
+            "{}",
+            show(&run(&r, PROD))
+        );
+    }
+}
+
+#[test]
+fn cc13_rejects_comment_nested_outer_cfg_and_late_attribute_spoofs() {
+    let cases = [
+        (
+            "comment",
+            "// #![deny(clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+        ),
+        (
+            "nested",
+            "mod nested { #![deny(clippy::arithmetic_side_effects)] }\npub fn x() {}\n",
+        ),
+        (
+            "outer",
+            "#[deny(clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+        ),
+        (
+            "cfg",
+            "#![cfg_attr(feature = \"x\", deny(clippy::arithmetic_side_effects))]\npub fn x() {}\n",
+        ),
+        (
+            "late",
+            "pub fn x() {}\n#![deny(clippy::arithmetic_side_effects)]\n",
+        ),
+    ];
+    for (label, source) in cases {
+        let r = good(&format!("cc13-{label}"), PROD, "production", false);
+        r.write(&p(PROD, "src/lib.rs"), source);
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        only(&run(&r, PROD), "CC13", "root");
+    }
+}
+
+#[test]
+fn cc13_requires_src_lib_rs_even_when_other_rust_sources_exist() {
+    let r = good("cc13-no-lib", PROD, "production", false);
+    std::fs::remove_file(r.path(&p(PROD, "src/lib.rs"))).unwrap();
+    r.write(&p(PROD, "src/other.rs"), "pub fn x() {}\n");
+    put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+    only(&run(&r, PROD), "CC13", "direct crate-root");
+}
+
+#[test]
+fn cc13_refuses_an_empty_src_tree_without_a_root_source() {
+    let r = good("cc13-empty-src", PROD, "production", false);
+    std::fs::remove_file(r.path(&p(PROD, "src/lib.rs"))).unwrap();
+    put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+    only(&run(&r, PROD), "CC13", "direct crate-root");
+}
+
+#[test]
+fn cc13_refuses_scoped_or_cfg_attr_waivers_even_with_a_root_deny() {
+    let cases = [
+        (
+            "item-allow",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[allow(clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+        ),
+        (
+            "module-allow",
+            "#![deny(clippy::arithmetic_side_effects)]\nmod nested { #![allow(clippy::arithmetic_side_effects)] }\n",
+        ),
+        (
+            "cfg-allow",
+            "#![deny(clippy::arithmetic_side_effects)]\n#![cfg_attr(feature = \"x\", allow(clippy::arithmetic_side_effects))]\n",
+        ),
+    ];
+    for (label, source) in cases {
+        let r = good(&format!("cc13-waiver-{label}"), PROD, "production", false);
+        r.write(&p(PROD, "src/lib.rs"), source);
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        only(&run(&r, PROD), "CC13", "allow");
+    }
+}
+
+#[test]
+fn cc13_finds_later_lint_arguments_restriction_group_and_external_module_waivers() {
+    let cases = [
+        (
+            "second-argument",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[allow(unused, clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+            None,
+        ),
+        (
+            "restriction-group",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[allow(clippy::restriction)]\npub fn x() {}\n",
+            None,
+        ),
+        (
+            "warn-then-allow-warnings",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[warn(clippy::arithmetic_side_effects)]\n#[allow(warnings)]\npub fn x() {}\n",
+            None,
+        ),
+        (
+            "external-module",
+            "#![deny(clippy::arithmetic_side_effects)]\nmod nested;\n",
+            Some("#[allow(clippy::arithmetic_side_effects)]\npub fn x() {}\n"),
+        ),
+    ];
+    for (label, source, module) in cases {
+        let r = good(
+            &format!("cc13-full-scan-{label}"),
+            PROD,
+            "production",
+            false,
+        );
+        r.write(&p(PROD, "src/lib.rs"), source);
+        if let Some(module) = module {
+            r.write(&p(PROD, "src/nested.rs"), module);
+        }
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        only(&run(&r, PROD), "CC13", "allow");
+    }
 }
