@@ -429,3 +429,49 @@ The run passed the bounded SAT queries and public finite replay: 1,000 code
 spellings, 256 reason octets, and six composed witnesses. The replay is finite
 source-linked conformance evidence; it does not establish behavior for every
 possible multi-byte reason phrase or prove equivalence to RFC 1945 in general.
+
+## HWEB38 HTTP/1.0 Content-Length value
+
+The native receipt is for commit `58c6a6af`. The parser source SHA-256 is
+`119bb540350f1a069acae83f1aca8f8a11789a45a06f11bdc95e350ccc9358fa`. Pinned
+offline CPython 3.13.17 `BUILD` passed 159 tests with 99.20% package coverage.
+HWEB38 had 26/26 statement and 14/14 branch coverage, with zero capabilities
+and Ruff findings.
+
+The suite replays 10 positive, 17 negative, and six type-error fixture rows.
+Finite checks cover all 256 octets, 4,864 digit-position cases plus 512 edge
+cases, and 100 plus 1,800 boundary substitutions. Stress includes a 100,000-
+digit value. Two generated properties each ran 512 cases, and the two
+coverage-guided fuzz targets each ran 4,096 iterations without findings.
+Independent normal and optimized runs compared 157,191 inputs, with 12,594
+accepted, including a 250,000-digit case.
+
+The source-pinned SAT and finite API runner passed in normal and optimized
+CPython 3.13.17 modes. Run from the package directory with pinned Go and Python
+executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_content_length_value.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_content_length_value.py
+```
+
+The runner pins parser source SHA-256
+`119bb540350f1a069acae83f1aca8f8a11789a45a06f11bdc95e350ccc9358fa`. It
+passed 790 source API checks, nine byte-class SAT controls, and five finite
+boundary controls. Its equivalence model enumerates 30 pairs formed from the
+three accumulator values `q−1`, `q`, and `q+1` and digits 0–9. The table-coded
+guard and multiply-add results have an equality witness (SAT), while a required
+mismatch is UNSAT. These are finite checks of the selected table rows around
+the signed 64-bit teaching limit. The source-pinned API probe also replays a
+10,000-zero prefix and a 10,000-digit overflow. The earlier independent
+comparison above includes a 250,000-digit case.
+
+The full Go overlay and vet passed. The exact fixture-only full-workspace
+route changed only the HWEB38 vector path and selected only
+`python/historical-web`. Linux, macOS, and Windows overrides selected the same
+package. An isolated wheel imported the HWEB29 field parser, parsed the HWEB38
+maximum, and rejected the maximum plus one.
+
+See the [HWEB38 contract](../../../../specs/HWEB38-http10-content-length.md)
+for its ASCII decimal grammar, SP/HT-only outer trimming, and signed 64-bit
+teaching bound.
