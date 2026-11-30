@@ -222,7 +222,8 @@ The **Tiers** column names the contract tiers (VOS01 section 2.4): *safety*
 (what every correct implementation must do), *policy* (a deterministic choice
 among the safe outcomes, named in parentheses), *canonical* (a fixed
 representation, so equal abstract states have one concrete form), and *any*
-(the most-general implementation, which exists for every interface).
+(the most-general implementation, which is the default for every interface;
+VOS-D161 records one narrow thread-profile deferral).
 
 ### 2.2 Execution and time
 
@@ -232,7 +233,7 @@ representation, so equal abstract states have one concrete form), and *any*
 | `edf` (sibling; resolves VOS-D048) | ready set plus a per-thread key; `init insert(t,key) remove dispatch` | safety (same shape), policy (minimum key) | `edf-scan`, `edf-any` | S | L3 | T = 3, 2-bit keys, about 8k | PATH per scan step; R2 |
 | `budget` (VOS10 section 13) | per-thread remaining, cap, refill; `init charge(t,ticks) refill_next(now) set` | safety (remaining at most cap; exhausted iff 0), policy (sporadic rule) | `budget-periodic`, `budget-sporadic`, `budget-none`, `any` | S, F, G | L3 | T = 2, 2-bit, about 8k | R1 |
 | `psched` (major frame) | cursor and ticks over a W-window table; `init(cfg) tick(elapsed) current` | safety (a configured partition), policy (exact cyclic order and durations) | `psched-table`, `psched-single`, `any` | F, V (H and S take `-single`) | L4, L12 | W = 3, about 32k, config quantified | REF INV 2S (padded exit); R1 |
-| `thread` (TCB lifecycle) | T slots {Free, Runnable, Blocked, Running} plus priority and partition tag; `init create exit block unblock run(t)` | safety (at most one Running; legal transitions), canonical | `thread-table`, `any`; later `thread-packed` | all (V reuses it in a vcpu slot) | L5, L6 | T = 4 with tag, about 32k | REF INV FRAME; R1. The first table component; forces VOS-D025 |
+| `thread` (TCB lifecycle) | T slots {Free, Runnable, Blocked, Running} plus priority and partition tag; `init create exit block unblock run(target)` with `target = NoSlot | Slot(U8)` in the T = 2 profile | safety (at most one Running; legal transitions), canonical | `thread-table`; `thread-any` deferred only for the first reduced profile by VOS-D161; later `thread-packed` | all (V reuses it in a vcpu slot) | L5, L6 | Future T = 4 target retained; the old about-32k estimate is unvalidated and superseded for complete domains, so T = 4's complete budget remains open. D161 measured T = 2 max 55,512 raw cases per claim with 8 configurations; this does not select shipped T | REF INV FRAME; candidate R1 unproved; D161 is feasibility only. The first table component; forces VOS-D025 |
 | `ctx` (context store, the data plane) | S frames of R words; `save(slot,frame) load(slot)` | safety (load returns the last save; other slots unchanged), canonical | `ctx-rv32` (31 words), `ctx-rv32h` (V), `any` | all | L8 | S = 2, R = 2, 2-bit words, about 8k; real width by property and fuzz | FRAME dominant, STEP; R1 times a concrete copy |
 | `timer` | now plus an armed id -> deadline map; `arm cancel advance(now) expire_next` | safety (fires only armed and due, once; the next deadline is never late), policy (earliest first) | `timer-scan`, `timer-delta` (AGC Waitlist), `timer-wheel`, `any` | all | L3, L4 | N = 2, W = 3-bit time, 65,536 | R2 scan, R1 wheel |
 | `mutex` (priority ceiling; later) | owner and ceiling per lock; `lock unlock` | safety (mutual exclusion), policy (ceiling protocol) | `mutex-pcp`, `any` | H, F | L5 | 2 locks, 3 threads | R1; the spine moves the thread in `sched` |
@@ -677,7 +678,13 @@ behavior remain active.
 block (soundness, and coverage with witnesses, VOS01 section 3.3), **no
 canonical block**, the oracle field, and SH16 keeping the crate out of every
 image (VOS02 section 7). `-any` is what the spine's invariants are closed over
-(rule 11), so it is not optional.
+(rule 11), so it is the default required PR-A. The sole current exception is
+`thread-any` for the first deterministic T = 2 reduced profile in
+[VOS20](VOS20-thread-lifecycle-profile.md): its named static model is not a
+universal thread model, and no universal thread-closure theorem may depend on
+it. This exception does not change PR-A for any other interface and must be
+revisited before a profile needs nondeterministic thread transitions or a
+universal thread theorem.
 
 ### 5.3 SAT, honestly
 
