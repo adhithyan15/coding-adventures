@@ -261,6 +261,16 @@ admitted failure was caused by the injected fault. An admitted panic or other
 registered failure can still be misattributed by this partial rule; D202a is
 not sufficient for final adopter evidence.
 
+The D202a producer regression must run the actual unfiltered generated
+`run_main` entrypoint and writer against the exact compiled subject bytes in a
+newly created exclusive private scratch root. The real manifest output must be
+new and confined to that root. The fixture checks both scoped-member selection
+and the unscoped collecting path, alongside a zero-admission-only operation.
+Its isolated child has a 30-second total decision bound, captures at most 1 MiB
+each from stdout and stderr, and allows at most 5 seconds for bounded
+kill/reap/reader completion after refusal. These are fixture-test limits; they
+do not alter production, BUILD, or adopter budgets.
+
 The full D202b rule classifies an internal member by typed cause at the actual
 evaluation boundary. A detector witness requires an admitted evaluation that
 refuted the checked claim predicate or a contractual monitored inequality
