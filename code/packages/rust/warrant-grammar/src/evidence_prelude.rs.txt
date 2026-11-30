@@ -3587,7 +3587,6 @@ pub fn check_d021_attack(attack: Option<&str>, fault: Option<&str>, pairs: &[(&s
     Ok(())
 }
 //@endif
-
 //@if boolfieldflip
 /// WX-FAULT2: an aimed bool-field attack must select an operation that opted
 /// into this fault, not merely any operation that exists in the harness.
@@ -3653,7 +3652,7 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    //@if d021attack
+//@if d021attack
     if let Err(msg) = check_d021_attack(
         std::env::var("WARRANT_EVIDENCE_ATTACK").ok().as_deref(),
         fault_var.as_deref(),
@@ -3662,7 +3661,7 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    //@endif
+//@endif
 //@endif
 //@if boolfieldflip
     if let Err(msg) = check_bool_field_attack(

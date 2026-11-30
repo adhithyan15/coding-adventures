@@ -2041,7 +2041,6 @@ pub fn check_d021_attack(attack: Option<&str>, fault: Option<&str>, pairs: &[(&s
     }
     Ok(())
 }
-
 /// A filtered suite that selects nothing proves nothing and must not pass.
 pub fn require_tests(count: usize, filter: Option<&str>) -> Result<(), String> {
     match filter {
@@ -2088,7 +2087,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    //@if d021attack
     if let Err(msg) = check_d021_attack(
         std::env::var("WARRANT_EVIDENCE_ATTACK").ok().as_deref(),
         fault_var.as_deref(),
@@ -2097,7 +2095,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    //@endif
     run::main_recorded(&suite, write_manifest)
 }
 

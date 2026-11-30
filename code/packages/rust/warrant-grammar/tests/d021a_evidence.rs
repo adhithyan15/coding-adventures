@@ -65,7 +65,7 @@ mod harness {
         }
         pub fn numeric_step(_c: NumericCell) -> NumericCell { NumericCell { value: 0, marker: false } }
         pub fn enum_step(_c: EnumCell) -> EnumCell {
-            EnumCell { mode: State::Ready { value: i16::MIN, spare: 0 }, marker: false }
+            EnumCell { mode: State::Idle, marker: false }
         }
     }
 
@@ -151,8 +151,10 @@ mod harness {
         let numeric = V::Con("NumericCell", 0, "NumericCell", vec![V::Fixed(F::U8, 0), V::Bool(false)]);
         assert_eq!(op_numeric_step(&[], &[numeric.clone()], Fault::None), numeric);
         assert_eq!(op_numeric_step(&[], &[numeric], Fault::RecordChange), V::Con("NumericCell", 0, "NumericCell", vec![V::Fixed(F::U8, 1), V::Bool(false)]));
-        let enum_cell = V::Con("EnumCell", 0, "EnumCell", vec![V::Con("State", 1, "Ready", vec![V::Fixed(F::I16, 0), V::Fixed(F::U16, 1)]), V::Bool(false)]);
-        assert_eq!(op_enum_step(&[], &[enum_cell], Fault::RecordChange), V::Con("EnumCell", 0, "EnumCell", vec![V::Con("State", 0, "Idle", vec![]), V::Bool(false)]));
+        let enum_cell = V::Con("EnumCell", 0, "EnumCell", vec![V::Con("State", 1, "Ready", vec![V::Fixed(F::I16, 0), V::Fixed(F::U16, 1)]), V::Bool(true)]);
+        let enum_honest = op_enum_step(&[], &[enum_cell.clone()], Fault::None);
+        assert_eq!(enum_honest, V::Con("EnumCell", 0, "EnumCell", vec![V::Con("State", 0, "Idle", vec![]), V::Bool(false)]));
+        assert_eq!(op_enum_step(&[], &[enum_cell], Fault::RecordChange), V::Con("EnumCell", 0, "EnumCell", vec![V::Con("State", 1, "Ready", vec![V::Fixed(F::I16, i16::MIN as i128), V::Fixed(F::U16, 0)]), V::Bool(false)]));
         let two_args = [V::Con("State", 0, "Idle", vec![]), V::Con("State", 1, "Ready", vec![V::Fixed(F::I16, 1), V::Fixed(F::U16, 2)])];
         assert_eq!(op_binary_step(&[], &two_args, Fault::None), V::Tup(vec![V::Bool(true), two_args[1].clone()]));
         assert_eq!(op_binary_step(&[], &two_args, Fault::DropStateUpdate), V::Tup(vec![V::Bool(true), two_args[0].clone()]));
