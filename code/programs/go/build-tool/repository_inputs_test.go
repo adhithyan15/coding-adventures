@@ -2990,6 +2990,7 @@ func TestRustDmemReadyFixtureRoutesExactInputAndOracle(t *testing.T) {
 		t.Errorf("missing Rust D-MEM consumer selected %v, err %v; want fail closed", got, err)
 	}
 	want := append([]string{goRiscvD05FixtureInputPath}, rustRiscvDmemReadyPaths...)
+	want = append(want, goRiscvTopologyInputPath)
 	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Rust RISC-V cache inputs %v; want exact %v", got, want)
 	}
