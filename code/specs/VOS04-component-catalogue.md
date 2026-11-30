@@ -995,6 +995,29 @@ Re-enumerate file membership and contents before/after positive execution and
 each control. Inventory drift refuses subsequent dispatches. These static path and digest
 checks do not claim race-free loader behavior or compiler authenticity.
 
+On native Linux, Cargo 1.100.0's test runner can append the selected Rustup
+sysroot's `lib` directory to `LD_LIBRARY_PATH`, in addition to the target-tree
+and target-libdir entries. The Linux preflight may admit at most one unmatched
+loader entry, and only when it is the exact absolute lexical path
+`<observed rustc sysroot>/lib`. Obtain the sysroot and target-libdir together
+with one guarded `rustc --print sysroot --print target-libdir --target <host>`
+query, replacing the existing target-libdir-only query; retain the same overall
+deadline, per-query 30-second limit, 64 KiB output cap and process-tree
+quiescence requirement. Parse exactly two nonempty absolute UTF-8 output lines
+in the reported order; remove only the line-ending CR in CRLF output, without
+whitespace trimming or canonicalizing a spelling into a match. Check every
+component of the reported sysroot, its derived `lib` directory and the
+target-libdir for links/reparse points, then verify the canonical identity of
+the exact derived directory before accepting it. Preserve the approved
+loader-variable baseline spellings and order. The optional sysroot-lib entry
+may be absent. This exception applies only to native Linux `LD_LIBRARY_PATH`;
+it does not allow a prefix/subtree, path alias, `PATH`, `DYLD_*`, Windows, or
+Darwin additions. Other environment equality and loader-path rules are
+unchanged. Record the queried sysroot and the explicitly derived `sysroot/lib`
+pin as compiler facts, not as a Cargo artifact observation. This pins the
+loader directory used by the selected compiler; it does not establish
+compiler authenticity or race-free loader behavior.
+
 For an explicitly requested local review, `VOS_D174_KEEP_DIAGNOSTICS=1` retains
 an output-only diagnostic bundle in a second unique private directory under the
 verified Git lease namespace. The unset variable keeps the normal cleanup path;
