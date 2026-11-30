@@ -96,6 +96,16 @@ pub struct Header {
     pub line: u32,
 }
 
+/// Definition origin for one flattened entry returned by [`parse_with_origins`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryOrigin {
+    /// A table-header marker, such as `[package]`.
+    Header,
+    /// A value and every nested inline-table member emitted from one key/value
+    /// statement share this identifier. Different statements always differ.
+    Assignment(u32),
+}
+
 /// A parse failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TomlError {
@@ -165,7 +175,13 @@ fn key_path(key: &GrammarASTNode) -> Result<Vec<String>, TomlError> {
     Ok(parts)
 }
 
-fn value(node: &GrammarASTNode, path: &[String], out: &mut Vec<Entry>) -> Result<Value, TomlError> {
+fn value(
+    node: &GrammarASTNode,
+    path: &[String],
+    out: &mut Vec<Entry>,
+    origins: &mut Vec<EntryOrigin>,
+    origin: EntryOrigin,
+) -> Result<Value, TomlError> {
     let line = line_of(node);
     if let Some((kind, text)) = only_token(node) {
         return Ok(match kind {
@@ -197,7 +213,7 @@ fn value(node: &GrammarASTNode, path: &[String], out: &mut Vec<Entry>) -> Result
                 crate::steps::tick();
                 for v in child_nodes(values) {
                     crate::steps::tick();
-                    items.push(value(v, &sub, out)?);
+                    items.push(value(v, &sub, out, origins, origin)?);
                 }
             }
             Ok(Value::Array(items))
@@ -211,12 +227,13 @@ fn value(node: &GrammarASTNode, path: &[String], out: &mut Vec<Entry>) -> Result
                     return err(line, "malformed inline table member");
                 };
                 full.extend(key_path(k)?);
-                let val = value(v, &full, out)?;
+                let val = value(v, &full, out, origins, origin)?;
                 out.push(Entry {
                     path: full,
                     value: val,
                     line: line_of(kv),
                 });
+                origins.push(origin);
             }
             Ok(Value::Table)
         }
@@ -232,6 +249,15 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, TomlError> {
 /// Parse flattened values and retain table-header syntax for consumers that
 /// must distinguish real tables from array-table generations.
 pub fn parse_with_headers(text: &str) -> Result<(Vec<Entry>, Vec<Header>), TomlError> {
+    parse_with_origins(text).map(|(entries, headers, _)| (entries, headers))
+}
+
+/// Parse flattened values, table-header syntax, and the statement origin for
+/// each flattened entry. The existing [`parse`] and [`parse_with_headers`]
+/// projections keep their original return shapes.
+pub fn parse_with_origins(
+    text: &str,
+) -> Result<(Vec<Entry>, Vec<Header>, Vec<EntryOrigin>), TomlError> {
     let ast = try_parse_toml(text).map_err(|e| TomlError {
         line: 1,
         message: match e {
@@ -246,6 +272,8 @@ pub fn parse_with_headers(text: &str) -> Result<(Vec<Entry>, Vec<Header>), TomlE
     let mut generation = 0usize;
     let mut generations: Vec<usize> = Vec::new();
     let mut headers = Vec::new();
+    let mut origins = Vec::new();
+    let mut assignment_id = 0u32;
     for expr in child_nodes(&ast) {
         crate::steps::tick();
         let Some(inner) = child_nodes(expr).next() else {
@@ -275,6 +303,7 @@ pub fn parse_with_headers(text: &str) -> Result<(Vec<Entry>, Vec<Header>), TomlE
                     value: Value::Table,
                     line,
                 });
+                origins.push(EntryOrigin::Header);
             }
             "keyval" => {
                 let mut nodes = child_nodes(inner);
@@ -283,12 +312,18 @@ pub fn parse_with_headers(text: &str) -> Result<(Vec<Entry>, Vec<Header>), TomlE
                 };
                 let mut full = prefix.clone();
                 full.extend(key_path(k)?);
-                let val = value(v, &full, &mut out)?;
+                assignment_id = assignment_id.checked_add(1).ok_or_else(|| TomlError {
+                    line,
+                    message: "TOML assignment-origin counter overflow".to_string(),
+                })?;
+                let origin = EntryOrigin::Assignment(assignment_id);
+                let val = value(v, &full, &mut out, &mut origins, origin)?;
                 out.push(Entry {
                     path: full,
                     value: val,
                     line,
                 });
+                origins.push(origin);
             }
             _ => return err(line, "unsupported expression"),
         }
@@ -305,12 +340,12 @@ pub fn parse_with_headers(text: &str) -> Result<(Vec<Entry>, Vec<Header>), TomlE
             return err(e.line, "duplicate key");
         }
     }
-    Ok((out, headers))
+    Ok((out, headers, origins))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_with_headers, HeaderKind};
+    use super::{parse_with_headers, parse_with_origins, EntryOrigin, HeaderKind};
 
     #[test]
     fn table_headers_preserve_array_of_tables_context() {
@@ -326,5 +361,44 @@ mod tests {
         assert_eq!(headers[2].kind, HeaderKind::Table);
         assert_eq!(headers[3].kind, HeaderKind::ArrayTable);
         assert_eq!(headers[4].kind, HeaderKind::ArrayTable);
+    }
+
+    #[test]
+    fn flattened_values_retain_their_defining_assignment_group() {
+        let (entries, headers, origins) = parse_with_origins(
+            "package = { name = 'demo', metadata = { tag = 'x' } }\n[dependencies]\ndemo = { path = '../demo' }\n[dependencies.contract]\npath = '../contract'\n",
+        )
+        .unwrap();
+        assert_eq!(entries.len(), origins.len());
+        let origin = |path: &[&str]| {
+            let index = entries
+                .iter()
+                .position(|entry| {
+                    entry
+                        .path
+                        .iter()
+                        .map(String::as_str)
+                        .eq(path.iter().copied())
+                })
+                .unwrap();
+            origins[index]
+        };
+        assert_eq!(origin(&["package"]), origin(&["package", "name"]));
+        assert_eq!(
+            origin(&["package"]),
+            origin(&["package", "metadata", "tag"])
+        );
+        assert_eq!(
+            origin(&["dependencies", "demo"]),
+            origin(&["dependencies", "demo", "path"])
+        );
+        assert!(matches!(origin(&["dependencies"]), EntryOrigin::Header));
+        assert!(matches!(
+            origin(&["dependencies", "contract"]),
+            EntryOrigin::Header
+        ));
+        assert_eq!(headers.len(), 2);
+        let (_, old_headers) = parse_with_headers("[package]\nname = 'demo'\n").unwrap();
+        assert_eq!(old_headers.len(), 1);
     }
 }

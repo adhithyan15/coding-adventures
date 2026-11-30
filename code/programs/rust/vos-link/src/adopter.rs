@@ -29,8 +29,8 @@ use vos_shape_check::lexer::lex;
 use vos_shape_check::manifest::{parse_vos_toml, Kind, CARGO_TOML_MAX_BYTES, VOS_TOML_MAX_BYTES};
 use vos_shape_check::syntax::FileCtx;
 use vos_shape_check::toml::{
-    parse_with_headers as parse_cargo_toml, Entry as CargoEntry, HeaderKind as CargoHeaderKind,
-    Value as CargoValue,
+    parse_with_origins as parse_cargo_toml, Entry as CargoEntry, EntryOrigin as CargoEntryOrigin,
+    HeaderKind as CargoHeaderKind, Value as CargoValue,
 };
 
 use crate::fsio::{ensure_plain_dirs, read_regular_opt};
@@ -117,6 +117,7 @@ struct ValidatedDependencySnapshot {
 struct ParsedCargo {
     entries: Vec<CargoEntry>,
     headers: Vec<vos_shape_check::toml::Header>,
+    origins: Vec<CargoEntryOrigin>,
 }
 
 /// The exact generic host result plus borrowed checked inputs for a VOS join.
@@ -809,32 +810,53 @@ fn reject_duplicate_table_header(
     Ok(())
 }
 
-fn reject_inline_table_extension(
+fn reject_closed_inline_ancestor(
     cargo: &ParsedCargo,
-    required_path: &[&str],
+    consumed_field: &[&str],
     label: &str,
 ) -> Result<(), AdapterInputError> {
-    for header in &cargo.headers {
-        let header_path = header.path.iter().map(String::as_str).collect::<Vec<_>>();
-        if !header_path.starts_with(required_path) {
-            continue;
-        }
-        let has_inline_ancestor = cargo.entries.iter().any(|entry| {
-            let is_header_marker = cargo
-                .headers
+    let (consumed_index, consumed_origin) = cargo
+        .entries
+        .iter()
+        .enumerate()
+        .find(|entry| {
+            entry
+                .1
+                .path
                 .iter()
-                .any(|declared| declared.line == entry.line && declared.path == entry.path);
-            if !matches!(entry.value, CargoValue::Table) || is_header_marker {
-                return false;
-            }
-            let entry_path = entry.path.iter().map(String::as_str).collect::<Vec<_>>();
-            entry_path.len() <= header_path.len() && header_path.starts_with(&entry_path)
-        });
-        if has_inline_ancestor {
-            return Err(AdapterInputError::new(format!(
-                "Cargo.toml {label} mixes an inline table with an explicit table extension"
-            )));
+                .map(String::as_str)
+                .eq(consumed_field.iter().copied())
+        })
+        .and_then(|(index, _)| {
+            cargo
+                .origins
+                .get(index)
+                .copied()
+                .map(|origin| (index, origin))
+        })
+        .ok_or_else(|| {
+            AdapterInputError::new(format!(
+                "Cargo.toml is missing the {label} identity field {}",
+                consumed_field.join(".")
+            ))
+        })?;
+    let has_closed_inline_ancestor = cargo.entries.iter().enumerate().any(|(index, entry)| {
+        if !matches!(entry.value, CargoValue::Table) || index == consumed_index {
+            return false;
         }
+        let Some(CargoEntryOrigin::Assignment(origin)) = cargo.origins.get(index).copied() else {
+            return false;
+        };
+        if consumed_origin == CargoEntryOrigin::Assignment(origin) {
+            return false;
+        }
+        let entry_path = entry.path.iter().map(String::as_str).collect::<Vec<_>>();
+        entry_path.len() < consumed_field.len() && consumed_field.starts_with(entry_path.as_slice())
+    });
+    if has_closed_inline_ancestor {
+        return Err(AdapterInputError::new(format!(
+            "Cargo.toml {label} extends a closed inline table"
+        )));
     }
     Ok(())
 }
@@ -870,10 +892,19 @@ fn parse_cargo_entries(bytes: &[u8], label: &str) -> Result<ParsedCargo, Adapter
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|error| AdapterInputError::new(format!("{label} is not UTF-8: {error}")))?;
-    let (entries, headers) = parse_cargo_toml(text).map_err(|error| {
+    let (entries, headers, origins) = parse_cargo_toml(text).map_err(|error| {
         AdapterInputError::new(format!("{label}: line {}: {}", error.line, error.message))
     })?;
-    Ok(ParsedCargo { entries, headers })
+    if entries.len() != origins.len() {
+        return Err(AdapterInputError::new(format!(
+            "{label} parser origin index is inconsistent"
+        )));
+    }
+    Ok(ParsedCargo {
+        entries,
+        headers,
+        origins,
+    })
 }
 
 fn validate_dependency_files(
@@ -905,6 +936,7 @@ fn validate_dependency_files(
     reject_array_table_prefix(&component_entries, &["package"], "package identity")?;
     reject_duplicate_table_header(&component_entries, &["package"], "package")?;
     reject_non_table_ancestor(&component_entries, &["package", "name"], "package identity")?;
+    reject_closed_inline_ancestor(&component_entries, &["package", "name"], "package identity")?;
     if cargo_string(&component_entries.entries, &["package", "name"])? != captured.component_package
     {
         return Err(AdapterInputError::new(
@@ -915,9 +947,13 @@ fn validate_dependency_files(
     reject_array_table_prefix(&component_entries, &dependency_prefix, "direct dependency")?;
     reject_duplicate_table_header(&component_entries, &dependency_prefix, "dependency")?;
     reject_non_table_ancestor(&component_entries, &dependency_prefix, "direct dependency")?;
-    reject_inline_table_extension(&component_entries, &dependency_prefix, "direct dependency")?;
     let dependency_path_key = ["dependencies", captured.contract_package.as_str(), "path"];
     reject_non_table_ancestor(
+        &component_entries,
+        &dependency_path_key,
+        "direct dependency",
+    )?;
+    reject_closed_inline_ancestor(
         &component_entries,
         &dependency_path_key,
         "direct dependency",
@@ -943,6 +979,15 @@ fn validate_dependency_files(
                 "component Cargo.toml has duplicate dependency package fields",
             ));
         }
+        reject_closed_inline_ancestor(
+            &component_entries,
+            &[
+                "dependencies",
+                captured.contract_package.as_str(),
+                "package",
+            ],
+            "dependency package override",
+        )?;
         match value {
             CargoValue::Str(package) if package == &captured.contract_package => {}
             CargoValue::Str(_) => {
@@ -988,6 +1033,7 @@ fn validate_dependency_files(
         reject_array_table_prefix(&entries, &["package"], "package identity")?;
         reject_duplicate_table_header(&entries, &["package"], "package")?;
         reject_non_table_ancestor(&entries, &["package", "name"], "package identity")?;
+        reject_closed_inline_ancestor(&entries, &["package", "name"], "package identity")?;
         if cargo_string(&entries.entries, &["package", "name"])? != captured.contract_package {
             return Err(AdapterInputError::new(
                 "contract Cargo.toml package name differs from contract.vos",

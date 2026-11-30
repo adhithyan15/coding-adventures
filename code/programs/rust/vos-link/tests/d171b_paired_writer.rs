@@ -276,6 +276,9 @@ fn paired_transition_uses_one_real_writer_publication() {
     let regular_parent_and_child_tables = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n";
     std::fs::write(&component_cargo_path, regular_parent_and_child_tables).unwrap();
     assert!(dependency_snapshot_is_valid(&root, host));
+    let inline_identity_and_dependency = b"package = { name = \"d171b-paired-fixture\", version = \"0.1.0\" }\ndependencies = { d171b-paired-contract = { path = \"../d171b-paired-contract\" } }\n";
+    std::fs::write(&component_cargo_path, inline_identity_and_dependency).unwrap();
+    assert!(dependency_snapshot_is_valid(&root, host));
     for (index, invalid_cargo) in [
         b"[[package]]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
         b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[[dependencies.d171b-paired-contract]]\npath = \"../d171b-paired-contract\"\n".as_slice(),
@@ -287,6 +290,9 @@ fn paired_transition_uses_one_real_writer_publication() {
         b"[[package]]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
         b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\nd171b-paired-contract = { path = \"../d171b-paired-contract\" }\n[[bin]]\nname = \"unrelated\"\npath = \"src/main.rs\"\n[dependencies]\nd171b-paired-contract.path = \"../d171b-paired-contract\"\n".as_slice(),
         b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n[[bin]]\nname = \"unrelated\"\npath = \"src/main.rs\"\n[dependencies]\nd171b-paired-contract.path = \"../d171b-paired-contract\"\n".as_slice(),
+        b"package = {}\npackage.name = \"d171b-paired-fixture\"\npackage.version = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),
+        b"dependencies.d171b-paired-contract = {}\ndependencies.d171b-paired-contract.path = \"../d171b-paired-contract\"\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
+        b"dependencies = { d171b-paired-contract = {} }\ndependencies.d171b-paired-contract.path = \"../d171b-paired-contract\"\n[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n".as_slice(),
     ]
     .into_iter()
     .enumerate()
