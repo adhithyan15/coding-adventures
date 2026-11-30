@@ -19,6 +19,10 @@ fn lock_rows() -> MutexGuard<'static, BTreeMap<usize, RowEntries>> {
 
 fn record_entry(abstraction: bool) {
     let ordinal = crate::harness::completed_rows();
+    assert!(
+        ordinal < crate::REGISTRATIONS.len(),
+        "D197 completed-row ordinal exceeded the fixed registration roster"
+    );
     let mut rows = lock_rows();
     let entry = rows.entry(ordinal).or_default();
     if abstraction {

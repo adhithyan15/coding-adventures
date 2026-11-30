@@ -180,7 +180,8 @@ struct Scratch {
 
 impl Scratch {
     fn new() -> Self {
-        let base = std::env::temp_dir();
+        let base = fs::canonicalize(std::env::temp_dir())
+            .expect("canonicalize the trusted system temporary directory");
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -247,11 +248,15 @@ fn d197_run_main_call_count_and_exact_fault_controls() {
         run_child_entrypoint();
     }
 
+    reader_error_control();
+    tap_parser_rejects_bare_point();
+
     let root = repo_root();
     let honest = run_fixture(&Mode::Honest);
     verify_full_tap(&honest.tap, true);
     verify_full_stats(&honest.stats_ids);
     assert_selected_bucket(&honest, 1, 1);
+    bucket_boundary_controls(&honest);
     assert!(
         one_transition_accepts(&honest),
         "healthy selected claim must satisfy the shared one-transition gate"
@@ -294,14 +299,15 @@ fn d197_run_main_call_count_and_exact_fault_controls() {
             !result.scratch.manifest.exists(),
             "fault run manifest must remain absent"
         );
-        check_exact_id(&root, &result.tap, CLAIM_ID, true);
+        check_exact_id(&root, &result, CLAIM_ID, true);
         check_exact_id(
             &root,
-            &result.tap,
+            &result,
             "warrant/d197_single_transition/exhaustive/wrong",
             false,
         );
     }
+    check_judge_import_failure_is_not_credit();
 }
 
 fn run_fixture(mode: &Mode) -> ChildResult {
@@ -338,6 +344,11 @@ fn run_fixture(mode: &Mode) -> ChildResult {
     }
     let child = command.spawn().expect("spawn isolated run_main child");
     let captured = collect_bounded(child, started, CHILD_LIMIT, MAX_CAPTURE, CLEANUP_LIMIT);
+    assert!(
+        captured.failure.is_none(),
+        "child lifecycle/capture failure: {:?}",
+        captured.failure
+    );
     assert!(
         captured.elapsed <= CHILD_LIMIT,
         "child result decision was late"
@@ -421,11 +432,13 @@ struct Captured {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
     elapsed: Duration,
+    failure: Option<String>,
 }
 
 struct StreamResult {
     bytes: Vec<u8>,
     over_limit: bool,
+    read_error: Option<String>,
 }
 
 struct Drain {
@@ -433,11 +446,48 @@ struct Drain {
     thread: thread::JoinHandle<()>,
 }
 
-fn drain<R: Read + Send + 'static>(mut reader: R, cap: usize, exceeded: Arc<AtomicBool>) -> Drain {
+type JoinedStream = Result<StreamResult, String>;
+type JoinedStreams = (JoinedStream, JoinedStream);
+
+fn join_readers(stdout: Drain, stderr: Drain) -> mpsc::Receiver<JoinedStreams> {
+    let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let stdout_join = stdout
+            .thread
+            .join()
+            .map_err(|_| "stdout reader panicked".to_string());
+        let stderr_join = stderr
+            .thread
+            .join()
+            .map_err(|_| "stderr reader panicked".to_string());
+        let stdout_result = stdout_join.and_then(|()| {
+            stdout
+                .result
+                .recv()
+                .map_err(|_| "stdout result channel closed".to_string())
+        });
+        let stderr_result = stderr_join.and_then(|()| {
+            stderr
+                .result
+                .recv()
+                .map_err(|_| "stderr result channel closed".to_string())
+        });
+        let _ = ack_tx.send((stdout_result, stderr_result));
+    });
+    ack_rx
+}
+
+fn drain<R: Read + Send + 'static>(
+    mut reader: R,
+    cap: usize,
+    exceeded: Arc<AtomicBool>,
+    read_failed: Arc<AtomicBool>,
+) -> Drain {
     let (tx, rx) = mpsc::channel();
     let thread = thread::spawn(move || {
         let mut bytes = Vec::with_capacity(cap.min(64 * 1024));
         let mut over_limit = false;
+        let mut read_error = None;
         let mut chunk = [0u8; 8192];
         loop {
             match reader.read(&mut chunk) {
@@ -451,10 +501,18 @@ fn drain<R: Read + Send + 'static>(mut reader: R, cap: usize, exceeded: Arc<Atom
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
+                Err(error) => {
+                    read_failed.store(true, Ordering::Release);
+                    read_error = Some(error.to_string());
+                    break;
+                }
             }
         }
-        let _ = tx.send(StreamResult { bytes, over_limit });
+        let _ = tx.send(StreamResult {
+            bytes,
+            over_limit,
+            read_error,
+        });
     });
     Drain { result: rx, thread }
 }
@@ -467,23 +525,36 @@ fn collect_bounded(
     cleanup: Duration,
 ) -> Captured {
     let over_limit = Arc::new(AtomicBool::new(false));
+    let read_failed = Arc::new(AtomicBool::new(false));
     let stdout_rx = drain(
         child.stdout.take().expect("piped stdout"),
         cap,
         Arc::clone(&over_limit),
+        Arc::clone(&read_failed),
     );
     let stderr_rx = drain(
         child.stderr.take().expect("piped stderr"),
         cap,
         Arc::clone(&over_limit),
+        Arc::clone(&read_failed),
     );
+    let readers_ack = join_readers(stdout_rx, stderr_rx);
     let deadline = started + limit;
-    let (status, cleanup_deadline) = loop {
+    let (status, cleanup_deadline, mut failure) = loop {
         if over_limit.load(Ordering::Acquire) {
             let until = Instant::now() + cleanup;
             break (
                 terminate_bounded(&mut child, until, "captured output exceeded cap"),
                 until,
+                Some("captured output exceeded cap".to_string()),
+            );
+        }
+        if read_failed.load(Ordering::Acquire) {
+            let until = Instant::now() + cleanup;
+            break (
+                terminate_bounded(&mut child, until, "captured stream read failed"),
+                until,
+                Some("captured stream read failed".to_string()),
             );
         }
         if Instant::now() >= deadline {
@@ -491,31 +562,41 @@ fn collect_bounded(
             break (
                 terminate_bounded(&mut child, until, "child deadline expired"),
                 until,
+                Some("child deadline expired".to_string()),
             );
         }
         match child.try_wait() {
             Ok(Some(status)) => {
-                break (status, (Instant::now() + cleanup).min(deadline));
+                break (status, (Instant::now() + cleanup).min(deadline), None);
             }
             Ok(None) => thread::sleep(Duration::from_millis(2)),
-            Err(error) => panic!("poll fixture child: {error}"),
+            Err(error) => {
+                let until = Instant::now() + cleanup;
+                let status = terminate_bounded(&mut child, until, "child poll failed");
+                break (status, until, Some(format!("poll child status: {error}")));
+            }
         }
     };
-    let read_deadline = cleanup_deadline;
-    let stdout = stdout_rx
-        .result
-        .recv_timeout(read_deadline.saturating_duration_since(Instant::now()))
-        .expect("stdout reader completed within cleanup budget");
-    let stderr = stderr_rx
-        .result
-        .recv_timeout(read_deadline.saturating_duration_since(Instant::now()))
-        .expect("stderr reader completed within cleanup budget");
-    wait_reader(stdout_rx.thread, read_deadline);
-    wait_reader(stderr_rx.thread, read_deadline);
+    let joined = readers_ack
+        .recv_timeout(cleanup_deadline.saturating_duration_since(Instant::now()))
+        .expect("reader reaper did not acknowledge both joins within cleanup budget");
     assert!(
-        !stdout.over_limit && !stderr.over_limit,
-        "child stream exceeded {cap} bytes"
+        Instant::now() <= cleanup_deadline,
+        "reader join decision was late"
     );
+    let (stdout, stderr) = (
+        joined.0.expect("stdout reader joined successfully"),
+        joined.1.expect("stderr reader joined successfully"),
+    );
+    if let Some(error) = stdout.read_error.as_ref() {
+        failure.get_or_insert_with(|| format!("stdout read failed: {error}"));
+    }
+    if let Some(error) = stderr.read_error.as_ref() {
+        failure.get_or_insert_with(|| format!("stderr read failed: {error}"));
+    }
+    if stdout.over_limit || stderr.over_limit {
+        failure.get_or_insert_with(|| format!("child stream exceeded {cap} bytes"));
+    }
     let elapsed = started.elapsed();
     assert!(
         elapsed <= limit,
@@ -526,30 +607,23 @@ fn collect_bounded(
         stdout: stdout.bytes,
         stderr: stderr.bytes,
         elapsed,
+        failure,
     }
 }
 
 fn terminate_bounded(child: &mut Child, deadline: Instant, reason: &str) -> ExitStatus {
-    let _ = child.kill();
+    let kill_error = child.kill().err().map(|error| error.to_string());
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status,
             Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(2)),
-            Ok(None) => panic!("could not reap child within cleanup deadline after {reason}"),
-            Err(error) => panic!("reap fixture child after {reason}: {error}"),
+            Ok(None) => panic!(
+                "could not reap child within cleanup deadline after {reason}; kill={kill_error:?}"
+            ),
+            Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(2)),
+            Err(error) => panic!("reap fixture child after {reason}: {error}; kill={kill_error:?}"),
         }
     }
-}
-
-fn wait_reader(reader: thread::JoinHandle<()>, deadline: Instant) {
-    while !reader.is_finished() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert!(
-        reader.is_finished(),
-        "reader thread did not finish within cleanup deadline"
-    );
-    reader.join().expect("reader thread panicked");
 }
 
 fn extract_tap(stdout: &[u8]) -> Vec<u8> {
@@ -586,6 +660,7 @@ fn parse_tap(tap: &[u8]) -> (usize, Vec<(usize, bool, String)>) {
         .lines()
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
     {
+        assert!(!is_bare_tap_point(line), "bare TAP point is incomplete");
         if let Some(number) = line.strip_prefix("1..") {
             plans.push(number.parse::<usize>().expect("numeric TAP plan"));
         }
@@ -707,29 +782,53 @@ fn assert_child_deadline(result: &ChildResult) {
 }
 
 fn assert_selected_bucket(result: &ChildResult, transitions: usize, alpha: usize) {
-    assert!(
-        result
-            .buckets
-            .keys()
-            .all(|ordinal| *ordinal < REGISTRATIONS.len()),
-        "counter bucket outside independently known roster"
-    );
+    assert!(validate_selected_bucket(&result.buckets, &result.tap, transitions, alpha).is_ok());
+}
+
+fn validate_selected_bucket(
+    buckets: &BTreeMap<usize, RowEntries>,
+    tap: &[u8],
+    transitions: usize,
+    alpha: usize,
+) -> Result<(), String> {
+    let (_, points) = parse_tap(tap);
+    if buckets.keys().any(|ordinal| *ordinal >= points.len()) {
+        return Err("counter bucket outside this run's observed TAP roster".to_string());
+    }
+    let selected = points
+        .iter()
+        .position(|(_, _, id)| id == CLAIM_ID)
+        .ok_or_else(|| "exact claim point absent".to_string())?;
+    if buckets.get(&selected)
+        != Some(&RowEntries {
+            transition: transitions,
+            abstraction: alpha,
+        })
+    {
+        return Err("selected ordinal bucket mismatch".to_string());
+    }
+    Ok(())
+}
+
+fn bucket_boundary_controls(result: &ChildResult) {
     let (_, points) = parse_tap(&result.tap);
+    let mut extra = result.buckets.clone();
+    extra.insert(points.len(), RowEntries::default());
+    assert!(validate_selected_bucket(&extra, &result.tap, 1, 1).is_err());
+
     let selected = points
         .iter()
         .position(|(_, _, id)| id == CLAIM_ID)
         .expect("exact claim point present");
-    assert_eq!(
-        result.buckets.get(&selected),
-        Some(&RowEntries {
-            transition: transitions,
-            abstraction: alpha
-        }),
-        "selected ordinal bucket mismatch"
-    );
+    let mut missing = result.buckets.clone();
+    missing.remove(&selected);
+    assert!(validate_selected_bucket(&missing, &result.tap, 1, 1).is_err());
 }
 
 fn one_transition_accepts(result: &ChildResult) -> bool {
+    if result.elapsed > CHILD_LIMIT || result.started.elapsed() > CHILD_LIMIT {
+        return false;
+    }
     if result.status.code() != Some(0) {
         return false;
     }
@@ -745,6 +844,13 @@ fn one_transition_accepts(result: &ChildResult) -> bool {
         return false;
     };
     if plan != expected.len() || points.len() != expected.len() {
+        return false;
+    }
+    if result
+        .buckets
+        .keys()
+        .any(|ordinal| *ordinal >= points.len())
+    {
         return false;
     }
     if points
@@ -855,37 +961,160 @@ fn verify_written_manifest(result: &ChildResult) {
     assert_eq!(seen, expected.keys().copied().collect());
 }
 
-fn check_exact_id(repo: &Path, tap: &[u8], expected: &str, should_accept: bool) {
+fn check_exact_id(repo: &Path, result: &ChildResult, expected: &str, should_accept: bool) {
     let scratch = Scratch::new();
     let tap_path = scratch.root.join("fault.tap");
-    fs::write(&tap_path, tap).expect("save exact raw TAP bytes");
+    let stderr_path = scratch.root.join("fault.stderr");
+    fs::write(&tap_path, &result.tap).expect("save exact raw TAP bytes");
+    fs::write(&stderr_path, &result.stderr).expect("save exact raw child stderr");
     let script = repo.join("code/scripts/warrant_negctl.py");
-    let replay = "import pathlib,sys; sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes()); sys.exit(1)";
+    let judge = r#"import importlib.util,json,pathlib,sys
+path,rc,wanted,tap_path,stderr_path=sys.argv[1:]
+spec=importlib.util.spec_from_file_location("d197_warrant_negctl",path)
+if spec is None or spec.loader is None: raise ImportError("cannot load repository judge")
+module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+stdout=pathlib.Path(tap_path).read_bytes().decode("utf-8",errors="replace")
+stderr=pathlib.Path(stderr_path).read_bytes().decode("utf-8",errors="replace")
+problems=module.judge(int(rc),stdout,stderr,expected_failure_id=wanted)
+sys.stdout.write(json.dumps(problems,separators=(",",":")))"#;
+    #[cfg(windows)]
+    let interpreter = "python";
+    #[cfg(not(windows))]
+    let interpreter = "python3";
     let started = Instant::now();
-    let mut command = Command::new("python3");
+    let mut command = Command::new(interpreter);
     command
-        .arg(script)
-        .arg("--expect-failure-id")
-        .arg(expected)
-        .arg("--")
-        .arg("python3")
+        .arg("-E")
+        .arg("-s")
+        .arg("-S")
         .arg("-c")
-        .arg(replay)
+        .arg(judge)
+        .arg(&script)
+        .arg(
+            result
+                .status
+                .code()
+                .expect("fault child exited normally")
+                .to_string(),
+        )
+        .arg(expected)
         .arg(&tap_path)
+        .arg(&stderr_path)
         .current_dir(&scratch.root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    command.env_remove("WARRANT_EVIDENCE_FAULT");
+    command.env_remove("WARRANT_EVIDENCE_FILTER");
+    command.env_remove("WARRANT_EVIDENCE_ATTACK");
+    command.env_remove("WARRANT_EVIDENCE_OUT");
     let child = command.spawn().expect("spawn exact-ID checker");
     let captured = collect_bounded(child, started, CHECKER_LIMIT, MAX_CAPTURE, CLEANUP_LIMIT);
-    let accepted = captured.status.code() == Some(0);
+    assert!(
+        captured.failure.is_none(),
+        "judge capture failed: {:?}",
+        captured.failure
+    );
     assert_eq!(
-        accepted,
-        should_accept,
-        "checker expected-id result; stdout={} stderr={}",
-        String::from_utf8_lossy(&captured.stdout),
+        captured.status.code(),
+        Some(0),
+        "pure judge helper failed: {}",
         String::from_utf8_lossy(&captured.stderr)
     );
+    assert!(captured.stderr.is_empty(), "pure judge helper wrote stderr");
+    let problems: Vec<String> = serde_json::from_slice(&captured.stdout)
+        .expect("judge helper emitted one JSON problem list");
+    if should_accept {
+        assert!(
+            problems.is_empty(),
+            "right ID was not accepted: {problems:?}"
+        );
+    } else {
+        assert_eq!(
+            problems,
+            vec![format!(
+                "expected exactly one TAP point with description '{expected}', found 0"
+            )],
+            "wrong-ID case must fail for exactly the requested-ID mismatch"
+        );
+    }
+    assert!(
+        started.elapsed() <= CHECKER_LIMIT,
+        "judge decision exceeded deadline"
+    );
+}
+
+fn check_judge_import_failure_is_not_credit() {
+    let scratch = Scratch::new();
+    let missing_script = scratch.root.join("absent-warrant-negctl.py");
+    let tap = scratch.root.join("fault.tap");
+    let stderr = scratch.root.join("fault.stderr");
+    fs::write(&tap, b"TAP version 14\n1..1\nnot ok 1 - warrant/d197_single_transition/exhaustive/single_transition\n").unwrap();
+    fs::write(&stderr, b"").unwrap();
+    let judge = "import importlib.util,sys; spec=importlib.util.spec_from_file_location('missing',sys.argv[1]); module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)";
+    #[cfg(windows)]
+    let interpreter = "python";
+    #[cfg(not(windows))]
+    let interpreter = "python3";
+    let started = Instant::now();
+    let child = Command::new(interpreter)
+        .args(["-E", "-s", "-S", "-c", judge])
+        .arg(missing_script)
+        .current_dir(&scratch.root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn deliberate judge-import failure");
+    let captured = collect_bounded(child, started, CHECKER_LIMIT, MAX_CAPTURE, CLEANUP_LIMIT);
+    assert!(captured.failure.is_none());
+    assert_ne!(captured.status.code(), Some(0));
+    assert!(
+        captured.stdout.is_empty(),
+        "failed import emitted no judge protocol"
+    );
+    assert!(!started.elapsed().gt(&CHECKER_LIMIT));
+}
+
+struct ErrorReader;
+
+impl Read for ErrorReader {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("injected D197 reader error"))
+    }
+}
+
+fn reader_error_control() {
+    let exceeded = Arc::new(AtomicBool::new(false));
+    let read_failed = Arc::new(AtomicBool::new(false));
+    let reader = drain(
+        ErrorReader,
+        8,
+        Arc::clone(&exceeded),
+        Arc::clone(&read_failed),
+    );
+    let result = reader
+        .result
+        .recv_timeout(Duration::from_secs(1))
+        .expect("injected reader returns promptly");
+    reader.thread.join().expect("injected reader thread joins");
+    assert!(read_failed.load(Ordering::Acquire));
+    assert_eq!(
+        result.read_error.as_deref(),
+        Some("injected D197 reader error")
+    );
+    assert!(!result.over_limit);
+}
+
+fn tap_parser_rejects_bare_point() {
+    assert!(is_bare_tap_point("ok"));
+    assert!(is_bare_tap_point("not ok"));
+    assert!(!is_bare_tap_point("not ok 1 - expected"));
+}
+
+fn is_bare_tap_point(line: &str) -> bool {
+    line == "ok" || line == "not ok"
 }
 
 fn repo_root() -> PathBuf {
