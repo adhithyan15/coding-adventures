@@ -36,6 +36,13 @@ PIF file with that name is in the current directory. Use `./--nat`, `./--int`,
 or `./--int-additive` to address files literally named after those modes;
 unknown and unshipped future mode names remain ordinary filenames.
 
+The library also exposes `generate_int_multiplicative` for an in-memory
+candidate over a caller-supplied five-file prefix. Its candidate contains the Nat and
+Int multiplication definitions with their six checked constructor equations.
+The reader and tests verify whether the ordered imports match B5. This producer
+preparation has no committed fixture or CLI mode yet; it does not add a trust
+pin or release authorization.
+
 Run the package tests from `code/packages/rust` with:
 
 ```sh

@@ -48,6 +48,8 @@ pub enum LayerInputError {
     TooManyImports { count: usize, maximum: usize },
     /// The complete additive layer requires exactly the four-file B4 prefix.
     WrongArithmeticPrefixLength { count: usize, expected: usize },
+    /// The complete multiplicative layer requires exactly the five-file B5 prefix.
+    WrongMultiplicativePrefixLength { count: usize, expected: usize },
 }
 
 /// A writer with shortcuts for the few PIF terms used in this definition.
@@ -148,6 +150,28 @@ pub fn generate_int_additive(base_prefix: &[&[u8]]) -> Result<String, LayerInput
         base_prefix[3],
     ];
     Ok(int_arithmetic::generate(fixed_prefix))
+}
+
+/// Generate the complete Int multiplicative candidate over a caller-supplied five-file prefix.
+///
+/// The producer hashes the caller's opaque bytes in order. Reading the result
+/// against B5 separately verifies whether those imports identify the intended chain.
+pub fn generate_int_multiplicative(base_prefix: &[&[u8]]) -> Result<String, LayerInputError> {
+    validate_prefix_shape(base_prefix)?;
+    if base_prefix.len() != 5 {
+        return Err(LayerInputError::WrongMultiplicativePrefixLength {
+            count: base_prefix.len(),
+            expected: 5,
+        });
+    }
+    let fixed_prefix = [
+        base_prefix[0],
+        base_prefix[1],
+        base_prefix[2],
+        base_prefix[3],
+        base_prefix[4],
+    ];
+    Ok(int_arithmetic::generate_multiplicative(fixed_prefix))
 }
 
 /// Validate an additive prefix before the producer constructs a writer or hashes any bytes.

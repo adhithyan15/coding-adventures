@@ -17,6 +17,210 @@ pub(super) fn generate(base: [&[u8]; 4]) -> String {
     g.writer.to_text()
 }
 
+/// Emit the complete multiplicative file over the exact five validated B5 bytes.
+pub(super) fn generate_multiplicative(base: [&[u8]; 5]) -> String {
+    let writer = writer_with_validated_prefix(&base, "adl-int-multiplicative 0.1");
+    let mut g = Generator { writer };
+    nat_mul(&mut g);
+    nat_mul_equations(&mut g);
+    int_mul(&mut g);
+    int_mul_equations(&mut g);
+    g.writer.to_text()
+}
+
+fn nat_mul(g: &mut Generator) {
+    let nat = g.constant("Nat", &[]);
+    let zero = g.constant("Nat.zero", &[]);
+    let add = g.constant("Pif.Nat.add", &[]);
+    let rec_level = g.writer.level_succ(Level::ZERO);
+    let rec = g.constant("Nat.rec", std::slice::from_ref(&rec_level));
+
+    let motive = g.lam("right_index", nat, nat);
+    let zero_case = zero;
+    let ih = g.var(0);
+    let fixed_left = g.var(3);
+    let successor_value = g.app(add, &[ih, fixed_left]);
+    let successor_case = g.lam("right_ih", nat, successor_value);
+    let successor_case = g.lam("right_predecessor", nat, successor_case);
+    let recursive = g.app(rec, &[motive, zero_case, successor_case]);
+    let right = g.var(0);
+    let recursive = g.app(recursive, &[right]);
+    let recursive = g.lam("right", nat, recursive);
+    let value = g.lam("left", nat, recursive);
+    let right_type = g.pi("right", nat, nat);
+    let ty = g.pi("left", nat, right_type);
+    let definition = g.name("Adl.Nat.mul");
+    g.writer
+        .definition(definition, &[], ty, value, Hint::Regular(1))
+        .expect("Nat.mul is structurally recursive over its second operand");
+}
+
+fn nat_mul_equations(g: &mut Generator) {
+    let nat = g.constant("Nat", &[]);
+    let zero = g.constant("Nat.zero", &[]);
+    let succ = g.constant("Nat.succ", &[]);
+    let mul = g.constant("Adl.Nat.mul", &[]);
+    let add = g.constant("Pif.Nat.add", &[]);
+    let eq_level = g.writer.level_succ(Level::ZERO);
+    let refl = g.constant("Eq.refl", std::slice::from_ref(&eq_level));
+
+    let m = g.var(0);
+    let lhs = g.app(mul, &[m, zero]);
+    let body = equality(g, nat, lhs, zero);
+    let ty = g.pi("left", nat, body);
+    let proof = g.app(refl, &[nat, zero]);
+    let proof = g.lam("left", nat, proof);
+    theorem(g, "Adl.Nat.mul_zero", ty, proof);
+
+    let m = g.var(1);
+    let n = g.var(0);
+    let next = g.app(succ, &[n]);
+    let lhs = g.app(mul, &[m, next]);
+    let previous = g.app(mul, &[m, n]);
+    let rhs = g.app(add, &[previous, m]);
+    let body = equality(g, nat, lhs, rhs);
+    let with_n = g.pi("right_predecessor", nat, body);
+    let ty = g.pi("left", nat, with_n);
+    let proof = g.app(refl, &[nat, rhs]);
+    let proof = g.lam("right_predecessor", nat, proof);
+    let proof = g.lam("left", nat, proof);
+    theorem(g, "Adl.Nat.mul_succ", ty, proof);
+}
+
+fn int_mul(g: &mut Generator) {
+    let nat = g.constant("Nat", &[]);
+    let int = g.constant("Int", &[]);
+    let succ = g.constant("Nat.succ", &[]);
+    let of_nat = g.constant("Int.ofNat", &[]);
+    let nat_mul = g.constant("Adl.Nat.mul", &[]);
+    let neg = g.constant("Adl.Int.neg", &[]);
+    let rec_level = g.writer.level_succ(Level::ZERO);
+    let rec = g.constant("Int.rec", std::slice::from_ref(&rec_level));
+    let inner_motive = g.lam("right_integer", int, int);
+
+    let positive_row = {
+        let left = g.var(1);
+        let right = g.var(0);
+        let product = g.app(nat_mul, &[left, right]);
+        let value = g.app(of_nat, &[product]);
+        let positive = g.lam("right_positive", nat, value);
+
+        let left = g.var(1);
+        let right = g.var(0);
+        let right_magnitude = g.app(succ, &[right]);
+        let product = g.app(nat_mul, &[left, right_magnitude]);
+        let positive_magnitude = g.app(of_nat, &[product]);
+        let negative_value = g.app(neg, &[positive_magnitude]);
+        let negative = g.lam("right_negative", nat, negative_value);
+
+        let row = g.app(rec, &[inner_motive, positive, negative]);
+        g.lam("left_positive", nat, row)
+    };
+
+    let negative_row = {
+        let left = g.var(1);
+        let right = g.var(0);
+        let left_magnitude = g.app(succ, &[left]);
+        let product = g.app(nat_mul, &[left_magnitude, right]);
+        let positive_magnitude = g.app(of_nat, &[product]);
+        let negative_value = g.app(neg, &[positive_magnitude]);
+        let positive = g.lam("right_positive", nat, negative_value);
+
+        let left = g.var(1);
+        let right = g.var(0);
+        let left_magnitude = g.app(succ, &[left]);
+        let right_magnitude = g.app(succ, &[right]);
+        let product = g.app(nat_mul, &[left_magnitude, right_magnitude]);
+        let value = g.app(of_nat, &[product]);
+        let negative = g.lam("right_negative", nat, value);
+
+        let row = g.app(rec, &[inner_motive, positive, negative]);
+        g.lam("left_negative", nat, row)
+    };
+
+    let right_type = g.pi("right", int, int);
+    let motive = g.lam("left_integer", int, right_type);
+    let value = g.app(rec, &[motive, positive_row, negative_row]);
+    let ty = g.pi("left", int, right_type);
+    let definition = g.name("Adl.Int.mul");
+    g.writer
+        .definition(definition, &[], ty, value, Hint::Regular(1))
+        .expect("Int.mul is structurally recursive over Int");
+}
+
+fn int_mul_equations(g: &mut Generator) {
+    let nat = g.constant("Nat", &[]);
+    let int = g.constant("Int", &[]);
+    let succ = g.constant("Nat.succ", &[]);
+    let of_nat = g.constant("Int.ofNat", &[]);
+    let neg_succ = g.constant("Int.negSucc", &[]);
+    let nat_mul = g.constant("Adl.Nat.mul", &[]);
+    let mul = g.constant("Adl.Int.mul", &[]);
+    let neg = g.constant("Adl.Int.neg", &[]);
+    let eq_level = g.writer.level_succ(Level::ZERO);
+    let refl = g.constant("Eq.refl", std::slice::from_ref(&eq_level));
+
+    let left = g.var(1);
+    let right = g.var(0);
+    let left_positive = g.app(of_nat, &[left]);
+    let right_positive = g.app(of_nat, &[right]);
+    let lhs = g.app(mul, &[left_positive, right_positive]);
+    let nat_product = g.app(nat_mul, &[left, right]);
+    let rhs = g.app(of_nat, &[nat_product]);
+    int_mul_equation(g, nat, int, "Adl.Int.mul_ofNat_ofNat", lhs, rhs, refl);
+
+    let left = g.var(1);
+    let right = g.var(0);
+    let left_positive = g.app(of_nat, &[left]);
+    let right_negative = g.app(neg_succ, &[right]);
+    let lhs = g.app(mul, &[left_positive, right_negative]);
+    let next_right = g.app(succ, &[right]);
+    let product = g.app(nat_mul, &[left, next_right]);
+    let magnitude = g.app(of_nat, &[product]);
+    let rhs = g.app(neg, &[magnitude]);
+    int_mul_equation(g, nat, int, "Adl.Int.mul_ofNat_negSucc", lhs, rhs, refl);
+
+    let left = g.var(1);
+    let right = g.var(0);
+    let left_negative = g.app(neg_succ, &[left]);
+    let right_positive = g.app(of_nat, &[right]);
+    let lhs = g.app(mul, &[left_negative, right_positive]);
+    let next_left = g.app(succ, &[left]);
+    let product = g.app(nat_mul, &[next_left, right]);
+    let magnitude = g.app(of_nat, &[product]);
+    let rhs = g.app(neg, &[magnitude]);
+    int_mul_equation(g, nat, int, "Adl.Int.mul_negSucc_ofNat", lhs, rhs, refl);
+
+    let left = g.var(1);
+    let right = g.var(0);
+    let left_negative = g.app(neg_succ, &[left]);
+    let right_negative = g.app(neg_succ, &[right]);
+    let lhs = g.app(mul, &[left_negative, right_negative]);
+    let next_left = g.app(succ, &[left]);
+    let next_right = g.app(succ, &[right]);
+    let product = g.app(nat_mul, &[next_left, next_right]);
+    let rhs = g.app(of_nat, &[product]);
+    int_mul_equation(g, nat, int, "Adl.Int.mul_negSucc_negSucc", lhs, rhs, refl);
+}
+
+fn int_mul_equation(
+    g: &mut Generator,
+    nat: Expr,
+    int: Expr,
+    name: &str,
+    lhs: Expr,
+    rhs: Expr,
+    refl: Expr,
+) {
+    let body = equality(g, int, lhs, rhs);
+    let with_right = g.pi("right", nat, body);
+    let ty = g.pi("left", nat, with_right);
+    let proof = g.app(refl, &[int, rhs]);
+    let proof = g.lam("right", nat, proof);
+    let proof = g.lam("left", nat, proof);
+    theorem(g, name, ty, proof);
+}
+
 /// Compute signed natural difference by structural recursion on its first Nat.
 fn sub_nat_nat(g: &mut Generator) {
     let nat = g.constant("Nat", &[]);
@@ -1055,3 +1259,6 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod multiplicative_tests;
