@@ -100,9 +100,10 @@ func ValidateOrphanPackageRootSnapshot(snapshot OrphanPackageRootSnapshot) (Orph
 
 	coverage := make(map[string]*OrphanPackageBuildFile, len(roots))
 	emptyBuilds := make(map[string]*OrphanPackageBuildFile, len(roots))
+	buildIndex := indexPackageRootBuildFiles(snapshot.BuildFiles)
 	for _, root := range roots {
-		coverage[root.Path] = closestPackageBuild(root.Path, snapshot.BuildFiles, "runnable")
-		emptyBuilds[root.Path] = closestPackageBuild(root.Path, snapshot.BuildFiles, "empty")
+		coverage[root.Path] = closestPackageBuild(root.Path, buildIndex, "runnable")
+		emptyBuilds[root.Path] = closestPackageBuild(root.Path, buildIndex, "empty")
 	}
 
 	diagnostics := make([]OrphanPackageDiagnostic, 0)
@@ -810,35 +811,61 @@ func hasWindowsReparsePoint(info os.FileInfo) bool {
 	return attributes.IsValid() && attributes.CanUint() && attributes.Uint()&0x400 != 0
 }
 
-func closestPackageBuild(rootPath string, builds []OrphanPackageBuildFile, state string) *OrphanPackageBuildFile {
-	var candidates []OrphanPackageBuildFile
+// packageRootBuildIndex buckets value copies from the already validated,
+// bounded snapshot by exact parent path. Each bucket can contain only the five
+// recognized BUILD names, so sorting once preserves front rank and path
+// precedence without rescanning and resorting every front for every root. This
+// request-local index never reads, mutates, or caches filesystem state.
+type packageRootBuildIndex map[string][]OrphanPackageBuildFile
+
+func indexPackageRootBuildFiles(builds []OrphanPackageBuildFile) packageRootBuildIndex {
+	index := make(packageRootBuildIndex)
 	for _, build := range builds {
-		if build.State != state {
+		separator := strings.LastIndexByte(build.Path, '/')
+		if separator < 0 {
 			continue
 		}
-		parent := strings.TrimSuffix(build.Path, "/"+filepath.Base(filepath.FromSlash(build.Path)))
-		if rootPath == parent || strings.HasPrefix(rootPath, parent+"/") {
-			candidates = append(candidates, build)
-		}
+		parent := build.Path[:separator]
+		// Store value copies. The validator's caller-owned snapshot remains
+		// immutable, and the index is private to this validation request.
+		index[parent] = append(index[parent], build)
 	}
-	sort.Slice(candidates, func(i, j int) bool {
-		leftParent := strings.TrimSuffix(candidates[i].Path, "/"+filepath.Base(filepath.FromSlash(candidates[i].Path)))
-		rightParent := strings.TrimSuffix(candidates[j].Path, "/"+filepath.Base(filepath.FromSlash(candidates[j].Path)))
-		if strings.Count(leftParent, "/") != strings.Count(rightParent, "/") {
-			return strings.Count(leftParent, "/") > strings.Count(rightParent, "/")
-		}
-		leftRank := buildNameRank(filepath.Base(filepath.FromSlash(candidates[i].Path)))
-		rightRank := buildNameRank(filepath.Base(filepath.FromSlash(candidates[j].Path)))
-		if leftRank != rightRank {
-			return leftRank < rightRank
-		}
-		return candidates[i].Path < candidates[j].Path
-	})
-	if len(candidates) == 0 {
-		return nil
+	for _, fronts := range index {
+		sort.Slice(fronts, func(i, j int) bool {
+			leftRank := buildNameRank(filepath.Base(filepath.FromSlash(fronts[i].Path)))
+			rightRank := buildNameRank(filepath.Base(filepath.FromSlash(fronts[j].Path)))
+			if leftRank != rightRank {
+				return leftRank < rightRank
+			}
+			return fronts[i].Path < fronts[j].Path
+		})
 	}
-	result := candidates[0]
-	return &result
+	return index
+}
+
+// closestPackageBuild returns the nearest front in one state. A front in the
+// other state does not stop the ancestor walk; callers resolve both states
+// independently.
+func closestPackageBuild(rootPath string, builds packageRootBuildIndex, state string) *OrphanPackageBuildFile {
+	for directory := rootPath; directory != ""; {
+		for _, build := range builds[directory] {
+			if build.State == state {
+				result := build
+				return &result
+			}
+		}
+		// `code/BUILD` is a valid covering front; include that parent before
+		// ending the walk, while refusing to climb above the package tree.
+		if directory == "code" {
+			break
+		}
+		separator := strings.LastIndexByte(directory, '/')
+		if separator < 0 {
+			break
+		}
+		directory = directory[:separator]
+	}
+	return nil
 }
 
 func packageExemptionPathProblem(value string, generated map[string]bool) string {
