@@ -189,7 +189,9 @@ class CargoConfigBoundary(unittest.TestCase):
                 target,
                 runtime,
             )
-            with self.assertRaises(d174.GateError):
+            with self.assertRaisesRegex(
+                d174.GateError, "outside the target tree and pinned toolchain"
+            ):
                 d174._validate_runner_environment(
                     {"PATH": ""},
                     {"PATH": os.pathsep.join((target_entry, str(runtime.parent)))},
