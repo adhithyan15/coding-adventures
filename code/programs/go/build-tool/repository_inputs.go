@@ -1255,7 +1255,6 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
-	vosImplementationRow("vos-pool-bitmap"),
 	vosImplementationRow("vos-pool-any"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
