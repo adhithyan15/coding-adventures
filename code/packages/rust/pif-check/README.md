@@ -110,6 +110,29 @@ hex digits.
 * **`--withdrawn-logic n,n,...`** is gate configuration passed to the reader (R-VER-1); an empty
   list withdraws none.
 * Control files and store entries must be regular files (no symbolic links, FIFOs, devices).
+
+### Strict control-binding diagnostic (ADL-020.3a)
+
+This opt-in command emits a `diagnostic-only` projection after the actual loader and goal
+checker succeed. It requires the full caller chain, an independent goals list, an explicit
+`--profile adl|plain` equal to the sign-off profile, and a `pif-rules 2` file whose exact
+raw-byte digest matches the sign-off. It hashes the raw chain, sign-off, rules, and goals
+buffers and shows the complete role/digest vector.
+
+```text
+pif-check --control-binding-diagnostic --profile adl --store DIR --chain FILE
+          --signoff FILE --rules FILE --goals FILE
+```
+
+The rules file is identified by its exact header and raw digest only; this mode does not
+parse or apply its v2 pins and lemmas. It does not authenticate a signer, issue a
+certificate, or establish ADL eligibility. `base_trust` remains `signoff-checked`. Legacy
+mode still rejects the new `rules` and `profile` sign-off fields instead of silently
+ignoring them. Strict mode refuses allow-list bypasses, suffix-only chains, `--registry`,
+and `--withdrawn-logic` because those inputs are not bound by this diagnostic. See [the
+ADL-020.3a acceptance proposal](../../../specs/VER33c-adl-020-3a-control-binding-diagnostic.md)
+for its scope and remaining certificate requirements.
+
 ## Goals and the canonical term encoding (PIF-003b)
 
 A claim file binds a claim id to a theorem (`goal "<id>" <theorem> sha256:<hex>`). The kernel
