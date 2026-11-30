@@ -220,13 +220,38 @@ def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | N
     return tail[: directive.start()].rstrip(), directive.group(1).upper()
 
 
+def _decimal_token_equals(token: str, value: int) -> bool:
+    r"""Compare a ``\d+`` token to an observed count/position without wide int parsing."""
+    expected = str(value)
+    first_nonzero = 0
+    while first_nonzero < len(token) and int(token[first_nonzero]) == 0:
+        first_nonzero += 1
+    if first_nonzero == len(token):
+        return value == 0
+    significant = len(token) - first_nonzero
+    if significant != len(expected):
+        return False
+    return all(
+        int(token[first_nonzero + index]) == ord(digit) - ord("0")
+        for index, digit in enumerate(expected)
+    )
+
+
+def _decimal_token_for_message(token: str) -> str:
+    """Render a numeric token without echoing a giant attacker-controlled spelling."""
+    if len(token) > 64:
+        return f"<{len(token)}-digit decimal>"
+    canonical = "".join(str(int(digit)) for digit in token).lstrip("0")
+    return canonical or "0"
+
+
 def judge(
     returncode: int,
     stdout: str,
     stderr: str = "",
     expected_failure_id: str | None = None,
 ) -> list[str]:
-    """Apply the pass rule; empty means the fault was caught at the expected target."""
+    """Apply generic TAP rules; optionally require one exact D165 target."""
     problems: list[str] = []
     if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
         problems.append(
@@ -279,13 +304,21 @@ def judge(
             "output contains 'Bail out!': the harness gave up, so the run proves nothing"
         )
     if len(plans) == 1:
-        planned = int(plans[0].group(1))
-        numbers = [int(m.group(2)) for m in points]
-        if numbers != list(range(1, planned + 1)):
+        plan_token = plans[0].group(1)
+        plan_matches_count = _decimal_token_equals(plan_token, len(points))
+        positions_match = plan_matches_count and all(
+            _decimal_token_equals(point.group(2), position)
+            for position, point in enumerate(points, start=1)
+        )
+        if not positions_match:
+            plan_display = _decimal_token_for_message(plan_token)
+            point_displays = [
+                _decimal_token_for_message(point.group(2)) for point in points[:20]
+            ]
             problems.append(
-                f"plan says {planned} test points numbered 1..{planned} in order, "
-                f"but the run reported {numbers[:20]}"
-                f"{'...' if len(numbers) > 20 else ''} (cut short or malformed)"
+                f"plan says {plan_display} test points numbered 1..{plan_display} in order, "
+                f"but the run reported [{', '.join(point_displays)}]"
+                f"{'...' if len(points) > 20 else ''} (cut short or malformed)"
             )
     return problems
 
@@ -367,8 +400,13 @@ def judge_exact_generated(
             else:
                 plans.append(number)
             continue
+        if line.startswith(b"1.."):
+            problems.append("TAP contains a malformed or non-ASCII plan line")
+            continue
         point = _EXACT_POINT.match(line)
         if point is None:
+            if line.startswith((b"ok ", b"not ok ")):
+                problems.append("TAP contains a malformed or non-ASCII point line")
             continue
         number = _exact_number(point.group(2))
         if number is None:

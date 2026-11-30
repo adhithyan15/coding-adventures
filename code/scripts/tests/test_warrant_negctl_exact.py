@@ -60,6 +60,12 @@ class ExactGeneratedJudge(unittest.TestCase):
         self.assertTrue(self.judge(b"1..1\nnot ok 0001 - " + TARGET.encode() + b"\n"))
         self.assertTrue(self.judge(b"1..1\nnot ok +1 - " + TARGET.encode() + b"\n"))
 
+    def test_malformed_non_ascii_plan_or_point_cannot_hide_beside_valid_target(self):
+        expected = GOOD + f"1..\u0661\nok \u0662 - hidden\n".encode()
+        problems = self.judge(expected)
+        self.assertTrue(any("non-ASCII plan" in p for p in problems))
+        self.assertTrue(any("non-ASCII point" in p for p in problems))
+
     def test_line_and_count_caps_precede_parsing(self):
         too_long = b"x" * (negctl._EXACT_LINE_MAX_BYTES + 1)
         self.assertTrue(any("line exceeds" in p for p in self.judge(b"1..1\n" + too_long)))
