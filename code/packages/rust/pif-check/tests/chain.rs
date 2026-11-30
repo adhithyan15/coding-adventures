@@ -283,16 +283,18 @@ fn proof_roles_repeat_after_the_signed_base_and_before_the_claim() {
 }
 
 #[test]
-fn load_chain_refuses_proof_before_resolving_any_digest() {
+fn load_chain_rejects_bad_shape_before_resolving_any_digest() {
     let chain = [
         entry(Role::Prelude, b"absent prelude"),
         entry(Role::Proof, b"absent proof-side file"),
+        entry(Role::Adl, b"signed role after proof"),
+        entry(Role::Claim, b"absent claim"),
     ];
     let source = mem(&[]);
     let error = load_chain(&Resolver::new(&source), &chain, &LoadOptions::default())
         .err()
         .unwrap();
-    assert_eq!(error, CheckError::ProofSideUnsupported { index: 1 });
+    assert_eq!(error, CheckError::RoleOrder { index: 2 });
 }
 
 #[test]
