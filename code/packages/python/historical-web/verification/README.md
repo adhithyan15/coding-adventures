@@ -50,8 +50,9 @@ performs 1,045 exact public and direct-construction checks, including the full
 single-octet name/value domains and HWEB23 TEXT parity. This is finite,
 line-scoped evidence, not a proof of HTTP message parsing or framing.
 
-The fixture-only Go build-tool route at `dedf1afb` selected exactly the Python
-historical-web package in its platform projections.
+The fixture-only Go build-tool route commit
+`440082e0397038984d45efd1cc3810860d3feab7` selected exactly the Python
+historical-web package on Darwin, Linux, and Windows.
 
 The profile parses one complete `field-name:value CRLF` line into immutable
 byte fields. It preserves original name spelling and all permitted value
