@@ -129,6 +129,53 @@ pub struct OperationObservation {
     pub monitor_failures: Vec<MonitorFailure>,
 }
 
+/// A source-pinned by-value state-role observation for one positive test point.
+/// `closure_row` is `None` for init roles and `Some(None)` for a step role with
+/// no recognized source row; the inner `None` is serialized as JSON null.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateRoleObservation {
+    pub test_id: String,
+    pub op: String,
+    pub role: String,
+    pub role_inv: String,
+    pub state_type: String,
+    pub calls_attempted: u64,
+    pub calls_completed: u64,
+    pub closure_row: Option<Option<u64>>,
+    pub closure_row_sha256: Option<String>,
+    pub post_outside_refinement: Option<u64>,
+    pub post_refinement_unavailable: Option<u64>,
+    pub closure_reached: Option<u64>,
+    pub closure_satisfied: Option<u64>,
+    pub closure_violated: Option<u64>,
+    pub closure_unevaluable: Option<u64>,
+    pub closure_not_reached: Option<u64>,
+    pub true_antecedent_satisfied: Option<u64>,
+    pub init_example: Option<String>,
+    pub init_example_sha256: Option<String>,
+    pub init_config_sha256: Option<String>,
+    pub init_config_type: Option<String>,
+    pub init_admitted_completed: Option<u64>,
+}
+
+/// A report-derived E8a status for one source role. The optional identity group
+/// is source-derived; `closure` is step-only and `init` is init-only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateRoleSummary {
+    pub op: String,
+    pub role: String,
+    pub role_inv: String,
+    pub state_type: String,
+    pub closure_row: Option<Option<u64>>,
+    pub closure_row_sha256: Option<String>,
+    pub init_example: Option<String>,
+    pub init_example_sha256: Option<String>,
+    pub init_config_sha256: Option<String>,
+    pub init_config_type: Option<String>,
+    pub closure: Option<String>,
+    pub init: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PostRowObservation {
     pub row: u64,
@@ -210,6 +257,10 @@ pub struct AssuranceReport {
     /// Mixed WX-H/WX-G monitor telemetry, present only for source declarations
     /// that activate both profiles. Empty in legacy, single-feature reports.
     pub operation_observations: Option<Vec<OperationObservation>>,
+    /// By-value state-role telemetry and its source-derived E8a summaries.
+    /// Both are absent for roleless reports to preserve their legacy shape.
+    pub state_role_observations: Option<Vec<StateRoleObservation>>,
+    pub state_role_summaries: Option<Vec<StateRoleSummary>>,
     pub rungs: RungsSummary,
     /// One rung per language lane the consumer registry lists (VER04i 8.3).
     /// Isolated from every Rust-only field of the report, and never part of
@@ -426,6 +477,24 @@ impl AssuranceReport {
                         .map(|observation| observation_to_json(observation, true))
                         .collect(),
                 ),
+            );
+        }
+
+        if let Some(observations) = &self.state_role_observations {
+            map.insert(
+                "state_role_observations".into(),
+                JsonValue::Array(
+                    observations
+                        .iter()
+                        .map(|observation| state_role_observation_to_json(observation, true))
+                        .collect(),
+                ),
+            );
+        }
+        if let Some(summaries) = &self.state_role_summaries {
+            map.insert(
+                "state_role_summaries".into(),
+                JsonValue::Array(summaries.iter().map(state_role_summary_to_json).collect()),
             );
         }
 
@@ -886,6 +955,39 @@ impl AssuranceReport {
             ),
         };
 
+        let state_role_observations = match obj.get("state_role_observations") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_array()
+                    .filter(|items| items.len() <= MAX_OPERATION_OBSERVATIONS)
+                    .ok_or_else(|| {
+                        ReportError::Validation(format!(
+                            "'state_role_observations' must be a list of at most {MAX_OPERATION_OBSERVATIONS} rows"
+                        ))
+                    })?
+                    .iter()
+                    .map(|item| state_role_observation_from_json(item, true))
+                    .collect::<Result<Vec<_>, ReportError>>()?,
+            ),
+        };
+        let state_role_summaries = match obj.get("state_role_summaries") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_array()
+                    .filter(|items| items.len() <= MAX_REPORT_LIST)
+                    .ok_or_else(|| {
+                        ReportError::Validation(format!(
+                            "'state_role_summaries' must be a list of at most {MAX_REPORT_LIST} rows"
+                        ))
+                    })?
+                    .iter()
+                    .map(state_role_summary_from_json)
+                    .collect::<Result<Vec<_>, ReportError>>()?,
+            ),
+        };
+
         let r_obj = obj
             .get("rungs")
             .and_then(|v| v.as_object())
@@ -1022,6 +1124,8 @@ impl AssuranceReport {
             claims,
             model_lemmas,
             operation_observations,
+            state_role_observations,
+            state_role_summaries,
             rungs,
             lanes,
             public_symbols_without_claims,
@@ -1430,6 +1534,560 @@ pub(crate) fn observation_from_json(
     })
 }
 
+const MAX_STATE_ROLE_TEST_ID_BYTES: usize = 2048;
+
+fn role_count(
+    value: Option<&JsonValue>,
+    what: &str,
+    required: bool,
+) -> Result<Option<u64>, ReportError> {
+    match value {
+        Some(value) => value
+            .as_i64()
+            .and_then(|n| u64::try_from(n).ok())
+            .filter(|n| *n <= crate::evidence::MAX_COUNT)
+            .map(Some)
+            .ok_or_else(|| {
+                ReportError::Validation(format!(
+                    "{what} must be a nonnegative exact JSON integer no greater than 2^53"
+                ))
+            }),
+        None if required => Err(ReportError::Validation(format!("{what} is required"))),
+        None => Ok(None),
+    }
+}
+
+fn role_text(value: Option<&JsonValue>, what: &str) -> Result<String, ReportError> {
+    value
+        .and_then(JsonValue::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| ReportError::Validation(format!("{what} must be a non-empty string")))
+}
+
+fn role_digest(value: Option<&JsonValue>, what: &str) -> Result<String, ReportError> {
+    let digest = role_text(value, what)?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(ReportError::Validation(format!(
+            "{what} must be 64 lowercase hexadecimal digits"
+        )));
+    }
+    Ok(digest)
+}
+
+pub(crate) fn state_role_observation_to_json(
+    value: &StateRoleObservation,
+    include_test_id: bool,
+) -> JsonValue {
+    let mut map = BTreeMap::new();
+    if include_test_id {
+        map.insert("test_id".into(), JsonValue::String(value.test_id.clone()));
+    }
+    map.insert("op".into(), JsonValue::String(value.op.clone()));
+    map.insert("role".into(), JsonValue::String(value.role.clone()));
+    map.insert("role_inv".into(), JsonValue::String(value.role_inv.clone()));
+    map.insert(
+        "state_type".into(),
+        JsonValue::String(value.state_type.clone()),
+    );
+    let count = |number: u64| JsonValue::Number(number as f64);
+    map.insert("calls_attempted".into(), count(value.calls_attempted));
+    map.insert("calls_completed".into(), count(value.calls_completed));
+    if let Some(row) = value.closure_row {
+        map.insert(
+            "closure_row".into(),
+            row.map(count).unwrap_or(JsonValue::Null),
+        );
+    }
+    for (key, field) in [
+        ("closure_row_sha256", value.closure_row_sha256.as_ref()),
+        ("init_example", value.init_example.as_ref()),
+        ("init_example_sha256", value.init_example_sha256.as_ref()),
+        ("init_config_sha256", value.init_config_sha256.as_ref()),
+        ("init_config_type", value.init_config_type.as_ref()),
+    ] {
+        if let Some(field) = field {
+            map.insert(key.into(), JsonValue::String(field.clone()));
+        }
+    }
+    for (key, field) in [
+        ("post_outside_refinement", value.post_outside_refinement),
+        (
+            "post_refinement_unavailable",
+            value.post_refinement_unavailable,
+        ),
+        ("closure_reached", value.closure_reached),
+        ("closure_satisfied", value.closure_satisfied),
+        ("closure_violated", value.closure_violated),
+        ("closure_unevaluable", value.closure_unevaluable),
+        ("closure_not_reached", value.closure_not_reached),
+        ("true_antecedent_satisfied", value.true_antecedent_satisfied),
+        ("init_admitted_completed", value.init_admitted_completed),
+    ] {
+        if let Some(field) = field {
+            map.insert(key.into(), count(field));
+        }
+    }
+    JsonValue::Object(map)
+}
+
+pub(crate) fn state_role_observation_from_json(
+    value: &JsonValue,
+    require_test_id: bool,
+) -> Result<StateRoleObservation, ReportError> {
+    let map = value.as_object().ok_or_else(|| {
+        ReportError::Validation("state role observation must be an object".into())
+    })?;
+    const KEYS: &[&str] = &[
+        "test_id",
+        "op",
+        "role",
+        "role_inv",
+        "state_type",
+        "calls_attempted",
+        "calls_completed",
+        "closure_row",
+        "closure_row_sha256",
+        "post_outside_refinement",
+        "post_refinement_unavailable",
+        "closure_reached",
+        "closure_satisfied",
+        "closure_violated",
+        "closure_unevaluable",
+        "closure_not_reached",
+        "true_antecedent_satisfied",
+        "init_example",
+        "init_example_sha256",
+        "init_config_sha256",
+        "init_config_type",
+        "init_admitted_completed",
+    ];
+    exact_keys(map, KEYS, "state role observation")?;
+
+    let test_id = match map.get("test_id") {
+        Some(JsonValue::String(id))
+            if require_test_id && id.len() <= MAX_STATE_ROLE_TEST_ID_BYTES =>
+        {
+            id.clone()
+        }
+        Some(JsonValue::String(id)) if require_test_id => {
+            return Err(ReportError::Validation(format!(
+                "state role observation test_id exceeds {MAX_STATE_ROLE_TEST_ID_BYTES} bytes"
+            )))
+        }
+        Some(_) if require_test_id => {
+            return Err(ReportError::Validation(
+                "state role observation.test_id must be a string".into(),
+            ))
+        }
+        Some(_) => {
+            return Err(ReportError::Validation(
+                "manifest state role observation must not contain test_id".into(),
+            ))
+        }
+        None if require_test_id => {
+            return Err(ReportError::Validation(
+                "state role observation is missing test_id".into(),
+            ))
+        }
+        None => String::new(),
+    };
+    let op = role_text(map.get("op"), "state role observation.op")?;
+    let role = role_text(map.get("role"), "state role observation.role")?;
+    if role != "step" && role != "init" {
+        return Err(ReportError::Validation(
+            "state role observation.role must be `step` or `init`".into(),
+        ));
+    }
+    let role_inv = role_text(map.get("role_inv"), "state role observation.role_inv")?;
+    let state_type = role_text(map.get("state_type"), "state role observation.state_type")?;
+    let calls_attempted = role_count(map.get("calls_attempted"), "calls_attempted", true)?.unwrap();
+    let calls_completed = role_count(map.get("calls_completed"), "calls_completed", true)?.unwrap();
+    if calls_completed > calls_attempted {
+        return Err(ReportError::Validation(
+            "state role observation requires calls_completed <= calls_attempted".into(),
+        ));
+    }
+
+    let closure_row = if role == "step" {
+        let row = match map.get("closure_row") {
+            Some(JsonValue::Null) => None,
+            Some(value) => role_count(Some(value), "closure_row", true)?,
+            None => {
+                return Err(ReportError::Validation(
+                    "step state role observation is missing closure_row".into(),
+                ))
+            }
+        };
+        if row == Some(0) {
+            return Err(ReportError::Validation(
+                "closure_row must be one-based".into(),
+            ));
+        }
+        Some(row)
+    } else {
+        if map.keys().any(|key| key.starts_with("closure_"))
+            || map.contains_key("closure_row")
+            || map.contains_key("post_outside_refinement")
+            || map.contains_key("post_refinement_unavailable")
+            || map.contains_key("true_antecedent_satisfied")
+        {
+            return Err(ReportError::Validation(
+                "init state role observation cannot contain closure fields".into(),
+            ));
+        }
+        None
+    };
+
+    let row_fields = [
+        "closure_row_sha256",
+        "post_outside_refinement",
+        "post_refinement_unavailable",
+        "closure_reached",
+        "closure_satisfied",
+        "closure_violated",
+        "closure_unevaluable",
+        "closure_not_reached",
+        "true_antecedent_satisfied",
+    ];
+    let row_group_present = row_fields
+        .iter()
+        .filter(|key| map.contains_key(**key))
+        .count();
+    if role == "step" {
+        if closure_row == Some(None) && row_group_present != 0 {
+            return Err(ReportError::Validation(
+                "a step role without a recognized closure row must omit row-only fields".into(),
+            ));
+        }
+        if closure_row.is_some_and(|row| row.is_some()) && row_group_present != row_fields.len() {
+            return Err(ReportError::Validation(
+                "a recognized closure row requires its complete counter group".into(),
+            ));
+        }
+    }
+    let closure_row_sha256 = match map.get("closure_row_sha256") {
+        Some(value) => Some(role_digest(Some(value), "closure_row_sha256")?),
+        None => None,
+    };
+    if closure_row_sha256.is_some() != closure_row.is_some_and(|row| row.is_some()) {
+        return Err(ReportError::Validation(
+            "closure row digest presence must match a recognized closure row".into(),
+        ));
+    }
+    let counter = |key: &str| role_count(map.get(key), key, false);
+    let post_outside_refinement = counter("post_outside_refinement")?;
+    let post_refinement_unavailable = counter("post_refinement_unavailable")?;
+    let closure_reached = counter("closure_reached")?;
+    let closure_satisfied = counter("closure_satisfied")?;
+    let closure_violated = counter("closure_violated")?;
+    let closure_unevaluable = counter("closure_unevaluable")?;
+    let closure_not_reached = counter("closure_not_reached")?;
+    let true_antecedent_satisfied = counter("true_antecedent_satisfied")?;
+    let row_counts = [
+        post_outside_refinement,
+        post_refinement_unavailable,
+        closure_reached,
+        closure_satisfied,
+        closure_violated,
+        closure_unevaluable,
+        closure_not_reached,
+        true_antecedent_satisfied,
+    ];
+    if role == "step" && closure_row.is_some_and(|row| row.is_some()) {
+        if row_counts.iter().any(Option::is_none) {
+            return Err(ReportError::Validation(
+                "recognized closure row has missing counters".into(),
+            ));
+        }
+        let f = post_outside_refinement.unwrap();
+        let u = post_refinement_unavailable.unwrap();
+        let k = calls_completed
+            .checked_sub(f)
+            .and_then(|x| x.checked_sub(u))
+            .ok_or_else(|| {
+                ReportError::Validation("closure refinement counters exceed calls_completed".into())
+            })?;
+        let reached = closure_reached.unwrap();
+        let row_sum = closure_satisfied
+            .unwrap()
+            .checked_add(closure_violated.unwrap())
+            .and_then(|x| x.checked_add(closure_unevaluable.unwrap()))
+            .ok_or_else(|| ReportError::Validation("closure row counter overflow".into()))?;
+        if row_sum != reached
+            || reached > k
+            || closure_not_reached.unwrap() != k - reached
+            || true_antecedent_satisfied.unwrap() > closure_satisfied.unwrap()
+        {
+            return Err(ReportError::Validation(
+                "closure row counters violate the E8a reach/short-circuit equations".into(),
+            ));
+        }
+    }
+
+    let init_keys = [
+        "init_example",
+        "init_example_sha256",
+        "init_config_sha256",
+        "init_config_type",
+    ];
+    let init_group_present = init_keys
+        .iter()
+        .filter(|key| map.contains_key(**key))
+        .count();
+    if role == "step" && (init_group_present != 0 || map.contains_key("init_admitted_completed")) {
+        return Err(ReportError::Validation(
+            "step state role observation cannot contain init fields".into(),
+        ));
+    }
+    if role == "init" && init_group_present != 0 && init_group_present != init_keys.len() {
+        return Err(ReportError::Validation(
+            "selected init example requires its complete identity group".into(),
+        ));
+    }
+    let init_example = match map.get("init_example") {
+        Some(value) => Some(role_text(Some(value), "init_example")?),
+        None => None,
+    };
+    let init_example_sha256 = match map.get("init_example_sha256") {
+        Some(value) => Some(role_digest(Some(value), "init_example_sha256")?),
+        None => None,
+    };
+    let init_config_sha256 = match map.get("init_config_sha256") {
+        Some(value) => Some(role_digest(Some(value), "init_config_sha256")?),
+        None => None,
+    };
+    let init_config_type = match map.get("init_config_type") {
+        Some(value) => Some(role_text(Some(value), "init_config_type")?),
+        None => None,
+    };
+    let init_admitted_completed = role_count(
+        map.get("init_admitted_completed"),
+        "init_admitted_completed",
+        false,
+    )?;
+    if role == "init" {
+        if init_example.is_some() != init_admitted_completed.is_some() {
+            return Err(ReportError::Validation(
+                "init_admitted_completed is present exactly on the selected init example".into(),
+            ));
+        }
+        if let Some(admitted) = init_admitted_completed {
+            if calls_attempted > 1
+                || calls_completed > 1
+                || admitted > 1
+                || admitted > calls_completed
+            {
+                return Err(ReportError::Validation(
+                    "selected initializer observation exceeds its single-call limit".into(),
+                ));
+            }
+        }
+    }
+
+    Ok(StateRoleObservation {
+        test_id,
+        op,
+        role,
+        role_inv,
+        state_type,
+        calls_attempted,
+        calls_completed,
+        closure_row,
+        closure_row_sha256,
+        post_outside_refinement,
+        post_refinement_unavailable,
+        closure_reached,
+        closure_satisfied,
+        closure_violated,
+        closure_unevaluable,
+        closure_not_reached,
+        true_antecedent_satisfied,
+        init_example,
+        init_example_sha256,
+        init_config_sha256,
+        init_config_type,
+        init_admitted_completed,
+    })
+}
+
+fn state_role_summary_to_json(value: &StateRoleSummary) -> JsonValue {
+    let mut map = BTreeMap::from([
+        ("op".into(), JsonValue::String(value.op.clone())),
+        ("role".into(), JsonValue::String(value.role.clone())),
+        ("role_inv".into(), JsonValue::String(value.role_inv.clone())),
+        (
+            "state_type".into(),
+            JsonValue::String(value.state_type.clone()),
+        ),
+    ]);
+    if let Some(row) = value.closure_row {
+        map.insert(
+            "closure_row".into(),
+            row.map(|n| JsonValue::Number(n as f64))
+                .unwrap_or(JsonValue::Null),
+        );
+    }
+    for (key, field) in [
+        ("closure_row_sha256", value.closure_row_sha256.as_ref()),
+        ("init_example", value.init_example.as_ref()),
+        ("init_example_sha256", value.init_example_sha256.as_ref()),
+        ("init_config_sha256", value.init_config_sha256.as_ref()),
+        ("init_config_type", value.init_config_type.as_ref()),
+        ("closure", value.closure.as_ref()),
+        ("init", value.init.as_ref()),
+    ] {
+        if let Some(field) = field {
+            map.insert(key.into(), JsonValue::String(field.clone()));
+        }
+    }
+    JsonValue::Object(map)
+}
+
+fn state_role_summary_from_json(value: &JsonValue) -> Result<StateRoleSummary, ReportError> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| ReportError::Validation("state role summary must be an object".into()))?;
+    const KEYS: &[&str] = &[
+        "op",
+        "role",
+        "role_inv",
+        "state_type",
+        "closure_row",
+        "closure_row_sha256",
+        "init_example",
+        "init_example_sha256",
+        "init_config_sha256",
+        "init_config_type",
+        "closure",
+        "init",
+    ];
+    exact_keys(map, KEYS, "state role summary")?;
+    let op = role_text(map.get("op"), "state role summary.op")?;
+    let role = role_text(map.get("role"), "state role summary.role")?;
+    let role_inv = role_text(map.get("role_inv"), "state role summary.role_inv")?;
+    let state_type = role_text(map.get("state_type"), "state role summary.state_type")?;
+    let closure_row = match map.get("closure_row") {
+        Some(JsonValue::Null) => Some(None),
+        Some(value) => {
+            let row = role_count(Some(value), "state role summary.closure_row", true)?.unwrap();
+            if row == 0 {
+                return Err(ReportError::Validation(
+                    "summary closure_row must be one-based".into(),
+                ));
+            }
+            Some(Some(row))
+        }
+        None => None,
+    };
+    let closure_row_sha256 = match map.get("closure_row_sha256") {
+        Some(value) => Some(role_digest(
+            Some(value),
+            "state role summary.closure_row_sha256",
+        )?),
+        None => None,
+    };
+    let init_example = map
+        .get("init_example")
+        .map(|value| role_text(Some(value), "state role summary.init_example"))
+        .transpose()?;
+    let init_example_sha256 = map
+        .get("init_example_sha256")
+        .map(|value| role_digest(Some(value), "state role summary.init_example_sha256"))
+        .transpose()?;
+    let init_config_sha256 = map
+        .get("init_config_sha256")
+        .map(|value| role_digest(Some(value), "state role summary.init_config_sha256"))
+        .transpose()?;
+    let init_config_type = map
+        .get("init_config_type")
+        .map(|value| role_text(Some(value), "state role summary.init_config_type"))
+        .transpose()?;
+    let closure = map
+        .get("closure")
+        .map(|value| role_text(Some(value), "state role summary.closure"))
+        .transpose()?;
+    let init = map
+        .get("init")
+        .map(|value| role_text(Some(value), "state role summary.init"))
+        .transpose()?;
+    match role.as_str() {
+        "step"
+            if closure.is_some()
+                && init.is_none()
+                && matches!(closure.as_deref(), Some("evidenced" | "open")) =>
+        {
+            if closure_row.is_none() {
+                return Err(ReportError::Validation(
+                    "step summary requires closure_row as a number or null".into(),
+                ));
+            }
+            if closure_row_sha256.is_some() != closure_row.is_some_and(|row| row.is_some()) {
+                return Err(ReportError::Validation(
+                    "summary closure digest presence must match a selected row".into(),
+                ));
+            }
+            if init_example.is_some()
+                || init_example_sha256.is_some()
+                || init_config_sha256.is_some()
+                || init_config_type.is_some()
+            {
+                return Err(ReportError::Validation(
+                    "step summary cannot contain init identity".into(),
+                ));
+            }
+        }
+        "init"
+            if init.is_some()
+                && closure.is_none()
+                && matches!(init.as_deref(), Some("evidenced" | "not-stated")) =>
+        {
+            let present = [
+                init_example.is_some(),
+                init_example_sha256.is_some(),
+                init_config_sha256.is_some(),
+                init_config_type.is_some(),
+            ]
+            .into_iter()
+            .filter(|p| *p)
+            .count();
+            if present != 0 && present != 4 {
+                return Err(ReportError::Validation(
+                    "summary selected init identity is incomplete".into(),
+                ));
+            }
+            if closure_row.is_some() || closure_row_sha256.is_some() {
+                return Err(ReportError::Validation(
+                    "init summary cannot contain closure identity".into(),
+                ));
+            }
+        }
+        _ => {
+            return Err(ReportError::Validation(
+                "state role summary has inconsistent role/status fields".into(),
+            ))
+        }
+    }
+    Ok(StateRoleSummary {
+        op,
+        role,
+        role_inv,
+        state_type,
+        closure_row,
+        closure_row_sha256,
+        init_example,
+        init_example_sha256,
+        init_config_sha256,
+        init_config_type,
+        closure,
+        init,
+    })
+}
+
 fn discharged_to_json(d: &DischargedAssumption) -> JsonValue {
     let mut m = BTreeMap::new();
     m.insert("id".into(), JsonValue::String(d.id.clone()));
@@ -1579,5 +2237,161 @@ mod operation_observation_tests {
             .unwrap_err()
             .to_string()
             .contains("unknown field"));
+    }
+}
+
+#[cfg(test)]
+mod state_role_report_tests {
+    use super::*;
+
+    fn object_mut(value: &mut JsonValue) -> &mut BTreeMap<String, JsonValue> {
+        match value {
+            JsonValue::Object(map) => map,
+            _ => panic!("test fixture must be an object"),
+        }
+    }
+
+    fn step(row: Option<u64>) -> StateRoleObservation {
+        let recognized = row.is_some();
+        StateRoleObservation {
+            test_id: "warrant/thread/example/step_honest".into(),
+            op: "advance".into(),
+            role: "step".into(),
+            role_inv: "thread_inv".into(),
+            state_type: "Thread".into(),
+            calls_attempted: 1,
+            calls_completed: 1,
+            closure_row: Some(row),
+            closure_row_sha256: recognized.then(|| "a".repeat(64)),
+            post_outside_refinement: recognized.then_some(0),
+            post_refinement_unavailable: recognized.then_some(0),
+            closure_reached: recognized.then_some(1),
+            closure_satisfied: recognized.then_some(1),
+            closure_violated: recognized.then_some(0),
+            closure_unevaluable: recognized.then_some(0),
+            closure_not_reached: recognized.then_some(0),
+            true_antecedent_satisfied: recognized.then_some(1),
+            init_example: None,
+            init_example_sha256: None,
+            init_config_sha256: None,
+            init_config_type: None,
+            init_admitted_completed: None,
+        }
+    }
+
+    fn init(selected: bool) -> StateRoleObservation {
+        StateRoleObservation {
+            test_id: if selected {
+                "warrant/thread/example/start_honest"
+            } else {
+                "warrant/thread/example/other"
+            }
+            .into(),
+            op: "start".into(),
+            role: "init".into(),
+            role_inv: "thread_inv".into(),
+            state_type: "Thread".into(),
+            calls_attempted: u64::from(selected),
+            calls_completed: u64::from(selected),
+            closure_row: None,
+            closure_row_sha256: None,
+            post_outside_refinement: None,
+            post_refinement_unavailable: None,
+            closure_reached: None,
+            closure_satisfied: None,
+            closure_violated: None,
+            closure_unevaluable: None,
+            closure_not_reached: None,
+            true_antecedent_satisfied: None,
+            init_example: selected.then(|| "start_honest".into()),
+            init_example_sha256: selected.then(|| "b".repeat(64)),
+            init_config_sha256: selected.then(|| "c".repeat(64)),
+            init_config_type: selected.then(|| "Config".into()),
+            init_admitted_completed: selected.then_some(1),
+        }
+    }
+
+    #[test]
+    fn step_rows_round_trip_null_and_complete_forms() {
+        for value in [step(Some(1)), step(None)] {
+            let json = state_role_observation_to_json(&value, true);
+            let parsed = state_role_observation_from_json(&json, true).unwrap();
+            assert_eq!(parsed, value);
+        }
+    }
+
+    #[test]
+    fn init_identity_is_present_only_for_the_selected_example() {
+        for value in [init(true), init(false)] {
+            let json = state_role_observation_to_json(&value, true);
+            let parsed = state_role_observation_from_json(&json, true).unwrap();
+            assert_eq!(parsed, value);
+            if value.init_example.is_none() {
+                assert!(!json
+                    .as_object()
+                    .unwrap()
+                    .contains_key("init_admitted_completed"));
+            }
+        }
+    }
+
+    #[test]
+    fn role_observations_reject_partial_or_inconsistent_groups() {
+        let mut json = state_role_observation_to_json(&step(Some(1)), true);
+        object_mut(&mut json).remove("true_antecedent_satisfied");
+        assert!(state_role_observation_from_json(&json, true).is_err());
+
+        let mut json = state_role_observation_to_json(&step(Some(1)), true);
+        object_mut(&mut json).insert("closure_not_reached".into(), JsonValue::Number(1.0));
+        assert!(state_role_observation_from_json(&json, true)
+            .unwrap_err()
+            .to_string()
+            .contains("equations"));
+
+        let mut json = state_role_observation_to_json(&step(None), true);
+        object_mut(&mut json).insert("closure_satisfied".into(), JsonValue::Number(0.0));
+        assert!(state_role_observation_from_json(&json, true).is_err());
+    }
+
+    #[test]
+    fn role_observation_rejects_unknown_roles_and_long_ids_before_copying() {
+        let mut json = state_role_observation_to_json(&step(None), true);
+        object_mut(&mut json).insert("role".into(), JsonValue::String("driver".into()));
+        assert!(state_role_observation_from_json(&json, true).is_err());
+
+        let mut json = state_role_observation_to_json(&step(None), true);
+        object_mut(&mut json).insert(
+            "test_id".into(),
+            JsonValue::String("x".repeat(MAX_STATE_ROLE_TEST_ID_BYTES + 1)),
+        );
+        assert!(state_role_observation_from_json(&json, true)
+            .unwrap_err()
+            .to_string()
+            .contains("test_id exceeds"));
+    }
+
+    #[test]
+    fn summaries_use_only_role_specific_status_and_identity() {
+        let step_summary = StateRoleSummary {
+            op: "advance".into(),
+            role: "step".into(),
+            role_inv: "thread_inv".into(),
+            state_type: "Thread".into(),
+            closure_row: Some(Some(1)),
+            closure_row_sha256: Some("a".repeat(64)),
+            init_example: None,
+            init_example_sha256: None,
+            init_config_sha256: None,
+            init_config_type: None,
+            closure: Some("evidenced".into()),
+            init: None,
+        };
+        let json = state_role_summary_to_json(&step_summary);
+        assert_eq!(state_role_summary_from_json(&json).unwrap(), step_summary);
+
+        let map = json.as_object().unwrap();
+        let mut invalid = map.clone();
+        invalid.insert("init".into(), JsonValue::String("evidenced".into()));
+        assert!(state_role_summary_from_json(&JsonValue::Object(invalid)).is_err());
     }
 }
