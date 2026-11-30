@@ -433,31 +433,11 @@ impl ValidatedVOSHostSnapshot<'_> {
             require_function_body(&context, pin.export, pin.source_body)?;
         }
 
-        let dependency = self.dependencies.as_ref().ok_or_else(|| {
-            AdapterInputError::new("reviewed D171b descriptor requires captured component metadata")
-        })?;
-        if !component_metadata_matches(
-            dependency.component_kind,
-            &dependency.component_obligations,
-            descriptor.component_metadata,
-        ) {
-            return Err(AdapterInputError::new(
-                "captured component kind or ordered obligations differ from the reviewed descriptor",
-            ));
-        }
+        let descriptor_configuration =
+            reviewed_dependency_match(descriptor, self.dependencies.as_ref())?;
 
         let configuration_label = if let Some(pin) = descriptor.configuration {
-            if dependency.contract_package != pin.contract_package
-                || dependency.contract_interface != pin.contract_interface
-                || dependency.contract_vos_sha256 != pin.contract_vos_sha256
-                || dependency.config.get(pin.key) != Some(&pin.value)
-                || (pin.contract_cargo_identity_required
-                    && dependency.contract_cargo_sha256.is_none())
-            {
-                return Err(AdapterInputError::new(
-                    "captured contract metadata does not match the reviewed configuration descriptor",
-                ));
-            }
+            debug_assert_eq!(descriptor_configuration, Some((pin.key, pin.value)));
             let getter = bindings
                 .manifest
                 .bindings
@@ -490,8 +470,9 @@ impl ValidatedVOSHostSnapshot<'_> {
                     "typed configuration example lacks a passing same-snapshot parent point",
                 ));
             }
-            Some((pin.key, pin.value))
+            descriptor_configuration
         } else {
+            debug_assert!(descriptor_configuration.is_none());
             None
         };
 
@@ -545,6 +526,39 @@ fn component_metadata_matches(
     expected: ReviewedComponentMetadataPin,
 ) -> bool {
     actual_kind == expected.kind && actual_obligations == expected.obligations
+}
+
+fn reviewed_dependency_match(
+    descriptor: &ReviewedAdapterDescriptor,
+    dependencies: Option<&ValidatedDependencySnapshot>,
+) -> Result<Option<(&'static str, u64)>, AdapterInputError> {
+    let dependency = dependencies.ok_or_else(|| {
+        AdapterInputError::new("reviewed D171b descriptor requires captured component metadata")
+    })?;
+    if !component_metadata_matches(
+        dependency.component_kind,
+        &dependency.component_obligations,
+        descriptor.component_metadata,
+    ) {
+        return Err(AdapterInputError::new(
+            "captured component kind or ordered obligations differ from the reviewed descriptor",
+        ));
+    }
+    if let Some(pin) = descriptor.configuration {
+        if dependency.contract_package != pin.contract_package
+            || dependency.contract_interface != pin.contract_interface
+            || dependency.contract_vos_sha256 != pin.contract_vos_sha256
+            || dependency.config.get(pin.key) != Some(&pin.value)
+            || (pin.contract_cargo_identity_required && dependency.contract_cargo_sha256.is_none())
+        {
+            return Err(AdapterInputError::new(
+                "captured contract metadata does not match the reviewed configuration descriptor",
+            ));
+        }
+        Ok(Some((pin.key, pin.value)))
+    } else {
+        Ok(None)
+    }
 }
 
 fn token_texts_equal(
@@ -1393,12 +1407,51 @@ pub fn validate_vos_adapter_snapshot<'a>(
 mod tests {
     use super::*;
     use coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentKind;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     const PAIRED_SOURCE: &str = include_str!("../tests/fixtures/d171b_paired/src/lib.rs");
+    const COMPONENT_VOS: &[u8] =
+        include_bytes!("../tests/fixtures/d171b_paired/dependencies/component.vos.toml");
+    const COMPONENT_CARGO: &[u8] =
+        include_bytes!("../tests/fixtures/d171b_paired/dependencies/component.Cargo.toml");
+    const CONTRACT_VOS_TOML: &[u8] =
+        include_bytes!("../tests/fixtures/d171b_paired/dependencies/contract.vos.toml");
+    const CONTRACT_CARGO: &[u8] =
+        include_bytes!("../tests/fixtures/d171b_paired/dependencies/contract.Cargo.toml");
+    const CONTRACT_VOS: &[u8] =
+        include_bytes!("../tests/fixtures/d171b_paired/dependencies/contract.vos");
     const POLICY_SAFETY: &[vos_manifest::Tier] =
         &[vos_manifest::Tier::Policy, vos_manifest::Tier::Safety];
     const SAFETY_POLICY: &[vos_manifest::Tier] =
         &[vos_manifest::Tier::Safety, vos_manifest::Tier::Policy];
+    const POLICY_ONLY: &[vos_manifest::Tier] = &[vos_manifest::Tier::Policy];
+
+    fn capture_fixture_dependencies() -> (std::path::PathBuf, ValidatedDependencySnapshot) {
+        let trusted_temp = std::env::temp_dir()
+            .canonicalize()
+            .expect("the operating-system temp directory is trusted");
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("the system clock is after the Unix epoch")
+            .as_nanos();
+        let root = trusted_temp.join(format!("vos-d194-metadata-{}-{nonce}", std::process::id()));
+        let component = root.join("code/packages/rust/d171b-paired-fixture");
+        let contract = root.join("code/packages/rust/d171b-paired-contract");
+        std::fs::create_dir_all(&component).unwrap();
+        std::fs::create_dir_all(&contract).unwrap();
+        std::fs::create_dir_all(root.join("code/specs")).unwrap();
+        std::fs::write(component.join("vos.toml"), COMPONENT_VOS).unwrap();
+        std::fs::write(component.join("Cargo.toml"), COMPONENT_CARGO).unwrap();
+        std::fs::write(contract.join("vos.toml"), CONTRACT_VOS_TOML).unwrap();
+        std::fs::write(contract.join("Cargo.toml"), CONTRACT_CARGO).unwrap();
+        std::fs::write(contract.join("contract.vos"), CONTRACT_VOS).unwrap();
+
+        let captured = capture_dependency_files(&root, "rust/d171b-paired-fixture", true)
+            .expect("capture exact fixture dependency files through the production reader");
+        let validated = validate_dependency_files("rust/d171b-paired-fixture", &captured)
+            .expect("admit the exact fixture dependency metadata");
+        (root, validated)
+    }
 
     #[test]
     fn descriptor_component_metadata_is_typed_ordered_and_fingerprinted() {
@@ -1449,13 +1502,94 @@ mod tests {
             metadata_only.component_metadata,
         ));
 
+        let (root, validated_dependencies) = capture_fixture_dependencies();
+        let no_configuration = ReviewedAdapterDescriptor {
+            component_metadata: descriptor.component_metadata,
+            configuration: None,
+            ..descriptor
+        };
+        let configuration_label =
+            reviewed_dependency_match(&no_configuration, Some(&validated_dependencies))
+                .expect("the private no-config descriptor validates captured metadata");
+        assert_eq!(configuration_label, None);
+        let missing_metadata =
+            reviewed_dependency_match(&metadata_only, Some(&validated_dependencies))
+                .expect_err("the private multi-tier pin refuses captured single-tier metadata");
+        assert!(missing_metadata
+            .to_string()
+            .contains("component kind or ordered obligations"));
+        let missing = reviewed_dependency_match(&metadata_only, None)
+            .expect_err("the no-config descriptor must refuse when dependency metadata is absent");
+        assert!(missing
+            .to_string()
+            .contains("requires captured component metadata"));
+        std::fs::remove_dir_all(root).expect("remove the isolated metadata fixture");
+
         let changed_pin = ReviewedAdapterDescriptor {
-            component_metadata: metadata_only.component_metadata,
+            component_metadata: ReviewedComponentMetadataPin {
+                kind: descriptor.component_metadata.kind,
+                obligations: POLICY_SAFETY,
+            },
             ..descriptor
         };
         let first = reviewed_match_fingerprint_for("same-snapshot", &descriptor);
-        let second = reviewed_match_fingerprint_for("same-snapshot", &changed_pin);
-        assert_ne!(first, second, "the expected metadata pin is fingerprinted");
+        let repeated = reviewed_match_fingerprint_for("same-snapshot", &descriptor);
+        assert_eq!(
+            first, repeated,
+            "the same snapshot and descriptor are stable"
+        );
+
+        let kind_only_change = ReviewedAdapterDescriptor {
+            component_metadata: ReviewedComponentMetadataPin {
+                kind: crate::inputs::ImplKind::Reference,
+                obligations: descriptor.component_metadata.obligations,
+            },
+            ..descriptor
+        };
+        assert_ne!(
+            first,
+            reviewed_match_fingerprint_for("same-snapshot", &kind_only_change),
+            "the expected implementation kind is fingerprinted",
+        );
+
+        let tier_name_only_change = ReviewedAdapterDescriptor {
+            component_metadata: ReviewedComponentMetadataPin {
+                kind: descriptor.component_metadata.kind,
+                obligations: POLICY_ONLY,
+            },
+            ..descriptor
+        };
+        assert_ne!(
+            first,
+            reviewed_match_fingerprint_for("same-snapshot", &tier_name_only_change),
+            "same-cardinality tier-name changes are fingerprinted",
+        );
+
+        assert_ne!(
+            first,
+            reviewed_match_fingerprint_for("same-snapshot", &changed_pin),
+            "obligation count and ordered tier names are fingerprinted",
+        );
+
+        let ordered_pin = ReviewedAdapterDescriptor {
+            component_metadata: ReviewedComponentMetadataPin {
+                kind: descriptor.component_metadata.kind,
+                obligations: POLICY_SAFETY,
+            },
+            ..descriptor
+        };
+        let reversed_pin = ReviewedAdapterDescriptor {
+            component_metadata: ReviewedComponentMetadataPin {
+                kind: descriptor.component_metadata.kind,
+                obligations: SAFETY_POLICY,
+            },
+            ..descriptor
+        };
+        assert_ne!(
+            reviewed_match_fingerprint_for("same-snapshot", &ordered_pin),
+            reviewed_match_fingerprint_for("same-snapshot", &reversed_pin),
+            "the expected obligation order is fingerprinted",
+        );
     }
 
     #[test]
