@@ -388,13 +388,13 @@ mod windows {
         let sentinel = redirected.join("contract.vos");
         std::fs::write(&sentinel, "sentinel remains untouched").unwrap();
 
-        let link_text = contract.to_string_lossy().into_owned();
-        let target_text = redirected.to_string_lossy().into_owned();
+        let link = cmd_junction_path(&contract).unwrap();
+        let target = cmd_junction_path(&redirected).unwrap();
         let output = Command::new("cmd")
             .args(["/D", "/V:OFF", "/S", "/C"])
-            .env("VOS_JUNCTION_LINK", &link_text)
-            .env("VOS_JUNCTION_TARGET", &target_text)
-            .raw_arg(r#"mklink /J "%VOS_JUNCTION_LINK%" "%VOS_JUNCTION_TARGET%""#)
+            .env("VOS_JUNCTION_LINK", link.as_os_str())
+            .env("VOS_JUNCTION_TARGET", target.as_os_str())
+            .raw_arg(MKLINK_JUNCTION_COMMAND)
             .output()
             .unwrap();
         assert!(
@@ -406,6 +406,11 @@ mod windows {
         );
         let metadata = std::fs::symlink_metadata(&contract).unwrap();
         assert_ne!(metadata.file_attributes() & 0x0400, 0);
+        assert_eq!(
+            std::fs::read_to_string(contract.join("contract.vos")).unwrap(),
+            "sentinel remains untouched",
+            "the ordinary filesystem path reaches the junction target before capture"
+        );
 
         let error = capture_dependency_files(&r.root, "rust/vos-fixture-scan", false)
             .expect_err("capture must reject the junction before reading its target");

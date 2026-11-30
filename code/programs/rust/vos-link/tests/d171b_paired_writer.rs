@@ -270,8 +270,11 @@ fn paired_transition_uses_one_real_writer_publication() {
     }
     std::fs::write(&component_vos_path, COMPONENT_VOS).unwrap();
 
-    let regular_dependency_table = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n";
+    let regular_dependency_table = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[[package.metadata.records]]\nlabel = \"unrelated\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n";
     std::fs::write(&component_cargo_path, regular_dependency_table).unwrap();
+    assert!(dependency_snapshot_is_valid(&root, host));
+    let regular_parent_and_child_tables = b"[package]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies]\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n";
+    std::fs::write(&component_cargo_path, regular_parent_and_child_tables).unwrap();
     assert!(dependency_snapshot_is_valid(&root, host));
     for (index, invalid_cargo) in [
         b"[[package]]\nname = \"d171b-paired-fixture\"\nversion = \"0.1.0\"\n[dependencies.d171b-paired-contract]\npath = \"../d171b-paired-contract\"\n".as_slice(),

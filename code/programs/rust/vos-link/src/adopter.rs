@@ -777,11 +777,10 @@ fn reject_array_table_prefix(
 ) -> Result<(), AdapterInputError> {
     if cargo.headers.iter().any(|header| {
         let path = header.path.iter().map(String::as_str).collect::<Vec<_>>();
-        header.kind == CargoHeaderKind::ArrayTable
-            && (path.starts_with(prefix) || prefix.starts_with(path.as_slice()))
+        header.kind == CargoHeaderKind::ArrayTable && prefix.starts_with(path.as_slice())
     }) {
         return Err(AdapterInputError::new(format!(
-            "Cargo.toml {label} is declared beneath an array-of-tables header"
+            "Cargo.toml {label} is declared in an array-of-tables context"
         )));
     }
     Ok(())
@@ -821,7 +820,11 @@ fn reject_inline_table_extension(
             continue;
         }
         let has_inline_ancestor = cargo.entries.iter().any(|entry| {
-            if !matches!(entry.value, CargoValue::Table) || entry.line == header.line {
+            let is_header_marker = cargo
+                .headers
+                .iter()
+                .any(|declared| declared.line == entry.line && declared.path == entry.path);
+            if !matches!(entry.value, CargoValue::Table) || is_header_marker {
                 return false;
             }
             let entry_path = entry.path.iter().map(String::as_str).collect::<Vec<_>>();
