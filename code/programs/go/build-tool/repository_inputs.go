@@ -393,10 +393,10 @@ var (
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
 	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
 	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
-	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
-	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
-	tlsP256FieldMulCasesPath            = "code/specs/data/tls-p256-field-mul/cases.json"
-	tlsP256FieldMulOraclePath           = "code/specs/data/tls-p256-field-mul/oracle.py"
+	tlsP256FieldCasesPath              = "code/specs/data/tls-p256-field-add-sub/cases.json"
+	tlsP256FieldOraclePath             = "code/specs/data/tls-p256-field-add-sub/oracle.py"
+	tlsP256FieldMulCasesPath           = "code/specs/data/tls-p256-field-mul/cases.json"
+	tlsP256FieldMulOraclePath          = "code/specs/data/tls-p256-field-mul/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -1320,6 +1320,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:    []string{rustEvidenceBindingsGlob},
 	},
 	vosContractRow("vos-sched-contract"),
+	vosContractRow("vos-pool-contract"),
 	vosContractRow("vos-thread-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
