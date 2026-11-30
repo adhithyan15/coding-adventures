@@ -1926,6 +1926,17 @@ One resolver invocation reads each admitted Cargo path at most once. It
 derives the package-name identity, normal/build link projection, and strict
 test-trigger projection from the same captured bytes; parsers for different
 roles apply their existing role-specific rules to that immutable snapshot.
+If multiple selected package records refer to the same Cargo file under
+different language roles, the resolver MUST derive each demanded role from
+the same snapshot without collapsing their role-specific trigger results or
+refusals. It MUST preserve caller-order refusal attribution across those
+records. Resolve a package directory's physical identity before capturing its
+manifest and associate the snapshot only with that resolved directory; read
+the manifest through that physical path so a later alias retarget cannot bind
+one directory's bytes to another directory's closure. Report errors against
+the logical manifest path of the selected record whose role refused. This
+identity binding is local to one resolver call and does not claim race-free
+protection from concurrent filesystem mutation.
 The resolver may retain compact parsed facts for the duration of the call, but
 MUST NOT retain a full large manifest for every package when only leaf values
 are needed, key reusable facts by package name alone, or reuse them across
