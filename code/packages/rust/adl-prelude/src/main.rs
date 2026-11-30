@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const MAX_PIF_INPUT_BYTES: u64 = 64 << 20;
+const USAGE: &str =
+    "usage: adl-prelude <preceding-pif-file> | adl-prelude --nat <prelude.pif> <adl-core.pif>";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -24,6 +26,9 @@ fn main() -> ExitCode {
 
 fn generate_from_args(args: &[std::ffi::OsString]) -> Result<String, &'static str> {
     match args {
+        // The Nat mode name is reserved only when it is a bare token. Explicit
+        // paths such as `./--nat` still select the legacy one-file generator.
+        [mode] if mode == "--nat" => Err(USAGE),
         [path] => {
             let bytes = read_pif_input(Path::new(path))
                 .map_err(|_| "preceding PIF file must be a regular file no larger than 64 MiB")?;
@@ -36,7 +41,7 @@ fn generate_from_args(args: &[std::ffi::OsString]) -> Result<String, &'static st
                 .map_err(|_| "ADL core must be a regular file no larger than 64 MiB")?;
             Ok(adl_prelude::generate_nat(&prelude, &core))
         }
-        _ => Err("usage: adl-prelude <preceding-pif-file> | adl-prelude --nat <prelude.pif> <adl-core.pif>"),
+        _ => Err(USAGE),
     }
 }
 

@@ -12,6 +12,10 @@ them into ordered imports. The repository CLI retains its one-path mode for
 fixtures are checked in at `code/specs/data/pif/adl-core.pif` and
 `code/specs/data/pif/adl-nat.pif`; integration tests check exact regeneration,
 ordered imports, kernel acceptance, and printer round trips.
+The exact bare `--nat` token with no prefix files returns usage, even when a
+valid PIF file named `--nat` is in the current directory. Use `./--nat` to keep
+that file available through the one-path mode. Unimplemented future mode names
+such as `--int` remain ordinary filenames until their modes are introduced.
 
 Run the package tests from `code/packages/rust` with:
 
