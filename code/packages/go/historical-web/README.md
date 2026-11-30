@@ -183,3 +183,150 @@ The canonical shell vectors are
 [historical-web-html2-document-shell-v1](../../../specs/fixtures/historical-web-html2-document-shell-v1/vectors.json).
 HWEB32 is the bounded, text-only document-shell slice described by
 [RFC 1866 §§5.1–5.3 and §9.1](https://www.rfc-editor.org/rfc/rfc1866).
+
+`ParseHTTP10RequestLine` and `EncodeHTTP10RequestLine` implement HWEB33's
+HTTP/1.0 request-line slice. The complete wire grammar is exactly
+`method SP target SP HTTP/1.0 CRLF`, with one ASCII space at each boundary and
+one terminal CRLF. Methods are the case-sensitive `GET`, `HEAD`, or `POST`.
+The nonempty target begins with `/` and contains only ASCII letters, digits,
+`/`, `.`, `_`, or `-`. Queries, percent escapes, and broader URI syntax are
+outside this teaching subset.
+
+Parsing returns the exact method and target in an `HTTP10RequestLine`. Those
+Go strings own their bytes independently of the input slice, which is not
+modified. Encoding returns a fresh byte slice. Both operations reject
+out-of-profile inputs with `ErrInvalidHTTP10RequestLine`, which can be checked
+with `errors.Is`.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	// HWEB00 treats the same line as its older GET request grammar.
+	legacy := []byte("GET /index.html\r\n")
+	address, err := historicalweb.ParseHTTP09Request(legacy)
+	if err != nil || address != "/index.html" {
+		panic("expected an HTTP/0.9 request")
+	}
+	if _, err := historicalweb.ParseHTTP10RequestLine(legacy); !errors.Is(err, historicalweb.ErrInvalidHTTP10RequestLine) {
+		panic("HTTP/1.0 requires its version token")
+	}
+
+	wire := []byte("GET /index.html HTTP/1.0\r\n")
+	line, err := historicalweb.ParseHTTP10RequestLine(wire)
+	if err != nil || line != (historicalweb.HTTP10RequestLine{Method: "GET", Target: "/index.html"}) {
+		panic("unexpected HTTP/1.0 request fields")
+	}
+	encoded, err := historicalweb.EncodeHTTP10RequestLine(line.Method, line.Target)
+	if err != nil || string(encoded) != string(wire) {
+		panic("request-line round trip changed the canonical wire")
+	}
+	fmt.Printf("%s %s\n", line.Method, line.Target)
+	fmt.Printf("%s", encoded)
+}
+```
+
+Save as `/tmp/hweb33-example.go` and run from this package directory with
+`GOTOOLCHAIN=local go run /tmp/hweb33-example.go`. Expected output:
+
+```text
+GET /index.html
+GET /index.html HTTP/1.0
+```
+
+RFC 1945 §5.1 defines the Request-Line structure and its single-space
+separators. HWEB33 keeps that framing while restricting methods and target
+bytes. The canonical shared vectors are
+[historical-web-http10-request-line-v1](../../../specs/fixtures/historical-web-http10-request-line-v1/vectors.json).
+See [HWEB33](../../../specs/HWEB33-http10-request-line-go.md) and its Python
+reference [HWEB08](../../../specs/HWEB08-http10-request-line.md). This API
+consumes one line only. Headers, bodies, responses, sockets, and URI
+normalization remain outside its scope.
+
+`ParseHTTP10StatusLine` and `EncodeHTTP10StatusLine` implement HWEB34's strict
+HTTP/1.0 status-line slice. The entire line is exactly
+`HTTP/1.0 SP 3DIGIT SP reason CRLF`. The status must be between 100 and 599,
+inclusive. The second space is required even for an empty reason. Reason
+bytes may be HT or `0x20` through `0xff` except DEL and are preserved without
+UTF-8 decoding.
+
+The parser returns an `HTTP10StatusLine` whose `Reason` string owns the
+original bytes independently of the input slice. Encoding returns a fresh
+byte slice. Both operations reject malformed or out-of-profile values with
+`ErrInvalidHTTP10StatusLine`, which callers can check with `errors.Is`.
+Statuses are parsed as numbers only. HWEB34 does not interpret them or parse
+headers and response bodies.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	// HWEB00 sees this same line as an opaque HTTP/0.9 body.
+	wire := []byte("HTTP/1.0 200 OK\r\n")
+	body, err := historicalweb.DecodeHTTP09Response(wire)
+	if err != nil || body != "HTTP/1.0 200 OK\r\n" {
+		panic("unexpected HTTP/0.9 response body")
+	}
+
+	status, err := historicalweb.ParseHTTP10StatusLine(wire)
+	if err != nil || status != (historicalweb.HTTP10StatusLine{StatusCode: 200, Reason: "OK"}) {
+		panic("unexpected HTTP/1.0 status line")
+	}
+	encoded, err := historicalweb.EncodeHTTP10StatusLine(status.StatusCode, status.Reason)
+	if err != nil || string(encoded) != string(wire) {
+		panic("status-line round trip changed the wire")
+	}
+
+	// The separator remains mandatory when the reason is empty.
+	empty, err := historicalweb.ParseHTTP10StatusLine([]byte("HTTP/1.0 204 \r\n"))
+	if err != nil || empty.Reason != "" {
+		panic("expected an empty reason phrase")
+	}
+	if _, err := historicalweb.ParseHTTP10StatusLine([]byte("HTTP/1.0 204\r\n")); !errors.Is(err, historicalweb.ErrInvalidHTTP10StatusLine) {
+		panic("expected the status/reason separator")
+	}
+
+	// High reason octets are preserved as bytes inside the Go string.
+	raw := []byte("HTTP/1.0 200 OK\xff\r\n")
+	parsed, err := historicalweb.ParseHTTP10StatusLine(raw)
+	if err != nil || parsed.Reason != string([]byte{'O', 'K', 0xff}) {
+		panic("reason bytes were changed")
+	}
+	fmt.Printf("HTTP/0.9 body: %q\n", body)
+	fmt.Printf("HTTP/1.0 status: %d reason=%q\n", status.StatusCode, status.Reason)
+	fmt.Printf("empty reason: %q\n", empty.Reason)
+}
+```
+
+Save as `/tmp/hweb34-example.go` and run from this package directory with
+`GOTOOLCHAIN=local go run /tmp/hweb34-example.go`. Expected output:
+
+```text
+HTTP/0.9 body: "HTTP/1.0 200 OK\r\n"
+HTTP/1.0 status: 200 reason="OK"
+empty reason: ""
+```
+
+HWEB34 follows [RFC 1945 §§2.2 and 6.1–6.1.1](https://www.rfc-editor.org/rfc/rfc1945)
+with the deliberate 100–599 teaching range and exact single-space grammar.
+The shared vectors are
+[historical-web-http10-status-line-v1](../../../specs/fixtures/historical-web-http10-status-line-v1/vectors.json).
+See [HWEB34](../../../specs/HWEB34-http10-status-line-go.md), its Python
+reference [HWEB23](../../../specs/HWEB23-http10-status-line.md), and the
+earlier [HTTP/0.9 contract](../../../specs/HWEB00-historical-web.md). This
+API consumes one status line only. Headers, body framing, sockets, and
+status-code meaning remain outside its scope.

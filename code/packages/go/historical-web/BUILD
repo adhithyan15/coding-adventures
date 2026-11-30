@@ -9,3 +9,9 @@ GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2ListsConstructedText$' -fuz
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2DocumentShellMarkerWords$' -fuzztime=2500x -parallel=1 .
 GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTML2DocumentShellRawSource$' -fuzztime=2500x -parallel=1 .
 GOTOOLCHAIN=local python3 verification/parity_html2_document_shell_go.py
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10RequestLineRawWire$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10RequestLineStructuredEncoder$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local python3 verification/parity_http10_request_line_go.py
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10StatusLineRawWire$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local go test -run '^$' -fuzz '^FuzzHTTP10StatusLineStructuredEncoder$' -fuzztime=2500x -parallel=1 .
+GOTOOLCHAIN=local python3 verification/parity_http10_status_line_go.py

@@ -239,11 +239,12 @@ var (
 		"code/grammars/pif",
 		"code/specs/VER32-proof-interchange-format.md",
 	}
-	// adlPreludePifPaths are the two PIF files read by rust/adl-prelude's
+	// adlPreludePifPaths are the PIF files read by rust/adl-prelude's
 	// kernel and printer tests. They are test inputs, not Cargo dependency edges.
 	adlPreludePifPaths = []string{
 		"code/specs/data/pif/prelude.pif",
 		"code/specs/data/pif/adl-core.pif",
+		"code/specs/data/pif/adl-nat.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -393,10 +394,10 @@ var (
 	tlsLimbArithmeticOraclePath        = "code/specs/data/tls-fixed-width-limb-arithmetic/oracle.py"
 	tlsLimbMultiplyCasesPath           = "code/specs/data/tls-fixed-width-limb-multiply/cases.json"
 	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
-	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
-	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
-	tlsP256FieldMulCasesPath            = "code/specs/data/tls-p256-field-mul/cases.json"
-	tlsP256FieldMulOraclePath           = "code/specs/data/tls-p256-field-mul/oracle.py"
+	tlsP256FieldCasesPath              = "code/specs/data/tls-p256-field-add-sub/cases.json"
+	tlsP256FieldOraclePath             = "code/specs/data/tls-p256-field-add-sub/oracle.py"
+	tlsP256FieldMulCasesPath           = "code/specs/data/tls-p256-field-mul/cases.json"
+	tlsP256FieldMulOraclePath          = "code/specs/data/tls-p256-field-mul/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -762,6 +763,8 @@ var historicalWebGoInputPaths = []string{
 	historicalWebVectorsPath,
 	historicalWebHTML2ParagraphsPath,
 	historicalWebHTML2ListsPath,
+	historicalWebHTTP10RequestLinePath,
+	historicalWebHTTP10StatusLinePath,
 	historicalWebHTML2DocumentShellPath,
 }
 
@@ -972,7 +975,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line and status-line vectors",
 		matches:  isHistoricalWebGoInput,
 		paths:    historicalWebGoInputPaths,
 	},
@@ -1263,7 +1266,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ADL core files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core and Nat files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},
@@ -1319,6 +1322,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:    []string{rustEvidenceBindingsGlob},
 	},
 	vosContractRow("vos-sched-contract"),
+	vosContractRow("vos-pool-contract"),
 	vosContractRow("vos-thread-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
