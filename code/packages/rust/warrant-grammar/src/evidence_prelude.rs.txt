@@ -1398,6 +1398,9 @@ impl<T> ObsViaMove<T> for &mut ObsHold<T> {
 }
 
 /// Call the export inside the window, then split its result (see `ObsHold`).
+//@if state_roles
+#[allow(unused_macros)]
+//@endif
 macro_rules! obs_call {
     ($call:expr) => {{
         let mut hold = ObsHold(Some(obs_scope(|| $call)));
@@ -2237,12 +2240,14 @@ fn mixed_post_row_failed(op: &str, call_index: u64, row: usize, unevaluable: boo
         }
     });
     mixed_record_failure(op, call_index, "postcondition", Some(row as u64), &note);
+//@if post
     POST_NOTE.with(|slot| {
         let mut slot = slot.borrow_mut();
         if slot.is_none() {
             *slot = Some(note);
         }
     });
+//@endif
 }
 
 fn mixed_output_result(op: &str, call_index: u64, result: &V, bound: i128) -> bool {
