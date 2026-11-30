@@ -172,6 +172,113 @@ func TestPrintReportToWriter(t *testing.T) {
 	}
 }
 
+func TestPrintSelectedSuccessOutputPreservesCapturedStreams(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "false")
+	results := map[string]executor.BuildResult{
+		"go/programs/build-tool": {
+			PackageName: "go/programs/build-tool",
+			Status:      "built",
+			Stdout:      "test line\n  trailing spaces stay \n",
+			Stderr:      "compiler note",
+		},
+	}
+	var buf bytes.Buffer
+	PrintSelectedSuccessOutput(results, "go/programs/build-tool", &buf)
+
+	want := "\n--- SUCCESS OUTPUT: go/programs/build-tool stdout ---\n" +
+		"test line\n  trailing spaces stay \n" +
+		"--- SUCCESS OUTPUT: go/programs/build-tool stderr ---\n" +
+		"compiler note\n"
+	if got := buf.String(); got != want {
+		t.Fatalf("selected output = %q, want %q", got, want)
+	}
+}
+
+func TestPrintSelectedSuccessOutputGuardsWorkflowCommandsInActions(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	results := map[string]executor.BuildResult{
+		"go/test": {
+			PackageName: "go/test",
+			Status:      "built",
+			Stdout:      "::warning::payload warning\n::add-mask::payload secret\n::stop-commands::payload-resume\n",
+			Stderr:      "::error::payload error\n",
+		},
+	}
+	var buf bytes.Buffer
+	PrintSelectedSuccessOutput(results, "go/test", &buf)
+	got := buf.String()
+
+	firstLine, remainder, ok := strings.Cut(got, "\n")
+	if !ok || !strings.HasPrefix(firstLine, "::stop-commands::") {
+		t.Fatalf("output does not start with a stop-commands guard: %q", got)
+	}
+	token := strings.TrimPrefix(firstLine, "::stop-commands::")
+	if len(token) != 32 || strings.Trim(token, "0123456789abcdef") != "" {
+		t.Fatalf("stop-commands token is not 128-bit lowercase hex: %q", token)
+	}
+	var second bytes.Buffer
+	PrintSelectedSuccessOutput(results, "go/test", &second)
+	secondFirstLine, _, ok := strings.Cut(second.String(), "\n")
+	if !ok || !strings.HasPrefix(secondFirstLine, "::stop-commands::") || strings.TrimPrefix(secondFirstLine, "::stop-commands::") == token {
+		t.Fatalf("separate payloads did not receive fresh stop tokens: %q and %q", token, secondFirstLine)
+	}
+	resume := "::" + token + "::\n"
+	if strings.Count(got, resume) != 1 {
+		t.Fatalf("matching resume token count = %d, want 1: %q", strings.Count(got, resume), got)
+	}
+	resumeAt := strings.Index(got, resume)
+	for _, payload := range []string{
+		"::warning::payload warning",
+		"::add-mask::payload secret",
+		"::stop-commands::payload-resume",
+		"::error::payload error",
+	} {
+		at := strings.Index(got, payload)
+		if at < len(firstLine) || at >= resumeAt {
+			t.Fatalf("payload command %q is outside the stop-commands guard: %q", payload, got)
+		}
+	}
+	if !strings.HasPrefix(remainder, "--- SUCCESS OUTPUT: go/test stdout ---\n") {
+		t.Fatalf("selected sections do not follow the guard: %q", got)
+	}
+}
+
+func TestPrintSelectedSuccessOutputSuppressesPayloadWhenGuardTokenFails(t *testing.T) {
+	results := map[string]executor.BuildResult{
+		"go/test": {PackageName: "go/test", Status: "built", Stdout: "::warning::must stay suppressed"},
+	}
+	var buf bytes.Buffer
+	printSelectedSuccessOutput(results, "go/test", &buf, true, strings.NewReader("too short"))
+	got := buf.String()
+	if !strings.Contains(got, "Selected successful output suppressed:") || strings.Contains(got, "must stay suppressed") || strings.Contains(got, "::") {
+		t.Fatalf("failed guard generation did not suppress payload safely: %q", got)
+	}
+}
+
+func TestPrintSelectedSuccessOutputOnlyShowsBuiltExactTarget(t *testing.T) {
+	results := map[string]executor.BuildResult{
+		"go/built":   {PackageName: "go/built", Status: "built", Stdout: "must not leak"},
+		"go/failed":  {PackageName: "go/failed", Status: "failed", Stdout: "already in failure report"},
+		"go/skipped": {PackageName: "go/skipped", Status: "skipped", Stdout: "must not leak"},
+		"go/dry":     {PackageName: "go/dry", Status: "would-build", Stdout: "must not leak"},
+	}
+	for _, selected := range []string{"", "go/absent", "go/failed", "go/skipped", "go/dry"} {
+		t.Run(selected, func(t *testing.T) {
+			var buf bytes.Buffer
+			PrintSelectedSuccessOutput(results, selected, &buf)
+			if got := buf.String(); got != "" {
+				t.Fatalf("output for selected %q = %q, want empty", selected, got)
+			}
+		})
+	}
+
+	var buf bytes.Buffer
+	PrintSelectedSuccessOutput(results, "go/built", &buf)
+	if got := strings.Count(buf.String(), "must not leak"); got != 1 {
+		t.Fatalf("selected built payload count = %d, want 1; output=%q", got, buf.String())
+	}
+}
+
 func TestFormatReportHeader(t *testing.T) {
 	results := map[string]executor.BuildResult{
 		"python/pkg-a": {PackageName: "python/pkg-a", Status: "built"},

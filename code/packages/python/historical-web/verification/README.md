@@ -1,5 +1,201 @@
 # Bounded SAT evidence
 
+## HWEB31 HTTP/1.0 response head
+
+This receipt is for exact release-tested head
+`604f7dd987f1df98e290f0d5f2d14a00df609d56`, based on verified H30 squash
+`00b125b091edb1ecffef058911e67a7ab6998236`. The HWEB31 parser source SHA-256
+is `fd016d27aa059b4432e1ed26539dabd7e5e63b0e61cb0150f6012421f2008688`.
+
+The rebased native assurance at `21c6b98caa` passed 150 tests with 99.17%
+package coverage. HWEB31 has 27/27 source statements and 10/10 branch outcomes
+covered. Ruff and capability analysis passed. The fixture contains 10 positive,
+25 negative, and 6 type-error rows. An installed-wheel response-head probe
+passed.
+
+The native suite checks 512 raw and 512 constructive properties. A 5,000-case
+status/block matrix combines statuses 100–599 with two valid blocks, producing
+1,000 accepted heads. Additional finite checks cover 512 status-line
+terminator substitutions, 512 block terminator substitutions, and all 256
+possible suffix bytes. Stress checks include 20,000 headers and a 100,000-byte
+reason phrase. Each guided `sys.monitoring` fuzz campaign ran 2,048 iterations
+with no crashes, timeouts, or OOMs. The status/block raw-wire campaign reached
+218 edges and the structured campaign reached 189 edges.
+
+An independent anchored-grammar comparison checked 144,778 bounded response
+heads, of which 105,899 were accepted. Acceptance and exact composed results
+matched in pinned CPython 3.13.17 normal and optimized modes.
+
+The H28–H31 source-pinned proofs and public API replays passed in normal and
+optimized modes. Run HWEB31 proof from this package directory with pinned Go
+and CPython 3.13.17:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_response_head.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_response_head.py
+```
+
+HWEB31's structural proof covers 12 fixed traces and 13 symbolic queries,
+with weakened controls that produce SAT witnesses. Its compiled public API
+replay checks 13 cases, including exact result types, first-CRLF slicing,
+status/header order and duplicates, raw bytes, malformed boundaries, suffix
+rejection, and exact input types. These bounded checks do not model entity
+bodies or prove the parsers without bound.
+
+The rebased fixture-route change is `c9ac27c973`. It registers the exact HWEB31
+vector path as a Python historical-web source input and preserves the prior
+consumers and fallback inputs. A pinned uncached Go BUILD passed all 16
+packages, `go vet` passed, and the Windows amd64 driver and test cross-compiled
+on Linux. A true detached fixture-only check used temporary commit
+`18c2d5eda7`, which changed only the HWEB31 vector path. The top-level route
+and Darwin, Linux, and Windows overrides each selected only
+`python/historical-web`; the release branch was restored clean afterward.
+
+Reproduce the Python package suite from this package directory with pinned
+CPython 3.13.17:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+HWEB31 composes one HWEB23 status line and one complete HWEB30 header block,
+including the required empty CRLF line at EOF. The immutable result preserves
+the validated status and ordered raw field records. It does not include an
+entity body, interpret status codes or headers, combine duplicates, or
+calculate message framing. The contract is in
+[`HWEB31-http10-response-head.md`](../../../../specs/HWEB31-http10-response-head.md)
+and follows RFC 1945 §§4.1, 6, and 6.1.
+
+## HWEB30 HTTP/1.0 header block
+
+On release head `d8d81da488f539dc3d15e293099b045331da095c`, pinned CPython
+3.13.17 `UV_OFFLINE=1 bash -e BUILD` passed all 141 tests with 99.14% package
+coverage. The HWEB30 parser module from rebased native commit `e402b5ff8f` has
+SHA-256
+`2b9fa8b7c09bf59074db2d6d4e20663be3037e4698b2dc8586ff11b4fbd9fe0b`.
+The parser has 19/19 statements and 8/8 branch outcomes covered. Capability
+analysis and Ruff passed. The shared fixture contains 12 valid and 24 invalid
+rows, plus 6 type-error rows. Accepted fixture fields match the HWEB29 parser
+line by line.
+
+The assurance suite checks 37,449 short physical-row histories, all 256 value
+octets, 512 final-terminator substitutions, and 256 suffix bytes after the
+block terminator. It also checks 512 raw-block and 512 constructed-record
+properties, plus a 20,000-field ordered stress block. Each of two bounded VER06
+campaigns ran 2,048 iterations under `sys.monitoring`. The raw-block campaign
+reached 108 edges and the row-history campaign reached 97 edges. Both had no
+crashes, timeouts, or OOMs.
+
+Reproduce the package suite from this package directory with pinned CPython
+3.13.17:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent anchored-regex comparison checked 185,348 bounded and composed
+wires, with 4,259 accepted. Every result matched the public API in pinned
+CPython 3.13.17 normal and optimized modes. A separate stress case parsed
+20,000 fields.
+
+The source-pinned SAT and API runner passed in normal and optimized modes.
+Run from this package directory with pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_header_block.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_header_block.py
+```
+
+The HWEB28, HWEB29, and HWEB30 source-pinned proof runners passed in normal and
+optimized modes on this release head. The HWEB30 runner pins HWEB30, HWEB29,
+and HWEB23 semantic helper sources and checks
+the public parser aliases. Its Go CDCL model checks 11 fixed and 10 symbolic
+queries over up to four abstract `FIELD`, `BLANK`, or `BAD` atoms followed by
+EOF, including weakened SAT witnesses. The model abstracts each HWEB29 line as
+one atom. It does not model field bytes, start lines, entity bodies, or message
+framing. The exact-source public API replay checks 13 cases covering empty,
+ordered and duplicate fields, opaque values, invalid boundaries, and input
+types. These are finite, bounded checks rather than whole-parser proof.
+
+On the exact release head, the exact uncached pinned Go BUILD passed all 16
+packages and `go vet` passed. The Windows amd64 driver cross-compiled on Linux.
+For fixture routing, a temporary detached one-commit change modified
+only the HWEB30 vectors. The top-level route and Darwin, Linux, and Windows
+overrides each selected exactly `python/historical-web`. The Go route change
+is at rebased commit `fbd2c71ac2`. An isolated HWEB30 wheel install also
+parsed an ordered block with duplicate fields.
+
+HWEB30 parses zero or more complete HWEB29 field lines followed by one empty
+CRLF line. The profile covers ordered duplicate fields, original names and
+opaque values, the empty block, exact final-line handling, malformed-line
+refusal, and atomic errors. Start-line and entity-body parsing, field
+combination, and message framing belong to later profiles. The contract is in
+[`HWEB30-http10-header-block.md`](../../../../specs/HWEB30-http10-header-block.md)
+and its grammar follows RFC 1945 §§4.1–4.2.
+
+## HWEB29 HTTP/1.0 header field line
+
+The native receipt is for parser SHA-256
+`248db03e16e5e7f8706041b8fb53c222bfc81882318b1bf698446f3210aa3909`.
+Pinned offline CPython 3.13.17 `bash -e BUILD` passed 132 tests with 99.11%
+package coverage. The parser has 35/35 statements and 14/14 branch outcomes
+covered. Capability analysis and Ruff passed. Fixture coverage includes 15
+positive, 33 negative, and 6 type-error rows.
+
+The assurance suite checks all 256 possible single octets in both field-name
+and field-value positions, all 65,536 two-octet combinations in each position,
+and exact parity between the value-octet rule and HWEB23's RFC TEXT predicate
+over all 256 octets. It also runs 512 raw-wire and 512 constructed-field
+properties. Each of two bounded VER06 campaigns ran 2,048 iterations under
+`sys.monitoring`. The raw-wire campaign reached 63 edges and the constructed
+field campaign reached 71 edges. Both had no crashes, timeouts, or OOMs.
+
+Reproduce the package suite from this package directory with pinned CPython
+3.13.17:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+An independent anchored-regex oracle compared acceptance and exact parsed
+fields for 143,874 complete wires. The parser accepted 60,842, with results
+matching the oracle in pinned CPython normal and optimized modes. An isolated
+wheel import also confirmed that raw field values are preserved.
+
+The source-pinned SAT and public API runner passed in normal and optimized
+CPython 3.13.17 modes. Run from this package directory with the pinned Go and
+Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_header_field_line.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_header_field_line.py
+```
+
+The runner pins the HWEB29 parser and HWEB23 semantic helper source hashes,
+then checks that the package's public parser and value-object aliases refer to
+the pinned module objects. Its source-observed byte-class miters compare
+acceptance of all 256 possible field-name and field-value octets with the
+independent RFC rules. Fifteen fixed candidate-wire controls and seven
+symbolic Go CDCL queries check bounded layouts with 1–4 name bytes and 0–4
+value bytes. The models check the required colon and terminal CRLF, reject
+interior folded CRLF, and use weakened controls for those guards. The replay
+performs 1,045 exact public and direct-construction checks, including the full
+single-octet name/value domains and HWEB23 TEXT parity. This is finite,
+line-scoped evidence, not a proof of HTTP message parsing or framing.
+
+The fixture-only Go build-tool route commit
+`440082e0397038984d45efd1cc3810860d3feab7` selected exactly the Python
+historical-web package on Darwin, Linux, and Windows.
+
+The profile parses one complete `field-name:value CRLF` line into immutable
+byte fields. It preserves original name spelling and all permitted value
+bytes, including whitespace, high bytes, and colons. It does not trim the
+value or implement folding, repeated-field combination, header-block parsing,
+or message framing. See the exact grammar and RFC 1945 §§2.2/4.2 context in
+[`HWEB29-http10-header-field-line.md`](../../../../specs/HWEB29-http10-header-field-line.md).
+The adjacent-colon form is valid under the ABNF even though the RFC prose
+describes a customary space after the colon.
+
 ## HWEB28 HTML 2.0 document shell
 
 The native receipt is for commit `ad881a6e`. The HWEB28 parser module has
