@@ -956,10 +956,15 @@ orchestrator has parsed and accepted its matching `compiler-artifact` record and
 issued a one-use nonce permit. The artifact event must match package ID and
 manifest, integration-test target `warrant_evidence`, `kind=["test"]`,
 `crate_types=["bin"]`, `test=true`, and `src_path=tests/warrant_evidence.rs`.
-The event must report `opt_level="3"`, `debuginfo=2`,
-`debug_assertions=true`, `overflow_checks=true`, `test=true`, and `features=["ghost"]`;
-record its `fresh` boolean and accept either value only from this successful
-current invocation. The checked source/config inventory must also confirm the
+The event must report `opt_level="3"`, `debug_assertions=true`,
+`overflow_checks=true`, `test=true`, and `features=["ghost"]`. Record the
+artifact event’s `debuginfo` and compare it with the effective, approved Cargo
+profile setting for this invocation; do not hard-code a compiler-artifact
+value independent of the active CI configuration. In the Linux CI job,
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only` is inherited by Cargo test, and a
+disposable `harness = false` probe observed `debuginfo="line-tables-only"`
+with the remaining settings above. Record its `fresh` boolean and accept either
+value only from this successful current invocation. The checked source/config inventory must also confirm the
 declared test target has `harness=false`. The Cargo event does not supply the
 native host triple, named profile, file size, or content digest: record the
 first two as invocation facts and measure the latter two locally. Exactly one
@@ -1028,7 +1033,8 @@ A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
 only; it is not VOS target evidence or Windows runtime validation. The generic
 legacy TAP numeric-parsing risk is separate VOS-D177; D174 changes no generic
-mode semantics.
+mode semantics. Bounding bytes read from a child is a separate capture-resource
+boundary and is not solved by the numeric-validation repair.
 
 **The sabotage plan** `warrant/sabotage.plan`: one entry per line,
 `<tier>/<name> <fault> [attack=<op>]`, `#` comments. `<tier>` is `exhaustive` (the
