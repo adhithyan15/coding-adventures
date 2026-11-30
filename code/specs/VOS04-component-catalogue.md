@@ -1013,7 +1013,8 @@ in the reported order; remove only the line-ending CR in CRLF output, without
 whitespace trimming or canonicalizing a spelling into a match. Refuse query
 path spellings containing dot components, redundant separators, or trailing
 separators whenever path construction would rewrite them. The extra Cargo
-entry must byte-match the recorded derived sysroot-lib spelling before path
+entry must be under the actual `LD_LIBRARY_PATH` key and byte-match the
+recorded derived sysroot-lib spelling before path
 and identity checks. Check every component of the reported sysroot and the
 queried target-libdir for links/reparse points. The target-libdir must remain
 within that sysroot and end in `rustlib/<host>/lib`, but its intermediate
@@ -1022,7 +1023,8 @@ named `lib` rather than `lib64`, `lib32`, or another configured libdir. Derive
 `<sysroot>/lib` separately. Enable the optional exception only when that exact
 derived directory exists as a safe canonical non-link directory; if it is
 absent or unsafe, keep the existing target-libdir allowance and refuse any
-sysroot-lib addition. Preserve the approved
+sysroot-lib addition. The absolute root path `/` is a valid sysroot spelling;
+derive its `lib` path with native path-joining semantics. Preserve the approved
 loader-variable baseline spellings and order. The optional sysroot-lib entry
 may be absent. This exception applies only to native Linux `LD_LIBRARY_PATH`;
 it does not allow a prefix/subtree, path alias, `PATH`, `DYLD_*`, Windows, or
