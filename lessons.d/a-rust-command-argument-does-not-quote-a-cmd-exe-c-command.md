@@ -4,8 +4,6 @@ category: Cross-platform & Windows BUILD_windows
 
 # A Rust Command argument does not quote a cmd.exe /C command tail
 
-# A Rust Command argument does not quote a cmd.exe /C command tail
-
 `Command::args` uses Windows process argument quoting, but `cmd.exe /C` then
 parses its command tail again using shell rules. A junction test that passes a
 path as an argument can therefore fail on Windows or accidentally test a
