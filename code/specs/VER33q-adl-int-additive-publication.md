@@ -24,10 +24,10 @@ The docs-only contract may land independently. `.5b` and `.5c` local preparation
 Under the standalone route, publish their source slices only after Core, Nat, and Int are on main and checks are rerun
 against refreshed B4. Under [VER33s](VER33s-adl-complete-prefix-delivery.md), separately attributable `.5b` and `.5c`
 source commits may instead be included in the selected contiguous missing suffix in one fresh-main
-PR after Core is verified on main; rerun the tests at each owning content commit and on the final PR tree. Four caller-supplied nonempty buffers are hashed in order;
-hash binding does not establish B4 membership or authorization. A reordered prefix may be hashed, but the ordinary
-reader must reject it at the intended B4 import boundary. The PR is the landing boundary, not a substitute for the
-reviewable source-commit boundaries.
+PR after Core is verified on main; rerun tests at each owning content commit and on the final PR tree. Four caller-supplied
+nonempty buffers are hashed in order; hash binding does not establish B4 membership or authorization. A reordered prefix
+may be hashed, but the ordinary reader must reject it at the intended B4 import boundary. The PR is the landing boundary,
+not a substitute for the reviewable source-commit boundaries.
 
 No intermediate PIF for `subNatNat` and `neg` is stable or releasable. Neither the `.5b` tests nor the `.5c` in-memory
 candidate are an admitted prelude member. Only the later publication stage in §4 commits the complete B5 file.
@@ -127,8 +127,8 @@ kernel, printer, and independent expected-type machinery stay in development tes
 
 Only after A2 has passed review and the exact earlier B4 bytes are available, publish the candidate as one atomic
 fixture/CLI/consumer-route change. The standalone route requires refreshed B4 on main. Under VER33s, B4 may instead be
-an earlier owned-content commit in the selected contiguous suffix in one fresh-main PR. Run each
-suite at the commit introducing its content and rerun all applicable checks at the final PR head:
+an earlier owned-content commit in the selected contiguous suffix in one fresh-main PR. Run each suite at the commit
+introducing its content and rerun all applicable checks at the final PR head:
 
 1. Commit `code/specs/data/pif/adl-int-additive.pif` as the exact API output.
 It has 258 lines, the complete B4 imports, and the SHA-256 answer above. Assert every B4 file remains byte-identical
@@ -149,9 +149,9 @@ failure, fallback hash inputs, Kiln export, and lookalike-path refusal.
 Run A1 helper checks at the content commit introducing those helpers, A2 generator checks over exact B4 at the commit
 introducing the complete producer, and fixture/CLI/consumer checks in the atomic B publication commit. That fixture
 publication runs the actual binary in a private temporary directory, proves byte equality and the known digest, tests
-named-file collisions and invalid arities before file access, and preserves prior fixture hashes. Run reader/kernel/printer/type/footprint/ground/forgery
-checks for the candidate at the commit introducing that candidate; rerun all applicable checks over the complete available
-prefix at the final PR head. Do not require later helper or fixture checks at an earlier commit where that content is
-absent. B5 is one physical file after the complete prefix; no partial arithmetic file is admitted.
-This work proves definitions and immediate equations only. The algebraic laws deferred to ADL-008a
-and G4, plus any allow-list entry or signature, remain separate work.
+named-file collisions and invalid arities before file access, and preserves prior fixture hashes. Run reader/kernel/printer/
+type/footprint/ground/forgery checks for the candidate at the commit introducing that candidate; rerun all applicable
+checks over the complete available prefix at the final PR head. Do not require later helper or fixture checks at an earlier
+commit where that content is absent. B5 is one physical file after the complete prefix; no partial arithmetic file is
+admitted. This work proves definitions and immediate equations only. The algebraic laws deferred to ADL-008a and G4, plus
+any allow-list entry or signature, remain separate work.
