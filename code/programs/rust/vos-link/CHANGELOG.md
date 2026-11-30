@@ -2,11 +2,19 @@
 
 ## Unreleased
 
+- **VOS-D173:** The Windows CC08 junction test passes paths through typed environment values to a fixed `cmd.exe` tail, reports creation diagnostics, and verifies the resulting reparse point. The scratch path includes shell metacharacters to exercise quoting.
+
 - Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
 
 All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
+
+### Fixed (VOS-D162, evidence-manifest path safety)
+
+- `check-component` now validates the full parent chain of `evidence/test-manifest.json`, including Windows reparse points, before CC08 reads it.
+- `gen-build` replaces shell `rm`/`del` with the fixed-target `vos-link clear-evidence .` command in both BUILD variants. The command only removes the component's manifest and is safe when the parent or file is missing.
+- Added CLI coverage for the fixed target and parent-link CC08 coverage; generated BUILD assertions now require the safe cleanup command.
 
 ### Added (VOS-D158, common-part isolation slice)
 

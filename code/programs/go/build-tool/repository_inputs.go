@@ -1289,6 +1289,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:    []string{rustEvidenceBindingsGlob},
 	},
 	vosContractRow("vos-sched-contract"),
+	vosContractRow("vos-thread-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
 		language: "rust",

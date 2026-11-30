@@ -872,7 +872,7 @@ exactly one command; the crate name, features and floor are substituted.
  3  cargo run -q -p coding_adventures_ca_capability_analyzer -- --dir .
  4  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-doc .
  5  cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check C
-6-8  rm -f evidence/test-manifest.json         (BUILD_windows: if exist evidence\test-manifest.json del /f /q evidence\test-manifest.json)
+6-8  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .
      WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p C --features F --test warrant_evidence
        (when `excused-controls` is declared: `sh warrant/check_evidence.sh`; BUILD_windows: `bash ...`)
  9  one line per plan entry:
@@ -940,15 +940,20 @@ over its cap) is *no verdict*, exit 2.
 | `CC12` | No model-SAT claim from an implementation crate (VOS-040c, VOS31 section 10) | see below |
 | `CC13` | Arithmetic lint root (VOS-D032), every component kind | `src/lib.rs` lacks a direct crate-root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`, or any Rust source under `src/` has `allow`/`warn`/`expect` for this lint or its `clippy::restriction` group; all source files are read through the hardened loader, while comments, `cfg_attr` and nested-module attributes do not satisfy the root requirement |
 
-**CC08, the manifest, bound to the document and the source.** `evidence/test-manifest.json`
-is read by the repository's `bounded-json`. It must have schema `warrant-test-evidence-v1`;
+**CC08, the manifest, bound to the document and the source.** Before reading
+`evidence/test-manifest.json`, CC08 rejects a symlink or Windows reparse point in
+any parent and requires the final entry to be a regular file. The manifest is
+then read by the repository's `bounded-json`. It must have schema
+`warrant-test-evidence-v1`;
 its `spec_sha256` must equal the SHA-256 of `code/specs/<crate>.warrant` (the digest the
 generated harness embeds) and its `source_sha256` the digest of the crate's `src/` tree
 under the harness's own framing (`test-bootstrap`'s `source_tree_framing`), so a manifest
-of another document, older source or another crate is refused. The generated region also
-removes the manifest before the run (`rm -f`, or `if exist .. del` on cmd: both safe when
-the file is absent, so idempotent), so a suite that exits 0 without rewriting it leaves no
-file and fails `CC02` instead of passing on a stale one;
+of another document, older source or another crate is refused. The generated region runs
+`vos-link clear-evidence .` before the harness. This fixed-target command removes only the
+crate's `evidence/test-manifest.json`, checks its parent chain and final entry for symlinks or
+Windows reparse points, and succeeds when the manifest or its parent is absent. It has no
+output-path option. The harness then writes a fresh manifest, so a suite that exits 0 without
+rewriting it leaves no file and fails `CC02` instead of passing on stale evidence;
 the claim names of its `exhaustive`, `property` and `fuzz` entries must each **equal
 the document's claim set** (the manifest cannot drop a claim or invent one), and its
 `example` entries the document's examples; every `exhaustive` entry has `cases` > 0;
