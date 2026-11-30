@@ -1,6 +1,6 @@
 # KILN-S21: Verify the Go test cache boundary for repository inputs
 
-**Status:** correctness witness and local A/B observations complete at the pinned source; the narrow BUILD change below awaits acceptance. No production source or BUILD file has been changed.
+**Status:** the accepted BUILD change is implemented and the exact two-command recipe passed on the latest merged source. Timing observations remain pinned to the earlier source and retain the environment deviation recorded below.
 
 ## 1. Source evidence
 
@@ -273,8 +273,8 @@ witness file are unchanged, but it adds `main.go` and `main_test.go` changes;
 the suite timing/counts above are pinned to the earlier `61bd...` source and do
 not describe the updated suite.
 
-The bounded production change proposed for separate review is to add only
-`-count=1` to `code/programs/go/build-tool/BUILD`:
+The bounded production change accepted by root and implemented in
+`code/programs/go/build-tool/BUILD` adds only `-count=1`:
 
 ```sh
 go build -o build-tool .
@@ -284,5 +284,18 @@ go test -timeout=15m -count=1 ./... -v
 This preserves the package set, timeout, verbosity, build command, compiler
 cache, and all tests while disabling only Go's successful test-result reuse.
 It keeps repository integration assertions fresh when they read inputs outside
-the Go module root. No BUILD edit or production implementation is included in
-this spec amendment; root review is required before code changes.
+the Go module root.
+
+The exact recipe was validated on merged `origin/main` commit
+`b9ec0b92a0f0f6ee0ed53a86856d2373ebb164d9`, with only the accepted BUILD flag
+addition affecting source. `go build -o build-tool .` passed in 2.650s;
+`go test -timeout=15m -count=1 ./... -v` passed in 60.341s; `go vet ./...`
+passed in 2.721s. The fresh test run reported all 16 package summaries passing,
+1,794 test passes, 2 skips, 0 failures, and 0 cached packages. The skips were
+`TestHaskellITFWindowsFrontExitContract` (its PowerShell/cabal exit contract is
+run on Windows CI) and `TestShellCommandPreservesEmbeddedQuotesOnWindows` (a
+Windows process-launch regression). Test stdout/stderr and the normalized
+inventory are retained under `/tmp/kiln-s21-go-test-cache/final-validation/`.
+These current-source command times are validation records only; they are not
+compared causally with the earlier pinned-source A/B observations, whose test
+inventory was different.
