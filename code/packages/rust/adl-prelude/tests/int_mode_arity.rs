@@ -12,6 +12,7 @@ const PRELUDE: &[u8] = include_bytes!("../../../../specs/data/pif/prelude.pif");
 const ADL_CORE: &[u8] = include_bytes!("../../../../specs/data/pif/adl-core.pif");
 const ADL_NAT: &[u8] = include_bytes!("../../../../specs/data/pif/adl-nat.pif");
 const ADL_INT: &[u8] = include_bytes!("../../../../specs/data/pif/adl-int.pif");
+const ADL_INT_ADDITIVE: &[u8] = include_bytes!("../../../../specs/data/pif/adl-int-additive.pif");
 const ACCEPTED_SHA256: &str = "683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac";
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -165,10 +166,10 @@ fn explicit_int_path_and_unshipped_mode_names_remain_legacy_inputs() {
     let directory = PrivateTempDir::new();
     let expected = adl_prelude::generate(PRELUDE);
     directory.write("--int", PRELUDE);
-    directory.write("--int-multiplicative", PRELUDE);
+    directory.write("--order", PRELUDE);
     directory.write("--unknown", PRELUDE);
 
-    for path in ["./--int", "--int-multiplicative", "--unknown"] {
+    for path in ["./--int", "--order", "--unknown"] {
         let output = directory.run([path]);
         assert!(output.status.success(), "{path}: {:?}", output.stderr);
         assert!(output.stderr.is_empty());
@@ -246,9 +247,100 @@ fn explicit_additive_path_and_unshipped_mode_remain_legacy_inputs() {
     let directory = PrivateTempDir::new();
     let expected = adl_prelude::generate(PRELUDE);
     directory.write("--int-additive", PRELUDE);
+    directory.write("--order", PRELUDE);
+
+    for path in ["./--int-additive", "--order"] {
+        let output = directory.run([path]);
+        assert!(output.status.success(), "{path}: {:?}", output.stderr);
+        assert!(output.stderr.is_empty());
+        assert_eq!(output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn multiplicative_mode_reserves_its_name_and_rejects_wrong_arities_before_opening() {
+    let directory = PrivateTempDir::new();
     directory.write("--int-multiplicative", PRELUDE);
 
-    for path in ["./--int-additive", "--int-multiplicative"] {
+    for count in [0, 1, 2, 3, 4, 6] {
+        let mut args = vec![std::ffi::OsString::from("--int-multiplicative")];
+        args.extend((0..count).map(|index| format!("missing-{index}.pif").into()));
+        assert_usage(&directory.run(args));
+    }
+}
+
+#[test]
+fn multiplicative_mode_reads_five_files_and_matches_the_committed_candidate() {
+    let fixture = include_bytes!("../../../../specs/data/pif/adl-int-multiplicative.pif");
+    assert_eq!(
+        sha256_hex(fixture),
+        "0b7f6af17d5289c4b7aacd1c129168268f89d67f60e81e7364efb997ed0c5ab0"
+    );
+    let directory = PrivateTempDir::new();
+    let prelude = directory.write("prelude.pif", PRELUDE);
+    let core = directory.write("adl-core.pif", ADL_CORE);
+    let nat = directory.write("adl-nat.pif", ADL_NAT);
+    let int = directory.write("adl-int.pif", ADL_INT);
+    let additive = directory.write("adl-int-additive.pif", ADL_INT_ADDITIVE);
+
+    let output = directory.run([
+        std::ffi::OsString::from("--int-multiplicative"),
+        prelude.into_os_string(),
+        core.into_os_string(),
+        nat.into_os_string(),
+        int.into_os_string(),
+        additive.into_os_string(),
+    ]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, fixture);
+    assert_eq!(
+        output.stdout,
+        adl_prelude::generate_int_multiplicative(&[
+            PRELUDE,
+            ADL_CORE,
+            ADL_NAT,
+            ADL_INT,
+            ADL_INT_ADDITIVE,
+        ])
+        .unwrap()
+        .as_bytes()
+    );
+}
+
+#[test]
+fn multiplicative_mode_reports_empty_prefix_without_panicking() {
+    let directory = PrivateTempDir::new();
+    let prelude = directory.write("prelude.pif", PRELUDE);
+    let core = directory.write("adl-core.pif", ADL_CORE);
+    let nat = directory.write("adl-nat.pif", ADL_NAT);
+    let int = directory.write("adl-int.pif", ADL_INT);
+    let additive = directory.write("adl-int-additive.pif", b"");
+    let output = directory.run([
+        std::ffi::OsString::from("--int-multiplicative"),
+        prelude.into_os_string(),
+        core.into_os_string(),
+        nat.into_os_string(),
+        int.into_os_string(),
+        additive.into_os_string(),
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap().trim(),
+        "Int multiplicative prefix files must be nonempty"
+    );
+}
+
+#[test]
+fn explicit_multiplicative_path_and_unshipped_order_mode_remain_legacy_inputs() {
+    let directory = PrivateTempDir::new();
+    let expected = adl_prelude::generate(PRELUDE);
+    directory.write("--int-multiplicative", PRELUDE);
+    directory.write("--order", PRELUDE);
+    directory.write("--unknown", PRELUDE);
+
+    for path in ["./--int-multiplicative", "--order", "--unknown"] {
         let output = directory.run([path]);
         assert!(output.status.success(), "{path}: {:?}", output.stderr);
         assert!(output.stderr.is_empty());

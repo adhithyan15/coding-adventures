@@ -247,6 +247,7 @@ var (
 		"code/specs/data/pif/adl-nat.pif",
 		"code/specs/data/pif/adl-int.pif",
 		"code/specs/data/pif/adl-int-additive.pif",
+		"code/specs/data/pif/adl-int-multiplicative.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -1268,7 +1269,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, and additive files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, additive, and multiplicative files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},

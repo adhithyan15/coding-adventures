@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 const MAX_PIF_INPUT_BYTES: u64 = 64 << 20;
 const USAGE: &str =
-    "usage: adl-prelude <preceding-pif-file> | adl-prelude --nat <prelude.pif> <adl-core.pif> | adl-prelude --int <prelude.pif> <adl-core.pif> <adl-nat.pif> | adl-prelude --int-additive <prelude.pif> <adl-core.pif> <adl-nat.pif> <adl-int.pif>";
+    "usage: adl-prelude <preceding-pif-file> | adl-prelude --nat <prelude.pif> <adl-core.pif> | adl-prelude --int <prelude.pif> <adl-core.pif> <adl-nat.pif> | adl-prelude --int-additive <prelude.pif> <adl-core.pif> <adl-nat.pif> <adl-int.pif> | adl-prelude --int-multiplicative <prelude.pif> <adl-core.pif> <adl-nat.pif> <adl-int.pif> <adl-int-additive.pif>";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -27,9 +27,16 @@ fn main() -> ExitCode {
 fn generate_from_args(args: &[std::ffi::OsString]) -> Result<String, &'static str> {
     match args {
         // Shipped mode names are reserved only as bare tokens. Explicit paths
-        // such as `./--nat`, `./--int`, and `./--int-additive` still select the
-        // legacy generator.
-        [mode] if mode == "--nat" || mode == "--int" || mode == "--int-additive" => Err(USAGE),
+        // such as `./--nat`, `./--int`, `./--int-additive`, and
+        // `./--int-multiplicative` still select the legacy generator.
+        [mode]
+            if mode == "--nat"
+                || mode == "--int"
+                || mode == "--int-additive"
+                || mode == "--int-multiplicative" =>
+        {
+            Err(USAGE)
+        }
         [path] => {
             let bytes = read_pif_input(Path::new(path))
                 .map_err(|_| "preceding PIF file must be a regular file no larger than 64 MiB")?;
@@ -63,6 +70,22 @@ fn generate_from_args(args: &[std::ffi::OsString]) -> Result<String, &'static st
                 .map_err(|_| "ADL Int layer must be a regular file no larger than 64 MiB")?;
             adl_prelude::generate_int_additive(&[&prelude, &core, &nat, &int])
                 .map_err(|_| "Int additive prefix files must be nonempty")
+        }
+        [mode, prelude_path, core_path, nat_path, int_path, additive_path]
+            if mode == "--int-multiplicative" =>
+        {
+            let prelude = read_pif_input(Path::new(prelude_path))
+                .map_err(|_| "PIF prelude must be a regular file no larger than 64 MiB")?;
+            let core = read_pif_input(Path::new(core_path))
+                .map_err(|_| "ADL core must be a regular file no larger than 64 MiB")?;
+            let nat = read_pif_input(Path::new(nat_path))
+                .map_err(|_| "ADL Nat layer must be a regular file no larger than 64 MiB")?;
+            let int = read_pif_input(Path::new(int_path))
+                .map_err(|_| "ADL Int layer must be a regular file no larger than 64 MiB")?;
+            let additive = read_pif_input(Path::new(additive_path))
+                .map_err(|_| "ADL additive layer must be a regular file no larger than 64 MiB")?;
+            adl_prelude::generate_int_multiplicative(&[&prelude, &core, &nat, &int, &additive])
+                .map_err(|_| "Int multiplicative prefix files must be nonempty")
         }
         _ => Err(USAGE),
     }

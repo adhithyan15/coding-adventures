@@ -26,22 +26,23 @@ with the reader and kernel. These constructor equations do not claim universal
 Each generator accepts the exact bytes of the preceding prefix files and hashes
 them into ordered imports. The repository CLI retains its one-path mode for
 `adl.core`; `--nat` takes the PIF prelude and `adl-core.pif`, `--int` takes the
-prelude, core, and Nat files, and `--int-additive` takes the prelude, core,
-Nat, and Int files. The fixtures are checked in at
+prelude, core, and Nat files, `--int-additive` takes the prelude, core, Nat,
+and Int files, and `--int-multiplicative` takes those five files through the
+additive layer. The fixtures are checked in at
 `code/specs/data/pif/`; integration tests check exact regeneration, ordered
 imports, kernel acceptance, and printer round trips.
-The exact bare shipped mode tokens `--nat`, `--int`, and `--int-additive`
-return usage when their required prefix arguments are missing, even if a valid
-PIF file with that name is in the current directory. Use `./--nat`, `./--int`,
-or `./--int-additive` to address files literally named after those modes;
-unknown and unshipped future mode names remain ordinary filenames.
+The exact bare shipped mode tokens `--nat`, `--int`, `--int-additive`, and
+`--int-multiplicative` return usage when their required prefix arguments are
+missing, even if a valid PIF file with that name is in the current directory.
+Use a `./` prefix to address files literally named after those modes; unknown
+and unshipped future mode names such as `--order` remain ordinary filenames.
 
-The library also exposes `generate_int_multiplicative` for an in-memory
-candidate over a caller-supplied five-file prefix. Its candidate contains the Nat and
-Int multiplication definitions with their six checked constructor equations.
-The reader and tests verify whether the ordered imports match B5. This producer
-preparation has no committed fixture or CLI mode yet; it does not add a trust
-pin or release authorization.
+`generate_int_multiplicative` adds `Adl.Nat.mul` and `Adl.Int.mul` with their
+six immediate constructor equations over the exact five-file B5 prefix. The
+committed `adl-int-multiplicative.pif` fixture is the exact API output, and
+`--int-multiplicative` reads the prelude, core, Nat, Int, and additive files in
+that order. Tests validate the output against the reader and kernel; the layer
+does not claim multiplication laws or a trust pin.
 
 Run the package tests from `code/packages/rust` with:
 
@@ -51,6 +52,7 @@ cargo run -q -p adl-prelude -- ../../specs/data/pif/prelude.pif > ../../specs/da
 cargo run -q -p adl-prelude -- --nat ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif > ../../specs/data/pif/adl-nat.pif
 cargo run -q -p adl-prelude -- --int ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif > ../../specs/data/pif/adl-int.pif
 cargo run -q -p adl-prelude -- --int-additive ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif ../../specs/data/pif/adl-int.pif > ../../specs/data/pif/adl-int-additive.pif
+cargo run -q -p adl-prelude -- --int-multiplicative ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif ../../specs/data/pif/adl-int.pif ../../specs/data/pif/adl-int-additive.pif > ../../specs/data/pif/adl-int-multiplicative.pif
 ```
 
 The full ADL core helper list remains pending; the constructor equations do not
