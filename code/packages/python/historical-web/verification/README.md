@@ -2,18 +2,15 @@
 
 ## HWEB30 HTTP/1.0 header block
 
-The recorded package, differential, proof, routing, and wheel results below
-include pre-release scratch-tree runs. Exact release-head reruns are pending
-coordinator confirmation.
-
-The native receipt is for rebased commit `e402b5ff8f`. The HWEB30 parser
-module has SHA-256
+On release head `d8d81da488f539dc3d15e293099b045331da095c`, pinned CPython
+3.13.17 `UV_OFFLINE=1 bash -e BUILD` passed all 141 tests with 99.14% package
+coverage. The HWEB30 parser module from rebased native commit `e402b5ff8f` has
+SHA-256
 `2b9fa8b7c09bf59074db2d6d4e20663be3037e4698b2dc8586ff11b4fbd9fe0b`.
-Pinned offline CPython 3.13.17 `bash -e BUILD` passed 141 tests with 99.14%
-package coverage. The parser has 19/19 statements and 8/8 branch outcomes
-covered. Capability analysis and Ruff passed. The shared fixture contains 12
-valid and 24 invalid rows, plus 6 type-error rows. Accepted fixture fields
-match the HWEB29 parser line by line.
+The parser has 19/19 statements and 8/8 branch outcomes covered. Capability
+analysis and Ruff passed. The shared fixture contains 12 valid and 24 invalid
+rows, plus 6 type-error rows. Accepted fixture fields match the HWEB29 parser
+line by line.
 
 The assurance suite checks 37,449 short physical-row histories, all 256 value
 octets, 512 final-terminator substitutions, and 256 suffix bytes after the
@@ -43,7 +40,9 @@ HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verifi
 HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_header_block.py
 ```
 
-The runner pins HWEB30, HWEB29, and HWEB23 semantic helper sources and checks
+The HWEB28, HWEB29, and HWEB30 source-pinned proof runners passed in normal and
+optimized modes on this release head. The HWEB30 runner pins HWEB30, HWEB29,
+and HWEB23 semantic helper sources and checks
 the public parser aliases. Its Go CDCL model checks 11 fixed and 10 symbolic
 queries over up to four abstract `FIELD`, `BLANK`, or `BAD` atoms followed by
 EOF, including weakened SAT witnesses. The model abstracts each HWEB29 line as
@@ -52,13 +51,12 @@ framing. The exact-source public API replay checks 13 cases covering empty,
 ordered and duplicate fields, opaque values, invalid boundaries, and input
 types. These are finite, bounded checks rather than whole-parser proof.
 
-The sparse-tree fixture-routing check at rebased commit `fbd2c71ac2` selected
-the Python historical-web package, and its focused and vet checks passed. A
-separate full-workspace fixture-only discovery plan overlaid the HWEB30 code on the
-HWEB29 tree with only the HWEB30 vectors in the scratch Git diff. Its top-level
-route and Linux, macOS, and Windows overrides each selected exactly
-`python/historical-web`. The combined HWEB28, HWEB29, and HWEB30 proof runners
-passed in normal and optimized modes. An isolated HWEB30 wheel install also
+On the exact release head, the exact uncached pinned Go BUILD passed all 16
+packages and `go vet` passed. The Windows amd64 driver cross-compiled on Linux.
+For fixture routing, a temporary detached one-commit change modified
+only the HWEB30 vectors. The top-level route and Darwin, Linux, and Windows
+overrides each selected exactly `python/historical-web`. The Go route change
+is at rebased commit `fbd2c71ac2`. An isolated HWEB30 wheel install also
 parsed an ordered block with duplicate fields.
 
 HWEB30 parses zero or more complete HWEB29 field lines followed by one empty
