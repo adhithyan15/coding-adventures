@@ -183,6 +183,12 @@ struct ReviewedConfigurationPin {
 }
 
 #[derive(Clone, Copy)]
+struct ReviewedComponentMetadataPin {
+    kind: crate::inputs::ImplKind,
+    obligations: &'static [vos_manifest::Tier],
+}
+
+#[derive(Clone, Copy)]
 struct ReviewedRolePin {
     operation: &'static str,
     export: &'static str,
@@ -211,6 +217,7 @@ struct ReviewedAdapterDescriptor {
     associated_state: &'static str,
     associated_state_type: &'static str,
     ghost_image: &'static str,
+    component_metadata: ReviewedComponentMetadataPin,
     roles: &'static [ReviewedRolePin],
     configuration: Option<ReviewedConfigurationPin>,
 }
@@ -256,6 +263,10 @@ const PAIRED_FIXTURE_DESCRIPTOR: ReviewedAdapterDescriptor = ReviewedAdapterDesc
     associated_state: "State",
     associated_state_type: "State",
     ghost_image: "Image",
+    component_metadata: ReviewedComponentMetadataPin {
+        kind: crate::inputs::ImplKind::Production,
+        obligations: &[vos_manifest::Tier::Safety],
+    },
     roles: PAIRED_FIXTURE_ROLES,
     configuration: Some(ReviewedConfigurationPin {
         contract_package: "d171b-paired-contract",
@@ -422,15 +433,21 @@ impl ValidatedVOSHostSnapshot<'_> {
             require_function_body(&context, pin.export, pin.source_body)?;
         }
 
+        let dependency = self.dependencies.as_ref().ok_or_else(|| {
+            AdapterInputError::new("reviewed D171b descriptor requires captured component metadata")
+        })?;
+        if !component_metadata_matches(
+            dependency.component_kind,
+            &dependency.component_obligations,
+            descriptor.component_metadata,
+        ) {
+            return Err(AdapterInputError::new(
+                "captured component kind or ordered obligations differ from the reviewed descriptor",
+            ));
+        }
+
         let configuration_label = if let Some(pin) = descriptor.configuration {
-            let dependency = self.dependencies.as_ref().ok_or_else(|| {
-                AdapterInputError::new(
-                    "reviewed D171b configuration descriptor requires captured dependencies",
-                )
-            })?;
             if dependency.contract_package != pin.contract_package
-                || dependency.component_kind != crate::inputs::ImplKind::Production
-                || dependency.component_obligations != [vos_manifest::Tier::Safety]
                 || dependency.contract_interface != pin.contract_interface
                 || dependency.contract_vos_sha256 != pin.contract_vos_sha256
                 || dependency.config.get(pin.key) != Some(&pin.value)
@@ -522,6 +539,14 @@ fn validate_role_pins(
     Ok(())
 }
 
+fn component_metadata_matches(
+    actual_kind: crate::inputs::ImplKind,
+    actual_obligations: &[vos_manifest::Tier],
+    expected: ReviewedComponentMetadataPin,
+) -> bool {
+    actual_kind == expected.kind && actual_obligations == expected.obligations
+}
+
 fn token_texts_equal(
     actual: &[vos_shape_check::lexer::Token],
     expected: &[vos_shape_check::lexer::Token],
@@ -537,8 +562,15 @@ fn reviewed_match_fingerprint(
     snapshot: &ValidatedVOSHostSnapshot<'_>,
     descriptor: &ReviewedAdapterDescriptor,
 ) -> String {
+    reviewed_match_fingerprint_for(snapshot.fingerprint.as_str(), descriptor)
+}
+
+fn reviewed_match_fingerprint_for(
+    host_dependency_fingerprint: &str,
+    descriptor: &ReviewedAdapterDescriptor,
+) -> String {
     let fields = [
-        ("host-dependency", snapshot.fingerprint.as_str()),
+        ("host-dependency", host_dependency_fingerprint),
         ("descriptor-id", descriptor.id),
         ("descriptor-version", descriptor.version),
         ("package", descriptor.package_id),
@@ -548,14 +580,22 @@ fn reviewed_match_fingerprint(
         ("source-path", descriptor.source_path),
         ("source-sha256", descriptor.source_sha256),
     ];
-    let mut record = b"vos-d171b-reviewed-adapter-v1\0".to_vec();
+    let mut record = b"vos-d171b-reviewed-adapter-v2\0".to_vec();
     for (label, value) in fields {
-        let label_len = u64::try_from(label.len()).unwrap_or(u64::MAX);
-        let value_len = u64::try_from(value.len()).unwrap_or(u64::MAX);
-        record.extend_from_slice(&label_len.to_le_bytes());
-        record.extend_from_slice(label.as_bytes());
-        record.extend_from_slice(&value_len.to_le_bytes());
-        record.extend_from_slice(value.as_bytes());
+        append_reviewed_fingerprint_field(&mut record, label, value);
+    }
+    append_reviewed_fingerprint_field(
+        &mut record,
+        "component-kind",
+        descriptor.component_metadata.kind.name(),
+    );
+    append_reviewed_fingerprint_field(
+        &mut record,
+        "component-obligation-count",
+        &descriptor.component_metadata.obligations.len().to_string(),
+    );
+    for tier in descriptor.component_metadata.obligations {
+        append_reviewed_fingerprint_field(&mut record, "component-obligation", tier.name());
     }
     if let Some(config) = descriptor.configuration {
         let numeric_value = config.value.to_string();
@@ -569,15 +609,19 @@ fn reviewed_match_fingerprint(
             ("config-export", config.getter_export),
             ("config-example", config.example_name),
         ] {
-            let label_len = u64::try_from(label.len()).unwrap_or(u64::MAX);
-            let value_len = u64::try_from(value.len()).unwrap_or(u64::MAX);
-            record.extend_from_slice(&label_len.to_le_bytes());
-            record.extend_from_slice(label.as_bytes());
-            record.extend_from_slice(&value_len.to_le_bytes());
-            record.extend_from_slice(value.as_bytes());
+            append_reviewed_fingerprint_field(&mut record, label, value);
         }
     }
     sha256_hex(&record)
+}
+
+fn append_reviewed_fingerprint_field(record: &mut Vec<u8>, label: &str, value: &str) {
+    let label_len = u64::try_from(label.len()).unwrap_or(u64::MAX);
+    let value_len = u64::try_from(value.len()).unwrap_or(u64::MAX);
+    record.extend_from_slice(&label_len.to_le_bytes());
+    record.extend_from_slice(label.as_bytes());
+    record.extend_from_slice(&value_len.to_le_bytes());
+    record.extend_from_slice(value.as_bytes());
 }
 
 fn require_token_sequence(context: &FileCtx, source: &str) -> Result<(), AdapterInputError> {
@@ -1351,6 +1395,68 @@ mod tests {
     use coding_adventures_warrant_grammar::evidence::state_roles::InitArgumentKind;
 
     const PAIRED_SOURCE: &str = include_str!("../tests/fixtures/d171b_paired/src/lib.rs");
+    const POLICY_SAFETY: &[vos_manifest::Tier] =
+        &[vos_manifest::Tier::Policy, vos_manifest::Tier::Safety];
+    const SAFETY_POLICY: &[vos_manifest::Tier] =
+        &[vos_manifest::Tier::Safety, vos_manifest::Tier::Policy];
+
+    #[test]
+    fn descriptor_component_metadata_is_typed_ordered_and_fingerprinted() {
+        let descriptor = PAIRED_FIXTURE_DESCRIPTOR;
+        let expected = descriptor.component_metadata;
+        assert!(component_metadata_matches(
+            crate::inputs::ImplKind::Production,
+            &[vos_manifest::Tier::Safety],
+            expected,
+        ));
+        assert!(!component_metadata_matches(
+            crate::inputs::ImplKind::Reference,
+            &[vos_manifest::Tier::Safety],
+            expected,
+        ));
+        assert!(!component_metadata_matches(
+            crate::inputs::ImplKind::Production,
+            &[],
+            expected,
+        ));
+        assert!(!component_metadata_matches(
+            crate::inputs::ImplKind::Production,
+            POLICY_SAFETY,
+            expected,
+        ));
+
+        let metadata_only = ReviewedAdapterDescriptor {
+            component_metadata: ReviewedComponentMetadataPin {
+                kind: crate::inputs::ImplKind::Production,
+                obligations: POLICY_SAFETY,
+            },
+            configuration: None,
+            ..descriptor
+        };
+        assert!(component_metadata_matches(
+            crate::inputs::ImplKind::Production,
+            POLICY_SAFETY,
+            metadata_only.component_metadata,
+        ));
+        assert!(!component_metadata_matches(
+            crate::inputs::ImplKind::Production,
+            &[vos_manifest::Tier::Safety],
+            metadata_only.component_metadata,
+        ));
+        assert!(!component_metadata_matches(
+            crate::inputs::ImplKind::Production,
+            SAFETY_POLICY,
+            metadata_only.component_metadata,
+        ));
+
+        let changed_pin = ReviewedAdapterDescriptor {
+            component_metadata: metadata_only.component_metadata,
+            ..descriptor
+        };
+        let first = reviewed_match_fingerprint_for("same-snapshot", &descriptor);
+        let second = reviewed_match_fingerprint_for("same-snapshot", &changed_pin);
+        assert_ne!(first, second, "the expected metadata pin is fingerprinted");
+    }
 
     #[test]
     fn closed_paired_wrapper_tokens_reject_old_or_split_successors() {

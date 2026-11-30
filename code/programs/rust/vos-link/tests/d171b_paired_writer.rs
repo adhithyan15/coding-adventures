@@ -256,6 +256,59 @@ fn paired_transition_uses_one_real_writer_publication() {
     let component_dir = root.join("code/packages/rust/d171b-paired-fixture");
     let component_vos_path = component_dir.join("vos.toml");
     let component_cargo_path = component_dir.join("Cargo.toml");
+    let contract_vos_path = root.join("code/packages/rust/d171b-paired-contract/contract.vos");
+
+    let alternate_kind =
+        b"kind = \"reference\"\ncontract = \"d171b-paired-contract\"\nobligations = [\"safety\"]\n";
+    std::fs::write(&component_vos_path, alternate_kind).unwrap();
+    let alternate_kind_dependencies =
+        capture_dependency_files(&root, host.package_id, true).unwrap();
+    let alternate_kind_run = validate_vos_adapter_snapshot(
+        VOSAdapterSnapshotInput::with_dependencies(host, &alternate_kind_dependencies),
+    )
+    .expect("the alternate implementation kind is valid dependency metadata");
+    let alternate_kind_error = alternate_kind_run
+        .match_reviewed_descriptor("d171b-paired-fixture-v1")
+        .expect_err("the exact Production descriptor refuses the Reference kind");
+    assert!(alternate_kind_error
+        .to_string()
+        .contains("component kind or ordered obligations"));
+
+    let contract_with_policy = String::from_utf8(CONTRACT_VOS.to_vec())
+        .unwrap()
+        .replace("tier safety\n", "tier policy\ntier safety\n");
+    assert_ne!(contract_with_policy.as_bytes(), CONTRACT_VOS);
+    std::fs::write(&contract_vos_path, &contract_with_policy).unwrap();
+    let valid_multi_tier_component = b"kind = \"production\"\ncontract = \"d171b-paired-contract\"\nobligations = [\"policy\", \"safety\"]\n";
+    std::fs::write(&component_vos_path, valid_multi_tier_component).unwrap();
+    let multi_tier_dependencies = capture_dependency_files(&root, host.package_id, true).unwrap();
+    let multi_tier_run = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
+        host,
+        &multi_tier_dependencies,
+    ))
+    .expect("the captured two-tier obligation list is valid and canonical");
+    let multi_tier_error = multi_tier_run
+        .match_reviewed_descriptor("d171b-paired-fixture-v1")
+        .expect_err("the descriptor expects exactly the captured single safety tier");
+    assert!(multi_tier_error
+        .to_string()
+        .contains("component kind or ordered obligations"));
+
+    std::fs::write(&component_vos_path, COMPONENT_VOS).unwrap();
+    let changed_contract_dependencies =
+        capture_dependency_files(&root, host.package_id, true).unwrap();
+    let changed_contract_run = validate_vos_adapter_snapshot(
+        VOSAdapterSnapshotInput::with_dependencies(host, &changed_contract_dependencies),
+    )
+    .expect("the component's single safety obligation remains valid for the changed contract");
+    let changed_contract_error = changed_contract_run
+        .match_reviewed_descriptor("d171b-paired-fixture-v1")
+        .expect_err("matching component metadata still requires the exact contract digest");
+    assert!(changed_contract_error
+        .to_string()
+        .contains("captured contract metadata does not match"));
+    std::fs::write(&contract_vos_path, CONTRACT_VOS).unwrap();
+
     for invalid_vos in [
         "contract = \"d171b-paired-contract\"\nobligations = [\"safety\"]\n",
         "kind = \"contract\"\ncontract = \"d171b-paired-contract\"\nobligations = [\"safety\"]\n",
@@ -413,11 +466,10 @@ fn paired_transition_uses_one_real_writer_publication() {
             .is_err());
         assert_eq!(changed.configuration_label(), None);
     }
-    let contract_path = root.join("code/packages/rust/d171b-paired-contract/contract.vos");
     let mismatched_contract = String::from_utf8(CONTRACT_VOS.to_vec())
         .unwrap()
         .replace("config B 8", "config B 9");
-    std::fs::write(&contract_path, mismatched_contract).unwrap();
+    std::fs::write(&contract_vos_path, mismatched_contract).unwrap();
     let mismatched = capture_dependency_files(&root, host.package_id, true).unwrap();
     let mismatched_run = validate_vos_adapter_snapshot(VOSAdapterSnapshotInput::with_dependencies(
         host,
@@ -430,7 +482,7 @@ fn paired_transition_uses_one_real_writer_publication() {
     let malformed_contract = String::from_utf8(CONTRACT_VOS.to_vec())
         .unwrap()
         .replace("config B 8", "config B true");
-    std::fs::write(&contract_path, malformed_contract).unwrap();
+    std::fs::write(&contract_vos_path, malformed_contract).unwrap();
     let malformed = capture_dependency_files(&root, host.package_id, true).unwrap();
     assert!(
         validate_vos_adapter_snapshot(
