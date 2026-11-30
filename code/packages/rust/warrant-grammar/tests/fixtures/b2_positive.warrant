@@ -10,7 +10,7 @@ warrant b2_positive v1
 
   op start(cfg: U8 | cfg_admitted(cfg)) -> State
   op advance(s: State, mode: U8) -> (U8, State)
-  op marker(value: U8) -> U8
+  op marker(value: U8) -> State
 
   labels start:
     cfg public
@@ -38,6 +38,9 @@ warrant b2_positive v1
   example advance_dead_branch:
     if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else true
   example marker_empty_role_roster:
-    marker(7u8) == 7u8
+    marker(7u8) == State(true, 7u8)
   example advance_dead_branch_with_ordinary_call:
-    if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else marker(1u8) == 1u8
+    if false then advance(State(true, 0u8), 0u8) == (0u8, State(true, 0u8)) else marker(1u8) == State(true, 1u8)
+
+  claim bool_identity:
+    forall flag: Bool. flag == flag

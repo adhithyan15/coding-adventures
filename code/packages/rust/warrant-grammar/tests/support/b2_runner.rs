@@ -85,7 +85,7 @@ pub fn prepare_fixture_package(
         .canonicalize()
         .expect("canonical task temporary directory")
         .join("vos-d005b2-packages")
-        .join(package);
+        .join(module);
     let _ = std::fs::remove_dir_all(&root);
     let package_dir = root.join("code/packages/rust").join(package);
     let source_dir = package_dir.join("src");

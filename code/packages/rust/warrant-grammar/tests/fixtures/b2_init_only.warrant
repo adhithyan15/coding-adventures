@@ -9,3 +9,6 @@ warrant b2_init_only v1
 
   example start_honest:
     valid(start(0u8)) == true
+
+  claim bool_identity:
+    forall flag: Bool. flag == flag

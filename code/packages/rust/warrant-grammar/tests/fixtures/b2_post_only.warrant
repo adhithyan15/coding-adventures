@@ -11,7 +11,7 @@ warrant b2_post_only v1
   labels advance:
     s public
     mode public
-  op marker(value: U8) -> U8
+  op marker(value: U8) -> State
   labels marker:
     value public
 
@@ -19,7 +19,7 @@ warrant b2_post_only v1
     result.0 == 0u8
     valid(s) => valid(result.1)
   ensures marker:
-    result == value
+    result.live == true
 
   example start_honest:
     valid(start(0u8)) == true
@@ -28,4 +28,7 @@ warrant b2_post_only v1
   example advance_actual_post_failure:
     advance(State(true, 0u8), 1u8) == (0u8, State(true, 0u8))
   example marker_actual_post_failure:
-    marker(1u8) == 1u8
+    marker(1u8) == State(true, 1u8)
+
+  claim bool_identity:
+    forall flag: Bool. flag == flag

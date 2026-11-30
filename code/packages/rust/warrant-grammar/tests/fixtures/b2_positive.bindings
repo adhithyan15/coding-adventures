@@ -10,4 +10,4 @@ exhaustive_budget 400000
 struct State path=b2_roles_subject::State fields=live:bool,code:u8
 op start export=start args=u8 ret=State faults=record-change state_role=init role_inv=state_ok init_example=start_honest
 op advance export=advance args=State,u8 ret=(u8,State) faults=tuple1-field-flip,drop-state-update state_role=step role_inv=state_ok
-op marker export=marker args=u8 ret=u8 faults=flip-result-bit
+op marker export=marker args=u8 ret=State faults=record-change
