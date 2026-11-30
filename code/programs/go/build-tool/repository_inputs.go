@@ -1250,6 +1250,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
+	vosImplementationRow("vos-pool-bitmap"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
@@ -1284,6 +1285,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:    []string{rustEvidenceBindingsGlob},
 	},
 	vosContractRow("vos-sched-contract"),
+	vosContractRow("vos-pool-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
 		language: "rust",

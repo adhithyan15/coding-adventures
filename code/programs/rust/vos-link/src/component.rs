@@ -46,7 +46,7 @@ use std::fs;
 use std::path::Path;
 
 use coding_adventures_bounded_json::{parse as parse_json, JsonNumber, JsonValue};
-use coding_adventures_test_bootstrap::manifest::source_tree_framing;
+use coding_adventures_test_bootstrap::manifest::{source_tree_framing, validate_regular_file};
 use vos_shape_check::manifest::{
     parse_vos_toml, Kind, VosToml, CARGO_TOML_MAX_BYTES, VOS_TOML_MAX_BYTES,
 };
@@ -1066,6 +1066,17 @@ fn manifest(cx: &mut Ctx, g: &GenInputs) -> Result<(), NoVerdict> {
         .impl_dir
         .join("evidence")
         .join("test-manifest.json");
+    match validate_regular_file(&path) {
+        Ok(true) => {}
+        Ok(false) => return Ok(()), // CC02 reports an absent manifest or parent.
+        Err(e) => {
+            cx.find(
+                "CC08",
+                format!("manifest: unsafe path: {}", esc(&e.to_string())),
+            );
+            return Ok(());
+        }
+    }
     let Some(text) = read_text(&path, MANIFEST_MAX_BYTES)? else {
         return Ok(()); // CC02 reported it
     };
