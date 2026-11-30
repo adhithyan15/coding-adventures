@@ -76,21 +76,38 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Python status-line consumer must fail closed")
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
-		t.Fatalf("HTML 2.0 lists selection = %v, err %v; want Python only", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTML 2.0 lists selection = %v, err %v; want Python and Go", selected, err)
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only HTML 2.0 lists selection = %v, err %v", selected, err)
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "go"); err != nil || len(selected) != 0 {
-		t.Fatalf("Go HTML 2.0 lists selection = %v, err %v; want none", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTML 2.0 lists selection = %v, err %v", selected, err)
 	}
-	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages[1:], "all"); err == nil {
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages[1:], "python"); err == nil {
 		t.Fatal("missing Python HTML 2.0 lists consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("HTML 2.0 document-shell selection = %v, err %v; want Python only", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("Python-only HTML 2.0 document-shell selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "go"); err != nil || len(selected) != 0 {
+		t.Fatalf("Go document-shell selection = %v, err %v; want none", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Python HTML 2.0 document-shell consumer must fail closed")
 	}
 
 	for _, changed := range []string{
 		historicalWebHTTP10StatusLinePath + ".bak",
+		historicalWebHTML2DocumentShellPath + ".bak",
+		"code/specs/fixtures/historical-web-html2-document-shell-v1/README.md",
+		"code/specs/fixtures/historical-web-html2-document-shell-v2/vectors.json",
+		"code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-html2-document-shell-v1\vectors.json`,
 		historicalWebHTML2ListsPath + ".bak",
 		"code/specs/fixtures/historical-web-html2-lists-v1/README.md",
 		"code/specs/fixtures/historical-web-html2-lists-v2/vectors.json",
@@ -102,11 +119,11 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		`code\specs\fixtures\historical-web-http10-status-line-v1\vectors.json`,
 	} {
 		if isHistoricalWebPythonInput(changed) {
-			t.Errorf("Python predicate accepted status-line lookalike %q", changed)
+			t.Errorf("Python predicate accepted fixture lookalike %q", changed)
 		}
 		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
 		if err != nil || len(selected) != 0 {
-			t.Errorf("status-line lookalike %q selected %v, err %v; want none", changed, selected, err)
+			t.Errorf("fixture lookalike %q selected %v, err %v; want none", changed, selected, err)
 		}
 	}
 
@@ -126,8 +143,8 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		}
 	}
 
-	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebHTML2ListsPath}
-	wantKilnInputs := []string{historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
+	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebHTML2ListsPath, historicalWebHTML2DocumentShellPath}
+	wantKilnInputs := []string{historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
 	if got := repositoryInputsForPackage("python/historical-web"); !reflect.DeepEqual(got, wantInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", got, wantInputs)
 	}
@@ -180,6 +197,13 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if err := os.WriteFile(listsVector, []byte("initial HTML 2.0 lists\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	documentShellVector := filepath.Join(root, filepath.FromSlash(historicalWebHTML2DocumentShellPath))
+	if err := os.MkdirAll(filepath.Dir(documentShellVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(documentShellVector, []byte("initial HTML 2.0 document shell\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "python/historical-web", Language: "python", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
@@ -208,6 +232,20 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	}
 	if before == after {
 		t.Fatal("editing HTML 2.0 list vectors.json did not change the package hash")
+	}
+	before, err = hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(documentShellVector, []byte("changed HTML 2.0 document shell\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err = hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == after {
+		t.Fatal("editing HTML 2.0 document-shell vectors.json did not change the package hash")
 	}
 
 	// Build a single synthetic checkout root in t.TempDir() so every package

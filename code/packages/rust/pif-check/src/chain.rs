@@ -9,8 +9,8 @@
 //! loaded twice" cannot arise.
 //!
 //! ```text
-//!   prelude ── adl ── (library) ── model ── (axioms) ──┬── claim
-//!   └────────────── base chain (signed, E1, E6) ───────┘   └ last, not allow-listed (E4)
+//!   prelude ── adl ── (library) ── model ── (axioms) ── proof ── claim
+//!   └──────────── signed base (E1, E6) ────────────────┘
 //! ```
 //!
 //! # What [`load_chain`] does, in order, for each file
@@ -30,11 +30,11 @@
 //! resolved file length before passing it to the PIF reader; signed base files are excluded.
 //! This limits accepted wire bytes, not transient resolver buffers, decoded memory, or CPU.
 //!
-//! The base environment digest is folded over the base chain only (everything but a claim
-//! file); the full digest continues over the claim file. The signature binds the first, the
-//! certificate records the second (E3, E6).
+//! The base environment digest is folded over the signed base only (everything before the
+//! proof side); the full digest continues over every proof-side file and the claim. The
+//! signature binds the first, the certificate records the second (E3, E6).
 
-use crate::control::{ChainEntry, Role};
+use crate::control::{check_shape, ChainEntry, Role};
 use crate::digest::Digest;
 use crate::error::CheckError;
 use crate::printcheck::check_reviewed_file;
@@ -57,7 +57,7 @@ pub struct LoadOptions<'a> {
     /// list withdraws none).
     pub withdrawn_logic: Vec<u32>,
     /// R-GOL-4 (gate-fed): the constants that occur in the goal terms of the claims, taken
-    /// from the goals list. Only the claim file is read with it.
+    /// from the goals list. Proof-side and claim files are read with it.
     pub goal_constants: HashSet<Name>,
     /// R-AX-1 (gate-fed): the axiom registry the claim file's axioms are matched against.
     /// `None` rejects every axiom of a claim file.
@@ -88,23 +88,18 @@ pub struct Loaded {
     pub files: Vec<LoadedFile>,
     /// Folded over the base chain (what the signature binds).
     pub base_environment: Digest,
-    /// Folded over the base chain and the claim file (what the certificate records).
+    /// Folded over the base chain, proof side and claim file (what the certificate records).
     pub environment: Digest,
 }
 
-/// Load `chain` through `resolver`. The shape of the chain is checked by the caller
-/// ([`crate::control::check_shape`]) before any file is touched.
+/// Load `chain` through `resolver`. Check its shape before resolving any file so a malformed
+/// role after the proof side cannot be read or folded as signed base data.
 pub fn load_chain(
     resolver: &Resolver,
     chain: &[ChainEntry],
     opts: &LoadOptions,
 ) -> Result<Loaded, CheckError> {
-    // PIF-003e is being implemented in bounded steps. Until base/full digest handling and
-    // the gate-side R-GOL-4 check land together, refuse every proof-side chain before even
-    // asking the resolver for its first byte. Never interpret `proof` as a signed base role.
-    if let Some(index) = chain.iter().position(|entry| entry.role == Role::Proof) {
-        return Err(CheckError::ProofSideUnsupported { index });
-    }
+    check_shape(chain)?;
     let mut env = Environment::new();
     let mut files: Vec<LoadedFile> = Vec::with_capacity(chain.len());
     let mut state = Digest::env_start();
@@ -122,8 +117,9 @@ pub fn load_chain(
             bytes.len(),
             unsigned_limit,
         )?;
-        let is_base = entry.role != Role::Claim;
-        if is_base
+        let is_signed_base = !matches!(entry.role, Role::Proof | Role::Claim);
+        let is_claim = entry.role == Role::Claim;
+        if is_signed_base
             && opts
                 .allow
                 .is_some_and(|a| !a.contains(&(entry.role, entry.digest)))
@@ -145,12 +141,16 @@ pub fn load_chain(
             class: entry.role.class(),
             withdrawn_logic: opts.withdrawn_logic.clone(),
             prior_claim_ids: prior_ids.clone(),
-            goal_constants: if is_base {
-                HashSet::new()
-            } else {
+            goal_constants: if matches!(entry.role, Role::Proof | Role::Claim) {
                 opts.goal_constants.clone()
+            } else {
+                HashSet::new()
             },
-            axiom_registry: if is_base { None } else { Some(&registry_check) },
+            axiom_registry: if is_claim {
+                Some(&registry_check)
+            } else {
+                None
+            },
             ..GateInputs::default()
         };
         let role = entry.role.word();
@@ -159,7 +159,7 @@ pub fn load_chain(
         env = report.env;
         // Files a person reviews are read through the printer: `parse(print(F)) = F`, and the
         // decoded file must agree with what the kernel accepted (VER32 N5).
-        if !matches!(entry.role, Role::Claim | Role::Library) {
+        if !matches!(entry.role, Role::Claim | Role::Library | Role::Proof) {
             check_reviewed_file(&bytes, &env, &report.decls).map_err(|e| CheckError::Printer {
                 subject: format!("file {index} ({role})"),
                 why: format!("{e:?}"),
@@ -167,7 +167,7 @@ pub fn load_chain(
         }
         let prefix = state;
         state = state.fold(&entry.digest);
-        if is_base {
+        if is_signed_base {
             base_environment = state;
         }
         prior.push(entry.digest.hex());
@@ -181,12 +181,17 @@ pub fn load_chain(
             goals: report.goals,
         });
     }
-    Ok(Loaded {
+    let loaded = Loaded {
         env,
         files,
         base_environment,
         environment: state,
-    })
+    };
+    // Goal constants are checked after all proof-side and claim declarations have been read,
+    // even when the caller supplied no goals list (or an incomplete one). Also reject any
+    // non-claim goal records before this public API returns an environment.
+    crate::goals::validate_loaded_goal_boundary(&loaded)?;
+    Ok(loaded)
 }
 
 /// Configuration can make the gate stricter but cannot raise its fixed default.

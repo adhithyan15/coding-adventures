@@ -161,6 +161,12 @@ sentinel digest or printing an uncontrolled stack trace. Executor regressions
 exercise hostile FIFO manifests on POSIX hosts; Windows builds use a
 build-tagged helper and explicitly skip only that unavailable POSIX primitive.
 
+When change detection provides a known affected set, cache hashing starts from
+only those selected execution packages and includes their complete transitive
+provider closure, including providers in other languages. This limits source
+reads without changing the package list reported to the executor. A missing
+affected set and forced builds keep hashing the full execution set.
+
 ## Process-free graph and diff selection
 
 `internal/graphdiff` is the typed, host-authority-free core for graph planning
@@ -329,6 +335,14 @@ The CLI fails closed: it exits non-zero if no packages are found, if a
 selector relation names a package discovery did not find, if a package path
 cannot be made repo-relative, or if the output path is a symlink. The file is
 written atomically (temp file, fsync, rename).
+
+The package-root BUILD-front lookup is indexed once per validated snapshot
+instead of rescanning and sorting all fronts for each orphan root. On a
+Linux/amd64 repository checkout, a same-worktree Go 1.26.1
+control-to-candidate pair measured graph-plus-steps export at 32.873s to
+30.386s and the three-shard all-language plan at 33.516s to 29.001s. All three
+export files were byte-identical. These are local metadata-export phase times;
+they exclude a cold compiler build and do not predict hosted CI wall time.
 
 ### Kiln tracing hooks
 
