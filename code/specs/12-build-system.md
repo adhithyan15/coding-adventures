@@ -285,6 +285,17 @@ Git or acquiring process, environment, or network authority. OCaml remains an
 emerging lane until its promotion gates pass and is therefore not in this
 fifteen-lane denominator.
 
+After the closed snapshot passes all shape, entry-count, and byte-size checks,
+the pure validator may index those in-snapshot BUILD fronts by their exact
+slash-delimited parent directory. For each package root, runnable coverage and
+empty-front diagnostics are resolved independently by walking from the root
+directory toward `code/`, stopping at the nearest ancestor that has a front in
+the requested state. Within one directory, choose the front with the earliest
+rank in the five-name BUILD resolution order, then the lexical path. A nearer
+front in the other state does not stop the search. The index is request-local
+and must not change snapshot rows, diagnostics, byte-exact path matching, or
+their ordering; it never reads or caches live filesystem state.
+
 Haskell packages carry one platform-routing rule. GHC 9.4.8's macOS bindist
 hardcodes a Command Line Tools SDK sysroot; when the runner's default developer
 directory is an older Xcode beside newer Command Line Tools, that Xcode linker
