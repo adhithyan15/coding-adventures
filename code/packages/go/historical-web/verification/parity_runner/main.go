@@ -70,6 +70,8 @@ func run(input inputCase) (outputCase, error) {
 		tree, err = historicalweb.ParseHTML2Paragraphs1995(input.Source)
 	case "html2-lists-1995":
 		tree, err = historicalweb.ParseHTML2Lists1995(input.Source)
+	case "html2-document-shell-1995":
+		tree, err = historicalweb.ParseHTML2DocumentShell1995(input.Source)
 	default:
 		return outputCase{}, fmt.Errorf("unsupported parity profile %q", input.Profile)
 	}
@@ -80,6 +82,8 @@ func run(input inputCase) (outputCase, error) {
 		case *historicalweb.HTML2ParagraphsError:
 			kind, offset = string(parseError.Kind), parseError.Offset
 		case *historicalweb.HTML2ListsError:
+			kind, offset = string(parseError.Kind), parseError.Offset
+		case *historicalweb.HTML2DocumentShellError:
 			kind, offset = string(parseError.Kind), parseError.Offset
 		default:
 			return outputCase{}, fmt.Errorf("unexpected public error type %T: %w", err, err)
