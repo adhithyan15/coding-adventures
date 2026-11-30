@@ -32,6 +32,9 @@
 use coding_adventures_sha256::sha256_hex;
 use pif_writer::{BinderInfo, Expr, Hint, Level, Name, Writer};
 
+mod proof_helpers;
+pub use proof_helpers::{generate_proof_helpers, ProofLayerError, MAX_PROOF_IMPORTS};
+
 /// A writer with shortcuts for the few PIF terms used in this definition.
 struct Generator {
     writer: Writer,
