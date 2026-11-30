@@ -14,9 +14,12 @@ The latest measured metadata-contract run spent 634 seconds processing in the
 required roll-up 3 seconds. The queue-free DAG critical-path estimate was 735
 seconds. Within the metadata job, ADJ stdlib validation took 112 seconds and
 build-tool conformance took 63 seconds. The historical runner timing is one
-sample, not a stable latency guarantee. A split predicts approximately
-`98 + max(436, 290) + 3 = 537` seconds before setup variance and runner queue
-time. This is a hypothesis to measure on hosted CI, not a measured saving.
+sample, not a stable latency guarantee. Keeping all original setup in the
+metadata job leaves about 459 seconds there after moving those 175 seconds of
+consumer steps. The new job is estimated at up to 290 seconds including its
+own setup, yielding a predicted critical path of `98 + max(459, 290) + 3 =
+560` seconds before runner queue time. This is a hypothesis to measure on
+hosted CI, not a measured saving.
 
 The existing metadata job must remain unconditional and full-tree/full-history:
 it validates repository-wide invariants, human-language data, and current Git
