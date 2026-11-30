@@ -433,31 +433,70 @@ observations attached to a failing parent; they cannot be cherry-picked away.
 A legitimately absent recognized row or runtime witness remains `closure: open`;
 a missing required identity, counter, or roster field is malformed and rejected.
 
-For the initializer role, a present `init_example` names one checked straight-line
-positive `example` whose expression has the exact form
-`M(init(ground_config)) == true`:
-the direct call is to the bound initializer, which MUST be a direct export with
-one by-value parameter and a direct result of the same alias-resolved nominal type
-`S`. Its argument is a well-typed closed ground value of the parameter's type,
-and the example applies that initializer exactly once with one usable completion
-and a passing registered result.
-The configuration MUST satisfy the initializer's checked input refinements;
-false, unevaluable, or unavailable admission is not a witness. No initializer
-`ensures` row is required. The reported witness joins the checked spec and source
-identities, the SHA-256 of the exact on-disk UTF-8 `evidence.bindings` bytes (no
-map reserialization or newline normalization), initializer role, invariant
-identity, example identity and expression digest, and the typed ground-
-configuration identity. The example-expression and configuration-expression
-digests are each SHA-256 over the exact UTF-8 source bytes in the corresponding
-half-open parser span within the hash-pinned Warrant file; the configuration
-identity also includes its checked alias-resolved parameter type. This
-states only the named configuration witness; it does not assert that all initial
-configurations satisfy `M`, or that any other `S` value is reachable. If
-`init_example` is omitted, or the selected honest example fails or has no usable
-completion/admission, initialization is open/not stated; its diagnostic and
-verdict are preserved. A present name that is missing or malformed, missing
+For the initializer role, the direct export MUST return the same alias-resolved
+nominal type `S` by value and have either zero parameters or exactly one by-value
+parameter. This selects one closed source-derived initializer form:
+`NoArgument`, or `Ground{config_type, config_sha256}`. The one-argument form
+retains the D005b2 rules below. The zero-argument form has no configuration
+argument or configuration identity; it is not represented by a fabricated unit,
+dummy, or wrapper argument. This form is an optional selector derived from the
+checked operation signature and matching example, not another binding key. With
+no `init_example`, the role remains unselected and its status is not stated; the
+source-derived nullary/unary form still determines which observation fields are
+legal whenever an example is selected.
+
+A present `init_example` names one checked straight-line positive `example`. For
+the one-argument form, its expression has the exact form
+`M(init(ground_config)) == true`. The direct call is to the bound initializer;
+its argument is a well-typed closed ground value of the declared parameter type,
+and the example applies that initializer exactly once. For the zero-argument
+form, the exact expression is `M(init()) == true`, with a direct zero-argument
+call to that bound initializer. Matching ignores only parser `Grouped` nodes;
+the example-expression digest still covers the original source span. A bare
+initializer reference, dummy argument, indirect call, nested wrapper, or wrong
+arity does not match. In both forms, the exact checked expression, operation,
+invariant, and example identities are required; the example itself must have
+one usable completion and a passing registered result to witness initialization.
+
+For the one-argument form, the configuration MUST satisfy the initializer's
+checked input refinements; false, unevaluable, or unavailable admission is not a
+witness. No initializer `ensures` row is required. The reported witness joins the
+checked spec and source identities, the SHA-256 of the exact on-disk UTF-8
+`evidence.bindings` bytes (no map reserialization or newline normalization),
+initializer role, invariant identity, example identity and expression digest,
+and typed ground-configuration identity. The example-expression and
+configuration-expression digests are each SHA-256 over the exact UTF-8 source
+bytes in the corresponding half-open parser span within the hash-pinned Warrant
+file; the configuration identity also includes its checked alias-resolved
+parameter type. This states only the named configuration witness; it does not
+assert that all initial configurations satisfy `M`, or that any other `S` value
+is reachable.
+
+For the zero-argument form, no configuration fields are serialized. A selected
+initializer summary and its selected-point observation carry the literal
+`init_no_argument: true`, the selected example name, and the example-expression
+digest. They omit all configuration type/digest fields. The marker is forbidden
+on unary records, on non-selected points, or without the complete matching
+example identity; false, null, partial, mixed unary/nullary, or contradictory
+marker fields refuse. The selected point records the actual call with
+`A = C = init_admitted_completed = 1` only when that exact no-argument call
+completes and its registered parent verdict is Pass. Here admission is vacuous
+because there is no input parameter; this is not evidence for any external
+configuration or compiled setting. An honest failing or panicking selected
+example, false/unevaluable result, or absent runtime witness remains not stated
+and preserves its diagnostic and verdict. No sibling operation or test point
+can donate credit; a failure cannot be erased by a passing point. A missing
+selector means not stated. A present name that is missing or malformed, missing
 required identity/counter fields, or a report that claims evidence contrary to
 the recorded example outcome is rejected.
+
+For a VOS adopter, a nullary initializer witness alone MUST NOT support a
+configuration-labelled claim. Such a claim requires a separate source-pinned
+join of the raw contract's declared configuration with its exact direct bound
+getter/literal example and an actual passing observation in the same run,
+publication window, source, and context. This join does not grant a general
+Cargo-feature or compiled-configuration attestation. If that join is needed, it
+is a distinct gate before D021b; it does not expand this initializer witness.
 
 These fields are evidence about the checked model and observed witness only. E8a
 does not establish hidden-state coverage, complete state-space reachability,
@@ -1704,3 +1743,8 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   functional-equivalence, or subject-strength entitlement. The binding parser and report consumer
   implementation, malformed/tamper controls, and real generated-manifest integration remain
   implementation work; no source-language or runtime change is made by this amendment.
+* VOS-D167 (2026-11-30): E8a also permits a direct zero-argument initializer with an exact
+  named `M(init()) == true` example. The report marks this form explicitly and emits no
+  configuration identity. It is not evidence for a compiled setting; configuration-labelled
+  adopter claims still require a separate source-pinned getter/example join before D021b where
+  applicable. The nullary implementation and compiled fixtures remain pending review.

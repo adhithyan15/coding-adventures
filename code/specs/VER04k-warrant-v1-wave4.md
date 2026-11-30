@@ -1714,18 +1714,33 @@ Two adapter rules carry the soundness of the design:
   verdict, so a passing call cannot erase a failure elsewhere. No per-call
   execution trace is required.
 
-  An init-role record exists for its named `init_example` and binds the exact
-  example expression/configuration. It records the actual initializer attempt,
-  usable completion and input-refinement admission. `init: evidenced` requires
-  the exact expression and type checks of VER04m E8a, exactly one applied
-  initializer call, one usable completion, admitted ground configuration and a
-  passing registered example, with `A = C = init_admitted_completed = 1` on that
-  example. An honest failing selected example remains a valid diagnostic and
+  An init-role record exists for its selected `init_example` and binds the exact
+  example expression and selected initializer form. It records the actual
+  initializer attempt, usable completion and input-refinement admission. For the
+  existing one-argument form, `init: evidenced` requires the exact expression and
+  type checks of VER04m E8a, exactly one applied initializer call, one usable
+  completion, admitted ground configuration and a passing registered example,
+  with `A = C = init_admitted_completed = 1` on that example. Its unary summary
+  retains the existing `init_example`, `init_example_sha256`,
+  `init_config_sha256`, and `init_config_type` fields unchanged. For the new
+  zero-argument form, the selected-point observation and summary instead carry
+  `init_no_argument: true`, `init_example`, and `init_example_sha256`; all
+  `init_config_*` fields are absent. That literal marker is required only for a
+  selected zero-argument initializer, forbidden on unary or non-selected
+  records, and cannot be false, null, partial, or mixed with configuration
+  fields. The zero-argument selected point requires `A = C =
+  init_admitted_completed = 1` and a passing registered parent. Its admission is
+  vacuous because no input parameter exists; it supplies no configuration or
+  compiled-setting attestation. The unary wire shape remains byte-identical.
+
+  An honest failing or panicking selected example remains a valid diagnostic and
   yields `init: not stated`; the report MUST preserve its parent verdict. No
-  initializer `ensures` row is required. A missing key or runtime witness is
-  `init: not stated`; a present reference contradicted by source, types, identities
-  or the registered result, or an evidence status inconsistent with that verdict,
-  refuses. Role records are
+  initializer `ensures` row is required. A missing selector or honest runtime
+  witness is `init: not stated`; a present reference contradicted by source,
+  types, identities or the registered result, or an evidence status inconsistent
+  with that verdict, refuses. For both initializer forms, no sibling point may
+  donate credit, and one failed selected point cannot be erased by another
+  passing point. Role records are
   bounded by the existing manifest/report resource and exact-integer ceilings;
   they do not add unbounded per-call traces or change WX-G/WX-H counters.
 
@@ -1737,7 +1752,10 @@ Two adapter rules carry the soundness of the design:
   the source-derived selected witness identity: `closure_row` and
   `closure_row_sha256` for a recognized step row, or `init_example`,
   `init_example_sha256`, `init_config_sha256`, and `init_config_type` for a
-  selected initializer example. A step summary has only `closure` with value
+  selected unary initializer example, or the literal `init_no_argument: true`,
+  `init_example`, and `init_example_sha256` for a selected nullary initializer.
+  Nullary summaries MUST omit all configuration fields; unary summaries MUST
+  omit `init_no_argument`. A step summary has only `closure` with value
   `evidenced` or `open`; an init summary has only `init` with value `evidenced`
   or `not-stated` (rendered as “not stated”). The checker derives these statuses
   from the validated observations and parent verdicts and requires exact report
@@ -2011,6 +2029,17 @@ type, and `result` is bound only inside `ensures` rows.
   valid diagnostic with `init: not stated`; a forged evidenced status is refused.
   Exercise real generated-manifest load, report generation and `--check`; do not
   treat these witnesses as compiled proofs, all-state closure, or VOS00 strength.
+* **VOS-D167 nullary initializer extension:** test exact `M(init()) == true`
+  selection and a passing direct export, plus honest false-result, panic, missing
+  selector and sibling-call cases without cross-point credit or double evaluation.
+  Reject bare/indirect init references, dummy arguments, wrong arity and wrappers.
+  Check selected wire marker and omitted config fields, and reject false/null,
+  partial, mixed, unary, non-selected and swapped identity fields. Exercise raw
+  binding/spec/source pins with CRLF and UTF-8 span hashing, changed source/config
+  identities, complete observation/summary rosters and counter consistency.
+  Preserve byte output for existing unary initializer and no-role fixtures. Keep
+  configuration-labelled adopter getter/example joining as a separate gate; no
+  compiled-configuration or generic feature-attestation claim is made here.
 * **Every fault** of 4.8 yields `not ok` under `WARRANT_EVIDENCE_FAULT`.
 * **Conversion pilot:** `zeroize`: `zeroize_bytes` (`slice`), the `[u8; 32]` and
   `u64` trait impls (`array`, `int:u64`), with `stale-post` and `skip-last-write`
@@ -2511,10 +2540,13 @@ coordinator decision above is listed in the S0 pull request for owner override.
   roles, pure invariant binding, exact closure-row and named initializer witnesses,
   and their positive-run identity/counter reconciliation. The separate profile
   leaves WX-H activation and telemetry unchanged; no-role documents preserve
-  prior generated bytes. Its binding parser, role observations, report consumer,
-  tamper controls, and actual generated-manifest integration remain implementation
-  work. No Warrant expression grammar, Mode E rule, proof-strength entitlement, or
-  adopter migration changes here.
+  prior generated bytes. The D167 specification amendment permits a direct
+  zero-argument initializer witness with an explicit report marker and no
+  configuration fields; unary report shape remains unchanged. A nullary witness
+  does not attest compiled configuration, and a separate joined gate remains
+  required for configuration-labelled adopter claims. D167 implementation and
+  compiled fixtures remain pending review. No Warrant expression grammar, Mode E
+  rule, proof-strength entitlement, or adopter migration changes here.
 
 - Initial VER04k: normative WX-D (in three slices), WX-F and WX-G, replacing the
   non-normative sketches of VER04j §7. Departures from those sketches, each

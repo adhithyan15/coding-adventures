@@ -447,6 +447,17 @@ accepted VOS20 reduced thread profile, T = 2 is the shape and `high0`, `tag0`,
 and `tag1` form the eight-value static configuration domain; the lifecycle
 contract also covers every U8 task ID and all 257 `RunTarget` values.
 
+An E8a zero-argument initializer witness (`M(init()) == true`) identifies only
+that direct nullary call and its source-pinned example. It does not establish a
+configuration value, a compiled setting, or a configuration-indexed claim. A
+VOS adopter that labels evidence with a configuration MUST separately join the
+raw contract's declared configuration to its exact direct bound getter and
+literal example, with an actual passing observation in the same run, publication
+window, source, and context. That is an adopter-level gate; it does not change
+the reduced-shape configuration quantifier or grant generic Cargo-feature
+attestation under AM4/WX-SV4. If required by an adopter, this join is a separate
+prerequisite before D021b.
+
 **VOS-D068 decision.** The current `contract.vos` and generator continue to
 produce one exhaustive document for one reduced X1 instance. X2 for an
 implementation is a separate future lane: X1 plus host property/fuzz evidence
