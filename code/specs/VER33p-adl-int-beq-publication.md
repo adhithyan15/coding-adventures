@@ -82,8 +82,8 @@ not introduce or alias a proof-layer error family for this API.
 
 The first bounded implementation change adds or restores the producer and
 tests it with the exact reviewed local B3 candidate bytes in memory. Under the
-standalone route, publish it only after B3 is on main, then repeat checks against
-that refreshed B3. Under VER33s, the reviewed producer source may instead be an
+standalone route, after B3 is on main, repeat producer checks against that landed
+B3 before publishing the producer source commit. Under VER33s, the reviewed producer source may instead be an
 earlier owned-content commit in the selected suffix PR, consuming the exact
 reviewed B3 bytes from main or an earlier commit. Check it at that commit and
 again against the final PR tree. This stage emits no stable PIF fixture and no

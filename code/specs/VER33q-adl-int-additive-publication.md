@@ -148,8 +148,8 @@ failure, fallback hash inputs, Kiln export, and lookalike-path refusal.
 
 Run A1 helper checks at the content commit introducing those helpers, A2 generator checks over exact B4 at the commit
 introducing the complete producer, and fixture/CLI/consumer checks in the atomic B publication commit. That fixture
-publication runs the actual binary, proves byte equality and the known digest, tests named-file collisions and invalid
-arities before file access, and preserves prior fixture hashes. Run reader/kernel/printer/type/footprint/ground/forgery
+publication runs the actual binary in a private temporary directory, proves byte equality and the known digest, tests
+named-file collisions and invalid arities before file access, and preserves prior fixture hashes. Run reader/kernel/printer/type/footprint/ground/forgery
 checks for the candidate at the commit introducing that candidate; rerun all applicable checks over the complete available
 prefix at the final PR head. Do not require later helper or fixture checks at an earlier commit where that content is
 absent. B5 is one physical file after the complete prefix; no partial arithmetic file is admitted.

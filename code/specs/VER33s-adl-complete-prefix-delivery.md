@@ -62,12 +62,13 @@ content. Do not require a check for a later helper or file at an earlier commit 
 yet exist. Later commits rerun checks applicable to their expanded prefix; the final PR head reruns
 all applicable complete-prefix checks.
 
-At every stage, record a provenance tuple: the exact non-merge owned-content commit SHA and tree,
-exact ordered input-file digests, candidate output digest where applicable (including the ephemeral
-A1 output),
-and the candidate-owned commands/results. For fixture commits, record the stable output hash and
-consumer route tests too. The delivery ledger maps each non-merge owned content commit/tree and its
-test tuple to the landing PR commit/tree and, after merge, actual main HEAD/tree and fixture bytes.
+At every stage, record the original accepted review commit and tree (which may be an accepted
+merge head) and the new non-merge owned-content commit and tree. Record the owned delta and exact
+byte identity, or separately review and record any integration difference. Also record exact ordered
+input-file digests, candidate output digest where applicable (including the ephemeral A1 output),
+and candidate-owned commands/results. For fixture commits, record the stable output hash and
+consumer-route tests. Map each reviewed and delivered tree, its test tuple, and its fixture bytes to
+the landing PR commit/tree and, after merge, actual main HEAD/tree, including any squash mapping.
 Only main refreshes use normal merges; do not carry warehouse branch ancestry. A later source commit
 must not replace the provenance record for its earlier prefix.
 
