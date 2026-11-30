@@ -11,7 +11,7 @@
  *   6. Operand formatting (registers, immediates, labels)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { printIr } from "../src/printer.js";
 import { IrProgram, reg, imm, lbl } from "../src/types.js";
 import { IrOp } from "../src/opcodes.js";
@@ -78,7 +78,7 @@ describe("printIr: labels", () => {
     const lines = text.split("\n");
     const labelLine = lines.find((l) => l.trim().endsWith(":") && l.includes("_start"));
     expect(labelLine).toBeDefined();
-    expect(labelLine!.trimStart()).toMatch(/^_start:$/);
+    expect(/^_start:$/.test(labelLine!.trimStart())).toBe(true);
   });
 
   it("prints loop labels", () => {

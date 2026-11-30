@@ -1,4 +1,6 @@
 cd ../transistors && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../clock && npm ci --silent
 cd ../cpu-pipeline && npm ci --silent
 cd ../directed-graph && npm ci --silent
