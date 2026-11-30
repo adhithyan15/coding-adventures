@@ -625,18 +625,17 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 | L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
 | L5 `adl.fixed` (K1) | native fixed-width words (no `Init`), `Vec`, bytes | K1 models |
 
-**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned
-initial prefix is the ordered set of physical files
-`[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
-`adl-int-additive.pif` that imports those four exact files, then one
-`adl-int-multiplicative.pif` that imports those five exact files. The former contains the signed
-natural difference, negation, addition and subtraction; the latter contains natural and signed
-multiplication. Once integrated, preserve each exact predecessor file byte-for-byte. This
-specifies two planned append-only files, not one permanent file per helper; the files, generated
-outputs, role pins and
-signatures are not supplied by this specification change. The earlier `.4a` implementation and
-its files are not on current `main`, and no unsigned proof file is a base prerequisite for these
-definitions.
+**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned initial
+physical prefix is `[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
+`adl-int-additive.pif` importing those four exact files, then one
+`adl-int-multiplicative.pif` importing those five exact files. The former contains signed natural
+difference, negation, addition and subtraction; the latter contains natural and signed
+multiplication. Preserve each exact predecessor file byte-for-byte. This specifies two append-only
+files, not one permanent file per helper; generated outputs, role pins and signatures are not
+supplied by this specification change. The earlier `.4a` implementation and its files are not on
+current `main`, and no unsigned proof file is a base prerequisite. Publication timing and the
+complete-prefix delivery path are governed by [VER33s](VER33s-adl-complete-prefix-delivery.md);
+that path changes no math, ABI, proof or authority requirement.
 
 **Candidate initial L1 sequence.** Reviewed local candidate bytes define the incomplete
 initial L1 sequence as `[adl-core.pif, adl-nat.pif, adl-int.pif]`, in that order after the PIF

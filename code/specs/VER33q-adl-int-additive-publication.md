@@ -20,11 +20,14 @@ The single eventual additive file, `adl-int-additive.pif`, imports the SHA-256 d
 strings in that order. It does not import a proof-side file. Its append makes a five-file B5 prefix. The four B4 files
 remain byte-for-byte unchanged.
 
-The docs-only contract may land independently. `.5b` and `.5c` preparation may use the reviewed local B4 candidate, but
-publish neither source slice until Core, Nat, and Int are landed as the exact B4 and checks are rerun against that
-refreshed prefix. Four caller-supplied nonempty buffers are hashed in order; hash binding does not establish B4
-membership or authorization. A reordered prefix may be hashed, but the ordinary reader must reject it at the intended B4
-import boundary.
+The docs-only contract may land independently. `.5b` and `.5c` local preparation may use the reviewed B4 candidate.
+Under the standalone route, publish their source slices only after Core, Nat, and Int are on main and checks are rerun
+against refreshed B4. Under [VER33s](VER33s-adl-complete-prefix-delivery.md), separately attributable `.5b` and `.5c`
+source commits may instead be included with the complete B3..B6 suffix in one fresh-main PR after Core is verified on
+main; rerun the tests at each commit and on the final PR tree. Four caller-supplied nonempty buffers are hashed in order;
+hash binding does not establish B4 membership or authorization. A reordered prefix may be hashed, but the ordinary
+reader must reject it at the intended B4 import boundary. The PR is the landing boundary, not a substitute for the
+reviewable source-commit boundaries.
 
 No intermediate PIF for `subNatNat` and `neg` is stable or releasable. Neither the `.5b` tests nor the `.5c` in-memory
 candidate are an admitted prelude member. Only the later publication stage in §4 commits the complete B5 file.
@@ -122,7 +125,9 @@ kernel, printer, and independent expected-type machinery stay in development tes
 
 ## 4. Stage B — atomic fixture and consumer publication
 
-Only after A2 has passed review, publish the candidate as one atomic change:
+Only after A2 has passed review, publish the candidate as one atomic change. The standalone route requires refreshed B4
+on main; VER33s also permits the complete B3..B6 suffix to land in one fresh-main PR, with this artifact commit after its
+reviewed B4/B5 source commits and checks repeated at the final PR head:
 
 1. Commit `code/specs/data/pif/adl-int-additive.pif` as the exact API output.
 It has 258 lines, the complete B4 imports, and the SHA-256 answer above. Assert every B4 file remains byte-identical
@@ -139,8 +144,10 @@ mode names remain legacy one-path inputs.
 path independently of the production route table, exact consumer selection, language filtering, missing-consumer
 failure, fallback hash inputs, Kiln export, and lookalike-path refusal.
 
-The publication tests run the actual binary on a private temporary directory, prove byte equality and the known digest,
-test named-file collisions and invalid arities before file access, and preserve prior fixture hashes. Re-run the full
-reader/kernel/printer/type/footprint/ground/forgery checks against the landed B4. B5 is one physical file after the
-complete prefix; no partial arithmetic file is admitted. This work proves definitions and immediate equations only. The
+At each candidate source commit, run its own candidate-owned suite; the fixture publication also runs the actual binary on
+a private temporary directory, proves byte equality and the known digest, tests named-file collisions and invalid arities
+before file access, and preserves prior fixture hashes. Under the standalone route, rerun the full
+reader/kernel/printer/type/footprint/ground/forgery checks against B4 on main. Under VER33s, run those checks at the B4
+source commit and again against the complete prefix at the final PR head. B5 is one physical file after the complete
+prefix; no partial arithmetic file is admitted. This work proves definitions and immediate equations only. The
 algebraic laws deferred to ADL-008a and G4, plus any allow-list entry or signature, remain separate work.

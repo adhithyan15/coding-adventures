@@ -16,22 +16,26 @@ The planned third physical member of the initial, incomplete L1 sequence is
 prelude.pif, adl-core.pif, adl-nat.pif
 ```
 
-The reviewed local candidates for `adl-core.pif` and `adl-nat.pif` are the B3
-inputs, but neither file is present on current `main`. This docs-only publication
-adds neither those files nor the candidate Int output and admits no prefix. The
-local producer candidate imports the SHA-256 digests of all three preceding B3
-byte strings, in that order, as required by VER32 E2. For publication, repeat
-the producer checks after B3 is refreshed from the landed parents. The file
-follows `adl-nat.pif`; it does not insert a missing helper
-before an existing member or alter the later additive/multiplicative layout in
-VER33 §5.2. The resulting intended four-file physical prefix, including this
-candidate, is B4.
+The reviewed local candidates for `adl-core.pif` and `adl-nat.pif` are B3
+inputs. This contract adds neither those files nor the candidate Int output and
+admits no prefix. The local producer imports the SHA-256 digests of all three
+preceding B3 byte strings, in order, as required by VER32 E2. For the
+standalone publication route, repeat producer checks after B3 is refreshed from
+its landed parents. The file follows `adl-nat.pif`; it does not insert a
+missing helper before an existing member or alter the later additive and
+multiplicative layout in VER33 §5.2. Including this candidate makes B4.
+
+For the separately specified complete-prefix delivery route, B3 may instead
+be included as earlier individually attributable content in the same fresh-main
+PR as the reviewed suffix, after Core is verified on main; run the B3 checks at
+its own source commit and again at the final PR head. The route is described in
+[VER33s](VER33s-adl-complete-prefix-delivery.md). A source commit is a review
+boundary, while the PR is the landing boundary.
 
 This is one definition file with its mandatory immediate equations, not an
 Int proof or a claim that the complete L1 inventory is present. Universal
 `Adl.Int.beq_spec`, signed-base admission, model authorization and G4 remain
-separate. Publication waits until the core and Nat parents have landed and the
-exact resulting B3 has been revalidated from current main.
+separate.
 
 ## 2. Definition and equations
 
@@ -81,9 +85,12 @@ not introduce or alias a proof-layer error family for this API.
 ## 4. Stage A — in-memory definition and proof checks
 
 The first bounded implementation change adds or restores the producer and
-tests it with the exact reviewed local B3 candidate bytes in memory. Before the
-producer PR lands, repeat those checks against B3 refreshed from the landed core
-and Nat parents. This stage emits no stable PIF fixture and no CLI mode.
+tests it with the exact reviewed local B3 candidate bytes in memory. Under the
+standalone route, publish it after core and Nat are on main and repeat checks
+against refreshed B3. Under VER33s, it may be an individually reviewable source
+commit in the same PR as B3 and later complete suffix files; check it at that
+commit and again against the final PR tree. This stage emits no stable PIF
+fixture and no CLI mode.
 Acceptance requires all of the following:
 
 1. The generated text has exactly the ordered three B3 imports and the five
@@ -116,6 +123,10 @@ member.
 
 Only after Stage A is reviewed, a second bounded change adds the generated
 `adl-int.pif` fixture, CLI support, and its external-input routing together.
+The standalone route waits for B3 and Stage A on main. VER33s permits this
+atomic content to be a later individually reviewable commit in the same PR as
+the complete B3..B6 suffix; test the exact earlier prefix at its own commit and
+rerun all available prefix checks at the final PR head.
 The CLI accepts exactly:
 
 ```text

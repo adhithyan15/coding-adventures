@@ -44,8 +44,12 @@ shared last component `mul`. No proof-side file is part of B5 or B6.
 ## 2. Complete in-memory producer (Stage A)
 
 After this contract is reviewed, local preparation may run against the exact reviewed B5 candidate
-bytes, even before the additive file lands on main. Publish Stage A only after the complete
-additive prefix is on main and the checks are repeated against its exact five files.
+bytes, even before the additive file lands on main. Under the standalone route, publish Stage A only
+after the complete additive prefix is on main and checks are repeated against its exact five files.
+Under [VER33s](VER33s-adl-complete-prefix-delivery.md), Stage A may instead be an individually
+reviewable source commit in the complete B3..B6 suffix PR after Core is verified on main; run its
+candidate-owned checks at that commit and again at the final PR tree. The PR is the landing boundary,
+not a substitute for a reviewable source commit.
 
 The sole new public Rust producer signature is:
 
@@ -136,8 +140,11 @@ or any other kernel failure does not satisfy either negative control.
 ## 5. Fixture and CLI publication (Stage B)
 
 After Stage A is reviewed, local Stage B preparation may check the artifact and CLI against the
-reviewed B5 bytes. Publish Stage B only after Stage A is on main and the checks are repeated against
-the exact B6 producer and B5 inputs.
+reviewed B5 bytes. Under the standalone route, publish Stage B only after Stage A is on main and
+checks are repeated against the exact B6 producer and B5 inputs. Under VER33s, the atomic fixture and
+CLI may be the final content commit in the same B3..B6 suffix PR after the reviewed Stage A and all
+prefix files; rerun candidate-owned suites at those commits and the complete suite at the final PR
+tree.
 
 Commit one 175-line, 3,487-byte fixture at
 `code/specs/data/pif/adl-int-multiplicative.pif`, SHA-256
