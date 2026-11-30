@@ -28,14 +28,16 @@ them into ordered imports. The repository CLI retains its one-path mode for
 `adl.core`; `--nat` takes the PIF prelude and `adl-core.pif`, `--int` takes the
 prelude, core, and Nat files, `--int-additive` takes the prelude, core, Nat,
 and Int files, and `--int-multiplicative` takes those five files through the
-additive layer. The fixtures are checked in at
+additive layer, while `--order` takes the six-file B6 prefix. The fixtures are
+checked in at
 `code/specs/data/pif/`; integration tests check exact regeneration, ordered
 imports, kernel acceptance, and printer round trips.
-The exact bare shipped mode tokens `--nat`, `--int`, `--int-additive`, and
-`--int-multiplicative` return usage when their required prefix arguments are
-missing, even if a valid PIF file with that name is in the current directory.
-Use a `./` prefix to address files literally named after those modes; unknown
-and unshipped future mode names such as `--order` remain ordinary filenames.
+The exact bare shipped mode tokens `--nat`, `--int`, `--int-additive`,
+`--int-multiplicative`, and `--order` return usage when their required prefix
+arguments are missing, even if a valid PIF file with that name is in the
+current directory. Use a `./` prefix to address files literally named after
+those modes; unknown and unshipped future names such as `--core-support` remain
+ordinary filenames.
 
 `generate_int_multiplicative` adds `Adl.Nat.mul` and `Adl.Int.mul` with their
 six immediate constructor equations over the exact five-file B5 prefix. The
@@ -62,9 +64,10 @@ file from the existing three candidate inputs, pin its SHA-256, then read it and
 check theorem types and empty assumption footprints.
 `generate_order` accepts the exact six-file B6 prefix and builds the complete
 Nat/Int comparison candidate in memory. It emits `Adl.Nat.ble`/`blt` and
-`Adl.Int.le`/`lt`, with their immediate equations; a known-answer test pins
-the 18-declaration output. This API does not add a committed fixture, CLI
-mode, or repository-input route.
+`Adl.Int.le`/`lt`, with their immediate equations. The committed
+`adl-order.pif` fixture is the known-answer output for those six files, and
+`--order` reads the complete B6 prefix in that order. Go build-tool routes the
+exact fixture path to the package's reader/printer tests.
 
 Unit tests also contain a private, in-memory `adl-order-preparation 0.1`
 candidate for `Adl.Nat.ble` and `Adl.Nat.blt`, using the exact six B6 files.
@@ -72,7 +75,7 @@ The tests independently check both signatures and all six equations, the
 structured declaration names and kinds, empty footprints, eleven ground cases,
 reader acceptance, and printer round trip. Wrong prefixes, reordered imports,
 and a false reflexivity claim are rejected. This test-only preparation emits
-no stable PIF file, public generator, CLI mode, or repository-input route.
+no Nat-only stable PIF file, CLI mode, or repository-input route.
 The public order candidate is separately checked against independent types for
 all eighteen declarations, all twenty-seven Nat and signed Int grounds, empty
 footprints, and three false universal equations that the kernel must reject.
@@ -86,6 +89,7 @@ cargo run -q -p adl-prelude -- --nat ../../specs/data/pif/prelude.pif ../../spec
 cargo run -q -p adl-prelude -- --int ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif > ../../specs/data/pif/adl-int.pif
 cargo run -q -p adl-prelude -- --int-additive ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif ../../specs/data/pif/adl-int.pif > ../../specs/data/pif/adl-int-additive.pif
 cargo run -q -p adl-prelude -- --int-multiplicative ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif ../../specs/data/pif/adl-int.pif ../../specs/data/pif/adl-int-additive.pif > ../../specs/data/pif/adl-int-multiplicative.pif
+cargo run -q -p adl-prelude -- --order ../../specs/data/pif/prelude.pif ../../specs/data/pif/adl-core.pif ../../specs/data/pif/adl-nat.pif ../../specs/data/pif/adl-int.pif ../../specs/data/pif/adl-int-additive.pif ../../specs/data/pif/adl-int-multiplicative.pif > ../../specs/data/pif/adl-order.pif
 ```
 
 The full ADL core helper list remains pending; the constructor equations do not

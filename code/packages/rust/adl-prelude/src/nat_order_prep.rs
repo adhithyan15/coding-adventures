@@ -76,6 +76,16 @@ fn files_b6() -> Vec<Vec<u8>> {
     files
 }
 
+fn files_b7() -> Vec<Vec<u8>> {
+    let mut files = files_b6();
+    let prefix: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    let generated = generate_order(&prefix).unwrap();
+    let fixture = include_bytes!("../../../../specs/data/pif/adl-order.pif");
+    assert_eq!(generated.as_bytes(), fixture);
+    files.push(fixture.to_vec());
+    files
+}
+
 fn load_chain(files: &[Vec<u8>]) -> lean_kernel::pif::ReadReport {
     let digests: Vec<_> = files.iter().map(|file| sha256_hex(file)).collect();
     let mut report = read(Environment::new(), &files[0], &GateInputs::default()).unwrap();
@@ -528,15 +538,13 @@ fn rejects_private_wrong_arity_reordered_imports_and_false_reflexivity() {
 
 #[test]
 fn public_order_candidate_has_exact_kat_inventory_and_reader_roundtrip() {
-    let mut files = files_b6();
-    let prefix: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
-    let candidate = generate_order(&prefix).unwrap();
+    let files = files_b7();
+    let candidate = files.last().unwrap().as_slice();
     assert_eq!(candidate.len(), 5239);
     assert_eq!(
-        sha256_hex(candidate.as_bytes()),
+        sha256_hex(candidate),
         "1e9dd8c75c5e600eb70fe29dbf9f22dcbf0444efee56db1c0feec2073abfd180"
     );
-    files.push(candidate.into_bytes());
     let report = load_chain(&files);
     assert_eq!(report.profile, ("native".into(), "adl-order 0.1".into()));
     let expected_names = [
@@ -585,9 +593,7 @@ fn public_order_candidate_has_exact_kat_inventory_and_reader_roundtrip() {
 
 #[test]
 fn all_eighteen_order_types_are_independent_and_axiom_free() {
-    let mut files = files_b6();
-    let prefix: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
-    files.push(generate_order(&prefix).unwrap().into_bytes());
+    let files = files_b7();
     let candidate = files.last().unwrap();
     assert_eq!(
         candidate.len(),
@@ -718,9 +724,7 @@ fn all_eighteen_order_types_are_independent_and_axiom_free() {
 
 #[test]
 fn all_twenty_seven_nat_and_signed_grounds_check_against_b7() {
-    let mut files = files_b6();
-    let prefix: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
-    files.push(generate_order(&prefix).unwrap().into_bytes());
+    let files = files_b7();
     let report = load_chain(&files);
     let imports = check_imports(&files);
     let mut writer = Writer::new("native", "adl-order-ground-checks 0.1").unwrap();
@@ -1000,9 +1004,7 @@ fn public_order_prefix_preflight_precedes_hashing_and_checks_import_order() {
 
 #[test]
 fn kernel_refuses_all_three_forged_order_equations_as_type_mismatch() {
-    let mut files = files_b6();
-    let prefix: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
-    files.push(generate_order(&prefix).unwrap().into_bytes());
+    let files = files_b7();
     for case in [
         FalseEquation::NatBltReflexive,
         FalseEquation::IntLePositiveNegative,
