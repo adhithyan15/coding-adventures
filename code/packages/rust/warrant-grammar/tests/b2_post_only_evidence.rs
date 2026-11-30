@@ -19,17 +19,19 @@ mod runner;
 
 use coding_adventures_test_bootstrap::Verdict;
 use harness::Fault;
-use runner::{number, object_with_string, objects_in_array, run_suite, state_role};
+use runner::{number, object_with_string, objects_in_array, run_suite, state_role, FixturePackage};
 
 #[test]
 fn post_only_writer_keeps_roled_and_unroled_post_failures() {
     let run = run_suite(
-        "b2_post_only",
-        "b2_post_only_subject",
-        "b2_post_only",
-        include_str!("fixtures/b2_post_only.warrant"),
-        include_str!("fixtures/b2_post_only.bindings"),
-        include_bytes!("support/b2_post_only_subject.rs"),
+        FixturePackage::new(
+            "b2_post_only",
+            "b2_post_only_subject",
+            "b2_post_only",
+            include_str!("fixtures/b2_post_only.warrant"),
+            include_str!("fixtures/b2_post_only.bindings"),
+            include_bytes!("support/b2_post_only_subject.rs"),
+        ),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,

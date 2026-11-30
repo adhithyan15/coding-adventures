@@ -10,6 +10,8 @@ pub struct State {
     pub code: u8,
 }
 
+pub type AdvanceResult = (u8, State);
+
 pub fn start(config: u8) -> State {
     START_CALLS.fetch_add(1, Ordering::Relaxed);
     State {
@@ -18,7 +20,7 @@ pub fn start(config: u8) -> State {
     }
 }
 
-pub fn advance(state: State, mode: bool) -> (u8, State) {
+pub fn advance(state: State, mode: bool) -> AdvanceResult {
     ADVANCE_CALLS.fetch_add(1, Ordering::Relaxed);
     (
         0,

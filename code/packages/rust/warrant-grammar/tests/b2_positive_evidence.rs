@@ -2,7 +2,7 @@
 
 #[allow(dead_code, unused_variables, unused_parens, unused_mut, clippy::all)]
 mod harness {
-    pub mod b2_positive_subject {
+    pub mod b2_positive {
         include!("support/b2_positive_subject.rs");
     }
     include!("generated/b2_positive_evidence.rs");
@@ -19,7 +19,7 @@ mod runner;
 
 use harness::Fault;
 use runner::{
-    number, object_with_string, objects_in_array, operation_observation, run_suite, state_role,
+    number, object_with_string, objects_in_array, operation_observation, state_role, FixturePackage,
 };
 
 #[test]
@@ -27,13 +27,33 @@ fn positive_writer_reconciles_overlap_and_b2_role_records() {
     let spec = include_str!("fixtures/b2_positive.warrant");
     let bindings = include_str!("fixtures/b2_positive.bindings");
     let subject = include_bytes!("support/b2_positive_subject.rs");
-    let run = run_suite(
+    let run = runner::run_suite(
+        FixturePackage::new(
         "b2_positive",
-        "b2_positive_subject",
         "b2_positive",
+        "b2_positive_consumer_valid",
         spec,
         bindings,
         subject,
+        )
+        .with_proof_rows(&[
+            (
+                "start",
+                "start",
+                "parse refused at 3:11: Expected ';' after expression, found LBrace (line: `State {`)",
+            ),
+            (
+                "advance",
+                "advance",
+                "parse refused at 4:10: Expected RParen, found Comma (line: `0,`)",
+            ),
+            (
+                "marker",
+                "marker",
+                "parse refused at 3:11: Expected ';' after expression, found LBrace (line: `State {`)",
+            ),
+        ])
+        .with_capability_module(include_bytes!("fixtures/b2_positive_capabilities.rs")),
         harness::set_fixture_source_digest,
         || harness::build_suite(Fault::None),
         harness::write_manifest_for,
@@ -47,11 +67,43 @@ fn positive_writer_reconciles_overlap_and_b2_role_records() {
     assert!(!run.summary.bailed);
     assert_eq!(run.summary.passed, run.outcomes.len());
     assert_eq!(
+        run.package_dir.file_name().and_then(|name| name.to_str()),
+        Some("b2_positive")
+    );
+    let profile = std::fs::read_to_string(run.package_dir.join("assurance-profile.json"))
+        .expect("fixture profile is complete");
+    assert!(profile.contains("\"name\": \"b2-positive\""));
+    assert!(profile.contains("\"407\": {\"applicability\":\"applicable\""));
+    let proofs = std::fs::read_to_string(run.package_dir.join("evidence/proof-manifest.json"))
+        .expect("fixture proof context is complete");
+    assert_eq!(proofs.matches("\"verdict\":\"not-live\"").count(), 3);
+    assert_eq!(proofs.matches("\"kind\":\"source-equivalence\"").count(), 3);
+    assert!(!proofs.contains("steps-bound"));
+    assert!(!proofs.contains("constant-time"));
+    assert!(proofs.contains("isolated export attempt: parse refused at 4:10: Expected RParen, found Comma (line: `0,`);"));
+    assert!(proofs.contains("no source-to-Warrant equivalence proof is claimed"));
+    assert_eq!(
         std::fs::read(run.package_dir.join("src/lib.rs")).expect("retained source"),
         subject
     );
+    assert_eq!(
+        std::fs::read(run.package_dir.join("src/capabilities.rs"))
+            .expect("generated capability source"),
+        include_bytes!("fixtures/b2_positive_capabilities.rs")
+    );
 
     let tests = objects_in_array(&run.manifest, "tests");
+    for claim in [
+        "start_initializes_live",
+        "advance_keeps_zero_tag",
+        "marker_initializes_live",
+    ] {
+        for kind in ["exhaustive", "property", "fuzz"] {
+            let id = format!("warrant/b2_positive/{kind}/{claim}");
+            let row = object_with_string(&tests, "id", &id);
+            assert!(row.contains("\"verdict\": \"pass\""), "{row}");
+        }
+    }
     let init = object_with_string(&tests, "id", "warrant/b2_positive/example/start_honest");
     let init_role = state_role(init, "start").expect("selected initializer observation");
     assert!(init_role.contains("\"role\": \"init\""), "{init_role}");
