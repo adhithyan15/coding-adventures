@@ -300,6 +300,157 @@ class CargoConfigBoundary(unittest.TestCase):
                     runtime_libdir,
                 )
 
+    @unittest.skipIf(os.name == "nt", "Linux rustc path facts are POSIX-only")
+    def test_linux_rustc_path_facts_are_strict_and_ordered(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            sysroot = root / "toolchain"
+            target_lib = sysroot / "lib" / "rustlib" / "x86_64-unknown-linux-gnu" / "lib"
+            target_lib.mkdir(parents=True)
+            facts = (
+                f"{sysroot}\n{target_lib}\n".encode(),
+                f"{sysroot}\r\n{target_lib}\r\n".encode(),
+            )
+            for raw in facts:
+                with self.subTest(raw=raw[-2:]):
+                    parsed_root, parsed_target, parsed_sysroot_lib = (
+                        d174._parse_linux_rustc_paths(raw, "x86_64-unknown-linux-gnu")
+                    )
+                    self.assertEqual(parsed_root, sysroot)
+                    self.assertEqual(parsed_target, target_lib)
+                    self.assertEqual(parsed_sysroot_lib, sysroot / "lib")
+
+            bad_outputs = (
+                b"",
+                f"{sysroot}\n".encode(),
+                f"{target_lib}\n{sysroot}\n".encode(),
+                f"{sysroot}\n{sysroot / 'lib' / 'rustlib' / 'other-host' / 'lib'}\n".encode(),
+                f"{sysroot}\n{target_lib}\nextra\n".encode(),
+                f"{sysroot}\n{target_lib}\n\n".encode(),
+                f"{sysroot}/../toolchain\n{target_lib}\n".encode(),
+                f"{sysroot}//lib\n{target_lib}\n".encode(),
+                f"{sysroot}/./lib\n{target_lib}\n".encode(),
+                f"{sysroot}/\n{target_lib}\n".encode(),
+                f"{sysroot}\n{target_lib}\n".encode()[:-1] + b"\rX",
+                b"/bad/\xff\n/bad\n",
+            )
+            for raw in bad_outputs:
+                with self.subTest(raw=raw), self.assertRaises(d174.GateError):
+                    d174._parse_linux_rustc_paths(raw, "x86_64-unknown-linux-gnu")
+
+            alias = root / "toolchain-alias"
+            alias.symlink_to(sysroot, target_is_directory=True)
+            with self.assertRaisesRegex(d174.GateError, "link or reparse"):
+                d174._parse_linux_rustc_paths(
+                    f"{alias}\n{target_lib}\n".encode(),
+                    "x86_64-unknown-linux-gnu",
+                )
+
+    @unittest.skipUnless(sys.platform == "linux", "combined rustc path query is Linux-only")
+    def test_host_facts_uses_one_bounded_combined_linux_path_query(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            rustc = root / "rustc"
+            cargo = root / "cargo"
+            rustc.write_text("tool placeholder\n")
+            cargo.write_text("tool placeholder\n")
+            sysroot = root / "toolchain"
+            target_lib = sysroot / "lib" / "rustlib" / "x86_64-unknown-linux-gnu" / "lib"
+            target_lib.mkdir(parents=True)
+            outputs = [
+                b"rustc 1.100.0\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\n",
+                b"cargo 1.100.0\n",
+                f"{sysroot}\n{target_lib}\n".encode(),
+            ]
+            calls = []
+
+            def run_guarded(argv, **kwargs):
+                calls.append((list(argv), kwargs))
+                return 0, outputs[len(calls) - 1], b"", None, False, False, True
+
+            with mock.patch.object(
+                d174.shutil, "which", side_effect=[str(rustc), str(cargo)]
+            ):
+                facts = d174._host_facts(
+                    {"PATH": str(root)},
+                    {},
+                    deadline=d174.time.monotonic() + 60,
+                    run_guarded=run_guarded,
+                )
+            self.assertEqual(len(calls), 3)
+            argv = calls[2][0]
+            self.assertEqual(
+                argv[1:],
+                [
+                    "--print",
+                    "sysroot",
+                    "--print",
+                    "target-libdir",
+                    "--target",
+                    "x86_64-unknown-linux-gnu",
+                ],
+            )
+            self.assertLessEqual(calls[2][1]["max_bytes"], 64 * 1024)
+            self.assertEqual(facts["sysroot"], str(sysroot))
+            self.assertEqual(facts["sysroot_libdir"], str(sysroot / "lib"))
+
+    @unittest.skipIf(os.name == "nt", "Linux rustc path facts are POSIX-only")
+    def test_linux_rustup_sysroot_lib_is_one_exact_optional_loader_addition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            target = root / "target"
+            deps = target / "debug" / "deps"
+            deps.mkdir(parents=True)
+            sysroot = root / "rust"
+            sysroot_lib = sysroot / "lib"
+            runtime = sysroot_lib / "rustlib" / "host" / "lib"
+            runtime.mkdir(parents=True)
+            sibling = root / "sibling"
+            sibling.mkdir()
+            child = sysroot_lib / "child"
+            child.mkdir()
+            baseline = {"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/usr/lib"}
+
+            def validate(ld: str, *, path: str = "/usr/bin") -> None:
+                d174._validate_runner_environment(
+                    baseline,
+                    {"PATH": path, "LD_LIBRARY_PATH": ld},
+                    target,
+                    runtime,
+                    sysroot_lib,
+                )
+
+            validate(f"{deps}{os.pathsep}{runtime}{os.pathsep}{sysroot_lib}{os.pathsep}/usr/lib")
+            validate(f"{deps}{os.pathsep}{runtime}{os.pathsep}/usr/lib")
+            rejects = (
+                f"{sysroot_lib}{os.pathsep}{sysroot_lib}{os.pathsep}/usr/lib",
+                f"{sibling}{os.pathsep}/usr/lib",
+                f"{child}{os.pathsep}/usr/lib",
+                f"{sysroot_lib}/.{os.pathsep}/usr/lib",
+                f"{sysroot_lib}/{os.pathsep}/usr/lib",
+            )
+            for ld in rejects:
+                with self.subTest(ld=ld), self.assertRaises(d174.GateError):
+                    validate(ld)
+            with self.assertRaises(d174.GateError):
+                validate(f"{sysroot_lib}{os.pathsep}/usr/lib", path=f"{sysroot_lib}:/usr/bin")
+            with self.assertRaises(d174.GateError):
+                d174._validate_runner_environment(
+                    {"DYLD_LIBRARY_PATH": "/usr/lib"},
+                    {"DYLD_LIBRARY_PATH": f"{sysroot_lib}:/usr/lib"},
+                    target,
+                    runtime,
+                    sysroot_lib,
+                )
+            with self.assertRaisesRegex(d174.GateError, "changed an approved"):
+                d174._validate_runner_environment(
+                    {"LD_LIBRARY_PATH": f"/usr/lib{os.pathsep}/opt/lib"},
+                    {"LD_LIBRARY_PATH": f"/opt/lib{os.pathsep}/usr/lib"},
+                    target,
+                    runtime,
+                    sysroot_lib,
+                )
+
 
 class ArtifactAndInputIdentity(unittest.TestCase):
     def test_runner_sizes_must_be_exact_json_integers(self):

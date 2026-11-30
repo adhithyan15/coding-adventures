@@ -553,22 +553,41 @@ def _host_facts(
     if cargo is None:
         raise GateError("cannot resolve Cargo")
     cargo_stdout, _cargo_stderr = query([cargo, "--version"], "cargo --version")
-    runtime_stdout, _runtime_stderr = query(
-        [rustc_path, "--print", "target-libdir", "--target", host],
-        "rustc target-libdir query",
-    )
-    runtime_libdir_text = runtime_stdout.decode("utf-8", "strict").strip()
-    if not runtime_libdir_text:
-        raise GateError("rustc reported an empty native runtime library directory")
-    runtime_libdir = pathlib.Path(runtime_libdir_text)
-    if not runtime_libdir.is_absolute():
-        raise GateError("rustc native runtime library directory is not absolute")
-    _check_path(runtime_libdir, expect="dir")
+    sysroot: pathlib.Path | None = None
+    sysroot_libdir: pathlib.Path | None = None
+    if sys.platform == "linux":
+        paths_stdout, _paths_stderr = query(
+            [
+                rustc_path,
+                "--print",
+                "sysroot",
+                "--print",
+                "target-libdir",
+                "--target",
+                host,
+            ],
+            "rustc sysroot and target-libdir query",
+        )
+        sysroot, runtime_libdir, sysroot_libdir = _parse_linux_rustc_paths(
+            paths_stdout, host
+        )
+    else:
+        runtime_stdout, _runtime_stderr = query(
+            [rustc_path, "--print", "target-libdir", "--target", host],
+            "rustc target-libdir query",
+        )
+        runtime_libdir_text = runtime_stdout.decode("utf-8", "strict").strip()
+        if not runtime_libdir_text:
+            raise GateError("rustc reported an empty native runtime library directory")
+        runtime_libdir = pathlib.Path(runtime_libdir_text)
+        if not runtime_libdir.is_absolute():
+            raise GateError("rustc native runtime library directory is not absolute")
+        _check_path(runtime_libdir, expect="dir")
     if sys.platform == "linux" and "linux" not in host:
         raise GateError(f"active rustc host {host!r} is not native Linux")
     if os.name == "nt" and "windows" not in host:
         raise GateError(f"active rustc host {host!r} is not native Windows")
-    return {
+    facts = {
         "cargo": cargo,
         "cargo_version": cargo_stdout.decode("utf-8", "replace").strip(),
         "host": host,
@@ -576,6 +595,67 @@ def _host_facts(
         "rustc": rustc_path,
         "rustc_version": rustc_stdout.decode("utf-8", "replace").splitlines()[0],
     }
+    if sysroot is not None and sysroot_libdir is not None:
+        facts["sysroot"] = str(sysroot)
+        facts["sysroot_libdir"] = str(sysroot_libdir)
+    return facts
+
+
+def _parse_linux_rustc_paths(
+    raw: bytes,
+    host: str,
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    """Parse rustc's ordered sysroot/target-libdir facts without path rewriting."""
+    lines = raw.split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    if len(lines) != 2:
+        raise GateError("rustc sysroot query must return exactly two path lines")
+
+    spellings: list[str] = []
+    for line in lines:
+        if line.endswith(b"\r"):
+            line = line[:-1]
+        if not line or b"\r" in line:
+            raise GateError("rustc sysroot query contains an empty or malformed path line")
+        try:
+            spelling = line.decode("utf-8", "strict")
+        except UnicodeDecodeError as exc:
+            raise GateError("rustc sysroot query path is not UTF-8") from exc
+        if "\x00" in spelling or not spelling.startswith("/"):
+            raise GateError("rustc sysroot query path is not absolute")
+        components = spelling[1:].split("/")
+        if any(component in {"", ".", ".."} for component in components):
+            raise GateError("rustc sysroot query path spelling is not canonical")
+        path = pathlib.Path(spelling)
+        if str(path) != spelling or not path.is_absolute():
+            raise GateError("rustc sysroot query path spelling would be normalized")
+        try:
+            _check_path(path, expect="dir")
+            resolved = path.resolve(strict=True)
+        except OSError as exc:
+            raise GateError(f"rustc sysroot query path is unavailable: {exc}") from exc
+        if str(resolved) != spelling:
+            raise GateError("rustc sysroot query path does not name its canonical directory")
+        spellings.append(spelling)
+
+    sysroot = pathlib.Path(spellings[0])
+    expected_libdir = sysroot / "lib" / "rustlib" / host / "lib"
+    if str(expected_libdir) != spellings[1]:
+        raise GateError("rustc target-libdir does not match the queried sysroot and host")
+    runtime_libdir = pathlib.Path(spellings[1])
+    sysroot_libdir = sysroot / "lib"
+    if str(sysroot_libdir) != f"{spellings[0]}/lib":
+        raise GateError("derived rustc sysroot lib path would be normalized")
+    try:
+        _check_path(sysroot_libdir, expect="dir")
+        sysroot_lib_canonical = sysroot_libdir.resolve(strict=True)
+        _check_path(runtime_libdir, expect="dir")
+    except OSError as exc:
+        raise GateError(f"rustc sysroot library directory is unavailable: {exc}") from exc
+    if str(sysroot_lib_canonical) != str(sysroot_libdir):
+        raise GateError("derived rustc sysroot lib path is not canonical")
+    return sysroot, runtime_libdir, sysroot_libdir
 
 
 def _json_depth(raw: bytes) -> int:
@@ -2095,6 +2175,7 @@ def _validate_ready(
     env_snapshot: Mapping[str, str],
     target_dir: pathlib.Path,
     runtime_libdir: pathlib.Path,
+    sysroot_libdir: pathlib.Path | None,
     artifact_size: int,
     artifact_sha256: str,
 ) -> None:
@@ -2120,7 +2201,9 @@ def _validate_ready(
         for key, item in actual_env.items()
     ):
         raise GateError("positive runner environment is not a string map")
-    _validate_runner_environment(env_snapshot, actual_env, target_dir, runtime_libdir)
+    _validate_runner_environment(
+        env_snapshot, actual_env, target_dir, runtime_libdir, sysroot_libdir
+    )
     runner_started = value.get("runner_started_monotonic")
     if (
         isinstance(runner_started, bool)
@@ -2136,6 +2219,7 @@ def _validate_runner_environment(
     actual: Mapping[str, str],
     target_dir: pathlib.Path,
     runtime_libdir: pathlib.Path | None = None,
+    sysroot_libdir: pathlib.Path | None = None,
 ) -> None:
     """Allow target-local and exact pinned-toolchain loader additions from Cargo."""
     def normalized_map(values: Mapping[str, str]) -> dict[str, tuple[str, str]]:
@@ -2179,6 +2263,7 @@ def _validate_runner_environment(
                 unmatched.append(item)
         if cursor != len(original_parts):
             raise GateError("Cargo changed an approved runner search path")
+        accepted_sysroot_entries = 0
         for item in unmatched:
             candidate = pathlib.Path(item)
             try:
@@ -2192,7 +2277,28 @@ def _validate_runner_environment(
                     and resolved == runtime_libdir.resolve(strict=True)
                     and (normalized != "path" or os.name == "nt")
                 )
-                if not target_match and not runtime_match:
+                sysroot_match = False
+                if (
+                    sys.platform == "linux"
+                    and normalized == "ld_library_path"
+                    and sysroot_libdir is not None
+                ):
+                    # This is a single exact Rustup path exception on native
+                    # Linux. Keep the producer spelling exact before checking
+                    # its canonical identity; aliases must not inherit the pin.
+                    expected_sysroot_libdir = str(sysroot_libdir)
+                    if item == expected_sysroot_libdir:
+                        if resolved != sysroot_libdir.resolve(strict=True):
+                            raise GateError(
+                                "Cargo sysroot library path changed identity"
+                            )
+                        sysroot_match = True
+                        accepted_sysroot_entries += 1
+                        if accepted_sysroot_entries > 1:
+                            raise GateError(
+                                "Cargo repeated the pinned sysroot library path"
+                            )
+                if not target_match and not runtime_match and not sysroot_match:
                     raise GateError(
                         f"Cargo added a runner search path outside the target tree and "
                         f"pinned toolchain ({normalized})"
@@ -2734,6 +2840,11 @@ def _supervise_locked(
             env_snapshot=runner_env,
             target_dir=target_dir,
             runtime_libdir=pathlib.Path(facts["runtime_libdir"]),
+            sysroot_libdir=(
+                pathlib.Path(facts["sysroot_libdir"])
+                if "sysroot_libdir" in facts
+                else None
+            ),
             artifact_size=metadata["artifact"]["size"],
             artifact_sha256=metadata["artifact"]["sha256"],
         )
@@ -2927,6 +3038,9 @@ def _supervise_locked(
                 "source_sha256": source_sha,
                 "target_dir": str(target_dir.resolve(strict=True)),
             }
+            if "sysroot" in facts and "sysroot_libdir" in facts:
+                pins["rustc_sysroot"] = facts["sysroot"]
+                pins["rustc_sysroot_libdir"] = facts["sysroot_libdir"]
             pin_bytes = (json.dumps(pins, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
             _write_diagnostic_handoff_bytes(private_dir, "pins.json", pin_bytes)
             if time.monotonic() >= deadline:
@@ -3150,6 +3264,9 @@ def _supervise_locked(
                 "target_dir": str(target_dir.resolve(strict=True)),
                 "not_a_receipt": True,
             }
+            if "sysroot" in facts and "sysroot_libdir" in facts:
+                summary["rustc_sysroot"] = facts["sysroot"]
+                summary["rustc_sysroot_libdir"] = facts["sysroot_libdir"]
             diagnostic_retain_attempted = True
             _retain_diagnostic_bundle(diagnostic, private_dir, summary=summary, deadline=deadline)
             diagnostic_holder.append(diagnostic)
