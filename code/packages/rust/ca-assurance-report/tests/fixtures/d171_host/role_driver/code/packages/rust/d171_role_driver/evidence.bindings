@@ -1,0 +1,14 @@
+package d171_role_driver
+revision 0.1.0
+spec code/specs/d171_role_driver.warrant
+output code/packages/rust/d171_role_driver/tests/generated/d171_role_driver_evidence.rs
+seed 0x4430_3035_4232_4452
+property_cases 32
+fuzz_iterations 32
+negctl_fuzz_iterations 32
+exhaustive_budget 400000
+struct State path=d171_role_driver::State fields=live:bool
+op start export=start ret=State faults=record-change state_role=init role_inv=valid init_example=start_honest
+op digest_chunks driver faults=drop-last-chunk,reorder-chunks,duplicate-last-chunk,early-finish,reset-per-step
+driver digest_chunks state=Digest new=new() drive=chunks step=update(mut,elem:bytes) finish=sum1(ref)->bytes result=finish
+op sum1 export=sum1 args=bytes faults=flip-result-bit,drop-last-result-byte
