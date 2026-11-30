@@ -954,6 +954,10 @@ inherited child variables except for the fixed allowlist, captures stdout/TAP
 and stderr separately, and forwards the child's exact exit status. It never
 starts Cargo or uses shell interpolation. Cross-target builds, unapproved
 runners/wrappers, and ambiguous executable selection are refused.
+The D174 supervisor and Cargo runner require Python 3.11 or newer for its
+standard-library TOML input parser; they fail before Cargo starts on older
+interpreters. This does not change the existing generic `warrant_negctl.py`
+callers.
 
 The test runner pauses before launching the positive child until the
 orchestrator has parsed and accepted its matching `compiler-artifact` record and
