@@ -1,17 +1,16 @@
 # ADL-004a.5d: complete multiplicative layer publication contract
 
 **Status:** implementation contract for the complete multiplicative layer. This document does not
-publish an implementation, fixture, allow-list entry, pin, or signature. It follows the additive layer and equations in [VER33](VER33-warrant-algorithm-definition-language.md)
-§5.2, §5.4, §5.5, and §5.10, plus the complete-prefix import rules in
+publish an implementation, fixture, allow-list entry, pin, or signature. It follows the additive
+layer and equations in [VER33](VER33-warrant-algorithm-definition-language.md) §5.2, §5.4, §5.5,
+and §5.10, plus the complete-prefix import rules in
 [VER32](VER32-proof-interchange-format.md) §3.7.
 
-## 1. Scope and order
+## 1. Scope, prefix, and declaration order
 
-The layer defines `Adl.Nat.mul` and `Adl.Int.mul` in one complete physical file. The Nat definition
-is an internal helper used by the signed definition. There is no Nat-only physical file or
-partial multiplicative artifact.
-
-The exact B5 prefix is five caller-owned byte buffers, in this order:
+The layer defines `Adl.Nat.mul` as an internal helper and `Adl.Int.mul` as the signed multiplication
+operation. There is no Nat-only physical file or partial multiplicative artifact. The exact B5
+prefix is five caller-owned byte buffers, in this order:
 
 1. `prelude.pif`
 2. `adl-core.pif`
@@ -23,24 +22,46 @@ Their reviewed fixture digests are respectively `f8df112e5288c86e813d3794b65d3d5
 `e8188bf0336ab191f1f6cdbe670aa471be55630760fd13d6625a928613b295dd`,
 `f7cdf84c6aade7723e66d017d7ed32efb7fd0481619b02d8a030aad8f8be8520`,
 `683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac`, and
-`2c49e1c1387167ade71a6ec9a6cc86db38e42124f7ffb0d46da6ef2be52b36ee`. Preserve all five bytes.
+`2c49e1c1387167ade71a6ec9a6cc86db38e42124f7ffb0d46da6ef2be52b36ee`. Preserve all five files
+byte-for-byte.
 
-The output is exactly one B6 file importing those five digests in order. No proof-side file is part
-of B5 or B6. The new file contains exactly these eight declarations in this order: definitions
-`Adl.Nat.mul`, `Adl.Int.mul`; theorems `Adl.Nat.mul_zero`, `Adl.Nat.mul_succ`,
-`Adl.Int.mul_ofNat_ofNat`, `Adl.Int.mul_ofNat_negSucc`, `Adl.Int.mul_negSucc_ofNat`, and
-`Adl.Int.mul_negSucc_negSucc`. Names are compared as complete structured names: `Adl.Nat.mul`
-and `Adl.Int.mul` are distinct even though both end in `mul`. The file contains no goals.
+Append exactly one physical file to this prefix, forming the six-file B6 chain. Its eight
+candidate declarations, in physical order and with their required kinds, are:
+
+1. definition `Adl.Nat.mul`
+2. theorem `Adl.Nat.mul_zero`
+3. theorem `Adl.Nat.mul_succ`
+4. definition `Adl.Int.mul`
+5. theorem `Adl.Int.mul_ofNat_ofNat`
+6. theorem `Adl.Int.mul_ofNat_negSucc`
+7. theorem `Adl.Int.mul_negSucc_ofNat`
+8. theorem `Adl.Int.mul_negSucc_negSucc`
+
+The new file imports exactly the five B5 digests in order and contains no goals. Names are compared
+as full structured names: `Adl.Nat.mul` and `Adl.Int.mul` are different declarations despite their
+shared last component `mul`. No proof-side file is part of B5 or B6.
 
 ## 2. Complete in-memory producer (Stage A)
 
-After the complete additive prefix has landed on main, expose one producer
-`generate_int_multiplicative(prefix)` that accepts the five exact B5 byte buffers and returns the
-complete canonical PIF text. The function is a local preparation seam until all Stage A checks
-below pass. It must not write or commit a partial or stable PIF artifact, add a CLI mode, register
-a fixture route, or create pins/signatures.
+After this contract is reviewed, local preparation may run against the exact reviewed B5 candidate
+bytes, even before the additive file lands on main. Publish Stage A only after the complete
+additive prefix is on main and the checks are repeated against its exact five files.
 
-Validate prefix shape before hashing any buffer. Preserve this public error precedence:
+The sole new public Rust producer signature is:
+
+```rust
+pub fn generate_int_multiplicative(
+    prefix: &[&[u8]],
+) -> Result<String, LayerInputError>
+```
+
+It returns the complete canonical B6 text in memory. Add no other public helper or dependency;
+preserve the existing Int and additive APIs/ABIs, use the existing PIF writer and SHA-256 path, and
+keep the kernel as a dev/test dependency only. Stage A does not write or commit a stable fixture,
+add a CLI mode, register a fixture route, or create pins/signatures.
+
+Validate every arity and buffer-shape condition before constructing the writer or hashing any
+buffer. Preserve this public error precedence:
 
 1. zero buffers: `MissingBasePrefix`;
 2. more than the reader's 64-import cap: `TooManyImports`;
@@ -48,11 +69,12 @@ Validate prefix shape before hashing any buffer. Preserve this public error prec
 4. otherwise, a count other than five: `WrongMultiplicativePrefixLength { count, expected: 5 }`;
 5. only a valid five-buffer shape is hashed and emitted.
 
-Tests cover the precedence at each boundary, including 65 buffers with an empty member and both
-four- and six-buffer prefixes with an empty member. Five nonempty opaque buffers are a positive shape case;
-the producer hashes bytes and does not claim to parse or validate arbitrary preceding files. A
-separate reader control supplies a real B5 prefix in the wrong order and requires
-`ImportMismatch` against the canonical preceding environment.
+Tests cover 65 buffers with an empty member (`TooManyImports`), four and six buffers each with an
+empty member (`EmptyPrefixFile`), four and six nonempty buffers (`WrongMultiplicativePrefixLength`),
+and a positive five-buffer opaque-byte case. The API hashes the caller's buffers and does not claim
+to parse, recognize, or authenticate B5 membership. A separate reader control supplies the real
+B5 files in the wrong order and requires `ImportMismatch` against the canonical preceding
+environment.
 
 ## 3. Definitions and mandatory equations
 
@@ -69,56 +91,77 @@ Adl.Int.mul (N m) (P n) = Adl.Int.neg (P (M (S m) n))
 Adl.Int.mul (N m) (N n) = P (M (S m) (S n))
 ```
 
-The Nat recursion is on its second operand and fixes the first operand in the step. Both
-definitions use the structural kernel recursors specified by VER33 §5.5. The signed recursion
-follows the four `Int.ofNat`/`Int.negSucc` cases. Mixed signs use the already defined
-`Adl.Int.neg`; two negative operands produce a positive Nat product. Source-level `Nat * Nat`
+Universally quantify every displayed Nat variable over `Nat`; the first two equations are at
+result type `Nat`, and the four signed equations are at result type `Int`. The Nat recursion is on
+its second operand and fixes the first operand in the step. Both
+definitions use structural kernel recursors as specified by VER33 §5.5. The signed recursion
+follows the four `Int.ofNat`/`Int.negSucc` cases; mixed signs use the already defined
+`Adl.Int.neg`, while two negative operands produce a positive Nat product. Source-level `Nat * Nat`
 continues to widen both operands to `Int` and returns `Int`; `Adl.Nat.mul` is only the internal
 helper for `Adl.Int.mul`.
 
 ## 4. Independent kernel acceptance (Stage A)
 
-Build each of the six expected universal equation types independently from the producer's term
-builder, using a separate writer and the complete B6 environment. Load the generated file with the
-real PIF reader, assert the exact eight-name inventory and declaration kinds above, and require an
-empty transitive axiom footprint for every equation theorem. Also require the printer/reader
-round-trip and that the generated file introduces no goals or axioms.
+Load the generated candidate with the real PIF reader. Assert its exact eight-declaration physical
+inventory from §1, kinds, order, absence of goals, and an empty transitive axiom footprint for all
+eight candidate declarations. Require printer/reader round-trip. The candidate-inventory check and
+the expected-probe check are separate: the former checks two definitions and six equation
+theorems; the latter checks eight distinct theorem probes.
 
-Use eight distinct accepted probes with full qualified names, and assert the actual decoded file
-contains exactly those eight unique full-name records. The separate expected-type proof
-file imports all six files in `[prelude, core, Nat, Int, additive, multiplicative]` order and uses
-only the six real equation theorem constants as evidence; it must not reuse the five-file prefix
-or derive expected propositions with production helpers.
+Build all eight probe declarations independently of the producer's term builder, in a separate
+writer over the complete B6 environment. For `Checks.Nat.mul_function_type`, independently build
+`Nat → Nat → Nat` and prove equality of that type to the actual constant's inferred type using
+`Eq.refl` at the actual `Adl.Nat.mul` constant. Do the same for
+`Checks.Int.mul_function_type` and `Adl.Int.mul : Int → Int → Int`. Build the other six expected
+universal equation types independently, and use only the corresponding actual equation theorem
+constants as their proof values. The probe file imports all six files in `[prelude, core, Nat, Int,
+additive, multiplicative]` order. It never reuses the five-file prefix as its imports or derives
+expected propositions with production helpers.
+
+The eight probe theorem names are full, unique names: `Checks.Nat.mul_function_type`,
+`Checks.Int.mul_function_type`, `Checks.Nat.mul_zero`, `Checks.Nat.mul_succ`,
+`Checks.Int.mul_ofNat_ofNat`, `Checks.Int.mul_ofNat_negSucc`, `Checks.Int.mul_negSucc_ofNat`, and
+`Checks.Int.mul_negSucc_negSucc`. Require exactly these eight accepted probe records, each a
+theorem; do not identify probes by their final name component. Stage A also pins the generated
+canonical text to the B6 byte KAT specified in §5, before any artifact is committed.
 
 Ground checks cover `1 * 0 = 0`, `0 * (-3) = 0`, negative zero, `(-2) * (-3) = 6`, and both
-mixed-sign directions. Include well-typed but false Nat and Int constructor-equation propositions
-with their original reflexivity evidence; the reader must return `PifError::Kernel(KernelError::TypeMismatch { .. })`. A parse error,
-malformed shape, import error, or other kernel failure does not satisfy this control.
+mixed-sign directions. Include separately well-typed but false Nat and Int constructor-equation
+propositions with their reflexivity evidence unchanged; the reader must return exactly
+`PifError::Kernel(KernelError::TypeMismatch { .. })`. A parse error, malformed shape, import error,
+or any other kernel failure does not satisfy either negative control.
 
 ## 5. Fixture and CLI publication (Stage B)
 
-Only after Stage A is reviewed, commit the single 175-line, 3,487-byte fixture
-`code/specs/data/pif/adl-int-multiplicative.pif`, with SHA-256
-`0b7f6af17d5289c4b7aacd1c129168268f89d67f60e81e7364efb997ed0c5ab0`. It must be the exact
-Stage A output for the five B5 fixture bytes. The real CLI form is:
+After Stage A is reviewed, local Stage B preparation may check the artifact and CLI against the
+reviewed B5 bytes. Publish Stage B only after Stage A is on main and the checks are repeated against
+the exact B6 producer and B5 inputs.
+
+Commit one 175-line, 3,487-byte fixture at
+`code/specs/data/pif/adl-int-multiplicative.pif`, SHA-256
+`0b7f6af17d5289c4b7aacd1c129168268f89d67f60e81e7364efb997ed0c5ab0`. Its bytes must equal the
+Stage A API output and real CLI output exactly; the five preceding fixture files remain unchanged.
+The CLI inputs are five regular files, each at most 64 MiB, in this exact form:
 
 ```text
 adl-prelude --int-multiplicative <prelude.pif> <adl-core.pif> <adl-nat.pif> <adl-int.pif> <adl-int-additive.pif>
 ```
 
-Require the real binary to emit the fixture byte-for-byte from those five files. Wrong operand
-counts must exit with usage status 2 and empty stdout before reading operands. Preserve prior modes
-and the one-file legacy path. A recognized
-mode token with the wrong arity is a usage error; an explicit relative path such as
-`./--int-multiplicative` remains a legacy file input, and unknown bare names remain legacy inputs.
-Do not reserve future mode names before those modes are introduced. Route the new fixture as the
-sixth ADL PIF input in the Go build-tool consumer registry and test the actual canonical path plus
-lookalike paths. Do not alter preceding fixture bytes or unrelated registries.
+A recognized mode token with wrong arity must exit with usage status 2 and empty stdout before
+opening any operands. Test this with a valid PIF file named `--int-multiplicative` in a per-test
+child working directory, without changing process-global CWD. The explicit relative path
+`./--int-multiplicative` remains a legacy file input; unknown or not-yet-shipped bare names remain
+legacy inputs, and future mode names are not reserved before introduction. Preserve prior modes.
+
+Route the new fixture as the sixth literal ADL PIF input in the Go build-tool consumer. Verify the
+real selector, filter, missing-input, fallback, and Kiln consumer behavior for that canonical path;
+exclude backup-extension, `pifx`, docs-tree, backslash, prefix, and suffix lookalikes. Test the actual
+consumer path and required-file behavior, not a substring or path-match alone.
 
 ## 6. Boundaries
 
-The multiplicative layer adds only the two definitions and six immediate equations. It adds no
-commutativity/associativity theorem, other algebraic law, proof-side Claim, trust upgrade, allow-list
-entry, signature, certificate, or G4 evidence. ADL-008a laws and any longer signed prefix remain
-separate work. Stage A may use the reviewed B5 candidate bytes locally, but implementation
-publication requires the additive prefix to be on main and a fresh exact-prefix validation.
+This layer adds only the two definitions and six immediate equations. It adds no
+commutativity/associativity theorem, other algebraic law, proof-side Claim, trust upgrade,
+allow-list entry, signature, certificate, or G4 evidence. ADL-008a laws and any longer signed
+prefix remain separate work. Hashes bind the exact supplied buffers as imports; they do not prove
+those buffers are canonical B5 members or authenticate their source.
