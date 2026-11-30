@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
-use vos_manifest::warrant::{claim_calls, declared_names};
+use vos_manifest::warrant::{claim_calls, declared_names, document_module};
 use vos_shape_check::manifest::{is_backlog_ref, Excuse, SatLane};
 use vos_shape_check::DEFAULT_EVIDENCE_FEATURES;
 
@@ -53,6 +53,7 @@ pub const MARKER: &str = "# --- crate-specific (run, but never counted as eviden
 pub const PLAN_FILE: &str = "warrant/sabotage.plan";
 /// The generated tolerance script, relative to the crate directory.
 pub const TOLERANCE_SCRIPT: &str = "warrant/check_evidence.sh";
+const EVIDENCE_TEST_PROFILE: &str = "--config profile.test.opt-level=3";
 /// The record fault that cancels itself when two operations list it (VER04j 4.8).
 pub const FIELD_FLIP: &str = "field-flip";
 
@@ -82,6 +83,8 @@ pub struct PlanEntry {
 pub struct GenInputs {
     /// The crate name.
     pub krate: String,
+    /// The module name in the parsed Warrant document header.
+    pub document_module: String,
     /// `vos.toml` `evidence-features`.
     pub features: Vec<String>,
     /// `vos.toml` `coverage-floor`.
@@ -301,6 +304,19 @@ pub fn interpolation_problems(g: &GenInputs) -> Vec<String> {
             esc(&g.krate)
         ));
     }
+    if g.document_module.is_empty()
+        || g.document_module.len() > 64
+        || !g.document_module.is_ascii()
+        || !g
+            .document_module
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        p.push(format!(
+            "Warrant document module {} is not a plain ASCII token",
+            esc(&g.document_module)
+        ));
+    }
     for f in &g.features {
         if !plain(f, true, b"_-") {
             p.push(format!(
@@ -387,28 +403,24 @@ pub fn canonical_build(g: &GenInputs, windows: bool) -> String {
     l(format!(
         "cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check {c}"
     ));
-    l("# Lines 6 to 8: the generated suite (exhaustive, property, fuzz) rewrites the evidence manifest.  The old one is removed first, so a".to_string());
-    l("# run that exits 0 without rewriting it leaves no file and fails check-component (CC02), instead of passing on a stale one.".to_string());
-    if windows {
-        l(
-            "if exist evidence\\test-manifest.json del /f /q evidence\\test-manifest.json"
-                .to_string(),
-        );
-    } else {
-        l("rm -f evidence/test-manifest.json".to_string());
-    }
+    l("# Lines 6 to 8: clear the fixed manifest path safely, then run the generated suite (exhaustive, property, fuzz).".to_string());
+    l("# A run that exits 0 without rewriting the manifest leaves no file and fails CC02, instead of passing on stale evidence.".to_string());
+    l(format!(
+        "cargo run -q --manifest-path {vl} -- clear-evidence ."
+    ));
     if !g.excused.is_empty() {
         let sh = if windows { "bash" } else { "sh" };
         l(format!("{sh} {TOLERANCE_SCRIPT}"));
     } else if windows {
-        l(format!("set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test -q -p {c}{feat} --test warrant_evidence"));
+        l(format!("set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence"));
     } else {
-        l(format!("WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p {c}{feat} --test warrant_evidence"));
+        l(format!("WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence"));
     }
     l("# Line 9: sabotage.  Each fault must make the suite of the claim it names report `not ok` (the shared checker, VOS-D099).".to_string());
     for e in &g.plan {
         let filter = format!("/{}/{}", e.tier, e.name);
-        let tail = format!("../../../scripts/warrant_negctl.py -- cargo test -q -p {c}{feat} --test warrant_evidence");
+        let expected_id = format!("warrant/{}/{}/{}", g.document_module, e.tier, e.name);
+        let tail = format!("../../../scripts/warrant_negctl.py --expect-failure-id {expected_id} -- cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence");
         if windows {
             let mut x = format!("set WARRANT_EVIDENCE_FAULT={}&& ", e.fault);
             if let Some(a) = &e.attack {
@@ -570,7 +582,7 @@ set -eu\n\
 known_ids='{ids}'\n\
 \n\
 status=0\n\
-out=$(WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p {c}{feat} --test warrant_evidence 2>/dev/null) || status=$?\n\
+out=$(WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test {EVIDENCE_TEST_PROFILE} -q -p {c}{feat} --test warrant_evidence 2>/dev/null) || status=$?\n\
 \n\
 ok=$(printf '%s\\n' \"$out\" | grep -c '^ok ' || true)\n\
 failed=$(printf '%s\\n' \"$out\" | sed -n 's/^not ok [0-9][0-9]* - //p' | sort)\n\
@@ -641,7 +653,8 @@ pub fn load_inputs(
 
     // The document's claims and examples, and which bound operations each claim calls.
     let doc_path = layout.specs_dir().join(layout.doc_name());
-    let (mut claims, mut examples, mut calls) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut parsed_module, mut claims, mut examples, mut calls) =
+        (String::new(), Vec::new(), Vec::new(), Vec::new());
     match read_text(&doc_path, DOC_MAX_BYTES)? {
         None => f.push(Finding::new(
             "CC04",
@@ -654,18 +667,25 @@ pub fn load_inputs(
             let ops: Vec<String> = faults.keys().cloned().collect();
             let h = std::thread::Builder::new()
                 .stack_size(WARRANT_STACK_BYTES)
-                .spawn(move || (declared_names(&t), claim_calls(&t, &ops)))
+                .spawn(move || {
+                    (
+                        document_module(&t),
+                        declared_names(&t),
+                        claim_calls(&t, &ops),
+                    )
+                })
                 .map_err(|e| NoVerdict::new(format!("cannot start the Warrant thread: {e}")))?;
             match h
                 .join()
                 .map_err(|_| NoVerdict::new("the Warrant thread panicked"))?
             {
-                (Ok((c, e)), Ok(k)) => {
+                (Ok(module), Ok((c, e)), Ok(k)) => {
+                    parsed_module = module;
                     claims = c;
                     examples = e;
                     calls = k;
                 }
-                (Err(e), _) | (_, Err(e)) => f.push(Finding::new(
+                (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => f.push(Finding::new(
                     "CC04",
                     format!("{}: {}", layout.doc_display(), esc(&e.to_string())),
                 )),
@@ -728,6 +748,7 @@ pub fn load_inputs(
     }
     let g = GenInputs {
         krate,
+        document_module: parsed_module,
         features: vt.evidence_features.clone(),
         floor,
         excused: vt.excused_controls.clone(),

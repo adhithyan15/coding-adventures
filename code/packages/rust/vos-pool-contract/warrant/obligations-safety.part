@@ -1,0 +1,17 @@
+  -- Allocation is a relation: any free id, or Empty iff the set has no free id.
+  claim alloc_safe:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
+      safe_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7),
+                 alloc_out(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7))),
+                 dec(alpha_w(alloc_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)))))))
+  -- Free has one exact answer for every byte, including invalid ids.
+  claim free_safe:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      free_out(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)), id) == abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).0 and
+      dec(alpha_w(free_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)), id))) == abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).1)
+  -- The abstract state is represented by build and starts full in every implementation.
+  claim safety_alpha_build:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
+      dec(alpha_w(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)))) == pool_of(b0, b1, b2, b3, b4, b5, b6, b7))
+  claim safety_init:
+    forall b: Bool. dec(alpha_w(init())) == full()
