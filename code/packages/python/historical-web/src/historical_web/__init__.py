@@ -5,6 +5,11 @@ from .html2_lists_1995 import parse_html2_lists_1995
 from .html2_paragraphs_1995 import parse_html2_paragraphs_1995
 from .html_tags_1992 import Element, Node, parse_html_tags_1992
 from .http09 import decode_http09_response, encode_http09_request, parse_http09_request
+from .http10_header_block import parse_http10_header_block
+from .http10_header_field_line import (
+    Http10HeaderFieldLine,
+    parse_http10_header_field_line,
+)
 from .http10_request_line import (
     Http10RequestLine,
     encode_http10_request_line,
@@ -18,6 +23,7 @@ from .http10_status_line import (
 
 __all__ = [
     "Element",
+    "Http10HeaderFieldLine",
     "Http10RequestLine",
     "Http10StatusLine",
     "Node",
@@ -32,4 +38,6 @@ __all__ = [
     "parse_http09_request",
     "parse_http10_request_line",
     "parse_http10_status_line",
+    "parse_http10_header_block",
+    "parse_http10_header_field_line",
 ]

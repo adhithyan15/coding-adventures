@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0
+
+- Add the HTTP/1.0 header-block profile with ordered, separate raw field lines
+  and a required final empty line.
+
+## 0.7.0
+
+- Add the byte-preserving HTTP/1.0 single header field-line profile from RFC
+  1945, with exact input types and immutable parsed fields.
+
 ## 0.6.0
 
 - Add the HTML 2.0 text-only document-shell profile with required TITLE and

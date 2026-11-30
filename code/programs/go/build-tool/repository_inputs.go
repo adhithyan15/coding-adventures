@@ -389,6 +389,8 @@ var (
 	tlsLimbMultiplyOraclePath          = "code/specs/data/tls-fixed-width-limb-multiply/oracle.py"
 	tlsP256FieldCasesPath               = "code/specs/data/tls-p256-field-add-sub/cases.json"
 	tlsP256FieldOraclePath              = "code/specs/data/tls-p256-field-add-sub/oracle.py"
+	tlsP256FieldMulCasesPath            = "code/specs/data/tls-p256-field-mul/cases.json"
+	tlsP256FieldMulOraclePath           = "code/specs/data/tls-p256-field-mul/oracle.py"
 	fixedPointInputPaths               = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -734,6 +736,8 @@ const rv32iTopologyTypeScriptAdapterPath = "code/specs/fixtures/rv32i-topology-v
 
 const historicalWebHTML2ListsPath = "code/specs/fixtures/historical-web-html2-lists-v1/vectors.json"
 const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json"
+const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json"
+const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -742,6 +746,8 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10StatusLinePath,
 	historicalWebHTML2ListsPath,
 	historicalWebHTML2DocumentShellPath,
+	historicalWebHTTP10HeaderFieldLinePath,
+	historicalWebHTTP10HeaderBlockPath,
 }
 
 var historicalWebGoInputPaths = []string{
@@ -768,12 +774,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTlsLimbArithmeticInput,
 		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
 	},
-	// F04c's separate Rust field package replays the independent F04b corpus.
+	// F04c/F04f's separate Rust field package replays the independent F04b/F04e corpora.
 	{
 		name: "rust/tls-p256-field", language: "rust",
-		inputs:  "the pinned P-256 field cases and independent Python oracle",
+		inputs:  "the pinned P-256 add/subtract and multiply cases and independent Python oracles",
 		matches: isTlsP256FieldInput,
-		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath},
+		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -791,6 +797,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the D-MEM input program and independent architectural oracle",
 		matches: isRustRiscvDmemReadyInput,
 		paths:   rustRiscvDmemReadyPaths,
+	},
+	// HOS-D07-RUST: the native Rust topology test reads the shared input;
+	// its architectural result remains independently checked in that test.
+	{
+		name: "rust/riscv-simulator", language: "rust",
+		inputs:  "the canonical RV32I pipeline-topology input",
+		matches: isRustRiscvD07TopologyInput,
+		paths:   []string{goRiscvTopologyInputPath},
 	},
 	// HOS-D05-GO4: the Go RISC-V package BUILD replays this exact external
 	// input, captured trace, and public-API adapter. Keep predicate and hash
@@ -942,7 +956,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line and status-line vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, and header-block vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
@@ -2548,7 +2562,8 @@ func isTlsLimbArithmeticInput(changed string) bool {
 }
 
 func isTlsP256FieldInput(changed string) bool {
-	return changed == tlsP256FieldCasesPath || changed == tlsP256FieldOraclePath
+	return changed == tlsP256FieldCasesPath || changed == tlsP256FieldOraclePath ||
+		changed == tlsP256FieldMulCasesPath || changed == tlsP256FieldMulOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2595,6 +2610,10 @@ func isRustRiscvDmemReadyInput(changed string) bool {
 		}
 	}
 	return false
+}
+
+func isRustRiscvD07TopologyInput(changed string) bool {
+	return changed == goRiscvTopologyInputPath
 }
 
 func isTypeScriptRiscvD05Input(changed string) bool {
@@ -2649,7 +2668,8 @@ func isGoRiscvTopologyFixtureInput(changed string) bool {
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "rust/riscv-simulator" {
 		inputs := []string{goRiscvD05FixtureInputPath}
-		return append(inputs, rustRiscvDmemReadyPaths...)
+		inputs = append(inputs, rustRiscvDmemReadyPaths...)
+		return append(inputs, goRiscvTopologyInputPath)
 	}
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
@@ -2746,7 +2766,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
-		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath}
+		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath}
 	case "rust/pif-prelude":
 		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":
