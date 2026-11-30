@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/b2_init_only_subject",
+  "source_digest": "72fcb755ea1780271365b97c25351240476a7867d0c4324def7aaaa9dbf95a49",
+  "manifest_digest": "599dd0281aff708af7c9c60ec7f7b5101f7eab5d91a8d2d8b7786c3c891504fd",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "start",
+      "signature": "pub fn start(config: u8) -> State",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

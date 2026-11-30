@@ -1,0 +1,9 @@
+{
+  "schema": "warrant-proof-evidence-v1",
+  "module": "b2_init_only",
+  "spec": "code/specs/b2_init_only_subject.warrant",
+  "source": "code/packages/rust/b2_init_only_subject/src/lib.rs",
+  "spec_sha256": "8e5d7b1bd06b808d858fe2e4ab15a132036addcde538f51344030b1d62b1ca4b",
+  "source_sha256": "0d54931a5b640099677e66bb2ed9951bc9213550ec6aed86d96a0d75dbb7973a",
+  "proofs": []
+}

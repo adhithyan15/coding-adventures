@@ -1,0 +1,9 @@
+{
+  "schema": "warrant-proof-evidence-v1",
+  "module": "b2_roles",
+  "spec": "code/specs/b2_roles_subject.warrant",
+  "source": "code/packages/rust/b2_roles_subject/src/lib.rs",
+  "spec_sha256": "0ab707578e8045ffd8ca5cdeecb10e95b42012581ae3c69b0afc1bb9a1ede6d2",
+  "source_sha256": "9eb8db6181cb3ac7aed2c00fc61fa8761d391fe05f3043bb4284c4be0c0880af",
+  "proofs": []
+}

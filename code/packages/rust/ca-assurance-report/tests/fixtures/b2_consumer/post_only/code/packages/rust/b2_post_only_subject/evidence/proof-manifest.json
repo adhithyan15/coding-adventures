@@ -1,0 +1,9 @@
+{
+  "schema": "warrant-proof-evidence-v1",
+  "module": "b2_post_only",
+  "spec": "code/specs/b2_post_only_subject.warrant",
+  "source": "code/packages/rust/b2_post_only_subject/src/lib.rs",
+  "spec_sha256": "ef924a0d006c058c2cf99597e537f2b44baac99999d702593ca72042a18ee2b2",
+  "source_sha256": "fbe575ae1a71e538feeb40d31176bacf4698aa1bffdbd42a0d2111c27a0e183f",
+  "proofs": []
+}
