@@ -160,6 +160,7 @@ gains no field (VER04k section 1.3 item 3).
 | Element | Kind | Slice | In a v0 document |
 |---|---|---|---|
 | `state=explicit`, `inv=`, `states=`, `omit=` on an `op` line | binding keys | S1 | W0501 (the checker never sees them; a v0 *document* cannot carry `inout`, so a binding that uses them on a v0 operation is W0730) |
+| `state_role=step|init`, `role_inv=`, `init_example=` on an `op` line | D005b2 binding keys (v1 only) | D005b2 | malformed, unknown, duplicate, or contradictory role keys refuse; v0 does not acquire these meanings |
 | `codec` line, `strmap` host type, `slice-of:struct:` and `vec-of:struct:` host forms | binding vocabulary | S1 | as above |
 | `frame-leak:<field>`, state obligations | faults, obligations | S1 | not applicable |
 | `dispatch=` driver entries, `abs=`, `reset=` on a `driver` line | binding vocabulary | S2 | W0711 (a driver on a v0 operation) |
@@ -368,6 +369,94 @@ separate claim. Closure never changes a claim's own label; it decides whether th
 claim meets VER29 section 14 condition 5 (E14). The report also prints
 `init: evidenced (example <name>)` when an `example` of the form
 `M(<ground initial state>) == true` exists, else `init: not stated`.
+
+**E8a.** (By-value roles; D005b2.) E8's printed closure/init fields MAY also be
+earned by a by-value state-passing API, but only through explicit binding roles and
+the witnesses below. This is a separate evidence path from Mode E: it does not
+declare `state=explicit`, does not use `inout`, and does not infer state from an
+operation's name, fault set, argument/result shape alone, or a wrapper. A role line
+uses the new invariant binding `role_inv=M` and exactly one closed role value:
+`state_role=step` or `state_role=init`. This is separate from Mode E's `inv=`
+binding, which retains its existing `inout` meaning. `init_example=<example-name>`
+is allowed only with `state_role=init`; omitting it means no named initializer
+witness was selected. `state_role` and `role_inv` are required together; an
+orphaned `role_inv` is malformed. Unknown role values, duplicate role keys, an
+initializer key on a step, roles on driven operations, or contradictory
+simultaneous `inout`/by-value roles are refusals. A missing role is simply no
+by-value evidence.
+The by-value role is orthogonal to the legacy Mode E `state=explicit`/`inout`
+mechanism; a role-bearing operation itself is by-value and cannot also declare
+`inout` or `state=explicit`.
+
+The `role_inv` model `M` MUST be a checked, pure unary `S -> Bool` model. For the
+`step` role, `param0` means the source identifier of the first declared parameter.
+The operation MUST be a direct export with a by-value first argument of nominal
+type `S` and a direct result tuple whose slot 1 has that same alias-resolved
+nominal type `S`; aliases are resolved before comparison, and no result wrapper
+or inferred projection is stripped. The operation's `ensures` block MAY contain the exact AST
+row `M(param0) => M(result.1)`. The report records its one-based source row index
+and a digest of that row's checked source expression only when the exact row
+exists. If multiple rows match, the selected row is the first exact match in
+source order; an artifact cannot choose a later match. Parentheses do not change
+the AST; other wrappers, equivalent rewrites, or a different tuple slot do not
+match. An absent row or nonmatching row leaves closure open; it does not
+invalidate otherwise well-typed role metadata. The role observation then reports
+`closure_row: null` and omits row-only counters. If a report names a row or digest
+that disagrees with checked source, generation or checking refuses. The row
+expression digest is SHA-256 over the exact UTF-8 source bytes in its half-open
+parser span within the hash-pinned Warrant file, not a pretty-printed AST digest.
+
+Finding that row in source is not a closure witness. At least one registered,
+unfaulted positive call of the bound operation MUST actually visit the row with a
+true antecedent and a satisfied consequent. The witness is observed during that
+row's one actual evaluation; the implementation MUST NOT call the model or native
+operation a second time to create a witness. Only input-admitted, usable calls
+count. Calls outside input refinements and calls with unavailable refinement do
+not count as witnesses. Because an implication's ordinary
+`satisfied` counter also includes false-antecedent calls, the B2 observation MUST
+record the antecedent result for the designated row on the same call; it cannot be
+reconstructed from B1 postcondition counters. A false row, an unevaluable row, a
+not-reached row, or a call with false antecedent cannot witness closure. The
+manifest and report MUST reconcile the operation identity, checked source/spec
+identity, the SHA-256 of the exact on-disk UTF-8 `evidence.bindings` bytes (no
+map reserialization or newline normalization), role, invariant identity, row
+index/digest, and the matching actual row antecedent/result observation.
+Keep counts tied to one registered positive test point, one operation, and its one
+selected row; do not combine different operations, rows, or tests to manufacture
+a witness. Closure is
+`evidenced` only with at least one true-antecedent satisfied visit and no failed,
+unevaluable, or contradictory visit for that row in the accepted positive run.
+Missing row or runtime witness is `closure: open`; a missing identity is
+open/not stated; malformed or contradictory evidence is rejected.
+
+For the initializer role, a present `init_example` names one checked straight-line
+positive `example` whose expression has the exact form
+`M(init(ground_config)) == true`:
+the direct call is to the bound initializer, which MUST be a direct export with
+one by-value parameter and a direct result of the same alias-resolved nominal type
+`S`. Its argument is a well-typed closed ground value of the parameter's type,
+and the example applies that initializer exactly once with one usable completion
+and a passing registered result.
+The configuration MUST satisfy the initializer's checked input refinements;
+false, unevaluable, or unavailable admission is not a witness. No initializer
+`ensures` row is required. The reported witness joins the checked spec and source
+identities, the SHA-256 of the exact on-disk UTF-8 `evidence.bindings` bytes (no
+map reserialization or newline normalization), initializer role, invariant
+identity, example identity and expression digest, and the typed ground-
+configuration identity. The example-expression and configuration-expression
+digests are each SHA-256 over the exact UTF-8 source bytes in the corresponding
+half-open parser span within the hash-pinned Warrant file; the configuration
+identity also includes its checked alias-resolved parameter type. This
+states only the named configuration witness; it does not assert that all initial
+configurations satisfy `M`, or that any other `S` value is reachable. If
+`init_example` is omitted or no usable completion exists, initialization is
+open/not stated; a present name that is missing, malformed, or contradicted by
+checked source/types is rejected.
+
+These fields are evidence about the checked model and observed witness only. E8a
+does not establish hidden-state coverage, complete state-space reachability,
+functional equivalence, an E15 obligation, a VER29 strength, or a universal trace
+claim. Those require their own specified and satisfied obligations.
 
 **E9.** (`inv=total`.) With `inv=total`, a step claim whose reach class is not R1 is
 W0732. `inv=total` is realistic only for small state types (a record of `Bool`
@@ -1603,3 +1692,9 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   complete applied-operation discovery and negative-control membership, bounded full-domain lemma
   evaluation, one manifest entry per lemma, and fail-closed report reconciliation. No new Warrant
   source syntax or by-value E8 behavior is specified here; the separate D005b gate owns the latter.
+* D005b2 (2026-11-30): E8a specifies explicit, typed by-value `step` and `init_example` roles;
+  exact AST closure and named-configuration initializer witnesses; per-call runtime witness
+  reconciliation; and fail-closed identity handling. This adds no broader state-space, hidden-state,
+  functional-equivalence, or subject-strength entitlement. The binding parser and report consumer
+  implementation, malformed/tamper controls, and real generated-manifest integration remain
+  implementation work; no source-language or runtime change is made by this amendment.
