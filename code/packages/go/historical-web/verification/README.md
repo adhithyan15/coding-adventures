@@ -1,7 +1,5 @@
 # Historical Web (Go) verification
 
-## HWEB22 verification runners
-
 ## HWEB32 HTML 2.0 document shell
 
 The native receipt is for commit `3d57f4d0`. The parser source SHA-256 is
@@ -67,6 +65,8 @@ and canonical vectors are
 [`HWEB32`](../../../../specs/HWEB32-html2-document-shell-go.md) and
 [`historical-web-html2-document-shell-v1`](../../../../specs/fixtures/historical-web-html2-document-shell-v1/vectors.json).
 This is a bounded text-only shell, not full SGML conformance.
+
+## HWEB22 verification runners
 
 These isolated checks exercise the HWEB06 Go parser without changing its
 runtime, package tests, or dependencies. Run them from the Go package directory
