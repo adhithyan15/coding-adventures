@@ -1665,6 +1665,23 @@ Two adapter rules carry the soundness of the design:
   existing observer and postcondition checks still run in controls; only their
   telemetry is excluded.
 
+  A process has one publication-capable mixed-suite window. Suite registration
+  captures a private, non-reused ticket and the fault/filter/attack provenance;
+  callbacks use that ticket, and each registered callback records its actual
+  pass/fail outcome (including the runner's standard panic failure) for
+  reconciliation with the supplied outcomes. The writer requires the exact
+  unique registered ID set, matching outcome classifications, and one
+  finalized record for every registration before serializing. Overlapping or
+  subsequent mixed-suite construction poisons the outstanding window;
+  duplicate callback execution/finalization and unregistered or stale callbacks
+  likewise refuse publication. A callback rejected for stale/duplicate
+  provenance returns a harness failure before running its body. A second
+  publication requires a fresh process because the public outcome type carries
+  no run token. The normal single-suite CLI path and public function signatures
+  are unchanged. The publication guard covers callback/cache registration,
+  coherent cache snapshot, and the manifest write, so a concurrent build cannot
+  append another suite's rows after validation.
+
   All operation telemetry fields are flat on each operation record. Feature
   fields are conditionally present, not nested in per-feature objects; an
   undeclared feature's fields are omitted, while every applicable counter is
