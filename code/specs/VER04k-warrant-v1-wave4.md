@@ -1665,6 +1665,10 @@ Two adapter rules carry the soundness of the design:
   existing observer and postcondition checks still run in controls; only their
   telemetry is excluded.
 
+  All operation telemetry fields are flat on each operation record. Feature
+  fields are conditionally present, not nested in per-feature objects; an
+  undeclared feature's fields are omitted, while every applicable counter is
+  present even when zero.
   Each operation record always reports nonnegative `calls_attempted` (`A`),
   `calls_completed` (`C`), and `host_unreachable` (`R`), where
   `0 <= C <= A` and `0 <= R <= A - C`. `R` increments only when the harness's
@@ -1682,8 +1686,8 @@ Two adapter rules carry the soundness of the design:
   with `0 <= V <= B <= H`; every finalized peak MUST be checked, so `B = H`.
   A genuine bound-evaluation failure is an explicit failing
   `heap-bound-unevaluable` outcome, never a silent missing comparison. These
-  heap objects and comparison fields are absent when the corresponding feature
-  is absent, not marked unavailable.
+  heap fields are absent when the corresponding feature is absent, not marked
+  unavailable.
 
   For a completed call of an operation with `ensures`, evaluate the operation's
   input refinements. `post_outside_refinement` (`F`) counts completed calls
@@ -1696,7 +1700,7 @@ Two adapter rules carry the soundness of the design:
   `K` times, and row `i+1` is reached exactly as many times as row `i` is
   satisfied. The `not_reached` count is derived as `K - reached`. A later
   not-reached row cannot witness B2 closure. A post-only operation has no heap
-  object; a heap-only operation has no post object.
+  fields; a heap-only operation has no post fields.
 
   For an operation with an `output` expression, the designated synthetic
   `<op>/output-bound` row reports `output_checks` (`Q`), `output_passed` (`P`),
@@ -1705,10 +1709,10 @@ Two adapter rules carry the soundness of the design:
   with a usable result MUST be checked, so `Q = C`. A genuine
   output-evaluation failure is an explicit failing `output-unevaluable`
   outcome, never a silent missing check. Unavailable output cases are derived
-  as `A - Q`. This object appears only on that operation's
+  as `A - Q`. Output fields appear only on that operation's
   synthetic output-bound row. It does not introduce tuple or other new result
   size semantics. Applicable numeric counters are explicit even at zero; an
-  absent feature object means the feature was not declared. AST calls determine
+  absent feature fields mean the feature was not declared. AST calls determine
   only which operations may appear, not an expected dynamic call count: a
   branch may execute zero calls and an expression may call an operation
   repeatedly.
