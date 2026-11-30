@@ -169,6 +169,48 @@ reason bytes. On the same ASCII bytes, `decode_http09_response` treats the
 line as opaque HTTP/0.9 response content while `parse_http10_status_line`
 returns status 200 and reason `b"OK"`; profile choice supplies the meaning.
 
+`parse_http10_header_field_line` is a separate, byte-preserving profile for
+exactly one HTTP/1.0 header field line. It returns a frozen
+`Http10HeaderFieldLine(name: bytes, value: bytes)`. The name is a nonempty
+ASCII RFC 1945 token. The value is opaque: permitted whitespace, high bytes,
+and inner colons are preserved exactly, with no decoding or trimming. The
+complete wire line has one terminal CRLF, and malformed input raises
+`ValueError`; non-exact bytes types raise `TypeError`.
+The parser and direct value-object construction require exact built-in `bytes`
+types. Direct construction applies the same field validation, and the value
+object is immutable.
+
+RFC 1945 §§2.2 and 4.2 define the field syntax as `field-name ":"
+[field-value] CRLF`. The colon is adjacent to the optional value in the
+grammar, so `X:word\r\n` is valid even though §4.2's prose says a space
+customarily follows it. If present, the space is data: `X: word\r\n` has the
+value `b" word"`. This profile does not interpret fields or define message
+framing, header blocks, folding, or sockets.
+
+```python
+from historical_web import (
+    decode_http09_response,
+    parse_http10_header_field_line,
+)
+
+# With the 1991 profile, every response byte is opaque body content.
+wire = b"X: word\r\n"
+assert decode_http09_response(wire) == "X: word\r\n"
+
+# With HWEB29, the same bytes are one HTTP/1.0 field line.
+field = parse_http10_header_field_line(wire)
+assert (field.name, field.value) == (b"X", b" word")
+
+# Preserve high bytes, HT, trailing whitespace, and colons in the value.
+opaque = parse_http10_header_field_line(b"X-Test:\xff:\t \r\n")
+assert opaque.name == b"X-Test"
+assert opaque.value == b"\xff:\t "
+```
+
+The profile follows [RFC 1945 §§2.2 and 4.2](https://www.rfc-editor.org/rfc/rfc1945)
+for the one-line grammar and token/octet rules. It does not combine repeated
+fields, parse folded lines, or process headers as a message.
+
 Run `sh BUILD` to check the reference on Unix, or run `BUILD_windows` commands
 in `cmd.exe` on Windows. Future ports can replay the same
 [language-neutral vectors](../../../specs/fixtures/historical-web-v1/vectors.json).
