@@ -36,9 +36,13 @@ repository's layered validation guidance is
    containers. These are separate entry points and fixture sets.
    [RFC 1866](https://www.rfc-editor.org/rfc/rfc1866)
 4. **May 1996 — HTTP/1.0, RFC 1945.** RFC 1945 is an Informational RFC that
-   records HTTP/1.0 already in use. HWEB08 specifies a Python request-line
-   profile, and HWEB23 adds a Python status-line profile. Both consume one
-   exact line; headers and message bodies remain future profiles.
+   records HTTP/1.0 already in use. The Python reading path proceeds from the
+   exact request line (HWEB08) and status line (HWEB23), through one field line
+   (HWEB29), a complete header block (HWEB30), and a status-plus-header
+   response head (HWEB31). HWEB38 interprets one already-extracted
+   Content-Length value; HWEB39 ports that scalar operation to Go. These
+   profiles stop at their stated byte boundary and do not implement entity-body
+   framing.
    [RFC 1945](https://www.rfc-editor.org/rfc/rfc1945)
 
 SGML is the framework for defining markup languages. The 1992 HTML archive and
@@ -247,14 +251,98 @@ contracts are [HWEB06](HWEB06-html2-paragraph-slice.md) and
 [HWEB22](HWEB22-html2-paragraphs-go.md). HWEB06 accepts simple `P` and `H1`
 tags with text content and the optional paragraph end tag.
 
-HWEB08 and HWEB23 are Python-only HTTP/1.0 slices. The HWEB08 implementation is
-[`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py),
-with contract [HWEB08](HWEB08-http10-request-line.md); it accepts a closed
-method and ASCII path subset on one exact HTTP/1.0 request line. HWEB23 parses
-one exact HTTP/1.0 status line using
-[`http10_status_line.py`](../packages/python/historical-web/src/historical_web/http10_status_line.py),
-with contract [HWEB23](HWEB23-http10-status-line.md). The 18-language matrix
-above covers HWEB00.
+HTTP/1.0 is a sequence of separately scoped byte parsers. Python [HWEB08](HWEB08-http10-request-line.md)
+accepts a closed method and ASCII path subset on one exact request line through
+[`http10_request_line.py`](../packages/python/historical-web/src/historical_web/http10_request_line.py).
+[HWEB23](HWEB23-http10-status-line.md) parses one exact status line through
+[`http10_status_line.py`](../packages/python/historical-web/src/historical_web/http10_status_line.py).
+[HWEB29](HWEB29-http10-header-field-line.md) parses one field line and retains
+its name and value bytes; [HWEB30](HWEB30-http10-header-block.md) keeps field
+order and duplicate names in a complete block. [HWEB31](HWEB31-http10-response-head.md)
+composes one status line and that block through the final empty line. Its parser
+requires EOF at that boundary: it does not accept or return a body. The Python
+implementations are [`http10_header_field_line.py`](../packages/python/historical-web/src/historical_web/http10_header_field_line.py),
+[`http10_header_block.py`](../packages/python/historical-web/src/historical_web/http10_header_block.py),
+and [`http10_response_head.py`](../packages/python/historical-web/src/historical_web/http10_response_head.py).
+Each boundary has its own fixture corpus. The 18-language matrix above covers
+HWEB00.
+
+Go implements the corresponding request-line, status-line, field-line,
+header-block, and response-head slices in [HWEB33](HWEB33-http10-request-line-go.md),
+[HWEB34](HWEB34-http10-status-line-go.md),
+[HWEB35](HWEB35-http10-header-field-line-go.md),
+[HWEB36](HWEB36-http10-header-block-go.md), and
+[HWEB37](HWEB37-http10-response-head-go.md). Their implementations are in the
+[Go historical-web package](../packages/go/historical-web/README.md). [HWEB38](HWEB38-http10-content-length.md)
+adds the Python [`parse_http10_content_length`](../packages/python/historical-web/src/historical_web/http10_content_length.py)
+operation for one extracted field value. [HWEB39](HWEB39-http10-content-length-go.md)
+ports it to Go through
+[`http10_content_length.go`](../packages/go/historical-web/http10_content_length.go).
+The HWEB33–HWEB37 Go sources are
+[`http10_request_line.go`](../packages/go/historical-web/http10_request_line.go),
+[`http10_status_line.go`](../packages/go/historical-web/http10_status_line.go),
+[`http10_header_field_line.go`](../packages/go/historical-web/http10_header_field_line.go),
+[`http10_header_block.go`](../packages/go/historical-web/http10_header_block.go),
+and [`http10_response_head.go`](../packages/go/historical-web/http10_response_head.go).
+Each operation has a separate fixture corpus: [request line](fixtures/historical-web-http10-request-line-v1/vectors.json),
+[status line](fixtures/historical-web-http10-status-line-v1/vectors.json),
+[field line](fixtures/historical-web-http10-header-field-line-v1/vectors.json),
+[header block](fixtures/historical-web-http10-header-block-v1/vectors.json),
+[response head](fixtures/historical-web-http10-response-head-v1/vectors.json),
+and [Content-Length value](fixtures/historical-web-http10-content-length-v1/vectors.json).
+
+## A runnable HTTP reading path
+
+From the repository root, this in-memory example shows the HTTP/0.9 response
+body handed to the caller after connection close, then parses an HTTP/1.0
+response head terminated with exact CRLF bytes. HWEB31 preserves both
+Content-Length fields in order. HWEB38 is called separately on one scalar
+value; the example does not resolve duplicates or apply a body-length policy.
+
+```sh
+PYTHONPATH=code/packages/python/historical-web/src python3 - <<'PY'
+from historical_web import (
+    decode_http09_response,
+    parse_http10_content_length,
+    parse_http10_response_head,
+)
+
+# The HTTP/0.9 caller supplies the completed body after EOF/connection close.
+body = decode_http09_response(b"legacy body")
+print("HTTP/0.9 body", repr(body))
+
+wire = (
+    b"HTTP/1.0 200 OK\r\n"
+    b"Content-Length: 5\r\n"
+    b"X-Trace: edge\r\n"
+    b"Content-Length: 05\r\n"
+    b"\r\n"
+)
+head = parse_http10_response_head(wire)
+print("HTTP/1.0 status", head.status_line.status_code, repr(head.status_line.reason))
+print("ordered headers", [(field.name, field.value) for field in head.headers])
+# Demonstrate the scalar parser only; duplicate handling and framing are out of scope.
+print("one Content-Length value", parse_http10_content_length(b" 5\t"))
+PY
+```
+
+Expected output:
+
+```text
+HTTP/0.9 body 'legacy body'
+HTTP/1.0 status 200 b'OK'
+ordered headers [(b'Content-Length', b' 5'), (b'X-Trace', b' edge'), (b'Content-Length', b' 05')]
+one Content-Length value 5
+```
+
+RFC 1945 section 4.1 distinguishes Full-Request/Full-Response heads from the
+optional entity body; sections 4.2 and 6 define header fields and status lines,
+and section 10.4 defines Content-Length values. HWEB29 consumes one exact
+field line and its CRLF. HWEB30 and HWEB31 require the final empty CRLF line
+and reject a suffix. Together these examples operate on caller-supplied bytes:
+they show line and header parsing, followed by interpretation of one scalar
+field value. See [RFC 1945](https://www.rfc-editor.org/rfc/rfc1945), sections
+4.1, 4.2, 6, and 10.4.
 
 ## Other host targets and bounded next steps
 
@@ -275,8 +363,8 @@ has executable HTML1 state-machine fixtures specified by [TE04](TE04-html1.0-lex
 parser target is planned. The existing [`html-parser`](../packages/rust/html-parser/README.md)
 implements Venture's modern browser rules.
 
-Next historical changes stay in small, versioned profiles: extend the HTML
-track with individually scoped RFC 1866/SGML rules, and add HTTP/1.0 headers
-and body framing in separate steps after the HWEB23 status-line slice. Host
-feasibility findings above come from bounded scratch runs and guide the next
-implementation step.
+Further historical changes stay in small, versioned profiles. The current
+HTTP/1.0 path covers the request line, status line, field line, complete header
+block, response head, and scalar Content-Length value. Body framing and entity
+body consumption remain separate work. Host feasibility findings above come
+from bounded scratch runs and guide the next implementation step.
