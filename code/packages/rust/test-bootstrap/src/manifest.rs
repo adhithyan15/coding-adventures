@@ -542,6 +542,22 @@ mod tests {
         assert!(error.to_string().contains("drive-relative"), "{error}");
     }
 
+    const MKLINK_JUNCTION_COMMAND: &str = concat!(
+        "\"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\"",
+        "\""
+    );
+
+    #[test]
+    fn mklink_command_keeps_the_s_command_envelope_and_target_quotes() {
+        let bytes = MKLINK_JUNCTION_COMMAND.as_bytes();
+        assert!(bytes.starts_with(b"\""));
+        assert!(bytes.ends_with(b"\"\""));
+        assert_eq!(
+            &bytes[1..bytes.len() - 1],
+            b"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\""
+        );
+    }
+
     #[cfg(windows)]
     fn cmd_path(path: &Path) -> Result<PathBuf, &'static str> {
         let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
@@ -798,7 +814,7 @@ mod tests {
             .args(["/D", "/V:OFF", "/S", "/C"])
             .env("VOS_JUNCTION_LINK", link.as_os_str())
             .env("VOS_JUNCTION_TARGET", target.as_os_str())
-            .raw_arg(r#""mklink /J "%VOS_JUNCTION_LINK%" "%VOS_JUNCTION_TARGET%""#)
+            .raw_arg(MKLINK_JUNCTION_COMMAND)
             .output()
             .unwrap();
         assert!(
@@ -818,6 +834,7 @@ mod tests {
         );
         let path = junction.join("test-manifest.json");
 
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "precious");
         assert!(write(&path, &Json::obj([("k", Json::Num(2))])).is_err());
         assert!(remove_if_present(&path).is_err());
         assert!(validate_regular_file(&path).is_err());

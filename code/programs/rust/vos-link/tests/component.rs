@@ -1590,6 +1590,11 @@ fn m2_cc08_rejects_a_manifest_reached_through_a_symlinked_parent() {
     );
 }
 
+const MKLINK_JUNCTION_COMMAND: &str = concat!(
+    "\"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\"",
+    "\""
+);
+
 #[cfg(windows)]
 fn cmd_junction_path(path: &std::path::Path) -> Result<std::path::PathBuf, &'static str> {
     let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
@@ -1625,6 +1630,17 @@ fn cmd_junction_path(path: &std::path::Path) -> Result<std::path::PathBuf, &'sta
         return Err("cmd path is not a drive-rooted or UNC path");
     }
     Ok(std::path::PathBuf::from(normalized))
+}
+
+#[test]
+fn mklink_command_keeps_the_s_command_envelope_and_target_quotes() {
+    let bytes = MKLINK_JUNCTION_COMMAND.as_bytes();
+    assert!(bytes.starts_with(b"\""));
+    assert!(bytes.ends_with(b"\"\""));
+    assert_eq!(
+        &bytes[1..bytes.len() - 1],
+        b"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\""
+    );
 }
 
 #[cfg(windows)]
@@ -1670,7 +1686,7 @@ fn m2_cc08_rejects_a_manifest_reached_through_a_junction_parent() {
         .args(["/D", "/V:OFF", "/S", "/C"])
         .env("VOS_JUNCTION_LINK", link.as_os_str())
         .env("VOS_JUNCTION_TARGET", target.as_os_str())
-        .raw_arg(r#""mklink /J "%VOS_JUNCTION_LINK%" "%VOS_JUNCTION_TARGET%""#)
+        .raw_arg(MKLINK_JUNCTION_COMMAND)
         .output()
         .unwrap();
     assert!(
@@ -1691,6 +1707,10 @@ fn m2_cc08_rejects_a_manifest_reached_through_a_junction_parent() {
         junction_metadata
     );
 
+    assert_eq!(
+        std::fs::read_to_string(evidence.join("test-manifest.json")).unwrap(),
+        manifest
+    );
     has(&run(&r, PROD), "CC08", "manifest: unsafe path");
     assert_eq!(
         std::fs::read_to_string(&external_manifest).unwrap(),

@@ -22,3 +22,11 @@ Use a test directory containing spaces, `&`, `!`, and a literal `%NAME%` to
 exercise one-pass environment expansion. Keep the security assertions on the
 external target data as well as the command-success assertion; a successful
 `mklink` call by itself does not show that the intended junction was created.
+When checking the `/S` wrapper bytes, strip only its leading and final outer
+quote; the target operand's closing quote is the byte immediately before that
+final wrapper quote and must remain in the checked command.
+
+When isolating a library unit test in a package that also has custom test
+binaries, select `cargo test --lib <filter>` (or a specific `--test` target).
+A package-wide filter can be forwarded to a custom binary's argument parser and
+fail before the intended test runs.
