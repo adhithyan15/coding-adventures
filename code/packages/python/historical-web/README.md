@@ -249,6 +249,47 @@ and before an optional entity body, with each field using its own field-line
 grammar. HWEB30 parses only that block and its final empty line. See the
 [HWEB30 contract](../../../specs/HWEB30-http10-header-block.md).
 
+`parse_http10_response_head` composes an HWEB23 status line and an HWEB30
+header block into a frozen `Http10ResponseHead(status_line, headers)`. Its
+headers are the ordered tuple of HWEB29 field records. The input must include
+the status-line CRLF and the header block's required final empty CRLF at EOF.
+No body bytes are accepted or returned. Errors expose no partial result.
+
+```python
+from historical_web import (
+    Http10HeaderFieldLine,
+    Http10ResponseHead,
+    Http10StatusLine,
+    decode_http09_response,
+    parse_http10_response_head,
+)
+
+wire = (
+    b"HTTP/1.0 200 OK\r\n"
+    b"X-Trace: first\r\n"
+    b"X-Trace:second: detail\r\n"
+    b"\r\n"
+)
+head = parse_http10_response_head(wire)
+assert head == Http10ResponseHead(
+    Http10StatusLine(200, b"OK"),
+    (
+        Http10HeaderFieldLine(b"X-Trace", b" first"),
+        Http10HeaderFieldLine(b"X-Trace", b"second: detail"),
+    ),
+)
+
+# Profile choice changes how these same ASCII bytes are treated.
+assert decode_http09_response(wire) == wire.decode("ascii")
+```
+
+The head ends at the empty line. Even though RFC 1945 Full-Response can have
+an entity body after it, HWEB31 rejects any bytes after the head. The caller
+chooses the response profile explicitly. HWEB31 does not guess whether bytes
+are a Simple-Response body or a Full-Response head, interpret status meaning,
+combine duplicate headers, or determine body framing. Its composition follows
+[RFC 1945 §§4.1, 6, and 6.1](https://www.rfc-editor.org/rfc/rfc1945).
+
 Run `sh BUILD` to check the reference on Unix, or run `BUILD_windows` commands
 in `cmd.exe` on Windows. Future ports can replay the same
 [language-neutral vectors](../../../specs/fixtures/historical-web-v1/vectors.json).
