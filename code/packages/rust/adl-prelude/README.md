@@ -73,6 +73,9 @@ structured declaration names and kinds, empty footprints, eleven ground cases,
 reader acceptance, and printer round trip. Wrong prefixes, reordered imports,
 and a false reflexivity claim are rejected. This test-only preparation emits
 no stable PIF file, public generator, CLI mode, or repository-input route.
+The public order candidate is separately checked against independent types for
+all eighteen declarations, all twenty-seven Nat and signed Int grounds, empty
+footprints, and three false universal equations that the kernel must reject.
 
 Run the package tests from `code/packages/rust` with:
 
