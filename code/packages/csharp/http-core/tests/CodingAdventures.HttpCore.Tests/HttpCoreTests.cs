@@ -1,78 +1,101 @@
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.HttpCore.Tests;
 
-public sealed class HttpCoreTests
+public static class HttpCoreTests
 {
-    [Fact]
-    public void ParsesHttpVersions()
+    public static int Main(string[] args)
     {
-        var version = HttpVersion.Parse("HTTP/1.1");
-        Assert.Equal((ushort)1, version.Major);
-        Assert.Equal((ushort)1, version.Minor);
-        Assert.Equal("HTTP/1.1", version.ToString());
-
-        Assert.Throws<FormatException>(() => HttpVersion.Parse("HTP/1.1"));
-        Assert.Throws<FormatException>(() => HttpVersion.Parse("HTTP/one.1"));
+        Suite suite = new();
+        Register(suite);
+        return RunMain.Run(suite, args);
     }
 
-    [Fact]
-    public void FindsHeadersAndParsesContentHelpers()
+    private static void Check(Suite suite, string id, Action body)
     {
-        var headers = new[]
+        suite.Add(id, _ =>
         {
-            new Header("Content-Length", "42"),
-            new Header("Content-Type", "text/html; charset=\"utf-8\""),
-        };
-
-        Assert.Equal("42", HttpCore.FindHeader(headers, "content-length"));
-        Assert.Equal(42, HttpCore.ParseContentLength(headers));
-        Assert.Equal(("text/html", "utf-8"), HttpCore.ParseContentType(headers));
-        Assert.Null(HttpCore.FindHeader(headers, "missing"));
-        Assert.Null(HttpCore.ParseContentLength([new Header("Content-Length", "forty-two")]));
-        Assert.Null(HttpCore.ParseContentType([new Header("Content-Type", "")]));
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
     }
 
-    [Fact]
-    public void HeadsDelegateToHelpers()
+    public static void Register(Suite suite)
     {
-        var request = new RequestHead("POST", "/submit", new HttpVersion(1, 1), [new Header("Content-Length", "5")]);
-        var response = new ResponseHead(new HttpVersion(1, 0), 200, "OK", [new Header("Content-Type", "application/json")]);
+        Check(suite, "http-core/parses-http-versions", () =>
+        {
+            var version = HttpVersion.Parse("HTTP/1.1");
+            Expect(version.Major).ToBe((ushort)1);
+            Expect(version.Minor).ToBe((ushort)1);
+            Expect(version.ToString()).ToBe("HTTP/1.1");
 
-        Assert.Equal("5", request.Header("content-length"));
-        Assert.Equal(5, request.ContentLength());
-        Assert.Equal(("application/json", null), response.ContentType());
-        Assert.Null(response.ContentLength());
-    }
+            Expect(() => HttpVersion.Parse("HTP/1.1")).ToThrow<FormatException>();
+            Expect(() => HttpVersion.Parse("HTTP/one.1")).ToThrow<FormatException>();
+        });
 
-    [Fact]
-    public void BodyKindConstructorsMatchSemanticModes()
-    {
-        Assert.Equal(new BodyKind("none"), BodyKind.None());
-        Assert.Equal(new BodyKind("content-length", 7), BodyKind.ContentLength(7));
-        Assert.Equal(new BodyKind("until-eof"), BodyKind.UntilEof());
-        Assert.Equal(new BodyKind("chunked"), BodyKind.Chunked());
-    }
+        Check(suite, "http-core/finds-headers-and-parses-content-helpers", () =>
+        {
+            var headers = new[]
+            {
+                new Header("Content-Length", "42"),
+                new Header("Content-Type", "text/html; charset=\"utf-8\""),
+            };
 
-    [Fact]
-    public void SplitsPathsAndMatchesRoutePatterns()
-    {
-        Assert.Empty(HttpCore.SplitPathSegments("/"));
-        Assert.Equal(["hello", "world"], HttpCore.SplitPathSegments("/hello/world/"));
+            Expect(HttpCore.FindHeader(headers, "content-length")).ToBe("42");
+            Expect(HttpCore.ParseContentLength(headers)).ToBe(42);
+            Expect(HttpCore.ParseContentType(headers)).ToBe(("text/html", "utf-8"));
+            Expect(HttpCore.FindHeader(headers, "missing")).ToBeNull();
+            Expect(HttpCore.ParseContentLength([new Header("Content-Length", "forty-two")])).ToBeNull();
+            Expect(HttpCore.ParseContentType([new Header("Content-Type", "")])).ToBeNull();
+        });
 
-        var pattern = RoutePattern.Parse("/hello/:name");
-        var parameters = pattern.MatchPath("/hello/Adhithya");
+        Check(suite, "http-core/heads-delegate-to-helpers", () =>
+        {
+            var request = new RequestHead("POST", "/submit", new HttpVersion(1, 1), [new Header("Content-Length", "5")]);
+            var response = new ResponseHead(new HttpVersion(1, 0), 200, "OK", [new Header("Content-Type", "application/json")]);
 
-        Assert.NotNull(parameters);
-        Assert.Equal(("name", "Adhithya"), parameters![0]);
-        Assert.Null(pattern.MatchPath("/hello"));
-        Assert.Null(pattern.MatchPath("/goodbye/Adhithya"));
-    }
+            Expect(request.Header("content-length")).ToBe("5");
+            Expect(request.ContentLength()).ToBe(5);
+            Expect(response.ContentType()).ToBe(("application/json", null));
+            Expect(response.ContentLength()).ToBeNull();
+        });
 
-    [Fact]
-    public void RoutePatternHandlesRoot()
-    {
-        var pattern = RoutePattern.Parse("/");
-        Assert.Empty(pattern.Segments);
-        Assert.Empty(pattern.MatchPath("/")!);
-        Assert.Null(pattern.MatchPath("/extra"));
+        Check(suite, "http-core/body-kind-constructors-match-semantic-modes", () =>
+        {
+            Expect(BodyKind.None()).ToBe(new BodyKind("none"));
+            Expect(BodyKind.ContentLength(7)).ToBe(new BodyKind("content-length", 7));
+            Expect(BodyKind.UntilEof()).ToBe(new BodyKind("until-eof"));
+            Expect(BodyKind.Chunked()).ToBe(new BodyKind("chunked"));
+        });
+
+        Check(suite, "http-core/splits-paths-and-matches-route-patterns", () =>
+        {
+            Expect(HttpCore.SplitPathSegments("/")).ToHaveLength(0);
+            Expect(HttpCore.SplitPathSegments("/hello/world/")).ToEqual(new[] { "hello", "world" });
+
+            var pattern = RoutePattern.Parse("/hello/:name");
+            var parameters = pattern.MatchPath("/hello/Adhithya");
+
+            Expect(parameters).ToNotBeNull();
+            Expect(parameters![0]).ToBe(("name", "Adhithya"));
+            Expect(pattern.MatchPath("/hello")).ToBeNull();
+            Expect(pattern.MatchPath("/goodbye/Adhithya")).ToBeNull();
+        });
+
+        Check(suite, "http-core/route-pattern-handles-root", () =>
+        {
+            var pattern = RoutePattern.Parse("/");
+            Expect(pattern.Segments).ToHaveLength(0);
+            Expect(pattern.MatchPath("/")!).ToHaveLength(0);
+            Expect(pattern.MatchPath("/extra")).ToBeNull();
+        });
     }
 }
