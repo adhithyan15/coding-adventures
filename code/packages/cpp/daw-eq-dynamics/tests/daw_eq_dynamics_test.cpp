@@ -451,17 +451,16 @@ void test_hostile_cwe_suite() {
             }));
         }
 
-        // Exact heap malloc(0), 1-sample, 3-sample boundary tests
+        // Zero frames without sample storage, then exact-size 1- and 3-sample buffers
         auto* exact1 = static_cast<double*>(std::malloc(1u * sizeof(double)));
         auto* exact3 = static_cast<double*>(std::malloc(3u * sizeof(double)));
-        auto* empty_buf = static_cast<double*>(std::malloc(0u));
         exact1[0] = 0.5;
         exact3[0] = 0.9; exact3[1] = 0.9; exact3[2] = -0.9;
 
         ded::ParametricEq eq1(48000.0, 1u, {ded::EqBand{}});
         ded::LoudnessMeter m1(48000.0, 1u);
-        double* p0[1] = { empty_buf };
-        const double* ro0[1] = { empty_buf };
+        double* p0[1] = { nullptr };
+        const double* ro0[1] = { nullptr };
         eq1.process_block(p0, 1u, 0u);
         m1.process_block(ro0, 1u, 0u);
         ISO_CHECK_EQ_DBL(ded::measure_true_peak(ro0, 1u, 0u), 0.0, 0.0);
@@ -520,7 +519,6 @@ void test_hostile_cwe_suite() {
             std::free(exact1_b);
         }
 
-        std::free(empty_buf);
         std::free(exact1);
         std::free(exact3);
     }

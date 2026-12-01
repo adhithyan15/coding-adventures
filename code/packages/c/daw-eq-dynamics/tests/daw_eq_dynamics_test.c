@@ -677,7 +677,6 @@ static void test_hostile_cwe_suite(void) {
         daw_loudness_snapshot_t snap;
         double *exact1 = (double *)malloc(1u * sizeof(double));
         double *exact3 = (double *)malloc(3u * sizeof(double));
-        double *empty_buf = (double *)malloc(0u);
         double *ptrs1[1];
         const double *ro1[1];
         double tp = 0.0;
@@ -692,7 +691,8 @@ static void test_hostile_cwe_suite(void) {
         ISO_CHECK(daw_gate_create(48000.0, 1u, &gc, &gate) == DAW_OK);
         ISO_CHECK(daw_loudness_meter_create(48000.0, 1u, &meter) == DAW_OK);
 
-        ptrs1[0] = empty_buf; ro1[0] = empty_buf;
+        /* Zero frames have no sample storage. */
+        ptrs1[0] = NULL; ro1[0] = NULL;
         ISO_CHECK(daw_parametric_eq_process_block(eq, ptrs1, 1u, 0u) == DAW_OK);
         ISO_CHECK(daw_compressor_process_block(comp, ptrs1, 1u, 0u, NULL, 0u, &ctel) == DAW_OK);
         ISO_CHECK(daw_limiter_process_block(lim, ptrs1, 1u, 0u, &ltel) == DAW_OK);
@@ -764,7 +764,7 @@ static void test_hostile_cwe_suite(void) {
             daw_loudness_meter_destroy(&meter2);
         }
 
-        free(empty_buf); free(exact1); free(exact3);
+        free(exact1); free(exact3);
         daw_parametric_eq_destroy(&eq);
         daw_compressor_destroy(&comp);
         daw_limiter_destroy(&lim);
