@@ -203,8 +203,8 @@ class NetlistBuilder:
                 {p: fix(s) for p, s in i.connections.items()},
                 i.parameters,
             )
-            for i in self._insts
-        ] + extra
+            for i in (*self._insts, *extra)
+        ]
         used = {s.net for i in insts for s in i.connections.values()}
         nets = [Net(w, 1) for w in self._wires if w in used]
         module = Module(self.name, list(self._ports), nets, insts)
