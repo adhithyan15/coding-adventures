@@ -190,26 +190,8 @@ def _lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in text.split("\n")]
 
 
-def _valid_expected_id(value: str) -> bool:
-    """The bounded positive-claim/example ID accepted by VOS-D165."""
-    try:
-        size = len(value.encode("ascii"))
-    except UnicodeEncodeError:
-        return False
-    return 0 < size <= _EXPECTED_ID_MAX_BYTES and _EXPECTED_ID.fullmatch(value) is not None
-
-
-def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | None]:
-    """Separate a TAP description from an optional trailing TODO/SKIP directive."""
-    tail = point.group(3).strip()
-    tail = tail.removeprefix("- ")
-    directive = _TARGET_DIRECTIVE.search(tail)
-    if directive is None:
-        return tail, None
-    return tail[: directive.start()].rstrip(), directive.group(1).upper()
-
 def _decimal_token_equals(token: str, value: int) -> bool:
-    """Compare a ``\\d+`` token with a non-negative observed count or position.
+    r"""Compare a ``\d+`` token with a non-negative observed count or position.
 
     Convert at most one Unicode decimal digit at a time. Parsing the whole token
     with ``int`` is subject to Python's configurable integer-string digit limit.
@@ -236,6 +218,25 @@ def _decimal_token_for_message(token: str) -> str:
         return f"<{len(token)}-digit decimal>"
     canonical = "".join(str(int(digit)) for digit in token).lstrip("0")
     return canonical or "0"
+
+
+def _valid_expected_id(value: str) -> bool:
+    """The bounded positive-claim/example ID accepted by VOS-D165."""
+    try:
+        size = len(value.encode("ascii"))
+    except UnicodeEncodeError:
+        return False
+    return 0 < size <= _EXPECTED_ID_MAX_BYTES and _EXPECTED_ID.fullmatch(value) is not None
+
+
+def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | None]:
+    """Separate a TAP description from an optional trailing TODO/SKIP directive."""
+    tail = point.group(3).strip()
+    tail = tail.removeprefix("- ")
+    directive = _TARGET_DIRECTIVE.search(tail)
+    if directive is None:
+        return tail, None
+    return tail[: directive.start()].rstrip(), directive.group(1).upper()
 
 
 def judge(

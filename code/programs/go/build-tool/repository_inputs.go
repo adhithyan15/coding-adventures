@@ -171,6 +171,8 @@ var (
 	osArchitectureVerifyPath        = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
 	osArchitecturePythonVerifyPath  = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
+	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
+	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
@@ -196,6 +198,9 @@ var (
 	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
 	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
 	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
+	rv32iBranchDepthInputPath       = "code/specs/fixtures/rv32i-branch-depth-v1/input.json"
+	rv32iBranchDepthGoAdapterPath   = "code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go"
+	rv32iBranchDepthGoPaths         = []string{rv32iBranchDepthInputPath, rv32iBranchDepthGoAdapterPath}
 	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
 	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
 	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
@@ -238,6 +243,16 @@ var (
 	pifGrammarPaths = []string{
 		"code/grammars/pif",
 		"code/specs/VER32-proof-interchange-format.md",
+	}
+	// adlPreludePifPaths are the PIF files read by rust/adl-prelude's
+	// kernel and printer tests. They are test inputs, not Cargo dependency edges.
+	adlPreludePifPaths = []string{
+		"code/specs/data/pif/prelude.pif",
+		"code/specs/data/pif/adl-core.pif",
+		"code/specs/data/pif/adl-nat.pif",
+		"code/specs/data/pif/adl-int.pif",
+		"code/specs/data/pif/adl-int-additive.pif",
+		"code/specs/data/pif/adl-int-multiplicative.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -739,6 +754,8 @@ const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-
 const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json"
 const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json"
 const historicalWebHTTP10ResponseHeadPath = "code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json"
+const historicalWebHTTP10ContentLengthPath = "code/specs/fixtures/historical-web-http10-content-length-v1/vectors.json"
+const historicalWebHTTP10RequestHeadPath = "code/specs/fixtures/historical-web-http10-request-head-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -750,12 +767,21 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10HeaderFieldLinePath,
 	historicalWebHTTP10HeaderBlockPath,
 	historicalWebHTTP10ResponseHeadPath,
+	historicalWebHTTP10ContentLengthPath,
+	historicalWebHTTP10RequestHeadPath,
 }
 
 var historicalWebGoInputPaths = []string{
 	historicalWebVectorsPath,
 	historicalWebHTML2ParagraphsPath,
 	historicalWebHTML2ListsPath,
+	historicalWebHTTP10RequestLinePath,
+	historicalWebHTTP10StatusLinePath,
+	historicalWebHTTP10HeaderFieldLinePath,
+	historicalWebHTTP10HeaderBlockPath,
+	historicalWebHTTP10ResponseHeadPath,
+	historicalWebHTTP10ContentLengthPath,
+	historicalWebHTML2DocumentShellPath,
 }
 
 var repositoryInputConsumers = []repositoryInputConsumer{
@@ -834,6 +860,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isGoRiscvTopologyFixtureInput,
 		paths:   goRiscvTopologyFixturePaths,
 	},
+	// HOS-D08-GO: replay the branch-depth input through the Go native Core.
+	// Keep the cache and selector limited to the fixture and its adapter.
+	{
+		name: "go/riscv-simulator", language: "go",
+		inputs:  "the canonical RV32I branch-depth input and Go replay adapter",
+		matches: isGoRV32IBranchDepthInput,
+		paths:   rv32iBranchDepthGoPaths,
+	},
 	// HOS03d: the native Go semantic simulator replays both canonical OS
 	// profiles through its external fixture verifier.
 	{
@@ -841,6 +875,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical OS architecture profiles and Go conformance verifier",
 		matches: isGoOSArchitectureFixtureInput,
 		paths:   []string{osArchitectureProfilesPath, osArchitectureGoConformancePath},
+	},
+	// HOS03f: the Go profile package also replays the separate virtual-I/O
+	// histories. Keep its exact case corpus and external adapter as a distinct
+	// row so changes do not select unrelated profiles or language ports.
+	{
+		name: "go/os-architecture-simulator", language: "go",
+		inputs:  "the canonical virtual-I/O histories and Go external replay adapter",
+		matches: isGoVirtualIOFixtureInput,
+		paths:   []string{virtualIOFixturePath, virtualIOGoReplayPath},
 	},
 	// HOS05: the native Go GM-NAA profile replays its exact source-grounded
 	// teaching trace through the fixture-side adapter. The schema and HOS05
@@ -917,13 +960,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
 		},
 	},
-	// HOS07b's workbench directly imports the canonical D05 input and runs
-	// its fixture-adjacent verifier; D07 adds a direct topology input import.
+	// HOS07b's workbench consumes the canonical D05, D07, and HOS03 profile
+	// inputs, plus its fixture-adjacent D05 staged-adapter verifier.
 	{
 		name: "typescript/programs/unix-history-simulator", language: "typescript",
-		inputs:  "the canonical D05 and D07 inputs and external D05 staged-adapter verifier",
+		inputs:  "the canonical D05, D07, and HOS03 profile inputs and external D05 staged-adapter verifier",
 		matches: isTypeScriptRiscvWorkbenchInput,
-		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
+		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath},
 	},
 	// HOS-002b: each reusable port replays the canonical shared trace. The
 	// helper/build drivers and external adapters are narrower inputs read only
@@ -958,14 +1001,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, and response-head vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, Content-Length, and request-head vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00 and HTML 2.0 paragraph and list vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, and Content-Length vectors",
 		matches:  isHistoricalWebGoInput,
 		paths:    historicalWebGoInputPaths,
 	},
@@ -1252,6 +1295,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the pif.tokens and pif.grammar pair it embeds and the VER32 section 4.6 worked example its fixture is checked against",
 		matches:  isPifGrammarInput,
 		paths:    pifGrammarPaths,
+	},
+	{
+		name:     "rust/adl-prelude",
+		language: "rust",
+		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, additive, and multiplicative files read by the kernel and printer tests",
+		matches:  isAdlPreludePifInput,
+		paths:    adlPreludePifPaths,
 	},
 	{
 		name:     "rust/programs/vos-link",
@@ -2585,6 +2635,10 @@ func isGoOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitectureGoConformancePath
 }
 
+func isGoVirtualIOFixtureInput(changed string) bool {
+	return changed == virtualIOFixturePath || changed == virtualIOGoReplayPath
+}
+
 func isPythonOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitecturePythonVerifyPath
 }
@@ -2633,7 +2687,7 @@ func isTypeScriptRiscvAdapterInput(changed string) bool {
 }
 
 func isTypeScriptRiscvWorkbenchInput(changed string) bool {
-	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath
+	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath || changed == osArchitectureProfilesPath
 }
 
 func isGoRiscvD05FixtureInput(changed string) bool {
@@ -2667,9 +2721,16 @@ func isGoRiscvTopologyFixtureInput(changed string) bool {
 	return false
 }
 
+func isGoRV32IBranchDepthInput(changed string) bool {
+	return changed == rv32iBranchDepthInputPath || changed == rv32iBranchDepthGoAdapterPath
+}
+
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "rust/adl-prelude" {
+		return append([]string(nil), adlPreludePifPaths...)
+	}
 	if packageName == "rust/riscv-simulator" {
 		inputs := []string{goRiscvD05FixtureInputPath}
 		inputs = append(inputs, rustRiscvDmemReadyPaths...)
@@ -2678,10 +2739,14 @@ func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "go/riscv-simulator" {
 		inputs := append([]string(nil), goRiscvD05FixturePaths...)
 		inputs = append(inputs, goRiscvDmemReadyPackagePaths...)
-		return append(inputs, goRiscvTopologyFixturePaths...)
+		inputs = append(inputs, goRiscvTopologyFixturePaths...)
+		return append(inputs, rv32iBranchDepthGoPaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
-		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
+		return []string{
+			osArchitectureProfilesPath, osArchitectureGoConformancePath,
+			virtualIOFixturePath, virtualIOGoReplayPath,
+		}
 	}
 	if packageName == "go/gmnaa-io-batch-monitor" {
 		return []string{gmnaaBatchFixturePath, gmnaaGoReplayPath}
@@ -2716,7 +2781,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		}
 	}
 	if packageName == "typescript/programs/unix-history-simulator" {
-		return []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
+		return []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "elixir/unix_history_simulator" {
 		return []string{
@@ -3199,6 +3264,18 @@ func isCtCompareInput(changed string) bool {
 func isPifGrammarInput(changed string) bool {
 	return strings.HasPrefix(changed, "code/grammars/pif/") ||
 		changed == "code/specs/VER32-proof-interchange-format.md"
+}
+
+// isAdlPreludePifInput reports the exact external PIF fixtures read by the
+// adl-prelude package's tests. The prefix directory is intentionally not a
+// consumer: unrelated PIF data must not rebuild this package.
+func isAdlPreludePifInput(changed string) bool {
+	for _, input := range adlPreludePifPaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 // isVosGrammarInput reports whether a changed path is in a VOS grammar pair
