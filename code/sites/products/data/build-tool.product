@@ -1,47 +1,35 @@
 {
-  "schemaVersion": 1,
   "slug": "build-tool",
   "name": "Build tool",
-  "line": "developer-infrastructure",
+  "line": "Developer Infrastructure",
   "status": "Ready",
-  "asOf": {
-    "sha": "c4b6c10cded",
-    "date": "2026-11-30"
-  },
   "evidence": [
     {
       "badge": "Tested",
-      "path": "code/programs/go/build-tool/",
+      "path": "code/programs/go/build-tool",
       "note": "963 tests"
     }
   ],
   "pitch": "The Go build tool that decides what each pull request must rebuild, then runs the independent packages in parallel.",
-  "why": [
-    "Every package exists in up to 18 languages, and every shared change ripples outward. CI must build only what a change affects, in parallel, on Linux, macOS and Windows.",
-    "The language mix rules out Bazel-style adoption without rewriting everything, so the tool keeps each language native and puts a shell BUILD file in every package."
-  ],
+  "why": "Every package exists in up to 18 languages, and every shared change ripples outward. CI must build only what a change affects, in parallel, on Linux, macOS and Windows. The language mix rules out Bazel-style adoption without rewriting everything, so the tool keeps each language native and puts a shell BUILD file in every package. It runs all of this repository's CI.",
   "how": [
     "Git is the source of truth: git diff base...HEAD maps changed files to packages, then affected_nodes() over a directed graph finds everything downstream. There is no cache file.",
     "Goroutines run independent packages in parallel. The plan is JSON, sharded into 15 duration-weighted shards that keep prerequisite closures together (#20413).",
     "Strict BUILD validation is on by default (#366). A missing-BUILD gate was added after 84 crates were found silently untested (#12153)."
   ],
   "demo": {
-    "kind": "commands",
-    "href": "/coding-adventures/products/build-tool/#try-it",
-    "label": "Run the dry run below"
+    "kind": "none",
+    "href": "",
+    "label": ""
   },
   "commands": [
     {
       "cmd": "cd code/programs/go/build-tool && go build -o /tmp/bt . && /tmp/bt -root ../../../.. -dry-run -diff-base HEAD~5",
-      "expected": "Prints 6160 packages | 84 would-build as measured at c4b6c10cded (6 changed -> 84 affected); takes about 51 seconds. Counts change with the repository.",
-      "mode": "manual",
-      "recorded": "2026-11-30"
+      "expected": "Prints 6160 packages | 84 would-build as measured at c4b6c10cded (6 changed -> 84 affected); takes about 51 seconds. Counts change with the repository."
     },
     {
       "cmd": "cd code/programs/go/build-tool && go test ./... -skip RegistryGeneratorRoundTrip",
-      "expected": "Takes about 2.5 minutes on macOS; the slow packages are the root package (about 134 s), internal/validator (43 s) and internal/executor (19 s). Without the -skip flag, internal/hasher TestLanguageSourceInputRegistryGeneratorRoundTrip fails unless PowerShell Core (pwsh) is installed (brew install powershell); it fails rather than skips on purpose, and CI runners have pwsh.",
-      "mode": "manual",
-      "recorded": "2026-11-30"
+      "expected": "Takes about 2.5 minutes on macOS; the slow packages are the root package (about 134 s), internal/validator (43 s) and internal/executor (19 s). Without the -skip flag, internal/hasher TestLanguageSourceInputRegistryGeneratorRoundTrip fails unless PowerShell Core (pwsh) is installed (brew install powershell); it fails rather than skips on purpose, and CI runners have pwsh."
     }
   ],
   "limitations": [
@@ -81,15 +69,14 @@
     }
   ],
   "paths": [
-    "code/programs/go/build-tool/",
+    "code/programs/go/build-tool",
     "code/programs/go/build-tool/internal/gitdiff/gitdiff.go",
     "code/specs/12-build-system.md",
     "code/specs/build-plan-sharding.md"
   ],
   "builtFrom": [],
   "usedBy": [
-    "Every CI run in this repository",
-    "kiln (its legacy-plan command reads the same BUILD files)"
+    "kiln"
   ],
   "posts": []
 }

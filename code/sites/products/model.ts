@@ -13,6 +13,9 @@
  *   status   one per product: how far along it is.
  *   badges   any number per product, each pointing at a path as proof.
  *
+ * The field set, vocabularies and types follow PF01 (code/specs/PF01-product-data-format.md)
+ * exactly: unknown or missing fields are errors.
+ *
  * Repository-dependent claims (do these paths exist?  is `Live` backed by a
  * deployed URL?) live in claims.ts, because they need the file system.
  */
@@ -34,21 +37,36 @@ export const BADGES = [
 ] as const;
 export type Badge = (typeof BADGES)[number];
 
-/** The demo kinds a page may advertise (PF00 §5.2). */
-export const DEMO_KINDS = ["live", "recording", "commands", "playground"] as const;
+/** The demo kinds a page may advertise (PF01 §2). */
+export const DEMO_KINDS = ["app", "page", "video", "none"] as const;
 export type DemoKind = (typeof DEMO_KINDS)[number];
 
-/** The seven product lines (PF00 §2.2), in catalog order. */
+/**
+ * The seven product lines (PF00 §2.2, PF01 §3), in catalog order, with the
+ * products PF00 lists for each. `planned` entries are plain text until a
+ * product page exists; those that have a page are filtered out at render time.
+ */
 export const LINES = [
-  { id: "developer-infrastructure", name: "Developer Infrastructure" },
-  { id: "trust-security", name: "Trust & Security" },
-  { id: "languages-compilers", name: "Languages & Compilers" },
-  { id: "interfaces-apps", name: "Interfaces & Apps" },
-  { id: "systems-data", name: "Systems & Data" },
-  { id: "machines", name: "Machines" },
-  { id: "learn", name: "Learn" },
+  { name: "Developer Infrastructure", planned: ["build-tool", "kiln", "forme", "cli-builder", "polyglot-testing", "scaffold-generator", "release-pipeline"] },
+  { name: "Trust & Security", planned: ["warrant", "proof-kernel", "capability-security", "adjudication", "vault-pm", "tls-x509", "crypto-primitives", "vos"] },
+  { name: "Languages & Compilers", planned: ["grammar-engine", "lattice", "twig", "nib", "lang-platform", "semantic-ir", "closurec", "wasm-runtime", "historical-languages", "cas", "js-engine"] },
+  { name: "Interfaces & Apps", planned: ["mosaic", "trestle", "engram", "journal", "visicalc", "venture", "mermaid", "documents", "paint-text-fonts", "barcodes"] },
+  { name: "Systems & Data", planned: ["database", "sql", "mini-redis", "compression", "conduit", "unix-tools-irc", "chief-of-staff", "board-vm", "smart-home"] },
+  { name: "Machines", planned: ["build-a-computer", "vintage-cpus", "nibble-cpu", "spice", "silicon", "gpu-matrix", "neural"] },
+  { name: "Learn", planned: ["Human-language curriculum", "Language Ladder", "Books", "visualizers", "code/learning"] },
 ] as const;
-export type LineId = (typeof LINES)[number]["id"];
+export type LineName = (typeof LINES)[number]["name"];
+
+/** Anchor id for a line name, e.g. "Trust & Security" -> "trust-security". */
+export function lineId(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+/**
+ * The measurement snapshot the seed pages' numbers come from (PF00 Appendix A).
+ * PF01 has no per-record "as of" field, so the stamp is site-wide.
+ */
+export const MEASURED_AT = { sha: "c4b6c10cded", date: "2026-11-30" } as const;
 
 export interface Evidence {
   readonly badge: Badge;
@@ -65,9 +83,6 @@ export interface Demo {
 export interface Command {
   readonly cmd: string;
   readonly expected: string;
-  /** Commands are recorded by hand until CI runs them (PF00 §5.4 gate 6). */
-  readonly mode: "manual";
-  readonly recorded: string;
 }
 
 export interface TimelineEntry {
@@ -76,21 +91,14 @@ export interface TimelineEntry {
   readonly note: string;
 }
 
-export interface PostLink {
-  readonly title: string;
-  readonly href: string;
-}
-
 export interface ProductModel {
-  readonly schemaVersion: 1;
   readonly slug: string;
   readonly name: string;
-  readonly line: LineId;
+  readonly line: LineName;
   readonly status: Status;
-  readonly asOf: { readonly sha: string; readonly date: string };
   readonly evidence: readonly Evidence[];
   readonly pitch: string;
-  readonly why: readonly string[];
+  readonly why: string;
   readonly how: readonly string[];
   readonly demo: Demo;
   readonly commands: readonly Command[];
@@ -99,33 +107,26 @@ export interface ProductModel {
   readonly paths: readonly string[];
   readonly builtFrom: readonly string[];
   readonly usedBy: readonly string[];
-  readonly posts: readonly PostLink[];
+  /** Blog post identifiers, e.g. `2026-05-12-why-forme`. */
+  readonly posts: readonly string[];
 }
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const SHA = /^[0-9a-f]{7,40}$/;
+const POST_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Repository-relative path: portable segments, no traversal, no absolute root. */
-const REPO_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*\/?$/;
+const REPO_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
 
 /** Parse and validate one product record; `where` names it in errors. */
 export function parseProductModel(raw: unknown, where = "product"): ProductModel {
   const o = obj(raw, where);
   exactKeys(o, [
-    "schemaVersion", "slug", "name", "line", "status", "asOf", "evidence", "pitch", "why",
-    "how", "demo", "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts",
+    "slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
+    "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts",
   ], where);
-  if (o.schemaVersion !== 1) throw new Error(`${where}: schemaVersion must be 1`);
-  const slug = str(o.slug, `${where}.slug`);
-  if (!SLUG.test(slug)) throw new Error(`${where}.slug must be lowercase words joined by dashes`);
-  const line = oneOf(o.line, LINES.map(item => item.id), `${where}.line`);
+  const slug = slugField(o.slug, `${where}.slug`);
+  const line = oneOf(o.line, LINES.map(item => item.name), `${where}.line`);
   const status = oneOf(o.status, STATUSES, `${where}.status`);
-  const asOf = obj(o.asOf, `${where}.asOf`);
-  exactKeys(asOf, ["sha", "date"], `${where}.asOf`);
-  const sha = str(asOf.sha, `${where}.asOf.sha`);
-  const asOfDate = str(asOf.date, `${where}.asOf.date`);
-  if (!SHA.test(sha)) throw new Error(`${where}.asOf.sha must be 7-40 lowercase hex characters`);
-  if (!DATE.test(asOfDate)) throw new Error(`${where}.asOf.date must be YYYY-MM-DD`);
 
   const evidence = arr(o.evidence, `${where}.evidence`).map((item, i) => {
     const at = `${where}.evidence[${i}]`;
@@ -134,31 +135,30 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
     return {
       badge: oneOf(e.badge, BADGES, `${at}.badge`),
       path: repoPath(e.path, `${at}.path`),
-      note: str(e.note, `${at}.note`),
+      note: noStatToken(str(e.note, `${at}.note`), `${at}.note`),
     };
   });
-  if (evidence.length === 0) throw new Error(`${where}.evidence must name at least one badge`);
 
   const demoRaw = obj(o.demo, `${where}.demo`);
   exactKeys(demoRaw, ["kind", "href", "label"], `${where}.demo`);
-  const demo: Demo = {
-    kind: oneOf(demoRaw.kind, DEMO_KINDS, `${where}.demo.kind`),
-    href: href(demoRaw.href, `${where}.demo.href`),
-    label: str(demoRaw.label, `${where}.demo.label`),
-  };
+  const kind = oneOf(demoRaw.kind, DEMO_KINDS, `${where}.demo.kind`);
+  const demo: Demo = kind === "none"
+    ? { kind, href: "", label: "" }
+    : {
+      kind,
+      href: href(demoRaw.href, `${where}.demo.href`),
+      label: str(demoRaw.label, `${where}.demo.label`),
+    };
+  if (kind === "none" && (demoRaw.href !== "" || demoRaw.label !== "")) {
+    throw new Error(`${where}.demo with kind none must have empty href and label`);
+  }
 
   const commands = arr(o.commands, `${where}.commands`).map((item, i) => {
     const at = `${where}.commands[${i}]`;
     const c = obj(item, at);
-    exactKeys(c, ["cmd", "expected", "mode", "recorded"], at);
-    const recorded = str(c.recorded, `${at}.recorded`);
-    if (!DATE.test(recorded)) throw new Error(`${at}.recorded must be YYYY-MM-DD`);
-    return {
-      cmd: str(c.cmd, `${at}.cmd`),
-      expected: str(c.expected, `${at}.expected`),
-      mode: oneOf(c.mode, ["manual"] as const, `${at}.mode`),
-      recorded,
-    };
+    exactKeys(c, ["cmd", "expected"], at);
+    if (typeof c.expected !== "string") throw new Error(`${at}.expected must be a string`);
+    return { cmd: str(c.cmd, `${at}.cmd`), expected: noStatToken(c.expected, `${at}.expected`) };
   });
 
   const limitations = strings(o.limitations, `${where}.limitations`);
@@ -178,33 +178,49 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
     return { pr: t.pr, date, note: str(t.note, `${at}.note`) };
   });
 
-  const posts = arr(o.posts, `${where}.posts`).map((item, i) => {
-    const at = `${where}.posts[${i}]`;
-    const p = obj(item, at);
-    exactKeys(p, ["title", "href"], at);
-    return { title: str(p.title, `${at}.title`), href: href(p.href, `${at}.href`) };
+  const posts = strings(o.posts, `${where}.posts`).map((id, i) => {
+    if (!POST_ID.test(id)) throw new Error(`${where}.posts[${i}] must be a blog post identifier`);
+    return id;
   });
 
+  const paths = arr(o.paths, `${where}.paths`).map((p, i) => repoPath(p, `${where}.paths[${i}]`));
+  if (paths.length === 0) throw new Error(`${where}.paths must be non-empty`);
+
   return {
-    schemaVersion: 1,
     slug,
     name: str(o.name, `${where}.name`),
     line,
     status,
-    asOf: { sha, date: asOfDate },
     evidence,
-    pitch: str(o.pitch, `${where}.pitch`),
-    why: strings(o.why, `${where}.why`, 1),
+    pitch: noStatToken(str(o.pitch, `${where}.pitch`), `${where}.pitch`),
+    why: noStatToken(str(o.why, `${where}.why`), `${where}.why`),
     how: strings(o.how, `${where}.how`, 1),
     demo,
     commands,
     limitations,
     timeline,
-    paths: arr(o.paths, `${where}.paths`).map((p, i) => repoPath(p, `${where}.paths[${i}]`)),
-    builtFrom: strings(o.builtFrom, `${where}.builtFrom`),
-    usedBy: strings(o.usedBy, `${where}.usedBy`),
+    paths,
+    builtFrom: arr(o.builtFrom, `${where}.builtFrom`).map((p, i) => slugField(p, `${where}.builtFrom[${i}]`)),
+    usedBy: arr(o.usedBy, `${where}.usedBy`).map((p, i) => slugField(p, `${where}.usedBy[${i}]`)),
     posts,
   };
+}
+
+/** A lowercase dashed slug (PF01 §2). */
+function slugField(value: unknown, at: string): string {
+  const slug = str(value, at);
+  if (!SLUG.test(slug)) throw new Error(`${at} must be lowercase words joined by dashes`);
+  return slug;
+}
+
+/**
+ * PF01 §5 lets strings carry `{{stat:key}}` tokens that the build substitutes
+ * from portfolio-stats.json. That file does not exist yet, so the site refuses
+ * a token rather than publishing it verbatim.
+ */
+function noStatToken(value: string, at: string): string {
+  if (value.includes("{{stat:")) throw new Error(`${at}: stat tokens are not supported until portfolio-stats.json exists`);
+  return value;
 }
 
 // ─── small validators ───────────────────────────────────────────────────

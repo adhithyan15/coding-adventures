@@ -36,7 +36,7 @@ import {
 } from "@coding-adventures/forme-types";
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import { defineStage } from "@coding-adventures/forme-stage";
-import { LINES, parseProductModel, type ProductModel } from "./model.ts";
+import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 
 export const SITE_ORIGIN = "https://adhithyan15.github.io";
 export const BASE = "/coding-adventures";
@@ -120,12 +120,15 @@ function meta(title: string, description: string, canonicalUrl: string): PageMet
 // ─── pages ──────────────────────────────────────────────────────────────
 
 export function renderCatalog(models: readonly ProductModel[], css: string): string {
+  const have = new Set(models.map(model => model.slug));
   const sections = LINES.map(line => {
-    const items = models.filter(model => model.line === line.id);
-    const body = items.length === 0
-      ? `<p class="empty">No product page yet.</p>`
-      : `<ul class="cards">${items.map(card).join("")}</ul>`;
-    return `<section class="line" aria-labelledby="line-${line.id}"><h2 id="line-${line.id}">${html(line.name)}</h2>${body}</section>`;
+    const id = lineId(line.name);
+    const items = models.filter(model => model.line === line.name);
+    // Products PF00 lists for this line that have no page yet, as plain text.
+    const pending = line.planned.filter(name => !have.has(name));
+    const cards = items.length === 0 ? "" : `<ul class="cards">${items.map(card).join("")}</ul>`;
+    const status = pending.length === 0 ? "" : `<p class="empty">Product pages in progress: ${pending.map(name => html(name)).join(", ")}.</p>`;
+    return `<section class="line" aria-labelledby="line-${id}"><h2 id="line-${id}">${html(line.name)}</h2>${cards}${status}</section>`;
   }).join("\n    ");
   const main = `<main id="main">
     <header class="page-head"><h1>Products</h1>
@@ -144,18 +147,18 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
 function card(model: ProductModel): string {
   return `<li class="card"><h3><a href="${BASE}/products/${attr(model.slug)}/">${html(model.name)}</a></h3>
     <p>${html(model.pitch)}</p>
-    <ul class="badges" aria-label="Status and evidence">${statusBadge(model)}${model.evidence.map(e => evidenceBadge(e.badge)).join("")}</ul></li>`;
+    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></li>`;
 }
 
 export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string): string {
   const known = new Set(all.map(item => item.slug));
-  const line = LINES.find(item => item.id === model.line)!;
+  const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
 
-  sections.push(section("why", "Why we built it", paragraphs(model.why)));
+  sections.push(section("why", "Why we built it", paragraphs([model.why])));
   sections.push(section("how", "How it works", paragraphs(model.how)));
   sections.push(section("try-it", "Try it", tryIt(model)));
-  sections.push(section("evidence", "Evidence", `<p class="asof">As of <code>${html(model.asOf.sha)}</code>, ${html(model.asOf.date)}.</p>
+  sections.push(section("evidence", "Evidence", `<p class="asof">As of <code>${html(MEASURED_AT.sha)}</code>, ${html(MEASURED_AT.date)}.</p>
     <ul class="evidence">${model.evidence.map(e => `<li>${evidenceBadge(e.badge, "span")} <span>${html(e.note)}</span> ${sourceLink(e.path)}</li>`).join("")}</ul>`));
   if (model.limitations.length > 0) {
     sections.push(section("not-done", "What is not done yet", `<ul>${model.limitations.map(item => `<li>${html(item)}</li>`).join("")}</ul>`));
@@ -170,14 +173,14 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   sections.push(section("source", "Source paths", `<ul class="paths">${model.paths.map(p => `<li>${sourceLink(p)}</li>`).join("")}</ul>`));
   sections.push(section("posts", "Related posts", model.posts.length === 0
     ? `<p class="empty">No related posts yet.</p>`
-    : `<ul>${model.posts.map(p => `<li><a href="${attr(p.href)}">${html(p.title)}</a></li>`).join("")}</ul>`));
+    : `<ul>${model.posts.map(id => `<li><a href="${BASE}/blog/${attr(id)}.html">${html(id)}</a></li>`).join("")}</ul>`));
 
   const main = `<main id="main">
     <article>
     <header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
     <h1>${html(model.name)}</h1>
     <p class="lede">${html(model.pitch)}</p>
-    <ul class="badges" aria-label="Status and evidence">${statusBadge(model)}${model.evidence.map(e => evidenceBadge(e.badge)).join("")}</ul></header>
+    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></header>
     ${sections.join("\n    ")}
     </article>
   </main>`;
@@ -191,28 +194,26 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
 }
 
 function tryIt(model: ProductModel): string {
-  const demo = model.demo.kind === "commands"
+  const demo = model.demo.kind === "none"
     ? ""
     : `<p><a class="button" href="${attr(model.demo.href)}">${html(model.demo.label)}</a></p>`;
   const commands = model.commands.map(c => `<figure class="command">
       <pre tabindex="0"><code>${html(c.cmd)}</code></pre>
-      <figcaption><strong>Expected:</strong> ${html(c.expected)} <span class="recorded">Recorded by hand on ${html(c.recorded)}.</span></figcaption></figure>`).join("");
+      <figcaption><strong>Expected:</strong> ${html(c.expected)} <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure>`).join("");
   return demo + commands || `<p class="empty">No commands recorded yet.</p>`;
 }
 
+/** Entries are product slugs (PF01); link the ones that have a page. */
 function linkList(items: readonly string[], known: ReadonlySet<string>, empty: string): string {
   if (items.length === 0) return `<p class="empty">${html(empty)}</p>`;
-  return `<ul>${items.map(item => {
-    const slug = /^[a-z0-9-]+/.exec(item)?.[0] ?? "";
-    if (known.has(slug)) {
-      return `<li><a href="${BASE}/products/${attr(slug)}/">${html(slug)}</a>${html(item.slice(slug.length))}</li>`;
-    }
-    return `<li>${html(item)}</li>`;
-  }).join("")}</ul>`;
+  return `<ul>${items.map(slug => known.has(slug)
+    ? `<li><a href="${BASE}/products/${attr(slug)}/">${html(slug)}</a></li>`
+    : `<li>${html(slug)}</li>`).join("")}</ul>`;
 }
 
+/** Files have an extension in their last segment; directories do not. */
 function sourceLink(path: string): string {
-  const kind = path.endsWith("/") ? "tree" : "blob";
+  const kind = /\.[A-Za-z0-9]+$/.test(path) ? "blob" : "tree";
   return `<a href="${REPO_URL}/${kind}/main/${attr(path)}"><code>${html(path)}</code></a>`;
 }
 
@@ -222,6 +223,12 @@ function paragraphs(items: readonly string[]): string {
 
 function section(id: string, title: string, body: string): string {
   return `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${html(title)}</h2>${body}</section>`;
+}
+
+/** The status badge followed by each distinct evidence badge, once. */
+function badges(model: ProductModel): string {
+  const distinct = [...new Set(model.evidence.map(e => e.badge))];
+  return statusBadge(model) + distinct.map(badge => evidenceBadge(badge)).join("");
 }
 
 /** Status is always spelled out in text; colour is only reinforcement. */

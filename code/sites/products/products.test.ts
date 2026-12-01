@@ -2,7 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { lintProduct, loadWordlist } from "./claims.ts";
-import { LINES, parseProductModel, type ProductModel } from "./model.ts";
+import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
 
 const dataDir = new URL("./data/", import.meta.url);
@@ -40,6 +40,7 @@ describe("product model", () => {
       expect(() => parseProductModel(bad)).toThrow(/repository-relative path/);
     }
     expect(() => parseProductModel({ ...raw("lattice"), extra: 1 })).toThrow(/unknown field/);
+    expect(() => parseProductModel({ ...raw("lattice"), pitch: "{{stat:counts.packages}} bricks" })).toThrow(/stat tokens/);
   });
 });
 
@@ -58,7 +59,7 @@ describe("claims lint", () => {
   });
 
   it("refuses home paths, emails and private-wordlist hits", () => {
-    const dirty = { ...kiln, why: ["see /Users/someone/x", "mail a@b.example", "the secret word"] };
+    const dirty = { ...kiln, why: "see /Users/someone/x, mail a@b.example, the secret word" };
     const found = lintProduct(dirty, { repoRoot, wordlist: ["secret word"] }).join("\n");
     expect(found).toMatch(/home path/);
     expect(found).toMatch(/email/);
@@ -79,6 +80,7 @@ describe("renderer", () => {
       expect(page).toContain(`id="${id}-title"`);
     }
     expect(page).toContain("As of <code>c4b6c10cded</code>");
+    expect(page.split('id="why"')[0].match(/Evidence: <\/span>Tested/g)).toHaveLength(1); // hero shows each badge once
     expect(page).toContain("Built with <a");
     expect(page).not.toContain("<script");
     expect(page.match(/<h1>/g)).toHaveLength(1);
@@ -97,8 +99,11 @@ describe("renderer", () => {
 
   it("groups the catalog by all seven product lines", () => {
     const page = renderCatalog(models, css);
-    for (const line of LINES) expect(page).toContain(`id="line-${line.id}"`);
+    for (const line of LINES) expect(page).toContain(`id="line-${lineId(line.name)}"`);
     expect(page.match(/class="card"/g)).toHaveLength(models.length);
     expect(page).toContain('href="/coding-adventures/products/kiln/"');
+    expect(page).toContain("Product pages in progress: warrant");
+    expect(page).not.toContain("No product page yet");
+    expect(page).not.toContain("Product pages in progress: build-tool");
   });
 });

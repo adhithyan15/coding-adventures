@@ -85,10 +85,10 @@ export function lintProduct(model: ProductModel, options: ClaimsOptions): string
 
   if (model.status === "Live") {
     const route = stripPrefix(model.demo.href);
-    const backed = (model.demo.kind === "live" || model.demo.kind === "playground") &&
+    const backed = (model.demo.kind === "app" || model.demo.kind === "page") &&
       route !== null && DEPLOYED_ROUTES.includes(route);
     if (!backed) {
-      problems.push(`${at}: status Live needs a live/playground demo on a deployed route, got ${model.demo.href}`);
+      problems.push(`${at}: status Live needs an app/page demo on a deployed route, got ${model.demo.href}`);
     }
   }
 

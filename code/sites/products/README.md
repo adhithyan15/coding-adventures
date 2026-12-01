@@ -21,43 +21,26 @@ Seed pages: `build-tool`, `kiln`, `lattice`.
 
 ## Adding a product
 
-Create `data/<slug>.product` (JSON; the slug must equal the file name):
+Create `data/<slug>.product`. The format is PF01
+([`code/specs/PF01-product-data-format.md`](../../specs/PF01-product-data-format.md)):
+JSON with exactly the fields `slug` (equals the file stem), `name`, `line`,
+`status`, `evidence[] {badge, path, note}`, `pitch`, `why` (string), `how[]`,
+`demo {kind, href, label}`, `commands[] {cmd, expected}`, `limitations[]`,
+`timeline[] {pr, date, note}`, `paths[]`, `builtFrom[]` and `usedBy[]` (product
+slugs) and `posts[]` (blog post identifiers). See `data/kiln.product` for a full
+example.
 
-```json
-{
-  "schemaVersion": 1,
-  "slug": "kiln",
-  "name": "Kiln",
-  "line": "developer-infrastructure",
-  "status": "Prototype",
-  "asOf": { "sha": "c4b6c10cded", "date": "2026-11-30" },
-  "evidence": [{ "badge": "Tested", "path": "code/programs/go/kiln/", "note": "1,739 tests" }],
-  "pitch": "One sentence.",
-  "why": ["Paragraph."],
-  "how": ["Paragraph."],
-  "demo": { "kind": "commands", "href": "/coding-adventures/products/kiln/#try-it", "label": "Run the tests" },
-  "commands": [{ "cmd": "go test ./...", "expected": "ok", "mode": "manual", "recorded": "2026-11-30" }],
-  "limitations": ["Required for anything below Live."],
-  "timeline": [{ "pr": 19218, "date": "2026-11-12", "note": "KILN00 specification." }],
-  "paths": ["code/programs/go/kiln/"],
-  "builtFrom": ["grammar-engine"],
-  "usedBy": [],
-  "posts": [{ "title": "Post title", "href": "/coding-adventures/blog/post.html" }]
-}
-```
-
-- `line`: `developer-infrastructure`, `trust-security`, `languages-compilers`,
-  `interfaces-apps`, `systems-data`, `machines`, `learn`.
+- `line` is the display name, one of the seven lines in `model.ts`.
 - `status`: `Live`, `Ready`, `Prototype`, `Research`, `Spec`.
 - `evidence[].badge`: `Tested`, `Conformance`, `Cross-language`, `Cross-backend`,
   `Property/Fuzz`, `Kernel-checked` (refused until its lint exists), `Mirror`, `Planned`.
-- `demo.kind`: `live`, `recording`, `commands`, `playground`. `Live` needs a
-  `live` or `playground` demo on a deployed route (`claims.ts`).
-- Every path must exist at HEAD. Links are root-relative or https. Commands are
-  recorded by hand (`mode: "manual"`) until CI runs them.
-- `builtFrom` and `usedBy` entries that start with another product's slug link
-  to it. They are hand-written for now; PF00 plans to generate them from
-  build-tool plan edges.
+  The hero and catalog cards show each distinct badge once.
+- `demo.kind`: `app`, `page`, `video`, `none`. `Live` needs an `app` or `page`
+  demo on a deployed route (`claims.ts`).
+- Every path must exist at HEAD, with forward slashes and no trailing slash.
+- The "as of" stamp on the Evidence section is the site-wide `MEASURED_AT`
+  constant in `model.ts`, since PF01 has no per-record field.
+- `{{stat:...}}` tokens are refused until `portfolio-stats.json` exists.
 
 Facts must come from the PF00 specification or the repository. Leave out
 anything you cannot verify.
@@ -75,6 +58,10 @@ Set `PORTFOLIO_PRIVACY_WORDLIST` to an untracked file of private words to extend
 the privacy lint; if set but unreadable the build fails.
 
 ## Not yet done
+
+Follow-up: once PF-002 (`code/scripts/portfolio_claims_lint.py`) and this site
+both merge, make `verify.ts` call the Python lint so there is one source of
+truth, then delete `claims.ts`.
 
 Catalog status/evidence filters, the generated stats strip, Lighthouse gating in
 the blog's web-quality target list (that harness mounts a single site root and

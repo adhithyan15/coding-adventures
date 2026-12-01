@@ -1,36 +1,28 @@
 {
-  "schemaVersion": 1,
   "slug": "lattice",
   "name": "Lattice",
-  "line": "languages-compilers",
+  "line": "Languages & Compilers",
   "status": "Live",
-  "asOf": {
-    "sha": "c4b6c10cded",
-    "date": "2026-11-30"
-  },
   "evidence": [
     {
       "badge": "Tested",
-      "path": "code/packages/typescript/lattice-transpiler/",
+      "path": "code/packages/typescript/lattice-transpiler",
       "note": "the first release shipped with 372 tests across 4 packages (#169)"
     },
     {
       "badge": "Mirror",
-      "path": "code/grammars/lattice/",
+      "path": "code/grammars/lattice",
       "note": "one grammar drives 15 language lanes; rigour varies by lane"
     }
   ],
   "pitch": "A pure CSS superset language, with a live in-browser playground.",
-  "why": [
-    "Lattice is the proof that grammar files can become a language factory: write a lexer and parser once as declarative .tokens and .grammar files, and get them in every lane.",
-    "It was dogfooded in the Engram app, which found 5 transpiler bugs that were then fixed (#303)."
-  ],
+  "why": "Lattice is the proof that grammar files can become a language factory: write a lexer and parser once as declarative .tokens and .grammar files, and get them in every lane. It was dogfooded in the Engram app, which found 5 transpiler bugs that were then fixed (#303).",
   "how": [
     "The grammar files are compiled into checked-in, readable code rather than interpreted at runtime.",
     "The transpiler runs entirely in the browser: the playground has no server and needs no network calls after load."
   ],
   "demo": {
-    "kind": "playground",
+    "kind": "app",
     "href": "/coding-adventures/lattice/",
     "label": "Open the Lattice playground"
   },
@@ -49,15 +41,15 @@
     }
   ],
   "paths": [
-    "code/grammars/lattice/",
-    "code/programs/typescript/lattice-docs/",
-    "code/packages/typescript/lattice-transpiler/"
+    "code/grammars/lattice",
+    "code/programs/typescript/lattice-docs",
+    "code/packages/typescript/lattice-transpiler"
   ],
   "builtFrom": [
     "grammar-engine"
   ],
   "usedBy": [
-    "engram (dogfooding found 5 bugs, #303)"
+    "engram"
   ],
   "posts": []
 }

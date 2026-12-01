@@ -1,18 +1,13 @@
 {
-  "schemaVersion": 1,
   "slug": "kiln",
   "name": "Kiln",
-  "line": "developer-infrastructure",
+  "line": "Developer Infrastructure",
   "status": "Prototype",
-  "asOf": {
-    "sha": "c4b6c10cded",
-    "date": "2026-11-30"
-  },
   "evidence": [
     {
       "badge": "Tested",
-      "path": "code/programs/go/kiln/",
-      "note": "1,739 tests"
+      "path": "code/programs/go/kiln",
+      "note": "1,739 test functions"
     },
     {
       "badge": "Tested",
@@ -26,26 +21,21 @@
     }
   ],
   "pitch": "A language-agnostic, content-addressed build system, developed beside the build tool while that tool keeps CI running.",
-  "why": [
-    "The build tool's trade-offs (no isolation, guessed inputs, no cache, BUILD files that drift between platforms) each caused real failures recorded in lessons.d. Kiln (KILN00, #19218, 2026-11-11) is designed to make those failure classes impossible.",
-    "Declared inputs and isolated work roots replace undeclared reads; whole-graph planning replaces invisible packages; argv steps with no shell replace POSIX syntax under cmd /c; supervised actions with deadlines replace hung children."
-  ],
+  "why": "The build tool's trade-offs (no isolation, guessed inputs, no cache, BUILD files that drift between platforms) each caused real failures recorded in lessons.d. Kiln (KILN00, #19218, 2026-11-11) is designed to make those failure classes impossible. Declared inputs and isolated work roots replace undeclared reads; whole-graph planning replaces invisible packages; argv steps with no shell replace POSIX syntax under cmd /c; supervised actions with deadlines replace hung children.",
   "how": [
     "SHA-256 action keys are computed over a canonical, length-framed preimage and checked against golden vectors; the encoder refuses non-canonical input (an earlier sorting of command arguments was a bug).",
     "Secrets are scrubbed from child processes by envscrub, and only default-branch push, schedule or dispatch runs may write the ledger, so PRs cannot poison the cache. The Go code has zero third-party dependencies, enforced by TestNoThirdPartyDependencies.",
     "The engine swap is incremental: legacy-plan reads today's BUILD files, and record and record-merge shadow real legacy builds into a ledger (#19280, #19337). The native kiln plan handles a single kiln 1 package (#20397)."
   ],
   "demo": {
-    "kind": "commands",
-    "href": "/coding-adventures/products/kiln/#try-it",
-    "label": "Run the golden-vector tests below"
+    "kind": "none",
+    "href": "",
+    "label": ""
   },
   "commands": [
     {
       "cmd": "cd code/programs/go/kiln && go test ./internal/key ./internal/envscrub ./internal/host ./internal/ledger && go test -run Plan .",
-      "expected": "Each Go package reports ok. These cover the golden key vectors, environment scrubbing, host detection, the ledger and native planning.",
-      "mode": "manual",
-      "recorded": "2026-11-30"
+      "expected": "Each Go package reports ok. These cover the golden key vectors, environment scrubbing, host detection, the ledger and native planning."
     }
   ],
   "limitations": [
@@ -84,17 +74,17 @@
     }
   ],
   "paths": [
-    "code/programs/go/kiln/",
-    "code/programs/go/kiln/internal/key/",
-    "code/programs/go/kiln/internal/envscrub/",
-    "code/programs/go/kiln/internal/ledger/",
-    "code/programs/go/kiln/internal/sandbox/",
+    "code/programs/go/kiln",
+    "code/programs/go/kiln/internal/key",
+    "code/programs/go/kiln/internal/envscrub",
+    "code/programs/go/kiln/internal/ledger",
+    "code/programs/go/kiln/internal/sandbox",
     "code/specs/KILN00-kiln-build-system.md",
     "code/specs/KILN-BACKLOG.md",
     "code/specs/fixtures/kiln/key-vectors-v1.json"
   ],
   "builtFrom": [
-    "grammar-engine (Kiln's BUILD syntax is a .tokens and .grammar pair)"
+    "grammar-engine"
   ],
   "usedBy": [],
   "posts": []
