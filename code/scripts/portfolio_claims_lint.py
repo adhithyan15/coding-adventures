@@ -71,6 +71,10 @@ STAT_RE = re.compile(r"\{\{\s*stat:([^}\s]*)\s*\}\}")
 # field -> (required, expected description); the closed key set of a product.
 REQUIRED = ("slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
             "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts")
+# Optional fields (PF-021): a product with a documentation site lists its pages.
+OPTIONAL = ("docs",)
+DOC_KEYS = {"slug", "title", "source", "description", "sections"}
+DOC_PART_KEYS = {"path", "heading", "sections"}
 
 
 @dataclass(frozen=True)
@@ -156,6 +160,51 @@ def _is_str(x: object) -> bool:
     return isinstance(x, str) and x.strip() != ""
 
 
+def _check_docs(docs: object, files: set[str], dirs: set[str], bad: Callable[[str, str], None]) -> None:
+    """The optional ``docs`` list: each entry names a tracked ``.md`` file, a list of them, or a generator."""
+    if not isinstance(docs, list) or not docs:
+        bad("PC-02", "docs must be a non-empty list")
+        return
+    seen: set[str] = set()
+    for i, entry in enumerate(docs):
+        where = f"docs[{i}]"
+        if not isinstance(entry, dict) or not DOC_KEYS >= set(entry) >= {"slug", "title", "source"}:
+            bad("PC-02", f"{where} must be an object with slug, title, source (and optionally description, sections)")
+            continue
+        slug = entry["slug"]
+        if not (isinstance(slug, str) and SLUG_RE.match(slug)) or slug == "index":
+            bad("PC-02", f"{where}.slug {slug!r} must be lowercase words joined by dashes and not 'index'")
+        elif slug in seen:
+            bad("PC-02", f"{where}.slug {slug!r} is used twice")
+        else:
+            seen.add(slug)
+        if not _is_str(entry["title"]):
+            bad("PC-02", f"{where}.title must be a non-empty string")
+        source = entry["source"]
+        if isinstance(source, str):
+            _check_doc_path(f"{where}.source", source, files, dirs, bad)
+        elif isinstance(source, list) and source:
+            for j, part in enumerate(source):
+                if not isinstance(part, dict) or not DOC_PART_KEYS >= set(part) >= {"path"}:
+                    bad("PC-02", f"{where}.source[{j}] must be an object with path (and optionally heading, sections)")
+                elif not isinstance(part["path"], str):
+                    bad("PC-02", f"{where}.source[{j}].path must be a string")
+                else:
+                    _check_doc_path(f"{where}.source[{j}].path", part["path"], files, dirs, bad)
+        elif isinstance(source, dict) and set(source) == {"generated"} and _is_str(source["generated"]):
+            pass
+        else:
+            bad("PC-02", f"{where}.source must be a .md path, a non-empty list of parts, or {{\"generated\": id}}")
+
+
+def _check_doc_path(where: str, path: str, files: set[str], dirs: set[str], bad: Callable[[str, str], None]) -> None:
+    """A docs source must be a safe, tracked Markdown file."""
+    if not path.endswith(".md"):
+        bad("PC-02", f"{where} {path!r} must be a .md file")
+        return
+    _check_path(where, path, files, dirs, bad)
+
+
 def lint_product(
     name: str,
     product: object,
@@ -177,7 +226,7 @@ def lint_product(
         if key not in product:
             bad("PC-01", f"missing field {key!r}")
     for key in product:
-        if key not in REQUIRED:
+        if key not in REQUIRED and key not in OPTIONAL:
             bad("PC-01", f"unknown field {key!r}")
 
     # --- scalar fields -----------------------------------------------------
@@ -247,6 +296,10 @@ def lint_product(
             or not all(isinstance(x, str) and SLUG_RE.match(x) for x in product[key])
         ):
             bad("PC-02", f"{key} must be a list of product slugs")
+
+    # --- docs (optional, PF-021) -------------------------------------------
+    if "docs" in product:
+        _check_docs(product["docs"], files, dirs, bad)
 
     # --- demo, commands, timeline -----------------------------------------
     demo = product.get("demo")

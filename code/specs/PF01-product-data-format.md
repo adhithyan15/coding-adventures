@@ -85,3 +85,30 @@ Not yet enforced (PF00 section 5.4 lists them; each needs data that does not exi
 ## 5. Stats tokens
 
 Any string in a product file may contain `{{stat:counts.packages}}`. The key is a dotted path into `portfolio-stats.json` (PF-003) and must end at a number or string. The site build substitutes the value; the lint only checks the key exists, so a renamed statistic breaks the build instead of printing a stale number.
+
+## 6. Optional `docs` (PF-021)
+
+A product that has a documentation site lists its pages in `docs`. This is the
+only optional field.
+
+Each entry has:
+
+- `slug`: lowercase words joined by dashes. It must be unique within the list
+  and must not be `index`.
+- `title`: a non-empty string.
+- `source`: one of
+  - a tracked `.md` path;
+  - a non-empty list of parts `{path, heading?, sections?}`;
+  - `{ "generated": "<generator id>" }`.
+- `description` (optional).
+- `sections` (optional): headings to select from the source.
+
+The lint refuses all of the following:
+
+- a malformed entry or a duplicate slug;
+- a non-`.md` source, or a source that is not tracked;
+- `..` in a path.
+
+The page text always comes from repository files, so agents keep it current by
+editing those files.
+
