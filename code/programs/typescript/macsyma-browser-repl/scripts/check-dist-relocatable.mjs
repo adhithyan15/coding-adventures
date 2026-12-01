@@ -20,8 +20,10 @@ function walk(dir) {
   );
 }
 
-function check(file, url) {
+function check(file, url, tag = "") {
   if (url.startsWith("data:") || url.startsWith("#")) return;
+  // An <a href="https://..."> is a hyperlink to somewhere else, not an asset.
+  if (tag === "a" && /^https?:\/\//i.test(url)) return;
   if (url.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(url)) {
     problems.push(`${file}: non-relative URL "${url}"`);
     return;
@@ -38,7 +40,11 @@ if (!existsSync(join(dist, "index.html"))) {
 for (const file of walk(dist)) {
   if (file.endsWith(".html")) {
     const html = readFileSync(file, "utf8");
-    for (const m of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) check(file, m[1]);
+    for (const tag of html.matchAll(/<([a-z][a-z0-9-]*)\b[^>]*>/gi)) {
+      for (const m of tag[0].matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+        check(file, m[1], tag[1].toLowerCase());
+      }
+    }
   } else if (file.endsWith(".css")) {
     const css = readFileSync(file, "utf8");
     for (const m of css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)) check(file, m[1]);
