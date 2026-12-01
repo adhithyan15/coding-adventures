@@ -799,6 +799,13 @@ var historicalWebGoInputPaths = []string{
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	{
+		name:     "go/programs/microbenchmark-experiments",
+		language: "go",
+		inputs:   "the predeclared traversal and growth experiment plans",
+		matches:  isMicrobenchmarkExperimentPlan,
+		paths:    microbenchmarkExperimentPlanPaths,
+	},
 	// BVM09: the protocol integration test reads the canonical vectors, and the
 	// package BUILD checks the independent standard-library reference oracle.
 	{
@@ -2534,6 +2541,20 @@ func isMicrobenchmarkPairsFixture(changed string) bool {
 	return changed == microbenchmarkPairsFixturePath
 }
 
+var microbenchmarkExperimentPlanPaths = []string{
+	"code/benchmarks/microbenchmarks/learning-plan.json",
+	"code/benchmarks/microbenchmarks/smoke-plan.json",
+}
+
+func isMicrobenchmarkExperimentPlan(changed string) bool {
+	for _, input := range microbenchmarkExperimentPlanPaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
+}
+
 func historicalUnixFixtureRow(language string) repositoryInputConsumer {
 	name := language + "/unix-history-simulator"
 	return historicalUnixFixturePackageRow(name, language)
@@ -2798,6 +2819,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "go/programs/microbenchmark-experiments" {
+		return microbenchmarkExperimentPlanPaths
+	}
 	if packageName == "rust/adl-prelude" {
 		return append([]string(nil), adlPreludePifPaths...)
 	}
