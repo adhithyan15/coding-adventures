@@ -155,9 +155,6 @@ func TestSandboxNativeStepCancellationWaitsForTerminalInit(t *testing.T) {
 
 func TestSandboxNativeStepCancelsRealPID1BeforeReady(t *testing.T) {
 	f := newSandboxFixture(t)
-	f.writeConfig(t, func(cfg *sandbox.Config) {
-		cfg.EnvByAction[nativePreReadyTestAction] = f.env
-	})
 	data, err := os.ReadFile(f.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -181,8 +178,8 @@ func TestSandboxNativeStepCancelsRealPID1BeforeReady(t *testing.T) {
 	go func() {
 		result, err := sandbox.RunNativeStep(ctx, sandbox.NativeStepRequest{
 			RunnerPath: f.exe, ConfigPath: f.cfg, ConfigSHA256: hex.EncodeToString(sum[:]),
-			Action: nativePreReadyTestAction, Workspace: f.pkg,
-			Argv: []string{"sh", "-c", `printf entered > "$1"; exec sleep 60`, "sh", toolMarker, pausedMarker, barrierPath},
+			Action: "pkg", Workspace: f.pkg,
+			Argv: []string{"sh", "-c", nativePreReadyTestScript, nativePreReadyTestArgvLiteral, toolMarker, pausedMarker, barrierPath},
 		})
 		done <- nativeStepOutcome{result, err}
 	}()
@@ -218,9 +215,6 @@ func TestSandboxNativeStepCancelsRealPID1BeforeReady(t *testing.T) {
 
 func TestSandboxNativeParentDeathLeavesSupervisorAsSoleWaiter(t *testing.T) {
 	f := newSandboxFixture(t)
-	f.writeConfig(t, func(cfg *sandbox.Config) {
-		cfg.EnvByAction[nativeParentDeathTestAction] = f.env
-	})
 	data, err := os.ReadFile(f.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +243,7 @@ func TestSandboxNativeParentDeathLeavesSupervisorAsSoleWaiter(t *testing.T) {
 		}
 		_ = os.WriteFile(filepath.Join(f.pkg, "native-supervisor-release"), []byte("release"), 0o600)
 	}()
-	waitNativeFile(t, f.pkg, filepath.Base(toolMarker))
+	waitNativeFile(t, f.pkg, filepath.Base(toolMarker), func(got string) bool { return got == "entered" })
 	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
 		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
 		t.Fatal("tool marker was visible without the expected held flock")
@@ -272,10 +266,7 @@ func TestSandboxNativeParentDeathLeavesSupervisorAsSoleWaiter(t *testing.T) {
 	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
 		t.Fatalf("driver wait status = %#v, want SIGKILL", exitErr.Sys())
 	}
-	state := waitNativeFile(t, f.pkg, "native-supervisor-returned")
-	if state != "ECHILD" {
-		t.Fatalf("supervisor all-child Wait4 probe = %q, want first result ECHILD", state)
-	}
+	waitNativeFile(t, f.pkg, "native-supervisor-returned", func(got string) bool { return got == "ECHILD" })
 	if _, err := os.Stat(filepath.Join(f.pkg, "native-supervisor-finished")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("supervisor was not held after its terminal probe: %v", err)
 	}
@@ -286,15 +277,13 @@ func TestSandboxNativeParentDeathLeavesSupervisorAsSoleWaiter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.pkg, "native-supervisor-release"), []byte("release"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := waitNativeFile(t, f.pkg, "native-supervisor-finished"); got != "finished" {
-		t.Fatalf("supervisor release marker = %q", got)
-	}
+	waitNativeFile(t, f.pkg, "native-supervisor-finished", func(got string) bool { return got == "finished" })
 	if _, err := os.Stat(completionPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("dead driver unexpectedly wrote completion marker: %v", err)
 	}
 }
 
-func waitNativeFile(t *testing.T, dir, name string) string {
+func waitNativeFile(t *testing.T, dir, name string, complete func(string) bool) string {
 	t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
@@ -302,7 +291,9 @@ func waitNativeFile(t *testing.T, dir, name string) string {
 	defer timeout.Stop()
 	for {
 		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
-			return string(data)
+			if value := string(data); complete(value) {
+				return value
+			}
 		}
 		select {
 		case <-ticker.C:

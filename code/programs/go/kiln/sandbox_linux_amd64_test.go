@@ -67,7 +67,7 @@ func TestMain(m *testing.M) {
 			if isNativeSupervisorTestMode(os.Args) {
 				os.Exit(runNativeSupervisorTestHelper(os.Args[2:]))
 			}
-			if len(os.Args) > 7 && os.Args[7] == nativeParentDeathTestAction {
+			if isNativeParentDeathSupervisor(os.Args[2:]) {
 				os.Exit(runNativeParentDeathSupervisorHook(os.Args[2:], os.Stderr))
 			}
 			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))

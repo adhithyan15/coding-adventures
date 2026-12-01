@@ -29,9 +29,11 @@ const (
 )
 
 const (
-	nativePreReadyTestAction           = "native-pre-ready-test"
-	nativeParentDeathTestAction        = "native-parent-death-test"
 	nativeParentDeathDriverTestCommand = "test-native-parent-death-driver"
+	nativePreReadyTestArgvLiteral      = "--test-native-pause-before-ready"
+	nativePreReadyTestScript           = `: native pre-ready fixture; printf entered > "$1"; exec sleep 60`
+	nativeParentDeathTestArgvLiteral   = "--test-native-parent-death"
+	nativeParentDeathTestScript        = `setsid flock -x "$1" sh -c 'printf entered > "$1"; exec sleep 60' sh "$2" & wait`
 )
 
 type nativeStepOutcome struct {
@@ -52,7 +54,7 @@ func runNativeSupervisorTestHelper(args []string) int {
 	}
 	mode := args[5]
 	writeMarker := func(name, value string) bool {
-		return os.WriteFile(filepath.Join(".", name), []byte(value), 0o600) == nil
+		return publishNativeTestFile(filepath.Join(".", name), []byte(value)) == nil
 	}
 	write := func(b ...byte) bool {
 		n, err := os.Stdout.Write(b)
@@ -120,12 +122,15 @@ func runNativeSupervisorTestHelper(args []string) int {
 		if !write(nativeTestReady) {
 			return 109
 		}
-		_ = os.Stdin.Close() // force the parent's later CANCEL write to EPIPE.
-		if !writeMarker("native-test-control-closed", "closed") || !waitRelease("native-test-release", "terminal") {
+		if !writeMarker("native-test-control-pipe-id", nativeTestPipeIdentity(os.Stdin)) {
 			return 110
 		}
-		if !write(nativeTestRefuse) {
+		_ = os.Stdin.Close() // force the parent's later CANCEL write to EPIPE.
+		if !writeMarker("native-test-control-closed", "closed") || !waitRelease("native-test-release", "terminal") {
 			return 111
+		}
+		if !write(nativeTestRefuse) {
+			return 112
 		}
 		return 0
 
@@ -140,12 +145,15 @@ func runNativeSupervisorTestHelper(args []string) int {
 		if err != nil || command != nativeTestAuth {
 			return 114
 		}
-		_ = os.Stdin.Close() // after AUTH, cancellation can race a valid terminal ack.
-		if !writeMarker("native-test-control-closed", "closed") || !waitRelease("native-test-release", "terminal") {
+		if !writeMarker("native-test-control-pipe-id", nativeTestPipeIdentity(os.Stdin)) {
 			return 115
 		}
-		if !write(nativeTestDone, 0, 0) {
+		_ = os.Stdin.Close() // after AUTH, cancellation can race a valid terminal ack.
+		if !writeMarker("native-test-control-closed", "closed") || !waitRelease("native-test-release", "terminal") {
 			return 116
+		}
+		if !write(nativeTestDone, 0, 0) {
+			return 117
 		}
 		return 0
 
@@ -241,13 +249,6 @@ func boolStatus(ok bool) int {
 }
 
 func runNativePreReadyInitTestHook(args []string) (int, bool) {
-	if nativeInitAction(args) != nativePreReadyTestAction {
-		return 0, false
-	}
-	runtime.LockOSThread()
-	if syscall.Getpid() != 1 || syscall.Gettid() != 1 {
-		return 120, true
-	}
 	separator := -1
 	for i, arg := range args {
 		if arg == "--" {
@@ -255,40 +256,124 @@ func runNativePreReadyInitTestHook(args []string) (int, bool) {
 			break
 		}
 	}
-	if separator < 0 || len(args) <= separator+7 {
-		return 121, true
+	if separator < 0 || len(args) <= separator+7 ||
+		args[separator+1] != "sh" || args[separator+2] != "-c" ||
+		args[separator+3] != nativePreReadyTestScript || args[separator+4] != nativePreReadyTestArgvLiteral {
+		return 0, false
+	}
+	runtime.LockOSThread()
+	if syscall.Getpid() != 1 || syscall.Gettid() != 1 {
+		return 120, true
 	}
 	markerPath, barrierPath := args[separator+6], args[separator+7]
-	if err := os.WriteFile(markerPath, []byte("pid1-paused-before-ready"), 0o600); err != nil {
-		return 122, true
-	}
 	fd, err := syscall.Open(barrierPath, syscall.O_RDWR|syscall.O_CLOEXEC, 0)
 	if err != nil {
-		return 123, true
+		return 121, true
 	}
 	defer syscall.Close(fd)
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+		_ = syscall.Flock(fd, syscall.LOCK_UN)
+		return 122, true // the test parent did not hold the barrier as intended.
+	} else if err != syscall.EWOULDBLOCK && err != syscall.EAGAIN {
+		return 123, true
+	}
+	if err := publishNativeTestFile(markerPath, []byte("pid1-paused-before-ready")); err != nil {
+		return 124, true
+	}
 	for {
-		err := syscall.Flock(fd, syscall.LOCK_EX)
+		err = syscall.Flock(fd, syscall.LOCK_EX)
 		if err == syscall.EINTR {
 			continue
 		}
 		if err != nil {
-			return 124, true
+			return 125, true
 		}
-		break
-	}
-	for {
-		_, _, _ = syscall.RawSyscall(syscall.SYS_PAUSE, 0, 0, 0)
+		return 126, true // cleanup release is a failure, never a fake cancellation.
 	}
 }
 
-func nativeInitAction(args []string) string {
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "--action" {
-			return args[i+1]
+func nativeTestPipeIdentity(file *os.File) string {
+	var stat syscall.Stat_t
+	if err := syscall.Fstat(int(file.Fd()), &stat); err != nil {
+		return "invalid"
+	}
+	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
+}
+
+func parseNativeTestPipeIdentity(value string) (uint64, uint64, error) {
+	parts := strings.Split(value, ":")
+	if len(parts) != 2 {
+		return 0, 0, fmt.Errorf("invalid pipe identity %q", value)
+	}
+	dev, err := strconv.ParseUint(parts[0], 10, 64)
+	if err != nil {
+		return 0, 0, err
+	}
+	ino, err := strconv.ParseUint(parts[1], 10, 64)
+	if err != nil {
+		return 0, 0, err
+	}
+	return dev, ino, nil
+}
+
+func nativeTestHasPipeIdentity(dev, ino uint64) (bool, error) {
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		fd, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		var stat syscall.Stat_t
+		if err := syscall.Fstat(fd, &stat); err != nil {
+			continue // the descriptor may have closed since readdir.
+		}
+		if uint64(stat.Dev) == dev && stat.Ino == ino {
+			return true, nil
 		}
 	}
-	return ""
+	return false, nil
+}
+
+func waitNativeTestPipeIdentity(t *testing.T, dev, ino uint64, wantPresent bool) {
+	t.Helper()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	for {
+		present, err := nativeTestHasPipeIdentity(dev, ino)
+		if err != nil {
+			t.Fatalf("inspect native control pipe identity: %v", err)
+		}
+		if present == wantPresent {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-timeout.C:
+			t.Fatalf("control pipe identity present=%t, want %t", present, wantPresent)
+		}
+	}
+}
+
+func publishNativeTestFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".native-test-marker-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
 }
 
 func runNativeParentDeathDriver(args []string) int {
@@ -302,22 +387,27 @@ func runNativeParentDeathDriver(args []string) int {
 	workspace, lockPath, toolMarker, completionPath := args[2], args[3], args[4], args[5]
 	result, runErr := sandbox.RunNativeStep(context.Background(), sandbox.NativeStepRequest{
 		RunnerPath: runner, ConfigPath: args[0], ConfigSHA256: args[1],
-		Action: nativeParentDeathTestAction, Workspace: workspace,
-		Argv: []string{"sh", "-c", `setsid flock -x "$1" sh -c 'printf entered > "$1"; exec sleep 60' sh "$2" & wait`, "sh", lockPath, toolMarker},
+		Action: "pkg", Workspace: workspace,
+		Argv: []string{"sh", "-c", nativeParentDeathTestScript, nativeParentDeathTestArgvLiteral, lockPath, toolMarker},
 	})
-	_ = os.WriteFile(completionPath, []byte(fmt.Sprintf("%+v %v", result, runErr)), 0o600)
+	_ = publishNativeTestFile(completionPath, []byte(fmt.Sprintf("%+v %v", result, runErr)))
 	return 0
 }
 
 func runNativeParentDeathSupervisorHook(args []string, stderr io.Writer) int {
 	status := sandbox.RunNativeSupervisor(args, stderr)
 	childState := nativeSupervisorNoChildrenState()
-	_ = os.WriteFile("native-supervisor-returned", []byte(childState), 0o600)
+	_ = publishNativeTestFile("native-supervisor-returned", []byte(childState))
 	if !waitNativeSupervisorRelease() {
 		return 127
 	}
-	_ = os.WriteFile("native-supervisor-finished", []byte("finished"), 0o600)
+	_ = publishNativeTestFile("native-supervisor-finished", []byte("finished"))
 	return status
+}
+
+func isNativeParentDeathSupervisor(args []string) bool {
+	return len(args) > 10 && args[5] == "pkg" && args[6] == "--" &&
+		args[7] == "sh" && args[8] == "-c" && args[9] == nativeParentDeathTestScript && args[10] == nativeParentDeathTestArgvLiteral
 }
 
 func nativeSupervisorNoChildrenState() string {
@@ -482,7 +572,17 @@ func TestSandboxNativeParentCancelWriteEPIPEKeepsPositiveProof(t *testing.T) {
 		waitNativeTestMarker(t, workspace, "native-test-ready", "ready", done)
 		writeNativeTestRelease(t, workspace, "park")
 		waitNativeTestMarker(t, workspace, "native-test-control-closed", "closed", done)
+		pipeIdentity := waitNativeFile(t, workspace, "native-test-control-pipe-id", func(got string) bool {
+			_, _, err := parseNativeTestPipeIdentity(got)
+			return err == nil
+		})
+		dev, ino, err := parseNativeTestPipeIdentity(pipeIdentity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitNativeTestPipeIdentity(t, dev, ino, true)
 		cancel() // The fake S closed its reader; this CANCEL write returns EPIPE.
+		waitNativeTestPipeIdentity(t, dev, ino, false)
 		writeNativeTestRelease(t, workspace, "terminal")
 		outcome := <-done
 		if !errors.Is(outcome.err, sandbox.ErrNativeStepCancelled) || !outcome.result.Spawned || !outcome.result.Quiescent || !outcome.result.Cancelled || outcome.result.ExitCode != 0 {
@@ -501,7 +601,17 @@ func TestSandboxNativeParentCancelWriteEPIPEKeepsPositiveProof(t *testing.T) {
 			done <- nativeStepOutcome{result, err}
 		}()
 		waitNativeTestMarker(t, workspace, "native-test-control-closed", "closed", done)
+		pipeIdentity := waitNativeFile(t, workspace, "native-test-control-pipe-id", func(got string) bool {
+			_, _, err := parseNativeTestPipeIdentity(got)
+			return err == nil
+		})
+		dev, ino, err := parseNativeTestPipeIdentity(pipeIdentity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitNativeTestPipeIdentity(t, dev, ino, true)
 		cancel() // A closed reader returns EPIPE; the refusal proof is still valid.
+		waitNativeTestPipeIdentity(t, dev, ino, false)
 		writeNativeTestRelease(t, workspace, "terminal")
 		outcome := <-done
 		if !errors.Is(outcome.err, sandbox.ErrNativeStepCancelled) || !outcome.result.Refused || !outcome.result.Quiescent || outcome.result.Spawned || !outcome.result.Cancelled {

@@ -133,6 +133,7 @@ REQUIRED = (
     "TestSandboxNativeParentAcceptsCancelledTerminalBeforeAuthorization",
     "TestSandboxNativeParentEmitsAuthorizationOnlyAfterParked",
     "TestSandboxNativeParentCancellationWinsTerminalSuccess",
+    "TestSandboxNativeParentCancelWriteEPIPEKeepsPositiveProof",
     "TestSandboxNativeParentTreatsLostAndMalformedAckAsUnknown",
     "TestSandboxNativeParentCloexecBoundaryPreservesCallerFD",
 )
