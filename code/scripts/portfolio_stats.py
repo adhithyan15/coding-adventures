@@ -219,6 +219,43 @@ def language_lanes(paths: list[str]) -> list[str]:
     return sorted({lane for lane, _ in _unit_dirs(paths, "code/packages")})
 
 
+#: Host programming languages: the languages the repository's packages are
+#: written *in* and published *for*.  This is the "18 languages" of the
+#: portfolio copy.  It is an explicit allowlist, not "every directory", so a new
+#: directory under code/packages can never change the headline number silently.
+HOST_LANGUAGES = (
+    "c", "cpp", "csharp", "dart", "elixir", "fsharp", "go", "haskell", "java",
+    "kotlin", "lua", "ocaml", "perl", "python", "ruby", "rust", "swift", "typescript",
+)
+
+#: Directories under code/packages that are NOT host languages.  They hold the
+#: repository's own languages and toolchains (mosaic: the UI language; starlark
+#: and twig: languages the repo implements; wasm: an embedded target/runtime),
+#: not a lane in which packages are written and tested as a host language.
+PROJECT_LANGUAGE_DIRS = ("mosaic", "starlark", "twig", "wasm")
+
+
+def classify_lanes(paths: list[str]) -> dict[str, object]:
+    """Split code/packages directories into host languages and project dirs.
+
+    Fails closed: a directory in neither list raises ``StatsError`` so someone
+    must decide which it is (and update the constants above) instead of the
+    count drifting.
+    """
+    lanes = set(language_lanes(paths))
+    unknown = sorted(lanes - set(HOST_LANGUAGES) - set(PROJECT_LANGUAGE_DIRS))
+    if unknown:
+        raise StatsError(
+            f"unclassified directories under code/packages: {unknown}; add each to "
+            "HOST_LANGUAGES or PROJECT_LANGUAGE_DIRS in portfolio_stats.py"
+        )
+    host = sorted(lanes & set(HOST_LANGUAGES))
+    return {
+        "hostLanguageLanes": {"count": len(host), "lanes": host},
+        "projectLanguageDirs": sorted(lanes & set(PROJECT_LANGUAGE_DIRS)),
+    }
+
+
 def packages_per_lane(paths: list[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for lane, _ in _unit_dirs(paths, "code/packages"):
@@ -419,6 +456,7 @@ def compute(repo: Path, rev: str, git: GitRunner | None = None) -> dict:
         "commitsOnMain": commits,
         "counts": counts,
         "languageLanes": language_lanes(paths),
+        **classify_lanes(paths),
         "packagesPerLane": packages_per_lane(paths),
         "rustDependencyLadder": rust_ladder(paths, reader),
         "growth": growth_series(git, sha, epoch),

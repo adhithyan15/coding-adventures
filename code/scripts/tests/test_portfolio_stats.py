@@ -70,6 +70,35 @@ class CountPathsTests(unittest.TestCase):
         self.assertEqual(ps.count_paths([])["packages"], 0)
 
 
+class LaneClassificationTests(unittest.TestCase):
+    def test_split(self):
+        out = ps.classify_lanes(
+            ["code/packages/python/a/x", "code/packages/twig/b/x", "code/packages/wasm/c/x"]
+        )
+        self.assertEqual(out["hostLanguageLanes"], {"count": 1, "lanes": ["python"]})
+        self.assertEqual(out["projectLanguageDirs"], ["twig", "wasm"])
+
+    def test_unclassified_directory_fails_closed(self):
+        with self.assertRaises(ps.StatsError) as cm:
+            ps.classify_lanes(["code/packages/brandnew/a/x"])
+        self.assertIn("brandnew", str(cm.exception))
+
+    def test_lists_are_disjoint_and_sized(self):
+        self.assertFalse(set(ps.HOST_LANGUAGES) & set(ps.PROJECT_LANGUAGE_DIRS))
+        self.assertEqual(len(ps.HOST_LANGUAGES), 18)
+
+    def test_real_repository_has_no_unclassified_directory(self):
+        try:
+            out = subprocess.run(
+                ["git", "-C", str(ps.REPO_ROOT), "ls-files", "-z", "code/packages"],
+                capture_output=True, check=True,
+            ).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("not a git checkout")
+        paths = [p.decode() for p in out.split(b"\0") if p]
+        ps.classify_lanes(paths)  # raises StatsError on drift
+
+
 class RustLadderTests(unittest.TestCase):
     def test_registry_deps_classification(self):
         m = {

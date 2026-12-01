@@ -88,6 +88,29 @@
       "specs": 2565
     }
   ],
+  "hostLanguageLanes": {
+    "count": 18,
+    "lanes": [
+      "c",
+      "cpp",
+      "csharp",
+      "dart",
+      "elixir",
+      "fsharp",
+      "go",
+      "haskell",
+      "java",
+      "kotlin",
+      "lua",
+      "ocaml",
+      "perl",
+      "python",
+      "ruby",
+      "rust",
+      "swift",
+      "typescript"
+    ]
+  },
   "languageLanes": [
     "c",
     "cpp",
@@ -137,6 +160,12 @@
     "typescript": 507,
     "wasm": 76
   },
+  "projectLanguageDirs": [
+    "mosaic",
+    "starlark",
+    "twig",
+    "wasm"
+  ],
   "rustDependencyLadder": {
     "crates": 1603,
     "unparsableManifests": 0,
