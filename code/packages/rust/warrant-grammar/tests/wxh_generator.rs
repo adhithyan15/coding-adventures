@@ -279,15 +279,20 @@ fn the_observer_supervisor_waits_with_a_timeout_and_joins_only_retired_workers()
     let stop = retirement
         .find("worker.stop.store(true, std::sync::atomic::Ordering::Release)")
         .expect("healthy worker receives stop request");
+    let remaining_budget = retirement
+        .find("let remaining = budget.saturating_sub(started.elapsed());")
+        .expect("OS wait uses the shared cleanup deadline");
     let remaining_ms = retirement
         .find("let milliseconds = remaining.as_millis() as u32;")
         .expect("remaining finite deadline bounds OS wait");
     let os_wait = retirement
         .find("WaitForSingleObject(worker.thread.as_raw_handle(), milliseconds)")
         .expect("finite wait on the owned OS thread handle");
-    let accepted_signal = retirement
-        .find("if status != 0 || started.elapsed() >= budget")
-        .expect("wait failure or expired deadline takes fatal path");
+    let rejected_signal = retirement
+        .find(
+            "if status != 0 || started.elapsed() >= budget {\n        obs_retirement_fatal();\n    }",
+        )
+        .expect("wait failure or expired deadline takes non-returning fatal path");
     let join = retirement
         .find("thread.join()")
         .expect("healthy thread join");
@@ -295,8 +300,8 @@ fn the_observer_supervisor_waits_with_a_timeout_and_joins_only_retired_workers()
         .find("drop(ManuallyDrop::into_inner(jobs))")
         .expect("sender is released only after join");
     assert!(started < extract && extract < stop);
-    assert!(stop < remaining_ms && remaining_ms < os_wait);
-    assert!(os_wait < accepted_signal && accepted_signal < join);
+    assert!(stop < remaining_budget && remaining_budget < remaining_ms);
+    assert!(remaining_ms < os_wait && os_wait < rejected_signal && rejected_signal < join);
     assert!(join < sender_drop);
     assert!(retirement.contains("let budget = Duration::from_secs(5);"));
     assert!(retirement.contains("if status != 0 || started.elapsed() >= budget"));
