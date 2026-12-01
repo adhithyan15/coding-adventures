@@ -21,8 +21,8 @@ if (
 }
 const terminalPaths = terminal.files.map(file => file.path);
 if (
-  terminal.manifest.routes.length !== 3 ||
-  terminalPaths.length !== 6 ||
+  terminal.manifest.routes.length !== 6 ||
+  terminalPaths.length !== 12 ||
   terminalPaths.some(path => !path.startsWith("terminal/blog/") || (!path.endsWith(".ansi") && !path.endsWith(".degradations.json")))
 ) {
   throw new Error(`Blog terminal artifact differs: ${JSON.stringify(terminalPaths)}`);

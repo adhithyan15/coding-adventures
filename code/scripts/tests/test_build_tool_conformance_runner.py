@@ -660,7 +660,7 @@ class CorpusTests(unittest.TestCase):
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "48a83920de70dd095dee776d450cca72c11a930c9390706d671fd3580c8dc041",
+            "56831160566bccbb93a0c3796ba5c8fd127f6273ae61f7a946e1eb8b1602655b",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -1517,9 +1517,15 @@ class CorpusTests(unittest.TestCase):
                 "data/.2026-05-08-capability-typed-stages.md.id.json",
                 "data/.2026-05-12-why-forme.md.id.json",
                 "data/.2026-05-15-hello-forme.md.id.json",
+                "data/.2026-12-04-one-lesson-per-file.md.id.json",
+                "data/.2026-12-05-gates-that-fail-closed.md.id.json",
+                "data/.2026-12-06-green-is-not-mergeable.md.id.json",
                 "data/2026-05-08-capability-typed-stages.md",
                 "data/2026-05-12-why-forme.md",
                 "data/2026-05-15-hello-forme.md",
+                "data/2026-12-04-one-lesson-per-file.md",
+                "data/2026-12-05-gates-that-fail-closed.md",
+                "data/2026-12-06-green-is-not-mergeable.md",
                 "data/assets/.forme-pipeline.svg.id.json",
                 "data/assets/.pipeline-steps.js.id.json",
                 "data/assets/forme-pipeline.svg",

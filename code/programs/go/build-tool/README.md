@@ -126,7 +126,7 @@ widen to a sibling Rust package. The only nonstandard roots are the exact
 registered `code/sites/blog` and `code/sites/landing-page` TypeScript profiles;
 they are derived only from exact paths relative to the nearest real Git
 repository root, so arbitrary, nested, and outside site roots fail before
-traversal. Their eight and five authored
+traversal. Their fifteen and five authored
 inputs are exact paths, so Markdown, identity JSON, image, and root CSS suffixes
 do not widen to other packages. The exact case-sensitive 27-component
 generated-directory registry is applied before every selector while preserving
