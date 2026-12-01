@@ -1,0 +1,14 @@
+[package]
+name = "adl-prelude"
+version = "0.1.0"
+edition = "2021"
+description = "Generator for the append-only ADL core PIF layer (VER33 ADL-004a, slice 1): the universe-polymorphic Adl.ite definition."
+license = "MIT"
+
+[dependencies]
+pif-writer = { path = "../pif-writer" }
+coding_adventures_sha256 = { path = "../sha256" }
+
+[dev-dependencies]
+lean-kernel = { path = "../lean-kernel" }
+pif-check = { path = "../pif-check" }

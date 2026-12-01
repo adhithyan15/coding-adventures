@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-word-line-byte",
+  "capabilities": [],
+  "justification": "The word-line byte is a pure value computation. Its test-only DB01 bridge uses an in-memory device."
+}

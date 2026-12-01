@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-slc-string",
+  "capabilities": [],
+  "justification": "The series string is a pure value computation over immutable cells and performs no I/O."
+}

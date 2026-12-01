@@ -1,0 +1,5 @@
+  model abs_exit(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if live(s.life0) then (Changed, if s.life0 == Running then s else set0(s, Free)) else (InvalidTransition, s))
+    else (if live(s.life1) then (Changed, if s.life1 == Running then s else set1(s, Free)) else (InvalidTransition, s))))

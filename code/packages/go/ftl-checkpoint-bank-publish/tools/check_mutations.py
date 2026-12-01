@@ -40,6 +40,20 @@ CASES = [
         "\tfor _, write := range plan.Writes {",
         "\twrites := append([]ftlcheckpointbankpublicationplan.Write(nil), plan.Writes...)\n\tfor left, right := 0, len(writes)-1; left < right; left, right = left+1, right-1 {\n\t\twrites[left], writes[right] = writes[right], writes[left]\n\t}\n\tfor _, write := range writes {",
     ),
+    (
+        "framed-successor-skip-unused-suffix-preflight",
+        "TestCleanFramedSuccessorScansUnusedSuffixControl",
+        "framed dirty suffix",
+        "\tfor _, slot := range reservation.Suffix {",
+        "\tfor _, slot := range reservation.Suffix[:0] {",
+    ),
+    (
+        "framed-successor-authority-before-fragments",
+        "TestCleanFramedSuccessorAuthorityLastControl",
+        "framed authority order",
+        "\tfor _, write := range plan.Writes {",
+        "\twrites := append([]ftlcheckpointbankpublicationplan.Write(nil), plan.Writes...)\n\tfor left, right := 0, len(writes)-1; left < right; left, right = left+1, right-1 {\n\t\twrites[left], writes[right] = writes[right], writes[left]\n\t}\n\tfor _, write := range writes {",
+    ),
 ]
 
 

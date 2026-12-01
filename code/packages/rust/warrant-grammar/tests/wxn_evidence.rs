@@ -80,12 +80,18 @@ fn bytes(b: &[u8]) -> V {
     V::Bytes(b.to_vec())
 }
 
-fn run() -> (coding_adventures_test_bootstrap::run::Summary, Vec<coding_adventures_test_bootstrap::run::Outcome>, String) {
+fn run() -> (
+    coding_adventures_test_bootstrap::run::Summary,
+    Vec<coding_adventures_test_bootstrap::run::Outcome>,
+    String,
+) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| ()));
     let suite = harness::build_suite(Fault::None);
     let mut tap = Vec::new();
-    let (summary, outcomes) = suite.run_recorded(&Options::default(), &mut tap).expect("run");
+    let (summary, outcomes) = suite
+        .run_recorded(&Options::default(), &mut tap)
+        .expect("run");
     std::panic::set_hook(previous);
     (summary, outcomes, String::from_utf8(tap).unwrap())
 }
@@ -100,9 +106,15 @@ fn the_full_generated_suite_passes_and_every_fault_is_caught() {
     assert!(
         summary.failed == 0 && !summary.bailed,
         "failures:\n{}",
-        tap.lines().filter(|l| l.starts_with("not ok")).collect::<Vec<_>>().join("\n")
+        tap.lines()
+            .filter(|l| l.starts_with("not ok"))
+            .collect::<Vec<_>>()
+            .join("\n")
     );
-    let negctl: Vec<_> = outcomes.iter().filter(|o| o.id.contains("/negctl/")).collect();
+    let negctl: Vec<_> = outcomes
+        .iter()
+        .filter(|o| o.id.contains("/negctl/"))
+        .collect();
     assert!(!negctl.is_empty() && negctl.iter().all(|o| o.passed()));
     for id in [
         "negctl/example/flip4/flip-result-bit",
@@ -110,7 +122,10 @@ fn the_full_generated_suite_passes_and_every_fault_is_caught() {
         "negctl/exhaustive/pair/missing-error",
         "negctl/exhaustive/bump1/flip-result-bit",
     ] {
-        assert!(negctl.iter().any(|o| o.id.ends_with(id)), "no negative control {id}");
+        assert!(
+            negctl.iter().any(|o| o.id.ends_with(id)),
+            "no negative control {id}"
+        );
     }
 }
 
@@ -122,7 +137,10 @@ fn the_full_generated_suite_passes_and_every_fault_is_caught() {
 fn the_manifest_labels_a_sampled_bytes_n_domain_as_sampled_and_a_full_one_as_full() {
     let (summary, outcomes, _) = run();
     assert_eq!(summary.failed, 0);
-    let out = std::env::temp_dir().join(format!("wxn_manifest_{}.json", std::process::id()));
+    let out = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
+        .join(format!("wxn_manifest_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
     harness::write_manifest_for(&outcomes);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
@@ -145,19 +163,31 @@ fn the_manifest_labels_a_sampled_bytes_n_domain_as_sampled_and_a_full_one_as_ful
 
 #[test]
 fn a_model_value_of_the_wrong_length_is_unreachable_by_type_never_padded() {
-    let r = catch_unwind(AssertUnwindSafe(|| harness::call("flip4", &[bytes(&[1, 2, 3])])));
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        harness::call("flip4", &[bytes(&[1, 2, 3])])
+    }));
     let p = r.expect_err("a 3-byte value for a Bytes<4> parameter must not reach the export");
-    assert!(p.downcast_ref::<harness::Unreachable>().is_some(), "payload is Unreachable");
-    let r = catch_unwind(AssertUnwindSafe(|| harness::call("flip4", &[bytes(&[1, 2, 3, 4, 5])])));
+    assert!(
+        p.downcast_ref::<harness::Unreachable>().is_some(),
+        "payload is Unreachable"
+    );
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        harness::call("flip4", &[bytes(&[1, 2, 3, 4, 5])])
+    }));
     assert!(r.is_err(), "a 5-byte value is not truncated to 4");
 }
 
 #[test]
 fn a_host_result_of_the_wrong_length_is_a_finding_not_a_value() {
     // Honest: two bytes.
-    assert_eq!(harness::call("head2", &[bytes(&[1, 2, 3, 4])]), bytes(&[1, 2]));
+    assert_eq!(
+        harness::call("head2", &[bytes(&[1, 2, 3, 4])]),
+        bytes(&[1, 2])
+    );
     HEAD2_SHORT.store(true, Ordering::SeqCst);
-    let r = catch_unwind(AssertUnwindSafe(|| harness::call("head2", &[bytes(&[1, 2, 3, 4])])));
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        harness::call("head2", &[bytes(&[1, 2, 3, 4])])
+    }));
     HEAD2_SHORT.store(false, Ordering::SeqCst);
     let p = r.expect_err("a one-byte result for a Bytes<2> must fail the harness");
     let msg = p
@@ -177,10 +207,19 @@ fn u8_arithmetic_wraps_in_the_generated_model_code() {
     use harness::F;
     let u8v = |n: i128| V::Fixed(F::U8, n);
     // 200 + 100 = 300 = 44 (mod 256); a non-wrapping evaluator says 300.
-    assert_eq!(harness::model("bump1_model", &[bytes(&[200]), u8v(100)]), bytes(&[44]));
-    assert_eq!(harness::model("bump1_model", &[bytes(&[255]), u8v(1)]), bytes(&[0]));
+    assert_eq!(
+        harness::model("bump1_model", &[bytes(&[200]), u8v(100)]),
+        bytes(&[44])
+    );
+    assert_eq!(
+        harness::model("bump1_model", &[bytes(&[255]), u8v(1)]),
+        bytes(&[0])
+    );
     // The subject wraps the same way, so every one of the 65,536 cases agrees.
-    assert_eq!(harness::call("bump1", &[bytes(&[200]), u8v(100)]), bytes(&[44]));
+    assert_eq!(
+        harness::call("bump1", &[bytes(&[200]), u8v(100)]),
+        bytes(&[44])
+    );
 }
 
 /// VER04 section 3: `U8` multiplication wraps and `shl` drops the high bits
@@ -190,12 +229,33 @@ fn u8_multiplication_and_shifts_wrap_in_the_generated_model_code() {
     use harness::F;
     let u8v = |n: i128| V::Fixed(F::U8, n);
     // 200 * 3 = 600 = 88 (mod 256); a non-wrapping evaluator says 600.
-    assert_eq!(harness::model("scale1_model", &[bytes(&[200]), u8v(3)]), bytes(&[88]));
-    assert_eq!(harness::model("scale1_model", &[bytes(&[16]), u8v(16)]), bytes(&[0]));
-    assert_eq!(harness::call("scale1", &[bytes(&[200]), u8v(3)]), bytes(&[88]));
+    assert_eq!(
+        harness::model("scale1_model", &[bytes(&[200]), u8v(3)]),
+        bytes(&[88])
+    );
+    assert_eq!(
+        harness::model("scale1_model", &[bytes(&[16]), u8v(16)]),
+        bytes(&[0])
+    );
+    assert_eq!(
+        harness::call("scale1", &[bytes(&[200]), u8v(3)]),
+        bytes(&[88])
+    );
     // shl(0x81, 1) = 0x02 (the top bit is dropped), shl(1, 7) = 128, shl(1, 8) = 0.
-    assert_eq!(harness::model("shl1_model", &[bytes(&[0x81]), V::Int(1)]), bytes(&[0x02]));
-    assert_eq!(harness::model("shl1_model", &[bytes(&[1]), V::Int(7)]), bytes(&[128]));
-    assert_eq!(harness::model("shl1_model", &[bytes(&[1]), V::Int(8)]), bytes(&[0]));
-    assert_eq!(harness::call("shl1", &[bytes(&[0x81]), V::Int(1)]), bytes(&[0x02]));
+    assert_eq!(
+        harness::model("shl1_model", &[bytes(&[0x81]), V::Int(1)]),
+        bytes(&[0x02])
+    );
+    assert_eq!(
+        harness::model("shl1_model", &[bytes(&[1]), V::Int(7)]),
+        bytes(&[128])
+    );
+    assert_eq!(
+        harness::model("shl1_model", &[bytes(&[1]), V::Int(8)]),
+        bytes(&[0])
+    );
+    assert_eq!(
+        harness::call("shl1", &[bytes(&[0x81]), V::Int(1)]),
+        bytes(&[0x02])
+    );
 }

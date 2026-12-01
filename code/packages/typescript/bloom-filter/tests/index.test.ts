@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { BloomFilter } from "../src/index.js";
 
 describe("BloomFilter", () => {
@@ -68,11 +68,21 @@ describe("BloomFilter", () => {
     expect(String(filter)).toContain("BloomFilter");
   });
 
+function expectRangeError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof RangeError).toBe(true);
+}
+
   it("rejects invalid parameters", () => {
-    expect(() => new BloomFilter({ expectedItems: 0 })).toThrow(RangeError);
-    expect(() => new BloomFilter({ falsePositiveRate: 0 })).toThrow(RangeError);
-    expect(() => new BloomFilter({ falsePositiveRate: 1 })).toThrow(RangeError);
-    expect(() => BloomFilter.fromParams(0, 1)).toThrow(RangeError);
-    expect(() => BloomFilter.fromParams(1, 0)).toThrow(RangeError);
+    expectRangeError(() => new BloomFilter({ expectedItems: 0 }));
+    expectRangeError(() => new BloomFilter({ falsePositiveRate: 0 }));
+    expectRangeError(() => new BloomFilter({ falsePositiveRate: 1 }));
+    expectRangeError(() => BloomFilter.fromParams(0, 1));
+    expectRangeError(() => BloomFilter.fromParams(1, 0));
   });
 });

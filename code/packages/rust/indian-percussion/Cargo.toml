@@ -1,0 +1,11 @@
+[package]
+name = "indian-percussion"
+version = "0.1.0"
+edition = "2021"
+description = "IND04: Coupled modal-membrane & Helmholtz cavity Indian percussion synthesizers (Tabla, Mridangam, Pakhawaj, Ghatam, Kanjira, Dholak) with deterministic Bol parser and Tala renderer"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

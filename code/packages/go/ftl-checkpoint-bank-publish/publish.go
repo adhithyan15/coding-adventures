@@ -43,7 +43,7 @@ func Publish(
 	if err != nil {
 		return Receipt{}, err
 	}
-	return publishPlan(area, bank, plan, read, program)
+	return publishPlan(area, bank, plan, read, program, nil)
 }
 
 // PublishSuccessor preflights a complete target bank before programming a
@@ -63,7 +63,29 @@ func PublishSuccessor(
 	if err != nil {
 		return Receipt{}, err
 	}
-	return publishPlan(area, bank, plan, read, program)
+	return publishPlan(area, bank, plan, read, program, nil)
+}
+
+// PublishFramedSuccessor preflights and programs a codec-validated checkpoint
+// frame with its exact mixed sequence and a version-two guarded authority.
+// The caller holds exclusive media access and keeps frame stable throughout.
+func PublishFramedSuccessor(
+	area ftlmetadatacheckpointlayout.Layout,
+	bank ftlmetadatacheckpointlayout.Bank,
+	generation uint64,
+	frame []byte,
+	mixedSequence uint64,
+	suffixSlots int64,
+	predecessor ftlcheckpointbankpublicationplan.Predecessor,
+	read ftlcheckpointbankreader.ReadPage,
+	program ProgramPage,
+) (Receipt, error) {
+	plan, err := ftlcheckpointbankpublicationplan.ComposeFramedSuccessor(area, bank, generation, frame, mixedSequence, suffixSlots, predecessor)
+	if err != nil {
+		return Receipt{}, err
+	}
+	frameLength := int64(len(frame))
+	return publishPlan(area, bank, plan, read, program, &frameLength)
 }
 
 func publishPlan(
@@ -72,6 +94,7 @@ func publishPlan(
 	plan ftlcheckpointbankpublicationplan.Plan,
 	read ftlcheckpointbankreader.ReadPage,
 	program ProgramPage,
+	framedLength *int64,
 ) (Receipt, error) {
 	if read == nil {
 		return Receipt{}, ErrNilReader
@@ -80,9 +103,15 @@ func publishPlan(
 		return Receipt{}, ErrNilProgram
 	}
 
-	frameLength, err := ftlcheckpointrecord.DeclaredLength(plan.Writes[0].Payload[:])
-	if err != nil {
-		return Receipt{}, err
+	var frameLength int64
+	var err error
+	if framedLength == nil {
+		frameLength, err = ftlcheckpointrecord.DeclaredLength(plan.Writes[0].Payload[:])
+		if err != nil {
+			return Receipt{}, err
+		}
+	} else {
+		frameLength = *framedLength
 	}
 	capacity, err := area.SuffixCapacity(bank, frameLength)
 	if err != nil {
