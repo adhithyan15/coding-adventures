@@ -5578,6 +5578,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Venture Mosaic package tests failed with exit code $LASTEXITCODE"
           }
+          # Deduplicate PATH so cmd.exe (invoked by npm scripts in build-all.ps1)
+          # stays below its 8,191-character limit and resolves node_modules\.bin\vitest.
+          $seenPath = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          $dedupPath = @($env:Path -split ';' | Where-Object { $_ -and $seenPath.Add($_.TrimEnd('\')) })
+          $env:Path = $dedupPath -join ';'
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-all.ps1
           if ($LASTEXITCODE -ne 0) {
             throw "Venture Windows backend matrix failed with exit code $LASTEXITCODE"
