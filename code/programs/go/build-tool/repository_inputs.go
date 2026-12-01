@@ -171,6 +171,8 @@ var (
 	osArchitectureVerifyPath        = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
 	osArchitecturePythonVerifyPath  = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
+	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
+	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
@@ -248,6 +250,9 @@ var (
 		"code/specs/data/pif/prelude.pif",
 		"code/specs/data/pif/adl-core.pif",
 		"code/specs/data/pif/adl-nat.pif",
+		"code/specs/data/pif/adl-int.pif",
+		"code/specs/data/pif/adl-int-additive.pif",
+		"code/specs/data/pif/adl-int-multiplicative.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -749,6 +754,7 @@ const historicalWebHTML2DocumentShellPath = "code/specs/fixtures/historical-web-
 const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json"
 const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json"
 const historicalWebHTTP10ResponseHeadPath = "code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json"
+const historicalWebHTTP10ContentLengthPath = "code/specs/fixtures/historical-web-http10-content-length-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -760,6 +766,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10HeaderFieldLinePath,
 	historicalWebHTTP10HeaderBlockPath,
 	historicalWebHTTP10ResponseHeadPath,
+	historicalWebHTTP10ContentLengthPath,
 }
 
 var historicalWebGoInputPaths = []string{
@@ -770,6 +777,8 @@ var historicalWebGoInputPaths = []string{
 	historicalWebHTTP10StatusLinePath,
 	historicalWebHTTP10HeaderFieldLinePath,
 	historicalWebHTTP10HeaderBlockPath,
+	historicalWebHTTP10ResponseHeadPath,
+	historicalWebHTTP10ContentLengthPath,
 	historicalWebHTML2DocumentShellPath,
 }
 
@@ -864,6 +873,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the canonical OS architecture profiles and Go conformance verifier",
 		matches: isGoOSArchitectureFixtureInput,
 		paths:   []string{osArchitectureProfilesPath, osArchitectureGoConformancePath},
+	},
+	// HOS03f: the Go profile package also replays the separate virtual-I/O
+	// histories. Keep its exact case corpus and external adapter as a distinct
+	// row so changes do not select unrelated profiles or language ports.
+	{
+		name: "go/os-architecture-simulator", language: "go",
+		inputs:  "the canonical virtual-I/O histories and Go external replay adapter",
+		matches: isGoVirtualIOFixtureInput,
+		paths:   []string{virtualIOFixturePath, virtualIOGoReplayPath},
 	},
 	// HOS05: the native Go GM-NAA profile replays its exact source-grounded
 	// teaching trace through the fixture-side adapter. The schema and HOS05
@@ -981,14 +999,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, and response-head vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, and Content-Length vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
 	{
 		name:     "go/historical-web",
 		language: "go",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, and header-block vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, and Content-Length vectors",
 		matches:  isHistoricalWebGoInput,
 		paths:    historicalWebGoInputPaths,
 	},
@@ -1279,7 +1297,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ordered ADL core and Nat files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, additive, and multiplicative files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},
@@ -2614,6 +2632,10 @@ func isGoOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitectureGoConformancePath
 }
 
+func isGoVirtualIOFixtureInput(changed string) bool {
+	return changed == virtualIOFixturePath || changed == virtualIOGoReplayPath
+}
+
 func isPythonOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitecturePythonVerifyPath
 }
@@ -2718,7 +2740,10 @@ func repositoryInputsForPackage(packageName string) []string {
 		return append(inputs, rv32iBranchDepthGoPaths...)
 	}
 	if packageName == "go/os-architecture-simulator" {
-		return []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
+		return []string{
+			osArchitectureProfilesPath, osArchitectureGoConformancePath,
+			virtualIOFixturePath, virtualIOGoReplayPath,
+		}
 	}
 	if packageName == "go/gmnaa-io-batch-monitor" {
 		return []string{gmnaaBatchFixturePath, gmnaaGoReplayPath}

@@ -1,8 +1,8 @@
 //! Test-only graph phase for ADL-020.3b checked-goal dependency closure.
 //!
 //! This phase starts only from a kernel-checked goal in the final Claim file. It follows the
-//! actual environment's type and declaration edges. Its provenance stage resolves names to
-//! accepted records, verifies identity, and validates reached inductive-family metadata.
+//! actual environment's type and declaration edges, resolves accepted provenance, validates
+//! inductive families, and builds a bounded internal per-file/per-kind count summary.
 
 use crate::chain::Loaded;
 use crate::control::Role;
@@ -22,7 +22,24 @@ pub(crate) struct DeclRef {
     pub(crate) decl_index: usize,
 }
 
-/// A single lower-only work counter shared by the subsequent closure phases.
+/// Count-only projection of the exact closure, including a zero-filled row for every file.
+#[derive(Clone, Debug)]
+pub(crate) struct ClosureSummary {
+    pub(crate) claim_id: String,
+    pub(crate) cardinality: usize,
+    pub(crate) files: Vec<FileKindCounts>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct FileKindCounts {
+    pub(crate) file_index: usize,
+    pub(crate) role: &'static str,
+    pub(crate) digest: String,
+    /// Ordered as axiom, definition, theorem, opaque, inductive, constructor, recursor.
+    pub(crate) counts: [u64; 7],
+}
+
+/// A single lower-only counter shared across graph, provenance and summary phases.
 #[derive(Clone, Debug)]
 pub(crate) struct ClosureBudget {
     work_limit: u64,
@@ -389,8 +406,7 @@ pub(crate) fn reachable_names(
     Ok((final_index, reached_names))
 }
 
-/// Resolve graph names to accepted records and verify identity, preserving physical chain order.
-/// Validate the metadata and declaration order for each reached inductive family.
+/// Resolve graph names to accepted records, verify identity and family metadata in chain order.
 pub(crate) fn provenance_refs(
     loaded: &Loaded,
     goal: &CheckedGoal,
@@ -448,15 +464,79 @@ pub(crate) fn provenance_refs(
     Ok(refs_in_chain_order)
 }
 
+/// Build complete zero-inclusive per-file/per-kind counts from exact closure references.
+pub(crate) fn summarize_closure(
+    loaded: &Loaded,
+    claim_id: &str,
+    refs: &[DeclRef],
+    budget: &mut ClosureBudget,
+) -> Result<ClosureSummary, CheckError> {
+    let mut files = Vec::new();
+    for (file_index, file) in loaded.files.iter().enumerate() {
+        budget.unit()?;
+        files.push(FileKindCounts {
+            file_index,
+            role: file.role.word(),
+            digest: file.digest.hex(),
+            counts: [0; 7],
+        });
+    }
+    for reference in refs {
+        budget.unit()?;
+        let accepted = accepted_at(loaded, *reference)?;
+        let file = files
+            .get_mut(reference.file_index)
+            .ok_or_else(|| refused("closure reference has no file count row"))?;
+        let index = match accepted.kind {
+            Kind::Axiom => 0,
+            Kind::Definition => 1,
+            Kind::Theorem => 2,
+            Kind::Opaque => 3,
+            Kind::Inductive => 4,
+            Kind::Constructor => 5,
+            Kind::Recursor => 6,
+        };
+        file.counts[index] = file.counts[index]
+            .checked_add(1)
+            .ok_or_else(|| refused("per-file declaration count overflow"))?;
+    }
+    let total = files
+        .iter()
+        .flat_map(|file| file.counts)
+        .try_fold(0usize, |sum, count| {
+            sum.checked_add(count as usize)
+                .ok_or_else(|| refused("closure cardinality overflow"))
+        })?;
+    if total != refs.len() {
+        return Err(refused(
+            "per-file declaration counts disagree with closure cardinality",
+        ));
+    }
+    Ok(ClosureSummary {
+        claim_id: claim_id.to_string(),
+        cardinality: refs.len(),
+        files,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        enqueue, enqueue_expression_children, provenance_refs, reachable_names, ClosureBudget,
-        Work, DEFAULT_CLOSURE_WORK_FUEL, MAX_CLOSURE_ROWS,
+        enqueue, enqueue_expression_children, provenance_refs, reachable_names, summarize_closure,
+        ClosureBudget, DeclRef, Work, DEFAULT_CLOSURE_WORK_FUEL, MAX_CLOSURE_ROWS,
     };
     use crate::dependency_closure_fixture::{fixture, goal};
     use crate::error::CheckError;
     use lean_kernel::Name;
+
+    fn refs_for(
+        loaded: &crate::chain::Loaded,
+        checked: &crate::goals::CheckedGoal,
+        budget: &mut ClosureBudget,
+    ) -> Result<Vec<DeclRef>, CheckError> {
+        let (final_index, reached) = reachable_names(loaded, checked, budget)?;
+        provenance_refs(loaded, checked, final_index, &reached, budget)
+    }
 
     #[test]
     fn graph_reaches_hidden_bodies_and_structured_name_components() {
@@ -735,6 +815,232 @@ mod tests {
             ),
             Err(CheckError::DependencyClosureRefused(
                 "inductive family members are not co-located and ordered"
+            ))
+        ));
+    }
+
+    #[test]
+    fn checked_goals_have_exact_chain_ordered_refs_and_zero_inclusive_counts() {
+        let fixture = fixture();
+        let cases = [
+            (
+                "closure.root",
+                vec![
+                    (0, 0),
+                    (0, 1),
+                    (0, 2),
+                    (0, 3),
+                    (0, 12),
+                    (0, 13),
+                    (0, 14),
+                    (1, 0),
+                    (1, 1),
+                    (1, 2),
+                    (1, 3),
+                    (1, 4),
+                    (1, 5),
+                    (2, 0),
+                    (3, 0),
+                ],
+                vec![
+                    [0, 0, 0, 0, 2, 3, 2],
+                    [1, 4, 0, 1, 0, 0, 0],
+                    [0, 0, 1, 0, 0, 0, 0],
+                    [0, 0, 1, 0, 0, 0, 0],
+                ],
+            ),
+            (
+                "closure.option",
+                vec![
+                    (0, 0),
+                    (0, 1),
+                    (0, 2),
+                    (0, 3),
+                    (0, 12),
+                    (0, 13),
+                    (0, 14),
+                    (0, 30),
+                    (0, 31),
+                    (0, 32),
+                    (0, 33),
+                    (3, 1),
+                ],
+                vec![
+                    [0, 0, 0, 0, 3, 5, 3],
+                    [0, 0, 0, 0, 0, 0, 0],
+                    [0, 0, 0, 0, 0, 0, 0],
+                    [0, 0, 1, 0, 0, 0, 0],
+                ],
+            ),
+            (
+                "closure.nat",
+                vec![
+                    (0, 4),
+                    (0, 5),
+                    (0, 6),
+                    (0, 7),
+                    (0, 12),
+                    (0, 13),
+                    (0, 14),
+                    (3, 2),
+                ],
+                vec![
+                    [0, 0, 0, 0, 2, 3, 2],
+                    [0, 0, 0, 0, 0, 0, 0],
+                    [0, 0, 0, 0, 0, 0, 0],
+                    [0, 0, 1, 0, 0, 0, 0],
+                ],
+            ),
+        ];
+        let mut observed_kinds = [false; 7];
+        for (claim_id, expected_pairs, expected_counts) in cases {
+            let checked = goal(&fixture, claim_id);
+            let mut budget = ClosureBudget::default();
+            let refs = refs_for(&fixture.loaded, checked, &mut budget).unwrap();
+            let expected_refs = expected_pairs
+                .into_iter()
+                .map(|(file_index, decl_index)| DeclRef {
+                    file_index,
+                    decl_index,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(refs, expected_refs, "{claim_id}");
+
+            let summary = summarize_closure(&fixture.loaded, claim_id, &refs, &mut budget).unwrap();
+            assert_eq!(summary.claim_id, claim_id);
+            assert_eq!(summary.cardinality, refs.len(), "{claim_id}");
+            assert_eq!(summary.files.len(), fixture.loaded.files.len());
+            assert_eq!(
+                summary
+                    .files
+                    .iter()
+                    .map(|file| file.counts)
+                    .collect::<Vec<_>>(),
+                expected_counts,
+                "{claim_id}"
+            );
+            assert_eq!(
+                summary
+                    .files
+                    .iter()
+                    .flat_map(|file| file.counts)
+                    .sum::<u64>(),
+                summary.cardinality as u64,
+                "{claim_id}"
+            );
+            for file in &summary.files {
+                let loaded_file = &fixture.loaded.files[file.file_index];
+                assert_eq!(file.role, loaded_file.role.word());
+                assert_eq!(file.digest, loaded_file.digest.hex());
+                for (seen, count) in observed_kinds.iter_mut().zip(file.counts) {
+                    *seen |= count != 0;
+                }
+            }
+        }
+        assert!(observed_kinds.into_iter().all(|seen| seen));
+    }
+
+    #[test]
+    fn summary_budgets_accept_the_exact_limit_and_refuse_one_less() {
+        let fixture = fixture();
+        let checked = goal(&fixture, "closure.root");
+        let maximum = ClosureBudget::with_limits(u64::MAX, usize::MAX);
+        assert_eq!(maximum.work_limit, DEFAULT_CLOSURE_WORK_FUEL);
+        assert_eq!(maximum.row_limit, MAX_CLOSURE_ROWS);
+
+        let mut ample = ClosureBudget::default();
+        let refs = refs_for(&fixture.loaded, checked, &mut ample).unwrap();
+        let closure_work = ample.work_used;
+        summarize_closure(&fixture.loaded, &checked.claim_id, &refs, &mut ample).unwrap();
+        let exact_work = ample.work_used;
+        let exact_rows = ample.rows_used;
+
+        let mut exact = ClosureBudget::with_limits(exact_work, exact_rows);
+        let exact_refs = refs_for(&fixture.loaded, checked, &mut exact).unwrap();
+        summarize_closure(&fixture.loaded, &checked.claim_id, &exact_refs, &mut exact).unwrap();
+        assert_eq!(exact.work_used, exact_work);
+        assert_eq!(exact.rows_used, exact_rows);
+
+        let mut low_summary_work = ClosureBudget::with_limits(exact_work - 1, exact_rows);
+        let summary_refs = refs_for(&fixture.loaded, checked, &mut low_summary_work).unwrap();
+        assert_eq!(low_summary_work.work_used, closure_work);
+        assert!(matches!(
+            summarize_closure(
+                &fixture.loaded,
+                &checked.claim_id,
+                &summary_refs,
+                &mut low_summary_work
+            ),
+            Err(CheckError::DependencyClosureRefused("work fuel exhausted"))
+        ));
+
+        let mut low_work = ClosureBudget::with_limits(closure_work - 1, exact_rows);
+        assert!(matches!(
+            refs_for(&fixture.loaded, checked, &mut low_work),
+            Err(CheckError::DependencyClosureRefused("work fuel exhausted"))
+        ));
+        let mut low_rows = ClosureBudget::with_limits(exact_work, exact_rows - 1);
+        assert!(matches!(
+            refs_for(&fixture.loaded, checked, &mut low_rows),
+            Err(CheckError::DependencyClosureRefused("row limit exceeded"))
+        ));
+
+        let mut with_unrelated = crate::dependency_closure_fixture::fixture();
+        let mut baseline = ClosureBudget::default();
+        let baseline_refs = refs_for(&fixture.loaded, checked, &mut baseline).unwrap();
+        let unrelated = with_unrelated.loaded.files[1]
+            .decls
+            .iter()
+            .find(|decl| decl.name == Name::from_dotted("Lib.unrelated"))
+            .unwrap()
+            .clone();
+        let mut unrelated = unrelated;
+        unrelated.name = Name::from_dotted("Lib.unrelated_scan_probe");
+        with_unrelated.loaded.files[1].decls.push(unrelated);
+        let mut scanned = ClosureBudget::default();
+        let scanned_refs = refs_for(
+            &with_unrelated.loaded,
+            goal(&with_unrelated, "closure.root"),
+            &mut scanned,
+        )
+        .unwrap();
+        assert_eq!(scanned_refs, baseline_refs);
+        assert_eq!(scanned.rows_used, baseline.rows_used + 1);
+        assert_eq!(scanned.work_used, baseline.work_used + 1);
+    }
+
+    #[test]
+    fn provenance_refuses_nonlocal_and_wrong_kind_goal_roots() {
+        let mut nonlocal = fixture();
+        let mut checked = goal(&nonlocal, "closure.root").clone();
+        let proof_helper = Name::from_dotted("Proof.helper");
+        nonlocal.loaded.files.last_mut().unwrap().goals[0].theorem = proof_helper.clone();
+        checked.theorem = proof_helper;
+        let mut budget = ClosureBudget::default();
+        let (final_index, reached) =
+            reachable_names(&nonlocal.loaded, &checked, &mut budget).unwrap();
+        assert!(matches!(
+            provenance_refs(
+                &nonlocal.loaded,
+                &checked,
+                final_index,
+                &reached,
+                &mut budget
+            ),
+            Err(CheckError::DependencyClosureRefused(
+                "checked theorem is not locally declared in the final Claim file"
+            ))
+        ));
+
+        let mut wrong_kind = fixture();
+        let mut checked = goal(&wrong_kind, "closure.root").clone();
+        let definition = Name::from_dotted("Lib.unrelated");
+        wrong_kind.loaded.files.last_mut().unwrap().goals[0].theorem = definition.clone();
+        checked.theorem = definition;
+        assert!(matches!(
+            reachable_names(&wrong_kind.loaded, &checked, &mut ClosureBudget::default()),
+            Err(CheckError::DependencyClosureRefused(
+                "selected Claim goal root is not a theorem"
             ))
         ));
     }

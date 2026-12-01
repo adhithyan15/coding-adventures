@@ -1746,6 +1746,12 @@ ADL-010, ADL-012 to ADL-015 cite VER34's CVM-020 to CVM-023, **CVM-170a/170b** (
 WIR-to-SMT encoder and the claim-to-VC generator are their own rows (ADL-012a/b, ADL-013), split
 from VER34.
 
+The word **complete** in the ADL-004a → ADL-003a edge means the candidate evidence bundle in
+[VER33v](VER33v-adl-helper-completion-and-k0-prerequisites.md), not merely that helper source
+files exist or that a subset passed. The crosswalk keeps private candidate preparation distinct
+from public source publication and governed release admission; it does not assert that the
+completion evidence is currently present.
+
 ---
 
 ## 12. Owner questions
