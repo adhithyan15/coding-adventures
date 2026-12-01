@@ -213,9 +213,20 @@ fn encode_instruction(
                     operands.len()
                 )));
             }
+            // JCN's target is only the low byte; the page comes from the JCN
+            // itself (the page of the address *after* it).  A target on another
+            // page would silently jump somewhere else, so refuse it.
+            let target = resolve_operand(&operands[1], symbols, pc)?;
+            if (target as usize & 0xF00) != ((pc + 2) & 0xF00) {
+                return Err(AssemblerError(format!(
+                    "JCN target {:#05x} is outside the page of the JCN at {:#05x}; \
+                     JCN reaches only its own 256-byte page",
+                    target, pc
+                )));
+            }
             Ok(vec![
                 0x10 | (resolve_operand(&operands[0], symbols, pc)? as u8 & 0xF),
-                (resolve_operand(&operands[1], symbols, pc)? & 0xFF) as u8,
+                (target & 0xFF) as u8,
             ])
         }
         "JUN" => {
@@ -313,6 +324,23 @@ fn resolve_operand(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jcn_within_its_page_assembles() {
+        let binary = assemble("ORG 0x000\nJCN 0x4, DONE\nNOP\nDONE:\nHLT\n").unwrap();
+        assert_eq!(&binary[..2], [0x14, 0x03]);
+    }
+
+    #[test]
+    fn jcn_to_another_page_is_rejected() {
+        // 300 NOPs push DONE onto page 1; JCN's one-byte target cannot say so.
+        let source = format!(
+            "ORG 0x000\nJCN 0x4, DONE\n{}DONE:\nHLT\n",
+            "NOP\n".repeat(300)
+        );
+        let error = assemble(&source).unwrap_err();
+        assert!(error.to_string().contains("JCN"), "{error}");
+    }
 
     #[test]
     fn assembles_simple_program() {

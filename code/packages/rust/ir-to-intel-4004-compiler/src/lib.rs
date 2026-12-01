@@ -158,6 +158,37 @@ fn emit_instruction(instruction: &IrInstruction) -> Result<Vec<String>, Validati
             lines.push(format!("    XCH R{dest}"));
             lines
         }
+        // The 4004 has NO `AND` instruction.  Build one from what it does have:
+        // rotate-through-carry (RAL), transfer-carry (TCC) and add.
+        //
+        // Walk the four bits from the most significant down.  Per bit position
+        // ask "are BOTH operand bits 1?" and shift the answer into a result:
+        //
+        //   CLC; LD Ra; RAL    ACC <<= 1, and the old bit 3 lands in carry
+        //   TCC                ACC = carry (0 or 1), carry = 0
+        //
+        // So `CLC; LD R14; RAL; XCH R14; TCC` consumes A's top bit and leaves it
+        // in ACC as 0 or 1.  Do the same for B, add the two bits (0, 1 or 2) and
+        // RAR once (carry is 0 after the add):
+        //
+        //       bitA + bitB :  0    1    2
+        //       RAR         :  0    0    1      <- 1 only when both bits were 1
+        //
+        // The result register is doubled and incremented by that bit; after four
+        // rounds R1 holds A & B.  Branch-free, so no labels and constant time.
+        //
+        // Scratch: R14 = private copy of A, R15 = copy of B, R13 = A's current
+        // bit, R1 = the result under construction.  The operands are copied
+        // first because either may itself live in R1, and `dest` is only written
+        // at the very end.  (R13-R15 are never allocated to a virtual register.)
+        IrOp::And => {
+            let (dest, left, right) = three_registers(instruction)?;
+            and_sequence(
+                dest,
+                vec![format!("    LD R{left}"), "    XCH R14".to_string()],
+                vec![format!("    LD R{right}"), "    XCH R15".to_string()],
+            )
+        }
         IrOp::AndImm => {
             let dest = register_index(&instruction.operands[0]).unwrap_or(2);
             let src = register_index(&instruction.operands[1]).unwrap_or(dest);
@@ -166,19 +197,45 @@ fn emit_instruction(instruction: &IrInstruction) -> Result<Vec<String>, Validati
             // can ever select anything.  The masks Nib emits for `+%` are 15
             // (u4) and 255 (u8/bcd); both have all four low bits set, so the
             // value is already inside the mask and the lowering is empty.  Any
-            // other mask needs a real bit-wise AND, which is not implemented here
-            // yet: reject it rather than skip the masking.
-            if mask & 0xF != 0xF {
-                return Err(ValidationDiagnostic {
-                    rule: "unsupported-opcode".to_string(),
-                    message: format!("AND_IMM with mask {mask} is not implemented on Intel 4004"),
-                });
-            }
-            if dest == src {
-                vec![format!("    ; AND_IMM {mask} on a 4-bit register: no-op")]
+            // other mask is a genuine bit-mask: run the same AND with the mask
+            // loaded into R15.
+            let effective = mask & 0xF;
+            if effective == 0xF {
+                if dest == src {
+                    vec![format!("    ; AND_IMM {mask} on a 4-bit register: no-op")]
+                } else {
+                    vec![format!("    LD R{src}"), format!("    XCH R{dest}")]
+                }
             } else {
-                vec![format!("    LD R{src}"), format!("    XCH R{dest}")]
+                and_sequence(
+                    dest,
+                    vec![format!("    LD R{src}"), "    XCH R14".to_string()],
+                    vec![format!("    LDM {effective}"), "    XCH R15".to_string()],
+                )
             }
+        }
+        // BRANCH_Z: load the register and jump if the accumulator is zero.
+        // JCN's condition nibble: 0x4 = "ACC == 0"; 0x8 inverts, so 0xC is
+        // "ACC != 0".  JCN reaches only its own 256-byte page; the assembler
+        // rejects a target outside it rather than jump somewhere else.
+        IrOp::BranchZ | IrOp::BranchNz => {
+            let (IrOperand::Register(reg), IrOperand::Label(label)) =
+                (&instruction.operands[0], &instruction.operands[1])
+            else {
+                return Err(ValidationDiagnostic {
+                    rule: "malformed-instruction".to_string(),
+                    message: format!("{:?} expects a register and a label", instruction.opcode),
+                });
+            };
+            let condition = if instruction.opcode == IrOp::BranchZ {
+                "0x4"
+            } else {
+                "0xC"
+            };
+            vec![
+                format!("    LD R{reg}"),
+                format!("    JCN {condition}, {label}"),
+            ]
         }
         IrOp::Jump => match &instruction.operands[0] {
             IrOperand::Label(label) => vec![format!("    JUN {label}")],
@@ -221,6 +278,34 @@ fn three_registers(
             message: format!("{:?} expects three register operands", instruction.opcode),
         }),
     }
+}
+
+/// The shared bit-serial AND: `R14 & R15 -> R{dest}` (see `IrOp::And` above).
+/// `load_a` / `load_b` put the two operands into R14 and R15.
+fn and_sequence(dest: usize, load_a: Vec<String>, load_b: Vec<String>) -> Vec<String> {
+    let mut lines = load_a;
+    lines.extend(load_b);
+    lines.push("    CLB".to_string()); // ACC = 0, carry = 0
+    lines.push("    XCH R1".to_string()); // R1 = 0: the result so far
+    for _ in 0..4 {
+        lines.extend(
+            [
+                // result <<= 1
+                "CLC", "LD R1", "ADD R1", "XCH R1",
+                // ACC = top bit of A (0/1); keep it in R13
+                "CLC", "LD R14", "RAL", "XCH R14", "TCC", "XCH R13",
+                // ACC = top bit of B (0/1)
+                "CLC", "LD R15", "RAL", "XCH R15", "TCC",
+                // bitA + bitB is 0..2 with carry 0; RAR turns 2 into 1, else 0
+                "ADD R13", "RAR", // result += (bitA AND bitB)
+                "CLC", "ADD R1", "XCH R1",
+            ]
+            .map(|line| format!("    {line}")),
+        );
+    }
+    lines.push("    LD R1".to_string());
+    lines.push(format!("    XCH R{dest}"));
+    lines
 }
 
 fn register_index(operand: &IrOperand) -> Option<usize> {
@@ -294,18 +379,33 @@ mod tests {
     }
 
     #[test]
-    fn and_imm_with_a_narrower_mask_is_an_error_not_a_skipped_mask() {
-        let mut program = IrProgram::new("_start");
-        program.add_instruction(IrInstruction::new(
+    fn and_imm_with_a_narrower_mask_runs_the_bitwise_and() {
+        let lines = compile_lines(vec![IrInstruction::new(
             IrOp::AndImm,
             vec![
                 IrOperand::Register(4),
-                IrOperand::Register(4),
+                IrOperand::Register(5),
                 IrOperand::Immediate(3),
             ],
             0,
-        ));
-        assert!(IrToIntel4004Compiler::default().compile(&program).is_err());
+        )]);
+        assert!(lines.contains(&"LDM 3".to_string()), "{lines:?}");
+        assert!(lines.contains(&"RAL".to_string()), "{lines:?}");
+    }
+
+    #[test]
+    fn branches_load_the_register_then_jcn() {
+        for (op, condition) in [(IrOp::BranchZ, "0x4"), (IrOp::BranchNz, "0xC")] {
+            let lines = compile_lines(vec![IrInstruction::new(
+                op,
+                vec![IrOperand::Register(4), IrOperand::Label("L".to_string())],
+                0,
+            )]);
+            assert_eq!(
+                &lines[1..],
+                ["LD R4".to_string(), format!("JCN {condition}, L")]
+            );
+        }
     }
 
     #[test]

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Compile `if` / `else`, `for lo..hi` (end bound evaluated once, 0/1 loop test,
+  empty and reversed ranges run zero times), `&` and `&&` (IR `AND`). `return`
+  now emits `RET`, so an early return from inside an `if` or `for` leaves the
+  function. Blocks are scoped: their variables' registers are reused. A literal
+  `for` bound that does not fit the loop type is an error. `while`, `|`, `^`,
+  `||`, `!`, `~`, `+?`, `*` and shifts remain `CompileError`s.
+
 - Compile comparisons (`== != < <= > >=`), `-`, chained `+` / `+%` / `-` and
   parenthesised sub-expressions. Every operand that is still needed now owns a
   register (`2 +% 3` no longer computes `3 + 3`); temporaries live above the

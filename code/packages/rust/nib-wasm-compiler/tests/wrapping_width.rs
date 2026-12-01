@@ -61,3 +61,10 @@ fn bcd_wrapping_add_wraps_at_its_byte_width() {
         18
     );
 }
+
+#[test]
+fn u8_loop_accumulates_past_a_nibble() {
+    // 200 iterations: a u8 count that a 4-bit mask would have broken.
+    let source = "fn f() -> u8 { let n: u8 = 0; for i: u8 in 0..200 { n = n +% 1; } return n; }";
+    assert_eq!(run(source, "f"), 200);
+}
