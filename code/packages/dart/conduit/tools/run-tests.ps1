@@ -121,14 +121,14 @@ try {
         exit $rc
     }
 
-    Write-Host '==> Running dart test'
-    $testArgs = @('test', '--reporter=expanded', 'test/conduit_test.dart')
+    Write-Host '==> Running conduit test suite'
+    $testArgs = @('run', 'test/conduit_test.dart')
     $rc = Invoke-Native { & dart @testArgs }
     if ($rc -ne 0) {
-        Write-Host "==> dart test FAILED with exit code $(Format-ExitCode $rc)"
+        Write-Host "==> dart run test/conduit_test.dart FAILED with exit code $(Format-ExitCode $rc)"
         exit $rc
     }
-    Write-Host '==> dart test passed'
+    Write-Host '==> conduit tests passed'
     exit 0
 }
 catch {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
+  (`dart run test/binary_tree_test.dart`).
+
 ## [0.1.0] - 2026-10-28
 
 ### Added

@@ -28,7 +28,6 @@ esac
 echo "==> Fetching Dart dependencies"
 dart pub get
 
-echo "==> Running dart test"
-CONDUIT_CAPI_PATH="$LIB_FILE" CONDUIT_DART_BRIDGE_PATH="$BRIDGE_FILE" dart test \
-  --reporter=expanded \
+echo "==> Running conduit test suite"
+CONDUIT_CAPI_PATH="$LIB_FILE" CONDUIT_DART_BRIDGE_PATH="$BRIDGE_FILE" dart run \
   test/conduit_test.dart

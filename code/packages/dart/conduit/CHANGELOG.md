@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
+  (`dart run test/conduit_test.dart`).
+
 - Windows now builds conduit-capi (shared helper
   `code/scripts/stage-conduit-capi-windows.ps1`) and conduit-dart-bridge, sets
   `CONDUIT_CAPI_PATH` and `CONDUIT_DART_BRIDGE_PATH` to the staged absolute DLL

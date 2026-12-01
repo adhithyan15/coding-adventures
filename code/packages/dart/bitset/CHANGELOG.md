@@ -1,5 +1,12 @@
 # Changelog — coding_adventures_bitset
 
+## [Unreleased]
+
+### Changed
+
+- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
+  (`dart run test/bitset_test.dart`).
+
 ## 0.1.0 — 2026-07-11
 
 ### Added

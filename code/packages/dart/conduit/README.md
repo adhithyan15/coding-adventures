@@ -91,4 +91,4 @@ sh tools/run-tests.sh
 ```
 
 The script builds `conduit-capi` in release mode, sets `CONDUIT_CAPI_PATH`, and
-runs `dart test`.
+runs `dart run test/conduit_test.dart`.

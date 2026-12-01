@@ -23,5 +23,5 @@ Run the package checks with:
 ```sh
 dart pub get
 dart analyze
-dart test
+dart run test/feature_normalization_test.dart
 ```

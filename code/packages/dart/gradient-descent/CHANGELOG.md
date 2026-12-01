@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
+  (`dart run test/gradient_descent_test.dart`).
+
 ## 0.1.0
 
 - Initial Dart port of ML02 `sgd` with unfused IEEE-754 binary64 updates,

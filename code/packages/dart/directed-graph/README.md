@@ -23,5 +23,5 @@ void main() {
 
 ```bash
 dart pub get
-dart test
+dart run test/directed_graph_test.dart
 ```
