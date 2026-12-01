@@ -37,6 +37,14 @@ dev = [
     "mypy>=1.10",
     "coding-adventures-intel4004-gatelevel",
     "coding-adventures-hardware-vm",
+    # Declared explicitly because the BUILD files install them for the
+    # oracle and executor above: intel4004-gatelevel needs logic-gates,
+    # arithmetic and clock; hardware-vm needs hdl-ir. The build tool's
+    # validator rejects BUILD refs that the metadata does not declare.
+    "coding-adventures-logic-gates",
+    "coding-adventures-arithmetic",
+    "coding-adventures-clock",
+    "coding-adventures-hdl-ir",
 ]
 
 [tool.hatch.build.targets.wheel]
