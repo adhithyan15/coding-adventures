@@ -1560,10 +1560,15 @@ fn expand_prelude(faults: &str, features: &BTreeSet<&str>) -> String {
     let mut stack: Vec<(bool, bool)> = Vec::new();
     let mut skip_empty_after_disabled_state_roles = false;
     for line in PRELUDE.lines() {
-        if let Some(f) = line.strip_prefix("//@if ") {
+        let condition = line
+            .strip_prefix("//@if ")
+            .map(|feature| (feature.trim(), false))
+            .or_else(|| line.strip_prefix("//@ifnot ").map(|feature| (feature.trim(), true)));
+        if let Some((feature, negated)) = condition {
             let outer = stack.last().map(|(active, _)| *active).unwrap_or(true);
-            let enabled = outer && features.contains(f.trim());
-            stack.push((enabled, f.trim() == "state_roles" && !enabled));
+            let feature_enabled = features.contains(feature);
+            let enabled = outer && if negated { !feature_enabled } else { feature_enabled };
+            stack.push((enabled, !negated && feature == "state_roles" && !enabled));
             continue;
         }
         if line == "//@endif" {

@@ -1786,86 +1786,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
-    let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
-    let options = PbtOptions {
-        num_tests: PROPERTY_CASES as usize,
-        max_retries: 100,
-        max_shrink_steps: 1000,
-        is_ci: std::env::var("CI").is_ok(),
-    };
-    let cases = Cell::new(0u64);
-    let discarded = Cell::new(0u64);
-    let equal = Cell::new(0u64);
-    let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
-    let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
-    let probed = Cell::new(false);
-    let gen = |rng: &mut SplitMix64| -> Result<Vec<V>, String> {
-        if !rescue && !probed.replace(true) {
-            acceptance_probe(seed, tys, admit)?;
-        }
-        for _ in 0..100 {
-            let mode = rng.bounded(8) as u8;
-            let env = build(tys, &mut RngSrc(rng), mode);
-            if admit(&env) {
-                cases.set(cases.get() + 1);
-                if env.len() >= 2 && env[0] == env[1] {
-                    equal.set(equal.get() + 1);
-                }
-                return Ok(env);
-            }
-            discarded.set(discarded.get() + 1);
-        }
-        if rescue {
-            let mut slot = pool.borrow_mut();
-            let set = slot.get_or_insert_with(|| {
-                let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
-                eprintln!(
-                    "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
-                    set.len()
-                );
-                set
-            });
-            if !set.is_empty() {
-                let env = set[rng.bounded(set.len() as u64) as usize].clone();
-                cases.set(cases.get() + 1);
-                if env.len() >= 2 && env[0] == env[1] {
-                    equal.set(equal.get() + 1);
-                }
-                return Ok(env);
-            }
-        }
-        Err(FID_EXHAUSTED.to_string())
-    };
-    let verdict = check_property(
-        seed,
-        &options,
-        gen,
-        move |env: &Vec<V>| holds(env, fault),
-        |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
-    );
-    let stats = Stats {
-        cases: cases.get(),
-        discarded: discarded.get(),
-        equal: equal.get(),
-        ..Stats::default()
-    };
-    (verdict, stats)
-}
-
 // D202b ordinary-profile negative controls use this same property campaign
 // with a typed result from each predicate invocation. The public runner above
 // remains the compatibility path for every other profile.
-fn property_member(
+fn property_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1936,6 +1869,22 @@ fn property_member(
     };
     (verdict, stats, detection)
 }
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
+    (verdict, stats)
+}
+
+fn property_member(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection) {
+    property_core(tag, tys, admit, evaluate, fault)
+}
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     for (i, v) in env.iter().enumerate() {
@@ -1966,78 +1915,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
-    tag: &str,
-    tys: &[Ty],
-    admit: Admit,
-    holds: Holds,
-    fault: Fault,
-    iterations: u64,
-) -> (Verdict, Stats) {
-    let opts = FuzzOptions {
-        max_iterations: iterations as usize,
-        seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
-        max_input_len: 256,
-        base_energy: 10,
-    };
-    let corpus: Vec<Vec<u8>> = (0..8u8)
-        .map(|m| {
-            let mut s = vec![m, 4];
-            s.extend((0..40u8).map(|i| i.wrapping_mul(37).wrapping_add(m)));
-            s
-        })
-        .collect();
-    let admitted = Cell::new(0u64);
-    let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
-        let env = decode(input, tys);
-        cover(cov, &env);
-        if !admit(&env) {
-            cov.record_edge(4000);
-            return FuzzOutcome::Pass;
-        }
-        admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
-        }
-    });
-    let stats = Stats {
-        iterations: report.iterations as u64,
-        admitted: admitted.get(),
-        ..Stats::default()
-    };
-    if let Some(c) = report.crashes.first() {
-        return (
-            Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
-            stats,
-        );
-    }
-    if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
-    }
-    (Verdict::Pass, stats)
-}
-
 // D202b ordinary-profile fuzz controls preserve the existing campaign and
 // minimizer calls while retaining only the first original crash's typed
 // source. Probe callbacks remain observable to the public counters, but cannot
 // replace the campaign's first failure origin.
-fn fuzz_claim_member(
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -2109,153 +2001,30 @@ fn fuzz_claim_member(
     (Verdict::Pass, stats, MemberDetection::NoDetection)
 }
 
-#[cfg(test)]
-mod d202b_origin_tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static MODE: AtomicUsize = AtomicUsize::new(0);
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    fn admit_all(_: &[V]) -> bool {
-        true
-    }
-
-    fn sequenced_evaluation(_: &[V], _: Fault) -> CaseEvaluation {
-        let call = CALLS.fetch_add(1, Ordering::Relaxed);
-        match (MODE.load(Ordering::Relaxed), call) {
-            (0, 0) => CaseEvaluation::Refuted,
-            (0, _) => CaseEvaluation::Satisfied,
-            (1, 0) => CaseEvaluation::Unavailable,
-            (1, _) => CaseEvaluation::Refuted,
-            (2, 0) => CaseEvaluation::Refuted,
-            (2, _) => CaseEvaluation::Unavailable,
-            (3, 0) => CaseEvaluation::Unavailable,
-            (3, _) => CaseEvaluation::Refuted,
-            (4, 0) => panic!("original property evaluation panic"),
-            (4, _) => CaseEvaluation::Refuted,
-            _ => CaseEvaluation::Satisfied,
-        }
-    }
-
-    fn reset(mode: usize) {
-        CALLS.store(0, Ordering::Relaxed);
-        MODE.store(mode, Ordering::Relaxed);
-    }
-
-    #[test]
-    fn property_and_fuzz_keep_the_first_original_failure_origin() {
-        let options = PbtOptions {
-            num_tests: 1,
-            max_retries: 1,
-            max_shrink_steps: 8,
-            is_ci: true,
-        };
-        let gen = |_rng: &mut SplitMix64| Ok(vec![V::Bool(false)]);
-        let shrink = |candidate: Vec<V>, predicate: &dyn Fn(&Vec<V>) -> bool| {
-            let probe = vec![V::Bool(true)];
-            let _ = predicate(&probe);
-            (candidate, 1)
-        };
-
-        reset(0);
-        let (verdict, _, origin) = property_member(
-            "d202b/property/refuted-before-satisfied-shrink",
-            &[Ty::Bool],
-            admit_all,
-            sequenced_evaluation,
-            Fault::None,
-        );
-        assert!(matches!(verdict, Verdict::Fail { .. }));
-        assert_eq!(origin, MemberDetection::Detected);
-        assert!(CALLS.load(Ordering::Relaxed) >= 2, "shrink probes ran");
-
-        reset(1);
-        let (verdict, origin) = property_with_evaluation_for_test(
-            &options,
-            gen,
-            sequenced_evaluation,
-            shrink,
-        );
-        assert!(matches!(verdict, Verdict::Fail { .. }));
-        assert_eq!(origin, MemberDetection::Inconclusive);
-        assert!(CALLS.load(Ordering::Relaxed) >= 2, "refuting shrink probes ran");
-
-        reset(2);
-        let (_, _, origin) = fuzz_claim_member(
-            "d202b/fuzz/refuted-before-unavailable-probes",
-            &[Ty::Bool],
-            admit_all,
-            sequenced_evaluation,
-            Fault::None,
-            0,
-        );
-        assert_eq!(origin, MemberDetection::Detected);
-        assert!(CALLS.load(Ordering::Relaxed) > 1, "fuzz minimization probes ran");
-
-        reset(3);
-        let (_, _, origin) = fuzz_claim_member(
-            "d202b/fuzz/unavailable-before-refuting-probes",
-            &[Ty::Bool],
-            admit_all,
-            sequenced_evaluation,
-            Fault::None,
-            0,
-        );
-        assert_eq!(origin, MemberDetection::Inconclusive);
-        assert!(CALLS.load(Ordering::Relaxed) > 1, "fuzz minimization probes ran");
-
-        reset(4);
-        let (verdict, origin) = property_with_evaluation_for_test(
-            &options,
-            gen,
-            sequenced_evaluation,
-            shrink,
-        );
-        assert!(matches!(verdict, Verdict::Fail { .. }));
-        assert_eq!(origin, MemberDetection::Inconclusive);
-        assert_eq!(CALLS.load(Ordering::Relaxed), 1, "property panic stops this member");
-
-        reset(4);
-        let (_, _, origin) = fuzz_claim_member(
-            "d202b/fuzz/panic-before-refuting-probes",
-            &[Ty::Bool],
-            admit_all,
-            sequenced_evaluation,
-            Fault::None,
-            0,
-        );
-        assert_eq!(origin, MemberDetection::Inconclusive);
-        assert!(CALLS.load(Ordering::Relaxed) > 1, "later fuzz seeds and probes ran");
-    }
-
-    fn property_with_evaluation_for_test<G, S>(
-        options: &PbtOptions,
-        gen: G,
-        evaluate: fn(&[V], Fault) -> CaseEvaluation,
-        shrink: S,
-    ) -> (Verdict, MemberDetection)
-    where
-        G: Fn(&mut SplitMix64) -> Result<Vec<V>, String>,
-        S: Fn(Vec<V>, &dyn Fn(&Vec<V>) -> bool) -> (Vec<V>, usize),
-    {
-        let origin = FirstFailureOrigin::default();
-        let verdict = check_property(
-            1,
-            options,
-            gen,
-            |env: &Vec<V>| origin.observe(evaluate(env, Fault::None)),
-            shrink,
-        );
-        let detection = if matches!(verdict, Verdict::Pass) {
-            MemberDetection::NoDetection
-        } else {
-            origin.after_failure()
-        };
-        (verdict, detection)
-    }
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
 }
-// @endif
+
+fn fuzz_claim_member(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
+}
 
 // ----- manifest recording ---------------------------------------------------
 
