@@ -1,0 +1,370 @@
+{
+  "route": "factory",
+  "title": "How it's built",
+  "description": "How the Coding Adventures software factory keeps AI agents honest: the workflow, the CI gates, growth and CI-time charts, the build tool to Kiln engine swap, supply-chain defence, and the honest limits.",
+  "lede": "Coding Adventures is a software factory run by AI agents. This page shows the machinery that keeps those agents honest: the workflow, the gates, what it cost, and what is still missing.",
+  "sections": [
+    {
+      "id": "workflow",
+      "title": "The workflow",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Many AI coding agents work in parallel on one fast-moving repository with {{stat:hostLanguageLanes.count}} language lanes, and no human reads every change. These five habits are what keep that safe. Each one is a rule written in the repository, not a setting in any vendor's tool, so it works with any agent that can read files. The [playbook](/factory/playbook/) explains how to adopt them."
+        },
+        {
+          "t": "flow",
+          "label": "The workflow, as five steps in order. Each step feeds the next, and the last feeds back into the first.",
+          "steps": [
+            {
+              "title": "Specs first",
+              "text": "A numbered spec is committed before any code. There are {{stat:counts.specs}} specs, with prefixes such as ADJ, CLOC, LANG, KILN and VER."
+            },
+            {
+              "title": "A worktree per agent",
+              "text": "Each agent works in its own git worktree on a feature branch, so concurrent agents never share a checkout."
+            },
+            {
+              "title": "Slice into PRs",
+              "text": "Work is cut into rows of roughly 100 to 400 changed lines, one item per pull request."
+            },
+            {
+              "title": "Fail-closed gates",
+              "text": "CI refuses on a skip, a missing file or an unreadable input, rather than passing quietly."
+            },
+            {
+              "title": "A lesson per mistake",
+              "text": "Every failure becomes a lesson file in the same change that fixes it. Agents read the lessons before they start."
+            }
+          ]
+        },
+        {
+          "t": "p",
+          "text": "In words: a spec is written and committed first. An agent then takes one backlog row in an isolated worktree, makes a small pull request, and CI gates that fail closed decide whether it merges. When something goes wrong, the fix and a one-file lesson land together, and the lesson feeds the next spec and the next gate. The rules themselves live in `CLAUDE.md` and `AGENTS.md`; `AGENTS.md` defers to `CLAUDE.md`, so there is one copy to keep right."
+        },
+        {
+          "t": "p",
+          "text": "Why files and not conventions: the shared files that every branch used to append to (one lessons file, one changelog) collided on every pair of concurrent pull requests. They are now sharded, one file per entry, and the file name is the identity. The reasoning is in `lessons.d/_meta.md`."
+        }
+      ]
+    },
+    {
+      "id": "gates",
+      "title": "The gates",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "A gate is only worth having if it fails when it cannot tell. Each row names what it enforces and where it lives. Two of them are still open pull requests and are marked as such."
+        },
+        {
+          "t": "table",
+          "caption": "CI and policy gates. \"Fails closed\" means an unreadable input, a skip or a missing file counts as a failure.",
+          "head": [
+            "Gate",
+            "What it enforces",
+            "Why it fails closed",
+            "Where"
+          ],
+          "rows": [
+            [
+              "`ci-gate`",
+              "One required check that aggregates the 26 jobs in the `needs:` list of the `ci-gate` job.",
+              "A red or missing job anywhere in the list turns the aggregate red. Branch protection requires only this gate and the Human Languages Books gate, which is why [a red non-required check can still merge](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/auto-merge-merges-past-a-failing-non-required-check-disable-it-before.md) matters.",
+              "`.github/workflows/ci.yml`"
+            ],
+            [
+              "Build-file validation",
+              "`build-tool -validate-build-files` refuses a package root with source but no covering BUILD file, and a BUILD step that names an undeclared sibling package. Deliberate exceptions are written in `BUILD-EXEMPTIONS`.",
+              "An empty BUILD file does not count as coverage, and a new package root fails the first time it is pushed. The gate was added after [a package with no BUILD file was invisible to CI](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-package-with-no-build-file-is-invisible-to-ci-it-is.md) ([#12153](https://github.com/adhithyan15/coding-adventures/pull/12153)).",
+              "`code/BUILD-EXEMPTIONS`, `.github/workflows/ci.yml`"
+            ],
+            [
+              "Lesson and doc-shard gates",
+              "`lessons.py validate` and its unit tests; `npm run check:doc-shards` for sharded documents; changelog shards must follow the shard heading and file-name contract.",
+              "A lesson with the wrong heading level or a shard with the wrong digest fails validation rather than being silently skipped.",
+              "`code/scripts/lessons.py`, `.github/workflows/ci.yml`"
+            ],
+            [
+              "Claims and privacy lints",
+              "The claims lint refuses a status, badge or path that the repository cannot back up. The privacy lint refuses home paths, email addresses and private-wordlist terms in published content.",
+              "A privacy wordlist that is set but unreadable is an error, never a pass. Both are open pull requests ([#20596](https://github.com/adhithyan15/coding-adventures/pull/20596), [#20598](https://github.com/adhithyan15/coding-adventures/pull/20598)), so they are not yet required on main.",
+              "Open PRs"
+            ],
+            [
+              "Benchmark-content guard",
+              "Refuses third-party benchmark item text that has no redistribution licence.",
+              "Open pull request [#20603](https://github.com/adhithyan15/coding-adventures/pull/20603); not yet on main.",
+              "Open PR"
+            ],
+            [
+              "Kiln sandbox gate",
+              "The seccomp and strace sandbox tests run in the required `kiln-sandbox` job with `KILN_REQUIRE_SANDBOX=1`.",
+              "Every skip becomes a failure, so a runner that cannot sandbox cannot pass. Linux and amd64 only.",
+              "`.github/workflows/kiln-sandbox.yml`"
+            ],
+            [
+              "Miri",
+              "Pull-request CI runs Miri, the undefined-behaviour detector, on the crates that contain `unsafe`. The larger `twig-vm` suite runs after merge and nightly, and locally before pushing changes to it.",
+              "The blocking job is required to merge. The deep job is informational by design, so the local script is the canonical check.",
+              "`.github/workflows/lang-runtime-safety.yml`, `.github/workflows/lang-runtime-safety-deep.yml`, `code/scripts/miri-twig-vm.sh`"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "growth",
+      "title": "Growth and CI time",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "The repository grew quickly: {{stat:counts.buildFiles}} BUILD files and {{stat:counts.specs}} specs in the snapshot dated {{stat:commitDate}}, up from {{stat:growth.0.buildFiles}} and {{stat:growth.0.specs}} at the end of March 2026. Both charts below are drawn from files in the repository, and every chart has its numbers in a table underneath."
+        },
+        {
+          "t": "chart",
+          "id": "growth"
+        },
+        {
+          "t": "p",
+          "text": "CI time grew faster than the repository. The series below is the median (p50) and 90th percentile (p90) of pull-request runs of `ci.yml` that succeeded on their first attempt, so it leaves out failures and retries and understates the pain."
+        },
+        {
+          "t": "chart",
+          "id": "ci"
+        },
+        {
+          "t": "callout",
+          "text": "Honest framing: these are wall-clock minutes from the run being created to it finishing, so they include time spent waiting for a runner. They are not compute time. In [#13854](https://github.com/adhithyan15/coding-adventures/pull/13854) we measured about 70% of one batch's pull-request wall-clock as queueing, and the fix there was to let the build planner decide which jobs a change needs. The build tool kept CI near five minutes through June; growth, the cross-OS lanes and runner queueing are what the Kiln and CI-capacity work target."
+        },
+        {
+          "t": "p",
+          "text": "The sample is small (20 to 85 runs per date) and its sampling window was not recorded, so read the shape, not the exact values. The method is in `ci-time-series.json`."
+        }
+      ]
+    },
+    {
+      "id": "engine-swap",
+      "title": "From the build tool to Kiln",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Every package exists in up to 18 languages, and every shared change ripples outward. CI has to build only what a change affects, in parallel, on Linux, macOS and Windows. The language mix rules out adopting a Bazel-style system without rewriting everything, so the project wrote its own build tool in Go."
+        },
+        {
+          "t": "ul",
+          "items": [
+            "Git is the source of truth. `git diff base...HEAD` maps changed files to packages, and a directed graph finds everything they affect. There is no cache file.",
+            "Independent packages run in parallel goroutines. Plans are sharded into 15 duration-weighted shards that keep prerequisite closures together ([#13854](https://github.com/adhithyan15/coding-adventures/pull/13854) introduced planner-gated jobs; [#20413](https://github.com/adhithyan15/coding-adventures/pull/20413) added adaptive PR shards).",
+            "Shell `BUILD` files keep every language native, at the cost of no isolation, guessed inputs, drift between `BUILD` and `BUILD_windows`, and no result cache. KILN00 lists these trade-offs honestly."
+          ]
+        },
+        {
+          "t": "code",
+          "text": "cd code/programs/go/build-tool && go build -o /tmp/bt . && /tmp/bt -root ../../../.. -dry-run -diff-base HEAD~5\n# prints: 6160 packages | 84 would-build   (measured 2026-11-30 at c4b6c10cded, about 51 s)"
+        },
+        {
+          "t": "p",
+          "text": "Kiln (KILN00, [#19218](https://github.com/adhithyan15/coding-adventures/pull/19218), 2026-11-11) is designed so that the failure classes recorded in `lessons.d` cannot happen. The table pairs each class with its lesson and with the design that removes it."
+        },
+        {
+          "t": "table",
+          "caption": "Failure classes from the lessons, and the Kiln design that targets each. These are design goals, not yet properties of CI.",
+          "head": [
+            "Failure class (lesson)",
+            "Kiln design that removes it"
+          ],
+          "rows": [
+            [
+              "[A step that cds into a sibling package has undeclared inputs](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-build-step-that-cds-into-or-names-another-package-needs-a.md)",
+              "Declared inputs and isolated work roots. KILN04 traced read sets show what a step actually read."
+            ],
+            [
+              "[A package with no BUILD file is invisible to CI](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-package-with-no-build-file-is-invisible-to-ci-it-is.md)",
+              "Whole-graph planning from declarations, so nothing is orphaned."
+            ],
+            [
+              "[A POSIX env prefix breaks a BUILD line on Windows](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-posix-env-assignment-prefix-in-a-build-line-breaks-on-windows.md). The [lessons page](/factory/lessons/#categories) counts the Windows BUILD category.",
+              "argv steps with no shell, and one platform-neutral file."
+            ],
+            [
+              "[One hung child consumes the whole job](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-build-step-with-no-timeout-lets-one-hung-child-consume-a.md)",
+              "Supervised actions with deadlines."
+            ],
+            [
+              "[A test that walks the whole repository is not scheduled by the diff](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-repository-wide-guard-test-only-protects-a-pr-when-the-build.md)",
+              "Read-set tracing: the planner knows what a step reads."
+            ],
+            [
+              "[A cache keyed on a workspace-wide hashFiles glob](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/an-action-cache-keyed-on-a-workspace-wide-hashfiles-glob-can-fail.md)",
+              "SHA-256 action keys over a canonical, length-framed preimage, checked against golden vectors. The encoder refuses non-canonical input."
+            ],
+            [
+              "Secrets leak into child processes; pull requests poison the cache",
+              "`envscrub`, and only default-branch push, schedule or dispatch runs may write the ledger."
+            ],
+            [
+              "Third-party tool risk",
+              "Zero third-party Go dependencies, enforced by `TestNoThirdPartyDependencies`."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "text": "Not solved by Kiln, and said so: two pull requests that are each green and squash-merge into a red main ([a squash-merge can combine two green PRs](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-squash-merge-can-combine-two-prs-that-each-passed-ci-into.md)). That is a merge-queue problem."
+        },
+        {
+          "t": "p",
+          "text": "The engine swap happens while the old engine keeps CI running. `legacy-plan` reads today's BUILD files, and `record` and `record-merge` shadow real legacy builds into a ledger ([#19280](https://github.com/adhithyan15/coding-adventures/pull/19280), [#19337](https://github.com/adhithyan15/coding-adventures/pull/19337)). The sandbox is a required CI gate ([#20453](https://github.com/adhithyan15/coding-adventures/pull/20453)), and the native `kiln plan` handles a single `kiln 1` package ([#20397](https://github.com/adhithyan15/coding-adventures/pull/20397)). Still ahead: isolation, migrating one package, hybrid CI, and retiring BUILD files."
+        },
+        {
+          "t": "p",
+          "text": "Source: `code/programs/go/build-tool`, `code/programs/go/kiln`, `code/specs/KILN00-kiln-build-system.md`; the [Kiln product page](/products/kiln/) lists the evidence."
+        }
+      ]
+    },
+    {
+      "id": "supply-chain",
+      "title": "Nesting dolls: supply-chain defence",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "A repository that is meant to publish in {{stat:hostLanguageLanes.count}} language ecosystems is an attractive supply-chain target. The threat model (spec 13, 2026-03-19) is a compromised maintainer account or dependency, and the design goal is friction engineering: make attacks slow, loud and expensive. The defence is built as nested layers, and each layer assumes the one inside it has already failed."
+        },
+        {
+          "t": "table",
+          "caption": "The layers, outside in.",
+          "head": [
+            "Layer",
+            "What it does"
+          ],
+          "rows": [
+            [
+              "1. Fewer strangers",
+              "Build the bricks ourselves and treat each third-party dependency as debt. Lockfiles need integrity hashes, and `npm install` is banned in BUILD files."
+            ],
+            [
+              "2. Declared capabilities",
+              "A `required_capabilities.json` manifest in {{stat:counts.requiredCapabilitiesFiles}} packages, checked by static analyzers for undeclared file, network, unsafe or FFI use."
+            ],
+            [
+              "3. Runtime enforcement",
+              "A kernel-enforced gate (no_new_privs, Landlock, seccomp) observed with `strace`, with negative controls that must fail."
+            ],
+            [
+              "4. Isolated builds",
+              "The Kiln sandbox: seccomp, mount isolation, environment scrubbing and read-set tracing. A skip counts as a failure."
+            ],
+            [
+              "5. CI posture",
+              "Third-party actions pinned by SHA, least-privilege permissions in every workflow, no `pull_request_target`."
+            ],
+            [
+              "6. Release",
+              "Signed tags checked against a signer list, a token-less gate job, provenance attestation, trusted publishing and an owner approval step."
+            ],
+            [
+              "7. The agents themselves",
+              "Read/Write Separation: no agent may both ingest untrusted input and act externally ([#2246](https://github.com/adhithyan15/coding-adventures/pull/2246)). Plugin sandboxes are deny-by-default. A security review runs before every push."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "text": "The innermost doll is the long-term direction: small bricks that replace every outside dependency and, in many cases, the standard library too, so components can run on bare metal. The verified OS program (VOS00, [#19485](https://github.com/adhithyan15/coding-adventures/pull/19485)) is where that converges. To make \"getting rid of dependencies\" a measured direction rather than a slogan, each brick sits on a ladder: third-party dependencies, then standard library only, then `no_std`, then bare-metal proven."
+        },
+        {
+          "t": "chart",
+          "id": "ladder"
+        },
+        {
+          "t": "p",
+          "text": "Baseline, counted from `Cargo.toml` files: {{stat:rustDependencyLadder.crates}} Rust crates, {{stat:rustDependencyLadder.withoutRegistryDepsAnyKind}} with no non-path dependency of any kind, and {{stat:rustDependencyLadder.withRegistryRuntimeDeps}} with a registry dependency at run time. Explicit `no_std` is declared in 34 crates (measured 2026-11-30 with `git grep -lE '^#!\\[(cfg_attr\\(.*)?no_std' -- 'code/packages/rust/*/src/lib.rs' | wc -l`). Nothing is yet claimed on the bare-metal rung. That rung is almost entirely ahead of us, and the page says so on purpose."
+        },
+        {
+          "t": "p",
+          "text": "Validate: `cd code/packages/rust/capability-os-sandbox && cargo test --offline` runs 26 tests; `git ls-files | grep -c required_capabilities.json` counts the manifests."
+        }
+      ]
+    },
+    {
+      "id": "platforms",
+      "title": "Platform independence",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "The claim is that the workflow does not depend on one vendor. The rules live in the repository (`AGENTS.md` defers to `CLAUDE.md`), so any agent that can read files can follow them. What is recorded, and what is not:"
+        },
+        {
+          "t": "table",
+          "caption": "Merged pull requests by head-branch prefix. GitHub search on 2026-12-01; counts keep growing, so a fresh query returns slightly higher numbers.",
+          "head": [
+            "Platform",
+            "Evidence",
+            "Count",
+            "Status"
+          ],
+          "rows": [
+            [
+              "OpenAI Codex",
+              "`codex/*` head branches; 904 merged PRs are also titled `[codex] ...`",
+              "8,872",
+              "Recorded"
+            ],
+            [
+              "Claude Code",
+              "`claude/*` head branches, plus `Co-Authored-By: Claude` trailers on thousands of commits",
+              "2,200",
+              "Recorded"
+            ],
+            [
+              "Other prefixes",
+              "`feat/*` (mixed authorship, not attributable to a platform)",
+              "4,130",
+              "Recorded, not attributable"
+            ],
+            [
+              "Gemini",
+              "Used by the maintainer, but commit metadata does not record it",
+              "none",
+              "Reported, not yet recorded"
+            ],
+            [
+              "Muse",
+              "Used by the maintainer, but commit metadata does not record it",
+              "none",
+              "Reported, not yet recorded"
+            ]
+          ]
+        },
+        {
+          "t": "code",
+          "text": "gh api 'search/issues?q=repo:adhithyan15/coding-adventures+is:pr+is:merged+head:codex/&per_page=1' --jq .total_count"
+        },
+        {
+          "t": "p",
+          "text": "The planned fix is an `Agent:` commit trailer, so every platform is counted from now on (PF-018b). A comparison across open-weight models is planned too; see the [playbook](/factory/playbook/#open-model)."
+        }
+      ]
+    },
+    {
+      "id": "limits",
+      "title": "Honest limits",
+      "blocks": [
+        {
+          "t": "ul",
+          "items": [
+            "Pull-request counts measure throughput, not value.",
+            "Many lessons are narrow, and some have no category yet. The [lessons page](/factory/lessons/) shows the uncategorised count as it is today.",
+            "The pre-push security review is a convention in `CLAUDE.md`, not a CI gate. A change can skip it.",
+            "CI cost and queueing grew. Wall-clock minutes include queueing, and the sample is small.",
+            "Committed loop-state files are noisy.",
+            "Kiln has no native `build` yet, no package has migrated to it, and there is no cache-savings data. The sandbox is Linux and amd64 only and needs an AppArmor setting on runners.",
+            "Supply chain gaps: nothing yet runs a third-party install script inside these sandboxes; Kiln observes undeclared reads but does not yet fail on them; macOS has enforcement but no detection; CI's `npm ci` runs without `--ignore-scripts`; there is no advisory scanning and no SBOM; CodeQL does not scan Rust, the dominant language; first-party actions are pinned by tag, not SHA; Dependabot covers Actions only, by design.",
+            "The platform record is incomplete: Gemini and Muse are reported, not yet recorded.",
+            "Nothing is published to a package registry yet. The releases so far are book and application artifacts."
+          ]
+        }
+      ]
+    }
+  ]
+}
