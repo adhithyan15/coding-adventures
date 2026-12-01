@@ -2102,6 +2102,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "lua/test_bootstrap",
 		language: "lua",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "lua/test_bootstrap",
+		language: "lua",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
 		matches:  isPbtV1Corpus,
 		paths:    pbtV1CorpusPaths,
