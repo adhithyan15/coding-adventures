@@ -351,7 +351,7 @@ The composed result is a simple browser engine that does not try to rival Chromi
 Measured on 2026-12-01 with the GitHub alerts API, across all states:
 - **Dependabot:** 6,543 alerts. 6,055 of them (92.5%) are in the JavaScript dev/build toolchain that web and Electron apps pull in: vite, vitest, postcss, esbuild, nanoid and others.
 - **The `electron` package itself:** 169 alerts (2.6%).
-- **Per app:** the Electron-bearing apps are the worst, because they bundle the whole toolchain. Journal 141, Todo 132, Engram's Electron host 114, Checklist 90.
+- **Per app:** the Electron-bearing apps are the worst, because they bundle the whole toolchain. Journal 130, Todo 132, Engram's Electron host 114, Checklist 90 (counted by exact manifest path).
 - **CodeQL:** 244 alerts, none in Electron paths. CodeQL flags our own code.
 
 So the precise claim is "third-party JavaScript tooling produced about 92% of dependency alerts". It is not "Electron caused most alerts". The commit evidence:
