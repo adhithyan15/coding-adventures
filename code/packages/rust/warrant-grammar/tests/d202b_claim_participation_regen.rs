@@ -41,6 +41,7 @@ fn checked_in_claim_participation_harness_matches_generator() {
     let generated = generate();
     assert!(generated.contains("neg_exh_selected_ops_bool_domain"));
     assert!(generated.contains("neg_exh_cross_case_right_no_donor"));
+    assert!(generated.contains("neg_exh_add_replacement_claim"));
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(GENERATED);
     if std::env::var_os("WARRANT_REGEN").is_some() {
         std::fs::write(path, generated).expect("write generated claim participation harness");

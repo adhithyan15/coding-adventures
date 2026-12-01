@@ -16,6 +16,9 @@ warrant d202b_claim_participation v1
   claim selected_ops_bool_domain:
     forall b: Bool. (b == b) and left(b"2201", b"2201") and right(b"2201", b"2201")
 
+  claim add_replacement_claim:
+    forall b: Bool. (b == b) and (add(255u8, 1u8) == 0u8)
+
   claim cross_case_right_no_donor:
     forall b: Bool. if b then (left(b"0000", b"0000") and right(b"0000", b"0000")) else (right(b"1101", b"1101") == right(b"1101", b"1101"))
 

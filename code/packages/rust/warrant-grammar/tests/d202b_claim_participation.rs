@@ -29,7 +29,7 @@ use std::path::Path;
 use child::Scratch;
 
 const SUBJECT: &[u8] = include_bytes!("support/d202b_claim_participation_subject.rs");
-const EXPECTED_IDS: [&str; 34] = [
+const EXPECTED_IDS: [&str; 40] = [
     "warrant/d202b_claim_participation/example/right_detect_before_skip",
     "warrant/d202b_claim_participation/example/right_detect_after_skip",
     "warrant/d202b_claim_participation/example/left_ignore_witness",
@@ -38,6 +38,9 @@ const EXPECTED_IDS: [&str; 34] = [
     "warrant/d202b_claim_participation/exhaustive/selected_ops_bool_domain",
     "warrant/d202b_claim_participation/property/selected_ops_bool_domain",
     "warrant/d202b_claim_participation/fuzz/selected_ops_bool_domain",
+    "warrant/d202b_claim_participation/exhaustive/add_replacement_claim",
+    "warrant/d202b_claim_participation/property/add_replacement_claim",
+    "warrant/d202b_claim_participation/fuzz/add_replacement_claim",
     "warrant/d202b_claim_participation/exhaustive/cross_case_right_no_donor",
     "warrant/d202b_claim_participation/property/cross_case_right_no_donor",
     "warrant/d202b_claim_participation/fuzz/cross_case_right_no_donor",
@@ -48,6 +51,9 @@ const EXPECTED_IDS: [&str; 34] = [
     "warrant/d202b_claim_participation/property/later_left_detector",
     "warrant/d202b_claim_participation/fuzz/later_left_detector",
     "warrant/d202b_claim_participation/negctl/example/add/saturate-add",
+    "warrant/d202b_claim_participation/negctl/exhaustive/add/saturate-add",
+    "warrant/d202b_claim_participation/negctl/property/add/saturate-add",
+    "warrant/d202b_claim_participation/negctl/fuzz/add/saturate-add",
     "warrant/d202b_claim_participation/negctl/example/left/invert",
     "warrant/d202b_claim_participation/negctl/example/left/ignore-last-byte",
     "warrant/d202b_claim_participation/negctl/exhaustive/left/invert",
@@ -95,7 +101,7 @@ fn unfiltered_writer_requires_same_case_target_participation() {
         tap.lines()
             .filter(|line| line.starts_with("1.."))
             .collect::<Vec<_>>(),
-        ["1..34"],
+        ["1..40"],
         "one complete unfiltered TAP plan: {tap}"
     );
     let tap_rows: Vec<_> = tap
@@ -147,7 +153,7 @@ fn unfiltered_writer_requires_same_case_target_participation() {
         .find_map(|line| line.strip_prefix("D202B_CLAIM_PARTICIPATION_COUNTS="))
         .expect("child reports actual tagged native calls");
     assert_eq!(
-        counts, "[80, 15, 47, 54, 9, 142, 47, 3, 3, 1]",
+        counts, "[80, 15, 47, 54, 9, 142, 47, 3, 3, 19]",
         "all decoded tags, including the per-case skip and replacement, ran as expected"
     );
 
@@ -184,6 +190,18 @@ fn unfiltered_writer_requires_same_case_target_participation() {
     }
 
     for mode in ["exhaustive", "property", "fuzz"] {
+        let add_control_id =
+            format!("warrant/d202b_claim_participation/negctl/{mode}/add/saturate-add");
+        let add_control = runner::object_with_string(&tests, "id", &add_control_id);
+        assert!(
+            add_control.contains("\"verdict\": \"pass\""),
+            "{add_control}"
+        );
+        assert!(
+            add_control.contains("\"caught_by\": \"add_replacement_claim\""),
+            "claim-level scalar replacement needs same-claim target completion despite zero native calls: {add_control}"
+        );
+
         let right_invert_id =
             format!("warrant/d202b_claim_participation/negctl/{mode}/right/invert");
         let right_invert = runner::object_with_string(&tests, "id", &right_invert_id);
