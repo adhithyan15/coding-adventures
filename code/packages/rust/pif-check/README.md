@@ -133,20 +133,20 @@ and `--withdrawn-logic` because those inputs are not bound by this diagnostic. S
 ADL-020.3a acceptance proposal](../../../specs/VER33c-adl-020-3a-control-binding-diagnostic.md)
 for its scope and remaining certificate requirements.
 
-### Dependency-closure test support (ADL-020.3b)
+### Checked-goal dependency-closure diagnostic (ADL-020.3b)
 
-The test-only `dependency_closure_fixture` module builds a real prelude/library/proof/claim
-chain for the reviewed closure-diagnostic acceptance tests. The graph traversal is also kept
-under `cfg(test)` and walks a kernel-checked goal's declaration dependencies. A following
-`cfg(test)` stage resolves reached names to unique accepted records and checks those records
-against the kernel environment. A further bounded `cfg(test)` stage checks inductive-family
-constructor/recursor metadata and declaration order. A final bounded `cfg(test)` stage builds an
-internal zero-inclusive count summary by loaded file and declaration kind. CLI/report exposure
-remains a later stage. The public `CheckError` enum includes `DependencyClosureRefused` for that
-diagnostic category, but no production closure computation or command is available. This does
-not change certificate behavior. See
-[the VER33d specification](../../../specs/VER33d-adl-020-3b-dependency-closure-diagnostic.md)
-for the diagnostic's bounded scope and limits.
+The optional `--dependency-closure CLAIM-ID` flag is accepted only with
+`--control-binding-diagnostic` and its required inputs. It selects exactly one goal already
+checked in the final Claim file, then summarizes the declaration closure from the loaded kernel
+environment and accepted file provenance. The count-only `dependency_closure` report object
+contains the cardinality and ordered per-chain-file counts for all seven declaration kinds,
+including zeros. Its internal work-fuel and provenance-row ceilings are each 1,000,000; a
+caller-supplied test limit may lower either ceiling but cannot raise it.
+Omitting the flag leaves the existing diagnostic output unchanged; failures refuse the whole
+request without partial closure output. This remains diagnostic evidence: it adds no declaration
+rows, type digests, signer authentication, certificate, or authorization decision. The public
+`CheckError` enum includes `DependencyClosureRefused`. See [the VER33d specification](../../../specs/VER33d-adl-020-3b-dependency-closure-diagnostic.md)
+for the scope and refusal rules.
 
 ## Goals and the canonical term encoding (PIF-003b)
 

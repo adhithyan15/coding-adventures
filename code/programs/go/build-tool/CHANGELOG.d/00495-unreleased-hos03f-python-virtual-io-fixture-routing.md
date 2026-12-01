@@ -1,0 +1,1 @@
+- Route the canonical HOS03f cases and Python replay adapter to the standalone Python virtual-I/O package. Keep its cache inputs separate from Python OS-architecture fixture inputs and preserve the existing Go four-input cache.

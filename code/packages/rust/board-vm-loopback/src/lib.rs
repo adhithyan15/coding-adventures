@@ -33,6 +33,7 @@ const ERROR_BOARD_FAULT: u16 = 0x0400;
 pub enum LoopbackError {
     Protocol(ProtocolError),
     OutputTooSmall,
+    InvalidRequestEnvelope,
 }
 
 impl From<ProtocolError> for LoopbackError {
@@ -137,8 +138,7 @@ impl BoardHal for FakeHal {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct UploadState {
     program_id: u16,
     expected_len: usize,
@@ -146,7 +146,6 @@ struct UploadState {
     received_len: usize,
     active: bool,
 }
-
 
 pub struct LoopbackBoard<
     const MAX_PROGRAM_BYTES: usize,
@@ -188,6 +187,9 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         frame_out: &mut [u8],
     ) -> Result<usize, LoopbackError> {
         let request = decode_frame(raw_frame)?;
+        if !is_board_request(request) {
+            return Err(LoopbackError::InvalidRequestEnvelope);
+        }
         let result = self.dispatch(request, payload_out, frame_out);
         match result {
             Ok(len) => Ok(len),
@@ -543,6 +545,22 @@ impl BoardError {
     }
 }
 
+fn is_board_request(frame: Frame<'_>) -> bool {
+    if frame.request_id == 0 || frame.flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) != 0 {
+        return false;
+    }
+    !matches!(
+        frame.message_type,
+        MessageType::HELLO_ACK
+            | MessageType::CAPS_REPORT
+            | MessageType::RUN_REPORT
+            | MessageType::STATE_REPORT
+            | MessageType::EVENT
+            | MessageType::LOG
+            | MessageType::ERROR
+    )
+}
+
 fn write_response(
     message_type: MessageType,
     request_id: u16,
@@ -667,10 +685,216 @@ mod tests {
     use board_vm_host::{write_blink_module, BlinkProgram, HostSession, DEFAULT_PROGRAM_ID};
     use board_vm_protocol::{
         decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
-        decode_run_report_header,
+        decode_run_report_header, encode_run_request, RunRequest,
     };
 
     type Board = LoopbackBoard<256, 8, 8>;
+
+    #[test]
+    fn board_request_admission_matches_bounded_exhaustive_oracle() {
+        let mut checked = 0usize;
+        for tag in u8::MIN..=u8::MAX {
+            for flags in u8::MIN..=u8::MAX {
+                for request_id in [0, 1, u16::MAX] {
+                    let board_only = matches!(tag, 0x02 | 0x04 | 0x09 | 0x0F | 0x11 | 0x12 | 0x13);
+                    let expected = request_id != 0
+                        && flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) == 0
+                        && !board_only;
+                    let frame = Frame {
+                        flags,
+                        message_type: MessageType(tag),
+                        request_id,
+                        payload: &[],
+                    };
+                    assert_eq!(
+                        is_board_request(frame),
+                        expected,
+                        "tag={tag:#04x} flags={flags:#04x} id={request_id}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 256 * 256 * 3);
+    }
+
+    #[test]
+    fn rejected_program_begin_envelopes_do_not_mutate_loopback_or_outputs() {
+        let mut board = Board::new();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        let mut host_payload = [0u8; 128];
+        let mut host_request = [0u8; 192];
+        let mut session = HostSession::new();
+        let begin = session
+            .program_begin_frame(
+                DEFAULT_PROGRAM_ID,
+                &module[..module_len],
+                &mut host_payload,
+                &mut host_request,
+            )
+            .unwrap();
+        let decoded = decode_frame(&host_request[..begin.len]).unwrap();
+
+        board.program[..3].copy_from_slice(&[7, 8, 9]);
+        board.program_len = 3;
+        board.program_id = 0x1234;
+        board.upload = UploadState {
+            program_id: 0x1234,
+            expected_len: 3,
+            expected_crc32: 0xCAFE_BABE,
+            received_len: 2,
+            active: true,
+        };
+        board.fake_hal_mut().now_ms = 55;
+        board.fake_hal_mut().events.push(FakeEvent::SleepMs(55));
+
+        let before_program = board.program;
+        let before_program_len = board.program_len;
+        let before_program_id = board.program_id;
+        let before_upload = board.upload;
+        let before_hal = board.fake_hal().clone();
+        let mut raw = [0u8; 192];
+        let mut payload_out = [0xA5u8; 128];
+        let mut frame_out = [0x5Au8; 192];
+
+        for (flags, request_id) in [(FLAG_IS_RESPONSE, 7), (FLAG_IS_ERROR_RESPONSE, 7), (0, 0)] {
+            let request = Frame {
+                flags,
+                message_type: MessageType::PROGRAM_BEGIN,
+                request_id,
+                payload: decoded.payload,
+            };
+            let raw_len = encode_frame(&request, &mut raw).unwrap();
+            payload_out.fill(0xA5);
+            frame_out.fill(0x5A);
+            assert_eq!(
+                board.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(LoopbackError::InvalidRequestEnvelope)
+            );
+            assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+            assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+            assert_eq!(board.program, before_program);
+            assert_eq!(board.program_len, before_program_len);
+            assert_eq!(board.program_id, before_program_id);
+            assert_eq!(board.upload, before_upload);
+            assert_eq!(board.fake_hal(), &before_hal);
+        }
+    }
+
+    #[test]
+    fn rejected_run_envelope_does_not_run_vm_or_touch_hal() {
+        let mut board = Board::new();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        board.program[..module_len].copy_from_slice(&module[..module_len]);
+        board.program_len = module_len;
+        board.program_id = 0x1234;
+        let mut run_payload = [0u8; 32];
+        let run_len = encode_run_request(
+            &RunRequest {
+                program_id: 0x1234,
+                flags: RUN_FLAG_RESET_VM_BEFORE_RUN,
+                instruction_budget: 1000,
+                time_budget_ms: 0,
+            },
+            &mut run_payload,
+        )
+        .unwrap();
+        let request = Frame {
+            flags: FLAG_IS_RESPONSE,
+            message_type: MessageType::RUN,
+            request_id: 1,
+            payload: &run_payload[..run_len],
+        };
+        let mut raw = [0u8; 64];
+        let raw_len = encode_frame(&request, &mut raw).unwrap();
+        let before_hal = board.fake_hal().clone();
+        let mut payload_out = [0xA5u8; 128];
+        let mut frame_out = [0x5Au8; 192];
+        assert_eq!(
+            board.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+            Err(LoopbackError::InvalidRequestEnvelope)
+        );
+        assert_eq!(board.fake_hal(), &before_hal);
+        assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+        assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+    }
+
+    #[test]
+    fn board_only_tags_are_rejected_and_vendor_tags_reach_dispatch() {
+        let mut board = Board::new();
+        let mut raw = [0u8; 32];
+        let mut payload_out = [0u8; 128];
+        let mut frame_out = [0u8; 192];
+        for tag in u8::MIN..=u8::MAX {
+            let frame = Frame {
+                flags: FLAG_IS_RESPONSE,
+                message_type: MessageType(tag),
+                request_id: 1,
+                payload: &[],
+            };
+            let raw_len = encode_frame(&frame, &mut raw).unwrap();
+            let decoded = decode_frame(&raw[..raw_len]).unwrap();
+            assert_eq!(decoded.message_type.0, tag);
+            assert_eq!(decoded.flags, FLAG_IS_RESPONSE);
+            payload_out.fill(0xA5);
+            frame_out.fill(0x5A);
+            assert_eq!(
+                board.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(LoopbackError::InvalidRequestEnvelope)
+            );
+            assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+            assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+        }
+        for tag in [0x02, 0x04, 0x09, 0x0F, 0x11, 0x12, 0x13] {
+            let frame = Frame {
+                flags: 0,
+                message_type: MessageType(tag),
+                request_id: 1,
+                payload: &[],
+            };
+            let raw_len = encode_frame(&frame, &mut raw).unwrap();
+            assert_eq!(
+                board.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(LoopbackError::InvalidRequestEnvelope)
+            );
+        }
+
+        let vendor = Frame {
+            flags: 0,
+            message_type: MessageType(0x80),
+            request_id: u16::MAX,
+            payload: &[],
+        };
+        let raw_len = encode_frame(&vendor, &mut raw).unwrap();
+        let response_len = board
+            .handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out)
+            .unwrap();
+        let response = decode_frame(&frame_out[..response_len]).unwrap();
+        let error = decode_error_payload(response.payload).unwrap();
+        assert_eq!(error.code, ERROR_UNSUPPORTED_MESSAGE);
+    }
+
+    #[test]
+    fn malformed_crc_precedes_request_admission() {
+        let mut board = Board::new();
+        let mut raw = [0u8; 32];
+        let request = Frame {
+            flags: FLAG_IS_RESPONSE,
+            message_type: MessageType::PROGRAM_BEGIN,
+            request_id: 0,
+            payload: &[],
+        };
+        let raw_len = encode_frame(&request, &mut raw).unwrap();
+        raw[raw_len - 1] ^= 0x80;
+        let mut payload_out = [0u8; 128];
+        let mut frame_out = [0u8; 192];
+        assert_eq!(
+            board.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+            Err(LoopbackError::Protocol(ProtocolError::BadCrc))
+        );
+    }
 
     fn handle(board: &mut Board, request: &[u8], payload: &mut [u8], response: &mut [u8]) -> usize {
         board
