@@ -1129,30 +1129,17 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MemberDetection {
-    Detected,
-    NoDetection,
-    Inconclusive,
-}
-
-
-fn is_detected_member(result: &MemberDetection) -> bool {
-    matches!(result, MemberDetection::Detected)
-}
-
-/// Classify the already-evaluated value of one ordinary example. The public
-/// example path still projects through `truthy`; only Bool(false) is a typed
-/// semantic refutation for a negative control.
-fn classify_example_value(value: &V) -> MemberDetection {
-    match value {
-        V::Bool(true) => MemberDetection::NoDetection,
-        V::Bool(false) => MemberDetection::Detected,
-        _ => MemberDetection::Inconclusive,
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
     }
 }
-
 /// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
 pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
     let mut stats = Stats::default();
@@ -2047,83 +2034,99 @@ fn negctl_result(caught: Vec<&str>, fault: &str) -> (Verdict, Stats, String) {
 // ---------------------------------------------------------------------------
 
 #[allow(unused_variables)]
-fn eval_example_echo_panics_first(fault: Fault) -> V {
-    (if op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault).field("ok").truthy() { op_echo(&[], &[V::Fixed(F::U8, 255i128)], fault).field("ok") } else { V::Bool(true) })
+impl V {
+    fn __warrant_d202_example_eval_echo_panics_first(fault: Fault) -> V {
+        (if op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault).field("ok").truthy() { op_echo(&[], &[V::Fixed(F::U8, 255i128)], fault).field("ok") } else { V::Bool(true) })
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_panics_first(fault: Fault) -> bool {
-    eval_example_echo_panics_first(fault).truthy()
+    V::__warrant_d202_example_eval_echo_panics_first(fault).truthy()
 }
 
 #[allow(unused_variables)]
-fn eval_example_echo_always_true(fault: Fault) -> V {
-    V::Bool(op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault).field("ok").truthy() || op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault).field("ok").truthy())
+impl V {
+    fn __warrant_d202_example_eval_echo_always_true(fault: Fault) -> V {
+        V::Bool(op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault).field("ok").truthy() || op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault).field("ok").truthy())
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_always_true(fault: Fault) -> bool {
-    eval_example_echo_always_true(fault).truthy()
+    V::__warrant_d202_example_eval_echo_always_true(fault).truthy()
 }
 
 #[allow(unused_variables)]
-fn eval_example_echo_detect_later(fault: Fault) -> V {
-    op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault).field("ok")
+impl V {
+    fn __warrant_d202_example_eval_echo_detect_later(fault: Fault) -> V {
+        op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault).field("ok")
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_detect_later(fault: Fault) -> bool {
-    eval_example_echo_detect_later(fault).truthy()
+    V::__warrant_d202_example_eval_echo_detect_later(fault).truthy()
 }
 
 #[allow(unused_variables)]
-fn eval_example_echo_detect_after(fault: Fault) -> V {
-    op_echo(&[], &[V::Fixed(F::U8, 2i128)], fault).field("ok")
+impl V {
+    fn __warrant_d202_example_eval_echo_detect_after(fault: Fault) -> V {
+        op_echo(&[], &[V::Fixed(F::U8, 2i128)], fault).field("ok")
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_detect_after(fault: Fault) -> bool {
-    eval_example_echo_detect_after(fault).truthy()
+    V::__warrant_d202_example_eval_echo_detect_after(fault).truthy()
 }
 
 #[allow(unused_variables)]
-fn eval_example_bytes_panics_first(fault: Fault) -> V {
-    (if op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault).truthy() { op_same_bytes(&[], &[V::Bytes(vec![0xff]), V::Bytes(vec![0xff])], fault) } else { V::Bool(true) })
+impl V {
+    fn __warrant_d202_example_eval_bytes_panics_first(fault: Fault) -> V {
+        (if op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault).truthy() { op_same_bytes(&[], &[V::Bytes(vec![0xff]), V::Bytes(vec![0xff])], fault) } else { V::Bool(true) })
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_panics_first(fault: Fault) -> bool {
-    eval_example_bytes_panics_first(fault).truthy()
+    V::__warrant_d202_example_eval_bytes_panics_first(fault).truthy()
 }
 
 #[allow(unused_variables)]
-fn eval_example_bytes_always_true(fault: Fault) -> V {
-    V::Bool(op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x00])], fault).truthy() || op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault).truthy())
+impl V {
+    fn __warrant_d202_example_eval_bytes_always_true(fault: Fault) -> V {
+        V::Bool(op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x00])], fault).truthy() || op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault).truthy())
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_always_true(fault: Fault) -> bool {
-    eval_example_bytes_always_true(fault).truthy()
+    V::__warrant_d202_example_eval_bytes_always_true(fault).truthy()
 }
 
 #[allow(unused_variables)]
-fn eval_example_bytes_detect_later(fault: Fault) -> V {
-    op_same_bytes(&[], &[V::Bytes(vec![0x01]), V::Bytes(vec![0x01])], fault)
+impl V {
+    fn __warrant_d202_example_eval_bytes_detect_later(fault: Fault) -> V {
+        op_same_bytes(&[], &[V::Bytes(vec![0x01]), V::Bytes(vec![0x01])], fault)
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_detect_later(fault: Fault) -> bool {
-    eval_example_bytes_detect_later(fault).truthy()
+    V::__warrant_d202_example_eval_bytes_detect_later(fault).truthy()
 }
 
 #[allow(unused_variables)]
-fn eval_example_bytes_detect_after(fault: Fault) -> V {
-    op_same_bytes(&[], &[V::Bytes(vec![0x02]), V::Bytes(vec![0x02])], fault)
+impl V {
+    fn __warrant_d202_example_eval_bytes_detect_after(fault: Fault) -> V {
+        op_same_bytes(&[], &[V::Bytes(vec![0x02]), V::Bytes(vec![0x02])], fault)
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_detect_after(fault: Fault) -> bool {
-    eval_example_bytes_detect_after(fault).truthy()
+    V::__warrant_d202_example_eval_bytes_detect_after(fault).truthy()
 }
 
 const CLAIM_CLOSED_TRUE_NAMES: &[&str] = &[];
@@ -2172,7 +2175,7 @@ fn field_pos(ty: &str, f: &str) -> usize {
 fn op_echo(_w: &[u64], args: &[V], fault: Fault) -> V {
     let fault = fault_for("echo", fault);
     let p0 = host::<u8>(args[0].int());
-    let v: V = { let s1 = echo(p0); V::Con("Outcome", 0, "Outcome", vec![V::Bool(s1.ok), V::Fixed(F::U8, (s1.value) as i128)]) };
+    let v: V = { let s1 = eval_example_echo_panics_first(p0); V::Con("Outcome", 0, "Outcome", vec![V::Bool(s1.ok), V::Fixed(F::U8, (s1.value) as i128)]) };
     match fault {
         Fault::BoolFieldFlip => fault_bool_field_flip(v),
         _ => v,
@@ -2193,59 +2196,59 @@ const HARNESS_OPS: &[&str] = &["echo", "same_bytes"];
 
 const HARNESS_BOOL_FIELD_FLIP_OPS: &[&str] = &["echo"];
 
-fn neg_ex_echo_panics_first(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_echo_panics_first(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_echo_panics_first(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_panics_first(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_echo_always_true(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_echo_always_true(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_echo_always_true(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_always_true(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_echo_detect_later(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_echo_detect_later(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_echo_detect_later(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_detect_later(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_echo_detect_after(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_echo_detect_after(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_echo_detect_after(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_detect_after(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_panics_first(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_bytes_panics_first(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_bytes_panics_first(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_panics_first(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_always_true(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_bytes_always_true(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_bytes_always_true(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_always_true(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_detect_later(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_bytes_detect_later(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_bytes_detect_later(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_detect_later(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_detect_after(fault: Fault) -> MemberDetection {
-    match catch_unwind(AssertUnwindSafe(|| eval_example_bytes_detect_after(fault))) {
-        Ok(value) => classify_example_value(&value),
-        Err(_) => MemberDetection::Inconclusive,
+fn neg_ex_bytes_detect_after(fault: Fault) -> ::std::option::Option<bool> {
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_detect_after(fault))) {
+        Ok(value) => V::__warrant_d202_example_classify(value),
+        Err(_) => ::std::option::Option::None,
     }
 }
 
@@ -2280,18 +2283,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "example".into(), ..Meta::new("warrant/d202b_examples/negctl/example/echo/bool-field-flip", "negctl", "echo", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 4] = [("echo_panics_first", neg_ex_echo_panics_first), ("echo_always_true", neg_ex_echo_always_true), ("echo_detect_later", neg_ex_echo_detect_later), ("echo_detect_after", neg_ex_echo_detect_after)];
-        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> ::std::option::Option<bool>); 4] = [("echo_panics_first", neg_ex_echo_panics_first), ("echo_always_true", neg_ex_echo_always_true), ("echo_detect_later", neg_ex_echo_detect_later), ("echo_detect_after", neg_ex_echo_detect_after)];
+        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "example".into(), ..Meta::new("warrant/d202b_examples/negctl/example/same_bytes/invert", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(Fault) -> ::std::option::Option<bool>); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "example".into(), ..Meta::new("warrant/d202b_examples/negctl/example/same_bytes/ignore-last-byte", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(Fault) -> ::std::option::Option<bool>); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     suite

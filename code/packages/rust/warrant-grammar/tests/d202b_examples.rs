@@ -32,7 +32,7 @@ mod harness {
             reset_entries();
             assert_eq!(
                 neg_ex_echo_panics_first(Fault::BoolFieldFlip),
-                MemberDetection::Inconclusive,
+                ::std::option::Option::None,
             );
             assert_eq!(
                 d202b_examples_subject::echo_entries(),
@@ -41,19 +41,19 @@ mod harness {
             );
             assert_eq!(
                 neg_ex_echo_always_true(Fault::BoolFieldFlip),
-                MemberDetection::NoDetection,
+                ::std::option::Option::Some(true)
             );
             assert_eq!(
                 neg_ex_echo_detect_later(Fault::BoolFieldFlip),
-                MemberDetection::Detected,
+                ::std::option::Option::Some(false),
             );
         }
 
         #[test]
         fn non_bool_example_values_are_defensive_inconclusive() {
             assert_eq!(
-                classify_example_value(&V::Int(0)),
-                MemberDetection::Inconclusive,
+                V::__warrant_d202_example_classify(V::Int(0)),
+                ::std::option::Option::None,
             );
         }
     }
@@ -70,6 +70,29 @@ use std::path::Path;
 use child::Scratch;
 
 const SUBJECT: &[u8] = include_bytes!("support/d202b_examples_subject.rs");
+const EXPECTED_ROWS: [(&str, &str); 12] = [
+    ("warrant/d202b_examples/lemma/closed_true", "pass"),
+    ("warrant/d202b_examples/example/echo_panics_first", "pass"),
+    ("warrant/d202b_examples/example/echo_always_true", "pass"),
+    ("warrant/d202b_examples/example/echo_detect_later", "pass"),
+    ("warrant/d202b_examples/example/echo_detect_after", "pass"),
+    ("warrant/d202b_examples/example/bytes_panics_first", "pass"),
+    ("warrant/d202b_examples/example/bytes_always_true", "pass"),
+    ("warrant/d202b_examples/example/bytes_detect_later", "pass"),
+    ("warrant/d202b_examples/example/bytes_detect_after", "pass"),
+    (
+        "warrant/d202b_examples/negctl/example/echo/bool-field-flip",
+        "pass",
+    ),
+    (
+        "warrant/d202b_examples/negctl/example/same_bytes/invert",
+        "pass",
+    ),
+    (
+        "warrant/d202b_examples/negctl/example/same_bytes/ignore-last-byte",
+        "fail",
+    ),
+];
 
 #[test]
 fn ordinary_examples_keep_exact_origin_without_changing_public_rows() {
@@ -96,21 +119,40 @@ fn ordinary_examples_keep_exact_origin_without_changing_public_rows() {
         "one deliberate no-witness control fails"
     );
     assert!(output.elapsed <= std::time::Duration::from_secs(30));
+    let tap = String::from_utf8_lossy(&output.stdout);
+    assert!(tap.lines().any(|line| line == "1..12"), "{tap}");
+    let tap_points: Vec<_> = tap
+        .lines()
+        .filter(|line| line.starts_with("ok ") || line.starts_with("not ok "))
+        .collect();
+    assert_eq!(tap_points.len(), 12, "{tap}");
+    for (id, _) in EXPECTED_ROWS {
+        assert_eq!(
+            tap_points.iter().filter(|line| line.ends_with(id)).count(),
+            1,
+            "TAP includes exactly one point for {id}: {tap}"
+        );
+    }
+    let failed_points: Vec<_> = tap
+        .lines()
+        .filter(|line| line.starts_with("not ok "))
+        .collect();
+    assert_eq!(failed_points.len(), 1, "{tap}");
+    let expected_failure_id = "warrant/d202b_examples/negctl/example/same_bytes/ignore-last-byte";
+    assert!(failed_points[0].ends_with(expected_failure_id), "{tap}");
     assert!(
-        !output.stdout.is_empty(),
-        "writer should produce the registered TAP transcript: {}",
-        String::from_utf8_lossy(&output.stdout)
+        !tap.lines().any(|line| line.starts_with("Bail out!")),
+        "{tap}"
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("1.."));
 
     let counts = String::from_utf8_lossy(&output.stderr);
     let counts = counts
         .lines()
         .find_map(|line| line.strip_prefix("D202B_ECHO_INPUTS="))
         .expect("writer child reports actual native entries");
-    assert!(
-        counts.starts_with("[4, 3, 1, 1];BYTE_EQUAL_ENTRIES="),
-        "scoped find stops after its first detector, and the faulted panic entry was reached: {counts}"
+    assert_eq!(
+        counts, "[4, 3, 1, 1];BYTE_EQUAL_ENTRIES=15",
+        "the scoped selector stops at its first detector and every intended native path ran"
     );
 
     let metadata = std::fs::symlink_metadata(&scratch.manifest).expect("writer output metadata");
@@ -152,23 +194,14 @@ fn ordinary_examples_keep_exact_origin_without_changing_public_rows() {
     assert!(manifest.contains("\"module\": \"d202b_examples\""));
     assert!(manifest.contains(&format!("\"source_sha256\": \"{source_digest}\"")));
     let tests = runner::objects_in_array(&manifest, "tests");
+    assert_eq!(tests.len(), 12, "exact complete registration roster");
 
-    for name in [
-        "echo_panics_first",
-        "echo_always_true",
-        "echo_detect_later",
-        "echo_detect_after",
-        "bytes_panics_first",
-        "bytes_always_true",
-        "bytes_detect_later",
-        "bytes_detect_after",
-    ] {
-        let row = runner::object_with_string(
-            &tests,
-            "id",
-            &format!("warrant/d202b_examples/example/{name}"),
+    for (name, verdict) in EXPECTED_ROWS {
+        let row = runner::object_with_string(&tests, "id", name);
+        assert!(
+            row.contains(&format!("\"verdict\": \"{verdict}\"")),
+            "{row}"
         );
-        assert!(row.contains("\"verdict\": \"pass\""), "{row}");
     }
 
     let scoped = runner::object_with_string(
@@ -193,11 +226,7 @@ fn ordinary_examples_keep_exact_origin_without_changing_public_rows() {
         "collecting selection records only real detectors in declaration order: {collecting}"
     );
 
-    let no_witness = runner::object_with_string(
-        &tests,
-        "id",
-        "warrant/d202b_examples/negctl/example/same_bytes/ignore-last-byte",
-    );
+    let no_witness = runner::object_with_string(&tests, "id", expected_failure_id);
     assert!(no_witness.contains("\"verdict\": \"fail\""), "{no_witness}");
     assert!(no_witness.contains("\"caught_by\": \"\""), "{no_witness}");
 }

@@ -3457,18 +3457,14 @@ impl CaseEvaluation {
         matches!(self, Self::Satisfied | Self::Skipped)
     }
 }
-//@endif
 
-//@if d202_member
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MemberDetection {
     Detected,
     NoDetection,
     Inconclusive,
 }
-//@endif
 
-//@if d202_exh
 #[derive(Default)]
 struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
 
@@ -3495,28 +3491,11 @@ impl FirstFailureOrigin {
         self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
     }
 }
-//@endif
 
-//@if d202_member
 fn is_detected_member(result: &MemberDetection) -> bool {
     matches!(result, MemberDetection::Detected)
 }
-//@endif
 
-//@if d202_example
-/// Classify the already-evaluated value of one ordinary example. The public
-/// example path still projects through `truthy`; only Bool(false) is a typed
-/// semantic refutation for a negative control.
-fn classify_example_value(value: &V) -> MemberDetection {
-    match value {
-        V::Bool(true) => MemberDetection::NoDetection,
-        V::Bool(false) => MemberDetection::Detected,
-        _ => MemberDetection::Inconclusive,
-    }
-}
-
-//@endif
-//@if d202_exh
 fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
     if is_detected(verdict) {
         MemberDetection::Detected
@@ -3607,6 +3586,19 @@ where
     }
 }
 
+//@endif
+//@if d202_example
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
 //@endif
 /// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
 pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {

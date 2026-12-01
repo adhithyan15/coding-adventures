@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Outcome {
+pub struct MemberDetection {
     pub ok: bool,
     pub value: u8,
 }
@@ -41,7 +41,7 @@ pub fn echo_input_counts() -> [usize; 4] {
     ]
 }
 
-pub fn echo(value: u8) -> Outcome {
+pub fn eval_example_echo_panics_first(value: u8) -> MemberDetection {
     ECHO_ENTRIES.fetch_add(1, Ordering::SeqCst);
     match value {
         0 => ECHO_ZERO.fetch_add(1, Ordering::SeqCst),
@@ -53,7 +53,7 @@ pub fn echo(value: u8) -> Outcome {
     if value == u8::MAX {
         panic!("intentional example-only panic input");
     }
-    Outcome {
+    MemberDetection {
         ok: value != 0,
         value,
     }

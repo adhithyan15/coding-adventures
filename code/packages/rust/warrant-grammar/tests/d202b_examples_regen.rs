@@ -39,10 +39,16 @@ fn generate() -> String {
 #[test]
 fn checked_in_d202b_examples_harness_matches_generator() {
     let generated = generate();
-    assert!(generated.contains("enum MemberDetection"));
-    assert!(generated.contains("fn classify_example_value(value: &V)"));
-    assert!(generated.contains("fn eval_example_echo_panics_first(fault: Fault) -> V"));
-    assert!(generated.contains("fn neg_ex_echo_panics_first(fault: Fault) -> MemberDetection"));
+    assert!(generated
+        .contains("fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool>"));
+    assert!(
+        generated.contains("fn __warrant_d202_example_eval_echo_panics_first(fault: Fault) -> V")
+    );
+    assert!(!generated.contains("fn eval_example_echo_panics_first("));
+    assert!(generated
+        .contains("fn neg_ex_echo_panics_first(fault: Fault) -> ::std::option::Option<bool>"));
+    assert!(generated.contains("eval_example_echo_panics_first(p0)"));
+    assert!(!generated.contains("enum MemberDetection"));
     // This fixture has one required lemma but no typed subject claim. Example
     // attribution must not enable the exhaustive/property/fuzz campaign block.
     assert!(generated.contains("CLAIM_CLOSED_TRUE"));

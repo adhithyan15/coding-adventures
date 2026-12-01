@@ -5688,8 +5688,8 @@ fn generate_evidence_harness_with_tables_checked(
                 // the private value helper once and classify that same value.
                 let _ = write!(
                     body,
-                    "#[allow(unused_variables)]\nfn eval_example_{}(fault: Fault) -> V {{\n    {}\n}}\n\n\
-                     #[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    eval_example_{}(fault).truthy()\n}}\n\n",
+                    "#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_example_eval_{}(fault: Fault) -> V {{\n        {}\n    }}\n}}\n\n\
+                     #[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    V::__warrant_d202_example_eval_{}(fault).truthy()\n}}\n\n",
                     ex.name,
                     emit(&ex.body, &mut cx)?,
                     ex.name,
@@ -5713,7 +5713,6 @@ fn generate_evidence_harness_with_tables_checked(
     }
     let has_typed_example = examples.iter().any(|example| example.typed_origin);
     if has_typed_example {
-        features.insert("d202_member");
         features.insert("d202_example");
     }
 
@@ -5828,7 +5827,6 @@ fn generate_evidence_harness_with_tables_checked(
             && cbody.is_some();
         if typed_exhaustive {
             features.insert("d202_exh");
-            features.insert("d202_member");
         }
         if claims.iter().any(|c| c.ident == ident) {
             return Err(unsupported(
@@ -7027,7 +7025,7 @@ fn generate_evidence_harness_with_tables_checked(
         if ex.typed_origin {
             let _ = write!(
                 neg_wrappers,
-                "fn neg_ex_{n}(fault: Fault) -> MemberDetection {{\n    match catch_unwind(AssertUnwindSafe(|| eval_example_{n}(fault))) {{\n        Ok(value) => classify_example_value(&value),\n        Err(_) => MemberDetection::Inconclusive,\n    }}\n}}\n\n",
+                "fn neg_ex_{n}(fault: Fault) -> ::std::option::Option<bool> {{\n    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_{n}(fault))) {{\n        Ok(value) => V::__warrant_d202_example_classify(value),\n        Err(_) => ::std::option::Option::None,\n    }}\n}}\n\n",
                 n = ex.name
             );
         } else {
@@ -7107,7 +7105,7 @@ fn generate_evidence_harness_with_tables_checked(
                 continue;
             }
             let run_result_type = if kind == "example" && has_typed_example {
-                "MemberDetection"
+                "::std::option::Option<bool>"
             } else if kind == "fuzz" {
                 if has_typed_exhaustive {
                     "MemberDetection"
@@ -7119,9 +7117,9 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 "Verdict"
             };
-            let detected_fn = if (kind == "example" && has_typed_example)
-                || (has_typed_exhaustive && ["exhaustive", "property", "fuzz"].contains(&kind))
-            {
+            let detected_fn = if kind == "example" && has_typed_example {
+                ""
+            } else if has_typed_exhaustive && ["exhaustive", "property", "fuzz"].contains(&kind) {
                 "is_detected_member"
             } else if kind == "fuzz" {
                 "is_detected_fuzz"
@@ -7130,6 +7128,13 @@ fn generate_evidence_harness_with_tables_checked(
             };
             let scoped = shapes[op].scoped();
             for (fname, frust) in &op_faults[op] {
+                let detected_call = if kind == "example" && has_typed_example {
+                    format!(
+                        "(|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f({frust}))"
+                    )
+                } else {
+                    format!("{detected_fn}(&f({frust}))")
+                };
                 let planned = registration_cursor.take(RegistrationExpectation {
                     kind: "negctl",
                     id: &id("negctl", &format!("{kind}/{op}/{fname}")),
@@ -7162,7 +7167,7 @@ fn generate_evidence_harness_with_tables_checked(
                         "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                              \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
                              \x20       driver_take_max_driven(\"{op}\");\n\
-                             \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_fn}(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
+                             \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
                              \x20       negctl_result_driver(caught, \"{fname}\", driver_take_max_driven(\"{op}\"))\n    }});\n",
                             fault = planned.fault.as_deref().unwrap_or_default(),
                             target = planned.control_target.as_deref().unwrap_or_default(),
@@ -7173,7 +7178,7 @@ fn generate_evidence_harness_with_tables_checked(
                             len = members.len(),
                             members = members.join(", "),
                             run_result_type = run_result_type,
-                            detected_fn = detected_fn,
+                            detected_call = detected_call,
                         );
                         continue;
                     }
@@ -7181,7 +7186,7 @@ fn generate_evidence_harness_with_tables_checked(
                         suite,
                     "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                          \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
-                         \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_fn}(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
+                         \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
                          \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                         fault = planned.fault.as_deref().unwrap_or_default(),
                         target = planned.control_target.as_deref().unwrap_or_default(),
@@ -7192,7 +7197,7 @@ fn generate_evidence_harness_with_tables_checked(
                         len = members.len(),
                         members = members.join(", "),
                         run_result_type = run_result_type,
-                        detected_fn = detected_fn,
+                        detected_call = detected_call,
                     );
                     continue;
                 }
@@ -7200,7 +7205,7 @@ fn generate_evidence_harness_with_tables_checked(
                     suite,
                 "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                      \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
-                     \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| {detected_fn}(&f({frust}))).map(|(n, _)| *n).collect();\n\
+                     \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| {detected_call}).map(|(n, _)| *n).collect();\n\
                      \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                     fault = planned.fault.as_deref().unwrap_or_default(),
                     target = planned.control_target.as_deref().unwrap_or_default(),
@@ -7211,7 +7216,7 @@ fn generate_evidence_harness_with_tables_checked(
                     len = members.len(),
                     members = members.join(", "),
                     run_result_type = run_result_type,
-                    detected_fn = detected_fn,
+                    detected_call = detected_call,
                 );
             }
         }
