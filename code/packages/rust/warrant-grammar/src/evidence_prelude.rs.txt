@@ -3528,6 +3528,16 @@ fn write_manifest(outcomes: &[Outcome]) {
                 );
 //@endif
             }
+//@if lemma
+            "lemma" => {
+                e.insert("cases".into(), Json::Num(s.cases));
+                e.insert("discarded".into(), Json::Num(s.discarded));
+                // In exhaustive lemma rows, `cases` is exactly the admitted
+                // count. Keep the manifest field explicit for consumers that
+                // distinguish sampled attempts from admitted assignments.
+                e.insert("admitted".into(), Json::Num(s.cases));
+            }
+//@endif
             "property" => {
                 e.insert("cases".into(), Json::Num(s.cases));
                 e.insert("discarded".into(), Json::Num(s.discarded));
