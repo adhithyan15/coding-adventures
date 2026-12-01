@@ -1,0 +1,1622 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One component, nine hosts — Mosaic</title><style>
+:root { --bg:#faf8f5; --fg:#1f1d1b; --muted:#6b645c; --line:#e6ded3;
+        --card:#ffffff; --accent:#b4601a; --code:#f3efe9; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#17150f; --fg:#f1ece3; --muted:#a49b8e; --line:#332e26;
+          --card:#201d17; --accent:#e0942a; --code:#262119; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font-size:15px; line-height:1.55;
+       font-family:-apple-system,Segoe UI,system-ui,Helvetica Neue,Arial,sans-serif; }
+.wrap { max-width:1040px; margin:0 auto; padding:32px 24px 72px; }
+a { color:var(--accent); }
+h1 { font-size:28px; margin:0 0 6px; letter-spacing:-.01em; }
+h2 { font-size:15px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted);
+     margin:34px 0 10px; font-weight:600; }
+.sub { color:var(--muted); margin:0 0 26px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; }
+.card { display:block; padding:12px 14px; background:var(--card); border:1px solid var(--line);
+        border-radius:10px; text-decoration:none; color:var(--fg); }
+.card:hover { border-color:var(--accent); }
+.card .n { font-weight:600; }
+.card .m { color:var(--muted); font-size:13px; }
+table { border-collapse:collapse; width:100%; margin:6px 0 18px; }
+th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); font-size:14px; }
+th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase;
+     letter-spacing:.06em; }
+code,.pill { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; }
+.pill { background:var(--code); border:1px solid var(--line); border-radius:5px;
+        padding:1px 6px; margin-right:4px; display:inline-block; }
+iframe.preview { background:var(--card); border:1px solid var(--line); border-radius:10px;
+           width:100%; height:150px; display:block; }
+.gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; }
+.shot { margin:0; }
+.shot figcaption { font-size:12px; color:var(--muted); text-transform:uppercase;
+                   letter-spacing:.06em; margin:0 0 6px; font-weight:600; }
+.preview > * { max-width:100%; }
+.note { color:var(--muted); font-size:13px; margin:8px 0 0; }
+.err { background:var(--code); border:1px solid var(--line); border-radius:8px;
+       padding:12px; white-space:pre-wrap; font-size:12.5px; }
+table.cov td, table.cov th { padding:5px 7px; font-size:13px; }
+table.cov td.y { color:var(--accent); font-weight:700; text-align:center; }
+table.cov td.n { color:var(--muted); text-align:center; }
+table.cov td.u { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+table.cov th.b { writing-mode:vertical-rl; text-orientation:mixed; height:78px;
+                 padding:4px 2px; text-align:left; }
+.score { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 20px; }
+.score div { background:var(--card); border:1px solid var(--line); border-radius:9px;
+             padding:9px 12px; min-width:118px; }
+.score .p { font-size:19px; font-weight:700; }
+.score .l { color:var(--muted); font-size:12px; text-transform:uppercase;
+            letter-spacing:.06em; }
+
+.toc { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; padding:0; list-style:none; }
+.toc a { display:inline-block; background:var(--card); border:1px solid var(--line);
+         border-radius:7px; padding:3px 9px; text-decoration:none; font-size:13px; }
+section.host { border-top:1px solid var(--line); margin-top:26px; padding-top:4px; }
+section.host h2 { font-size:19px; text-transform:none; letter-spacing:0; color:var(--fg);
+                  margin:18px 0 4px; }
+section.host h3 { font-size:13px; margin:16px 0 6px; font-weight:600; color:var(--muted); }
+pre.src { background:var(--code); border:1px solid var(--line); border-radius:8px;
+          padding:12px; overflow:auto; margin:0; max-height:420px; }
+pre.src code { font-size:12.5px; line-height:1.45; white-space:pre; }
+</style>
+<div class="wrap">
+<p class="sub"><a href="index.html">← All components</a></p>
+<h1>One component, nine hosts</h1>
+<p class="sub">The same <code>Card</code> component from <code>mosaic-pkg-card</code>,
+written once in Mosaic and lowered to nine host toolkits. Every listing below is the output of the
+real <code>mosaic-compile</code> emitters, regenerated on every build of this site — none of it is
+typed in by hand, so it cannot drift from what the compiler does.</p>
+
+<nav aria-label="Hosts"><ul class="toc">
+<li><a href="#mosaic-source">Mosaic source</a></li>
+<li><a href="#host-react">React (TSX)</a></li><li><a href="#host-electron">Electron (TSX)</a></li><li><a href="#host-swiftui">SwiftUI</a></li><li><a href="#host-qt">Qt Quick (QML)</a></li><li><a href="#host-webcomponent">Web Component</a></li><li><a href="#host-html">HTML</a></li><li><a href="#host-xaml">XAML (WinUI)</a></li><li><a href="#host-flutter">Flutter (Dart)</a></li><li><a href="#host-compose">Jetpack Compose (Kotlin)</a></li>
+</ul></nav>
+
+<section class="host" id="mosaic-source" aria-labelledby="h-mosaic-source">
+<h2 id="h-mosaic-source">Mosaic source</h2>
+<p class="note">Three small files: the interface (slots and events), the layout (structure), and the
+style (parts and tokens). This is everything an author writes.</p>
+<h3>Card.mil</h3>
+<pre class="src"><code>// Card.mil — interface for a simple, display-only Card component.
+//
+// A Card is the simplest possible composite UI element: a titled,
+// captioned panel.  It has three text slots (title / body / footer) and
+// zero emits — Cards don&#39;t fire events, the host handles any wrapping
+// click/keyboard interaction itself by placing the Card inside an
+// actionable container.
+//
+// Why three slots and not one?
+// ----------------------------
+// A single `content: text` slot would force the host to embed visual
+// hierarchy in the string (e.g. via Markdown), which then has to be
+// parsed by every backend.  Splitting into title / body / footer lets
+// the .mll lay them out with backend-native semantics (font weight,
+// padding, color) and lets the .msl theme each region independently —
+// which is the entire point of the part system.
+//
+// Why no emits?
+// -------------
+// Cards are display surfaces.  Wrapping interaction (click to open a
+// detail view, etc.) belongs to the host&#39;s parent component, not the
+// Card itself — the same way an HTML &lt;article&gt; doesn&#39;t have an onClick
+// in the spec.  This keeps Card the simplest possible proof of the
+// userland-package shape.
+
+component Card {
+  slot title  : text ;
+  slot body-text   : text ;
+  slot footer : text ;
+}
+</code></pre>
+<h3>Card.mll</h3>
+<pre class="src"><code>// Card.mll — layout for the Card component.
+//
+// Decomposition (kernel primitives only — Box, Column, Text):
+//
+//   Column [ card-root ]            ← vertical stack, the outer themable part
+//     Box [ card-title ]            ← the title region (stylable)
+//       Text ( content: slot: title )
+//     Box [ card-body ]             ← the body region (stylable)
+//       Text ( content: slot: body-text )
+//     Box [ card-footer ]           ← the footer region (stylable)
+//       Text ( content: slot: footer )
+//
+// Why a Box around each Text and not just three Texts?
+// ----------------------------------------------------
+// mosstyle targets `part` names, and parts are attached to layout nodes
+// — typically containers, not leaf text nodes.  Wrapping each region in
+// a Box gives the .msl four independently styleable parts (root &#43; title
+// &#43; body &#43; footer), which is what makes the component themable.  A bare
+// Text would force the theme onto the kernel Text primitive itself,
+// which leaks Card-shaped concerns into a kernel primitive.
+//
+// Why Column and not three Boxes stacked manually?
+// ------------------------------------------------
+// `Column` IS the kernel primitive for &#34;stack vertically&#34; — using it
+// directly is preferred over re-deriving vertical stacking from raw
+// Box positioning.  Every backend already knows how to lower Column
+// (UI29 kernel v1), so we get correct flex/stack behaviour on every
+// emitter for free.
+//
+// Every primitive used here (Box, Column, Text) is part of the UI29
+// kernel v1 surface that has shipped in every backend — there are no
+// `If` / `For` / `HostTable` / userland refs anywhere in this file.
+// That makes Card the cleanest possible proof point that a userland
+// package compiles end-to-end TODAY.
+
+layout Card {
+  Column [ card-root ] {
+    Box [ card-title ] {
+      Text ( content: slot: title )
+    }
+    Box [ card-body ] {
+      Text ( content: slot: body-text )
+    }
+    Box [ card-footer ] {
+      Text ( content: slot: footer )
+    }
+  }
+}
+</code></pre>
+<h3>Card.light.msl</h3>
+<pre class="src"><code>// Card.light.msl — light-theme stylesheet for the Card component.
+//
+// Targets the four parts declared by Card.mll:
+//
+//   card-root    the outer Column wrapper — owns the surface fill,
+//                border, and padding around the whole card
+//   card-title   bold, darker, larger — the visual anchor of the card
+//   card-body    body copy — softer, comfortable reading colour
+//   card-footer  muted caption-style metadata — quietest part of the card
+//
+// Palette
+// -------
+//   #ffffff  surface fill, a clean elevated light card surface
+//   #e2e8f0  hairline border, a soft slate edge on light panels
+//   #0f172a  primary title text — maximum contrast against #ffffff
+//   #334155  body text — comfortable for paragraphs without being harsh
+//   #64748b  caption / footer — clearly subordinate to body copy
+//
+// All units are explicit px values.  The Mosaic style grammar requires a
+// unit suffix on length values; bare numbers are reserved for unitless
+// properties (line-height, flex, etc.).
+
+style Card {
+  part card-root {
+    background:   #ffffff ;
+    border-width: 1px ;
+    border-style: solid ;
+    border-color: #e2e8f0 ;
+    padding:      12px ;
+  }
+
+  part card-title {
+    color:          #0f172a ;
+    font-weight:    bold ;
+    font-size:      16px ;
+    padding-bottom: 8px ;
+  }
+
+  part card-body {
+    color:          #334155 ;
+    font-size:      13px ;
+    padding-bottom: 8px ;
+  }
+
+  part card-footer {
+    color:     #64748b ;
+    font-size: 11px ;
+  }
+}
+</code></pre>
+</section>
+
+<section class="host" id="host-react" aria-labelledby="h-react">
+<h2 id="h-react">React (TSX)</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend react</code></p>
+
+
+<h3>react/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>react/Card.tsx</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-react. Do not edit.
+
+export type CardEvent = never;
+
+interface CardProps {
+  title: string;
+  bodyText: string;
+  footer: string;
+  dispatch: (event: CardEvent) =&gt; void;
+}
+
+export function Card({
+  title,
+  bodyText,
+  footer,
+  dispatch,
+}: CardProps) {
+  return (
+    &lt;div style={{ ...{ display: &#34;flex&#34;, flexDirection: &#34;column&#34; }, ...{ background: &#34;#2d2d30&#34;, borderWidth: &#34;1px&#34;, borderStyle: &#34;solid&#34;, borderColor: &#34;#3f3f46&#34;, padding: &#34;12px&#34; } }}&gt;
+      &lt;div style={{ color: &#34;#ffffff&#34;, fontWeight: &#34;bold&#34;, fontSize: &#34;16px&#34;, paddingBottom: &#34;8px&#34; }}&gt;
+        &lt;span&gt;{title}&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div style={{ color: &#34;#cccccc&#34;, fontSize: &#34;13px&#34;, paddingBottom: &#34;8px&#34; }}&gt;
+        &lt;span&gt;{bodyText}&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div style={{ color: &#34;#9d9d9d&#34;, fontSize: &#34;11px&#34; }}&gt;
+        &lt;span&gt;{footer}&lt;/span&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<h3>react/index.ts</h3>
+<pre class="src"><code>// Auto-generated by mosaic-package-artifact-builder. Do not edit.
+// Package: mosaic-pkg-card
+
+export * from &#34;./Card&#34;;
+</code></pre>
+<h3>react/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;react&#34;,
+  &#34;nativeComplete&#34;: false,
+  &#34;degradations&#34;: [
+    {
+      &#34;code&#34;: &#34;profile.backend-not-native&#34;,
+      &#34;backend&#34;: &#34;react&#34;,
+      &#34;component&#34;: &#34;*&#34;,
+      &#34;layoutPath&#34;: &#34;$&#34;,
+      &#34;reason&#34;: &#34;native-complete applies only to SwiftUI, Qt/QML, XAML, Flutter, and Compose&#34;
+    }
+  ],
+  &#34;styleDegradations&#34;: [],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+</section>
+<section class="host" id="host-electron" aria-labelledby="h-electron">
+<h2 id="h-electron">Electron (TSX)</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend electron</code></p>
+
+
+<h3>electron/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>electron/Card.tsx</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-react. Do not edit.
+
+export type CardEvent = never;
+
+interface CardProps {
+  title: string;
+  bodyText: string;
+  footer: string;
+  dispatch: (event: CardEvent) =&gt; void;
+}
+
+export function Card({
+  title,
+  bodyText,
+  footer,
+  dispatch,
+}: CardProps) {
+  return (
+    &lt;div style={{ ...{ display: &#34;flex&#34;, flexDirection: &#34;column&#34; }, ...{ background: &#34;#2d2d30&#34;, borderWidth: &#34;1px&#34;, borderStyle: &#34;solid&#34;, borderColor: &#34;#3f3f46&#34;, padding: &#34;12px&#34; } }}&gt;
+      &lt;div style={{ color: &#34;#ffffff&#34;, fontWeight: &#34;bold&#34;, fontSize: &#34;16px&#34;, paddingBottom: &#34;8px&#34; }}&gt;
+        &lt;span&gt;{title}&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div style={{ color: &#34;#cccccc&#34;, fontSize: &#34;13px&#34;, paddingBottom: &#34;8px&#34; }}&gt;
+        &lt;span&gt;{bodyText}&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div style={{ color: &#34;#9d9d9d&#34;, fontSize: &#34;11px&#34; }}&gt;
+        &lt;span&gt;{footer}&lt;/span&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<h3>electron/index.ts</h3>
+<pre class="src"><code>// Auto-generated by mosaic-package-artifact-builder. Do not edit.
+// Package: mosaic-pkg-card
+
+export * from &#34;./Card&#34;;
+</code></pre>
+<h3>electron/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;electron&#34;,
+  &#34;nativeComplete&#34;: false,
+  &#34;degradations&#34;: [
+    {
+      &#34;code&#34;: &#34;profile.backend-not-native&#34;,
+      &#34;backend&#34;: &#34;electron&#34;,
+      &#34;component&#34;: &#34;*&#34;,
+      &#34;layoutPath&#34;: &#34;$&#34;,
+      &#34;reason&#34;: &#34;native-complete applies only to SwiftUI, Qt/QML, XAML, Flutter, and Compose&#34;
+    }
+  ],
+  &#34;styleDegradations&#34;: [],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+</section>
+<section class="host" id="host-swiftui" aria-labelledby="h-swiftui">
+<h2 id="h-swiftui">SwiftUI</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend swiftui</code></p>
+
+
+<h3>swiftui/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>swiftui/Card.swift</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-swiftui. Do not edit.
+import SwiftUI
+
+private struct _MosaicFontDesignKey: EnvironmentKey {
+    static let defaultValue: Font.Design = .default
+}
+private extension EnvironmentValues {
+    var _mosaicFontDesign: Font.Design {
+        get { self[_MosaicFontDesignKey.self] }
+        set { self[_MosaicFontDesignKey.self] = newValue }
+    }
+}
+private struct _MosaicFontSize: ViewModifier {
+    let value: Double
+    @Environment(\.font) private var inheritedFont
+    @Environment(\._mosaicFontDesign) private var design
+    func body(content: Content) -&gt; some View {
+        content.font(value.isFinite &amp;&amp; value &gt; 0
+            ? Font.system(size: CGFloat(value), design: design)
+            : inheritedFont)
+    }
+}
+
+enum CardEvent {}
+
+extension CardEvent {
+    var mosaicName: String {
+        switch self {
+        }
+    }
+
+    var mosaicPayload: [String: Any] {
+        switch self {
+        }
+    }
+
+    var mosaicEnvelope: [String: Any] {
+        var envelope = mosaicPayload
+        envelope[&#34;event&#34;] = mosaicName
+        return envelope
+    }
+}
+
+struct CardView: View {
+    let title: String
+    let bodyText: String
+    let footer: String
+    let dispatch: (CardEvent) -&gt; Void
+
+    private func _mosaicTruthy(_ value: Any) -&gt; Bool {
+        if let value = value as? Bool { return value }
+        if let value = value as? Double { return value != 0 }
+        if let value = value as? Int { return value != 0 }
+        if let value = value as? String { return !value.isEmpty }
+        let reflected = Mirror(reflecting: value)
+        if reflected.displayStyle == .collection { return !reflected.children.isEmpty }
+        return true
+    }
+    private func _mosaicText(_ value: Any) -&gt; Text { Text(verbatim: String(describing: value)) }
+    private func _mosaicButton(_ label: Any, action: @escaping () -&gt; Void) -&gt; AnyView { AnyView(Button(action: action) { _mosaicText(label) }) }
+    private func _mosaicA11yName(_ name: Any, fallback: Any) -&gt; Text { let spoken = String(describing: name); return Text(verbatim: spoken.isEmpty ? String(describing: fallback) : spoken) }
+
+    var body: some View {
+        ({ () -&gt; AnyView in
+            func _mosaicNode() -&gt; AnyView {
+                let _mosaicStyled0: AnyView = AnyView(
+            VStack {
+                ({ () -&gt; AnyView in
+                    func _mosaicNode() -&gt; AnyView {
+                        let _mosaicStyled0: AnyView = AnyView(
+                    Group {
+                        ({ () -&gt; AnyView in
+                            func _mosaicNode() -&gt; AnyView {
+                                return AnyView(
+                            _mosaicText(title)
+                                )
+                            }
+                            return _mosaicNode()
+                        })()
+                    }
+                        )
+                        let _mosaicStyled1: AnyView = AnyView(_mosaicStyled0.foregroundColor(Color(red: 1, green: 1, blue: 1)))
+                        let _mosaicStyled2: AnyView = AnyView(_mosaicStyled1.font(.system(size: 16)))
+                        let _mosaicStyled3: AnyView = AnyView(_mosaicStyled2.fontWeight(.bold))
+                        let _mosaicStyled4: AnyView = AnyView(_mosaicStyled3.padding(.bottom, 8))
+                        return _mosaicStyled4
+                    }
+                    return _mosaicNode()
+                })()
+                ({ () -&gt; AnyView in
+                    func _mosaicNode() -&gt; AnyView {
+                        let _mosaicStyled0: AnyView = AnyView(
+                    Group {
+                        ({ () -&gt; AnyView in
+                            func _mosaicNode() -&gt; AnyView {
+                                return AnyView(
+                            _mosaicText(bodyText)
+                                )
+                            }
+                            return _mosaicNode()
+                        })()
+                    }
+                        )
+                        let _mosaicStyled1: AnyView = AnyView(_mosaicStyled0.foregroundColor(Color(red: 0.8, green: 0.8, blue: 0.8)))
+                        let _mosaicStyled2: AnyView = AnyView(_mosaicStyled1.font(.system(size: 13)))
+                        let _mosaicStyled3: AnyView = AnyView(_mosaicStyled2.padding(.bottom, 8))
+                        return _mosaicStyled3
+                    }
+                    return _mosaicNode()
+                })()
+                ({ () -&gt; AnyView in
+                    func _mosaicNode() -&gt; AnyView {
+                        let _mosaicStyled0: AnyView = AnyView(
+                    Group {
+                        ({ () -&gt; AnyView in
+                            func _mosaicNode() -&gt; AnyView {
+                                return AnyView(
+                            _mosaicText(footer)
+                                )
+                            }
+                            return _mosaicNode()
+                        })()
+                    }
+                        )
+                        let _mosaicStyled1: AnyView = AnyView(_mosaicStyled0.foregroundColor(Color(red: 0.616, green: 0.616, blue: 0.616)))
+                        let _mosaicStyled2: AnyView = AnyView(_mosaicStyled1.font(.system(size: 11)))
+                        return _mosaicStyled2
+                    }
+                    return _mosaicNode()
+                })()
+            }
+                )
+                let _mosaicStyled1: AnyView = AnyView(_mosaicStyled0.padding(12))
+                let _mosaicStyled2: AnyView = AnyView(_mosaicStyled1.background(Color(red: 0.176, green: 0.176, blue: 0.188)))
+                let _mosaicStyled3: AnyView = AnyView(_mosaicStyled2.border(Color(red: 0.247, green: 0.247, blue: 0.275), width: 1))
+                return _mosaicStyled3
+            }
+            return _mosaicNode()
+        })()
+    }
+}
+</code></pre>
+<h3>swiftui/index.swift</h3>
+<pre class="src"><code>// Auto-generated by mosaic-package-artifact-builder. Do not edit.
+// Package: mosaic-pkg-card
+
+// Component: Card
+</code></pre>
+<h3>swiftui/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;swiftui&#34;,
+  &#34;nativeComplete&#34;: true,
+  &#34;degradations&#34;: [],
+  &#34;styleDegradations&#34;: [
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;swiftui&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-root&#34;,
+      &#34;primitive&#34;: &#34;border-style&#34;,
+      &#34;reason&#34;: &#34;SwiftUI .border draws a solid stroke only (value: \&#34;solid\&#34;)&#34;
+    }
+  ],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+</section>
+<section class="host" id="host-qt" aria-labelledby="h-qt">
+<h2 id="h-qt">Qt Quick (QML)</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend qt</code></p>
+
+
+<h3>qt/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>qt/Card.qml</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-qt. Do not edit.
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+
+Item {
+    id: mosaicRoot
+    // Component: Card
+    implicitWidth: mosaicLayoutRoot.implicitWidth
+    implicitHeight: mosaicLayoutRoot.implicitHeight
+    property var mosaicHost: null
+    property var lastHostIntent: null
+
+    function applyMosaicProps(props) {
+        if (props === null || props === undefined) { return; }
+        for (var key in props) {
+            mosaicRoot[key] = props[key];
+        }
+    }
+
+    function applyMosaicResponse(response) {
+        if (response === null || response === undefined) { return; }
+        if (response.hostIntent !== undefined) {
+            lastHostIntent = response.hostIntent;
+        }
+        if (response.props !== undefined) {
+            applyMosaicProps(response.props);
+            return;
+        }
+        applyMosaicProps(response);
+    }
+
+    property string title: &#34;&#34;
+    property string bodyText: &#34;&#34;
+    property string footer: &#34;&#34;
+
+    Rectangle {
+        id: mosaicLayoutRoot
+        anchors.left: parent.left
+        anchors.right: parent.right
+        implicitWidth: mosaicLayoutRootContent.implicitWidth &#43; 12 &#43; 12
+        implicitHeight: mosaicLayoutRootContent.implicitHeight &#43; 12 &#43; 12
+        color: &#34;#2d2d30&#34;
+        border.color: &#34;#3f3f46&#34;
+        border.width: 1
+        ColumnLayout {
+            id: mosaicLayoutRootContent
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.topMargin: 12
+            anchors.rightMargin: 12
+            anchors.bottomMargin: 12
+            Rectangle {
+                implicitWidth: mosaicBoxChild0.implicitWidth &#43; 0 &#43; 0
+                implicitHeight: mosaicBoxChild0.implicitHeight &#43; 0 &#43; 8
+                Text {
+                    id: mosaicBoxChild0
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    color: &#34;#ffffff&#34;
+                    font.pixelSize: 16
+                    font.bold: true
+                    text: title
+                    textFormat: Text.PlainText
+                }
+            }
+            Rectangle {
+                implicitWidth: mosaicBoxChild1.implicitWidth &#43; 0 &#43; 0
+                implicitHeight: mosaicBoxChild1.implicitHeight &#43; 0 &#43; 8
+                Text {
+                    id: mosaicBoxChild1
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    color: &#34;#cccccc&#34;
+                    font.pixelSize: 13
+                    text: bodyText
+                    textFormat: Text.PlainText
+                }
+            }
+            Rectangle {
+                implicitWidth: mosaicBoxChild2.implicitWidth &#43; 0 &#43; 0
+                implicitHeight: mosaicBoxChild2.implicitHeight &#43; 0 &#43; 0
+                Text {
+                    id: mosaicBoxChild2
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    color: &#34;#9d9d9d&#34;
+                    font.pixelSize: 11
+                    text: footer
+                    textFormat: Text.PlainText
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<h3>qt/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;qt&#34;,
+  &#34;nativeComplete&#34;: true,
+  &#34;degradations&#34;: [],
+  &#34;styleDegradations&#34;: [
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;qt&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-root&#34;,
+      &#34;primitive&#34;: &#34;border-style&#34;,
+      &#34;reason&#34;: &#34;no QML equivalent; Rectangle.border takes a width and a colour only (value: \&#34;solid\&#34;)&#34;
+    }
+  ],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+<h3>qt/qmldir</h3>
+<pre class="src"><code># Auto-generated by mosaic-package-artifact-builder. Do not edit.
+module MosaicPkg.Card
+Card 1.0 Card.qml
+</code></pre>
+</section>
+<section class="host" id="host-webcomponent" aria-labelledby="h-webcomponent">
+<h2 id="h-webcomponent">Web Component</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend webcomponent</code></p>
+
+<h3>Live preview</h3>
+
+<iframe class="preview" src="gallery/preview-webcomponent/index.html" title="Web Component live preview" loading="lazy"
+ sandbox="allow-scripts allow-same-origin"></iframe>
+
+<h3>webcomponent/Card.js</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-webcomponent (pipeline path). Do not edit.
+
+function escapeHtml(value) {
+  return String(value ?? &#34;&#34;)
+    .replaceAll(&#34;&amp;&#34;, &#34;&amp;amp;&#34;)
+    .replaceAll(&#34;&lt;&#34;, &#34;&amp;lt;&#34;)
+    .replaceAll(&#34;&gt;&#34;, &#34;&amp;gt;&#34;);
+}
+
+function escapeHtmlAttribute(value) {
+  return escapeHtml(value)
+    .replaceAll(&#39;&#34;&#39;, &#34;&amp;quot;&#34;)
+    .replaceAll(&#34;&#39;&#34;, &#34;&amp;#39;&#34;);
+}
+
+function safeHref(value) {
+  const href = String(value ?? &#34;&#34;).trim();
+  // #13052: allowlist rather than blocklist -- the same scheme
+  // decision the compile-time literal check makes (only http, https,
+  // mailto, or a schemeless relative reference are safe to hand to a
+  // real &lt;a href&gt;). A blocklist of a few known-dangerous schemes (the
+  // previous shape here) misses custom protocol handlers and any
+  // future dangerous scheme; an allowlist does not.
+  const normalizedScheme = href.replace(/[\u0000-\u0020\u007f]&#43;/g, &#34;&#34;);
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9&#43;.-]*):/.exec(normalizedScheme);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (scheme !== &#34;http&#34; &amp;&amp; scheme !== &#34;https&#34; &amp;&amp; scheme !== &#34;mailto&#34;) {
+      return &#34;#&#34;;
+    }
+  }
+  return escapeHtmlAttribute(href);
+}
+
+class MosCard extends HTMLElement {
+  static get observedAttributes() {
+    return [&#34;title&#34;, &#34;body-text&#34;, &#34;footer&#34;];
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: &#34;open&#34; });
+  }
+
+  connectedCallback() { this._render(); }
+  attributeChangedCallback(_name, _oldVal, _newVal) { this._render(); }
+
+  _render() {
+    const title = this.getAttribute(&#34;title&#34;) ?? &#34;&#34;;
+    const bodyText = this.getAttribute(&#34;body-text&#34;) ?? &#34;&#34;;
+    const footer = this.getAttribute(&#34;footer&#34;) ?? &#34;&#34;;
+    this.shadowRoot.innerHTML = `&lt;div style=&#34;display: flex; flex-direction: column; background: #2d2d30; border-width: 1px; border-style: solid; border-color: #3f3f46; padding: 12px&#34;&gt;&lt;div style=&#34;color: #ffffff; font-weight: bold; font-size: 16px; padding-bottom: 8px&#34;&gt;&lt;span&gt;${escapeHtml(title)}&lt;/span&gt;&lt;/div&gt;&lt;div style=&#34;color: #cccccc; font-size: 13px; padding-bottom: 8px&#34;&gt;&lt;span&gt;${escapeHtml(bodyText)}&lt;/span&gt;&lt;/div&gt;&lt;div style=&#34;color: #9d9d9d; font-size: 11px&#34;&gt;&lt;span&gt;${escapeHtml(footer)}&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;`;
+  }
+
+  dispatch(event) {
+    this.dispatchEvent(new CustomEvent(&#34;mosaic:&#34; &#43; event.type, { detail: event, bubbles: true, composed: true }));
+  }
+}
+
+customElements.define(&#34;mos-card&#34;, MosCard);
+</code></pre>
+<h3>webcomponent/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>webcomponent/index.js</h3>
+<pre class="src"><code>// Auto-generated by mosaic-package-artifact-builder. Do not edit.
+// Package: mosaic-pkg-card
+
+import &#34;./Card.js&#34;;
+</code></pre>
+<h3>webcomponent/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;webcomponent&#34;,
+  &#34;nativeComplete&#34;: false,
+  &#34;degradations&#34;: [
+    {
+      &#34;code&#34;: &#34;profile.backend-not-native&#34;,
+      &#34;backend&#34;: &#34;webcomponent&#34;,
+      &#34;component&#34;: &#34;*&#34;,
+      &#34;layoutPath&#34;: &#34;$&#34;,
+      &#34;reason&#34;: &#34;native-complete applies only to SwiftUI, Qt/QML, XAML, Flutter, and Compose&#34;
+    }
+  ],
+  &#34;styleDegradations&#34;: [],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+</section>
+<section class="host" id="host-html" aria-labelledby="h-html">
+<h2 id="h-html">HTML</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend html</code></p>
+
+<h3>Live preview</h3>
+
+<iframe class="preview" src="gallery/preview-html/index.html" title="HTML live preview" loading="lazy"
+ sandbox="allow-scripts allow-same-origin"></iframe>
+
+<h3>html/Card.html</h3>
+<pre class="src"><code>&lt;!-- Auto-generated by mosaic-emit-html (pipeline path). Do not edit. --&gt;
+&lt;div data-mosaic-component=&#34;Card&#34;&gt;
+  &lt;div style=&#34;display: flex; flex-direction: column; background: #2d2d30; border-width: 1px; border-style: solid; border-color: #3f3f46; padding: 12px&#34;&gt;
+    &lt;div style=&#34;color: #ffffff; font-weight: bold; font-size: 16px; padding-bottom: 8px&#34;&gt;
+      &lt;span&gt;{{title}}&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;div style=&#34;color: #cccccc; font-size: 13px; padding-bottom: 8px&#34;&gt;
+      &lt;span&gt;{{bodyText}}&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;div style=&#34;color: #9d9d9d; font-size: 11px&#34;&gt;
+      &lt;span&gt;{{footer}}&lt;/span&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+</code></pre>
+<h3>html/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>html/index-shell.html</h3>
+<pre class="src"><code>&lt;!DOCTYPE html&gt;
+&lt;!-- Auto-generated by mosaic-package-artifact-builder. Do not edit. --&gt;
+&lt;html&gt;
+&lt;head&gt;
+  &lt;meta charset=&#34;utf-8&#34;&gt;
+  &lt;title&gt;mosaic-pkg-card&lt;/title&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;section data-component=&#34;Card&#34;&gt;
+    &lt;!-- Auto-generated by mosaic-emit-html (pipeline path). Do not edit. --&gt;
+    &lt;div data-mosaic-component=&#34;Card&#34;&gt;
+      &lt;div style=&#34;display: flex; flex-direction: column; background: #2d2d30; border-width: 1px; border-style: solid; border-color: #3f3f46; padding: 12px&#34;&gt;
+        &lt;div style=&#34;color: #ffffff; font-weight: bold; font-size: 16px; padding-bottom: 8px&#34;&gt;
+          &lt;span&gt;{{title}}&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div style=&#34;color: #cccccc; font-size: 13px; padding-bottom: 8px&#34;&gt;
+          &lt;span&gt;{{bodyText}}&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div style=&#34;color: #9d9d9d; font-size: 11px&#34;&gt;
+          &lt;span&gt;{{footer}}&lt;/span&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/section&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</code></pre>
+<h3>html/index.html</h3>
+<pre class="src"><code>&lt;!-- Auto-generated by mosaic-package-artifact-builder. Do not edit. --&gt;
+&lt;!-- Package: mosaic-pkg-card --&gt;
+
+&lt;!-- Component: Card (see Card.html) --&gt;
+</code></pre>
+<h3>html/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;html&#34;,
+  &#34;nativeComplete&#34;: false,
+  &#34;degradations&#34;: [
+    {
+      &#34;code&#34;: &#34;profile.backend-not-native&#34;,
+      &#34;backend&#34;: &#34;html&#34;,
+      &#34;component&#34;: &#34;*&#34;,
+      &#34;layoutPath&#34;: &#34;$&#34;,
+      &#34;reason&#34;: &#34;native-complete applies only to SwiftUI, Qt/QML, XAML, Flutter, and Compose&#34;
+    }
+  ],
+  &#34;styleDegradations&#34;: [],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+</section>
+<section class="host" id="host-xaml" aria-labelledby="h-xaml">
+<h2 id="h-xaml">XAML (WinUI)</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend xaml</code></p>
+
+
+<h3>xaml/Card.Event.cs</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-xaml. Do not edit.
+namespace Mosaic.Generated;
+
+public abstract record CardEvent;
+</code></pre>
+<h3>xaml/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>xaml/Card.xaml</h3>
+<pre class="src"><code>&lt;!-- Auto-generated by mosaic-emit-xaml. Do not edit. --&gt;
+&lt;UserControl
+    x:Class=&#34;Mosaic.Generated.Card&#34;
+    xmlns=&#34;http://schemas.microsoft.com/winfx/2006/xaml/presentation&#34;
+    xmlns:x=&#34;http://schemas.microsoft.com/winfx/2006/xaml&#34;
+    xmlns:local=&#34;using:Mosaic.Generated&#34;&gt;
+
+    &lt;Border Background=&#34;#2d2d30&#34; BorderThickness=&#34;1&#34; BorderBrush=&#34;#3f3f46&#34; Padding=&#34;12&#34;&gt;
+        &lt;Grid&gt;
+            &lt;Grid.RowDefinitions&gt;
+                &lt;RowDefinition Height=&#34;Auto&#34;/&gt;
+                &lt;RowDefinition Height=&#34;Auto&#34;/&gt;
+                &lt;RowDefinition Height=&#34;Auto&#34;/&gt;
+            &lt;/Grid.RowDefinitions&gt;
+            &lt;Border Padding=&#34;0,0,0,8&#34; Grid.Row=&#34;0&#34;&gt;
+                &lt;Border.Resources&gt;
+                    &lt;Style x:Key=&#34;MosaicTextStyle1&#34; TargetType=&#34;TextBlock&#34;&gt;
+                        &lt;Setter Property=&#34;Foreground&#34; Value=&#34;#ffffff&#34;/&gt;
+                        &lt;Setter Property=&#34;FontWeight&#34; Value=&#34;Bold&#34;/&gt;
+                        &lt;Setter Property=&#34;FontSize&#34; Value=&#34;16&#34;/&gt;
+                    &lt;/Style&gt;
+                    &lt;Style TargetType=&#34;TextBlock&#34; BasedOn=&#34;{StaticResource MosaicTextStyle1}&#34;/&gt;
+                &lt;/Border.Resources&gt;
+                &lt;TextBlock Text=&#34;{x:Bind Title, Mode=OneWay}&#34;/&gt;
+            &lt;/Border&gt;
+            &lt;Border Padding=&#34;0,0,0,8&#34; Grid.Row=&#34;1&#34;&gt;
+                &lt;Border.Resources&gt;
+                    &lt;Style x:Key=&#34;MosaicTextStyle2&#34; TargetType=&#34;TextBlock&#34;&gt;
+                        &lt;Setter Property=&#34;Foreground&#34; Value=&#34;#cccccc&#34;/&gt;
+                        &lt;Setter Property=&#34;FontSize&#34; Value=&#34;13&#34;/&gt;
+                    &lt;/Style&gt;
+                    &lt;Style TargetType=&#34;TextBlock&#34; BasedOn=&#34;{StaticResource MosaicTextStyle2}&#34;/&gt;
+                &lt;/Border.Resources&gt;
+                &lt;TextBlock Text=&#34;{x:Bind BodyText, Mode=OneWay}&#34;/&gt;
+            &lt;/Border&gt;
+            &lt;Border Grid.Row=&#34;2&#34;&gt;
+                &lt;Border.Resources&gt;
+                    &lt;Style x:Key=&#34;MosaicTextStyle3&#34; TargetType=&#34;TextBlock&#34;&gt;
+                        &lt;Setter Property=&#34;Foreground&#34; Value=&#34;#9d9d9d&#34;/&gt;
+                        &lt;Setter Property=&#34;FontSize&#34; Value=&#34;11&#34;/&gt;
+                    &lt;/Style&gt;
+                    &lt;Style TargetType=&#34;TextBlock&#34; BasedOn=&#34;{StaticResource MosaicTextStyle3}&#34;/&gt;
+                &lt;/Border.Resources&gt;
+                &lt;TextBlock Text=&#34;{x:Bind Footer, Mode=OneWay}&#34;/&gt;
+            &lt;/Border&gt;
+        &lt;/Grid&gt;
+    &lt;/Border&gt;
+
+&lt;/UserControl&gt;
+</code></pre>
+<h3>xaml/Card.xaml.cs</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-xaml. Do not edit.
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using System;
+using System.Collections.Generic;
+
+namespace Mosaic.Generated;
+
+public sealed partial class Card : UserControl
+{
+    private static readonly bool mosaicProfileRealization = !string.IsNullOrWhiteSpace(
+        System.Environment.GetEnvironmentVariable(&#34;MOSAIC_PROFILE_PATH&#34;));
+    private long mosaicItemsPrepared, mosaicItemsCleared;
+    public (long Prepared, long Cleared) MosaicRealizationCounts =&gt; (mosaicItemsPrepared, mosaicItemsCleared);
+    private void MosaicItemPrepared(Microsoft.UI.Xaml.Controls.ItemsRepeater sender,
+        Microsoft.UI.Xaml.Controls.ItemsRepeaterElementPreparedEventArgs args)
+    {
+        if (mosaicProfileRealization) mosaicItemsPrepared&#43;&#43;;
+    }
+    private void MosaicItemClearing(Microsoft.UI.Xaml.Controls.ItemsRepeater sender,
+        Microsoft.UI.Xaml.Controls.ItemsRepeaterElementClearingEventArgs args)
+    {
+        if (mosaicProfileRealization) mosaicItemsCleared&#43;&#43;;
+    }
+
+    public Card()
+    {
+        this.InitializeComponent();
+    }
+
+    public string Title
+    {
+        get =&gt; (string)GetValue(TitleProperty);
+        set =&gt; SetValue(TitleProperty, value);
+    }
+    public static readonly DependencyProperty TitleProperty =
+        DependencyProperty.Register(nameof(Title), typeof(string), typeof(Card), new PropertyMetadata(default(string)));
+
+    public string BodyText
+    {
+        get =&gt; (string)GetValue(BodyTextProperty);
+        set =&gt; SetValue(BodyTextProperty, value);
+    }
+    public static readonly DependencyProperty BodyTextProperty =
+        DependencyProperty.Register(nameof(BodyText), typeof(string), typeof(Card), new PropertyMetadata(default(string)));
+
+    public string Footer
+    {
+        get =&gt; (string)GetValue(FooterProperty);
+        set =&gt; SetValue(FooterProperty, value);
+    }
+    public static readonly DependencyProperty FooterProperty =
+        DependencyProperty.Register(nameof(Footer), typeof(string), typeof(Card), new PropertyMetadata(default(string)));
+
+    /// &lt;summary&gt;Fires once for every emit declared in the .mil interface.&lt;/summary&gt;
+    public event EventHandler&lt;CardEvent&gt;? Dispatch;
+
+}
+</code></pre>
+<h3>xaml/MosaicPackage.props</h3>
+<pre class="src"><code>&lt;!-- Auto-generated by mosaic-package-artifact-builder. Do not edit. --&gt;
+&lt;!-- Package: mosaic-pkg-card --&gt;
+&lt;Project xmlns=&#34;http://schemas.microsoft.com/developer/msbuild/2003&#34;&gt;
+  &lt;ItemGroup&gt;
+    &lt;Page Include=&#34;Card.xaml&#34;&gt;&lt;Generator&gt;MSBuild:Compile&lt;/Generator&gt;&lt;SubType&gt;Designer&lt;/SubType&gt;&lt;/Page&gt;
+    &lt;Compile Include=&#34;Card.xaml.cs&#34;&gt;&lt;DependentUpon&gt;Card.xaml&lt;/DependentUpon&gt;&lt;/Compile&gt;
+    &lt;Compile Include=&#34;Card.Event.cs&#34;/&gt;
+  &lt;/ItemGroup&gt;
+&lt;/Project&gt;
+</code></pre>
+<h3>xaml/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;xaml&#34;,
+  &#34;nativeComplete&#34;: true,
+  &#34;degradations&#34;: [],
+  &#34;styleDegradations&#34;: [
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;xaml&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-root&#34;,
+      &#34;primitive&#34;: &#34;border-style&#34;,
+      &#34;reason&#34;: &#34;WinUI borders are always solid; there is no dashed/dotted BorderStyle property (value: \&#34;solid\&#34;)&#34;
+    }
+  ],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+</section>
+<section class="host" id="host-flutter" aria-labelledby="h-flutter">
+<h2 id="h-flutter">Flutter (Dart)</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend flutter</code></p>
+
+
+<h3>flutter/Card.dart</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-flutter. Do not edit.
+import &#39;package:flutter/material.dart&#39; hide Checkbox, Radio, Slider, Tooltip;
+
+sealed class CardEvent {
+  const CardEvent();
+  String get mosaicName;
+  Map&lt;String, Object?&gt; get mosaicPayload =&gt; const {};
+  Map&lt;String, Object?&gt; get mosaicEnvelope =&gt; {&#39;event&#39;: mosaicName, ...mosaicPayload};
+}
+
+class Card extends StatelessWidget {
+  final String title;
+  final String bodyText;
+  final String footer;
+  final void Function(CardEvent) dispatch;
+
+  const Card({
+    super.key,
+    required this.title,
+    required this.bodyText,
+    required this.footer,
+    required this.dispatch,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return
+      Container(
+        padding: EdgeInsets.all(12),
+        decoration: BoxDecoration(color: const Color(0xFF2D2D30), border: Border.all(color: const Color(0xFF3F3F46), width: 1)),
+        child: Column(
+        children: [
+          Container(
+            color: const Color(0xFFFFFFFF),
+            child:             Text(title)
+          ),
+          Container(
+            color: const Color(0xFFCCCCCC),
+            child:             Text(bodyText)
+          ),
+          Container(
+            color: const Color(0xFF9D9D9D),
+            child:             Text(footer)
+          ),
+        ],
+      )
+      );
+  }
+}
+</code></pre>
+<h3>flutter/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>flutter/index.dart</h3>
+<pre class="src"><code>// Auto-generated by mosaic-package-artifact-builder. Do not edit.
+// Package: mosaic-pkg-card
+
+export &#39;Card.dart&#39;;
+</code></pre>
+<h3>flutter/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;flutter&#34;,
+  &#34;nativeComplete&#34;: true,
+  &#34;degradations&#34;: [],
+  &#34;styleDegradations&#34;: [
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;flutter&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-body&#34;,
+      &#34;primitive&#34;: &#34;font-size&#34;,
+      &#34;reason&#34;: &#34;the Flutter emitter has no lowering for this property on this widget occurrence (value: \&#34;13px\&#34;)&#34;
+    },
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;flutter&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-body&#34;,
+      &#34;primitive&#34;: &#34;padding-bottom&#34;,
+      &#34;reason&#34;: &#34;the Flutter emitter has no lowering for this property on this widget occurrence (value: \&#34;8px\&#34;)&#34;
+    },
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;flutter&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-footer&#34;,
+      &#34;primitive&#34;: &#34;font-size&#34;,
+      &#34;reason&#34;: &#34;the Flutter emitter has no lowering for this property on this widget occurrence (value: \&#34;11px\&#34;)&#34;
+    },
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;flutter&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-root&#34;,
+      &#34;primitive&#34;: &#34;border-style&#34;,
+      &#34;reason&#34;: &#34;the Flutter emitter has no lowering for this property on this widget occurrence (value: \&#34;solid\&#34;)&#34;
+    },
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;flutter&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-title&#34;,
+      &#34;primitive&#34;: &#34;font-size&#34;,
+      &#34;reason&#34;: &#34;the Flutter emitter has no lowering for this property on this widget occurrence (value: \&#34;16px\&#34;)&#34;
+    },
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;flutter&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-title&#34;,
+      &#34;primitive&#34;: &#34;font-weight&#34;,
+      &#34;reason&#34;: &#34;the Flutter emitter has no lowering for this property on this widget occurrence (value: \&#34;bold\&#34;)&#34;
+    },
+    {
+      &#34;code&#34;: &#34;style.property-dropped&#34;,
+      &#34;backend&#34;: &#34;flutter&#34;,
+      &#34;component&#34;: &#34;Card&#34;,
+      &#34;layoutPath&#34;: &#34;$style.card-title&#34;,
+      &#34;primitive&#34;: &#34;padding-bottom&#34;,
+      &#34;reason&#34;: &#34;the Flutter emitter has no lowering for this property on this widget occurrence (value: \&#34;8px\&#34;)&#34;
+    }
+  ],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+<h3>flutter/pubspec.yaml</h3>
+<pre class="src"><code># Auto-generated by mosaic-package-artifact-builder. Do not edit.
+name: mosaic_pkg_card
+description: Mosaic-generated Flutter package.
+version: 0.0.0
+environment:
+  sdk: ^3.0.0
+dependencies:
+  flutter:
+    sdk: flutter
+</code></pre>
+</section>
+<section class="host" id="host-compose" aria-labelledby="h-compose">
+<h2 id="h-compose">Jetpack Compose (Kotlin)</h2>
+<p class="note"><code>mosaic-compile pkg mosaic-pkg-card --backend compose</code></p>
+
+
+<h3>compose/Card.kt</h3>
+<pre class="src"><code>// Auto-generated by mosaic-emit-compose. Do not edit.
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.BasicTooltipBox
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.rememberBasicTooltipState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.Button
+import androidx.compose.material.ButtonDefaults
+import androidx.compose.material.Checkbox
+import androidx.compose.material.RadioButton
+import androidx.compose.material.Slider
+import androidx.compose.material.Surface
+import androidx.compose.material.Text
+import androidx.compose.material.TextField
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
+
+private fun _mosaicTruthy(value: Any?): Boolean = when (value) {
+    null -&gt; false
+    is Boolean -&gt; value
+    is Number -&gt; value.toDouble() != 0.0
+    is String -&gt; value.isNotEmpty()
+    is Collection&lt;*&gt; -&gt; value.isNotEmpty()
+    is Map&lt;*, *&gt; -&gt; value.isNotEmpty()
+    else -&gt; true
+}
+
+@Composable
+private fun _MosaicBranch(content: @Composable () -&gt; Unit) {
+    content()
+}
+
+sealed class CardEvent {
+    abstract val mosaicName: String
+    open val mosaicPayload: Map&lt;String, Any?&gt; = emptyMap()
+    val mosaicEnvelope: Map&lt;String, Any?&gt; get() = mapOf(&#34;event&#34; to mosaicName) &#43; mosaicPayload
+}
+
+@Composable
+fun Card(
+    title: String,
+    bodyText: String,
+    footer: String,
+    dispatch: (CardEvent) -&gt; Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .background(Color(0xFF2D2D30))
+            .border(1.dp, Color(0xFF3F3F46))
+            .padding(12.dp),
+    ) {
+        CardSection0(
+            title,
+            bodyText,
+            footer,
+            dispatch,
+        )
+        CardSection1(
+            title,
+            bodyText,
+            footer,
+            dispatch,
+        )
+        CardSection2(
+            title,
+            bodyText,
+            footer,
+            dispatch,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CardSection0(
+    title: String,
+    bodyText: String,
+    footer: String,
+    dispatch: (CardEvent) -&gt; Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(bottom = 8.dp),
+    ) {
+        Text(title, color = Color(0xFFFFFFFF), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CardSection1(
+    title: String,
+    bodyText: String,
+    footer: String,
+    dispatch: (CardEvent) -&gt; Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(bottom = 8.dp),
+    ) {
+        Text(bodyText, color = Color(0xFFCCCCCC), fontSize = 13.sp)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CardSection2(
+    title: String,
+    bodyText: String,
+    footer: String,
+    dispatch: (CardEvent) -&gt; Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(footer, color = Color(0xFF9D9D9D), fontSize = 11.sp)
+    }
+}
+</code></pre>
+<h3>compose/Card.lattice</h3>
+<pre class="src"><code>/* Generated as Lattice by mosstyle-compiler for Card. Do not edit. */
+
+.mos-Card-card-root {
+  background: #2d2d30;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #3f3f46;
+  padding: 12px;
+}
+
+.mos-Card-card-title {
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 16px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-body {
+  color: #cccccc;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.mos-Card-card-footer {
+  color: #9d9d9d;
+  font-size: 11px;
+}</code></pre>
+<h3>compose/MosaicPlatform.kt</h3>
+<pre class="src"><code>// AUTO-GENERATED by mosaic-compile. The desktop half of Mosaic&#39;s platform seams (UI89 §3.4).
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTransferAction
+import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.draganddrop.DragAndDropTransferable
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.geometry.Offset
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.dnd.DropTargetDragEvent
+import java.awt.dnd.DropTargetDropEvent
+
+/** The text a drag carries, or null for a drag that is not Mosaic&#39;s. */
+internal fun mosaicDragText(event: DragAndDropEvent): String? = runCatching {
+    event.awtTransferable.getTransferData(DataFlavor.stringFlavor) as? String
+}.getOrNull()
+
+// Compose Desktop keeps `positionInRoot` internal even though its native
+// AWT event is public at the bytecode boundary. Read that public getter once
+// here so UI35 can still produce before/into/after without duplicating hit
+// testing in each emitted target.
+internal fun mosaicDragPosition(event: DragAndDropEvent): Offset? = runCatching {
+    val nativeEvent = event.javaClass.getMethod(&#34;getNativeEvent&#34;).invoke(event)
+    val point = when (nativeEvent) {
+        is DropTargetDragEvent -&gt; nativeEvent.location
+        is DropTargetDropEvent -&gt; nativeEvent.location
+        else -&gt; return@runCatching null
+    }
+    Offset(point.x.toFloat(), point.y.toFloat())
+}.getOrNull()
+
+/** The outgoing transfer for a drag carrying `text`; `onCompleted` runs when it ends. */
+internal fun mosaicDragTransfer(text: String, onCompleted: () -&gt; Unit): DragAndDropTransferData =
+    DragAndDropTransferData(
+        transferable = DragAndDropTransferable(StringSelection(text)),
+        supportedActions = listOf(DragAndDropTransferAction.Move),
+        onTransferCompleted = { onCompleted() },
+    )
+
+/**
+ * A drop target saw its drag end. Nothing to do here: AWT reports the end to
+ * the source itself, through `onTransferCompleted` above.
+ */
+@Suppress(&#34;UNUSED_PARAMETER&#34;)
+internal fun mosaicDragEnded(event: DragAndDropEvent) {}
+</code></pre>
+<h3>compose/index.kt</h3>
+<pre class="src"><code>// Auto-generated by mosaic-package-artifact-builder. Do not edit.
+// Package: mosaic-pkg-card
+
+// Component: Card (see Card.kt)
+</code></pre>
+<h3>compose/mosaic-degradations.json</h3>
+<pre class="src"><code>{
+  &#34;schemaVersion&#34;: 1,
+  &#34;profile&#34;: &#34;permissive&#34;,
+  &#34;package&#34;: &#34;mosaic-pkg-card&#34;,
+  &#34;backend&#34;: &#34;compose&#34;,
+  &#34;nativeComplete&#34;: true,
+  &#34;degradations&#34;: [],
+  &#34;styleDegradations&#34;: [],
+  &#34;behaviorDegradations&#34;: [],
+  &#34;replacedGeneratedFiles&#34;: []
+}
+</code></pre>
+</section>
+
+</div>
