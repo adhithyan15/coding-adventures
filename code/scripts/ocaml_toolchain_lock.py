@@ -130,15 +130,10 @@ GENERIC_BOOTSTRAP_RUN_SHA256 = (
     "592a8dfd36c7464f64e485308c00c58eed94b9a48db01d40072522553995f817"
 )
 GENERIC_MATRIX_PLAN_RUN_SHA256 = (
-    # NN51 adds only native C++ dense training's dependency-aware Windows lane.
-    # The daily cross-OS full build adds only the CROSS_OS_FULL branch that
-    # appends macOS/Windows shard entries to a forced full build, plus a comment
-    # on needs_macos. The build-windows-recipes gate (BUILD-002) adds only the
-    # RUN_WINDOWS_RECIPES environment flag and one `or flag(...)` term to
-    # needs_windows(), so a pull request that changes a BUILD_windows recipe
-    # gets a Windows leg. OCaml predicates/bootstrap/mutation rejection remain
-    # unchanged and pinned.
-    "3f1380940a30c5b97c3418a9034373eb53cf25a3ad1c49e508e50dae88141bd6"
+    # S0 adds an explicitly selected adaptive Linux PR-shard matrix. The full
+    # Plan build matrix block was reviewed with OCaml routing and full-build
+    # behavior preserved; keep its exact reviewed identity pinned.
+    "3e6a2e79ae3585e0a06aa629a1b551330b0b2f82e6ae3f05d30e1036d960cfa7"
 )
 # The build job's checkout: shallow (depth 1, the build runs from the detect
 # job's build-plan.json and only the plan-less fallback deepens history), and

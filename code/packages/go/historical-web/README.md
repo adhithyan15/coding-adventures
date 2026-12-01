@@ -456,3 +456,116 @@ as the complete wire, with field name and value bytes represented by
 [`HWEB36`](../../../specs/HWEB36-http10-header-block-go.md), based on
 [RFC 1945 §§4.1–4.2](https://www.rfc-editor.org/rfc/rfc1945). HWEB36 parses
 the field block and its blank-line terminator only.
+
+## HTTP/1.0 response head
+
+`ParseHTTP10ResponseHead` composes one complete HWEB34 status line and one
+complete HWEB36 header block. The first CRLF ends the status line. The header
+block must then end with its required empty CRLF line, and that line must also
+end the input. The returned value contains the numeric status, owned raw reason
+string, and ordered header fields. A response with no fields has a non-nil
+empty `Headers` slice. Any malformed component or suffix returns the zero
+`HTTP10ResponseHead` and `ErrInvalidHTTP10ResponseHead`.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	wire := []byte("HTTP/1.0 200 OK\r\n\r\n")
+	head, err := historicalweb.ParseHTTP10ResponseHead(wire)
+	if err != nil || head.StatusLine.StatusCode != 200 || head.StatusLine.Reason != "OK" || head.Headers == nil || len(head.Headers) != 0 {
+		panic("expected a successful response head with empty headers")
+	}
+	if _, err := historicalweb.ParseHTTP10ResponseHead([]byte("HTTP/1.0 200 OK\r\n\r\nbody")); !errors.Is(err, historicalweb.ErrInvalidHTTP10ResponseHead) {
+		panic("expected body bytes after the head to be rejected")
+	}
+	bad, err := historicalweb.ParseHTTP10ResponseHead([]byte("HTTP/1.0 200 OK\r\nX:bad\n\r\n"))
+	if !errors.Is(err, historicalweb.ErrInvalidHTTP10ResponseHead) || bad.StatusLine != (historicalweb.HTTP10StatusLine{}) || bad.Headers != nil {
+		panic("expected an atomic zero result on malformed input")
+	}
+	fmt.Printf("HTTP/1.0 %d %s; headers nonnil=%t\n", head.StatusLine.StatusCode, head.StatusLine.Reason, head.Headers != nil)
+}
+```
+
+Save as `/tmp/hweb37-example.go` and run from this package directory with
+`GOTOOLCHAIN=local go run /tmp/hweb37-example.go`. Expected output:
+
+```text
+HTTP/1.0 200 OK; headers nonnil=true
+```
+
+The canonical shared vectors are the HWEB31 response-head byte fixtures at
+[`historical-web-http10-response-head-v1`](../../../specs/fixtures/historical-web-http10-response-head-v1/vectors.json).
+For example, `ordered-duplicate-headers` uses wire hex
+`485454502f312e3020323030204f4b0d0a486f73743a610d0a686f53543a620d0a0d0a`.
+HWEB37 delegates to HWEB34 and HWEB36, preserving the reason and field bytes.
+It has no encoder, does not parse a body or metadata, and does not interpret
+status or header semantics. The contract is
+[`HWEB37`](../../../specs/HWEB37-http10-response-head-go.md), based on
+[RFC 1945 §§4.1, 6, and 6.1](https://www.rfc-editor.org/rfc/rfc1945).
+
+## HTTP/1.0 Content-Length value
+
+`ParseHTTP10ContentLength` interprets one already-extracted HWEB35 field value
+as a nonnegative byte count. It trims only outer SP and HT bytes, then requires
+one or more ASCII digits. Leading zeroes are accepted. Values from zero through
+`math.MaxInt64` are in range. RFC 1945 allows any nonnegative Content-Length,
+so the signed 64-bit maximum is this profile's explicit teaching limit, not a
+protocol limit. Malformed or out-of-range input returns zero and
+`ErrInvalidHTTP10ContentLength`.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"math"
+
+	historicalweb "github.com/adhithyan15/coding-adventures/code/packages/go/historical-web"
+)
+
+func main() {
+	field, err := historicalweb.ParseHTTP10HeaderFieldLine([]byte("Content-Length: \t00042 \t\r\n"))
+	if err != nil {
+		panic(err)
+	}
+	length, err := historicalweb.ParseHTTP10ContentLength([]byte(field.Value))
+	if err != nil || field.Value != " \t00042 \t" || length != 42 {
+		panic("expected the raw HWEB35 field value to parse as 42")
+	}
+	maximum, err := historicalweb.ParseHTTP10ContentLength([]byte("9223372036854775807"))
+	if err != nil || maximum != math.MaxInt64 {
+		panic("expected the signed 64-bit teaching maximum")
+	}
+	if _, err := historicalweb.ParseHTTP10ContentLength([]byte("9223372036854775808")); !errors.Is(err, historicalweb.ErrInvalidHTTP10ContentLength) {
+		panic("expected the value above the teaching maximum to be rejected")
+	}
+	fmt.Printf("content length: %d\nteaching maximum: %d\n", length, maximum)
+}
+```
+
+Save as `/tmp/hweb39-example.go` and run from this package directory with
+`GOTOOLCHAIN=local go run /tmp/hweb39-example.go`. Expected output:
+
+```text
+content length: 42
+teaching maximum: 9223372036854775807
+```
+
+RFC 1945 §10.4 defines Content-Length as a decimal octet count and says that a
+HEAD response's value is the length that would have been sent for the
+corresponding GET. HWEB39 parses one scalar only. It does not identify the
+field name, resolve duplicates, validate a complete header block, compare the
+value with body bytes, or choose message framing. See
+[RFC 1945 §10.4](https://www.rfc-editor.org/rfc/rfc1945), the
+[HWEB39 contract](../../../specs/HWEB39-http10-content-length-go.md), and its
+[canonical shared vectors](../../../specs/fixtures/historical-web-http10-content-length-v1/vectors.json).
+HWEB38 is the Python reference.

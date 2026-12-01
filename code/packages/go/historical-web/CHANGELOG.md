@@ -23,3 +23,7 @@
   the build tool's separate `cmd /C` invocations.
 - Add the HTTP/1.0 header-block parser, preserving ordered duplicate fields
   and requiring one terminal empty line with no following bytes.
+- Add the HTTP/1.0 response-head parser by composing the status-line and
+  header-block profiles with an exact end-of-head boundary.
+- Add the bounded HTTP/1.0 Content-Length value parser with SP/HT-only outer
+  trimming and a documented signed 64-bit teaching limit.
