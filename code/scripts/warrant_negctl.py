@@ -22,15 +22,18 @@ The command line
 
     [FAULT/FILTER ENVIRONMENT] python3 warrant_negctl.py -- CMD [ARG ...]
 
-* Everything after ``--`` is the sabotage command.  It is run **directly**:
-  no shell, no ``2>/dev/null``, no pipe, no temporary file.  Quoting
+* Optional checker options (currently ``--expect-failure-id ID``) precede ``--``.
+  Everything after ``--`` is the sabotage command.  It is run **directly**:
+  no shell, no ``2>/dev/null`` or shell pipe.  Quoting
   therefore cannot differ between ``sh`` and ``cmd``.
 * The fault and the filter are **not** arguments.  They travel in the
   environment, exactly as the existing BUILD lines already pass them, and the
   child inherits them unchanged.
-* stdout and stderr are captured **in memory**.  Nothing is written to
-  ``%TEMP%``, so a stale file from an earlier run can never satisfy the check
-  and two builds of one package on one machine cannot race.
+* stdout and stderr are captured in private temporary files. The deadline is
+  measured against the direct command process, so a descendant retaining an
+  inherited Windows output handle cannot keep the checker waiting for pipe EOF.
+  TemporaryFile creates and removes the capture files; parallel builds do not
+  race or reuse stale output.
 * Exit status of this script: ``0`` the control caught the fault; ``1`` it did
   not (the reasons and the captured output are printed); ``2`` bad usage.
 
@@ -157,6 +160,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
@@ -166,6 +170,12 @@ _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
 _POINT = re.compile(r"(not ok|ok) (\d+)(.*)")
 # A TODO directive: "# TODO" after the description, any case.
 _TODO = re.compile(r"#\s*todo\b", re.IGNORECASE)
+_TARGET_DIRECTIVE = re.compile(r"(?<!\S)#\s*(TODO|SKIP)\b", re.IGNORECASE)
+_EXPECTED_ID = re.compile(
+    r"warrant/([A-Za-z0-9_-]+)/(?P<tier>exhaustive|example)/"
+    r"([A-Za-z0-9_-]+)\Z"
+)
+_EXPECTED_ID_MAX_BYTES = 255
 
 _BAIL = "Bail out!"
 
@@ -180,9 +190,68 @@ def _lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in text.split("\n")]
 
 
-def judge(returncode: int, stdout: str, stderr: str = "") -> list[str]:
-    """Apply the pass rule; return the failed rules (empty means the fault was caught)."""
+def _decimal_token_equals(token: str, value: int) -> bool:
+    r"""Compare a ``\d+`` token with a non-negative observed count or position.
+
+    Convert at most one Unicode decimal digit at a time. Parsing the whole token
+    with ``int`` is subject to Python's configurable integer-string digit limit.
+    """
+    expected = str(value)
+    first_nonzero = 0
+    while first_nonzero < len(token) and int(token[first_nonzero]) == 0:
+        first_nonzero += 1
+
+    if first_nonzero == len(token):
+        return value == 0
+    significant = len(token) - first_nonzero
+    if significant != len(expected):
+        return False
+    return all(
+        int(token[first_nonzero + index]) == ord(digit) - ord("0")
+        for index, digit in enumerate(expected)
+    )
+
+
+def _decimal_token_for_message(token: str) -> str:
+    """Render a numeric token canonically without echoing a giant attacker token."""
+    if len(token) > 64:
+        return f"<{len(token)}-digit decimal>"
+    canonical = "".join(str(int(digit)) for digit in token).lstrip("0")
+    return canonical or "0"
+
+
+def _valid_expected_id(value: str) -> bool:
+    """The bounded positive-claim/example ID accepted by VOS-D165."""
+    try:
+        size = len(value.encode("ascii"))
+    except UnicodeEncodeError:
+        return False
+    return 0 < size <= _EXPECTED_ID_MAX_BYTES and _EXPECTED_ID.fullmatch(value) is not None
+
+
+def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | None]:
+    """Separate a TAP description from an optional trailing TODO/SKIP directive."""
+    tail = point.group(3).strip()
+    tail = tail.removeprefix("- ")
+    directive = _TARGET_DIRECTIVE.search(tail)
+    if directive is None:
+        return tail, None
+    return tail[: directive.start()].rstrip(), directive.group(1).upper()
+
+
+def judge(
+    returncode: int,
+    stdout: str,
+    stderr: str = "",
+    expected_failure_id: str | None = None,
+) -> list[str]:
+    """Apply the pass rule; empty means the fault was caught at the expected target."""
     problems: list[str] = []
+    if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
+        problems.append(
+            "invalid expected failure ID (expected warrant/<module>/<tier>/<name>, "
+            "1 to 255 ASCII bytes)"
+        )
     if returncode == 0:
         problems.append(
             "the command did not exit non-zero (exit status: 0); a sabotaged "
@@ -205,18 +274,45 @@ def judge(returncode: int, stdout: str, stderr: str = "") -> list[str]:
         problems.append(
             "no 'not ok' test point (other than TODO): the injected fault was not detected"
         )
+    if expected_failure_id is not None and _valid_expected_id(expected_failure_id):
+        matches = [
+            (point, *_point_description_and_directive(point))
+            for point in points
+            if _point_description_and_directive(point)[0] == expected_failure_id
+        ]
+        if len(matches) != 1:
+            problems.append(
+                f"expected exactly one TAP point with description {expected_failure_id!r}, "
+                f"found {len(matches)}"
+            )
+        else:
+            point, _description, directive = matches[0]
+            if point.group(1) != "not ok" or directive in {"TODO", "SKIP"}:
+                reason = f" with {directive}" if directive else ""
+                problems.append(
+                    f"expected TAP point {expected_failure_id!r} to be a non-TODO/non-SKIP "
+                    f"'not ok' failure; got {point.group(1)}{reason}"
+                )
     if _BAIL in stdout or _BAIL in stderr:
         problems.append(
             "output contains 'Bail out!': the harness gave up, so the run proves nothing"
         )
     if len(plans) == 1:
-        planned = int(plans[0].group(1))
-        numbers = [int(m.group(2)) for m in points]
-        if numbers != list(range(1, planned + 1)):
+        plan_token = plans[0].group(1)
+        plan_matches_count = _decimal_token_equals(plan_token, len(points))
+        positions_match = plan_matches_count and all(
+            _decimal_token_equals(point.group(2), position)
+            for position, point in enumerate(points, start=1)
+        )
+        if not positions_match:
+            plan_display = _decimal_token_for_message(plan_token)
+            point_displays = [
+                _decimal_token_for_message(point.group(2)) for point in points[:20]
+            ]
             problems.append(
-                f"plan says {planned} test points numbered 1..{planned} in order, "
-                f"but the run reported {numbers[:20]}"
-                f"{'...' if len(numbers) > 20 else ''} (cut short or malformed)"
+                f"plan says {plan_display} test points numbered 1..{plan_display} in order, "
+                f"but the run reported [{', '.join(point_displays)}]"
+                f"{'...' if len(points) > 20 else ''} (cut short or malformed)"
             )
     return problems
 
@@ -308,53 +404,52 @@ def _restore_term_handler(previous) -> None:
 def run_command(
     argv: Sequence[str], timeout: float | None = None
 ) -> tuple[int, str, str, str | None, bool]:
-    """Run ``argv`` with no shell.
+    """Run ``argv`` with no shell and capture output without waiting for pipe EOF.
 
-    Return (returncode, stdout, stderr, launch_error, timed_out).
-    ``launch_error`` is set when the program could not be started at all.
-    ``timed_out`` is set when ``timeout`` seconds passed: the whole process
-    tree is then killed and whatever it had printed so far is returned, so a
-    hang is a loud, diagnosable failure rather than a silent 90-minute wait.
-    The command runs in its own session (Unix) so the kill reaches its
-    grandchildren: a kill of the command alone cannot bound a grandchild that
-    still holds the output pipes.
+    Return (returncode, stdout, stderr, launch_error, timed_out). The timeout
+    measures the direct command's lifetime. Temporary-file capture prevents a
+    descendant's inherited Windows output handle from keeping a pipe open after
+    that process exits.
     """
-    try:
-        proc = subprocess.Popen(
-            list(argv),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=os.environ.copy(),
-            start_new_session=(os.name != "nt"),
-        )
-    except (OSError, ValueError) as error:  # not found, not executable, NUL in argv ...
-        return -1, "", "", f"cannot run {argv[0]!r}: {error}", False
-    timed_out = False
-    previous = _install_term_handler()
-    try:
+    with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(
+        mode="w+b"
+    ) as stderr_file:
         try:
-            out, err = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired as expired:
-            timed_out = True
-            _kill_tree(proc)
-            # communicate() after the kill returns everything accumulated so
-            # far (not just the new part), so it replaces, never appends.
+            proc = subprocess.Popen(
+                list(argv),
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_file,
+                stderr=stderr_file,
+                env=os.environ.copy(),
+                start_new_session=(os.name != "nt"),
+            )
+        except (OSError, ValueError) as error:  # not found, not executable, NUL in argv ...
+            return -1, "", "", f"cannot run {argv[0]!r}: {error}", False
+        timed_out = False
+        previous = _install_term_handler()
+        try:
             try:
-                out, err = proc.communicate(timeout=30)
+                code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                # A survivor still holds a pipe; report what the first wait saw.
-                out, err = expired.stdout or b"", expired.stderr or b""
-    except BaseException:
-        # Any abnormal exit of the checker (SIGTERM from a CI cancel or the
-        # build tool, Ctrl-C, an unexpected error): the command runs in its own
-        # session, so nothing else would ever stop it.
-        _kill_tree(proc)
-        raise
-    finally:
-        _restore_term_handler(previous)
+                timed_out = True
+                _kill_tree(proc)
+                try:
+                    code = proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    # The process could not be reaped even after tree kill.
+                    code = -1
+        except BaseException:
+            _kill_tree(proc)
+            raise
+        finally:
+            _restore_term_handler(previous)
+
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        out = stdout_file.read()
+        err = stderr_file.read()
     return (
-        proc.returncode if proc.returncode is not None else -1,
+        code,
         out.decode("utf-8", errors="replace"),
         err.decode("utf-8", errors="replace"),
         None,
@@ -367,13 +462,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="warrant_negctl.py",
         description="Pass only if the sabotaged command fails loudly with a well-formed TAP "
         "stream containing a 'not ok' (see the module docstring for the full rule).",
-        usage="%(prog)s -- COMMAND [ARG ...]",
+        usage="%(prog)s [--expect-failure-id ID] -- COMMAND [ARG ...]",
+        allow_abbrev=False,
     )
-    _, rest = parser.parse_known_args(argv)
-    if rest and rest[0] == "--":
-        rest = rest[1:]
-    elif rest:
+    parser.add_argument(
+        "--expect-failure-id",
+        action="append",
+        metavar="ID",
+        help="require exactly one matching non-TODO/non-SKIP failing TAP point",
+    )
+    supplied = list(sys.argv[1:] if argv is None else argv)
+    if "--" not in supplied:
+        # Preserve argparse's ordinary standalone --help behavior while still
+        # refusing to launch a command when the separator is missing.
+        parser.parse_args(supplied)
         parser.error("put '--' before the command")
+    separator = supplied.index("--")
+    options, rest = supplied[:separator], supplied[separator + 1 :]
+    parsed = parser.parse_args(options)
+    targets = parsed.expect_failure_id or []
+    if len(targets) > 1:
+        parser.error("--expect-failure-id may be supplied only once")
+    expected_failure_id = targets[0] if targets else None
+    if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
+        parser.error(
+            "invalid --expect-failure-id (expected warrant/<module>/<tier>/<name>, "
+            "1 to 255 ASCII bytes; no whitespace, controls, '#', or extra '/')"
+        )
     if not rest:
         parser.error("no command given after '--'")
 
@@ -388,13 +503,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if launch_error is not None:
         problems = [launch_error]
     else:
-        problems = judge(code, stdout, stderr)
+        problems = judge(code, stdout, stderr, expected_failure_id)
         if timed_out:
             problems.insert(
                 0,
-                f"the command did not finish within {bound:g} s and its process tree "
-                "was killed (a hang is never a detection); the output below is what "
-                "it had printed",
+                f"the direct command did not exit within {bound:g} s; process-tree "
+                "termination was requested (a hang is never a detection); the "
+                "output below is the captured snapshot",
             )
 
     if not problems:

@@ -243,7 +243,7 @@ func runGameInputFrameCacheProbe(
 	if len(executionPackages) != 1 || executionPackages[0].Name != gameInputFrameCacheConsumer {
 		t.Fatalf("TypeScript-only execution set = %#v, want only %s", executionPackages, gameInputFrameCacheConsumer)
 	}
-	hashInputs, err := cacheHashPackages(executionPackages, allPackages, graph)
+	hashInputs, err := cacheHashPackages(executionPackages, allPackages, graph, nil)
 	if err != nil {
 		t.Fatalf("resolve selected cache hash closure: %v", err)
 	}

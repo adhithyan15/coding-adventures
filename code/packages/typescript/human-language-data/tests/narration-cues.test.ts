@@ -52,6 +52,23 @@ describe("splitNarrationCues, as the modality rule reads it", () => {
     expect(cues.splitNarrationCues("a [bonjour] gloss")).toEqual([{ text: "a [bonjour] gloss" }]);
   });
 
+  it("shares cue boundaries and authored source with the raw delivery view", () => {
+    const text = String.raw`before [bonjour] gloss [YOU SAY (m.): the pattern — "[nā] [pēru]" and \] literally] after [PAUSE 2s]`;
+    const narrated = cues.splitNarrationCues(text);
+    const raw = cues.splitRawDeliveryCues(text);
+    expect(raw.map((part) => ("text" in part ? part : part.cue.source))).toEqual(
+      narrated.map((part) => ("text" in part ? part : part.cue.source)),
+    );
+    const rawPrompt = raw.find((part) => "cue" in part && part.cue.kind === "prompt");
+    expect(rawPrompt && "cue" in rawPrompt && rawPrompt.cue.kind === "prompt").toBe(true);
+    if (!rawPrompt || !("cue" in rawPrompt) || rawPrompt.cue.kind !== "prompt") return;
+    expect(rawPrompt.cue).toMatchObject({
+      action: "SAY",
+      qualifier: "(m.)",
+      content: String.raw`the pattern — "[nā] [pēru]" and \] literally`,
+    });
+  });
+
   it("gives every unscored prompt the duration estimator's response window", () => {
     const [say] = cues.splitNarrationCues("[YOU SAY: hola]");
     expect(say && "cue" in say && say.cue.kind === "prompt" && say.cue.responseSeconds).toBe(

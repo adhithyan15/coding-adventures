@@ -49,8 +49,8 @@ pub use config::{
     MultiCoreConfig, RegisterFileConfig,
 };
 pub use core::{
-    Core, LoadFaultAccess, LoadFaultCause, LoadFaultOutcome, PreciseMemoryAccess,
-    PreciseMemoryFaultCause, PreciseMemoryFaultOutcome, StoreCommitReceipt,
+    Core, DmemRequestEvent, DmemStepError, LoadFaultAccess, LoadFaultCause, LoadFaultOutcome,
+    PreciseMemoryAccess, PreciseMemoryFaultCause, PreciseMemoryFaultOutcome, StoreCommitReceipt,
 };
 pub use decoder::{
     encode_add, encode_addi, encode_branch, encode_halt, encode_load, encode_nop, encode_program,

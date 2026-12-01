@@ -60,6 +60,7 @@ use crate::expr::{Binder, BinderInfo, Expr, ExprStore};
 use crate::inductive::{ConstructorDecl, InductiveDecl, InductiveTypeDecl};
 use crate::level::Level;
 use crate::name::{Name, NamePart};
+use crate::pif_observer::KernelAttempt;
 use std::collections::{HashMap, HashSet};
 
 use PifError as E;
@@ -89,7 +90,7 @@ pub enum PifError {
     BadNameComponent, AnonymousName, NameNotAscii,                    // R-NAM-1, 2, 3
     CountMismatch, TrailerMismatch, FeatureNotDeclared,               // R-CNT-1, R-CNT-2, R-FEA-1
     AxiomNotAllowed, DerivedNameTaken,                                // R-AX-1, R-DER-1
-    GoalTargetNotTheorem, GoalTargetImported, DuplicateGoal, BadClaimId, GoalConstantRedeclared, // R-GOL-1, 1, 2, 3, 4
+    GoalTargetNotTheorem, GoalTargetImported, DuplicateGoal, BadClaimId, GoalConstantRedeclared, GoalRecordNotAllowed, // R-GOL-1, 1, 2, 3, 4
     /// R-LIM-1: which section 7 limit was exceeded.
     LimitExceeded(&'static str),
     /// A record or feature the kernel does not implement yet; rejected, never skipped.
@@ -128,11 +129,12 @@ impl Default for PifLimits {
 }
 
 /// Which rules apply to the file (VER32 5.3, "file class gate-fed"). `Library` adds none;
-/// `Reviewed` (model file, preludes) adds R-NAM-3, the ASCII class; `Claim` adds R-AX-1 and
-/// R-GOL-4 as well and is the default, because the safe mistake is to apply too many rules.
+/// `Reviewed` (model file, preludes) adds R-NAM-3, the ASCII class; `ProofSide` keeps
+/// library name freedom but adds R-AX-2 and R-GOL-4; `Claim` adds R-AX-1 and R-GOL-4 as
+/// well and is the default, because the safe mistake is to apply too many rules.
 #[rustfmt::skip]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FileClass { Library, Reviewed, #[default] Claim }
+pub enum FileClass { Library, Reviewed, ProofSide, #[default] Claim }
 
 /// The registry predicate of R-AX-1 (gate-fed): given an axiom's name, universe
 /// parameters, type and the store, is it exactly a registered statement? Statement digests
@@ -368,15 +370,18 @@ fn kind_of(k: &DeclKind) -> Kind {
 // The reader proper.
 // ---------------------------------------------------------------------------------------
 
+fn ignore_observer(_: &ExprStore, _: KernelAttempt<'_>) {}
+
 /// The state of one read. `names` maps an index to (name, component count, in the ASCII
 /// class) with entry 0 the anonymous name; `levels` has entry 0 = `zero`; `exprs` holds
 /// (node, depth) for index `i + 1`.
 #[rustfmt::skip]
-struct Rd<'a> {
+struct Rd<'a, O> {
     g: &'a GateInputs<'a>, lim: PifLimits, rest: &'a [u8], env: Environment,
     names: Vec<(Name, u32, bool, usize)>, levels: Vec<Level>, exprs: Vec<(Expr, u32)>,
     lines: usize, ndecls: usize, profile: (String, String),
     decls: Vec<Accepted>, goals: Vec<Goal>, local: HashMap<Name, Kind>, claim_ids: HashSet<String>,
+    observer: O,
 }
 
 /// Read one PIF file into `env`.
@@ -386,11 +391,17 @@ struct Rd<'a> {
 /// environment is returned (all or nothing, see the module documentation).
 #[rustfmt::skip]
 pub fn read(env: Environment, bytes: &[u8], gate: &GateInputs) -> Result<ReadReport, PifError> {
+    read_with(env, bytes, gate, ignore_observer)
+}
+
+#[rustfmt::skip]
+pub(crate) fn read_with<O>(env: Environment, bytes: &[u8], gate: &GateInputs, observer: O) -> Result<ReadReport, PifError>
+where O: for<'b> FnMut(&'b ExprStore, KernelAttempt<'b>) {
     let mut r = Rd {
         g: gate, lim: gate.limits, rest: bytes, env, names: vec![(Name::anonymous(), 0, true, 0)],
         levels: vec![Level::zero()], exprs: vec![], lines: 0, ndecls: 0,
         profile: Default::default(), decls: vec![], goals: vec![], local: HashMap::new(),
-        claim_ids: HashSet::new(),
+        claim_ids: HashSet::new(), observer,
     };
     prescan(bytes, &gate.limits)?;
     r.header()?;
@@ -398,7 +409,7 @@ pub fn read(env: Environment, bytes: &[u8], gate: &GateInputs) -> Result<ReadRep
     Ok(ReadReport { env: r.env, profile: r.profile, decls: r.decls, goals: r.goals })
 }
 
-impl<'a> Rd<'a> {
+impl<'a, O: for<'b> FnMut(&'b ExprStore, KernelAttempt<'b>)> Rd<'a, O> {
     /// The next line as (keyword, fields). `None` at end of input; a last line with no LF is
     /// a lexical error (the grammar requires NEWLINE after every line).
     fn raw(&mut self) -> R<Option<(&'a [u8], F<'a>)>> {
@@ -425,12 +436,7 @@ impl<'a> Rd<'a> {
 
     /// Is the next line's keyword `kw`?
     fn peek(&self, kw: &[u8]) -> bool {
-        let end = self
-            .rest
-            .iter()
-            .position(|&b| b == b' ' || b == b'\n')
-            .unwrap_or(self.rest.len());
-        self.rest[..end] == *kw
+        self.rest.split(|&b| b == b' ' || b == b'\n').next() == Some(kw)
     }
 
     /// Consume the next body line only if its keyword is `kw`.
@@ -542,7 +548,7 @@ impl<'a> Rd<'a> {
     fn nm(&self, id: u32, declared: bool) -> R<Name> {
         let (n, depth, ascii, _) = self.name(id)?;
         need! { !declared || depth > 0, E::AnonymousName }
-        need! { self.g.class == FileClass::Library || (ascii && depth > 0), E::NameNotAscii }
+        need! { matches!(self.g.class, FileClass::Library | FileClass::ProofSide) || (ascii && depth > 0), E::NameNotAscii }
         Ok(n)
     }
 
@@ -550,7 +556,7 @@ impl<'a> Rd<'a> {
     /// mention, or the proof could redefine what the goal says.
     fn dn(&self, id: u32) -> R<Name> {
         let n = self.nm(id, true)?;
-        need! { self.g.class != FileClass::Claim || !self.g.goal_constants.contains(&n), E::GoalConstantRedeclared }
+        need! { !matches!(self.g.class, FileClass::Claim | FileClass::ProofSide) || !self.g.goal_constants.contains(&n), E::GoalConstantRedeclared }
         Ok(n)
     }
 
@@ -644,6 +650,9 @@ impl<'a> Rd<'a> {
                 let d = if kw == b"axiom" {
                     // R-AX-1: a claim file may declare only registered axioms. An axiom is an
                     // unchecked assumption; without this a proof could simply assume its goal.
+                    // R-AX-2: proof-side files are unsigned proof plumbing, so no registry
+                    // entry can authorize an unchecked axiom there. Claim files use R-AX-1.
+                    need! { self.g.class != FileClass::ProofSide, E::AxiomNotAllowed }
                     need! { self.g.class != FileClass::Claim || self.axiom_ok(&name, &ps, ty), E::AxiomNotAllowed }
                     Declaration::axiom(name, ps, ty)
                 } else {
@@ -659,6 +668,7 @@ impl<'a> Rd<'a> {
                 f.done()?;
                 self.count_decl()?;
                 let n = d.name.clone();
+                (self.observer)(&self.env.store, KernelAttempt::Declaration(&d));
                 self.env.add_declaration(d)?;
                 self.accept(&n)?;
             }
@@ -792,16 +802,21 @@ impl<'a> Rd<'a> {
         names.extend(types[0].ctors.iter().map(|c| c.name.clone()));
         let rec = Name::str(&names[0], "rec");
         need! { !self.env.contains(&rec) && !names.contains(&rec), E::DerivedNameTaken }
-        need! { self.g.class != FileClass::Claim || !self.g.goal_constants.contains(&rec), E::GoalConstantRedeclared }
+        need! { !matches!(self.g.class, FileClass::Claim | FileClass::ProofSide) || !self.g.goal_constants.contains(&rec), E::GoalConstantRedeclared }
         names.push(rec);
         self.count_decl()?;
         #[rustfmt::skip]
-        self.env.add_inductive(InductiveDecl { level_params, num_params: np as usize, types })?;
+        let block = InductiveDecl { level_params, num_params: np as usize, types };
+        (self.observer)(&self.env.store, KernelAttempt::Inductive(&block));
+        self.env.add_inductive(block)?;
         names.iter().try_for_each(|n| self.accept(n))
     }
 
     /// `goal "<id>" <theorem> sha256:<hex>`.
     fn goal(&mut self, mut f: F<'a>) -> R<()> {
+        // The configured proof-side role cannot smuggle claim metadata into the environment
+        // chain it extends. Keep the pre-existing Library and Reviewed reader behavior.
+        need! { self.g.class != FileClass::ProofSide, E::GoalRecordNotAllowed }
         let id = f.string(false, self.lim.string_bytes)?;
         let target = self.name(f.u32()?)?.0;
         let digest = f.digest()?;

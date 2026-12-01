@@ -53,6 +53,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM04 | Board VM Host SDKs | Language-agnostic SDK and REPL contract |
 | BVM05 | Board VM Blink MVP | First end-to-end Arduino-style blink scenario |
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
+| BVM10 | Review-Only Board VM Verification Profiles | Per-package threat and evidence maps with explicit finite domains, assumptions, and open gaps |
 
 ## Verified-shipping pilot
 
@@ -76,6 +77,18 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | [VER30](VER30-warrant-expansion-roadmap.md) | Warrant expansion roadmap: where the six adopters stand, repository-wide demand by tier, tracks A-E (scale enablers, adoption waves, features, polyglot, layer chains), capacity constraints, metrics, owner decisions of 2026-11-14; data in [`data/warrant-inventory/`](data/warrant-inventory/) |
 | [VER31](VER31-tiered-release-standard.md) | Tiered release standard (LV-007, replaces VER27 P13's hold on publishing): tiers computed from the generated report, never typed; three assumption buckets (accepted platform baseline, statement, own gaps) in `code/assumptions/buckets-v1.json`; claim ladder `tested` → `bounded(N)`/`exhaustive` → `checked` → `proved` → `proved, baseline discharged`; `Tested` floor checks F1–F12; higher-tier conditions H1–H4; hardware-key-signed tags, the `release` environment, OIDC and provenance |
 | [Delivery backlog](VER-BACKLOG.md) | Current bounded work, prerequisites and deferred ownership |
+
+## Verified OS program
+
+| Spec | Current boundary |
+|---|---|
+| [VOS00](VOS00-verified-os-program.md) | Umbrella architecture, component rules, profiles, and evidence bar |
+| [VOS01](VOS01-component-contract-model.md) | Component contracts, shape, tiers, and X1–X3 evidence |
+| [VOS04](VOS04-component-catalogue.md) | Component catalogue, profile matrix, and per-component evidence template |
+| [VOS10](VOS10-scheduler-contract.md) | Scheduler contract and its policy and safety obligations |
+| [VOS12](VOS12-thread-table-contract.md) | T = 2 thread-table interface contract; semantic model laws are separate from implementation evidence |
+| [VOS20](VOS20-thread-lifecycle-profile.md) | Accepted T = 2 reduced model and feasibility decision; kernel, implementation, spine, and shipped configuration remain incomplete |
+| [VOS backlog](VOS-BACKLOG.md) | VOS delivery order and discovered work |
 
 ## Spec Template
 

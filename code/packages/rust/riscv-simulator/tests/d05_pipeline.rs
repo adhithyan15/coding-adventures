@@ -1,10 +1,18 @@
 #[path = "support/d05_pipeline_adapter.rs"]
 mod adapter;
 
-use adapter::{run_d05_pipeline, run_d05_precise, D05InitialWord, D05PipelineError};
+use adapter::{
+    run_d05_pipeline, run_d05_precise, run_d05_precise_memory_with_latency, D05InitialWord,
+    D05PipelineError,
+};
 use riscv_simulator::Rv32ISimulator;
+use sim_core::{PreciseMemoryAccess, PreciseMemoryFaultCause};
 
 const INPUT_JSON: &str = include_str!("../../../../specs/fixtures/go-riscv-d05-v1/input.json");
+const DMEM_INPUT_JSON: &str =
+    include_str!("../../../../specs/fixtures/go-riscv-dmem-ready-v1/input.json");
+const DMEM_ORACLE_JSON: &str =
+    include_str!("../../../../specs/fixtures/go-riscv-dmem-ready-v1/expected_oracle.json");
 
 fn fixture() -> (Vec<u8>, usize, usize, Vec<D05InitialWord>) {
     let value: serde_json::Value = serde_json::from_str(INPUT_JSON).expect("valid fixture JSON");
@@ -37,6 +45,257 @@ fn fixture() -> (Vec<u8>, usize, usize, Vec<D05InitialWord>) {
         })
         .collect();
     (program, ram_bytes, max_cycles, words)
+}
+
+#[test]
+fn canonical_dmem_fixture_matches_independent_architecture_and_request_oracle() {
+    let input: serde_json::Value = serde_json::from_str(DMEM_INPUT_JSON).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(DMEM_ORACLE_JSON).unwrap();
+    assert_eq!(input["schema"], "go-riscv-dmem-ready-input-v1");
+    assert_eq!(oracle["schema"], "go-riscv-dmem-ready-oracle-v1");
+    assert_eq!(input["cases"].as_array().unwrap().len(), 3);
+
+    for (case, expected) in input["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(oracle["cases"].as_array().expect("canonical oracle cases"))
+    {
+        let hex = case["program_bytes_hex"].as_str().unwrap();
+        let (byte_pairs, hex_remainder) = hex.as_bytes().as_chunks::<2>();
+        assert!(
+            hex_remainder.is_empty(),
+            "{}: odd-length program hex",
+            case["id"]
+        );
+        let program: Vec<u8> = byte_pairs
+            .iter()
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        let words: Vec<_> = case["initial_memory_words"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|word| D05InitialWord {
+                address: word["address"].as_u64().unwrap() as usize,
+                value: word["value"].as_u64().unwrap() as u32,
+            })
+            .collect();
+        let latency = case["latency_cycles"].as_u64().unwrap();
+        let ram_bytes = case["ram_bytes"].as_u64().unwrap() as usize;
+        let max_cycles = case["max_cycles"].as_u64().unwrap() as usize;
+        let result = run_d05_precise_memory_with_latency(
+            &program,
+            ram_bytes,
+            &words,
+            &[],
+            max_cycles,
+            latency,
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", case["id"]));
+
+        let expected_pcs: Vec<u32> = expected["retired_pcs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pc| pc.as_u64().unwrap() as u32)
+            .collect();
+        assert_eq!(result.retired_pcs, expected_pcs, "{}", case["id"]);
+        let expected_registers: Vec<u32> = expected["registers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_u64().unwrap() as u32)
+            .collect();
+        assert_eq!(
+            result.registers.as_slice(),
+            expected_registers,
+            "{}",
+            case["id"]
+        );
+        let expected_ram: Vec<u32> = expected["ram_words"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_u64().unwrap() as u32)
+            .collect();
+        let (actual_ram_words, ram_remainder) = result.memory.as_chunks::<4>();
+        assert!(
+            ram_remainder.is_empty(),
+            "{}: RAM size is not word-aligned",
+            case["id"]
+        );
+        let actual_ram: Vec<u32> = actual_ram_words
+            .iter()
+            .map(|bytes| u32::from_le_bytes(*bytes))
+            .collect();
+        assert_eq!(actual_ram, expected_ram, "{}", case["id"]);
+        let mut sequential = Rv32ISimulator::new();
+        sequential.load_checked(&program).expect("valid D05 bytes");
+        for word in &words {
+            for (offset, byte) in word.value.to_le_bytes().into_iter().enumerate() {
+                sequential
+                    .write_byte((word.address + offset) as u32, byte)
+                    .expect("fixture RAM seed is in range");
+            }
+        }
+        if expected["selected_fault"].is_null() {
+            assert!(sequential.run_checked(max_cycles).unwrap().halted);
+        } else {
+            let fault_pc = expected["selected_fault"]["pc"].as_u64().unwrap() as u32;
+            let mut reached_fault = false;
+            for _ in 0..max_cycles {
+                if sequential.get_state().pc == fault_pc {
+                    reached_fault = true;
+                    break;
+                }
+                sequential.step_checked().unwrap();
+            }
+            assert!(reached_fault, "sequential oracle reaches the invalid LW");
+        }
+        let sequential_state = sequential.get_state();
+        assert_eq!(
+            result.registers, sequential_state.registers,
+            "{}",
+            case["id"]
+        );
+        assert_eq!(
+            result.memory,
+            sequential_state.memory[..ram_bytes],
+            "{}",
+            case["id"]
+        );
+        assert_eq!(
+            result.dmem_wait_cycles,
+            expected["stats"]["dmem_wait_cycles"]
+        );
+        assert_eq!(
+            result.total_cycles,
+            expected["stats"]["cycles"].as_u64().unwrap() as usize
+        );
+
+        let expected_requests = expected["request_events"].as_array().unwrap();
+        assert_eq!(result.dmem_request_events.len(), expected_requests.len());
+        for (event, expected_event) in result.dmem_request_events.iter().zip(expected_requests) {
+            assert_eq!(event.pc, expected_event["pc"].as_u64().unwrap() as u32);
+            assert_eq!(
+                event.access,
+                match expected_event["access"].as_str().unwrap() {
+                    "load" => PreciseMemoryAccess::Load,
+                    "store" => PreciseMemoryAccess::Store,
+                    other => panic!("unknown fixture access {other}"),
+                }
+            );
+            assert_eq!(
+                event.address,
+                expected_event["address"].as_u64().unwrap() as u32
+            );
+            assert_eq!(
+                event.issue_cycle,
+                expected_event["issue_cycle"].as_i64().unwrap()
+            );
+            let waits: Vec<i64> = expected_event["wait_cycles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|cycle| cycle.as_i64().unwrap())
+                .collect();
+            assert_eq!(event.wait_cycles, waits, "{}", case["id"]);
+            assert_eq!(
+                event.ready_cycle,
+                expected_event["ready_cycle"].as_i64().unwrap()
+            );
+            assert_eq!(
+                event.completed,
+                expected_event["completed"].as_bool().unwrap()
+            );
+            assert_eq!(event.latency, latency);
+            assert_ne!(event.identity.fetch_cycle, 0);
+            for wait_cycle in &event.wait_cycles {
+                let wait = result
+                    .cycles
+                    .iter()
+                    .find(|cycle| cycle.snapshot.cycle == *wait_cycle)
+                    .expect("each recorded wait has one Core snapshot");
+                assert!(wait.snapshot.stalled, "wait cycle holds the pipeline");
+                assert!(
+                    wait.snapshot.stages["WB"].is_bubble,
+                    "wait cycles do not retire a younger or repeated token"
+                );
+            }
+        }
+
+        for pair in result
+            .dmem_request_events
+            .iter()
+            .filter(|event| !event.wait_cycles.is_empty())
+        {
+            for window in pair.wait_cycles.windows(2) {
+                let previous = result
+                    .cycles
+                    .iter()
+                    .find(|cycle| cycle.snapshot.cycle == window[0])
+                    .unwrap();
+                let current = result
+                    .cycles
+                    .iter()
+                    .find(|cycle| cycle.snapshot.cycle == window[1])
+                    .unwrap();
+                for stage in ["IF", "ID", "EX", "MEM"] {
+                    assert_eq!(
+                        previous.snapshot.stages[stage].pc, current.snapshot.stages[stage].pc,
+                        "{stage} remains held through consecutive D-MEM waits"
+                    );
+                    assert_eq!(
+                        previous.snapshot.stages[stage].raw_instruction,
+                        current.snapshot.stages[stage].raw_instruction,
+                        "{stage} token is not reissued during a wait"
+                    );
+                }
+            }
+        }
+
+        let expected_receipts = expected["store_receipts"].as_array().unwrap();
+        assert_eq!(result.store_receipts.len(), expected_receipts.len());
+        for (receipt, expected_receipt) in result.store_receipts.iter().zip(expected_receipts) {
+            assert_eq!(receipt.pc, expected_receipt["pc"].as_u64().unwrap() as u32);
+            assert_eq!(
+                receipt.address,
+                expected_receipt["address"].as_u64().unwrap() as u32
+            );
+            assert_eq!(
+                receipt.value,
+                expected_receipt["value"].as_u64().unwrap() as u32
+            );
+            assert_eq!(
+                receipt.commit_cycle,
+                expected_receipt["commit_cycle"].as_i64().unwrap()
+            );
+        }
+
+        if expected["selected_fault"].is_null() {
+            assert_eq!(result.fault, None, "{}", case["id"]);
+        } else {
+            let selected = &expected["selected_fault"];
+            assert_eq!(
+                result.fault.as_ref().unwrap().pc,
+                selected["pc"].as_u64().unwrap() as u32
+            );
+            assert_eq!(
+                result.fault.as_ref().unwrap().address,
+                selected["address"].as_u64().unwrap() as u32
+            );
+            assert_eq!(
+                result.fault.as_ref().unwrap().cause,
+                PreciseMemoryFaultCause::OutOfBounds { memory_size: 256 }
+            );
+            assert_eq!(
+                result.total_cycles,
+                expected["terminal_cycle"].as_u64().unwrap() as usize,
+                "fault selection must wait for the older D-MEM request"
+            );
+        }
+    }
 }
 
 #[test]
