@@ -1,4 +1,6 @@
-# Deploy the VisiCalc HTML demo to GitHub Pages
+### Added
+
+- **Deploy the VisiCalc HTML demo to GitHub Pages.**
 
 Added `.github/workflows/deploy-visicalc.yml`: builds the Rust spreadsheet
 engine to WebAssembly (`bundle-wasm-engine.sh`), runs the engine smoke tests and
