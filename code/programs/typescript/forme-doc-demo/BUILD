@@ -14,6 +14,8 @@ cd ../../../packages/typescript/forme-doc-heading-anchors && npm ci --quiet
 cd ../../../packages/typescript/forme-doc-toc-extractor && npm ci --quiet
 cd ../../../packages/typescript/forme-doc-code-block-decorator && npm ci --quiet
 cd ../../../packages/typescript/forme-doc-syntax-highlighter && npm ci --quiet
+npm ci --prefix ../../../packages/typescript/test-bootstrap --quiet
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/forme-doc-sidebar-builder && npm ci --quiet
 cd ../../../packages/typescript/forme-doc-page-shell && npm ci --quiet
 cd ../../../packages/typescript/forme-doc-search-tokenizer && npm ci --quiet
