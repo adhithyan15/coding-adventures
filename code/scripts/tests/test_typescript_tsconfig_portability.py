@@ -520,10 +520,10 @@ console.log(prose, nested);
         # are isolated standalone emitters (TS-W7-A).
         # +3: wave, analog-waveform, and discrete-waveform are isolated
         # standalone emitters (PHY-W8-E).
-        # +2: TypeScript rank-statistics and microbenchmark emit into dist.
+        # +1: TypeScript microbenchmark is a standalone emitter.
         # +1: historical-web has an isolated TypeScript output configuration.
-        self.assertEqual(summary.standalone_emit_projects, 186)
-        self.assertEqual(summary.isolated_standalone_projects, 186)
+        self.assertEqual(summary.standalone_emit_projects, 185)
+        self.assertEqual(summary.isolated_standalone_projects, 185)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
