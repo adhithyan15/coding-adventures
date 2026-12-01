@@ -146,6 +146,9 @@ lessons.d/    engineering failures and durable fixes, one lesson per file
 
 ## Learn
 
+Browse the [project and language explainers](./code/specs/project-explainers/)
+for runnable examples, a tracked inventory, and a page queue.
+
 Choose a path based on what you want to understand:
 
 | Interest | Start here |

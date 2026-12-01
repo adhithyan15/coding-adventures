@@ -1115,6 +1115,12 @@ jobs:
           # PF-015: the root README's evidence table must equal that JSON.
           python3 -I code/scripts/readme_stats.py --check
           python3 -m unittest discover -s code/scripts/tests -p 'test_readme_stats.py'
+          # PF-008: published portfolio content must not leak home paths, e-mail
+          # addresses, private terms or unpublishable benchmark markers. The site
+          # build will add its output directories; the private wordlist comes from
+          # PORTFOLIO_PRIVATE_WORDLIST and is never committed.
+          python3 -I code/scripts/portfolio_privacy_lint.py code/sites
+          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_privacy_lint.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
@@ -1557,7 +1563,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1623,7 +1629,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1689,7 +1695,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1762,7 +1768,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1799,7 +1805,7 @@ jobs:
           filter: blob:none
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -4540,7 +4546,7 @@ jobs:
       - name: Set up Ruby
         if: needs.detect.outputs.needs_ruby == 'true'
         id: setup-ruby
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false

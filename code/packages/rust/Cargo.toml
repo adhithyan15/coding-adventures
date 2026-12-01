@@ -1562,6 +1562,7 @@ members = [
   "vos-shape-check",
   "vos-manifest",
   "vos-pool-contract",
+  "vos-pool-any",
   "vos-sched-contract",
   "vos-thread-contract",
   "vos-sched-any",
@@ -1578,7 +1579,10 @@ members = [
   "pif-grammar",
   "daw-envelope-lfo",
     "indian-percussion",
+    "indian-wind-bowed-reed",
+    "daw-mixer",
   "synth-physical-granular",
   "synth-subtractive",
   "sim-nes-ppu",
+  "sim-nes-apu-mappers",
 ]

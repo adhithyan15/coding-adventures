@@ -250,7 +250,7 @@ fn check_rejects_a_discharge_the_manifest_does_not_support() {
     ev.tests.retain(|t| !(t.kind == "fuzz" && t.op == "decompress" && t.claim == "decompress/output-bound"));
     let err = verify_evidence(&report, &ev).expect_err("the report cites an id the manifest no longer holds");
     // Either the dangling id or the incomplete bound evidence: both are refusals.
-    assert!(matches!(err, E::UnknownEvidence(_) | E::EvidenceMismatch(_)), "{err}");
+    assert!(matches!(err, E::UnknownEvidence(_) | E::EvidenceMismatch(_) | E::UncoveredClaim(_)), "{err}");
 }
 
 #[test]
@@ -294,6 +294,7 @@ fn lzw_without_output_rows() -> Evidence {
     for op in ev.spec.ops.iter_mut() {
         op.has_output_bound = false;
     }
+    ev.tests.retain(|test| !test.claim.ends_with("/output-bound"));
     ev
 }
 
