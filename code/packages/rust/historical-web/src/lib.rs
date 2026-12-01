@@ -167,6 +167,9 @@ impl fmt::Display for HtmlParseError {
 
 impl Error for HtmlParseError {}
 
+mod html2_paragraphs_1995;
+pub use html2_paragraphs_1995::{Html2ParagraphsError, parse_html2_paragraphs_1995};
+
 #[derive(Clone, Copy, Debug)]
 struct Token<'a> {
     name: &'a str,
