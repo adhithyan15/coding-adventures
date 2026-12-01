@@ -507,6 +507,14 @@ operation-name/registration metadata and 4,194,304 deterministic work units.
 The work count is resource accounting only. The plan describes registrations,
 not test outcomes or proof strength.
 
+Internal negative-control detection is being upgraded under VER04h §6.1. The
+current D202b source slice carries the actual Boolean result from one admitted
+case through ordinary exhaustive subject controls when no monitor, postcondition
+or WX-F driver binding is present. A zero-case member cannot claim detection;
+the public verdict, stats and manifest fields stay unchanged. Other suite kinds
+and monitored/driver profiles remain open, and external generated harnesses need
+one coordinated regeneration after the shared generator freeze.
+
 ### By-value state-role observations (VER04m E8a, D005b2)
 
 `evidence.bindings` can opt an operation into a checked by-value state role:
