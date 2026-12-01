@@ -1,1 +1,5 @@
-npm ci --silent && npm run build && npm test
+npm ci --quiet
+npm run build --silent
+npm run typecheck:test --silent
+npm run test:coverage --silent
+npm run test:installed --silent

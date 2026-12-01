@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -178,6 +179,65 @@ class RepositoryAuditTests(unittest.TestCase):
         self.assertTrue(workflow["windows_setup_enabled"])
         self.assertTrue(workflow["windows_verification_enabled"])
         self.assertTrue(workflow["windows_affected_build_enabled"])
+
+    def test_windows_matrix_requires_false_pr_shard_marker_and_exact_runner(self) -> None:
+        contract = audit.load_contract(REPO_ROOT)
+        workflow_path = REPO_ROOT / audit.WORKFLOW_PATH
+        workflow_text = workflow_path.read_text(encoding="utf-8")
+        original_row = (
+            '{"os": "windows-2025", "label": "windows-2025", '
+            '"sharded": False, "pr_shard": False, "shard_index": -1}'
+        )
+        self.assertEqual(workflow_text.count(original_row), 1)
+
+        def report_for(text: str) -> dict[str, object]:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                workflow = root / audit.WORKFLOW_PATH
+                workflow.parent.mkdir(parents=True)
+                workflow.write_text(text, encoding="utf-8")
+                return audit._workflow_report(root, contract)
+
+        self.assertEqual(
+            report_for(workflow_text)["pr_windows_runner"], "windows-2025"
+        )
+
+        mutations = (
+            (
+                "true pr_shard",
+                workflow_text.replace(
+                    original_row,
+                    original_row.replace(
+                        '"pr_shard": False', '"pr_shard": True', 1
+                    ),
+                    1,
+                ),
+            ),
+            (
+                "missing pr_shard",
+                workflow_text.replace(
+                    original_row,
+                    original_row.replace(', "pr_shard": False', "", 1),
+                    1,
+                ),
+            ),
+            (
+                "wrong runner",
+                workflow_text.replace(
+                    '"os": "windows-2025", "label": "windows-2025"',
+                    '"os": "windows-latest", "label": "windows-latest"',
+                    1,
+                ),
+            ),
+        )
+        for label, mutated_text in mutations:
+            with self.subTest(label=label):
+                self.assertNotEqual(mutated_text, workflow_text)
+                with self.assertRaisesRegex(
+                    audit.AuditError,
+                    "pull-request Windows runner differs from the contract",
+                ):
+                    report_for(mutated_text)
 
     def test_markdown_is_a_rendering_of_the_same_report(self) -> None:
         markdown = audit.render_markdown(self.report)

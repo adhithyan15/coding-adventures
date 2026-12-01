@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/rank-statistics",
   "capabilities": [],
-  "justification": "Unsigned pure-computation profile proposal for the reusable rank API. This package currently has no required_capabilities.json on the root PR branch; PR #20212 supplies one with an empty capability list."
+  "justification": "Pure computation over caller-supplied numeric arrays. No filesystem, network, process, or environment access is needed."
 }

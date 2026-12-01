@@ -1,5 +1,7 @@
 cd ../document-ast && npm ci --silent
 cd ../forme-types && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../blake2b && npm ci --silent
 cd ../forme-identity && npm ci --silent
 cd ../forme-errors && npm ci --silent

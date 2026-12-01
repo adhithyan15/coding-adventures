@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// A JSON value restricted to what manifests need.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,44 +121,183 @@ pub fn output_path(var: &str) -> Option<PathBuf> {
     }
 }
 
-/// Write `doc` to `path`, creating parent directories.
+/// Whether metadata names a filesystem link. Windows junctions and other reparse points are
+/// links for path safety even when the Rust standard library classifies them as directories.
+fn is_link_or_reparse(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        metadata.file_type().is_symlink()
+            || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn unsafe_path(path: &Path, detail: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("refusing {path:?}: {detail}"),
+    )
+}
+
+/// Check each existing parent component without resolving the path through the filesystem.
+/// When `create_missing` is true, create absent directories one at a time after checking the
+/// ancestors already reached. `None` means some parent is absent in read/remove mode.
+fn checked_parent(path: &Path, create_missing: bool) -> io::Result<Option<PathBuf>> {
+    if path.file_name().is_none() {
+        return Err(unsafe_path(path, "path has no final entry"));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+
+    // On Windows, a Prefix is path syntax (for example `C:` or
+    // `\\server\share`), not a directory that can be inspected by itself.
+    // In particular, `canonicalize` returns `\\?\C:\...`; asking Windows
+    // for metadata on the incomplete `\\?\C:` prefix fails with
+    // ERROR_INVALID_FUNCTION. Reject drive-relative paths before inspecting
+    // any prefix, then stream complete probes through one mutable PathBuf.
+    // Relative paths have no Prefix and remain relative to the caller's
+    // current directory, as before.
+    let mut absent = false;
+    walk_parent_paths(parent, |current| {
+        match std::fs::symlink_metadata(current) {
+            Ok(metadata) => {
+                if is_link_or_reparse(&metadata) {
+                    return Err(unsafe_path(current, "parent is a symlink or reparse point"));
+                }
+                if !metadata.is_dir() {
+                    return Err(unsafe_path(current, "parent is not a directory"));
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !create_missing => {
+                absent = true;
+                return Ok(false);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                match std::fs::create_dir(current) {
+                    Ok(()) => {}
+                    Err(create_error) if create_error.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(create_error) => return Err(create_error),
+                }
+                let metadata = std::fs::symlink_metadata(current)?;
+                if is_link_or_reparse(&metadata) {
+                    return Err(unsafe_path(
+                        current,
+                        "created parent is a symlink or reparse point",
+                    ));
+                }
+                if !metadata.is_dir() {
+                    return Err(unsafe_path(current, "created parent is not a directory"));
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(true)
+    })?;
+    if absent {
+        return Ok(None);
+    }
+    Ok(Some(parent.to_path_buf()))
+}
+
+/// Visit each complete path `checked_parent` may inspect, omitting Windows path
+/// prefixes until they are combined with a root directory. The visitor sees a
+/// borrowed prefix while one mutable `PathBuf` is reused, so path length cannot
+/// multiply into a retained vector of cloned prefixes. Returning `false` stops
+/// immediately (used when an absent parent makes further inspection irrelevant).
+/// Tests can collect the short canned paths to verify drive and UNC handling
+/// without touching a network share.
+fn walk_parent_paths(
+    parent: &Path,
+    mut visit: impl FnMut(&Path) -> io::Result<bool>,
+) -> io::Result<()> {
+    let has_prefix = parent
+        .components()
+        .any(|component| matches!(component, Component::Prefix(_)));
+    let has_root = parent
+        .components()
+        .any(|component| matches!(component, Component::RootDir));
+    if cfg!(windows) && has_prefix && !has_root {
+        return Err(unsafe_path(
+            parent,
+            "drive-relative parent paths are refused",
+        ));
+    }
+
+    let mut current = PathBuf::new();
+    for component in parent.components() {
+        current.push(component.as_os_str());
+        if matches!(component, Component::Prefix(_)) {
+            continue;
+        }
+        if current.as_os_str().is_empty() {
+            continue;
+        }
+        if !visit(&current)? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Validate a path for a consumer that will read a regular manifest. Returns `false` when a
+/// parent or the final entry is absent. This rejects links already present at inspection time;
+/// it is not a descriptor-relative defense against a concurrent directory swap.
+pub fn validate_regular_file(path: &Path) -> io::Result<bool> {
+    if checked_parent(path, false)?.is_none() {
+        return Ok(false);
+    }
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if is_link_or_reparse(&metadata) => Err(unsafe_path(
+            path,
+            "final entry is a symlink or reparse point",
+        )),
+        Ok(metadata) if metadata.is_file() => Ok(true),
+        Ok(_) => Err(unsafe_path(path, "final entry is not a regular file")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Remove an existing regular manifest after checking every parent component. Missing parents
+/// or a missing final entry are success; this operation never creates directories.
+pub fn remove_if_present(path: &Path) -> io::Result<()> {
+    if checked_parent(path, false)?.is_none() || !validate_regular_file(path)? {
+        return Ok(());
+    }
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+/// Write `doc` to `path`, creating missing parent directories one at a time.
 ///
-/// The write is hardened against a planted path (audit A4):
+/// Before writing, every existing parent component is inspected without
+/// following links. Symlinked or reparse-point parents and non-directory
+/// parents are refused. The final entry must be absent or a regular file;
+/// final symlinks, reparse points, directories, and other special entries are
+/// refused. These checks protect against links planted before the operation,
+/// but do not prevent another process from swapping a checked directory
+/// concurrently.
 ///
-/// * a `path` that is a symlink is refused (`symlink_metadata` does not follow
-///   it), so a manifest cannot be redirected onto some other file;
-/// * the bytes go to a fresh temp file in the **same directory**, opened with
-///   `create_new` (never follows or truncates a pre-existing entry), and the
-///   temp file is then `rename`d over the target, so a reader never sees a
-///   half-written manifest and the target's inode is replaced, not written
-///   through.
+/// The bytes go to a fresh temp file in the **same directory**, opened with
+/// `create_new` (never follows or truncates a pre-existing entry), and the
+/// temp file is then `rename`d over the target, so a reader never sees a
+/// half-written manifest and the target's inode is replaced, not written
+/// through.
 pub fn write(path: &Path, doc: &Json) -> io::Result<()> {
     use std::io::Write as _;
 
-    let parent = match path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => {
-            std::fs::create_dir_all(p)?;
-            p.to_path_buf()
-        }
-        _ => PathBuf::from("."),
-    };
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("refusing to write through symlink {}", path.display()),
-            ));
-        }
-        Ok(meta) if meta.is_dir() => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("{} is a directory", path.display()),
-            ));
-        }
-        Ok(_) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
+    let parent =
+        checked_parent(path, true)?.ok_or_else(|| unsafe_path(path, "parent is absent"))?;
+    let _ = validate_regular_file(path)?;
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
@@ -207,20 +346,6 @@ const MAX_SOURCE_TREE_FILES: usize = 4096;
 const MAX_SOURCE_TREE_ENTRIES: usize = 8192;
 const MAX_SOURCE_TREE_BYTES: u64 = 64 * 1024 * 1024;
 
-fn is_source_symlink(metadata: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt as _;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        metadata.file_type().is_symlink()
-            || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.file_type().is_symlink()
-    }
-}
-
 /// Read every `*.rs` file under `src_dir` as `(relative path, bytes)`, sorted
 /// by path. Paths are relative to `src_dir`, use `/` as separator, and are
 /// valid UTF-8. A symlink anywhere in the tree, an unreadable entry, a
@@ -234,7 +359,7 @@ pub fn read_source_tree(src_dir: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
         io::Error::new(io::ErrorKind::InvalidData, msg)
     }
     let root = std::fs::symlink_metadata(src_dir)?;
-    if is_source_symlink(&root) || !root.is_dir() {
+    if is_link_or_reparse(&root) || !root.is_dir() {
         return Err(bad(format!(
             "{} is not a regular non-symlink source directory",
             src_dir.display()
@@ -273,7 +398,7 @@ pub fn read_source_tree(src_dir: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
             };
             let metadata = std::fs::symlink_metadata(&path)?;
             let ty = metadata.file_type();
-            if is_source_symlink(&metadata) {
+            if is_link_or_reparse(&metadata) {
                 return Err(bad(format!("{} is a symlink", path.display())));
             } else if ty.is_dir() {
                 walk(&path, &rel_name, depth + 1, out, entries_seen, total_bytes)?;
@@ -354,6 +479,141 @@ pub fn source_tree_framing(src_dir: &Path) -> io::Result<Vec<u8>> {
 mod tests {
     use super::*;
 
+    // Resolve only the trusted temp root. Test-specific suffixes are added
+    // afterwards so link attacks in the fixture remain visible to the checker.
+    fn trusted_temp_dir() -> PathBuf {
+        std::env::temp_dir()
+            .canonicalize()
+            .expect("canonical temp directory")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_parent_walk_inspects_complete_drive_and_unc_roots() {
+        let cases: &[(&str, &[&str])] = &[
+            (
+                r"C:\repo\evidence",
+                &[r"C:\", r"C:\repo", r"C:\repo\evidence"],
+            ),
+            (
+                r"\\?\C:\repo\evidence",
+                &[r"\\?\C:\", r"\\?\C:\repo", r"\\?\C:\repo\evidence"],
+            ),
+            (
+                r"\\server\share\repo\evidence",
+                &[
+                    r"\\server\share\",
+                    r"\\server\share\repo",
+                    r"\\server\share\repo\evidence",
+                ],
+            ),
+            (
+                r"\\?\UNC\server\share\repo\evidence",
+                &[
+                    r"\\?\UNC\server\share\",
+                    r"\\?\UNC\server\share\repo",
+                    r"\\?\UNC\server\share\repo\evidence",
+                ],
+            ),
+        ];
+
+        for (path, expected) in cases {
+            let mut actual = Vec::new();
+            walk_parent_paths(Path::new(path), |probe| {
+                actual.push(probe.to_path_buf());
+                Ok(true)
+            })
+            .unwrap();
+            let expected: Vec<_> = expected.iter().map(PathBuf::from).collect();
+            assert_eq!(actual, expected, "parent path {path:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_drive_relative_parent_is_rejected_before_any_metadata_probe() {
+        let mut probes = Vec::new();
+        let error = walk_parent_paths(Path::new(r"C:repo\evidence"), |probe| {
+            probes.push(probe.to_path_buf());
+            Ok(true)
+        })
+        .unwrap_err();
+        assert!(probes.is_empty(), "no incomplete path may be inspected");
+        assert!(error.to_string().contains("drive-relative"), "{error}");
+    }
+
+    const MKLINK_JUNCTION_COMMAND: &str = concat!(
+        "\"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\"",
+        "\""
+    );
+
+    #[test]
+    fn mklink_command_keeps_the_s_command_envelope_and_target_quotes() {
+        let bytes = MKLINK_JUNCTION_COMMAND.as_bytes();
+        assert!(bytes.starts_with(b"\""));
+        assert!(bytes.ends_with(b"\"\""));
+        assert_eq!(
+            &bytes[1..bytes.len() - 1],
+            b"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\""
+        );
+    }
+
+    #[cfg(windows)]
+    fn cmd_path(path: &Path) -> Result<PathBuf, &'static str> {
+        let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
+        let normalized = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{rest}")
+        } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+            let bytes = rest.as_bytes();
+            if bytes.len() >= 3
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && bytes[2] == b'\\'
+            {
+                rest.to_string()
+            } else {
+                return Err("unexpected Windows namespace for cmd");
+            }
+        } else {
+            if text.starts_with(r"\\.\") || text.starts_with(r"\??\") {
+                return Err("unexpected Windows namespace for cmd");
+            }
+            text.to_string()
+        };
+        if normalized.contains('"') || normalized.chars().any(char::is_control) {
+            return Err("cmd path contains a quote or control character");
+        }
+        let bytes = normalized.as_bytes();
+        let drive_rooted = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\';
+        let unc_rooted = normalized.starts_with(r"\\")
+            && !normalized.starts_with(r"\\?\")
+            && !normalized.starts_with(r"\\.\");
+        if !drive_rooted && !unc_rooted {
+            return Err("cmd path is not a drive-rooted or UNC path");
+        }
+        Ok(PathBuf::from(normalized))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_path_strips_only_recognized_verbatim_drive_and_unc_roots() {
+        assert_eq!(
+            cmd_path(Path::new(r"\\?\C:\temp\evidence")).unwrap(),
+            PathBuf::from(r"C:\temp\evidence")
+        );
+        assert_eq!(
+            cmd_path(Path::new(r"\\?\UNC\server\share\evidence")).unwrap(),
+            PathBuf::from(r"\\server\share\evidence")
+        );
+        assert!(cmd_path(Path::new(r"\\.\PhysicalDrive0")).is_err());
+        assert!(cmd_path(Path::new(r"\\?\GLOBALROOT\Device")).is_err());
+        assert!(cmd_path(Path::new(r#"C:\bad"quote"#)).is_err());
+        assert!(cmd_path(Path::new("C:\\bad\npath")).is_err());
+    }
+
     #[test]
     fn render_is_sorted_escaped_and_deterministic() {
         let doc = Json::obj([
@@ -384,7 +644,8 @@ mod tests {
 
     #[test]
     fn write_creates_parent_directories() {
-        let dir = std::env::temp_dir().join(format!("tb-manifest-{}", std::process::id()));
+        let dir = trusted_temp_dir().join(format!("tb-manifest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("nested/m.json");
         write(&path, &Json::obj([("k", Json::Num(1))])).unwrap();
         assert_eq!(
@@ -395,8 +656,62 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_of_a_missing_manifest_never_creates_its_parent() {
+        let dir =
+            trusted_temp_dir().join(format!("tb-manifest-clear-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        remove_if_present(&dir.join("evidence/test-manifest.json")).unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn cleanup_removes_only_a_regular_manifest() {
+        let dir = trusted_temp_dir().join(format!("tb-manifest-clear-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("evidence/test-manifest.json");
+        write(&path, &Json::obj([("k", Json::Num(1))])).unwrap();
+        assert!(validate_regular_file(&path).unwrap());
+        remove_if_present(&path).unwrap();
+        assert!(!path.exists());
+        remove_if_present(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn path_diagnostics_escape_terminal_control_characters() {
+        let dir = trusted_temp_dir().join(format!("tb-manifest-diagnostic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("line\nbreak.json");
+        std::fs::create_dir_all(&path).unwrap();
+        let error = validate_regular_file(&path).unwrap_err().to_string();
+        assert!(error.contains("\\n"), "{error:?}");
+        assert!(
+            !error.contains('\n'),
+            "diagnostic contains a literal newline: {error:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn final_directories_are_not_manifests_and_are_never_removed_or_replaced() {
+        let dir = trusted_temp_dir().join(format!("tb-manifest-final-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("evidence/test-manifest.json");
+        std::fs::create_dir_all(path.join("marker")).unwrap();
+        let marker = path.join("marker/keep.txt");
+        std::fs::write(&marker, "precious").unwrap();
+
+        assert!(write(&path, &Json::obj([])).is_err());
+        assert!(remove_if_present(&path).is_err());
+        assert!(validate_regular_file(&path).is_err());
+        assert_eq!(std::fs::read_to_string(marker).unwrap(), "precious");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn write_replaces_atomically_and_leaves_no_temp_files() {
-        let dir = std::env::temp_dir().join(format!("tb-manifest-atomic-{}", std::process::id()));
+        let dir = trusted_temp_dir().join(format!("tb-manifest-atomic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("m.json");
         write(&path, &Json::obj([("k", Json::Num(1))])).unwrap();
@@ -420,7 +735,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn write_refuses_a_symlink_target_and_never_touches_what_it_points_at() {
-        let dir = std::env::temp_dir().join(format!("tb-manifest-symlink-{}", std::process::id()));
+        let dir = trusted_temp_dir().join(format!("tb-manifest-symlink-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let victim = dir.join("victim.txt");
@@ -429,6 +744,8 @@ mod tests {
         std::os::unix::fs::symlink(&victim, &link).unwrap();
         let err = write(&link, &Json::obj([("k", Json::Num(1))])).unwrap_err();
         assert!(err.to_string().contains("symlink"), "{err}");
+        assert!(remove_if_present(&link).is_err());
+        assert!(validate_regular_file(&link).is_err());
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "precious");
         // A dangling symlink is refused as well (it would create its target).
         let dangling = dir.join("d.json");
@@ -438,9 +755,97 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn nested_symlink_parents_are_refused_by_write_remove_and_read_validation() {
+        let dir =
+            trusted_temp_dir().join(format!("tb-manifest-parent-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let outside = dir.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        let victim = outside.join("test-manifest.json");
+        std::fs::write(&victim, "precious").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("evidence")).unwrap();
+        let path = dir.join("evidence/test-manifest.json");
+
+        assert!(write(&path, &Json::obj([("k", Json::Num(2))])).is_err());
+        assert!(remove_if_present(&path).is_err());
+        assert!(validate_regular_file(&path).is_err());
+        assert_eq!(std::fs::read_to_string(victim).unwrap(), "precious");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_parent_links_are_refused_without_creating_their_target() {
+        let dir = trusted_temp_dir().join(format!("tb-manifest-dangling-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let nowhere = dir.join("nowhere");
+        std::os::unix::fs::symlink(&nowhere, dir.join("evidence")).unwrap();
+        let path = dir.join("evidence/test-manifest.json");
+        assert!(write(&path, &Json::obj([])).is_err());
+        assert!(remove_if_present(&path).is_err());
+        assert!(validate_regular_file(&path).is_err());
+        assert!(!nowhere.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_junction_parent_is_refused_by_write_remove_and_read_validation() {
+        use std::process::Command;
+
+        let dir = trusted_temp_dir().join(format!(
+            "tb manifest & ! %VOS_JUNCTION_LINK% junction-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let outside = dir.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let victim = outside.join("test-manifest.json");
+        std::fs::write(&victim, "precious").unwrap();
+        let junction = dir.join("evidence");
+        use std::os::windows::process::CommandExt as _;
+        let link = cmd_path(&junction).unwrap();
+        let target = cmd_path(&outside).unwrap();
+        let output = Command::new("cmd")
+            .args(["/D", "/V:OFF", "/S", "/C"])
+            .env("VOS_JUNCTION_LINK", link.as_os_str())
+            .env("VOS_JUNCTION_TARGET", target.as_os_str())
+            .raw_arg(MKLINK_JUNCTION_COMMAND)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "mklink /J failed for {:?} -> {:?}: status={:?}, stdout={}, stderr={}",
+            link,
+            target,
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let junction_metadata = std::fs::symlink_metadata(&junction).unwrap();
+        assert!(
+            is_link_or_reparse(&junction_metadata),
+            "mklink did not create a reparse-point parent: {:?}",
+            junction_metadata
+        );
+        let path = junction.join("test-manifest.json");
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "precious");
+        assert!(write(&path, &Json::obj([("k", Json::Num(2))])).is_err());
+        assert!(remove_if_present(&path).is_err());
+        assert!(validate_regular_file(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "precious");
+        std::fs::remove_dir(&junction).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn write_never_reuses_a_preexisting_temp_name() {
-        let dir = std::env::temp_dir().join(format!("tb-manifest-tmp-{}", std::process::id()));
+        let dir = trusted_temp_dir().join(format!("tb-manifest-tmp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // Pre-plant the first temp name an attacker could predict.

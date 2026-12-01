@@ -186,6 +186,20 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
                 with self.assertRaises(toolchain.ContractError):
                     toolchain.validate_generic_ci_workflow_text(self.manifest, workflow)
 
+    def test_rejects_ci_yml_dropping_its_windows_probe_regression(self) -> None:
+        command = toolchain.GENERIC_CI_WINDOWS_PROBE_TEST_COMMAND
+        cases = (
+            self.workflow.replace(f"          {command}\n", "", 1),
+            self.workflow.replace(
+                f"          {command}\n", f"          # {command}\n", 1
+            ),
+        )
+        for index, workflow in enumerate(cases):
+            with self.subTest(case=index):
+                self.assertNotEqual(workflow, self.workflow, "mutation must apply")
+                with self.assertRaises(toolchain.ContractError):
+                    toolchain.validate_generic_ci_workflow_text(self.manifest, workflow)
+
     def test_rejects_mutable_or_weakened_bootstrap_identity(self) -> None:
         cases = (
             self.mutate_last(
@@ -290,8 +304,8 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
                 "          $BT \\\n            -root . \\\n            -jobs=1 \\",
             ),
             self.mutate(
-                "          PLAN_FLAG=\"\"\n",
-                "          job_flags=(-jobs 1)\n          PLAN_FLAG=\"\"\n",
+                "          PLAN_FLAG=()\n",
+                "          job_flags=(-jobs 1)\n          PLAN_FLAG=()\n",
             ),
             # And both must still invoke the build tool at all.
             self.mutate("          $BT -root . -plan-file", "          ./other -root . -plan-file"),

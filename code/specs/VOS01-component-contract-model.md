@@ -175,7 +175,7 @@ item can name them. VOS02 names the tool.
 | SH6 | The only loop is `for i in 0..K`, `K` a literal or a `const` path; no `while`, `loop` or iterator adaptors | the bound must be a configuration constant (rule 7); the one loop form of the VER25a subset | NEW(VOS-owned) |
 | SH7 | No `/`, `%`, `/=`, `%=`, `div_*`, `rem_*`, `checked_div`, `checked_rem` | RV32I has no divide, so it is a library routine of data-dependent length, and divide-by-zero is a trap path (VER13 section 4.3 picks the base ISA for this reason); use shifts and masks | NEW(VOS-owned); `clippy::integer_division` as a second line |
 | SH8 | No path to a panic: no `unwrap`, `expect`, `panic!`, `unreachable!`, `assert!`, `debug_assert!` (a `const _: () = assert!(..)` item is compile time and allowed); indexing only by a `for` variable over `0..K` where `K` is the array's own length, else `get` | a panic is the uncontracted exit of law 2; `debug_assert!` differs between the debug host build and the release image | NEW(VOS-owned); `clippy::unwrap_used`, `expect_used`, `panic`, `indexing_slicing` |
-| SH9 | Overflowing arithmetic uses `wrapping_*`, `checked_*` or `saturating_*`, never bare `+ - *`. Every non-literal shift amount of `<<` or `>>` uses `wrapping_shl/shr` or `checked_shl/shr`, or is provably below the bit width (a literal, or guarded as in the `-any` listing's `c < N` plus a `const` assert that `N` fits the type) | debug overflow panics and release wraps: two builds, two functions | `clippy::arithmetic_side_effects` denied (**today** as a lint; the CI wiring is NEW(VOS-owned)) |
+| SH9 | Overflowing arithmetic uses `wrapping_*`, `checked_*` or `saturating_*`, never bare `+ - *`. Every shift amount of `<<` or `>>` must be a whole integer literal; otherwise use `wrapping_shl/shr` or `checked_shl/shr`. A lexical guard cannot establish that a variable shift is below the bit width (VOS-D032) | debug overflow panics and release wraps: two builds, two functions | `clippy::arithmetic_side_effects` is denied by a direct root lint attribute required by `check-component` CC13 and enforced by the build tool's Clippy gate |
 | SH10 | Fixed-width types only (section 1.3) | host and image compute one function | NEW(VOS-owned) |
 | SH11 | No `f32`, `f64` | no float unit on RV32I; rounding and formatting differ by host | NEW(VOS-owned) |
 | SH12 | Dependencies (normal, build and target-specific) are `core` and the interface's own contract crate; dev-dependencies are a **closed allowlist** (the generated harness's `coding_adventures_sha256` and `coding_adventures_test_bootstrap`, and contract crates), not ignored (VOS03 SH12). Warrant-tooling tests of a contract therefore live in a sibling class H crate (VOS03 section 1). A third-party dependency is an error, not the `WARN` of VER08a section 3.6 | VER08a does not analyse dependencies, so the footprint would not cover them (VER23a section 3.2) | NEW(VOS-owned) policy over **today's** report |
@@ -735,6 +735,53 @@ timing and the image-level footprint wait on `RV32SYM`**; until then they are
 declared, measured at `example`, or withheld, the honest reading of VOS00 section
 11's "X2 near, X3 later". **Progress stays with the policy tier**: no system-level
 liveness theorem reaches any bar over `-any`.
+
+### 4.1 One reduced X1 instance and a separate shipped X2 run (VOS-D068)
+
+`contract.vos` continues to describe one reduced X1 instance. Its X1 claims bind
+the complete reduced configuration domain required by the interface, and its
+largest per-claim binder product stays within the applicable budget. The current
+generator emits one document for that instance; a configuration binder does not
+turn it into evidence at a different table shape.
+
+X2 for one implementation is a separate, future lane: an exhaustive X1 document,
+plus host property and fuzz suites at the shipped shape, plus a per-trap
+refinement monitor for the shipped image. All three are required. The host suites
+invoke the actual production operations, record replayable property and fuzz
+parameters, and check them against reference semantics instantiated from the same
+contract at that shape. X1 randomized tests at a reduced shape do not
+automatically become shipped-shape evidence. Even if a profile later chooses the
+same numeric size, the distinct shipped host suite, join and image-monitor gates
+still apply. The host run and image monitor must refer to the same shipped shape
+and boot configuration.
+
+The two lanes are joined only when they identify the same production package,
+operation source and relevant dependency inputs at one common source revision.
+Each run records its concrete instance or slot and effective owner, source/build
+identity, shape, contract and obligation digests, implementation kind, evidence
+kind and label, harness and model identity, and result artifact. The reduced lane
+records its complete specification, bindings, harness, and exhaustive counts.
+The shipped host lane records the observed production shape, shipped parameters,
+host toolchain and features, replayable property/fuzz parameters and counts; the
+image lane records the profile lock, boot configuration, image digest, monitor
+build and monitor results. Host and target toolchains and features are recorded
+separately. A mismatch, missing run, skipped run, stale source, wrong
+instance/slot/owner, different shape or configuration, harness/model mismatch,
+or image mismatch fails closed; the report prints the two shape-specific results
+separately. Negative controls must demonstrate rejection of stale source, wrong
+shape/configuration/slot, mismatched model or harness, and wrong image; missing
+or skipped legs are also rejected. A source change that widens or refactors the
+implementation requires rerunning X1 at the same new common revision; an older
+reduced proof is not joined to newer shipped evidence.
+
+This is a generic future strategy, not a claim that Rust generics, two generated
+documents, the host lane, the image join or the monitor already support it.
+VOS02 section 10.1 describes today's single-document and single-config checks;
+VOS-D071 owns instance pins and the read-only profile join, VOS-027 owns the
+per-trap monitor, and VOS-035 / VOS22 own the recorded image build. Until those
+gates and a shipped shape exist, a component may report its reduced X1 result
+only. A semantic or signature change still requires a contract decision and new
+evidence.
 
 ---
 
