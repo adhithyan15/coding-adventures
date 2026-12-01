@@ -1738,6 +1738,14 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertEqual(call_order[-1], ("close", 1222))
         kernel.CloseHandle.assert_called_once_with(1222)
 
+        for saved_error, expected in ((-1, "4294967295"), (True, "unavailable"), (1 << 32, "unavailable")):
+            with self.subTest(saved_error=saved_error):
+                with mock.patch.object(
+                    d174.ctypes, "get_last_error", return_value=saved_error, create=True
+                ):
+                    report, _call_order, _kernel = self.member_image_report(query_image)
+                self.assertIn(f"image_error={expected}", report)
+
     def test_member_image_success_never_reads_stale_last_error(self):
         def query_image(_handle, _flags, buffer, length):
             value = "C:\\trusted\\worker.exe"
@@ -1787,6 +1795,32 @@ class WindowsJobCompletion(unittest.TestCase):
         report, _calls, _kernel = self.member_image_report(query_image)
         self.assertIn("image_status=inspection_error image=unavailable", report)
         self.assertNotIn("private image query details", report)
+
+    def test_member_image_finishing_at_deadline_is_omitted_without_state_query(self):
+        original_monotonic = d174.time.monotonic
+        start = original_monotonic()
+        deadline = start + 10
+        clock = {"late": False}
+
+        def monotonic():
+            return deadline if clock["late"] else start
+
+        def query_image(_handle, _flags, buffer, length):
+            value = "C:\\private\\late.exe"
+            for index, char in enumerate(value):
+                buffer[index] = char
+            buffer[len(value)] = "\0"
+            ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32)).contents.value = len(value)
+            clock["late"] = True
+            return 1
+
+        with mock.patch.object(d174.time, "monotonic", side_effect=monotonic):
+            report, calls, kernel = self.member_image_report(query_image)
+        self.assertIn("image=unavailable image_status=omitted_deadline", report)
+        self.assertNotIn("late.exe", report)
+        self.assertNotIn("state", [call[0] for call in calls])
+        kernel.WaitForSingleObject.assert_not_called()
+        kernel.CloseHandle.assert_called_once_with(1222)
 
     def test_member_snapshot_is_fixed_cap_and_reports_truncation(self):
         class ProcessIds(ctypes.Structure):

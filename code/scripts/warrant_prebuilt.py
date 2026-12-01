@@ -2617,13 +2617,23 @@ def _job_process_diagnostic(job: Any, *, root_pid: int | None, deadline: float) 
                         if (
                             isinstance(saved_error, int)
                             and not isinstance(saved_error, bool)
-                            and 0 <= saved_error <= 0xFFFFFFFF
+                            and -(1 << 31) <= saved_error <= 0xFFFFFFFF
                         ):
-                            image_error_code = saved_error
+                            image_error_code = saved_error & 0xFFFFFFFF
                     except Exception:  # noqa: BLE001 - error detail is optional.
                         image_error_code = None
             except Exception:  # noqa: BLE001 - omit identity on any query error.
                 image_status = "inspection_error"
+
+            if time.monotonic() >= deadline:
+                basename_state = "unavailable"
+                image_status = "omitted_deadline"
+                image_error_code = None
+                members.append(
+                    f"pid={pid} member={member_state} image={basename_state} "
+                    "image_status=omitted_deadline state=unavailable"
+                )
+                continue
 
             image_fields = f"image_status={image_status} image={basename_state}"
             if image_status == "query_failed":
