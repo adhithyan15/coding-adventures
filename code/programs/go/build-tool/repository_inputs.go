@@ -799,6 +799,14 @@ var historicalWebGoInputPaths = []string{
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	{
+		name:     "unknown/products",
+		language: "unknown",
+		inputs:   "the docs sources, statistics, manifests and CLI spec files its render stage reads",
+		matches:  isProductsDocsInput,
+		paths:    productsDocsPaths,
+		globs:    productsDocsGlobs,
+	},
 	// BVM09: the protocol integration test reads the canonical vectors, and the
 	// package BUILD checks the independent standard-library reference oracle.
 	{

@@ -129,3 +129,48 @@ th[scope="row"] { font-weight: 600; }
 .wayback h3 + .cards { margin-top: 0.5rem; }
 .names { margin: 0 0 1rem; color: var(--muted); }
 .wayback-link { margin: 0 0 1.5rem; }
+/* Documentation sites (PF-021): sidebar, page, "On this page", pager, code and tables.
+ * One column up to 56rem (the sidebar sits above the page), two columns beyond. */
+.docs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-top: 1rem; }
+@media (min-width: 56rem) {
+  .docs { grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; }
+  .docs-nav { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto; }
+}
+.docs-nav { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 0.75rem 1rem; }
+.docs-nav-title { margin: 0 0 0.5rem; font-weight: 800; }
+.docs-nav ol { list-style: none; margin: 0; padding: 0; }
+.docs-nav li a, .doc-toc li a, .plain li a { display: inline-block; padding: 0.2rem 0; }
+.docs-nav a[aria-current="page"] { color: var(--fg); font-weight: 800; text-decoration: none; border-left: 4px solid var(--accent); padding-left: 0.5rem; margin-left: -0.75rem; }
+.doc { min-width: 0; padding-bottom: 2rem; }
+.doc h1 { margin-top: 0; }
+.doc-body h2 { margin-top: 2rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+.doc-body h3 { margin-top: 1.5rem; font-size: 1.2rem; }
+.doc-body h4, .doc-body h5, .doc-body h6 { margin: 1.25rem 0 0.35rem; }
+.doc-body p, .doc-body li { max-width: 46rem; overflow-wrap: anywhere; }
+.anchor { margin-left: 0.4rem; font-weight: 400; text-decoration: none; color: var(--muted); display: inline-block; min-width: 1.5rem; min-height: 1.5rem; text-align: center; }
+.doc-toc { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 1rem; margin: 1rem 0; background: var(--card); }
+.doc-toc-title { margin: 0; font-weight: 800; }
+.doc-toc ol { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.doc-toc .toc-3 { padding-left: 1.25rem; }
+.code { margin: 1rem 0; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.code figcaption { margin: 0; padding: 0.15rem 0.75rem; border-bottom: 1px solid var(--line); color: var(--muted); font: 700 0.75rem/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-transform: uppercase; letter-spacing: 0.06em; }
+.code pre { border: 0; border-radius: 0 0 6px 6px; }
+.table-scroll { overflow-x: auto; margin: 1rem 0; }
+.table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+thead th { background: var(--card); }
+.doc-body blockquote { margin: 1rem 0; padding: 0.25rem 1rem; border-left: 4px solid var(--line); color: var(--muted); }
+.doc-source { margin-top: 1.5rem; padding-top: 0.75rem; border-top: 1px dashed var(--line); color: var(--muted); font-size: 0.9rem; }
+.pager { display: grid; gap: 0.75rem; margin-top: 2rem; }
+@media (min-width: 40rem) { .pager { grid-template-columns: 1fr 1fr; } .pager .next { text-align: right; grid-column: 2; } }
+.pager a { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; background: var(--card); text-decoration: none; font-weight: 700; }
+.pager .muted { display: block; font-weight: 400; font-size: 0.85rem; }
+.doc-index { list-style: none; padding: 0; margin: 1.5rem 0; display: grid; gap: 1rem; }
+.doc-index li { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; background: var(--card); }
+.doc-index h2 { font-size: 1.2rem; margin: 0 0 0.25rem; }
+.doc-index p { margin: 0.25rem 0; }
+.plain { list-style: none; padding: 0; }
+.spec-list summary { cursor: pointer; font-weight: 700; padding: 0.4rem 0; }
+.specs { overflow-wrap: anywhere; line-height: 2; }
+.specs a { margin-right: 0.5rem; }

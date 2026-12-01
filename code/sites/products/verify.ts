@@ -16,7 +16,9 @@
  *   7. every prose page (`data/pages/*.page`) has its route, and its text
  *      passes the same privacy deny-list;
  *   8. the wayback collection (`data/wayback.collection`) has its route, and
- *      every card passes the claims lint (paths exist, `Live` is backed).
+ *      every card passes the claims lint (paths exist, `Live` is backed);
+ *   9. the documentation sites (`docs` lists) have their routes, and the link
+ *      checker finds every internal href and fragment of every page resolvable.
  */
 
 import { createHash } from "node:crypto";
@@ -28,6 +30,8 @@ import { lintProduct, lintText, lintWayback, loadWordlist } from "./claims.ts";
 import { pageStrings, parsePageModel } from "./page-model.ts";
 import { activityStrings, loadActivity } from "./activity.ts";
 import { parseProductModel } from "./model.ts";
+import { docsRoutes } from "./render-docs.ts";
+import { checkLinks, productsLinkOptions } from "./link-check.ts";
 import { WAYBACK_ROUTE, parseWaybackCollection, waybackEntries } from "./wayback-model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -50,12 +54,16 @@ const pages = await Promise.all(pageDataFiles.map(async name =>
 
 const wayback = parseWaybackCollection(JSON.parse(await readFile(resolve(here, "data/wayback.collection"), "utf8")));
 
+const productModels = await Promise.all(dataFiles.map(async name =>
+  parseProductModel(JSON.parse(await readFile(resolve(here, "data", name), "utf8")), name)));
+
 const pageRoutes = [
   "/products/index.html",
   `/${WAYBACK_ROUTE}/index.html`,
   ...wayback.sections.filter(section => section.subpage !== null).map(section => `/${WAYBACK_ROUTE}/${section.subpage}/index.html`),
   ...slugs.map(slug => `/products/${slug}/index.html`),
   ...pages.map(page => `/${page.route}/index.html`),
+  ...docsRoutes(productModels),
 ].sort();
 const expectedRoutes = [...pageRoutes, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE].sort();
 const actualRoutes = site.manifest.routes.map(route => route.pattern).sort();
@@ -115,8 +123,12 @@ for (const [index, page] of pages.entries()) {
 problems.push(...lintText(activityStrings(loadActivity(resolve(repoRoot, "code/sites/data"))), "activity feed", wordlist));
 if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
 
+// PF-021: every internal link of every page resolves to an emitted file and anchor.
+const links = checkLinks(dist, productsLinkOptions(here));
+if (links.problems.length > 0) throw new Error(`Link check failed:\n${links.problems.join("\n")}`);
+
 await rm(reportPath);
-console.log(`products verification: catalog + ${slugs.length} product pages + ${pages.length} prose pages (${pages.map(page => page.route).join(", ")}) + wayback collection (${waybackEntries(wayback).length} entries) + build report (${slugs.join(", ")})`);
+console.log(`products verification: ${links.pages} pages, ${links.internal} internal links resolved (${links.otherSite} to other sites, ${links.external} external not fetched), catalog + ${slugs.length} product pages + ${pages.length} prose pages (${pages.map(page => page.route).join(", ")}) + wayback collection (${waybackEntries(wayback).length} entries) + build report (${slugs.join(", ")})`);
 
 interface BuildReport {
   readonly schemaVersion: number;

@@ -9,6 +9,8 @@ but is multi-route.
 |---|---|
 | `/coding-adventures/products/` | Catalog, grouped by the seven product lines |
 | `/coding-adventures/products/<slug>/` | One page per `data/<slug>.product` |
+| `/coding-adventures/products/<slug>/docs/` | Docs index for a product with a `docs` list (PF-021) |
+| `/coding-adventures/products/<slug>/docs/<page>/` | One docs page per `docs` entry |
 
 Seed pages: `build-tool`, `kiln`, `lattice`.
 
@@ -63,10 +65,66 @@ Follow-up: once PF-002 (`code/scripts/portfolio_claims_lint.py`) and this site
 both merge, make `verify.ts` call the Python lint so there is one source of
 truth, then delete `claims.ts`.
 
-Catalog status/evidence filters, the generated stats strip, Lighthouse gating in
-the blog's web-quality target list (that harness mounts a single site root and
-needs a products mount, so it is a follow-up), and the post-deploy route check
-(PF-011).
+Catalog status/evidence filters, the generated stats strip and the post-deploy
+route check (PF-011). Lighthouse gating is done: `npm run quality:products` in
+`code/sites/blog` audits the catalog, a product page, the wayback pages, the
+prose pages and two docs pages (`products-quality-targets.ts`).
+
+## Documentation sites: `docs` in a product record (PF-021)
+
+A product may carry an optional `docs` list. The PF01 data-format document is not
+on this branch, so this is the field's definition until it is added there (the
+Python claims lint, `code/scripts/portfolio_claims_lint.py`, already accepts it as
+the only optional key). Each entry:
+
+```json
+{ "slug": "spec-format", "title": "Spec format reference (v1)",
+  "description": "optional one line for the docs index and the meta description",
+  "source": "code/specs/cli-builder-spec.md",
+  "sections": ["## 2. Specification Format", "## 3. Type System"] }
+```
+
+`source` is one of
+
+- a repository `.md` path. `sections` (optional) lists the headings to keep, each
+  written as a Markdown heading line and matched on the heading's plain text
+  (`## 10. Per-Page Collection (usedStyle)`: code-span backticks are not part of
+  the match). A heading brings everything under it up to the next heading of the
+  same or a higher level. Without `sections` the whole file is rendered minus its
+  `#` title. A heading that does not exist stops the build, so a renamed spec
+  heading is noticed rather than silently dropped.
+- a list of parts `{ "path", "heading"?, "sections"? }`, rendered one after the
+  other on one page; `heading` becomes that part's `h2` and prefixes its inner
+  anchors (`go-usage`).
+- `{ "generated": "<id>" }`: a page computed from the repository by a generator in
+  `docs-generators.ts` (`cli-builder-usage`, `forme-built-with`). Generators read
+  the repository through `RepoIo` (`git ls-files`, `git grep`), so their unit tests
+  run against a fixture repository.
+
+What a docs page has: a persistent sidebar of the product's pages
+(`aria-current="page"` on the current one), previous/next links, an "On this page"
+list built from the page's own `h2`/`h3`, a `#id` permalink on every heading (ids
+are GitHub-style slugs, de-duplicated with `-1`, `-2`, and stable when other parts
+are added), code blocks in a `<figure>` whose caption is the fence's language
+(`text` when none), tables in a keyboard-scrollable wrapper, and a source line per
+part naming the file with a link to the full text on GitHub. Links in the Markdown
+are rewritten: `http(s)` and `mailto` stay; a repository-relative link becomes
+`https://github.com/.../blob|tree/main/<path>`; a link to a file that another docs
+page renders (and whose `#anchor`, if any, exists there) becomes an internal link;
+anything that escapes the repository or uses another scheme loses its link and
+keeps its text. Raw HTML in the Markdown is dropped and images become their alt
+text, so a docs page can never load anything remote or run anything. No JavaScript;
+the layout is one column up to 56rem.
+
+The Markdown goes through `@coding-adventures/forme-parse-markdown`, the stage the
+blog uses, called directly (`docs-markdown.ts parseSource`) rather than scheduled
+by the orchestrator: `forme-source-fs` takes a root and an extension glob, not an
+explicit file list, and the files a docs entry names live outside `data/`. The
+consequence is recorded in the stress-test notes below.
+
+Add a docs page: add an entry to the product's `docs` list (and, if it is a new
+file, nothing else: the build refuses a path that is not tracked). Add a docs site
+to another product: add a `docs` list to its `.product` file.
 
 ## Adding a product page
 

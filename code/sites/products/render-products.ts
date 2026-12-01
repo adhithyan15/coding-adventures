@@ -39,13 +39,15 @@ import { defineStage } from "@coding-adventures/forme-stage";
 import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
 import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
 import { parsePageModel, type PageModel } from "./page-model.ts";
-import { WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
+import { WAYBACK_ROUTE, WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
 import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
 import { pageDescription, plain, renderPage } from "./render-pages.ts";
 import { readLessons, repoLessonIo } from "./lessons.ts";
 import { loadStats } from "./stats.ts";
 import { NO_ACTIVITY, loadActivity, type ActivityContext } from "./activity.ts";
 import { renderRecentActivity } from "./render-activity.ts";
+import { gitRepoIo } from "./docs-generators.ts";
+import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 
 export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
@@ -60,6 +62,12 @@ interface RenderProductsConfig {
   readonly statsDir: string;
   /** Repository root, where `git ls-files lessons.d` is asked. */
   readonly repoRoot: string;
+  /**
+   * Digest of the repository state the stage reads (repo-state.ts).  The stage
+   * does not use the value; it is part of the configuration so that Forme's
+   * cache sees a change when a docs source, manifest or spec changes.
+   */
+  readonly repoStateDigest?: string;
 }
 
 const renderProducts = defineStage({
@@ -79,6 +87,7 @@ const renderProducts = defineStage({
       waybackPath: { type: "string" },
       statsDir: { type: "string" },
       repoRoot: { type: "string" },
+      repoStateDigest: { type: "string" },
     },
   },
   async *run(rawInput, rawConfig, ctx) {
@@ -114,6 +123,19 @@ const renderProducts = defineStage({
         throw new Error(`site-products-render: wayback entry ${entry.id} links product ${entry.product}, which has no page`);
       }
     }
+    // Documentation sites (PF-021): products with a `docs` list.  The "Built with
+    // Forme" generator needs to know every route this site publishes, so the
+    // inventory is assembled from the models before any docs page is rendered.
+    const pagesList = await loadPages(config.pagesDir);
+    const waybackRoutes = [`/${WAYBACK_ROUTE}/index.html`, ...wayback.sections.flatMap(section => section.subpage === null ? [] : [`/${WAYBACK_ROUTE}/${section.subpage}/index.html`])];
+    const inventory = {
+      routes: [
+        "/products/index.html", ...nodes.map(node => node.route!), ...waybackRoutes,
+        ...pagesList.map(page => `/${page.route}/index.html`), ...docsRoutes(models), REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE,
+      ].sort(),
+      docs: docsInventory(models),
+    };
+
     // The prose pages.  They read generated inputs (stats JSON, the lessons
     // that git tracks), so the build is a pure function of the repository.
     const { stats, ci } = loadStats(config.statsDir);
@@ -178,8 +200,25 @@ const renderProducts = defineStage({
       } satisfies RenderedPage as never;
     }
 
+    // The documentation sites.
+    const docsPages = models.some(model => model.docs.length > 0)
+      ? renderDocs(models, gitRepoIo(resolve(config.repoRoot)), inventory, css)
+      : [];
+    for (const docs of docsPages) {
+      published.push(describeOutput(docs.route, docs.html));
+      yield {
+        route: docs.route,
+        html: docs.html,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(docs.title, docs.description, docs.canonicalUrl),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
     // The prose pages (inputs were loaded above).
-    for (const page of await loadPages(config.pagesDir)) {
+    for (const page of pagesList) {
       const pageHtml = renderPage(page, { css, stats, ci, lessons, activity });
       published.push(describeOutput(`/${page.route}/index.html`, pageHtml));
       yield {
@@ -337,7 +376,8 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     <header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
     <h1>${html(model.name)}</h1>
     <p class="lede">${html(model.pitch)}</p>
-    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></header>
+    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>${model.docs.length === 0 ? "" : `
+    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>
     ${sections.join("\n    ")}
     </article>
   </main>`;

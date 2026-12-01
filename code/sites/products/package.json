@@ -13,23 +13,27 @@
     "build:clean": "npm run bootstrap && npm run clean && npm run build",
     "clean": "forme clean",
     "dev": "forme watch",
-    "test": "vitest run products.test.ts pages.test.ts wayback.test.ts activity.test.ts product-build.test.ts route-preservation.test.ts",
+    "test": "vitest run products.test.ts pages.test.ts wayback.test.ts activity.test.ts docs.test.ts docs-entries.test.ts link-check.test.ts product-build.test.ts route-preservation.test.ts",
     "deploy:check-plan": "tsx route-preservation.ts dry-run"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {
     "@coding-adventures/document-ast": "file:../../packages/typescript/document-ast",
+    "@coding-adventures/document-ast-to-html": "file:../../packages/typescript/document-ast-to-html",
+    "@coding-adventures/forme-doc-heading-anchors": "file:../../packages/typescript/forme-doc-heading-anchors",
     "@coding-adventures/forme-emit-site-fs": "file:../../packages/typescript/forme-emit-site-fs",
     "@coding-adventures/forme-identity": "file:../../packages/typescript/forme-identity",
     "@coding-adventures/forme-load-assets-fs": "file:../../packages/typescript/forme-load-assets-fs",
     "@coding-adventures/forme-orchestrator": "file:../../packages/typescript/forme-orchestrator",
+    "@coding-adventures/forme-parse-markdown": "file:../../packages/typescript/forme-parse-markdown",
     "@coding-adventures/forme-pipeline-config": "file:../../packages/typescript/forme-pipeline-config",
     "@coding-adventures/forme-resolve-asset-refs-fs": "file:../../packages/typescript/forme-resolve-asset-refs-fs",
     "@coding-adventures/forme-router": "file:../../packages/typescript/forme-router",
     "@coding-adventures/forme-source-fs": "file:../../packages/typescript/forme-source-fs",
     "@coding-adventures/forme-stage": "file:../../packages/typescript/forme-stage",
-    "@coding-adventures/forme-types": "file:../../packages/typescript/forme-types"
+    "@coding-adventures/forme-types": "file:../../packages/typescript/forme-types",
+    "@coding-adventures/gfm-parser": "file:../../packages/typescript/gfm-parser"
   },
   "devDependencies": {
     "@coding-adventures/forme-cli": "file:../../packages/typescript/forme-cli",

@@ -6,6 +6,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import { checkLinks, productsLinkOptions } from "./link-check.ts";
+import { parseProductModel } from "./model.ts";
+import { docsRoutes } from "./render-docs.ts";
 
 const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,15 +24,21 @@ describe("reproducible build", () => {
     const pageRoutes = (await readdir(resolve(here, "data/pages")))
       .filter(name => name.endsWith(".page"))
       .map(name => JSON.parse(readFileSync(resolve(here, "data/pages", name), "utf8")).route as string);
+    const models = slugs.map(slug => parseProductModel(JSON.parse(readFileSync(resolve(here, "data", `${slug}.product`), "utf8"))));
     expect(Object.keys(first).sort()).toEqual(
       [
         "products/index.html", "products/build-report.json", "products/build-report/index.html", "products/wayback/index.html", "products/wayback/gate-level/index.html",
         ...slugs.map(slug => `products/${slug}/index.html`),
         ...pageRoutes.map(route => `${route}/index.html`),
+        ...docsRoutes(models).map(route => route.slice(1)),
       ].sort(),
     );
     expect(second).toEqual(first);
-  }, 60_000);
+    // PF-021: the second build is on disk; every internal link of every page resolves.
+    const links = checkLinks(resolve(here, "dist"), productsLinkOptions(here));
+    expect(links.problems).toEqual([]);
+    expect(links.pages).toBeGreaterThan(40);
+  }, 120_000);
 });
 
 async function cleanBuild(): Promise<Record<string, string>> {
