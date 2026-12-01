@@ -10,6 +10,7 @@ set -euo pipefail
 (cd ../../../packages/typescript/unix-history-simulator && npm ci --quiet)
 # The board machine uses CPU/RISC-V packages; the live staged view adds Core and its adapter.
 (cd ../../../packages/typescript/transistors && npm ci --quiet)
+(cd ../../../packages/typescript/test-bootstrap && npm ci --quiet && npm run build)
 (cd ../../../packages/typescript/clock && npm ci --quiet)
 (cd ../../../packages/typescript/cpu-pipeline && npm ci --quiet)
 (cd ../../../packages/typescript/directed-graph && npm ci --quiet)

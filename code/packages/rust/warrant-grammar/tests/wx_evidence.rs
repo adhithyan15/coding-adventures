@@ -140,7 +140,10 @@ fn the_full_generated_suite_passes_and_every_fault_is_caught() {
     assert_eq!(faults.len(), 16, "{faults:?}");
 
     // The manifest of that very run records the v1 additions.
-    let out = std::env::temp_dir().join(format!("wx_manifest_{}.json", std::process::id()));
+    let out = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
+        .join(format!("wx_manifest_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
     harness::write_manifest_for(&outcomes);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
@@ -786,7 +789,11 @@ fn a_three_percent_refinement_over_a_byte_no_longer_starves_the_property_suite()
         Fault::None,
     );
     assert!(matches!(verdict, Verdict::Pass), "{verdict:?}");
-    assert_eq!(stats.cases, harness::PROPERTY_CASES, "every case was admitted");
+    assert_eq!(
+        stats.cases,
+        harness::PROPERTY_CASES,
+        "every case was admitted"
+    );
     assert!(stats.discarded > 0, "the rejection loop did run first");
     // Uniform over the admissible set: all 8 values are reached.
     assert_eq!(SEEN_LOW.load(Ordering::SeqCst), 0xFF);
@@ -854,19 +861,40 @@ fn a_refinement_above_the_floor_on_a_wide_domain_passes() {
 #[test]
 fn the_acceptance_floor_is_one_in_eight_of_the_probe() {
     assert_eq!((harness::PROBE, harness::FLOOR_DEN), (2048, 8));
-    assert!(harness::floor_verdict(256, 2048).is_ok(), "exactly 1/8 is admitted");
+    assert!(
+        harness::floor_verdict(256, 2048).is_ok(),
+        "exactly 1/8 is admitted"
+    );
     assert!(harness::floor_verdict(2048, 2048).is_ok());
     let m = harness::floor_verdict(255, 2048).unwrap_err();
-    assert!(m.contains("refinement acceptance 255/2048 is below the floor 1/8"), "{m}");
+    assert!(
+        m.contains("refinement acceptance 255/2048 is below the floor 1/8"),
+        "{m}"
+    );
     assert!(harness::floor_verdict(0, 2048).is_err());
 }
 
 #[test]
 fn only_binders_whose_draw_support_is_their_domain_are_rescued() {
-    for t in [Ty::Bool, Ty::Nat, Ty::Fx(F::U8), Ty::Fx(F::I8), Ty::Fx(F::U16), Ty::Fx(F::I16)] {
+    for t in [
+        Ty::Bool,
+        Ty::Nat,
+        Ty::Fx(F::U8),
+        Ty::Fx(F::I8),
+        Ty::Fx(F::U16),
+        Ty::Fx(F::I16),
+    ] {
         assert!(harness::exact(t), "{t:?}");
     }
-    for t in [Ty::Fx(F::U32), Ty::Fx(F::I64), Ty::Fx(F::U64), Ty::Bytes, Ty::BytesN(4), Ty::NatCount, Ty::FxEdge(F::U8)] {
+    for t in [
+        Ty::Fx(F::U32),
+        Ty::Fx(F::I64),
+        Ty::Fx(F::U64),
+        Ty::Bytes,
+        Ty::BytesN(4),
+        Ty::NatCount,
+        Ty::FxEdge(F::U8),
+    ] {
         assert!(!harness::exact(t), "{t:?}");
     }
 }
@@ -885,5 +913,9 @@ fn a_six_percent_refinement_on_a_wide_domain_is_now_refused() {
         Fault::None,
     );
     assert!(is_fail(&verdict, "property-exhausted"), "{verdict:?}");
-    assert!(message_of(&verdict).contains("below the floor 1/8"), "{}", message_of(&verdict));
+    assert!(
+        message_of(&verdict).contains("below the floor 1/8"),
+        "{}",
+        message_of(&verdict)
+    );
 }

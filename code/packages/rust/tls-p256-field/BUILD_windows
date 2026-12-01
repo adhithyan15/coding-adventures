@@ -1,0 +1,3 @@
+# build-tool: deps=rust/tls-limb-arithmetic rust/sha256
+# needs-toolchain: python
+python ../../../specs/data/tls-p256-field-add-sub/oracle.py --check && python ../../../specs/data/tls-p256-field-mul/oracle.py --check && cargo test --locked -p tls-p256-field -- --nocapture && cargo clippy --locked -p tls-p256-field --all-targets -- -D warnings && set "RUSTDOCFLAGS=-D warnings"&& cargo doc --locked -p tls-p256-field --no-deps

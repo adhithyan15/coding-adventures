@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   CborArray,
@@ -22,7 +23,7 @@ import {
   encodeChecked,
   encodeIntoChecked,
   type CborValue,
-} from "../src/index";
+} from "../src/index.js";
 
 type FixtureCase = {
   id: string;
@@ -56,10 +57,11 @@ const EXPECTED_ERRORS = [
   "encode-too-large",
 ];
 
-const fixturePath = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../../specs/fixtures/canonical-cbor-v1/cases.json",
-);
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureRelPath = "specs/fixtures/canonical-cbor-v1/cases.json";
+const fixturePath = existsSync(join(here, "../../../../", fixtureRelPath))
+  ? join(here, "../../../../", fixtureRelPath)
+  : join(here, "../../../../../", fixtureRelPath);
 const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as Fixture;
 
 describe("CBR01 portable conformance", () => {
@@ -84,14 +86,14 @@ describe("CBR01 portable conformance", () => {
     for (const testCase of fixture.cases) {
       const { id, input, expected, operation } = testCase;
       if (operation === "round-trip") {
-        expect(encodeChecked(decode(fromHex(input))), id).toEqual(fromHex(expected));
+        expect(encodeChecked(decode(fromHex(input)))).toEqual(fromHex(expected));
       } else if (operation === "decode-error") {
         const wire = decodeErrorWire(input);
         expectCborError(expected, () => decode(wire), id);
       } else if (operation === "encode-map") {
-        expect(encodeChecked(mapValue(input)), id).toEqual(fromHex(expected));
+        expect(encodeChecked(mapValue(input))).toEqual(fromHex(expected));
       } else if (operation === "generated-round-trip") {
-        expect(encodeChecked(generatedValue(input)), id).toEqual(generatedWire(expected));
+        expect(encodeChecked(generatedValue(input))).toEqual(generatedWire(expected));
       } else if (operation === "encode-error") {
         const value = input === "duplicate-map-key"
           ? mapValue("6161=00;6161=01")
@@ -104,7 +106,7 @@ describe("CBR01 portable conformance", () => {
         throw new Error(`unknown fixture operation: ${operation}`);
       }
     }
-  }, 60_000);
+  });
 });
 
 describe("host-language safety edges", () => {
@@ -116,8 +118,8 @@ describe("host-language safety edges", () => {
     expect(encodeChecked(new CborTag(maximum, new CborUnsigned(0n)))).toEqual(
       fromHex("dbffffffffffffffff00"),
     );
-    expect(() => new CborUnsigned(-1n)).toThrow(RangeError);
-    expect(() => new CborTag(1n << 64n, CborNull.instance)).toThrow(RangeError);
+    assert.throws(() => new CborUnsigned(-1n), RangeError);
+    assert.throws(() => new CborTag(1n << 64n, CborNull.instance), RangeError);
   });
 
   it("defensively copies byte strings and collections", () => {
@@ -143,27 +145,27 @@ describe("host-language safety edges", () => {
 
   it("keeps validated values immutable at runtime", () => {
     const unsigned = new CborUnsigned(1n);
-    expect(() => {
+    assert.throws(() => {
       (unsigned as unknown as { value: bigint }).value = -1n;
-    }).toThrow(TypeError);
+    }, TypeError);
     expect(encodeChecked(unsigned)).toEqual(fromHex("01"));
 
     const text = new CborText("ok");
-    expect(() => {
+    assert.throws(() => {
       (text as unknown as { value: string }).value = "\ud800";
-    }).toThrow(TypeError);
+    }, TypeError);
     expect(encodeChecked(text)).toEqual(fromHex("626f6b"));
 
     const entry = new CborMapEntry(new CborText("a"), new CborUnsigned(1n));
     const map = new CborMap([entry]);
-    expect(() => {
+    assert.throws(() => {
       (entry as unknown as { key: CborValue }).key = new CborText("b");
-    }).toThrow(TypeError);
+    }, TypeError);
     expect(encodeChecked(map)).toEqual(fromHex("a1616101"));
 
-    expect(() => {
+    assert.throws(() => {
       (CborNull as unknown as { instance: CborValue }).instance = new CborUnsigned(7n);
-    }).toThrow(TypeError);
+    }, TypeError);
     expect(decode(fromHex("f6"))).toBe(CborNull.instance);
   });
 
@@ -234,7 +236,7 @@ describe("host-language safety edges", () => {
     expect(destination).toEqual([0xaa, 0x18, 0x18]);
 
     const fullDestination = new Array<number>(0xffff_fffe);
-    expect(() => encodeIntoChecked(new CborUnsigned(24n), fullDestination)).toThrow(RangeError);
+    assert.throws(() => encodeIntoChecked(new CborUnsigned(24n), fullDestination), RangeError);
     expect(fullDestination).toHaveLength(0xffff_fffe);
   });
 
@@ -299,7 +301,7 @@ function captureCborError(action: () => unknown): CborError {
   try {
     action();
   } catch (error) {
-    expect(error).toBeInstanceOf(CborError);
+    expect(error instanceof CborError).toBe(true);
     return error as CborError;
   }
   throw new Error("expected CborError");

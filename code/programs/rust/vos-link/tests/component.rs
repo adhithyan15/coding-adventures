@@ -50,7 +50,7 @@ const DOC: &str = "warrant vos_fix_comp v1
   claim c1:
     forall v: Bool. f(v) == f(v)
   claim c2:
-    forall v: Bool. h(v) == h(v)
+    forall v: Bool. h(v) == h(v) and g() == g()
   example e1:
     1u8 == 1u8
 ";
@@ -89,7 +89,7 @@ fn any_doc() -> String {
         "forall v: Bool. f(Impl(1u8, 2u8), 3u8).c == 2u8",
         1,
     )
-    .replacen("forall v: Bool. h(v) == h(v)", "forall v: Bool. h() == h()", 1)
+    .replacen("forall v: Bool. h(v) == h(v) and g() == g()", "forall v: Bool. h() == h() and g() == g()", 1)
     // The type checker wants a secrecy label for every parameter of every operation.
     .replacen(
         "  claim c1:",
@@ -114,7 +114,7 @@ fn any_plan() -> String {
     format!("{PLAN}exhaustive/c1 field-flip-last\n")
 }
 
-const PLAN: &str = "# plan\nexhaustive/c1 field-zero\nexhaustive/c2 wrong-ctor\nexample/e1 field-zero\nexhaustive/c1 field-flip attack=g\nexhaustive/c2 field-flip attack=h\n";
+const PLAN: &str = "# plan\nexhaustive/c1 field-zero\nexhaustive/c2 wrong-ctor\nexample/e1 field-zero\nexhaustive/c2 field-flip attack=g\nexhaustive/c2 field-flip attack=h\n";
 
 /// A manifest of the fixture document.  `failing` ids get verdict `fail`.
 fn manifest(claims: &[&str], property: i64, fuzz: i64, cases: i64, failing: &[&str]) -> String {
@@ -170,7 +170,7 @@ fn p(name: &str, rel: &str) -> String {
 const BACKLOG: &str =
     "| VOS-D065 | x | y | P2 | **done** (somewhere) |\n| VOS-D098 | x | y | P2: later | queued |\n";
 
-const SRC: &str = "pub fn x() {}\n";
+const SRC: &str = "#![deny(clippy::arithmetic_side_effects)]\npub fn x() {}\n";
 
 /// Write a manifest, filling in the digests of the fixture's document and source.
 fn put_manifest(r: &Repo, name: &str, text: String) {
@@ -309,11 +309,11 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
         "cargo run -q -p coding_adventures_ca_capability_analyzer -- --dir .\n",
         "Cargo.toml -- check-doc .\n",
         "--example gen_evidence -- --check vos-fix-comp\n",
-        "\nrm -f evidence/test-manifest.json\n",
-        "WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
-        "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
-        "WARRANT_EVIDENCE_FILTER=/example/e1 python3 ",
-        "WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=g WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py -- ",
+        "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
+        "WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
+        "WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVIDENCE_FILTER=/exhaustive/c1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c1 -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n",
+        "WARRANT_EVIDENCE_FILTER=/example/e1 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/example/e1 -- ",
+        "WARRANT_EVIDENCE_FAULT=field-flip WARRANT_EVIDENCE_ATTACK=g WARRANT_EVIDENCE_FILTER=/exhaustive/c2 python3 ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c2 -- ",
         "if [ \"$(uname)\" = \"Linux\" ]; then cargo tarpaulin -p vos-fix-comp --features ghost --lib --test behaviour --ignore-tests --engine llvm --include-files 'vos-fix-comp/src/*' --fail-under 95 --skip-clean; fi\n",
         "Cargo.toml -- check-component .\n",
         MARKER,
@@ -330,14 +330,169 @@ fn gen_build_writes_the_lines_of_section_5_2_in_order() {
 }
 
 #[test]
+fn gen_build_uses_the_parsed_warrant_module_for_both_platforms() {
+    let r = good("gb-header-module", PROD, "production", false);
+    let doc_path = format!("code/specs/{PROD}.warrant");
+    let doc =
+        r.read(&doc_path)
+            .replacen("warrant vos_fix_comp v1", "warrant header_identity v1", 1);
+    r.write(&doc_path, doc);
+    assert!(gen_build(&r.pkg(PROD), None).unwrap().findings.is_empty());
+
+    for (name, expected) in [
+        (
+            "BUILD",
+            "--expect-failure-id warrant/header_identity/exhaustive/c1",
+        ),
+        (
+            "BUILD_windows",
+            "--expect-failure-id warrant/header_identity/exhaustive/c1",
+        ),
+    ] {
+        let contents = r.read(&p(PROD, name));
+        assert!(contents.contains(expected), "{name}: {contents}");
+        assert!(
+            !contents.contains("--expect-failure-id warrant/vos_fix_comp/"),
+            "{name}: generated target followed the crate name instead of the parsed Warrant header"
+        );
+    }
+}
+
+#[test]
+fn check_component_requires_the_exact_target_option_in_generated_builds() {
+    let r = good("gb-exact-target-required", PROD, "production", false);
+    let build_path = p(PROD, "BUILD");
+    let build = r.read(&build_path).replace(
+        "--expect-failure-id warrant/vos_fix_comp/exhaustive/c1 ",
+        "",
+    );
+    r.write(&build_path, build);
+    only(
+        &run(&r, PROD),
+        "CC03",
+        "the file does not begin with the region `vos-link gen-build` writes",
+    );
+}
+
+#[test]
+fn evidence_commands_use_the_test_profile_in_both_builds_and_tolerance_script() {
+    let r = good("gb-evidence-profile", PROD, "production", false);
+    let build = r.read(&p(PROD, "BUILD"));
+    let windows = r.read(&p(PROD, "BUILD_windows"));
+    let plan = r.read(&p(PROD, "warrant/sabotage.plan"));
+    let controls = plan
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .count();
+    let profile_commands = controls + 1; // one full run plus one run per filtered control
+    for (name, contents) in [
+        ("BUILD", build.as_str()),
+        ("BUILD_windows", windows.as_str()),
+    ] {
+        assert_eq!(
+            contents
+                .matches("--config profile.test.opt-level=3")
+                .count(),
+            profile_commands,
+            "{name}: {contents}"
+        );
+        assert!(contents.contains("cargo test -p vos-fix-comp --lib --test behaviour"));
+        assert!(contents.contains("cargo test -p vos-fix-comp --doc"));
+    }
+
+    let tolerance = good("gb-evidence-profile-tolerance", PROD, "production", true);
+    let tolerance_build = tolerance.read(&p(PROD, "BUILD"));
+    let tolerance_windows = tolerance.read(&p(PROD, "BUILD_windows"));
+    let script = tolerance.read(&p(PROD, "warrant/check_evidence.sh"));
+    for (name, contents) in [
+        ("tolerance BUILD", tolerance_build.as_str()),
+        ("tolerance BUILD_windows", tolerance_windows.as_str()),
+    ] {
+        assert_eq!(
+            contents
+                .matches("--config profile.test.opt-level=3")
+                .count(),
+            controls,
+            "{name}: {contents}"
+        );
+    }
+    assert_eq!(
+        script.matches("--config profile.test.opt-level=3").count(),
+        1,
+        "{script}"
+    );
+}
+
+#[test]
+fn opt_level_three_test_profile_keeps_debug_assertions_and_overflow_checks() {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock before epoch")
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "vos-link-test-profile-{}-{nonce}",
+        std::process::id()
+    ));
+    let manifest = root.join("Cargo.toml");
+    let test = root.join("tests/profile.rs");
+    let target = root.join("target");
+    std::fs::create_dir_all(test.parent().expect("test directory parent")).unwrap();
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"profile-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &test,
+        r#"#[test]
+fn selected_test_profile_retains_safety_checks() {
+    assert!(std::hint::black_box(cfg!(debug_assertions)));
+    let assertion = std::panic::catch_unwind(|| {
+        debug_assert!(std::hint::black_box(false));
+    });
+    assert!(assertion.is_err());
+
+    let value = std::hint::black_box(u8::MAX);
+    let overflow = std::panic::catch_unwind(|| {
+        let wrapped = value + std::hint::black_box(1);
+        std::hint::black_box(wrapped);
+    });
+    assert!(overflow.is_err());
+}
+"#,
+    )
+    .unwrap();
+
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command
+        .arg("test")
+        .arg("--offline")
+        .arg("--config")
+        .arg("profile.test.opt-level=3")
+        .arg("--manifest-path")
+        .arg(&manifest)
+        .arg("--target-dir")
+        .arg(&target)
+        .env_remove("CARGO_TARGET_DIR");
+    let result = command.output().expect("run isolated Cargo profile probe");
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(
+        result.status.success(),
+        "isolated optimized test-profile probe failed:\n{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn the_windows_build_has_set_lines_python_and_no_coverage_gate() {
     let r = good("gb-win", PROD, "production", false);
     let w = r.read(&p(PROD, "BUILD_windows"));
     assert!(!w.contains("tarpaulin"));
-    // The stale manifest is removed first; `if exist` makes it safe and idempotent under cmd.
-    assert!(w.contains("\nif exist evidence\\test-manifest.json del /f /q evidence\\test-manifest.json\nset WARRANT_EVIDENCE_OUT"));
-    assert!(w.contains("\nset WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence\n"));
-    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c1&& python ../../../scripts/warrant_negctl.py -- cargo test"));
+    // Both generated variants use the same fixed-target, link-checked cleanup command.
+    assert!(w.contains("\ncargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\nset WARRANT_EVIDENCE_OUT"));
+    assert!(w.contains("\nset WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence\n"));
+    assert!(w.contains("\nset WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_ATTACK=g&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c2&& python ../../../scripts/warrant_negctl.py --expect-failure-id warrant/vos_fix_comp/exhaustive/c2 -- cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
     assert!(!w.contains("python3"));
 }
 
@@ -407,7 +562,7 @@ fn gen_build_writes_the_tolerance_script_from_excused_controls() {
     let r = good("gb-script", PROD, "production", true);
     let s = r.read(&p(PROD, "warrant/check_evidence.sh"));
     assert!(s.contains("known_ids='m/negctl/exhaustive/g/field-flip\nm/negctl/property/g/field-flip\nm/negctl/fuzz/g/field-flip'"), "{s}");
-    assert!(s.contains("cargo test -q -p vos-fix-comp --features ghost --test warrant_evidence"));
+    assert!(s.contains("cargo test --config profile.test.opt-level=3 -q -p vos-fix-comp --features ghost --test warrant_evidence"));
     assert!(s.contains("[ \"$ok\" -eq 0 ]"));
 }
 
@@ -775,6 +930,20 @@ fn a_plan_that_leaves_a_field_flip_operation_unattacked_fails() {
 }
 
 #[test]
+fn a_stale_attack_target_must_directly_call_the_selected_operation() {
+    let r = good("stale-target", PROD, "production", false);
+    r.write(
+        &format!("code/specs/{PROD}.warrant"),
+        DOC.replace(" and g() == g()", ""),
+    );
+    only(
+        &run(&r, PROD),
+        "CC04",
+        "claim `\"c2\"` does not directly call attacked operation `\"g\"`",
+    );
+}
+
+#[test]
 fn plan_entries_are_held_to_the_document_and_the_bindings() {
     let o = with_plan(
         "pl-claim",
@@ -796,7 +965,7 @@ fn plan_entries_are_held_to_the_document_and_the_bindings() {
     only(
         &o,
         "CC04",
-        "attack=\"f\" names no operation that lists `field-flip`",
+        "attack=\"f\" names no operation that lists `\"field-flip\"`",
     );
 }
 
@@ -814,11 +983,11 @@ fn malformed_and_repeated_plan_entries_fail_with_their_line() {
         ("exhaustive/c1 Field_Zero\n", "is not a plain fault name"),
         (
             "exhaustive/c1 field-zero attack=g\n",
-            "takes `attack=<op>` and no other fault does",
+            "fault `field-zero` does not take `attack=<op>`",
         ),
         (
             "exhaustive/c1 field-flip\n",
-            "takes `attack=<op>` and no other fault does",
+            "fault `field-flip` requires `attack=<op>`",
         ),
         (
             "exhaustive/c1 field-flip attacks=g\n",
@@ -845,9 +1014,41 @@ fn parse_plan_and_validate_plan_are_pure() {
     let faults = [("f".to_string(), vec!["field-zero".to_string()])]
         .into_iter()
         .collect();
-    let v = validate_plan(&e[..1], &faults, &["c1".to_string()], &[], &[], &[]);
+    let v = validate_plan(&e[..1], &faults, &["c1".to_string()], &[], &[], &[], &[]);
     assert!(v.is_empty(), "{v:?}");
-    assert!(!validate_plan(&[], &faults, &[], &[], &[], &[]).is_empty());
+    assert!(!validate_plan(&[], &faults, &[], &[], &[], &[], &[]).is_empty());
+}
+
+#[test]
+fn d021_faults_require_exact_attacked_pair_and_direct_claim_or_example_call() {
+    use vos_link::build_gen::{canonical_build, parse_plan, validate_plan};
+    let faults = [("step".to_string(), vec!["tuple1-field-flip".to_string()])].into_iter().collect();
+    let claims = vec!["c".to_string()];
+    let examples = vec!["e".to_string()];
+    let claim_calls = vec![("c".to_string(), vec!["step".to_string()])];
+    let example_calls = vec![("e".to_string(), vec!["step".to_string()])];
+    let (good, problems) = parse_plan("exhaustive/c tuple1-field-flip attack=step\nexample/e tuple1-field-flip attack=step\n");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(validate_plan(&good, &faults, &claims, &examples, &claim_calls, &example_calls, &[]).is_empty());
+    let (_, no_attack) = parse_plan("exhaustive/c tuple1-field-flip\n");
+    assert!(no_attack.iter().any(|p| p.contains("requires `attack=<op>`")), "{no_attack:?}");
+    let (_, wrong_fault) = parse_plan("exhaustive/c field-zero attack=step\n");
+    assert!(wrong_fault.iter().any(|p| p.contains("does not take `attack=<op>`")), "{wrong_fault:?}");
+    let wrong_pair = validate_plan(&good[..1], &faults, &claims, &examples, &[], &example_calls, &[]);
+    assert!(wrong_pair.iter().any(|p| p.contains("does not directly call attacked operation")), "{wrong_pair:?}");
+    let wrong_op_faults = [("other".to_string(), vec!["tuple1-field-flip".to_string()])].into_iter().collect();
+    let wrong_op = validate_plan(&good[..1], &wrong_op_faults, &claims, &examples, &claim_calls, &[], &[]);
+    assert!(wrong_op.iter().any(|p| p.contains("names no operation that lists")), "{wrong_op:?}");
+    assert!(wrong_op.iter().any(|p| p.contains("no entry attacks `tuple1-field-flip` on operation `other`")), "{wrong_op:?}");
+    let gen = GenInputs { krate: "vos-d021-fixture".into(), document_module: "d021_fixture".into(),
+        features: vec!["ghost".into()], floor: 95, excused: vec![], plan: vec![good[0].clone()],
+        claims, examples, faults, calls: claim_calls, example_calls, property_cases: 32, fuzz_iterations: 32 };
+    let unix = canonical_build(&gen, false);
+    let windows = canonical_build(&gen, true);
+    assert!(unix.contains("WARRANT_EVIDENCE_FAULT=tuple1-field-flip WARRANT_EVIDENCE_ATTACK=step WARRANT_EVIDENCE_FILTER=/exhaustive/c python3"), "{unix}");
+    assert!(windows.contains("set WARRANT_EVIDENCE_FAULT=tuple1-field-flip&& set WARRANT_EVIDENCE_ATTACK=step&& set WARRANT_EVIDENCE_FILTER=/exhaustive/c&& python"), "{windows}");
+    assert!(unix.contains("--expect-failure-id warrant/d021_fixture/exhaustive/c"));
+    assert!(windows.contains("--expect-failure-id warrant/d021_fixture/exhaustive/c"));
 }
 
 #[test]
@@ -1430,6 +1631,7 @@ fn m1_every_interpolated_value_is_checked_in_one_place() {
     };
     let base = GenInputs {
         krate: "vos-x".into(),
+        document_module: "vos_x".into(),
         features: vec!["ghost".into()],
         floor: 95,
         excused: vec![Excuse {
@@ -1444,6 +1646,7 @@ fn m1_every_interpolated_value_is_checked_in_one_place() {
         examples: vec![],
         faults: Default::default(),
         calls: vec![],
+        example_calls: vec![],
         property_cases: 4096,
         fuzz_iterations: 5000,
     };
@@ -1456,6 +1659,7 @@ fn m1_every_interpolated_value_is_checked_in_one_place() {
     };
     with("crate name", &|g| g.krate = "x; rm".into());
     with("crate name case", &|g| g.krate = "Vos".into());
+    with("Warrant module", &|g| g.document_module = "x; rm".into());
     with("feature text", &|g| g.features = vec!["ghost #".into()]);
     with("feature list", &|g| g.features = vec!["nolisted".into()]);
     with("plan tier", &|g| g.plan[0].tier = "x y".into());
@@ -1508,7 +1712,10 @@ fn m2_a_manifest_with_the_wrong_spec_digest_is_refused() {
 #[test]
 fn m2_a_manifest_of_other_source_is_refused() {
     let r = good("m2-src", PROD, "production", false);
-    r.write(&p(PROD, "src/lib.rs"), "pub fn changed() {}\n");
+    r.write(
+        &p(PROD, "src/lib.rs"),
+        "#![deny(clippy::arithmetic_side_effects)]\npub fn changed() {}\n",
+    );
     only(
         &run(&r, PROD),
         "CC08",
@@ -1516,7 +1723,10 @@ fn m2_a_manifest_of_other_source_is_refused() {
     );
     let r = good("m2-nosrc", PROD, "production", false);
     std::fs::remove_dir_all(r.path(&p(PROD, "src"))).unwrap();
-    only(&run(&r, PROD), "CC08", "manifest: cannot digest src/");
+    let o = run(&r, PROD);
+    assert_eq!(o.findings.len(), 2, "{}", show(&o));
+    has(&o, "CC08", "manifest: cannot digest src/");
+    has(&o, "CC13", "src/lib.rs is missing");
     let r = good("m2-absent", PROD, "production", false);
     let path = p(PROD, "evidence/test-manifest.json");
     let m = r
@@ -1535,11 +1745,11 @@ fn m2_a_manifest_of_other_source_is_refused() {
 fn m2_a_manifest_that_was_not_rewritten_is_a_missing_file() {
     let r = good("m2-gone", PROD, "production", false);
     let b = r.read(&p(PROD, "BUILD"));
-    let rm = b
-        .find("\nrm -f evidence/test-manifest.json\n")
-        .expect("rm line");
+    let clear = b
+        .find("cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n")
+        .expect("fixed-target clear command");
     let run_at = b.find("\nWARRANT_EVIDENCE_OUT=").expect("run line");
-    assert!(rm < run_at, "the delete must come first");
+    assert!(clear < run_at, "the clear command must come first");
     // What the BUILD leaves behind when the run writes nothing:
     std::fs::remove_file(r.path(&p(PROD, "evidence/test-manifest.json"))).unwrap();
     only(
@@ -1549,15 +1759,168 @@ fn m2_a_manifest_that_was_not_rewritten_is_a_missing_file() {
     );
     // And the delete cannot be dropped from BUILD: that is a different region.
     let r = good("m2-norm", PROD, "production", false);
-    r.edit(&p(PROD, "BUILD"), "rm -f evidence/test-manifest.json\n", "");
+    r.edit(
+        &p(PROD, "BUILD"),
+        "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
+        "",
+    );
     only(&run(&r, PROD), "CC03", CC03);
     let r = good("m2-norm-w", PROD, "production", false);
     r.edit(
         &p(PROD, "BUILD_windows"),
-        "if exist evidence\\test-manifest.json del /f /q evidence\\test-manifest.json\n",
+        "cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .\n",
         "",
     );
     only(&run(&r, PROD), "CC03", CC03);
+}
+
+#[cfg(unix)]
+#[test]
+fn m2_cc08_rejects_a_manifest_reached_through_a_symlinked_parent() {
+    let r = good("m2-parent-link", PROD, "production", false);
+    let manifest = r.read(&p(PROD, "evidence/test-manifest.json"));
+    let outside = r.path("outside-evidence");
+    std::fs::create_dir_all(&outside).unwrap();
+    let external_manifest = outside.join("test-manifest.json");
+    std::fs::write(&external_manifest, &manifest).unwrap();
+    let evidence = r.path(&p(PROD, "evidence"));
+    std::fs::remove_dir_all(&evidence).unwrap();
+    std::os::unix::fs::symlink(&outside, &evidence).unwrap();
+
+    has(&run(&r, PROD), "CC08", "manifest: unsafe path");
+    assert_eq!(
+        std::fs::read_to_string(external_manifest).unwrap(),
+        manifest
+    );
+}
+
+const MKLINK_JUNCTION_COMMAND: &str = concat!(
+    "\"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\"",
+    "\""
+);
+
+#[cfg(windows)]
+fn cmd_junction_path(path: &std::path::Path) -> Result<std::path::PathBuf, &'static str> {
+    let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
+    let normalized = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\'
+        {
+            rest.to_string()
+        } else {
+            return Err("unexpected Windows namespace for cmd");
+        }
+    } else {
+        if text.starts_with(r"\\.\") || text.starts_with(r"\??\") {
+            return Err("unexpected Windows namespace for cmd");
+        }
+        text.to_string()
+    };
+    if normalized.contains('"') || normalized.chars().any(char::is_control) {
+        return Err("cmd path contains a quote or control character");
+    }
+    let bytes = normalized.as_bytes();
+    let drive_rooted =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    let unc_rooted = normalized.starts_with(r"\\")
+        && !normalized.starts_with(r"\\?\")
+        && !normalized.starts_with(r"\\.\");
+    if !drive_rooted && !unc_rooted {
+        return Err("cmd path is not a drive-rooted or UNC path");
+    }
+    Ok(std::path::PathBuf::from(normalized))
+}
+
+#[test]
+fn mklink_command_keeps_the_s_command_envelope_and_target_quotes() {
+    let bytes = MKLINK_JUNCTION_COMMAND.as_bytes();
+    assert!(bytes.starts_with(b"\""));
+    assert!(bytes.ends_with(b"\"\""));
+    assert_eq!(
+        &bytes[1..bytes.len() - 1],
+        b"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\""
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn cmd_junction_path_normalizes_only_recognized_namespaces() {
+    use std::path::Path;
+    assert_eq!(
+        cmd_junction_path(Path::new(r"\\?\C:\temp\evidence")).unwrap(),
+        Path::new(r"C:\temp\evidence")
+    );
+    assert_eq!(
+        cmd_junction_path(Path::new(r"\\?\UNC\server\share\evidence")).unwrap(),
+        Path::new(r"\\server\share\evidence")
+    );
+    assert!(cmd_junction_path(Path::new(r"\\.\PhysicalDrive0")).is_err());
+    assert!(cmd_junction_path(Path::new(r"\\?\GLOBALROOT\Device")).is_err());
+    assert!(cmd_junction_path(Path::new(r#"C:\bad"quote"#)).is_err());
+    assert!(cmd_junction_path(Path::new("C:\\bad\npath")).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn m2_cc08_rejects_a_manifest_reached_through_a_junction_parent() {
+    use std::os::windows::process::CommandExt as _;
+    use std::process::Command;
+
+    let r = good(
+        "m2 parent junction & ! %VOS_JUNCTION_LINK%",
+        PROD,
+        "production",
+        false,
+    );
+    let manifest = r.read(&p(PROD, "evidence/test-manifest.json"));
+    let outside = r.path("outside-evidence");
+    std::fs::create_dir_all(&outside).unwrap();
+    let external_manifest = outside.join("test-manifest.json");
+    std::fs::write(&external_manifest, &manifest).unwrap();
+    let evidence = r.path(&p(PROD, "evidence"));
+    std::fs::remove_dir_all(&evidence).unwrap();
+    let link = cmd_junction_path(&evidence).unwrap();
+    let target = cmd_junction_path(&outside).unwrap();
+    let output = Command::new("cmd")
+        .args(["/D", "/V:OFF", "/S", "/C"])
+        .env("VOS_JUNCTION_LINK", link.as_os_str())
+        .env("VOS_JUNCTION_TARGET", target.as_os_str())
+        .raw_arg(MKLINK_JUNCTION_COMMAND)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "mklink /J failed for {:?} -> {:?}: status={:?}, stdout={}, stderr={}",
+        link,
+        target,
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    use std::os::windows::fs::MetadataExt as _;
+    let junction_metadata = std::fs::symlink_metadata(&evidence).unwrap();
+    assert_ne!(
+        junction_metadata.file_attributes() & 0x0400,
+        0,
+        "mklink did not create a reparse-point parent: {:?}",
+        junction_metadata
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(evidence.join("test-manifest.json")).unwrap(),
+        manifest
+    );
+    has(&run(&r, PROD), "CC08", "manifest: unsafe path");
+    assert_eq!(
+        std::fs::read_to_string(&external_manifest).unwrap(),
+        manifest
+    );
+    std::fs::remove_dir(&evidence).unwrap();
 }
 
 /// M3: every claim that calls a bound operation needs an entry.
@@ -1604,12 +1967,12 @@ fn m3_a_claim_whose_faults_are_all_excused_is_exempt() {
         id: "m/negctl/exhaustive/g/field-flip".into(),
         reason: "VOS-D098".into(),
     }];
-    let none = validate_plan(&plan, &faults, &claims, &[], &calls, &[]);
+    let none = validate_plan(&plan, &faults, &claims, &[], &calls, &[], &[]);
     assert!(
         none.iter().any(|m| m.contains("claim `k` calls")),
         "{none:?}"
     );
-    let some = validate_plan(&plan, &faults, &claims, &[], &calls, &excused);
+    let some = validate_plan(&plan, &faults, &claims, &[], &calls, &[], &excused);
     assert!(
         !some.iter().any(|m| m.contains("claim `k` calls")),
         "{some:?}"
@@ -2573,4 +2936,144 @@ fn cc12_a_continued_or_quoted_name_and_a_manifest_path_are_caught() {
         format!("{t}# see vos-model-sat \\\n# and lemmas.sat\n"),
     );
     assert!(run(&r, PROD).findings.is_empty());
+}
+
+// --- CC13 (VOS-D032): the arithmetic lint must be a real crate-root attribute -----------------
+
+#[test]
+fn cc13_accepts_a_direct_root_deny_or_stronger_forbid_for_each_implementation_kind() {
+    for (kind, label) in [
+        ("production", "production"),
+        ("reference", "reference"),
+        ("any", "any"),
+    ] {
+        let r = good(&format!("cc13-{label}"), PROD, kind, false);
+        assert!(
+            run(&r, PROD).findings.is_empty(),
+            "{}",
+            show(&run(&r, PROD))
+        );
+
+        let root = "#![forbid(clippy::arithmetic_side_effects)]\npub fn x() {}\n";
+        r.write(&p(PROD, "src/lib.rs"), root);
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        assert!(
+            run(&r, PROD).findings.is_empty(),
+            "{}",
+            show(&run(&r, PROD))
+        );
+    }
+}
+
+#[test]
+fn cc13_rejects_comment_nested_outer_cfg_and_late_attribute_spoofs() {
+    let cases = [
+        (
+            "comment",
+            "// #![deny(clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+        ),
+        (
+            "nested",
+            "mod nested { #![deny(clippy::arithmetic_side_effects)] }\npub fn x() {}\n",
+        ),
+        (
+            "outer",
+            "#[deny(clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+        ),
+        (
+            "cfg",
+            "#![cfg_attr(feature = \"x\", deny(clippy::arithmetic_side_effects))]\npub fn x() {}\n",
+        ),
+        (
+            "late",
+            "pub fn x() {}\n#![deny(clippy::arithmetic_side_effects)]\n",
+        ),
+    ];
+    for (label, source) in cases {
+        let r = good(&format!("cc13-{label}"), PROD, "production", false);
+        r.write(&p(PROD, "src/lib.rs"), source);
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        only(&run(&r, PROD), "CC13", "root");
+    }
+}
+
+#[test]
+fn cc13_requires_src_lib_rs_even_when_other_rust_sources_exist() {
+    let r = good("cc13-no-lib", PROD, "production", false);
+    std::fs::remove_file(r.path(&p(PROD, "src/lib.rs"))).unwrap();
+    r.write(&p(PROD, "src/other.rs"), "pub fn x() {}\n");
+    put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+    only(&run(&r, PROD), "CC13", "direct crate-root");
+}
+
+#[test]
+fn cc13_refuses_an_empty_src_tree_without_a_root_source() {
+    let r = good("cc13-empty-src", PROD, "production", false);
+    std::fs::remove_file(r.path(&p(PROD, "src/lib.rs"))).unwrap();
+    put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+    only(&run(&r, PROD), "CC13", "direct crate-root");
+}
+
+#[test]
+fn cc13_refuses_scoped_or_cfg_attr_waivers_even_with_a_root_deny() {
+    let cases = [
+        (
+            "item-allow",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[allow(clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+        ),
+        (
+            "module-allow",
+            "#![deny(clippy::arithmetic_side_effects)]\nmod nested { #![allow(clippy::arithmetic_side_effects)] }\n",
+        ),
+        (
+            "cfg-allow",
+            "#![deny(clippy::arithmetic_side_effects)]\n#![cfg_attr(feature = \"x\", allow(clippy::arithmetic_side_effects))]\n",
+        ),
+    ];
+    for (label, source) in cases {
+        let r = good(&format!("cc13-waiver-{label}"), PROD, "production", false);
+        r.write(&p(PROD, "src/lib.rs"), source);
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        only(&run(&r, PROD), "CC13", "allow");
+    }
+}
+
+#[test]
+fn cc13_finds_later_lint_arguments_restriction_group_and_external_module_waivers() {
+    let cases = [
+        (
+            "second-argument",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[allow(unused, clippy::arithmetic_side_effects)]\npub fn x() {}\n",
+            None,
+        ),
+        (
+            "restriction-group",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[allow(clippy::restriction)]\npub fn x() {}\n",
+            None,
+        ),
+        (
+            "warn-then-allow-warnings",
+            "#![deny(clippy::arithmetic_side_effects)]\n#[warn(clippy::arithmetic_side_effects)]\n#[allow(warnings)]\npub fn x() {}\n",
+            None,
+        ),
+        (
+            "external-module",
+            "#![deny(clippy::arithmetic_side_effects)]\nmod nested;\n",
+            Some("#[allow(clippy::arithmetic_side_effects)]\npub fn x() {}\n"),
+        ),
+    ];
+    for (label, source, module) in cases {
+        let r = good(
+            &format!("cc13-full-scan-{label}"),
+            PROD,
+            "production",
+            false,
+        );
+        r.write(&p(PROD, "src/lib.rs"), source);
+        if let Some(module) = module {
+            r.write(&p(PROD, "src/nested.rs"), module);
+        }
+        put_manifest(&r, PROD, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
+        only(&run(&r, PROD), "CC13", "allow");
+    }
 }
