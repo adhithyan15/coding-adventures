@@ -246,7 +246,16 @@ class TestStoreByte:
 
 
 class TestAdd:
-    """ADD vR, vA, vB → LD Ra; ADD Rb; XCH Rr."""
+    """ADD vR, vA, vB -> CLC; LD Ra; ADD Rb; XCH Rr."""
+
+    def test_add_clears_carry_first(self) -> None:
+        """ADD adds the carry flag too, so a stale carry must be cleared."""
+        prog = single_instr(
+            IrOp.ADD, [IrRegister(4), IrRegister(2), IrRegister(3)]
+        )
+        lines = asm_lines(prog)
+        assert lines[1].strip() == "CLC"
+        assert lines.index(next(ln for ln in lines if "ADD R3" in ln)) > 1
 
     def test_add_emits_ld_add_xch(self) -> None:
         """Should emit LD Ra, ADD Rb, XCH Rr."""
@@ -291,7 +300,13 @@ class TestAddImm:
 
 
 class TestSub:
-    """SUB vR, vA, vB → LD Ra; SUB Rb; XCH Rr."""
+    """SUB vR, vA, vB -> CLC; LD Ra; SUB Rb; XCH Rr."""
+
+    def test_sub_clears_carry_first(self) -> None:
+        prog = single_instr(
+            IrOp.SUB, [IrRegister(4), IrRegister(2), IrRegister(3)]
+        )
+        assert asm_lines(prog)[1].strip() == "CLC"
 
     def test_sub_emits_ld_sub_xch(self) -> None:
         """Should emit LD Ra, SUB Rb, XCH Rr."""
@@ -362,17 +377,33 @@ class TestAndImm:
 
 
 class TestAnd:
-    """AND vR, vA, vB → LD Ra; AND Rb; XCH Rr."""
+    """AND vR, vA, vB -> bit-serial AND; the 4004 has no AND instruction."""
 
-    def test_and_emits_ld_and_xch(self) -> None:
-        """Should emit LD Ra, AND Rb, XCH Rr."""
+    def test_and_never_emits_an_and_mnemonic(self) -> None:
+        prog = single_instr(
+            IrOp.AND, [IrRegister(4), IrRegister(2), IrRegister(3)]
+        )
+        mnemonics = {ln.split()[0] for ln in asm_lines(prog)[1:]}
+        assert "AND" not in mnemonics
+        assert {"RAL", "RAR", "TCC", "CLC"} <= mnemonics
+
+    def test_and_reads_operands_and_writes_destination(self) -> None:
         prog = single_instr(
             IrOp.AND, [IrRegister(4), IrRegister(2), IrRegister(3)]
         )
         lines = asm_lines(prog)
-        assert any("LD R2" in ln for ln in lines)
-        assert any("AND R3" in ln for ln in lines)
-        assert any("XCH R4" in ln for ln in lines)
+        assert lines[1].strip() == "LD R2"
+        assert any("LD R3" in ln for ln in lines)
+        assert lines[-1].strip() == "XCH R4"
+
+    def test_and_with_operand_in_scratch_r1_copies_before_clobbering(self) -> None:
+        # v1 is the expression temporary; the lowering uses R1 itself as the
+        # accumulator, so both operands must be copied out before R1 is zeroed.
+        prog = single_instr(
+            IrOp.AND, [IrRegister(1), IrRegister(1), IrRegister(1)]
+        )
+        lines = [ln.strip() for ln in asm_lines(prog)]
+        assert lines.index("XCH R15") < lines.index("CLB")
 
 
 # ---------------------------------------------------------------------------
@@ -381,15 +412,18 @@ class TestAnd:
 
 
 class TestCmpLt:
-    """CMP_LT vR, vA, vB → LD Ra; SUB Rb; TCS; XCH Rr."""
+    """CMP_LT vR, vA, vB -> CLC; LD Ra; SUB Rb; CMC; TCC; XCH Rr."""
 
-    def test_cmp_lt_emits_tcs(self) -> None:
-        """Should include TCS (transfer carry subtract)."""
+    def test_cmp_lt_yields_zero_or_one_not_tcs(self) -> None:
+        """TCS yields 9/10 (never 0) and made ``for`` loops endless; use CMC+TCC."""
         prog = single_instr(
             IrOp.CMP_LT, [IrRegister(4), IrRegister(2), IrRegister(3)]
         )
         lines = asm_lines(prog)
-        assert any("TCS" in ln for ln in lines)
+        assert not any("TCS" in ln for ln in lines)
+        assert any(ln.strip() == "CMC" for ln in lines)
+        assert any(ln.strip() == "TCC" for ln in lines)
+        assert lines[1].strip() == "CLC"
         assert any("LD R2" in ln for ln in lines)
         assert any("SUB R3" in ln for ln in lines)
         assert any("XCH R4" in ln for ln in lines)
@@ -401,7 +435,7 @@ class TestCmpLt:
 
 
 class TestCmpEq:
-    """CMP_EQ vR, vA, vB → LD Ra; SUB Rb; CMA; IAC; XCH Rr."""
+    """CMP_EQ vR, vA, vB -> CLC; LD Ra; SUB Rb; CMA; IAC; TCC; XCH Rr."""
 
     def test_cmp_eq_emits_cma_iac(self) -> None:
         """Should include CMA and IAC after SUB."""
@@ -411,6 +445,7 @@ class TestCmpEq:
         lines = asm_lines(prog)
         assert any("CMA" in ln for ln in lines)
         assert any("IAC" in ln for ln in lines)
+        assert any(ln.strip() == "TCC" for ln in lines)  # 1 when equal
         assert any("LD R2" in ln for ln in lines)
         assert any("SUB R3" in ln for ln in lines)
         assert any("XCH R4" in ln for ln in lines)

@@ -2,6 +2,20 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `ADD`, `ADD_IMM` (k > 0) and `SUB` now emit `CLC` first. The 4004 adds the
+  carry flag into `ADD` and uses `1 - carry` as the borrow-in of `SUB`, so a
+  stale carry corrupted later arithmetic.
+- `CMP_LT` is lowered to `CLC; LD; SUB; CMC; TCC; XCH` (a real 0/1). The old
+  `TCS` yields 9 or 10, never 0, so `for` loops never terminated.
+- `CMP_EQ` now yields 1 when the operands are equal (it was inverted): the
+  carry out of `IAC` after `CMA` is read with `TCC`.
+- `AND` no longer emits the non-existent `AND` mnemonic; it is a branch-free
+  4-round RAL/TCC/ADD sequence using R13..R15 and R1 as scratch.
+
 ## [0.2.0] — 2026-04-27
 
 ### Added — LANG20: `Intel4004CodeGenerator` — `CodeGenerator[IrProgram, str]` adapter
