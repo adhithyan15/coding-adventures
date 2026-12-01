@@ -10,7 +10,8 @@ The first boundary sync rejected the new blog inputs because its source
 registry pin still described the previous registry.
 
 Refresh the language registry and its checked projections first. Update the
-boundary's language registry pin and the source-collection fixture, then run
+boundary's language registry pin, the source-collection fixture, and the
+explicit site-input inventory in the corpus test. Then run
 `build_tool_conformance.py sync-boundary` to refresh the dependent boundary
 projections and digests. Check both `sync-boundary --check` and
 `validate-corpus`. A successful local Forme build does not exercise these
