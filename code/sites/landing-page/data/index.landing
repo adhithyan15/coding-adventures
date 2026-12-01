@@ -14,7 +14,7 @@
     "eyebrow": "A software factory run by AI agents",
     "title": "Small bricks, validated.",
     "accent": "Composed into products.",
-    "intro": "AI agents build validated building blocks, from logic gates to compilers, build systems and browsers, in {lanes} languages. Specs come first, gates fail closed, and every mistake becomes a lesson file. The factory runs on multiple agent platforms, recorded in git: Codex and Claude.",
+    "intro": "AI agents build validated building blocks, from logic gates to compilers, build systems and browsers, in {lanes} languages. It is also a place to experiment with ideas, small and big, and a bit of a wayback machine that brings old technology back to life. Every piece, from silicon to distributed systems, is a reusable package you can pick up on its own. Specs come first, gates fail closed, and every mistake becomes a lesson file. The factory runs on multiple agent platforms, recorded in git: Codex and Claude.",
     "primaryAction": {
       "label": "Explore the products",
       "href": "/coding-adventures/products/"
@@ -197,16 +197,16 @@
         "description": "One UI description rendered by nine native hosts, side by side."
       },
       {
-        "kicker": "Application",
-        "title": "VisiCalc",
-        "href": "/coding-adventures/visicalc/",
-        "description": "A VisiCalc-style spreadsheet running in the browser on the shared stack."
+        "kicker": "Language learning",
+        "title": "Language Ladder",
+        "href": "/coding-adventures/language-ladder/",
+        "description": "Scripts, lessons and review across a 23-track human-language curriculum, built on the same shared bricks."
       },
       {
-        "kicker": "Computer algebra",
-        "title": "Macsyma",
-        "href": "/coding-adventures/macsyma/",
-        "description": "A computer-algebra REPL in the Macsyma tradition, built on the repository's symbolic engine."
+        "kicker": "Learning lab",
+        "title": "ML Learning Lab",
+        "href": "/coding-adventures/ml-learning/",
+        "description": "Step through gradients, convolution and small decoder models in 23 neural-network workbenches."
       },
       {
         "kicker": "Product system / App",
@@ -215,6 +215,53 @@
         "description": "A spaced-repetition product on the shared Rust core, document model and storage."
       }
     ]
+  },
+  "wayback": {
+    "title": "The wayback machine.",
+    "lede": "Old technology, brought back to life so we can appreciate the ingenuity of the people who built it and the constraints they worked within. Each of these runs in your browser.",
+    "items": [
+      {
+        "kicker": "Machine / 1945",
+        "title": "ENIAC",
+        "href": "/coding-adventures/eniac/",
+        "description": "Decade ring counters and accumulators built from vacuum tubes, shown beside their binary equivalents."
+      },
+      {
+        "kicker": "Machine / 1971",
+        "title": "Busicom 141-PF",
+        "href": "/coding-adventures/busicom/",
+        "description": "The calculator that launched the Intel 4004, running on a simulation of the 4004 itself."
+      },
+      {
+        "kicker": "Machine / 1985",
+        "title": "ARM1",
+        "href": "/coding-adventures/arm1-web/",
+        "description": "The first ARM processor: registers, pipeline, barrel shifter and control logic, step by step."
+      },
+      {
+        "kicker": "Application / 1979",
+        "title": "VisiCalc",
+        "href": "/coding-adventures/visicalc/",
+        "description": "The first spreadsheet, rebuilt to run in the browser on the shared stack."
+      },
+      {
+        "kicker": "Computer algebra / 1960s",
+        "title": "Macsyma",
+        "href": "/coding-adventures/macsyma/",
+        "description": "A computer-algebra REPL in the Macsyma tradition, on the repository's symbolic engine."
+      },
+      {
+        "kicker": "Operating system / 1971",
+        "title": "Unix history",
+        "href": "/coding-adventures/unix-history/",
+        "description": "A First Edition Unix filesystem and system-call model you can poke at."
+      }
+    ],
+    "collection": {
+      "label": "See the full collection",
+      "href": "/coding-adventures/products/wayback/"
+    },
+    "more": "Behind them sits a gate-level CPU zoo, from EDSAC and the IBM 704 through the CDC 6600, the 6502 and 8086, to modern Arm cores, plus historical languages: ALGOL 60, COBOL-60, FLOW-MATIC, Dartmouth BASIC and McCarthy's 1960 Lisp."
   },
   "paths": [
     {

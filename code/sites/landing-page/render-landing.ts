@@ -163,6 +163,7 @@ ${css}
     ${renderDoors(model.doors)}
     ${renderLines(model)}
     ${renderDemos(model)}
+    ${renderWayback(model)}
     ${renderPaths(model.paths)}
     ${renderLabs(model.labs)}
     ${renderForme(model)}
@@ -249,6 +250,21 @@ function renderDemos(model: LandingModel): string {
     <div class="section-head"><div><p class="eyebrow">Featured demos</p><h2 id="demos-title">${html(demos.title)}</h2></div>
       <p class="section-lede">${html(demos.lede)}</p></div>
     <div class="demo-grid">${demos.items.map(item => `<a class="demo-card" href="${attr(item.href)}"><div class="card-top"><span>${html(item.kicker)}</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>${html(item.title)}</h3><p>${html(item.description)}</p></a>`).join("")}</div>
+  </div></section>`;
+}
+
+/**
+ * The wayback machine: six featured historical rebuilds in the same card
+ * style as the demos, then a link to the full collection and a one-line nod
+ * to the CPU zoo and historical languages that have no card of their own.
+ */
+function renderWayback(model: LandingModel): string {
+  const wayback = model.wayback;
+  return `<section class="section wayback" id="wayback" aria-labelledby="wayback-title"><div class="shell">
+    <div class="section-head"><div><p class="eyebrow">Wayback machine</p><h2 id="wayback-title">${html(wayback.title)}</h2></div>
+      <p class="section-lede">${html(wayback.lede)}</p></div>
+    <div class="demo-grid">${wayback.items.map(item => `<a class="demo-card" href="${attr(item.href)}"><div class="card-top"><span>${html(item.kicker)}</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>${html(item.title)}</h3><p>${html(item.description)}</p></a>`).join("")}</div>
+    <p class="wayback-more">${html(wayback.more)} <a class="wayback-link" href="${attr(wayback.collection.href)}">${html(wayback.collection.label)} <span aria-hidden="true">→</span></a></p>
   </div></section>`;
 }
 

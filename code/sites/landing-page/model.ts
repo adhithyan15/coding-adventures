@@ -56,6 +56,20 @@ export interface LandingLine {
   readonly flagships: readonly string[];
 }
 
+/**
+ * The "Wayback machine" section: six featured historical rebuilds, one link
+ * to the full collection, and one line naming the CPU zoo and old languages
+ * that sit behind them. Cards reuse `LandingWorkshopItem` and the demo-card
+ * look so the section reads as part of the same visual system.
+ */
+export interface LandingWayback {
+  readonly title: string;
+  readonly lede: string;
+  readonly items: readonly LandingWorkshopItem[];
+  readonly collection: LandingLink;
+  readonly more: string;
+}
+
 export interface LandingModel {
   readonly schemaVersion: 1;
   readonly site: {
@@ -93,6 +107,7 @@ export interface LandingModel {
     readonly lede: string;
     readonly items: readonly LandingWorkshopItem[];
   };
+  readonly wayback: LandingWayback;
   readonly paths: readonly LandingPath[];
   readonly labs: readonly LandingLab[];
   readonly forme: {
@@ -118,6 +133,7 @@ export function parseLandingModel(value: unknown): LandingModel {
   const lines = record(root.lines, "lines");
   const demos = record(root.demos, "demos");
   const forme = record(root.forme, "forme");
+  const wayback = record(root.wayback, "wayback");
 
   return {
     schemaVersion: 1,
@@ -154,6 +170,13 @@ export function parseLandingModel(value: unknown): LandingModel {
       title: text(demos, "title"),
       lede: text(demos, "lede"),
       items: array(demos.items, "demos.items", workshopItem),
+    },
+    wayback: {
+      title: text(wayback, "title"),
+      lede: text(wayback, "lede"),
+      items: array(wayback.items, "wayback.items", workshopItem),
+      collection: link(wayback.collection, "wayback.collection"),
+      more: text(wayback, "more"),
     },
     paths: array(root.paths, "paths", path),
     labs: array(root.labs, "labs", lab),

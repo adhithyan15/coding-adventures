@@ -15,6 +15,7 @@ describe("landing model", () => {
     expect(model.doors).toHaveLength(3);
     expect(model.lines.items).toHaveLength(7);
     expect(model.demos.items).toHaveLength(6);
+    expect(model.wayback.items).toHaveLength(6);
     expect(model.labs).toHaveLength(17);
     expect(model.forme.pipeline).toHaveLength(6);
     expect(model.site.ogImage).toBe("assets/og.jpg");
@@ -81,6 +82,28 @@ describe("landing renderer", () => {
   it("states no repository count the stats file does not own", () => {
     expect(JSON.stringify(fixture)).not.toMatch(/5,273|1,856|"updated"/);
     expect(fixture.snapshot).toBeUndefined();
+  });
+});
+
+describe("wayback machine", () => {
+  it("links the six rebuilds and the full collection, without repeating the demos", () => {
+    const model = parseLandingModel(fixture);
+    const output = renderDocument(model, "forme-asset:preview", "", evidence);
+    expect(output).toContain('id="wayback"');
+    expect(model.wayback.items.map(item => item.href)).toEqual([
+      "/coding-adventures/eniac/",
+      "/coding-adventures/busicom/",
+      "/coding-adventures/arm1-web/",
+      "/coding-adventures/visicalc/",
+      "/coding-adventures/macsyma/",
+      "/coding-adventures/unix-history/",
+    ]);
+    for (const item of model.wayback.items) expect(output).toContain(`href="${item.href}"`);
+    expect(output).toContain('href="/coding-adventures/products/wayback/"');
+    const demoHrefs = new Set(model.demos.items.map(item => item.href));
+    for (const item of model.wayback.items) expect(demoHrefs.has(item.href)).toBe(false);
+    expect(output.indexOf('id="demos"')).toBeLessThan(output.indexOf('id="wayback"'));
+    expect(output.indexOf('id="wayback"')).toBeLessThan(output.indexOf('id="paths"'));
   });
 });
 

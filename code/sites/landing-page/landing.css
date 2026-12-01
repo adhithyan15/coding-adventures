@@ -567,6 +567,23 @@
 
     .demo-card p { margin: 0; color: var(--ink-soft); font-size: 0.9rem; }
 
+    .wayback { padding-top: 24px; }
+
+    .wayback-more {
+      margin: 22px 0 0;
+      max-width: 78ch;
+      color: var(--ink-soft);
+      font-size: 0.95rem;
+    }
+
+    .wayback-link {
+      display: inline-block;
+      margin-left: 6px;
+      color: var(--ink);
+      font-weight: 700;
+      text-underline-offset: 3px;
+    }
+
     .trails { background: var(--night); color: var(--night-text); }
     .trails .section-lede { color: #b8c9c1; }
     .trails .eyebrow { color: var(--acid); }
