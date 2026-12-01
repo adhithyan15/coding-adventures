@@ -1580,6 +1580,7 @@ members = [
   "daw-envelope-lfo",
     "indian-percussion",
     "indian-wind-bowed-reed",
+    "daw-mixer",
   "synth-physical-granular",
   "synth-subtractive",
   "sim-nes-ppu",
