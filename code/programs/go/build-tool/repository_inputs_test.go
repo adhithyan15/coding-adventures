@@ -652,6 +652,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
+		{Name: "java/test-bootstrap", Language: "java"},
 		{Name: "perl/test-bootstrap", Language: "perl"},
 		{Name: "rust/ct-compare", Language: "rust"},
 	}
@@ -660,10 +661,17 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true, "perl/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "perl/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
-	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "all"); err == nil {
+	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantJava := map[string]bool{"java/test-bootstrap": true}; !reflect.DeepEqual(gotJava, wantJava) {
+		t.Fatalf("java filter: got %v, want %v", gotJava, wantJava)
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[3:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
 	}
 }
@@ -4520,5 +4528,98 @@ func TestPythonVirtualIOFixtureRoutesExactInputsAndBuildOnlyMachineEdge(t *testi
 	after, err := hasher.HashPackageWithRepositoryInputs(pkg, hashRoot, inputs)
 	if err != nil || before != after {
 		t.Errorf("HOS03 profile changed Python VIO hash: before %s after %s err %v", before, after, err)
+	}
+}
+
+func TestPythonOpenFileDescriptionFixtureRoutesExactInputs(t *testing.T) {
+	const packageName = "python/open-file-description"
+	inputs := []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
+	if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, inputs) {
+		t.Fatalf("Python OFD repository inputs = %v, want %v", got, inputs)
+	}
+	exported := repositoryInputsByPackage()[packageName]
+	if exported == nil || !reflect.DeepEqual(exported.paths, inputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Python OFD Kiln inputs = %#v, want exact files %v", exported, inputs)
+	}
+	packages := []discovery.Package{
+		{Name: packageName, Language: "python"},
+		{Name: "python/virtual-io-profiles", Language: "python"},
+		{Name: "go/os-architecture-simulator", Language: "go"},
+	}
+	for _, changed := range inputs {
+		for language, want := range map[string]map[string]bool{
+			"all":    {packageName: true},
+			"python": {packageName: true},
+			"go":     {},
+		} {
+			got, err := repositoryInputConsumersForChange([]string{changed}, packages, language)
+			if err != nil || len(got) != len(want) || (len(want) != 0 && !reflect.DeepEqual(got, want)) {
+				t.Errorf("%s under %s selected %v, err %v; want %v", changed, language, got, err, want)
+			}
+		}
+	}
+	for _, unrelated := range []string{
+		"code/specs/fixtures/open-file-description-v1",
+		"code/specs/fixtures/open-file-description-v1/README.md",
+		"code/specs/fixtures/open-file-description-v1/schema.json",
+		openFileDescriptionFixturePath + ".bak",
+		openFileDescriptionPythonReplayPath + ".bak",
+	} {
+		if isPythonOpenFileDescriptionFixtureInput(unrelated) {
+			t.Errorf("Python OFD selector accepted lookalike %q", unrelated)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all"); err != nil || len(got) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", unrelated, got, err)
+		}
+	}
+	if got, err := repositoryInputConsumersForChange([]string{openFileDescriptionFixturePath, "docs/renamed-descriptors.json"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{packageName: true}) {
+		t.Errorf("fixture rename-away selected %v, err %v; want only %s", got, err, packageName)
+	}
+	if got, err := repositoryInputConsumersForChange([]string{"docs/renamed-descriptors.json"}, packages, "all"); err != nil || len(got) != 0 {
+		t.Errorf("renamed path selected %v, err %v; want none", got, err)
+	}
+	if got := repositoryInputsForPackage("python/virtual-io-profiles"); !reflect.DeepEqual(got, []string{virtualIOFixturePath, virtualIOPythonReplayPath}) {
+		t.Errorf("existing Python VIO inputs changed: %v", got)
+	}
+	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, []string{
+		osArchitectureProfilesPath, osArchitectureGoConformancePath, virtualIOFixturePath, virtualIOGoReplayPath,
+	}) {
+		t.Errorf("existing Go OS architecture/VIO inputs changed: %v", got)
+	}
+	physical, err := discovery.DiscoverPackages(filepath.Join("..", "..", "..", "..", "code", "packages", "python"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var consumer *discovery.Package
+	for i := range physical {
+		if physical[i].Name == packageName {
+			consumer = &physical[i]
+			break
+		}
+	}
+	if consumer == nil {
+		t.Fatalf("physical package %s was not discovered", packageName)
+	}
+	for _, platform := range []string{"linux", "windows"} {
+		front := discovery.GetBuildFileForPlatform(consumer.Path, platform)
+		content, err := os.ReadFile(front)
+		if err != nil {
+			t.Fatalf("read %s build front: %v", platform, err)
+		}
+		if !strings.Contains(strings.ReplaceAll(string(content), "\\", "/"), "test-adapters/python/replay.py") {
+			t.Errorf("%s BUILD does not run the external HOS04b adapter", platform)
+		}
+	}
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(openFileDescriptionFixturePath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(fixture)
+	if got, want := hex.EncodeToString(sum[:]), "1e8492d9d3ed374d4d29b70b03f30ee40bc02d618f0381e098fd336d015126cb"; got != want {
+		t.Errorf("HOS04b descriptor fixture SHA-256 = %s, want %s", got, want)
 	}
 }
