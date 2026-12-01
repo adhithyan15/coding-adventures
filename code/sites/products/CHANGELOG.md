@@ -16,6 +16,10 @@ All notable changes to the products site are recorded here.
 
 - Pages for `nib`, `nibble-4`, `board-vm`, `adjudication`, `chief-of-staff` and `database`; tests and BUILD checks now follow `data/*.product` rather than a fixed list of three.
 
+### Changed
+
+- Forme page: the "Cross-backend" evidence row is re-badged "Tested" (the badge means the language execution matrix, not output formats) and points at the terminal renderer's tests.
+
 ### Notes
 
 - `build-tool` is `Ready`, not the `Live` that PF00 §2.2 lists: it runs all of

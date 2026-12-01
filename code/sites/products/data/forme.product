@@ -20,9 +20,9 @@
       "note": "this site's own post-build gate: sha256 of every file against the build report, no script tags, claims lint (see How it works)"
     },
     {
-      "badge": "Cross-backend",
-      "path": "code/packages/typescript/forme-render-terminal",
-      "note": "the same content renders to HTML and to terminal output; a LaTeX style backend also exists (forme-style-to-latex)"
+      "badge": "Tested",
+      "path": "code/packages/typescript/forme-render-terminal/tests/stage.test.ts",
+      "note": "the terminal renderer stage has its own unit tests; the same pipeline also renders HTML, and a LaTeX style mapper exists (forme-style-to-latex). These are output formats, not the language execution matrix that the Cross-backend badge means"
     }
   ],
   "pitch": "Author content once and publish it to the web, a terminal or LaTeX through one typed, capability-aware pipeline. It builds the page you are reading.",
