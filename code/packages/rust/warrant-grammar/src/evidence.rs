@@ -6014,9 +6014,8 @@ fn generate_evidence_harness_with_tables_checked(
                 )
             };
             format!(
-                "{call_tracker}#[allow(unused_variables)]\nfn claim_{n}_eval(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {{\n    let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);\n{binds}    let result = {evaluate};\n    if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {{\n        CaseEvaluation::Unavailable\n    }} else {{\n        result\n    }}\n}}\n\n\
-                 fn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n    claim_{n}_eval(env, fault, ::std::option::Option::None)\n}}\n\n\
-                 fn claim_{n}_neg_case(env: &[V], fault: Fault, target_op: &'static str) -> CaseEvaluation {{\n    claim_{n}_eval(env, fault, ::std::option::Option::Some(target_op))\n}}\n\n"
+                "{call_tracker}#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_claim_eval_{n}(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {{\n        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);\n{binds}        let result = {evaluate};\n        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {{\n            CaseEvaluation::Unavailable\n        }} else {{\n            result\n        }}\n    }}\n}}\n\n\
+                 fn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n    V::__warrant_d202_claim_eval_{n}(env, fault, ::std::option::Option::None)\n}}\n\n"
             )
         } else {
             String::new()
@@ -6065,7 +6064,7 @@ fn generate_evidence_harness_with_tables_checked(
                 };
                 let _ = write!(
                     body,
-                    "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                    "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault);\n{finish}    (v, s, detection)\n}}\n\n\
                      pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n"
                 );
             } else {
@@ -6080,9 +6079,9 @@ fn generate_evidence_harness_with_tables_checked(
                     let finish = if comp { "    s.unreachable = take_unreach();\n" } else { "" };
                     let _ = write!(
                         body,
-                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault);\n{finish}    (v, s, detection)\n}}\n\n\
                          pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n\
-                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault, iterations);\n{finish}    (v, s, detection)\n}}\n\n\
+                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault, iterations);\n{finish}    (v, s, detection)\n}}\n\n\
                          pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(::std::option::Option::None, fault, iterations);\n    (v, s)\n}}\n\n"
                     );
                 } else {
@@ -6115,7 +6114,7 @@ fn generate_evidence_harness_with_tables_checked(
             }
             let exhaustive_fn = if typed_exhaustive {
                 format!(
-                    "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault);\n    (v, s, detection)\n}}\n\n\
+                        "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault);\n    (v, s, detection)\n}}\n\n\
                      pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n"
                 )
             } else if claim_kind == ClaimKind::Lemma {
@@ -6132,9 +6131,9 @@ fn generate_evidence_harness_with_tables_checked(
                 if typed_exhaustive {
                     let _ = write!(
                         body,
-                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault)\n}}\n\n\
+                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault)\n}}\n\n\
                          pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n\
-                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n    fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault, iterations)\n}}\n\n\
+                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n    fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault, iterations)\n}}\n\n\
                          pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(::std::option::Option::None, fault, iterations);\n    (v, s)\n}}\n\n"
                     );
                 } else {
