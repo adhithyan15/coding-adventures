@@ -8523,6 +8523,10 @@ name = "indian-percussion"
 version = "0.1.0"
 
 [[package]]
+name = "indian-wind-bowed-reed"
+version = "0.1.0"
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12865,6 +12869,19 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-nes-apu-mappers"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "pcm-audio",
+ "sim-nes-ppu",
 ]
 
 [[package]]
