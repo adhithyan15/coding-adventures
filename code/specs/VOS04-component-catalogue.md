@@ -1237,6 +1237,39 @@ allowlist entry or print other environment values. A native Windows run is
 required to identify the actual entry, and any later policy decision requires
 separate evidence and review.
 
+**Refusal-only process-image query status (VOS-D209).** In the existing bounded
+Job-member refusal diagnostic, report a closed `image_status` separately from
+the sanitized basename: `ok`, `query_failed`, `invalid_length`,
+`empty_basename`, `inspection_error`, or `omitted_deadline`. Retain the existing
+PID cap, process rights, membership-before-image ordering, fixed image buffer,
+basename sanitization, handle closure, and command/cleanup deadlines. Only when
+`QueryFullProcessImageNameW` returns false, immediately capture that call's
+saved Win32 last-error DWORD before another API call; emit its unsigned decimal
+value, or `unavailable` if it cannot be captured. Never read or report stale
+last-error state on success. Do not emit a full path, command, arguments,
+environment, exception text, or other process details. Do not add rights,
+queries, retries, waits, or a new acceptance condition. Image-query status is
+diagnostic only and cannot alter refusal or cleanup credit.
+
+**First-stage Windows cleanup diagnostics (VOS-D210).** When the existing
+Windows supervisor refuses an overflowed command because cleanup cannot be
+certified, retain the first sticky cleanup-failure stage using a fixed closed
+vocabulary such as `direct_root_kill_error`, `root_wait_error`,
+`root_wait_timeout`, `job_count_query_error`, `final_job_active`, and
+`unsettled_root_only`. Preserve separately whether the existing Job
+termination call succeeded or required fallback, and report only root-wait and
+Job active-count facts that the existing path already observed; use explicit
+unavailable values when they were not observed. Include a bounded unsigned
+DWORD only when the already-failed native call supplied a reliable error code.
+Do not make another query, poll, wait, member walk, or cleanup attempt for
+diagnostics. Do not emit commands, paths, or exception text. Preserve the
+result tuple, overflow/deadline flags, cleanup decision, five-second cleanup
+bound, and durable dirty fence. Diagnostic formatting must neither grant nor
+remove cleanup credit. Keep the overflow child alive after its write and flush
+so the existing supervisor exercises the same bounded teardown; do not change
+the child, output cap, timeout, or cleanup policy. These fields are
+observability only, not a causal finding or behavioral fix.
+
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
 only; it is not VOS target evidence or Windows runtime validation. The generic
