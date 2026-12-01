@@ -16,92 +16,143 @@
 
 package com.codingadventures.bloomfilter;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.HashSet;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class BloomFilterTest {
 
-class BloomFilterTest {
+    private BloomFilterTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "constructorSizesFilter", BloomFilterTest::constructorSizesFilter);
+        add(suite, "explicitConstructorSetsParams", BloomFilterTest::explicitConstructorSetsParams);
+        add(suite, "optimalParamsFor1PercentFPR", BloomFilterTest::optimalParamsFor1PercentFPR);
+
+        add(suite, "addedElementIsAlwaysFound", BloomFilterTest::addedElementIsAlwaysFound);
+        add(suite, "addedElementsAreAlwaysFound", BloomFilterTest::addedElementsAreAlwaysFound);
+        add(suite, "zeroFalseNegativesForManyElements", BloomFilterTest::zeroFalseNegativesForManyElements);
+        add(suite, "emptyFilterContainsNothing", BloomFilterTest::emptyFilterContainsNothing);
+
+        add(suite, "falsePositiveRateWithinBounds", BloomFilterTest::falsePositiveRateWithinBounds);
+
+        add(suite, "bitsSetIncreasesOnAdd", BloomFilterTest::bitsSetIncreasesOnAdd);
+        add(suite, "fillRatioIsZeroForEmptyFilter", BloomFilterTest::fillRatioIsZeroForEmptyFilter);
+        add(suite, "fillRatioIncreasesAfterAdds", BloomFilterTest::fillRatioIncreasesAfterAdds);
+        add(suite, "estimatedFPRIsZeroForEmptyFilter", BloomFilterTest::estimatedFPRIsZeroForEmptyFilter);
+        add(suite, "estimatedFPRRisesAsFillIncreases", BloomFilterTest::estimatedFPRRisesAsFillIncreases);
+        add(suite, "sizeBytesMatchesBitCount", BloomFilterTest::sizeBytesMatchesBitCount);
+
+        add(suite, "notOverCapacityWhenEmpty", BloomFilterTest::notOverCapacityWhenEmpty);
+        add(suite, "notOverCapacityAtExpectedLoad", BloomFilterTest::notOverCapacityAtExpectedLoad);
+        add(suite, "isOverCapacityWhenExceeded", BloomFilterTest::isOverCapacityWhenExceeded);
+        add(suite, "explicitFilterNeverOverCapacity", BloomFilterTest::explicitFilterNeverOverCapacity);
+
+        add(suite, "optimalMGrowsWithN", BloomFilterTest::optimalMGrowsWithN);
+        add(suite, "optimalMGrowsWithDecreasingFPR", BloomFilterTest::optimalMGrowsWithDecreasingFPR);
+        add(suite, "optimalKReturnsAtLeastOne", BloomFilterTest::optimalKReturnsAtLeastOne);
+        add(suite, "capacityForMemoryIsPositive", BloomFilterTest::capacityForMemoryIsPositive);
+        add(suite, "capacityForMemoryGrowsWithMemory", BloomFilterTest::capacityForMemoryGrowsWithMemory);
+
+        add(suite, "toStringContainsKeyFields", BloomFilterTest::toStringContainsKeyFields);
+        add(suite, "worksWithIntegers", BloomFilterTest::worksWithIntegers);
+        add(suite, "worksWithLong", BloomFilterTest::worksWithLong);
+
+        add(suite, "constructorRejectsZeroExpectedItems", BloomFilterTest::constructorRejectsZeroExpectedItems);
+        add(suite, "constructorRejectsNegativeExpectedItems", BloomFilterTest::constructorRejectsNegativeExpectedItems);
+        add(suite, "constructorRejectsZeroFPR", BloomFilterTest::constructorRejectsZeroFPR);
+        add(suite, "constructorRejectsOneFPR", BloomFilterTest::constructorRejectsOneFPR);
+        add(suite, "constructorRejectsNegativeFPR", BloomFilterTest::constructorRejectsNegativeFPR);
+        add(suite, "explicitConstructorRejectsZeroBits", BloomFilterTest::explicitConstructorRejectsZeroBits);
+        add(suite, "explicitConstructorRejectsZeroHashFunctions", BloomFilterTest::explicitConstructorRejectsZeroHashFunctions);
+        add(suite, "optimalMRejectsZeroN", BloomFilterTest::optimalMRejectsZeroN);
+        add(suite, "optimalMRejectsInvalidP", BloomFilterTest::optimalMRejectsInvalidP);
+
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, Runnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            }
+        });
+    }
 
     // =========================================================================
     // 1. Construction
     // =========================================================================
 
-    @Test
-    void constructorSizesFilter() {
+    static void constructorSizesFilter() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
-        assertTrue(bf.bitCount() > 0, "bit count should be positive");
-        assertTrue(bf.hashCount() >= 1, "hash count should be at least 1");
-        assertEquals(0, bf.bitsSet());
-        assertEquals(0, bf.size());
+        expect(bf.bitCount()).toBeGreaterThan(0);
+        expect(bf.hashCount()).toBeGreaterThanOrEqual(1);
+        expect(bf.bitsSet()).toBe(0);
+        expect(bf.size()).toBe(0);
     }
 
-    @Test
-    void explicitConstructorSetsParams() {
+    static void explicitConstructorSetsParams() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 5, true);
-        assertEquals(1000, bf.bitCount());
-        assertEquals(5, bf.hashCount());
+        expect(bf.bitCount()).toBe(1000);
+        expect(bf.hashCount()).toBe(5);
     }
 
-    @Test
-    void optimalParamsFor1PercentFPR() {
-        // For n=1000, p=0.01 the standard formula gives m≈9585 bits, k≈7
+    static void optimalParamsFor1PercentFPR() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
-        // Allow some rounding tolerance — exact values depend on ceiling
-        assertTrue(bf.bitCount()  > 8000, "m should be > 8000 for 1% FPR");
-        assertTrue(bf.hashCount() >= 5,   "k should be >= 5 for 1% FPR");
+        expect(bf.bitCount()).toBeGreaterThan(8000);
+        expect(bf.hashCount()).toBeGreaterThanOrEqual(5);
     }
 
     // =========================================================================
     // 2. Zero false negatives
     // =========================================================================
 
-    @Test
-    void addedElementIsAlwaysFound() {
+    static void addedElementIsAlwaysFound() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
         bf.add("hello");
-        assertTrue(bf.contains("hello"), "added element must be found");
+        expect(bf.contains("hello")).toBeTrue();
     }
 
-    @Test
-    void addedElementsAreAlwaysFound() {
+    static void addedElementsAreAlwaysFound() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
         String[] words = {"apple", "banana", "cherry", "date", "elderberry"};
         for (String w : words) bf.add(w);
         for (String w : words) {
-            assertTrue(bf.contains(w), "added element must always be found: " + w);
+            expect(bf.contains(w)).toBeTrue();
         }
     }
 
-    @Test
-    void zeroFalseNegativesForManyElements() {
-        // Add 500 elements and verify every one is found (zero false negatives).
+    static void zeroFalseNegativesForManyElements() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
         for (int i = 0; i < 500; i++) {
             bf.add("element-" + i);
         }
         for (int i = 0; i < 500; i++) {
-            assertTrue(bf.contains("element-" + i),
-                "element-" + i + " was added, must be found");
+            expect(bf.contains("element-" + i)).toBeTrue();
         }
     }
 
-    @Test
-    void emptyFilterContainsNothing() {
+    static void emptyFilterContainsNothing() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
-        // Very unlikely all bits for a random string are set in an empty filter
-        assertFalse(bf.contains("absolutely-not-added"));
+        expect(bf.contains("absolutely-not-added")).toBeFalse();
     }
 
     // =========================================================================
     // 3. False positive rate stays within expected bounds
     // =========================================================================
 
-    @Test
-    void falsePositiveRateWithinBounds() {
-        // Add 1000 distinct elements, then probe 10,000 distinct non-added elements.
-        // The FPR should be ≤ 5% (target is 1%, allowing 5× buffer for statistics).
+    static void falsePositiveRateWithinBounds() {
         int n = 1000;
         BloomFilter<String> bf = new BloomFilter<>(n, 0.01);
 
@@ -122,214 +173,175 @@ class BloomFilterTest {
         }
 
         double actualFPR = (double) falsePositives / probes;
-        assertTrue(actualFPR <= 0.05,
-            "FPR should be ≤ 5%, got: " + actualFPR * 100 + "%");
+        expect(actualFPR).toBeLessThanOrEqual(0.05);
     }
 
     // =========================================================================
     // 4. Statistics
     // =========================================================================
 
-    @Test
-    void bitsSetIncreasesOnAdd() {
+    static void bitsSetIncreasesOnAdd() {
         BloomFilter<String> bf = new BloomFilter<>(10_000, 0.01);
-        assertEquals(0, bf.bitsSet());
+        expect(bf.bitsSet()).toBe(0);
         bf.add("first");
-        assertTrue(bf.bitsSet() > 0);
+        expect(bf.bitsSet()).toBeGreaterThan(0);
     }
 
-    @Test
-    void fillRatioIsZeroForEmptyFilter() {
+    static void fillRatioIsZeroForEmptyFilter() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
-        assertEquals(0.0, bf.fillRatio());
+        expect(bf.fillRatio()).toBe(0.0);
     }
 
-    @Test
-    void fillRatioIncreasesAfterAdds() {
+    static void fillRatioIncreasesAfterAdds() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
         bf.add("a");
-        assertTrue(bf.fillRatio() > 0.0);
-        assertTrue(bf.fillRatio() < 1.0);
+        expect(bf.fillRatio()).toBeGreaterThan(0.0);
+        expect(bf.fillRatio()).toBeLessThan(1.0);
     }
 
-    @Test
-    void estimatedFPRIsZeroForEmptyFilter() {
+    static void estimatedFPRIsZeroForEmptyFilter() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
-        assertEquals(0.0, bf.estimatedFalsePositiveRate());
+        expect(bf.estimatedFalsePositiveRate()).toBe(0.0);
     }
 
-    @Test
-    void estimatedFPRRisesAsFillIncreases() {
+    static void estimatedFPRRisesAsFillIncreases() {
         BloomFilter<String> bf = new BloomFilter<>(100, 0.01);
-        for (int i = 0; i < 500; i++) bf.add("x" + i);  // deliberately over-fill
-        assertTrue(bf.estimatedFalsePositiveRate() > 0.0);
+        for (int i = 0; i < 500; i++) bf.add("x" + i);
+        expect(bf.estimatedFalsePositiveRate()).toBeGreaterThan(0.0);
     }
 
-    @Test
-    void sizeBytesMatchesBitCount() {
+    static void sizeBytesMatchesBitCount() {
         BloomFilter<String> bf = new BloomFilter<>(1000, 0.01);
-        // sizeBytes must cover all m bits
-        assertTrue(bf.sizeBytes() * 8 >= bf.bitCount());
+        expect(bf.sizeBytes() * 8).toBeGreaterThanOrEqual(bf.bitCount());
     }
 
     // =========================================================================
     // 5. isOverCapacity
     // =========================================================================
 
-    @Test
-    void notOverCapacityWhenEmpty() {
+    static void notOverCapacityWhenEmpty() {
         BloomFilter<String> bf = new BloomFilter<>(100, 0.01);
-        assertFalse(bf.isOverCapacity());
+        expect(bf.isOverCapacity()).toBeFalse();
     }
 
-    @Test
-    void notOverCapacityAtExpectedLoad() {
+    static void notOverCapacityAtExpectedLoad() {
         BloomFilter<String> bf = new BloomFilter<>(100, 0.01);
         for (int i = 0; i < 100; i++) bf.add("e" + i);
-        assertFalse(bf.isOverCapacity());
+        expect(bf.isOverCapacity()).toBeFalse();
     }
 
-    @Test
-    void isOverCapacityWhenExceeded() {
+    static void isOverCapacityWhenExceeded() {
         BloomFilter<String> bf = new BloomFilter<>(10, 0.01);
         for (int i = 0; i < 11; i++) bf.add("e" + i);
-        assertTrue(bf.isOverCapacity());
+        expect(bf.isOverCapacity()).toBeTrue();
     }
 
-    @Test
-    void explicitFilterNeverOverCapacity() {
+    static void explicitFilterNeverOverCapacity() {
         BloomFilter<String> bf = new BloomFilter<>(100, 5, true);
         for (int i = 0; i < 1000; i++) bf.add("e" + i);
-        assertFalse(bf.isOverCapacity(), "explicit filter has no capacity limit");
+        expect(bf.isOverCapacity()).toBeFalse();
     }
 
     // =========================================================================
     // 6. Static utilities
     // =========================================================================
 
-    @Test
-    void optimalMGrowsWithN() {
+    static void optimalMGrowsWithN() {
         long m100  = BloomFilter.optimalM(100,   0.01);
         long m1000 = BloomFilter.optimalM(1000,  0.01);
-        assertTrue(m1000 > m100, "more elements → larger bit array");
+        expect(m1000).toBeGreaterThan(m100);
     }
 
-    @Test
-    void optimalMGrowsWithDecreasingFPR() {
+    static void optimalMGrowsWithDecreasingFPR() {
         long m1pct   = BloomFilter.optimalM(1000, 0.01);
         long m01pct  = BloomFilter.optimalM(1000, 0.001);
-        assertTrue(m01pct > m1pct, "tighter FPR → larger bit array");
+        expect(m01pct).toBeGreaterThan(m1pct);
     }
 
-    @Test
-    void optimalKReturnsAtLeastOne() {
-        assertTrue(BloomFilter.optimalK(100, 1000) >= 1);
+    static void optimalKReturnsAtLeastOne() {
+        expect(BloomFilter.optimalK(100, 1000)).toBeGreaterThanOrEqual(1);
     }
 
-    @Test
-    void capacityForMemoryIsPositive() {
+    static void capacityForMemoryIsPositive() {
         long cap = BloomFilter.capacityForMemory(1_000_000, 0.01);
-        assertTrue(cap > 0);
+        expect(cap).toBeGreaterThan(0);
     }
 
-    @Test
-    void capacityForMemoryGrowsWithMemory() {
+    static void capacityForMemoryGrowsWithMemory() {
         long c1 = BloomFilter.capacityForMemory(100_000, 0.01);
         long c2 = BloomFilter.capacityForMemory(200_000, 0.01);
-        assertTrue(c2 > c1);
+        expect(c2).toBeGreaterThan(c1);
     }
 
     // =========================================================================
     // 7. toString
     // =========================================================================
 
-    @Test
-    void toStringContainsKeyFields() {
+    static void toStringContainsKeyFields() {
         BloomFilter<String> bf = new BloomFilter<>(100, 0.01);
         bf.add("a");
         String s = bf.toString();
-        assertTrue(s.contains("BloomFilter"), "should start with BloomFilter");
-        assertTrue(s.contains("m="), "should show m");
-        assertTrue(s.contains("k="), "should show k");
+        expect(s).toContain("BloomFilter");
+        expect(s).toContain("m=");
+        expect(s).toContain("k=");
     }
 
     // =========================================================================
     // 8. Different element types
     // =========================================================================
 
-    @Test
-    void worksWithIntegers() {
+    static void worksWithIntegers() {
         BloomFilter<Integer> bf = new BloomFilter<>(1000, 0.01);
         bf.add(42);
         bf.add(100);
-        assertTrue(bf.contains(42));
-        assertTrue(bf.contains(100));
+        expect(bf.contains(42)).toBeTrue();
+        expect(bf.contains(100)).toBeTrue();
     }
 
-    @Test
-    void worksWithLong() {
+    static void worksWithLong() {
         BloomFilter<Long> bf = new BloomFilter<>(1000, 0.01);
         bf.add(1_000_000_000_000L);
-        assertTrue(bf.contains(1_000_000_000_000L));
+        expect(bf.contains(1_000_000_000_000L)).toBeTrue();
     }
 
     // =========================================================================
     // 9. Input validation
     // =========================================================================
 
-    @Test
-    void constructorRejectsZeroExpectedItems() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new BloomFilter<>(0, 0.01));
+    static void constructorRejectsZeroExpectedItems() {
+        expectThrown(() -> new BloomFilter<>(0, 0.01)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void constructorRejectsNegativeExpectedItems() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new BloomFilter<>(-1, 0.01));
+    static void constructorRejectsNegativeExpectedItems() {
+        expectThrown(() -> new BloomFilter<>(-1, 0.01)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void constructorRejectsZeroFPR() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new BloomFilter<>(1000, 0.0));
+    static void constructorRejectsZeroFPR() {
+        expectThrown(() -> new BloomFilter<>(1000, 0.0)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void constructorRejectsOneFPR() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new BloomFilter<>(1000, 1.0));
+    static void constructorRejectsOneFPR() {
+        expectThrown(() -> new BloomFilter<>(1000, 1.0)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void constructorRejectsNegativeFPR() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new BloomFilter<>(1000, -0.01));
+    static void constructorRejectsNegativeFPR() {
+        expectThrown(() -> new BloomFilter<>(1000, -0.01)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void explicitConstructorRejectsZeroBits() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new BloomFilter<>(0, 5, true));
+    static void explicitConstructorRejectsZeroBits() {
+        expectThrown(() -> new BloomFilter<>(0, 5, true)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void explicitConstructorRejectsZeroHashFunctions() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new BloomFilter<>(100, 0, true));
+    static void explicitConstructorRejectsZeroHashFunctions() {
+        expectThrown(() -> new BloomFilter<>(100, 0, true)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void optimalMRejectsZeroN() {
-        assertThrows(IllegalArgumentException.class, () ->
-            BloomFilter.optimalM(0, 0.01));
+    static void optimalMRejectsZeroN() {
+        expectThrown(() -> BloomFilter.optimalM(0, 0.01)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void optimalMRejectsInvalidP() {
-        assertThrows(IllegalArgumentException.class, () ->
-            BloomFilter.optimalM(1000, 0.0));
-        assertThrows(IllegalArgumentException.class, () ->
-            BloomFilter.optimalM(1000, 1.1));
+    static void optimalMRejectsInvalidP() {
+        expectThrown(() -> BloomFilter.optimalM(1000, 0.0)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> BloomFilter.optimalM(1000, 1.1)).toThrow(IllegalArgumentException.class);
     }
 }
