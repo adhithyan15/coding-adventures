@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Use canonical fixtures when testing post-canonicality integer failures
 
 An integer-overflow regression used a redundant leading zero, so canonicality
