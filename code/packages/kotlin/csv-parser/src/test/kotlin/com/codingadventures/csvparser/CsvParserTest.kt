@@ -9,11 +9,67 @@
 
 package com.codingadventures.csvparser
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = CsvParserTest()
+
+    add(suite, "singleRowWithHeader", t::singleRowWithHeader)
+    add(suite, "multipleDataRows", t::multipleDataRows)
+    add(suite, "headerOnlyReturnsEmptyList", t::headerOnlyReturnsEmptyList)
+    add(suite, "emptyInputReturnsEmptyList", t::emptyInputReturnsEmptyList)
+    add(suite, "singleColumnCSV", t::singleColumnCSV)
+
+    add(suite, "quotedFieldWithComma", t::quotedFieldWithComma)
+    add(suite, "quotedFieldWithNewline", t::quotedFieldWithNewline)
+    add(suite, "escapedDoubleQuote", t::escapedDoubleQuote)
+    add(suite, "quotedEmptyField", t::quotedEmptyField)
+    add(suite, "quotedFieldAtEndOfRow", t::quotedFieldAtEndOfRow)
+
+    add(suite, "shortRowPaddedWithEmptyStrings", t::shortRowPaddedWithEmptyStrings)
+    add(suite, "longRowTruncated", t::longRowTruncated)
+
+    add(suite, "tabDelimitedValues", t::tabDelimitedValues)
+    add(suite, "pipeDelimitedValues", t::pipeDelimitedValues)
+    add(suite, "semicolonDelimitedValues", t::semicolonDelimitedValues)
+
+    add(suite, "windowsCRLFNewlines", t::windowsCRLFNewlines)
+    add(suite, "oldMacCRNewlines", t::oldMacCRNewlines)
+    add(suite, "noTrailingNewline", t::noTrailingNewline)
+
+    add(suite, "emptyFieldsInMiddleOfRow", t::emptyFieldsInMiddleOfRow)
+    add(suite, "emptyFieldAtStartOfRow", t::emptyFieldAtStartOfRow)
+    add(suite, "emptyFieldAtEndOfRow", t::emptyFieldAtEndOfRow)
+    add(suite, "whitespacePreserved", t::whitespacePreserved)
+    add(suite, "multipleBlankLinesIgnored", t::multipleBlankLinesIgnored)
+    add(suite, "mapKeysMatchHeaderOrder", t::mapKeysMatchHeaderOrder)
+
+    add(suite, "unclosedQuotedFieldThrows", t::unclosedQuotedFieldThrows)
+    add(suite, "unclosedQuoteInMiddleOfFileThrows", t::unclosedQuoteInMiddleOfFileThrows)
+
+    add(suite, "numericValuesReturnedAsStrings", t::numericValuesReturnedAsStrings)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class CsvParserTest {
 
@@ -21,228 +77,201 @@ class CsvParserTest {
     // 1. Basic CSV
     // =========================================================================
 
-    @Test
     fun singleRowWithHeader() {
         val rows = parseCSV("name,age\nAlice,30\n")
-        assertEquals(1, rows.size)
-        assertEquals("Alice", rows[0]["name"])
-        assertEquals("30", rows[0]["age"])
+        expect(rows.size).toBe(1)
+        expect(rows[0]["name"]).toBe("Alice")
+        expect(rows[0]["age"]).toBe("30")
     }
 
-    @Test
     fun multipleDataRows() {
         val rows = parseCSV("name,age\nAlice,30\nBob,25\nCarol,35\n")
-        assertEquals(3, rows.size)
-        assertEquals("Alice", rows[0]["name"])
-        assertEquals("Bob", rows[1]["name"])
-        assertEquals("Carol", rows[2]["name"])
+        expect(rows.size).toBe(3)
+        expect(rows[0]["name"]).toBe("Alice")
+        expect(rows[1]["name"]).toBe("Bob")
+        expect(rows[2]["name"]).toBe("Carol")
     }
 
-    @Test
     fun headerOnlyReturnsEmptyList() {
-        assertTrue(parseCSV("name,age\n").isEmpty())
+        expect(parseCSV("name,age\n").isEmpty()).toBeTrue()
     }
 
-    @Test
     fun emptyInputReturnsEmptyList() {
-        assertTrue(parseCSV("").isEmpty())
+        expect(parseCSV("").isEmpty()).toBeTrue()
     }
 
-    @Test
     fun singleColumnCSV() {
         val rows = parseCSV("name\nAlice\nBob\n")
-        assertEquals(2, rows.size)
-        assertEquals("Alice", rows[0]["name"])
-        assertEquals("Bob", rows[1]["name"])
+        expect(rows.size).toBe(2)
+        expect(rows[0]["name"]).toBe("Alice")
+        expect(rows[1]["name"]).toBe("Bob")
     }
 
     // =========================================================================
     // 2. Quoted Fields
     // =========================================================================
 
-    @Test
     fun quotedFieldWithComma() {
         val rows = parseCSV("name,address\nAlice,\"123 Main St, Suite 4\"\n")
-        assertEquals("123 Main St, Suite 4", rows[0]["address"])
+        expect(rows[0]["address"]).toBe("123 Main St, Suite 4")
     }
 
-    @Test
     fun quotedFieldWithNewline() {
         val rows = parseCSV("name,bio\nAlice,\"Line1\nLine2\"\n")
-        assertEquals("Line1\nLine2", rows[0]["bio"])
+        expect(rows[0]["bio"]).toBe("Line1\nLine2")
     }
 
-    @Test
     fun escapedDoubleQuote() {
         // "say ""hello""" → say "hello"
         val rows = parseCSV("name,greeting\nAlice,\"say \"\"hello\"\"\"\n")
-        assertEquals("say \"hello\"", rows[0]["greeting"])
+        expect(rows[0]["greeting"]).toBe("say \"hello\"")
     }
 
-    @Test
     fun quotedEmptyField() {
         val rows = parseCSV("a,b\n\"\",x\n")
-        assertEquals("", rows[0]["a"])
-        assertEquals("x", rows[0]["b"])
+        expect(rows[0]["a"]).toBe("")
+        expect(rows[0]["b"]).toBe("x")
     }
 
-    @Test
     fun quotedFieldAtEndOfRow() {
         val rows = parseCSV("a,b\nfoo,\"bar baz\"\n")
-        assertEquals("bar baz", rows[0]["b"])
+        expect(rows[0]["b"]).toBe("bar baz")
     }
 
     // =========================================================================
     // 3. Ragged Rows
     // =========================================================================
 
-    @Test
     fun shortRowPaddedWithEmptyStrings() {
         val rows = parseCSV("a,b,c\n1,2\n")
-        assertEquals("1", rows[0]["a"])
-        assertEquals("2", rows[0]["b"])
-        assertEquals("", rows[0]["c"]) // padded
+        expect(rows[0]["a"]).toBe("1")
+        expect(rows[0]["b"]).toBe("2")
+        expect(rows[0]["c"]).toBe("") // padded
     }
 
-    @Test
     fun longRowTruncated() {
         val rows = parseCSV("a,b\n1,2,3,4\n")
-        assertEquals("1", rows[0]["a"])
-        assertEquals("2", rows[0]["b"])
-        assertFalse(rows[0].containsKey("c"))
+        expect(rows[0]["a"]).toBe("1")
+        expect(rows[0]["b"]).toBe("2")
+        expect(rows[0].containsKey("c")).toBeFalse()
     }
 
     // =========================================================================
     // 4. Custom Delimiter
     // =========================================================================
 
-    @Test
     fun tabDelimitedValues() {
         val rows = parseCSVWithDelimiter("name\tage\nAlice\t30\nBob\t25\n", '\t')
-        assertEquals(2, rows.size)
-        assertEquals("Alice", rows[0]["name"])
-        assertEquals("30", rows[0]["age"])
+        expect(rows.size).toBe(2)
+        expect(rows[0]["name"]).toBe("Alice")
+        expect(rows[0]["age"]).toBe("30")
     }
 
-    @Test
     fun pipeDelimitedValues() {
         val rows = parseCSVWithDelimiter("a|b|c\n1|2|3\n", '|')
-        assertEquals("1", rows[0]["a"])
-        assertEquals("2", rows[0]["b"])
-        assertEquals("3", rows[0]["c"])
+        expect(rows[0]["a"]).toBe("1")
+        expect(rows[0]["b"]).toBe("2")
+        expect(rows[0]["c"]).toBe("3")
     }
 
-    @Test
     fun semicolonDelimitedValues() {
         val rows = parseCSVWithDelimiter("city;country\nParis;France\nBerlin;Germany\n", ';')
-        assertEquals("Paris", rows[0]["city"])
-        assertEquals("France", rows[0]["country"])
+        expect(rows[0]["city"]).toBe("Paris")
+        expect(rows[0]["country"]).toBe("France")
     }
 
     // =========================================================================
     // 5. Newline Variants
     // =========================================================================
 
-    @Test
     fun windowsCRLFNewlines() {
         val rows = parseCSV("name,age\r\nAlice,30\r\nBob,25\r\n")
-        assertEquals(2, rows.size)
-        assertEquals("Alice", rows[0]["name"])
-        assertEquals("Bob", rows[1]["name"])
+        expect(rows.size).toBe(2)
+        expect(rows[0]["name"]).toBe("Alice")
+        expect(rows[1]["name"]).toBe("Bob")
     }
 
-    @Test
     fun oldMacCRNewlines() {
         val rows = parseCSV("name,age\rAlice,30\rBob,25\r")
-        assertEquals(2, rows.size)
-        assertEquals("Alice", rows[0]["name"])
+        expect(rows.size).toBe(2)
+        expect(rows[0]["name"]).toBe("Alice")
     }
 
-    @Test
     fun noTrailingNewline() {
         val rows = parseCSV("name,age\nAlice,30\nBob,25")
-        assertEquals(2, rows.size)
-        assertEquals("Alice", rows[0]["name"])
-        assertEquals("Bob", rows[1]["name"])
+        expect(rows.size).toBe(2)
+        expect(rows[0]["name"]).toBe("Alice")
+        expect(rows[1]["name"]).toBe("Bob")
     }
 
     // =========================================================================
     // 6. Edge Cases
     // =========================================================================
 
-    @Test
     fun emptyFieldsInMiddleOfRow() {
         val rows = parseCSV("a,b,c\n1,,3\n")
-        assertEquals("1", rows[0]["a"])
-        assertEquals("", rows[0]["b"])
-        assertEquals("3", rows[0]["c"])
+        expect(rows[0]["a"]).toBe("1")
+        expect(rows[0]["b"]).toBe("")
+        expect(rows[0]["c"]).toBe("3")
     }
 
-    @Test
     fun emptyFieldAtStartOfRow() {
         val rows = parseCSV("a,b,c\n,2,3\n")
-        assertEquals("", rows[0]["a"])
-        assertEquals("2", rows[0]["b"])
+        expect(rows[0]["a"]).toBe("")
+        expect(rows[0]["b"]).toBe("2")
     }
 
-    @Test
     fun emptyFieldAtEndOfRow() {
         val rows = parseCSV("a,b,c\n1,2,\n")
-        assertEquals("1", rows[0]["a"])
-        assertEquals("2", rows[0]["b"])
-        assertEquals("", rows[0]["c"])
+        expect(rows[0]["a"]).toBe("1")
+        expect(rows[0]["b"]).toBe("2")
+        expect(rows[0]["c"]).toBe("")
     }
 
-    @Test
     fun whitespacePreserved() {
         val rows = parseCSV("name,value\n Alice , 42 \n")
-        assertEquals(" Alice ", rows[0]["name"])
-        assertEquals(" 42 ", rows[0]["value"])
+        expect(rows[0]["name"]).toBe(" Alice ")
+        expect(rows[0]["value"]).toBe(" 42 ")
     }
 
-    @Test
     fun multipleBlankLinesIgnored() {
         val rows = parseCSV("name,age\n\nAlice,30\n\nBob,25\n\n")
-        assertEquals(2, rows.size)
-        assertEquals("Alice", rows[0]["name"])
-        assertEquals("Bob", rows[1]["name"])
+        expect(rows.size).toBe(2)
+        expect(rows[0]["name"]).toBe("Alice")
+        expect(rows[1]["name"]).toBe("Bob")
     }
 
-    @Test
     fun mapKeysMatchHeaderOrder() {
         // LinkedHashMap should preserve column insertion order
         val rows = parseCSV("c,b,a\n3,2,1\n")
         val keys = rows[0].keys.toList()
-        assertEquals(listOf("c", "b", "a"), keys)
+        expect(keys).toBe(listOf("c", "b", "a"))
     }
 
     // =========================================================================
     // 7. Error Case
     // =========================================================================
 
-    @Test
     fun unclosedQuotedFieldThrows() {
-        assertThrows<CsvParseException> {
+        expectThrown {
             parseCSV("name,age\n\"Alice,30\n")
-        }
+        }.toThrow<CsvParseException>()
     }
 
-    @Test
     fun unclosedQuoteInMiddleOfFileThrows() {
-        assertThrows<CsvParseException> {
+        expectThrown {
             parseCSV("a,b\n\"unclosed,1\nok,2\n")
-        }
+        }.toThrow<CsvParseException>()
     }
 
     // =========================================================================
     // 8. Numeric Values
     // =========================================================================
 
-    @Test
     fun numericValuesReturnedAsStrings() {
         val rows = parseCSV("x,y,z\n1,3.14,-7\n")
-        assertEquals("1", rows[0]["x"])
-        assertEquals("3.14", rows[0]["y"])
-        assertEquals("-7", rows[0]["z"])
+        expect(rows[0]["x"]).toBe("1")
+        expect(rows[0]["y"]).toBe("3.14")
+        expect(rows[0]["z"]).toBe("-7")
     }
 }

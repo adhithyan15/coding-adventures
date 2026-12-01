@@ -1115,6 +1115,10 @@ jobs:
           # PF-015: the root README's evidence table must equal that JSON.
           python3 -I code/scripts/readme_stats.py --check
           python3 -m unittest discover -s code/scripts/tests -p 'test_readme_stats.py'
+          # Third-party benchmark item text (HLE etc.) must never be committed;
+          # policy: code/specs/data/BENCHMARK-CONTENT-POLICY.md
+          python3 code/scripts/benchmark_content_guard.py
+          python3 -m unittest discover -s code/scripts/tests -p 'test_benchmark_content_guard.py'
           # PF-008: published portfolio content must not leak home paths, e-mail
           # addresses, private terms or unpublishable benchmark markers. The site
           # build will add its output directories; the private wordlist comes from
