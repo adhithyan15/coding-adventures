@@ -52,6 +52,22 @@ fn run_panic_example_with_hook(hook: fn(&std::panic::PanicHookInfo<'_>)) -> runn
     })
 }
 
+fn observed_heap_measurement(message: &str) -> Option<(u64, u64)> {
+    let after_marker = message.split_once(" reached ")?.1;
+    let (peak_text, after_peak) = after_marker.split_once(" bytes against a heap bound of ")?;
+    let bound_text = after_peak.split(';').next()?;
+    if peak_text.is_empty()
+        || peak_text.len() > 20
+        || bound_text.is_empty()
+        || bound_text.len() > 20
+        || !peak_text.bytes().all(|byte| byte.is_ascii_digit())
+        || !bound_text.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((peak_text.parse().ok()?, bound_text.parse().ok()?))
+}
+
 fn run_child(case: &str) {
     let status = Command::new(std::env::current_exe().expect("test binary path"))
         .args(["--exact", "native_scenario_child", "--nocapture"])
@@ -149,7 +165,10 @@ fn native_scenario_child() {
                     message,
                 } => {
                     assert_eq!(*failure_id, "not-deep-equal");
-                    assert!(message.contains("bound-heap-exceeded"), "{message}");
+                    let (peak, bound) = observed_heap_measurement(message)
+                        .expect("the message contains a bounded decimal heap measurement");
+                    assert!(peak >= 256, "measured {peak} bytes: {message}");
+                    assert_eq!(bound, 128, "the fixture bound remains unchanged");
                 }
                 Verdict::Pass => panic!("the deliberately allocating hook must exceed the bound"),
             }
