@@ -103,11 +103,22 @@ export function lintProduct(model: ProductModel, options: ClaimsOptions): string
     problems.push(`${at}: Kernel-checked cannot be asserted until the .pif claim-chain lint exists`);
   }
 
-  for (const text of collectStrings(model)) {
+  problems.push(...lintText(collectStrings(model), at, options.wordlist ?? []));
+  return problems;
+}
+
+/**
+ * The privacy deny-list (PF00 5.4 gate 5) over any set of strings: no absolute
+ * home path, no email address, nothing on the private wordlist.  Shared by the
+ * product records and the prose pages.  Findings never repeat a wordlist term.
+ */
+export function lintText(texts: readonly string[], at: string, wordlist: readonly string[] = []): string[] {
+  const problems: string[] = [];
+  for (const text of texts) {
     if (HOME_PATH.test(text)) problems.push(`${at}: absolute home path in text: ${text.slice(0, 60)}`);
     if (EMAIL.test(text)) problems.push(`${at}: email address in text: ${text.slice(0, 60)}`);
     const lowered = text.toLowerCase();
-    for (const word of options.wordlist ?? []) {
+    for (const word of wordlist) {
       if (lowered.includes(word)) problems.push(`${at}: text matches the private wordlist`);
     }
   }

@@ -56,7 +56,9 @@ const parseProduct = defineStage({
         frontmatter: {
           title: model.name,
           excerpt: model.pitch,
-          slug: model.slug,
+          // The router's template is `/{slug}/index.html`, so the slug carries
+          // the section: products live under products/.
+          slug: `products/${model.slug}`,
           product: raw as JsonValue,
         },
         route: null,

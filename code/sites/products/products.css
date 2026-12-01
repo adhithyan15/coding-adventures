@@ -64,3 +64,50 @@ figcaption { margin-top: 0.5rem; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 td code { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Prose pages (/factory/, /factory/lessons/, /factory/playbook/, /about/) */
+.toc { margin-top: 1rem; }
+.toc ol { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; padding-left: 1.25rem; margin: 0; }
+.callout { border-left: 4px solid var(--accent); background: var(--card); padding: 0.75rem 1rem; border-radius: 0 6px 6px 0; }
+section p, section li { max-width: 50rem; }
+.table-wrap { overflow-x: auto; margin: 1rem 0; }
+.table-wrap:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+caption { text-align: left; color: var(--muted); padding-bottom: 0.5rem; }
+th[scope="row"] { font-weight: 600; }
+.flow { margin: 1rem 0; }
+.flow figcaption { color: var(--muted); margin: 0 0 0.5rem; }
+.steps { list-style: none; counter-reset: step; display: grid; gap: 0.75rem; padding: 0; margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.steps li { counter-increment: step; position: relative; background: var(--card); border: 2px solid var(--line); border-radius: 8px; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.35rem; max-width: none; }
+.steps li::before { content: counter(step); font-weight: 800; color: var(--accent); }
+.steps li + li::after { content: "\2192"; position: absolute; left: -0.95rem; top: 50%; color: var(--muted); font-weight: 800; }
+@media (max-width: 40rem) { .steps li + li::after { content: "\2193"; left: 50%; top: -1.05rem; } }
+.chart { margin: 1.5rem 0; }
+.chart svg { width: 100%; height: auto; max-width: 40rem; display: block; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .tick, .chart .label { fill: var(--muted); font: 12px ui-sans-serif, system-ui, sans-serif; }
+.chart .label { fill: var(--fg); font-weight: 700; }
+.chart .line { stroke-width: 3; }
+.chart .s1 { stroke: var(--link); fill: var(--link); }
+.chart .s2 { stroke: var(--accent); fill: var(--accent); }
+.chart .line.s2 { stroke-dasharray: 8 5; }
+.chart .line { fill: none; }
+.chart .bar.s1 { fill: var(--link); } .chart .bar.s2 { fill: var(--accent); }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; padding: 0; margin: 0.5rem 0; }
+.legend li { display: flex; align-items: center; gap: 0.5rem; max-width: none; }
+.chart svg.swatch { width: 28px; height: 12px; max-width: none; flex: none; }
+.legend .swatch .line { stroke-width: 3; }
+.data summary { cursor: pointer; font-weight: 600; padding: 0.25rem 0; }
+.data summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.lessons { padding-left: 0; list-style: none; counter-reset: lesson; }
+.lesson { counter-increment: lesson; border-top: 1px solid var(--line); padding: 0.75rem 0 0.75rem 2.5rem; position: relative; }
+.lesson::before { content: counter(lesson); position: absolute; left: 0; font-weight: 800; color: var(--accent); }
+.lesson h3 { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.lesson p { margin: 0.25rem 0; }
+.lesson .meta .badge { display: inline-block; margin-right: 0.5rem; }
+.stats { display: flex; flex-wrap: wrap; gap: 0.75rem; list-style: none; padding: 0; margin: 1rem 0; }
+.stats li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 1rem; max-width: none; }
+.stats strong { display: block; font-size: 1.6rem; line-height: 1.1; }
+.recent { list-style: none; padding: 0; }
+.recent li { border-top: 1px solid var(--line); padding: 0.6rem 0; max-width: none; }
+.recent .meta { color: var(--muted); margin: 0.15rem 0; }
+.activity-group h3 { margin-top: 1rem; }

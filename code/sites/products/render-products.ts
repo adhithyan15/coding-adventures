@@ -24,7 +24,7 @@
  * pages are sorted by slug and nothing reads a clock.
  */
 
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   KERNEL_API_VERSION,
@@ -37,16 +37,23 @@ import {
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import { defineStage } from "@coding-adventures/forme-stage";
 import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
+import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
+import { parsePageModel, type PageModel } from "./page-model.ts";
+import { pageDescription, plain, renderPage } from "./render-pages.ts";
+import { readLessons, repoLessonIo } from "./lessons.ts";
+import { loadStats } from "./stats.ts";
 import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 
-export const SITE_ORIGIN = "https://adhithyan15.github.io";
-export const BASE = "/coding-adventures";
-export const REPO_URL = "https://github.com/adhithyan15/coding-adventures";
-/** The "Built with Forme" link target: the post that explains the pipeline. */
-export const FORME_LINK = `${BASE}/blog/2026-05-12-why-forme.html`;
+export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
 
 interface RenderProductsConfig {
   readonly cssPath: string;
+  /** Directory of `*.page` prose pages. */
+  readonly pagesDir: string;
+  /** Directory holding portfolio-stats.json and ci-time-series.json. */
+  readonly statsDir: string;
+  /** Repository root, where `git ls-files lessons.d` is asked. */
+  readonly repoRoot: string;
 }
 
 const renderProducts = defineStage({
@@ -59,8 +66,13 @@ const renderProducts = defineStage({
   capabilities: ["storage:read"],
   configSchema: {
     type: "object",
-    required: ["cssPath"],
-    properties: { cssPath: { type: "string" } },
+    required: ["cssPath", "pagesDir", "statsDir", "repoRoot"],
+    properties: {
+      cssPath: { type: "string" },
+      pagesDir: { type: "string" },
+      statsDir: { type: "string" },
+      repoRoot: { type: "string" },
+    },
   },
   async *run(rawInput, rawConfig, ctx) {
     const config = rawConfig as RenderProductsConfig;
@@ -112,6 +124,24 @@ const renderProducts = defineStage({
       } satisfies RenderedPage as never;
     }
 
+    // The prose pages.  They read generated inputs (stats JSON, the lessons
+    // that git tracks), so the build is a pure function of the repository.
+    const { stats, ci } = loadStats(config.statsDir);
+    const lessons = readLessons(repoLessonIo(resolve(config.repoRoot)));
+    for (const page of await loadPages(config.pagesDir)) {
+      const pageHtml = renderPage(page, { css, stats, ci, lessons, activity: { data: null } });
+      published.push(describeOutput(`/${page.route}/index.html`, pageHtml));
+      yield {
+        route: `/${page.route}/index.html`,
+        html: pageHtml,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(plain(page.title), pageDescription(page), `${SITE_ORIGIN}${BASE}/${page.route}/`),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
     // The sanitised build report, published as two more routes (see
     // build-report.ts for why it is produced here and not by verify.ts).
     const report = buildReport(published);
@@ -151,6 +181,20 @@ function meta(title: string, description: string, canonicalUrl: string): PageMet
 
 // ─── pages ──────────────────────────────────────────────────────────────
 
+/** Read and validate every `*.page` file, sorted by file name; routes must be unique. */
+export async function loadPages(dir: string): Promise<PageModel[]> {
+  const names = (await readdir(resolve(dir))).filter(name => name.endsWith(".page")).sort();
+  const pages: PageModel[] = [];
+  for (const name of names) {
+    const raw = JSON.parse(await readFile(resolve(dir, name), "utf8"));
+    const page = parsePageModel(raw, name);
+    if (pages.some(other => other.route === page.route)) throw new Error(`${name}: duplicate route ${page.route}`);
+    if (page.route === "products" || page.route.startsWith("products/")) throw new Error(`${name}: route ${page.route} belongs to the product pages`);
+    pages.push(page);
+  }
+  return pages;
+}
+
 export function renderCatalog(models: readonly ProductModel[], css: string): string {
   const have = new Set(models.map(model => model.slug));
   const sections = LINES.map(line => {
@@ -164,7 +208,7 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
   }).join("\n    ");
   const main = `<main id="main">
     <header class="page-head"><h1>Products</h1>
-    <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet.</p></header>
+    <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet. To see how the factory itself works, read <a href="${BASE}/factory/">How it's built</a>, or <a href="${BASE}/about/">About</a> for who maintains it.</p></header>
     ${sections}
   </main>`;
   return document({
@@ -292,49 +336,6 @@ function statusBadge(model: ProductModel): string {
 
 function evidenceBadge(badge: string, tag: "li" | "span" = "li"): string {
   return `<${tag} class="badge evidence-badge"><span class="sr-only">Evidence: </span>${html(badge)}</${tag}>`;
-}
-
-function document(page: { title: string; description: string; canonical: string; css: string; body: string }): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
-  <meta name="description" content="${attr(page.description)}">
-  <link rel="canonical" href="${attr(page.canonical)}">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="${attr(page.title)}">
-  <meta property="og:description" content="${attr(page.description)}">
-  <meta property="og:url" content="${attr(page.canonical)}">
-  <meta name="generator" content="Forme">
-  <title>${html(page.title)}</title>
-  <style>
-${page.css}
-  </style>
-</head>
-<body>
-  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header"><div class="shell">
-    <a class="brand" href="${BASE}/">coding-adventures</a>
-    <nav aria-label="Primary navigation"><a href="${BASE}/products/">Products</a><a href="${BASE}/blog/index.html">Blog</a><a href="${REPO_URL}">Source</a></nav>
-  </div></header>
-  <div class="shell">
-  ${page.body}
-  </div>
-  <footer class="site-footer"><div class="shell"><p>Built with <a href="${FORME_LINK}">Forme</a>, the repository's own static-site pipeline. <a href="${BASE}/products/build-report/">Build report</a>.</p></div></footer>
-</body>
-</html>
-`;
-}
-
-function html(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function attr(value: string): string {
-  return html(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 export default renderProducts;

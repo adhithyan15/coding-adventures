@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,8 +18,15 @@ describe("reproducible build", () => {
     const slugs = (await readdir(resolve(here, "data")))
       .filter(name => name.endsWith(".product"))
       .map(name => name.replace(/\.product$/, ""));
+    const pageRoutes = (await readdir(resolve(here, "data/pages")))
+      .filter(name => name.endsWith(".page"))
+      .map(name => JSON.parse(readFileSync(resolve(here, "data/pages", name), "utf8")).route as string);
     expect(Object.keys(first).sort()).toEqual(
-      ["products/index.html", "products/build-report.json", "products/build-report/index.html", ...slugs.map(slug => `products/${slug}/index.html`)].sort(),
+      [
+        "products/index.html", "products/build-report.json", "products/build-report/index.html",
+        ...slugs.map(slug => `products/${slug}/index.html`),
+        ...pageRoutes.map(route => `${route}/index.html`),
+      ].sort(),
     );
     expect(second).toEqual(first);
   }, 60_000);

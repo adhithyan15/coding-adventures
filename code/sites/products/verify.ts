@@ -12,7 +12,9 @@
  *      real stages and carries the sha256 of every page, matching the bytes on
  *      disk, with no absolute paths;
  *   6. the claims lint passes for every product (paths exist, `Live` is
- *      backed by a deployed route, privacy deny-list is clean).
+ *      backed by a deployed route, privacy deny-list is clean);
+ *   7. every prose page (`data/pages/*.page`) has its route, and its text
+ *      passes the same privacy deny-list.
  */
 
 import { createHash } from "node:crypto";
@@ -20,7 +22,8 @@ import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PIPELINE_STAGES, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, type PublishedBuildReport } from "./build-report.ts";
-import { lintProduct, loadWordlist } from "./claims.ts";
+import { lintProduct, lintText, loadWordlist } from "./claims.ts";
+import { pageStrings, parsePageModel } from "./page-model.ts";
 import { parseProductModel } from "./model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +39,16 @@ const dataFiles = (await readdir(resolve(here, "data"))).filter(name => name.end
 if (dataFiles.length === 0) throw new Error("Products site has no data files");
 const slugs = dataFiles.map(name => name.replace(/\.product$/, ""));
 
-const pageRoutes = ["/products/index.html", ...slugs.map(slug => `/products/${slug}/index.html`)].sort();
+const pageDataFiles = (await readdir(resolve(here, "data/pages"))).filter(name => name.endsWith(".page")).sort();
+if (pageDataFiles.length === 0) throw new Error("Products site has no prose pages");
+const pages = await Promise.all(pageDataFiles.map(async name =>
+  parsePageModel(JSON.parse(await readFile(resolve(here, "data/pages", name), "utf8")), name)));
+
+const pageRoutes = [
+  "/products/index.html",
+  ...slugs.map(slug => `/products/${slug}/index.html`),
+  ...pages.map(page => `/${page.route}/index.html`),
+].sort();
 const expectedRoutes = [...pageRoutes, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE].sort();
 const actualRoutes = site.manifest.routes.map(route => route.pattern).sort();
 if (JSON.stringify(actualRoutes) !== JSON.stringify(expectedRoutes)) {
@@ -85,10 +97,13 @@ for (const name of dataFiles) {
   const model = parseProductModel(JSON.parse(await readFile(resolve(here, "data", name), "utf8")), name);
   problems.push(...lintProduct(model, { repoRoot, wordlist }));
 }
+for (const [index, page] of pages.entries()) {
+  problems.push(...lintText(pageStrings(page), pageDataFiles[index]!, wordlist));
+}
 if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
 
 await rm(reportPath);
-console.log(`products verification: catalog + ${slugs.length} product pages + build report (${slugs.join(", ")})`);
+console.log(`products verification: catalog + ${slugs.length} product pages + ${pages.length} prose pages (${pages.map(page => page.route).join(", ")}) + build report (${slugs.join(", ")})`);
 
 interface BuildReport {
   readonly schemaVersion: number;
