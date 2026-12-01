@@ -40,7 +40,7 @@
 
 | Theme | Claim we can defend today | Primary evidence |
 |---|---|---|
-| Agentic software engineering, sustained for months | About 18,500 merged PRs in 8.5 months (5,072 in the last 12 weeks, about 423 a week). 40% of commits since September carry an AI co-author trailer. 1 revert in 5,551 commits. 2,392 machine-validated lesson files that agents read and apply. | git history, `lessons.d/`, `code/scripts/lessons.py validate` |
+| Agentic software engineering, sustained for months | About 18,500 merged PRs in 8.5 months (5,072 in the last 12 weeks, about 423 a week). Two agent platforms at scale: 8,872 merged PRs came from Codex `codex/*` branches and 2,200 from Claude Code `claude/*` branches (GitHub search, 2026-12-01). The rest used other prefixes such as `feat/` and `fix/`. 2,392 machine-validated lesson files that agents read and apply. | git history, `lessons.d/`, `code/scripts/lessons.py validate` |
 | Developer infrastructure and performance | A Go build orchestrator over a 6,160-package, 18-lane graph: git-diff selection (6 changed packages → 84 affected), goroutine parallelism, duration-weighted sharding into 15 shards. Its successor, Kiln, is being built in parallel while the old tool keeps running CI. | `code/programs/go/build-tool`, `code/programs/go/kiln`, KILN00, CI time series (§A) |
 | Software correctness | Execution matrix: 589 tests run programs on up to 8 backends and fail on any disagreement. Warrant: one claim file gives a portable corpus that Python, TypeScript and Go each re-enumerate (572,109 cases), with byte-equal digests. Our own proof kernel implementing Lean 4's type theory checks small theorems from our own Proof Interchange Format (PIF). | `lang-aot/tests/lang_matrix.rs`, `VER-BACKLOG.d/portable-warrant.md`, `rust/lean-kernel`, `rust/pif-check` |
 | Security and supply chain | Capability manifests in 4,032 packages since day 2 (spec #21, 2026-03-19). Kernel-enforced runtime gate (Landlock, seccomp and strace). A hardened release pipeline: signed tags, a token-less gate job, provenance attestation, OIDC trusted publishing. Read/Write Separation for agents. | `13-capability-security.md`, VER08b, `publish.yml`, #2246 |
@@ -814,7 +814,8 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 - **The claim:** the workflow is platform-agnostic. `AGENTS.md` defers to `CLAUDE.md`; rules live in the repository, not in a vendor's configuration.
 - **Recorded evidence:**
   - Claude models across Sonnet 4.6 through Opus 5.5 (commit trailers);
-  - OpenAI Codex: 68 `[codex]`-titled merged PRs and 690 `codex/*` remote branches.
+  - OpenAI Codex: 8,872 merged PRs from `codex/*` head branches; 904 merged PRs titled `[codex] …` (GitHub search, 2026-12-01). An earlier figure of 68 counted only squash subjects and is superseded.
+  - Claude Code: 2,200 merged PRs from `claude/*` head branches, plus Claude co-author trailers on thousands of commits.
 - **Not yet recorded:** the owner reports also using Gemini and Muse, but commit metadata does not record them.
 - **The fix:** PF-018b adds an `Agent:` commit trailer convention, so every platform is counted from now on.
 - **Done when:**
@@ -967,8 +968,8 @@ PF-001 → PF-002/003/008 → PF-010 → PF-012/013 → PF-015, with W2 and W3 s
 | Commits on main | 18,557 | `git rev-list --count HEAD` |
 | Merged PRs | 18,547; 5,718 since 09-01; 1,694 since 11-01 | GitHub search API |
 | Weekly merged PRs, last 12 weeks | 630, 483, 294, 417, 532, 358, 393, 414, 246, 391, 380, 534 | search API by week |
-| AI co-author share since 09-01 | 2,196 of 5,551 commits (40%) | `git log --format=%b` |
-| Reverts since 09-01 | 1 | subject grep |
+| Merged PRs by head-branch prefix | `codex/*` 8,872; `claude/*` 2,200; `feat/*` 4,130 | GitHub search `head:` qualifier, 2026-12-01 |
+| Reverts since 09-01 | 0 commits with "revert" in the subject (a subject grep cannot see reverts that were done as forward fixes) | subject grep |
 | Lessons | 2,392 shards, 0 problems; build-tool/BUILD-related: 212 | `lessons.py validate`, grep |
 | BUILD / specs / lessons at month end | 03: 1,014/156/0 → 11: 6,191/2,577/2,394 | `git ls-tree` at month-end commits |
 | PR CI p50/p90 minutes (with queue) | May 5/7 → Nov 25: 120/184 | Actions API, first-attempt successes |
