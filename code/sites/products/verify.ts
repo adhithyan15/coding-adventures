@@ -8,7 +8,10 @@
  *   3. the sha256 manifest in the report equals the bytes on disk;
  *   4. no page ships a script or an unresolved asset placeholder, and every
  *      page carries the "Built with Forme" footer;
- *   5. the claims lint passes for every product (paths exist, `Live` is
+ *   5. the published build report (`products/build-report.json`) lists the
+ *      real stages and carries the sha256 of every page, matching the bytes on
+ *      disk, with no absolute paths;
+ *   6. the claims lint passes for every product (paths exist, `Live` is
  *      backed by a deployed route, privacy deny-list is clean).
  */
 
@@ -16,6 +19,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PIPELINE_STAGES, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, type PublishedBuildReport } from "./build-report.ts";
 import { lintProduct, loadWordlist } from "./claims.ts";
 import { parseProductModel } from "./model.ts";
 
@@ -32,7 +36,8 @@ const dataFiles = (await readdir(resolve(here, "data"))).filter(name => name.end
 if (dataFiles.length === 0) throw new Error("Products site has no data files");
 const slugs = dataFiles.map(name => name.replace(/\.product$/, ""));
 
-const expectedRoutes = ["/products/index.html", ...slugs.map(slug => `/products/${slug}/index.html`)].sort();
+const pageRoutes = ["/products/index.html", ...slugs.map(slug => `/products/${slug}/index.html`)].sort();
+const expectedRoutes = [...pageRoutes, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE].sort();
 const actualRoutes = site.manifest.routes.map(route => route.pattern).sort();
 if (JSON.stringify(actualRoutes) !== JSON.stringify(expectedRoutes)) {
   throw new Error(`Products routes differ.\n expected ${JSON.stringify(expectedRoutes)}\n actual   ${JSON.stringify(actualRoutes)}`);
@@ -48,11 +53,29 @@ for (const file of site.files) {
   if (createHash("sha256").update(bytes).digest("hex") !== file.sha256) {
     throw new Error(`Products report and on-disk bytes differ for ${file.path}`);
   }
+  if (!file.path.endsWith(".html")) continue;
   const text = bytes.toString("utf8");
   if (text.includes("<script") || text.includes("forme-asset:")) {
     throw new Error(`Products page has a script or unresolved asset: ${file.path}`);
   }
   if (!text.includes("Built with <a")) throw new Error(`Products page is missing the Built with Forme footer: ${file.path}`);
+}
+
+// The published report must describe this build exactly.
+const realStages = report.stages.map(stage => ({ id: stage.instanceId, stage: stage.stageName }));
+if (JSON.stringify(realStages) !== JSON.stringify(PIPELINE_STAGES)) {
+  throw new Error(`Published stage list differs from the real build.\n real ${JSON.stringify(realStages)}`);
+}
+const reportText = await readFile(resolve(dist, REPORT_JSON_ROUTE.slice(1)), "utf8");
+const published = JSON.parse(reportText) as PublishedBuildReport;
+const pageFiles = site.files.filter(file => pageRoutes.includes(`/${file.path}`));
+const want = pageFiles.map(file => `${file.path}:${file.sha256}`).sort();
+const have = published.outputs.map(output => `${output.path}:${output.sha256}`).sort();
+if (JSON.stringify(want) !== JSON.stringify(have)) {
+  throw new Error("Published build report hashes differ from the pages on disk");
+}
+if (/(?:\/Users\/|\/home\/|[A-Za-z]:\\|\.forme\/)/.test(reportText)) {
+  throw new Error("Published build report contains a local path");
 }
 
 const wordlist = loadWordlist();
@@ -65,11 +88,12 @@ for (const name of dataFiles) {
 if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
 
 await rm(reportPath);
-console.log(`products verification: catalog + ${slugs.length} product pages (${slugs.join(", ")})`);
+console.log(`products verification: catalog + ${slugs.length} product pages + build report (${slugs.join(", ")})`);
 
 interface BuildReport {
   readonly schemaVersion: number;
   readonly outcome: string;
+  readonly stages: readonly { readonly instanceId: string; readonly stageName: string }[];
   readonly outputs: {
     readonly site?: {
       readonly kind: string;

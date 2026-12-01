@@ -32,7 +32,7 @@
     "Pages are no-JS by default: an interactivity IR adds a script only to the route that declares one. This products site ships zero script tags, and verify.ts fails the build if any appear.",
     "Plugins are sandboxed (Seatbelt, Linux and Windows sandbox packages, #3344), and deploys are a stage with an atomic filesystem adapter (#15797).",
     "The release gates are fail-closed. The blog and landing page must pass the 1,000-page incremental benchmark and a Lighthouse median-of-five budget before a release verdict. The products site sets reproducibleBuild: true, so two clean builds are byte-identical.",
-    "Run npm run build:clean in code/sites/products to build this site and read the build report that verify.ts checks. The report is deleted after verification, so there is no published copy yet."
+    "Run npm run build:clean in code/sites/products to build this site and read the build report that verify.ts checks. The sanitised report (stage list and the sha256 of every page, no timings or machine data) is published at /products/build-report/ and /products/build-report.json."
   ],
   "demo": {
     "kind": "page",
@@ -57,7 +57,7 @@
     "There is no npm release and no npx install story yet: Forme is used from this repository through file: dependencies and the bootstrap script.",
     "The shipped blog and landing-page configs still set reproducibleBuild: false; only this products site pins its build time.",
     "The Lighthouse and benchmark gates run on the blog and landing page, not on this site. This site's own gate is verify.ts, which checks structure, hashes and claims but not performance scores.",
-    "The build report is deleted after verification, so no 'Built with Forme, build report' link exists yet; the footer links to Forme only."
+    "The published build report carries a content id (sha256 of every page's hash) rather than Forme's internal build id, and no timings: Forme's report has none, and timings would break byte-reproducible builds."
   ],
   "timeline": [
     {

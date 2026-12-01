@@ -36,6 +36,7 @@ import {
 } from "@coding-adventures/forme-types";
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import { defineStage } from "@coding-adventures/forme-stage";
+import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
 import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 
 export const SITE_ORIGIN = "https://adhithyan15.github.io";
@@ -80,9 +81,15 @@ const renderProducts = defineStage({
     nodes.sort((a, b) => String(a.frontmatter.slug).localeCompare(String(b.frontmatter.slug)));
     const models = nodes.map(node => parseProductModel(node.frontmatter.product, node.sourcePath));
 
+    if (models.some(model => model.slug === REPORT_SLUG)) {
+      throw new Error(`site-products-render: "${REPORT_SLUG}" is reserved for the build report`);
+    }
+    const published: ReturnType<typeof describeOutput>[] = [];
+    const catalogHtml = renderCatalog(models, css);
+    published.push(describeOutput("/products/index.html", catalogHtml));
     yield {
       route: "/products/index.html",
-      html: renderCatalog(models, css),
+      html: catalogHtml,
       usedStyle: [],
       usedIslands: [],
       usedAssets: [],
@@ -92,9 +99,11 @@ const renderProducts = defineStage({
 
     for (const [index, node] of nodes.entries()) {
       const model = models[index]!;
+      const pageHtml = renderProductPage(model, models, css);
+      published.push(describeOutput(node.route!, pageHtml));
       yield {
         route: node.route!,
-        html: renderProductPage(model, models, css),
+        html: pageHtml,
         usedStyle: [],
         usedIslands: [],
         usedAssets: [],
@@ -102,6 +111,29 @@ const renderProducts = defineStage({
         provenance: createOutputProvenance([node]),
       } satisfies RenderedPage as never;
     }
+
+    // The sanitised build report, published as two more routes (see
+    // build-report.ts for why it is produced here and not by verify.ts).
+    const report = buildReport(published);
+    const reportMeta = meta("Build report", "The Forme build report for this site: stage list and the sha256 of every page.", `${SITE_ORIGIN}${BASE}/products/build-report/`);
+    yield {
+      route: REPORT_JSON_ROUTE,
+      html: reportJson(report),
+      usedStyle: [],
+      usedIslands: [],
+      usedAssets: [],
+      meta: reportMeta,
+      provenance: createOutputProvenance(nodes),
+    } satisfies RenderedPage as never;
+    yield {
+      route: REPORT_PAGE_ROUTE,
+      html: renderBuildReportPage(report, css),
+      usedStyle: [],
+      usedIslands: [],
+      usedAssets: [],
+      meta: reportMeta,
+      provenance: createOutputProvenance(nodes),
+    } satisfies RenderedPage as never;
   },
 });
 
@@ -139,6 +171,28 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
     title: "Products · Coding Adventures",
     description: "Every product in the Coding Adventures factory, grouped by product line, with its status and the evidence behind it.",
     canonical: `${SITE_ORIGIN}${BASE}/products/`,
+    css,
+    body: main,
+  });
+}
+
+export function renderBuildReportPage(report: PublishedBuildReport, css: string): string {
+  const stages = report.stages.map(stage => `<li><code>${html(stage.id)}</code> <span class="muted">${html(stage.stage)}</span></li>`).join("");
+  const rows = report.outputs.map(output => `<tr><td><code>${html(output.path)}</code></td><td>${output.bytes}</td><td><code>${html(output.sha256)}</code></td></tr>`).join("\n");
+  const main = `<main id="main">
+    <header class="page-head"><h1>Build report</h1>
+    <p class="lede">This site is built by Forme. The report lists the pipeline stages and the sha256 of every page, so a reader can check the bytes they were served. The same data is available as <a href="${BASE}${REPORT_JSON_ROUTE}">JSON</a>. No timings or machine details are recorded, so two clean builds publish the same report.</p></header>
+    <section aria-labelledby="report-id"><h2 id="report-id">Content id</h2><p><code>${html(report.contentId)}</code></p></section>
+    <section aria-labelledby="report-stages"><h2 id="report-stages">Stages</h2><ol>${stages}</ol></section>
+    <section aria-labelledby="report-outputs"><h2 id="report-outputs">Outputs</h2>
+    <table><thead><tr><th scope="col">Path</th><th scope="col">Bytes</th><th scope="col">sha256</th></tr></thead><tbody>
+${rows}
+    </tbody></table></section>
+  </main>`;
+  return document({
+    title: "Build report · Coding Adventures products",
+    description: "The Forme build report for this site: stage list and the sha256 of every page.",
+    canonical: `${SITE_ORIGIN}${BASE}/products/build-report/`,
     css,
     body: main,
   });
@@ -269,7 +323,7 @@ ${page.css}
   <div class="shell">
   ${page.body}
   </div>
-  <footer class="site-footer"><div class="shell"><p>Built with <a href="${FORME_LINK}">Forme</a>, the repository's own static-site pipeline.</p></div></footer>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="${FORME_LINK}">Forme</a>, the repository's own static-site pipeline. <a href="${BASE}/products/build-report/">Build report</a>.</p></div></footer>
 </body>
 </html>
 `;

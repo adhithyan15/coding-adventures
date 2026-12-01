@@ -18,7 +18,7 @@ describe("reproducible build", () => {
       .filter(name => name.endsWith(".product"))
       .map(name => name.replace(/\.product$/, ""));
     expect(Object.keys(first).sort()).toEqual(
-      ["products/index.html", ...slugs.map(slug => `products/${slug}/index.html`)].sort(),
+      ["products/index.html", "products/build-report.json", "products/build-report/index.html", ...slugs.map(slug => `products/${slug}/index.html`)].sort(),
     );
     expect(second).toEqual(first);
   }, 60_000);

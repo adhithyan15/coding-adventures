@@ -122,6 +122,7 @@ jobs:
           test -d code/sites/products/dist/products
           ls code/sites/products/dist/products
           test -s code/sites/products/dist/products/index.html
+          test -s code/sites/products/dist/products/build-report.json
           for slug in build-tool kiln lattice; do
             test -s "code/sites/products/dist/products/${slug}/index.html"
           done

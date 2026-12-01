@@ -1,6 +1,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { buildReport, describeOutput, reportJson } from "./build-report.ts";
 import { existsAtHead, lintProduct, loadWordlist } from "./claims.ts";
 import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
@@ -118,5 +120,35 @@ describe("existsAtHead", () => {
   });
   it("refuses paths outside the repository", () => {
     expect(existsAtHead(repoRoot, resolve(repoRoot, "..", "elsewhere"))).toBe(false);
+  });
+});
+
+describe("published build report", () => {
+  const outputs = [
+    describeOutput("/products/index.html", "<p>a</p>"),
+    describeOutput("/products/x/index.html", "<p>b</p>"),
+  ];
+  it("hashes the exact UTF-8 bytes and is order-independent", () => {
+    expect(outputs[0]).toEqual({
+      path: "products/index.html",
+      bytes: 8,
+      sha256: createHash("sha256").update("<p>a</p>").digest("hex"),
+    });
+    expect(reportJson(buildReport([...outputs].reverse()))).toBe(reportJson(buildReport(outputs)));
+  });
+  it("changes its content id when any page changes", () => {
+    const changed = [outputs[0]!, describeOutput("/products/x/index.html", "<p>c</p>")];
+    expect(buildReport(changed).contentId).not.toBe(buildReport(outputs).contentId);
+  });
+  it("carries no timings, absolute paths or machine data", () => {
+    const text = reportJson(buildReport(outputs));
+    expect(text).not.toMatch(/\/Users\/|\/home\/|[A-Za-z]:\\|"ms"|elapsed|duration|hostname/i);
+  });
+  it("is linked from the footer of the catalog and every product page", () => {
+    const css = "";
+    expect(renderCatalog(models, css)).toContain('href="/coding-adventures/products/build-report/"');
+    for (const model of models) {
+      expect(renderProductPage(model, models, css)).toContain('href="/coding-adventures/products/build-report/"');
+    }
   });
 });

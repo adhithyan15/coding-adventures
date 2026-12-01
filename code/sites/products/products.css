@@ -60,3 +60,7 @@ figcaption { margin-top: 0.5rem; }
 .evidence li, .timeline li { margin-bottom: 0.5rem; }
 .evidence .badge { display: inline-block; }
 .site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
