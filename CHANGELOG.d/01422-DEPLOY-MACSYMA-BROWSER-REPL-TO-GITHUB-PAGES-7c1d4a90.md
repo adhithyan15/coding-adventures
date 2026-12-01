@@ -1,4 +1,6 @@
-# Deploy the MACSYMA Browser REPL to GitHub Pages
+### Added
+
+- **Deploy the MACSYMA Browser REPL to GitHub Pages.**
 
 Added `.github/workflows/deploy-macsyma.yml`: builds, tests and checks the
 `macsyma-browser-repl` Vite app (PRs build only; pushes to `main` deploy to the
