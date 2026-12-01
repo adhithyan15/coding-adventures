@@ -67,3 +67,14 @@ Catalog status/evidence filters, the generated stats strip, Lighthouse gating in
 the blog's web-quality target list (that harness mounts a single site root and
 needs a products mount, so it is a follow-up), and the post-deploy route check
 (PF-011).
+
+## Adding a product page
+
+A new `data/<slug>.product` needs two more edits besides the page itself: add
+`data/<slug>.product` and `data/.<slug>.product.id.json` to the
+`typescript-products-site-authored-inputs` entry of
+`code/specs/fixtures/build-tool-v1/language-source-input-registry.json`, mirror
+that entry into the per-language build-tool projections, and re-run
+`python3 code/scripts/build_tool_conformance.py sync-boundary` (needs
+`jsonschema==4.26.0`). Without it the build tool refuses to hash this package
+(`HASH_PACKAGE_FAILED`), and `products.test.ts` fails with these instructions.
