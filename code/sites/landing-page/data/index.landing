@@ -224,7 +224,7 @@
         "kicker": "Machine / 1945",
         "title": "ENIAC",
         "href": "/coding-adventures/eniac/",
-        "description": "Decade ring counters and accumulators built from vacuum tubes, shown beside their binary equivalents."
+        "description": "Decimal arithmetic the way ENIAC did it, with vacuum tubes, step by step."
       },
       {
         "kicker": "Machine / 1971",
@@ -236,13 +236,13 @@
         "kicker": "Machine / 1985",
         "title": "ARM1",
         "href": "/coding-adventures/arm1-web/",
-        "description": "The first ARM processor: registers, pipeline, barrel shifter and control logic, step by step."
+        "description": "The first ARM processor: drill from assembly down to gate-level silicon."
       },
       {
         "kicker": "Application / 1979",
         "title": "VisiCalc",
         "href": "/coding-adventures/visicalc/",
-        "description": "The first spreadsheet, rebuilt to run in the browser on the shared stack."
+        "description": "The first electronic spreadsheet for personal computers, rebuilt to run in the browser on the shared stack."
       },
       {
         "kicker": "Computer algebra / 1960s",
@@ -254,7 +254,7 @@
         "kicker": "Operating system / 1971",
         "title": "Unix history",
         "href": "/coding-adventures/unix-history/",
-        "description": "A First Edition Unix filesystem and system-call model you can poke at."
+        "description": "Step through an early Unix file read, inspired by the First Edition."
       }
     ],
     "collection": {
