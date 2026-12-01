@@ -180,7 +180,11 @@ jobs:
           # The dry run only reads repository metadata, but authenticating its
           # GitHub API requests avoids the shared unauthenticated rate limit.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run deploy:dry-run
+        run: |
+          npm run --silent deploy:dry-run > "$RUNNER_TEMP/products-deploy-plan.json"
+          # PF-011: the plan may only touch products/ (no updates or deletes
+          # of any preserved sibling route).
+          npm run --silent deploy:check-plan -- "$RUNNER_TEMP/products-deploy-plan.json"
 
       - name: Prove filesystem rollback contract
         working-directory: code/packages/typescript/forme-deploy-runner-fs-adapter
@@ -246,3 +250,23 @@ jobs:
         run: |
           curl --fail --location --retry 6 --retry-delay 10 --max-time 20 https://adhithyan15.github.io/coding-adventures/products/ -o /tmp/forme-products.html
           grep -q '<title>Products · Coding Adventures</title>' /tmp/forme-products.html
+
+      # PF-011: every route that existed before the products site must still
+      # answer after this deploy.  The URL list is the fixed, reviewed
+      # preserved-routes.txt, never anything from the event payload.
+      - name: Assert preserved routes still answer
+        working-directory: code/sites/products
+        run: |
+          set -euo pipefail
+          npx --no-install tsx route-preservation.ts urls > "$RUNNER_TEMP/preserved-urls.txt"
+          test -s "$RUNNER_TEMP/preserved-urls.txt"
+          failed=0
+          while IFS= read -r url; do
+            if curl -sfI --location --retry 6 --retry-delay 10 --retry-all-errors --max-time 20 "$url" > /dev/null; then
+              echo "ok   $url"
+            else
+              echo "FAIL $url"
+              failed=1
+            fi
+          done < "$RUNNER_TEMP/preserved-urls.txt"
+          exit "$failed"

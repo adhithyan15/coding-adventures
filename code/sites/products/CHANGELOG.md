@@ -23,6 +23,7 @@ All notable changes to the products site are recorded here.
 - Publishes a sanitised build report (`/products/build-report.json` and `/products/build-report/`: stage list, sha256 of every page, content id; no timings, paths or machine data, so builds stay byte-identical). Emitted by the render stage because the deploy input is written before `verify.ts` runs; `verify.ts` checks it against the real report and the bytes on disk. Every page footer now links it.
 - Web-quality gate (PF00 §5.4 #1): `npm run quality:products` in `code/sites/blog` reuses the FM-B070 Lighthouse harness (median of five, accessibility 1.00, performance >= 0.95, byte ceilings, no-JS check, strict CSP) on the catalog and a product page; wired into `deploy-products.yml` on Linux with the reviewed Chrome pin. The harness now serves directory routes (`/x/`) as `x/index.html`.
 - Registered the site in the build-tool language source-input registry (`typescript-products-site-authored-inputs`), fixing `HASH_PACKAGE_FAILED "unknown/products"`; `products.test.ts` fails with instructions when a `.product` file is not registered.
+- Route preservation (PF-011): `preserved-routes.txt` + `route-preservation.ts`. The deploy dry-run plan must touch only `products/` (no updates or deletes elsewhere, 0 deletes, 0 failures) and, after a real deploy, `deploy-products.yml` `curl -sfI`s every preserved route and fails on any non-2xx.
 
 ### Notes
 
