@@ -338,8 +338,21 @@ Exit status is 0 for success, 2 for CLI syntax/usage errors, 1 for plan or
 admission refusal, step failure, timeout, or cleanup failure, 130 for handled
 SIGINT, and 143 for handled SIGTERM. A handled signal status takes precedence
 over the child status; if the parent itself is killed before handling it,
-there is no promised status or cleanup. All nonzero statuses produce no
-receipt.
+there is no promised status or cleanup. All prepublication failures produce
+no receipt bytes.
+
+Encode and hold the complete receipt privately. After successful test and
+cleanup, serialize the final publication decision with handled cancellation
+and deadline. A cancellation or deadline accepted before that decision emits
+no receipt bytes and retains its specified status. Committing publication
+authorizes one write of the buffered line. Later cancellation does not relabel
+successful delivery. Success requires the writer to accept every byte without
+error. On a short or failed write, do not retry or publish another receipt;
+report `kiln: INTERNAL` followed by LF on stderr and exit 1 if reporting remains
+possible. A transport failure or process loss during publication can expose
+any prefix, including the full line; Kiln cannot retract it or guarantee
+delivery. All prepublication failures keep stdout empty. Callers must require
+exit 0 and a complete valid receipt line.
 
 The N2 acceptance slice is one private, uncached invocation of
 `kiln build --check` on Linux/amd64, with one native target and serial build
