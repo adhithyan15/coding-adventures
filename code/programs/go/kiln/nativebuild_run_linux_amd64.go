@@ -213,30 +213,25 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 		if phase.Name == "test" {
 			workspace = prepared.Test
 		}
-		for index, step := range phase.Steps {
+		phaseErr := runNativePlanPhaseSteps(phase.Steps, func(index int, step NativePlanStep) error {
 			if err := control.ctx.Err(); err != nil {
-				failure = nativeBuildCancellation(control, phase.Name, index+1, prepared.Layout.RunID)
-				break
+				return nativeBuildCancellation(control, phase.Name, index+1, prepared.Layout.RunID)
 			}
 			if step.Kind == "builtin" {
 				if err := workspace.ApplyBuiltin(step); err != nil {
-					failure = nativeBuildFail("STEP", phase.Name, index+1, prepared.Layout.RunID, err)
-					break
+					return nativeBuildFail("STEP", phase.Name, index+1, prepared.Layout.RunID, err)
 				}
-				continue
+				return nil
 			}
 			cfg, ok := prepared.Configs[fmt.Sprintf("%s:%d", phase.Name, index)]
 			if !ok {
-				failure = nativeBuildFail("INTERNAL", phase.Name, index+1, prepared.Layout.RunID, errors.New("sealed step configuration is missing"))
-				break
+				return nativeBuildFail("INTERNAL", phase.Name, index+1, prepared.Layout.RunID, errors.New("sealed step configuration is missing"))
 			}
 			if err := prepared.Layout.VerifyPathIdentities(); err != nil {
-				failure = nativeBuildFail("SANDBOX", phase.Name, index+1, prepared.Layout.RunID, err)
-				break
+				return nativeBuildFail("SANDBOX", phase.Name, index+1, prepared.Layout.RunID, err)
 			}
 			if err := prepared.Executables.Verify(prepared.Layout); err != nil {
-				failure = nativeBuildFail("SANDBOX", phase.Name, index+1, prepared.Layout.RunID, err)
-				break
+				return nativeBuildFail("SANDBOX", phase.Name, index+1, prepared.Layout.RunID, err)
 			}
 			cleanupAllowed = false
 			result, runErr := sandbox.RunNativeStep(control.ctx, sandbox.NativeStepRequest{
@@ -247,20 +242,19 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 			cleanupAllowed = result.Quiescent
 			if !result.Quiescent {
 				keepResidue = true
-				failure = nativeBuildFail("RESIDUE", phase.Name, index+1, prepared.Layout.RunID, runErrOrDefault(runErr, "sandbox quiescence is unknown"))
-				break
+				return nativeBuildFail("RESIDUE", phase.Name, index+1, prepared.Layout.RunID, runErrOrDefault(runErr, "sandbox quiescence is unknown"))
 			}
 			if result.Cancelled || errors.Is(runErr, sandbox.ErrNativeStepCancelled) || control.ctx.Err() != nil {
-				failure = nativeBuildCancellation(control, phase.Name, index+1, prepared.Layout.RunID)
-				break
+				return nativeBuildCancellation(control, phase.Name, index+1, prepared.Layout.RunID)
 			}
 			if runErr != nil {
 				code := nativeStepFailureCode(result, runErr)
-				failure = nativeBuildFail(code, phase.Name, index+1, prepared.Layout.RunID, runErr)
-				break
+				return nativeBuildFail(code, phase.Name, index+1, prepared.Layout.RunID, runErr)
 			}
-		}
-		if failure != nil {
+			return nil
+		})
+		if phaseErr != nil {
+			failure = phaseErr
 			break
 		}
 		if phase.Name == "build" {
@@ -312,6 +306,15 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 	}
 	if err := publishNativeReceipt(stdout, receipt); err != nil {
 		return nativeBuildFail("INTERNAL", "", 0, "", err)
+	}
+	return nil
+}
+
+func runNativePlanPhaseSteps(steps []NativePlanStep, visit func(index int, step NativePlanStep) error) error {
+	for index, step := range steps {
+		if err := visit(index, step); err != nil {
+			return err
+		}
 	}
 	return nil
 }

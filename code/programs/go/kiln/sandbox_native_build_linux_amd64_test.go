@@ -3,34 +3,62 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/sandbox"
 )
 
 const nativeBuildFixtureSource = `package main
 import (
   "os"
+  "net"
+  "strings"
+  "time"
 )
 func main() {
-  if len(os.Args) != 4 { os.Exit(31) }
+  if len(os.Args) < 2 { os.Exit(31) }
   switch os.Args[1] {
   case "build":
-    if err := os.WriteFile(os.Args[2], []byte(os.Args[3]), 0600); err != nil { os.Exit(32) }
+    if len(os.Args) != 8 { os.Exit(31) }
+    input, err := os.ReadFile(os.Args[4])
+    if err != nil || string(input) != os.Args[5] { os.Exit(32) }
+    if err := os.WriteFile(os.Args[2], []byte(os.Args[3]), 0600); err != nil { os.Exit(33) }
+    if err := os.WriteFile(os.Args[4], []byte(os.Args[6]), 0600); err != nil { os.Exit(34) }
+    if err := os.WriteFile(os.Args[7], []byte("unlisted scratch"), 0600); err != nil { os.Exit(35) }
   case "test":
+    if len(os.Args) != 8 { os.Exit(31) }
     got, err := os.ReadFile(os.Args[2])
-    if err != nil || string(got) != os.Args[3] { os.Exit(33) }
+    if err != nil || string(got) != os.Args[3] { os.Exit(36) }
+    input, err := os.ReadFile(os.Args[4])
+    if err != nil || string(input) != os.Args[5] { os.Exit(37) }
+    if _, err := os.Stat(os.Args[6]); !os.IsNotExist(err) { os.Exit(38) }
+    allowed := map[string]bool{"PATH": true, "HOME": true, "TMPDIR": true, "LC_ALL": true, "SOURCE_DATE_EPOCH": true}
+    for _, entry := range os.Environ() {
+      key, _, ok := strings.Cut(entry, "=")
+      if !ok || !allowed[key] { os.Exit(39) }
+      delete(allowed, key)
+    }
+    if len(allowed) != 0 { os.Exit(40) }
+    conn, err := net.DialTimeout("tcp", "192.0.2.1:80", 250*time.Millisecond)
+    if err == nil { conn.Close(); os.Exit(41) }
+    hostConn, err := net.DialTimeout("tcp", os.Args[7], 250*time.Millisecond)
+    if err == nil { hostConn.Close(); os.Exit(46) }
+  case "fail-build":
+    os.Exit(42)
+  case "fail-test":
+    os.Exit(43)
+  case "fail-late":
+    os.Exit(44)
   default:
-    os.Exit(34)
+    os.Exit(45)
   }
 }
 `
@@ -76,22 +104,82 @@ func TestSandboxNativeBuildCheck(t *testing.T) {
 	if err := checkNativeStaticELF(cliBytes); err != nil {
 		t.Fatalf("CGO0 Kiln CLI does not meet the admitted ELF profile: %v", err)
 	}
-	repo := filepath.Join(base, "repo")
+	home, err := nativeUserHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("builtin-only", func(t *testing.T) { runNativeBuiltinBuildCheck(t, cli, base, home) })
+	t.Run("pinned-static-tool", func(t *testing.T) { runNativeStaticToolBuildCheck(t, cli, tool, toolBytes, base, home) })
+}
+
+func runNativeBuiltinBuildCheck(t *testing.T, cli, base, home string) {
+	t.Helper()
+	repo := filepath.Join(base, "builtin-repo")
 	pkg := filepath.Join(repo, "pkg")
 	if err := os.MkdirAll(pkg, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const payload = "n2-exact-handoff-bytes"
-	buildFile := "kiln 1\napp:\n  tools: fixture\n  outputs: artifact.bin\n  build:\n    fixture build artifact.bin n2-exact-handoff-bytes\n  test:\n    fixture test artifact.bin n2-exact-handoff-bytes\n"
+	const input = "builtin exact bytes"
+	if err := os.WriteFile(filepath.Join(pkg, "input.txt"), []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build := "kiln 1\napp:\n  inputs: input.txt\n  outputs: artifact.bin\n  build:\n    copy input.txt artifact.bin\n    mkdir build-dir\n    write build-dir/scratch \"unlisted scratch\"\n    remove build-dir/scratch\n    remove build-dir\n  test:\n    copy artifact.bin test-copy.bin\n    remove test-copy.bin\n    mkdir test-dir\n    write test-dir/marker \"test consumed output\"\n    remove test-dir/marker\n    remove test-dir\n"
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := runNativeBuildCLI(t, cli, base, repo, home, "")
+	if first.err != nil || first.stderr != "" {
+		t.Fatalf("builtin-only check err=%v stderr=%q stdout=%q", first.err, first.stderr, first.stdout)
+	}
+	digest := sha256.Sum256([]byte(input))
+	want := fmt.Sprintf(`{"schema":"kiln.native-run.v1","package":"pkg","target":"app","build_steps":5,"test_steps":6,"tools":[],"outputs":[{"path":"artifact.bin","size":%d,"sha256":"%s"}]}`+"\n", len(input), hex.EncodeToString(digest[:]))
+	if first.stdout != want {
+		t.Fatalf("builtin receipt bytes differ\n got: %q\nwant: %q", first.stdout, want)
+	}
+	second := runNativeBuildCLI(t, cli, base, repo, home, "")
+	if second.err != nil || second.stderr != "" || second.stdout != first.stdout {
+		t.Fatalf("repeated builtin receipt differs or failed: err=%v stderr=%q\nfirst=%q\nsecond=%q", second.err, second.stderr, first.stdout, second.stdout)
+	}
+	if got, err := os.ReadFile(filepath.Join(pkg, "input.txt")); err != nil || string(got) != input {
+		t.Fatalf("checkout input changed: bytes=%q err=%v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(pkg, "artifact.bin")); !os.IsNotExist(err) {
+		t.Fatalf("build output escaped disposable workspaces: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pkg, "build-dir")); !os.IsNotExist(err) {
+		t.Fatalf("build workspace scratch escaped: %v", err)
+	}
+}
+
+func runNativeStaticToolBuildCheck(t *testing.T, cli, tool string, toolBytes []byte, base, home string) {
+	t.Helper()
+	repo := filepath.Join(base, "tool-repo")
+	pkg := filepath.Join(repo, "pkg")
+	if err := os.MkdirAll(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const payload = "n2 *; literal handoff bytes"
+	const originalInput = "frozen source bytes"
+	hostListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hostListener.Close()
+	hostControl := hostListener.Addr().String()
+	hostProbe, err := net.DialTimeout("tcp", hostControl, 250*time.Millisecond)
+	if err != nil {
+		t.Fatalf("host-side loopback control listener is not reachable: %v", err)
+	}
+	_ = hostProbe.Close()
+	if err := os.WriteFile(filepath.Join(pkg, "input.txt"), []byte(originalInput), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	buildFile := "kiln 1\napp:\n  inputs: input.txt\n  tools: fixture\n  outputs: artifact.bin\n  build:\n    fixture build artifact.bin \"n2 *; literal handoff bytes\" input.txt \"frozen source bytes\" \"build-only mutation\" scratch.tmp\n  test:\n    fixture test artifact.bin \"n2 *; literal handoff bytes\" input.txt \"frozen source bytes\" scratch.tmp \"" + hostControl + "\"\n"
 	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(buildFile), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	toolSum := sha256.Sum256(toolBytes)
 	outSum := sha256.Sum256([]byte(payload))
-	home, err := nativeUserHome()
-	if err != nil {
-		t.Fatal(err)
-	}
 	badPin := "fixture=" + strings.Repeat("0", 64) + "@" + tool
 	badCmd := exec.Command(cli, "build", "--check", "--root", repo, "--package", "pkg", "--tool", badPin)
 	badCmd.Dir = base
@@ -101,129 +189,83 @@ func TestSandboxNativeBuildCheck(t *testing.T) {
 	if err := badCmd.Run(); err == nil || badStdout.Len() != 0 || badStderr.String() != "kiln: TOOL_PIN\n" {
 		t.Fatalf("wrong digest result err=%v stdout=%q stderr=%q", err, badStdout.String(), badStderr.String())
 	}
-	cmd := exec.Command(cli, "build", "--check", "--root", repo, "--package", "pkg", "--tool", fmt.Sprintf("fixture=%s@%s", hex.EncodeToString(toolSum[:]), tool))
+	toolArg := fmt.Sprintf("fixture=%s@%s", hex.EncodeToString(toolSum[:]), tool)
+	first := runNativeBuildCLI(t, cli, base, repo, home, toolArg)
+	if first.err != nil {
+		t.Fatalf("static kiln build --check: %v, stderr=%q stdout=%q", first.err, first.stderr, first.stdout)
+	}
+	want := fmt.Sprintf(`{"schema":"kiln.native-run.v1","package":"pkg","target":"app","build_steps":1,"test_steps":1,"tools":[{"name":"fixture","sha256":"%s"}],"outputs":[{"path":"artifact.bin","size":%d,"sha256":"%s"}]}`+"\n", hex.EncodeToString(toolSum[:]), len(payload), hex.EncodeToString(outSum[:]))
+	if first.stdout != want {
+		t.Fatalf("receipt bytes differ\n got: %q\nwant: %q", first.stdout, want)
+	}
+	if first.stderr != "" {
+		t.Fatalf("success wrote stderr: %q", first.stderr)
+	}
+	second := runNativeBuildCLI(t, cli, base, repo, home, toolArg)
+	if second.err != nil || second.stdout != first.stdout || second.stderr != "" {
+		t.Fatalf("repeated receipt differs or failed: err=%v stderr=%q\nfirst=%q\nsecond=%q", second.err, second.stderr, first.stdout, second.stdout)
+	}
+	assertNativeBuildFailure(t, cli, base, repo, home, toolArg, "fail-build", "build", 1)
+	assertNativeBuildFailure(t, cli, base, repo, home, toolArg, "fail-test", "test", 1)
+	if got, err := os.ReadFile(filepath.Join(pkg, "input.txt")); err != nil || string(got) != originalInput {
+		t.Fatalf("checkout input changed: bytes=%q err=%v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(pkg, "artifact.bin")); !os.IsNotExist(err) {
+		t.Fatalf("build output escaped disposable workspaces: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pkg, "scratch.tmp")); !os.IsNotExist(err) {
+		t.Fatalf("unlisted scratch escaped disposable workspaces: %v", err)
+	}
+}
+
+type nativeBuildCLIResult struct {
+	stdout, stderr string
+	err            error
+}
+
+func runNativeBuildCLI(t *testing.T, cli, base, repo, home, toolArg string) nativeBuildCLIResult {
+	t.Helper()
+	args := []string{"build", "--check", "--root", repo, "--package", "pkg"}
+	if toolArg != "" {
+		args = append(args, "--tool", toolArg)
+	}
+	cmd := exec.Command(cli, args...)
 	cmd.Dir = base
 	cmd.Env = setEnvValues(os.Environ(), map[string]string{"HOME": home})
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		evidence := inspectNativeBuildStepForTest(t, repo, "pkg", home, cli, fmt.Sprintf("fixture=%s@%s", hex.EncodeToString(toolSum[:]), tool))
-		t.Fatalf("static kiln build --check: %v, stderr=%q stdout=%q; private NativeStep evidence: %s", err, stderr.String(), stdout.String(), evidence)
-	}
-	want := fmt.Sprintf(`{"schema":"kiln.native-run.v1","package":"pkg","target":"app","build_steps":1,"test_steps":1,"tools":[{"name":"fixture","sha256":"%s"}],"outputs":[{"path":"artifact.bin","size":%d,"sha256":"%s"}]}`+"\n", hex.EncodeToString(toolSum[:]), len(payload), hex.EncodeToString(outSum[:]))
-	if stdout.String() != want {
-		t.Fatalf("receipt bytes differ\n got: %q\nwant: %q", stdout.String(), want)
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("success wrote stderr: %q", stderr.String())
-	}
-	if _, err := os.Stat(filepath.Join(repo, "pkg", "artifact.bin")); !os.IsNotExist(err) {
-		t.Fatalf("output escaped disposable workspaces: %v", err)
-	}
+	err := cmd.Run()
+	return nativeBuildCLIResult{stdout: stdout.String(), stderr: stderr.String(), err: err}
 }
 
-// inspectNativeBuildStepForTest reports the sealed private API result only in
-// the test failure. Production diagnostics remain fixed and path-free.
-func inspectNativeBuildStepForTest(t *testing.T, root, pkg, home, runner, pin string) string {
+func assertNativeBuildFailure(t *testing.T, cli, base, repo, home, toolArg, mode, phase string, step int) {
 	t.Helper()
-	prepared, err := prepareNativeRunWithRunnerForTest(root, pkg, home, runner, []string{pin})
-	if err != nil {
-		return fmt.Sprintf("prepare error=%v", err)
+	writeBuild := "fixture build artifact.bin \"n2 *; literal handoff bytes\" input.txt \"frozen source bytes\" \"build-only mutation\" scratch.tmp"
+	writeTest := "fixture test artifact.bin \"n2 *; literal handoff bytes\" input.txt \"frozen source bytes\" scratch.tmp"
+	build := writeBuild
+	testSteps := writeTest
+	if mode == "fail-build" {
+		build = "fixture fail-build"
+		testSteps = "fixture fail-late"
+	} else {
+		testSteps = "fixture fail-test\n    fixture fail-late"
 	}
-	defer func() {
-		if prepared.Layout != nil {
-			_ = prepared.Close()
-		}
-	}()
-	cfg := prepared.Configs["build:0"]
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	result, runErr := sandbox.RunNativeStep(ctx, sandbox.NativeStepRequest{
-		RunnerPath: prepared.Executables.RunnerPath, ConfigPath: cfg.Path, ConfigSHA256: cfg.SHA256,
-		Action: ".", Workspace: prepared.Build.Path, Argv: []string{"fixture", "build", "artifact.bin", "n2-exact-handoff-bytes"},
-	})
-	if result.Quiescent {
-		cleanupErr := cleanupPreparedNativeRun(prepared)
-		return fmt.Sprintf("result=%+v error=%v cleanup=%v", result, runErr, cleanupErr)
+	content := "kiln 1\napp:\n  inputs: input.txt\n  tools: fixture\n  outputs: artifact.bin\n  build:\n    " + build + "\n  test:\n    " + testSteps + "\n"
+	if err := os.WriteFile(filepath.Join(repo, "pkg", "BUILD"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	return fmt.Sprintf("result=%+v error=%v unknown-quiescence-residue=%s", result, runErr, prepared.Layout.RunID)
-}
-
-func prepareNativeRunWithRunnerForTest(root, pkg, home, runner string, rawPins []string) (*nativePreparedRun, error) {
-	frozen, err := prepareFrozenNativePlan(root, pkg)
-	if err != nil {
-		return nil, err
+	got := runNativeBuildCLI(t, cli, base, repo, home, toolArg)
+	want := fmt.Sprintf("kiln: STEP [phase=%s step=%d] [run=", phase, step)
+	if got.err == nil || got.stdout != "" || !strings.HasPrefix(got.stderr, want) || !strings.HasSuffix(got.stderr, "]\n") || strings.Count(got.stderr, "\n") != 1 || len(got.stderr) > 256 {
+		t.Fatalf("%s failure err=%v stdout=%q stderr=%q", phase, got.err, got.stdout, got.stderr)
 	}
-	var l *nativeLayout
-	var prepared *nativePreparedRun
-	complete := false
-	defer func() {
-		if complete {
-			return
-		}
-		if prepared != nil {
-			_ = cleanupPreparedNativeRun(prepared)
-			return
-		}
-		if l != nil {
-			_ = cleanupNativeLayout(l)
-		}
-		_ = frozen.Close()
-	}()
-	if err := validateNativeRunPlan(frozen.Plan); err != nil {
-		return nil, err
+	runID := strings.TrimSuffix(strings.TrimPrefix(got.stderr, want), "]\n")
+	if len(runID) != 16 || !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(runID) {
+		t.Fatalf("failure diagnostic did not contain a bounded run ID: %q", got.stderr)
 	}
-	if err := checkNativeReceiptBudget(frozen.Plan, maxNativeReceiptBytes); err != nil {
-		return nil, err
+	if _, err := os.Stat(filepath.Join(home, ".local", "share", "kiln", "native-n2", "runs", runID)); !os.IsNotExist(err) {
+		t.Fatalf("quiescent failed run was not cleaned: %v", err)
 	}
-	l, err = createNativeLayout(home, root)
-	if err != nil {
-		return nil, err
-	}
-	runnerBytes, err := os.ReadFile(runner)
-	if err != nil {
-		return nil, err
-	}
-	runnerDigest := nativeDigest(runnerBytes)
-	stagedRunner, runnerIdentity, err := stageNativeExecutable(l.dir("runner"), l.RunnerPath, "kiln", runnerBytes, runnerDigest, maxNativeExecutableBytes)
-	if err != nil {
-		return nil, err
-	}
-	pins, err := parseNativeToolPins(rawPins, frozen.Plan.Tools)
-	if err != nil {
-		return nil, err
-	}
-	tools, total, err := stageNativePinnedTools(l, pins, int64(len(runnerBytes)))
-	if err != nil {
-		return nil, err
-	}
-	prepared = &nativePreparedRun{Frozen: frozen, Plan: frozen.Plan, Layout: l, Configs: map[string]nativeSealedConfig{}}
-	prepared.Executables = nativeStagedExecutables{RunnerPath: stagedRunner, RunnerSHA256: runnerDigest, RunnerSize: int64(len(runnerBytes)), RunnerIdentity: runnerIdentity, Tools: tools, TotalBytes: total}
-	if err := prepared.Executables.Verify(l); err != nil {
-		return nil, err
-	}
-	prepared.Build, prepared.Test, err = createNativePhaseWorkspaces(l, frozen)
-	if err != nil {
-		return nil, err
-	}
-	for _, phase := range prepared.Plan.Phases {
-		workspace := prepared.Build
-		if phase.Name == "test" {
-			workspace = prepared.Test
-		}
-		for index, step := range phase.Steps {
-			if step.Kind != "tool" {
-				continue
-			}
-			cfg, data, digest, configPath, err := sealNativeStepConfig(l, prepared.Executables, workspace.Path, phase.Name, index)
-			if err != nil {
-				return nil, err
-			}
-			prepared.Configs[fmt.Sprintf("%s:%d", phase.Name, index)] = nativeSealedConfig{Config: cfg, Bytes: data, SHA256: digest, Path: configPath}
-		}
-	}
-	complete = true
-	return prepared, nil
 }
 
 func setEnvValues(env []string, values map[string]string) []string {

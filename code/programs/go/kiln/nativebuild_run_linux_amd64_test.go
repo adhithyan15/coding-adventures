@@ -4,11 +4,18 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/sandbox"
 )
@@ -183,5 +190,214 @@ func TestNativeStepFailureCodesDistinguishPreSpawnRefusal(t *testing.T) {
 				t.Fatalf("failure code=%s want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestNativePlanPhaseIterationStopsOnFirstError(t *testing.T) {
+	steps := []NativePlanStep{
+		{Kind: "builtin", Name: "write"},
+		{Kind: "tool", Name: "compiler"},
+		{Kind: "builtin", Name: "copy"},
+	}
+	t.Run("zero steps", func(t *testing.T) {
+		calls := 0
+		if err := runNativePlanPhaseSteps(nil, func(int, NativePlanStep) error { calls++; return nil }); err != nil || calls != 0 {
+			t.Fatalf("err=%v calls=%d", err, calls)
+		}
+	})
+	t.Run("one step", func(t *testing.T) {
+		var got []string
+		if err := runNativePlanPhaseSteps(steps[:1], func(i int, step NativePlanStep) error {
+			got = append(got, fmt.Sprintf("%d:%s", i, step.Name))
+			return nil
+		}); err != nil || !reflect.DeepEqual(got, []string{"0:write"}) {
+			t.Fatalf("err=%v visits=%v", err, got)
+		}
+	})
+	t.Run("all steps in plan order", func(t *testing.T) {
+		var got []string
+		if err := runNativePlanPhaseSteps(steps, func(i int, step NativePlanStep) error {
+			got = append(got, fmt.Sprintf("%d:%s", i, step.Name))
+			return nil
+		}); err != nil || !reflect.DeepEqual(got, []string{"0:write", "1:compiler", "2:copy"}) {
+			t.Fatalf("err=%v visits=%v", err, got)
+		}
+	})
+	for _, failIndex := range []int{0, 1} {
+		t.Run(fmt.Sprintf("stop after failure at %d", failIndex), func(t *testing.T) {
+			wantErr := errors.New("step failed")
+			var got []string
+			err := runNativePlanPhaseSteps(steps, func(i int, step NativePlanStep) error {
+				got = append(got, fmt.Sprintf("%d:%s", i, step.Name))
+				if i == failIndex {
+					return wantErr
+				}
+				return nil
+			})
+			want := make([]string, failIndex+1)
+			for i := range want {
+				want[i] = fmt.Sprintf("%d:%s", i, steps[i].Name)
+			}
+			if !errors.Is(err, wantErr) || !reflect.DeepEqual(got, want) {
+				t.Fatalf("err=%v visits=%v want=%v", err, got, want)
+			}
+		})
+	}
+}
+
+func TestNativeBuildCheckExecutesBuiltinPhasesInProcess(t *testing.T) {
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil || checkNativeStaticELF(self) != nil {
+		t.Skip("in-process runner coverage requires a CGO_ENABLED=0 test binary")
+	}
+	root := t.TempDir()
+	pkg := filepath.Join(root, "pkg")
+	if err := os.Mkdir(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const input = "in-process frozen input"
+	if err := os.WriteFile(filepath.Join(pkg, "input.txt"), []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build := `kiln 1
+app:
+  inputs: input.txt
+  outputs: artifact.bin
+  build:
+    copy input.txt artifact.bin
+    mkdir scratch
+    write scratch/marker "build"
+    remove scratch/marker
+    remove scratch
+  test:
+    copy artifact.bin tested.bin
+    remove tested.bin
+`
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	status := runNativeBuild([]string{"--check", "--root", root, "--package", "pkg"}, &stdout, &stderr)
+	if status != 0 || stderr.Len() != 0 {
+		t.Fatalf("status=%d stderr=%q stdout=%q", status, stderr.String(), stdout.String())
+	}
+	digest := sha256.Sum256([]byte(input))
+	want := fmt.Sprintf(`{"schema":"kiln.native-run.v1","package":"pkg","target":"app","build_steps":5,"test_steps":2,"tools":[],"outputs":[{"path":"artifact.bin","size":%d,"sha256":"%s"}]}`+"\n", len(input), hex.EncodeToString(digest[:]))
+	if stdout.String() != want {
+		t.Fatalf("receipt bytes differ\n got: %q\nwant: %q", stdout.String(), want)
+	}
+	if got, err := os.ReadFile(filepath.Join(pkg, "input.txt")); err != nil || string(got) != input {
+		t.Fatalf("source changed: bytes=%q err=%v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(pkg, "artifact.bin")); !os.IsNotExist(err) {
+		t.Fatalf("output escaped private phase workspace: %v", err)
+	}
+}
+
+func TestNativeBuildCheckBuiltinFailuresHaveNoReceiptInProcess(t *testing.T) {
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil || checkNativeStaticELF(self) != nil {
+		t.Skip("in-process runner coverage requires a CGO_ENABLED=0 test binary")
+	}
+	for _, tc := range []struct {
+		name, build, code, phase string
+		step                     int
+	}{
+		{
+			name: "missing output",
+			build: `kiln 1
+app:
+  inputs: input.txt
+  outputs: artifact.bin
+  build:
+    mkdir artifact.bin
+  test:
+    write marker "test"
+`,
+			code:  "OUTPUT",
+			phase: "build",
+		},
+		{
+			name: "test builtin error",
+			build: `kiln 1
+app:
+  inputs: input.txt
+  outputs: artifact.bin
+  build:
+    copy input.txt artifact.bin
+  test:
+    remove absent.txt
+`,
+			code:  "STEP",
+			phase: "test",
+			step:  1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			pkg := filepath.Join(root, "pkg")
+			if err := os.Mkdir(pkg, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "input.txt"), []byte("input"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(tc.build), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			status := runNativeBuild([]string{"--check", "--root", root, "--package", "pkg"}, &stdout, &stderr)
+			if status != 1 || stdout.Len() != 0 {
+				t.Fatalf("status=%d stdout=%q stderr=%q", status, stdout.String(), stderr.String())
+			}
+			want := fmt.Sprintf("kiln: %s ", tc.code)
+			if tc.step > 0 {
+				want += fmt.Sprintf("[phase=%s step=%d]", tc.phase, tc.step)
+			}
+			if !strings.HasPrefix(stderr.String(), want) {
+				t.Fatalf("diagnostic=%q, want prefix %q", stderr.String(), want)
+			}
+			if got, err := os.ReadFile(filepath.Join(pkg, "input.txt")); err != nil || string(got) != "input" {
+				t.Fatalf("source changed: bytes=%q err=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestNativeBuildCheckPreCancelledInvocationCleansWithoutReceipt(t *testing.T) {
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil || checkNativeStaticELF(self) != nil {
+		t.Skip("in-process runner coverage requires a CGO_ENABLED=0 test binary")
+	}
+	root := t.TempDir()
+	pkg := filepath.Join(root, "pkg")
+	if err := os.Mkdir(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	build := `kiln 1
+app:
+  outputs: artifact.bin
+  build:
+    write artifact.bin "never run"
+  test:
+    write marker "test"
+`
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	control := &nativeBuildControl{ctx: ctx, cancel: cancel, deadline: time.Now().Add(nativeInvocationLimit)}
+	var stdout bytes.Buffer
+	err = executeNativeBuild(control, root, "pkg", nil, &stdout)
+	var failure *nativeBuildFailure
+	if !errors.As(err, &failure) || failure.Code != "CANCELLED" || failure.Phase != "build" || failure.Step != 1 {
+		t.Fatalf("failure=%+v err=%v, want pre-step cancellation", failure, err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("cancelled invocation published receipt: %q", stdout.String())
+	}
+	if _, err := os.Stat(filepath.Join(pkg, "artifact.bin")); !os.IsNotExist(err) {
+		t.Fatalf("cancelled builtin ran or output escaped: %v", err)
 	}
 }
