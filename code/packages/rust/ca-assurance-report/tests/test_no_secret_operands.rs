@@ -236,10 +236,10 @@ fn one_secret_label_or_one_unlabelled_operand_withdraws_the_attestation() {
 
     let cp = Copy::new("wasm-leb128", "wasm-leb128.warrant", "unlabelled");
     cp.edit_spec("wasm-leb128.warrant", "    max_bits public\n  labels decode_signed_bounded:", "  labels decode_signed_bounded:");
-    let ev = Evidence::load(&cp.pkg).unwrap();
+    let err = Evidence::load(&cp.pkg).unwrap_err();
     assert!(
-        !ev.attestation_ids().contains(ATTEST),
-        "an operand with no label row is unclassified, not public"
+        err.0.contains("W0401") && err.0.contains("Missing secrecy label"),
+        "a missing operand label is rejected during checked source admission: {err}"
     );
 }
 

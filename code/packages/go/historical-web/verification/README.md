@@ -479,3 +479,65 @@ line followed by HWEB36's complete header block. It returns no body and has no
 encoder or metadata interpretation. The contract and HWEB31 canonical byte
 vectors are [HWEB37](../../../../specs/HWEB37-http10-response-head-go.md) and
 [historical-web-http10-response-head-v1](../../../../specs/fixtures/historical-web-http10-response-head-v1/vectors.json).
+
+## HWEB39 HTTP/1.0 Content-Length value
+
+The parser source SHA-256 is
+`a38c28539c4691cb0fc4ae2af377bc1b0eddac9856bf9efe3ffadb1f8acf93e8`. Native
+checks passed at commit `7b6eee86f0`: pinned Go `BUILD`, race tests, and
+`go vet`. Package coverage was 97.3%, with 100% coverage of the HWEB39 parser.
+Windows amd64 cross-compilation passed. The Go package also executed under
+Debian qemu-i386 on Linux/386.
+
+Run the package suite with `GOTOOLCHAIN=local bash -e BUILD` from the Go
+package directory using pinned Go 1.26.1.
+
+The suite checks 10 positive and 17 negative fixture cases, all 256 single
+bytes, all 65,536 two-byte combinations, 11,110 digit words of lengths one
+through four, 4,096 seeded arbitrary inputs, and 10,000 constructed four-digit
+values. It also checks boundary substitutions, mutation guards, a 100,000-byte
+value, and two 2,500-iteration coverage-guided fuzz targets. The reproducible
+Go/Python/oracle parity runner compared 85,301 cases.
+
+An independent exact-source comparison on Linux/amd64 and emulated Linux/386
+checked 173,684 inputs against Python and a separate regex/decimal oracle, with
+3,799 accepted, in normal and optimized Python modes. It included a
+250,000-byte leading-zero case. Windows amd64 was cross-compiled only.
+
+The source-pinned proof passed in normal and optimized Python 3.13.17 modes
+with Go 1.26.1. From the Go package directory, run:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go GOTOOLCHAIN=local python3 verification/sat_http10_go_content_length.py
+HWEB_GO=/path/to/pinned/go/bin/go GOTOOLCHAIN=local python3 -O verification/sat_http10_go_content_length.py
+```
+
+The verifier pins the parser at the source SHA above. Its exact-source Go
+probe passed 797 checks, including all ten final digits
+after `q = floor(MaxInt64 / 10)`. It accepts digits 0–7 at that accumulator
+and rejects 8–9, including `MaxInt64 + 1`. The verifier separately checks
+that `MaxInt64 % 10` is 7 and that the source division threshold is `q` for
+digits 0–7 and `q−1` for digits 8–9.
+
+The SAT checks comprise nine byte-class queries, seven boundary and table
+queries, and two full-width arithmetic miter queries. The finite table
+enumerates the 30 pairs formed by `q−1`, `q`, and `q+1` with digits 0–9. Its
+equality query is SAT and its mismatch query is UNSAT.
+
+The full-width miter models every 63-bit nonnegative accumulator and a 4-bit
+digit constrained to 0–9. It compares the source threshold with a 67-bit
+`10A + digit` calculation. Since `MaxInt64 = 10q + 7`, the accepted threshold
+is `A < q` or `A = q` with `digit ≤ 7`. The mismatch query is UNSAT, while a
+control that omits the final-digit condition is SAT. This covers one
+accumulator update. Its DIMACS input has 641 variables, 1,913 clauses, and
+24,997 bytes, within the bridge's 64 KiB input bound. Native and independent
+parser runs separately exercise long leading-zero and overflow strings.
+
+The full pinned Go overlay and `go vet` passed across 16 packages. The
+fixture-only route selected both `go/historical-web` and
+`python/historical-web` overall and in Linux, macOS, and Windows overrides.
+The Windows native-only `BUILD_windows` recipe was checked. See
+[HWEB39](../../../../specs/HWEB39-http10-content-length-go.md) and the
+[canonical vectors](../../../../specs/fixtures/historical-web-http10-content-length-v1/vectors.json)
+for the ASCII digit grammar, SP/HT-only outer trimming, and signed 64-bit
+teaching limit.
