@@ -755,6 +755,7 @@ const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-w
 const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json"
 const historicalWebHTTP10ResponseHeadPath = "code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json"
 const historicalWebHTTP10ContentLengthPath = "code/specs/fixtures/historical-web-http10-content-length-v1/vectors.json"
+const historicalWebHTTP10RequestHeadPath = "code/specs/fixtures/historical-web-http10-request-head-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -767,6 +768,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10HeaderBlockPath,
 	historicalWebHTTP10ResponseHeadPath,
 	historicalWebHTTP10ContentLengthPath,
+	historicalWebHTTP10RequestHeadPath,
 }
 
 var historicalWebGoInputPaths = []string{
@@ -958,13 +960,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
 		},
 	},
-	// HOS07b's workbench directly imports the canonical D05 input and runs
-	// its fixture-adjacent verifier; D07 adds a direct topology input import.
+	// HOS07b's workbench consumes the canonical D05, D07, and HOS03 profile
+	// inputs, plus its fixture-adjacent D05 staged-adapter verifier.
 	{
 		name: "typescript/programs/unix-history-simulator", language: "typescript",
-		inputs:  "the canonical D05 and D07 inputs and external D05 staged-adapter verifier",
+		inputs:  "the canonical D05, D07, and HOS03 profile inputs and external D05 staged-adapter verifier",
 		matches: isTypeScriptRiscvWorkbenchInput,
-		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath},
+		paths:   []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath},
 	},
 	// HOS-002b: each reusable port replays the canonical shared trace. The
 	// helper/build drivers and external adapters are narrower inputs read only
@@ -999,7 +1001,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, and Content-Length vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, Content-Length, and request-head vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
@@ -2684,7 +2686,7 @@ func isTypeScriptRiscvAdapterInput(changed string) bool {
 }
 
 func isTypeScriptRiscvWorkbenchInput(changed string) bool {
-	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath
+	return isTypeScriptRiscvD05Input(changed) || changed == goRiscvTopologyInputPath || changed == osArchitectureProfilesPath
 }
 
 func isGoRiscvD05FixtureInput(changed string) bool {
@@ -2778,7 +2780,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		}
 	}
 	if packageName == "typescript/programs/unix-history-simulator" {
-		return []string{riscvD05InputPath, goRiscvTopologyInputPath, riscvD05TypeScriptAdapterPath}
+		return []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}
 	}
 	if packageName == "elixir/unix_history_simulator" {
 		return []string{

@@ -22,3 +22,52 @@
 \newcommand{\hlinlinefigure}[1]{%
   \raisebox{-0.25ex}{\includegraphics[height=1.4em,keepaspectratio]{#1}}%
 }
+
+
+% Package adaptations must finish before the book's effective layout is fixed.
+% bidi 25.2.2 defers its book-class definitions until document start, replacing
+% our preambles' 2.8em chapter-number box with book.cls's original 1.5em box.
+% That overflows at chapter 100. Its array adaptation also leaves a literal
+% interword space after the closing math shift in endtabular: trial tables
+% count that space, real tabular* alignments become underfull, and the extra
+% space then pushes the finished table beyond the line by one word-space.
+%
+% Patch only these known tokens after the adaptations. Retain bidi's direction
+% handling and footnotes, and leave already-correct/unaffected versions alone.
+% Do not silence layout diagnostics: the native fixture and full-book warning
+% gate must still observe a genuinely clean page. Declare etoolbox explicitly
+% rather than depending on another package to supply its patch command.
+\RequirePackage{etoolbox}
+\makeatletter
+\AddToHook{begindocument/end}[human-languages/bidi-layout]{%
+  \@ifpackageloaded{bidi}{%
+    \patchcmd{\l@chapter}{\setlength\@tempdima{1.5em}}{\setlength\@tempdima{2.8em}}{%
+      \typeout{Books bidi compatibility: restored chapter-number width.}%
+    }{}%
+    \let\hl@oldendtabular\endtabular
+    \patchcmd{\endtabular}{\m@th $ }{\m@th $}{%
+      % Preserve an independently customized tabular-star ending. Only update
+      % the ordinary alias that still refers to the old shared definition.
+      \expandafter\ifx\csname endtabular*\endcsname\hl@oldendtabular
+        \expandafter\let\csname endtabular*\endcsname\endtabular
+      \fi
+      \typeout{Books bidi compatibility: removed trailing table space.}%
+    }{}%
+  }{}%
+  % Give wrapped title lines a flexible outer edge instead of forcing every
+  % short line's words to fill the measure. This is finite stretch: the last
+  % line's existing infinite-order hfil still pins its page number to the edge.
+  % Preserve bidi's direction switch; ordinary book definitions use rightskip.
+  \patchcmd{\l@chapter}
+    {\if@RTL\leftskip\else\rightskip\fi\@pnumwidth}
+    {\if@RTL\leftskip\else\rightskip\fi\@pnumwidth plus 2em\relax}
+    {\typeout{Books contents layout: flexible title edge.}}{%
+      % Match through the next assignment: some preambles already append
+      % plus 1fil here, paired with opposing parfillskip. A prefix-only patch
+      % would leave that suffix as literal text and break their correct layout.
+      \patchcmd{\l@chapter}{\rightskip\@pnumwidth\parfillskip}
+        {\rightskip\@pnumwidth plus 2em\relax\parfillskip}
+        {\typeout{Books contents layout: flexible title edge.}}{}%
+    }%
+}
+\makeatother

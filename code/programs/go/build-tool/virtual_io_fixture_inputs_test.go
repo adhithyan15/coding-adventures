@@ -16,6 +16,7 @@ func TestGoVirtualIOFixtureRoutesOnlyItsExactNativeConsumer(t *testing.T) {
 		{Name: "go/os-architecture-simulator", Language: "go"},
 		{Name: "python/os-architecture-simulator", Language: "python"},
 		{Name: "typescript/os-architecture-simulator", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
 		{Name: "go/adjacent", Language: "go"},
 	}
 	inputs := []string{virtualIOFixturePath, virtualIOGoReplayPath}
@@ -38,9 +39,10 @@ func TestGoVirtualIOFixtureRoutesOnlyItsExactNativeConsumer(t *testing.T) {
 		[]string{osArchitectureProfilesPath, virtualIOFixturePath}, packages, "all",
 	)
 	wantCombined := map[string]bool{
-		"go/os-architecture-simulator":         true,
-		"python/os-architecture-simulator":     true,
-		"typescript/os-architecture-simulator": true,
+		"go/os-architecture-simulator":               true,
+		"python/os-architecture-simulator":           true,
+		"typescript/os-architecture-simulator":       true,
+		"typescript/programs/unix-history-simulator": true,
 	}
 	if err != nil || !reflect.DeepEqual(selected, wantCombined) {
 		t.Fatalf("profile plus virtual-I/O change selected %v, err %v; want %v", selected, err, wantCombined)
