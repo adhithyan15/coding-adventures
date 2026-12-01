@@ -55,6 +55,14 @@ serves the successful in-memory artifact at `http://127.0.0.1:3000`, rebuilds
 after coalesced authored-file changes, reloads connected browsers, and keeps
 the last good page visible if a rebuild fails.
 
+## Editorial entry points
+
+The hero links to Engineering and Learning paths. The Engineering section
+links the workflow history, source examples, and released systems. Its
+cards use the same content model and renderer as Workshop. Keep the census
+date in `snapshot.measured` so editorial changes do not restamp tracked-path
+counts.
+
 ## Editing the page
 
 - `data/index.landing` owns copy, navigation, cards, repository statistics,

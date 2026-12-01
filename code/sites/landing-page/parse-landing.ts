@@ -58,6 +58,9 @@ function modelToDocument(model: LandingModel): DocumentNode {
   const children: BlockNode[] = [
     heading(1, `${model.hero.title} ${model.hero.accent}`),
     paragraph(model.hero.intro),
+    heading(2, model.engineering.title),
+    paragraph(model.engineering.description),
+    ...model.engineering.items.flatMap(item => [heading(3, item.title), paragraph(item.description)]),
     heading(2, "Learning paths"),
     ...model.paths.flatMap(item => [heading(3, item.title), paragraph(item.description)]),
     heading(2, "Live labs"),

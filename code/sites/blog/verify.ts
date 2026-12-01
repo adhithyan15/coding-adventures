@@ -21,8 +21,8 @@ if (
 }
 const terminalPaths = terminal.files.map(file => file.path);
 if (
-  terminal.manifest.routes.length !== 3 ||
-  terminalPaths.length !== 6 ||
+  terminal.manifest.routes.length !== 4 ||
+  terminalPaths.length !== 8 ||
   terminalPaths.some(path => !path.startsWith("terminal/blog/") || (!path.endsWith(".ansi") && !path.endsWith(".degradations.json")))
 ) {
   throw new Error(`Blog terminal artifact differs: ${JSON.stringify(terminalPaths)}`);
@@ -45,6 +45,12 @@ const articleFiles = (await readdir(blogRoot))
   .filter(path => /^\d{4}-\d{2}-\d{2}-.+\.html$/.test(path))
   .sort();
 if (articleFiles.length === 0) throw new Error("Blog must emit at least one article page");
+
+const portfolioFile = "2026-11-30-agent-engineering-from-first-principles.html";
+const portfolioHtml = await readFile(resolve(blogRoot, portfolioFile));
+if (portfolioHtml.byteLength > 160 * 1024 || !articleFiles.includes(portfolioFile)) {
+  throw new Error("The portfolio article must stay within the static article budget");
+}
 const articleRoutes = articles.manifest.routes.map(route => route.pattern).sort();
 if (
   articleRoutes.length !== articleFiles.length ||

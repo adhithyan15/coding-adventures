@@ -15,6 +15,18 @@ Start with the [live labs](https://adhithyan15.github.io/coding-adventures/)
 to explore in a browser, the [learning index](./code/learning/README.md) to
 read, or the [project tracks](#major-project-tracks) below to find the source.
 
+## Agent engineering
+
+Since March 2026, Coding Adventures has used specifications, reusable
+components, scoped agent workflows, and a growing library of lessons to
+develop independent experiments into working systems.
+
+- [How the work is organized](./code/specs/agent-engineering-portfolio.md) traces
+  the public history from the first build and review workflows to Kiln, Warrant,
+  and Forme, with source and release evidence.
+- [Run one Warrant definition in six languages](./code/packages/rust/warrant-grammar/examples/source-showcase/)
+  to see how a shared grammar and checker feed readable native source.
+
 ## The Big Picture
 
 The repository has four reinforcing layers:

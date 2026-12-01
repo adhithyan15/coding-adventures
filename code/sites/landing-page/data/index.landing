@@ -2,27 +2,27 @@
   "schemaVersion": 1,
   "site": {
     "title": "Coding Adventures — Build the stack",
-    "description": "Coding Adventures is a learning-first monorepo with 5,273 package implementations, 217 programs, and 23 human-language tracks, spanning hardware, compilers, scientific computing, UI systems, and applications.",
-    "shortDescription": "A learning-first computing lab where every layer is built to be inspected.",
+    "description": "Adhithya Rajasekaran’s public lab for agent engineering, reusable systems components, and a hands-on computing curriculum.",
+    "shortDescription": "Agent engineering, reusable systems components, and an inspectable computing curriculum.",
     "canonicalUrl": "https://adhithyan15.github.io/coding-adventures/",
     "repositoryUrl": "https://github.com/adhithyan15/coding-adventures",
     "ogImage": "assets/og.jpg",
     "ogImageWidth": 1731,
     "ogImageHeight": 909,
-    "updated": "2026-10-25"
+    "updated": "2026-11-30"
   },
   "hero": {
-    "eyebrow": "A learning-first monorepo",
+    "eyebrow": "Adhithya Rajasekaran · Agent engineering",
     "title": "Build the stack.",
     "accent": "Inspect every layer.",
-    "intro": "Coding Adventures follows ideas from transistors and logic gates through compilers, runtimes, scientific computing, UI systems, and complete applications. A parallel human-language curriculum turns shared lessons into cumulative books and practice. Read the source, run the experiments, and inspect how the pieces connect.",
+    "intro": "Since March 2026, I’ve used specifications, tests, and agent workflows to turn independent experiments into reusable components and working systems. The learning paths put the same ideas to work, from transistors and compilers to applications and human-language books.",
     "primaryAction": {
-      "label": "Choose a path",
-      "href": "#paths"
+      "label": "Explore the engineering work",
+      "href": "#engineering"
     },
     "secondaryAction": {
-      "label": "Read the field guide",
-      "href": "https://github.com/adhithyan15/coding-adventures#where-to-start"
+      "label": "Choose a learning path",
+      "href": "#paths"
     },
     "stack": [
       { "label": "Applications", "detail": "Engram · Trestle · Venture" },
@@ -33,7 +33,20 @@
       { "label": "Electronics", "detail": "transistors · SPICE · HDL" }
     ]
   },
+  "engineering": {
+    "title": "How the work fits together",
+    "description": "Explore the public history, the lessons that shape later changes, and a small example you can run end to end.",
+    "items": [
+      { "kicker": "Workflow", "title": "Agent engineering since March", "href": "/coding-adventures/blog/2026-11-30-agent-engineering-from-first-principles.html", "description": "Follow scoped tasks, saved lessons, and review gates through dated changes in the repository." },
+      { "kicker": "Reusable components", "title": "From CLI contracts to language grammars", "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/agent-engineering-portfolio.md#start-with-two-reusable-pieces", "description": "See a JSON interface drive a tool and a shared token-and-grammar definition feed a compiler." },
+      { "kicker": "Runnable example", "title": "One Warrant model, six languages", "href": "https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/warrant-grammar/examples/source-showcase", "description": "Read one definition, inspect the native source, and run all eight inputs in each of six languages." },
+      { "kicker": "Build and release", "title": "Supply-chain boundaries", "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/agent-engineering-portfolio.md#supply-chain-boundaries", "description": "See what Kiln isolates during a build, what its traces record, and where publication authority begins." },
+      { "kicker": "Reasoning", "title": "Adj-Lang and replayable decisions", "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/agent-engineering-portfolio.md#what-can-i-run-or-download", "description": "Run rules and observations through a deterministic reasoner, then re-execute the resulting evidence trail." },
+      { "kicker": "Systems composition", "title": "Venture Browser", "href": "https://github.com/adhithyan15/coding-adventures/releases/tag/venture-v0.9.1", "description": "Explore a browser prerelease assembled from URL, layout, and paint components, with Mosaic chrome and native host surfaces." }
+    ]
+  },
   "snapshot": {
+    "measured": "2026-10-25",
     "items": [
       { "value": "5,273", "label": "Package implementation directories" },
       { "value": "217", "label": "Program and application directories" },
@@ -62,7 +75,8 @@
         { "label": "CommonMark", "href": "/coding-adventures/commonmark/" },
         { "label": "Lattice", "href": "/coding-adventures/lattice/" },
         { "label": "Nib", "href": "/coding-adventures/nib-web/" },
-        { "label": "Platform spec", "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG-PLATFORM-VISION.md" }
+        { "label": "Platform spec", "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG-PLATFORM-VISION.md" },
+        { "label": "Repository field guide", "href": "https://github.com/adhithyan15/coding-adventures#where-to-start" }
       ]
     },
     {

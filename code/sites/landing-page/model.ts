@@ -53,7 +53,13 @@ export interface LandingModel {
     readonly secondaryAction: LandingLink;
     readonly stack: readonly { readonly label: string; readonly detail: string }[];
   };
+  readonly engineering: {
+    readonly title: string;
+    readonly description: string;
+    readonly items: readonly LandingWorkshopItem[];
+  };
   readonly snapshot: {
+    readonly measured: string;
     readonly items: readonly LandingStat[];
     readonly note: string;
   };
@@ -78,6 +84,7 @@ export function parseLandingModel(value: unknown): LandingModel {
   if (root.schemaVersion !== 1) fail("schemaVersion must equal 1");
   const site = record(root.site, "site");
   const hero = record(root.hero, "hero");
+  const engineering = record(root.engineering, "engineering");
   const snapshot = record(root.snapshot, "snapshot");
   const forme = record(root.forme, "forme");
 
@@ -106,7 +113,14 @@ export function parseLandingModel(value: unknown): LandingModel {
         return { label: text(entry, "label"), detail: text(entry, "detail") };
       }),
     },
+    engineering: {
+      title: text(engineering, "title"),
+      description: text(engineering, "description"),
+      items: array(engineering.items, "engineering.items", (item, index) =>
+        workshopItem(item, `engineering.items[${index}]`)),
+    },
     snapshot: {
+      measured: date(snapshot, "measured"),
       items: array(snapshot.items, "snapshot.items", stat),
       note: text(snapshot, "note"),
     },
@@ -123,7 +137,8 @@ export function parseLandingModel(value: unknown): LandingModel {
       }),
       status: array(forme.status, "forme.status", stat),
     },
-    workshop: array(root.workshop, "workshop", workshopItem),
+    workshop: array(root.workshop, "workshop", (item, index) =>
+      workshopItem(item, `workshop[${index}]`)),
     footer: text(root, "footer"),
   };
 }
@@ -151,8 +166,8 @@ function lab(value: unknown, index: number): LandingLab {
   };
 }
 
-function workshopItem(value: unknown, index: number): LandingWorkshopItem {
-  const entry = record(value, `workshop[${index}]`);
+function workshopItem(value: unknown, name: string): LandingWorkshopItem {
+  const entry = record(value, name);
   return {
     kicker: text(entry, "kicker"),
     title: text(entry, "title"),

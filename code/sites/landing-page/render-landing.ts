@@ -145,11 +145,12 @@ ${css}
   ${renderHeader(model)}
   <main id="main">
     ${renderHero(model)}
-    ${renderSnapshot(model)}
+    ${renderEngineering(model.engineering)}
     ${renderPaths(model.paths)}
     ${renderLabs(model.labs)}
     ${renderForme(model)}
     ${renderWorkshop(model.workshop)}
+    ${renderSnapshot(model)}
   </main>
   <footer class="site-footer">
     <div class="shell footer-grid">
@@ -170,7 +171,7 @@ function renderHeader(model: LandingModel): string {
         <span class="brand-copy"><span class="brand-name">coding-adventures</span><span class="brand-note">An inspectable computing lab</span></span>
       </a>
       <nav class="site-nav" aria-label="Primary navigation">
-        <a href="#paths">Learning paths</a><a href="#labs">Live labs</a><a href="#forme">Forme</a>
+        <a href="#engineering">Engineering</a><a href="#paths">Learning paths</a><a href="#labs">Live labs</a><a href="#forme">Forme</a>
         <a class="github-link" href="${attr(model.site.repositoryUrl)}">View source <span aria-hidden="true">↗</span></a>
       </nav>
     </div>
@@ -194,7 +195,7 @@ function renderSnapshot(model: LandingModel): string {
   return `<section class="snapshot" aria-labelledby="snapshot-title"><div class="shell">
     <h2 id="snapshot-title" class="eyebrow">Repository snapshot</h2>
     <div class="snapshot-grid">${model.snapshot.items.map(stat).join("")}</div>
-    <div class="snapshot-note"><span>Measured on main · ${html(model.site.updated)}</span><span>${html(model.snapshot.note)}</span></div>
+    <div class="snapshot-note"><span>Measured on main · ${html(model.snapshot.measured)}</span><span>${html(model.snapshot.note)}</span></div>
   </div></section>`;
 }
 
@@ -224,11 +225,22 @@ function renderForme(model: LandingModel): string {
   </div></div></section>`;
 }
 
+function renderEngineering(engineering: LandingModel["engineering"]): string {
+  return `<section class="section workshop" id="engineering"><div class="shell">
+    <div class="section-head"><h2>${html(engineering.title)}</h2><p class="section-lede">${html(engineering.description)}</p></div>
+    ${renderWorkshopItems(engineering.items)}
+  </div></section>`;
+}
+
 function renderWorkshop(items: readonly LandingWorkshopItem[]): string {
   return `<section class="section workshop"><div class="shell">
     <div class="section-head"><div><p class="eyebrow">Explore the source</p><h2>What the lab is building now.</h2></div><p class="section-lede">Follow these links into the repository's source and design records. Each track keeps its own implementation status and acceptance evidence.</p></div>
-    <div class="workshop-grid">${items.map(item => `<article class="workshop-item"><span>${html(item.kicker)}</span><h3><a href="${attr(item.href)}">${html(item.title)}</a></h3><p>${html(item.description)}</p></article>`).join("")}</div>
+    ${renderWorkshopItems(items)}
   </div></section>`;
+}
+
+function renderWorkshopItems(items: readonly LandingWorkshopItem[]): string {
+  return `<div class="workshop-grid">${items.map(item => `<article class="workshop-item"><span>${html(item.kicker)}</span><h3><a href="${attr(item.href)}">${html(item.title)}</a></h3><p>${html(item.description)}</p></article>`).join("")}</div>`;
 }
 
 function button(action: LandingLink, className: string, suffix = ""): string {
