@@ -8476,6 +8476,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "install-sandbox"
+version = "0.1.0"
+dependencies = [
+ "capability-cage",
+ "capability-os-sandbox",
+ "coding-adventures-json-value",
+]
+
+[[package]]
 name = "intel-4004-assembler"
 version = "0.1.0"
 

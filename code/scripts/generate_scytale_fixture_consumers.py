@@ -1069,7 +1069,7 @@ def render_swift(cases: list[dict[str, Any]], digest: str) -> str:
 def render_typescript(cases: list[dict[str, Any]], digest: str) -> str:
     lines = [
         _header("//", digest),
-        'import { describe, expect, it } from "vitest";',
+        'import { describe, expect, it } from "@coding-adventures/test-bootstrap";',
         'import { bruteForce, decrypt, encrypt } from "../src/index.js";\n',
         'describe("generated classical-cipher Scytale fixtures", () => {',
         '  it("matches every normative case", () => {',
