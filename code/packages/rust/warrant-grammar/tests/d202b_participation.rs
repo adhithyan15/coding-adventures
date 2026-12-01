@@ -24,6 +24,21 @@ use std::path::Path;
 use child::Scratch;
 
 const SUBJECT: &[u8] = include_bytes!("support/d202b_participation_subject.rs");
+const EXPECTED_TAP_IDS: [&str; 13] = [
+    "warrant/d202b_participation/example/replacement_without_native",
+    "warrant/d202b_participation/negctl/example/right/ignore-last-byte",
+    "warrant/d202b_participation/example/right_detect_ignore_last_byte",
+    "warrant/d202b_participation/example/right_detect_before_skip",
+    "warrant/d202b_participation/negctl/example/add/saturate-add",
+    "warrant/d202b_participation/lemma/closed_true",
+    "warrant/d202b_participation/negctl/example/left/invert",
+    "warrant/d202b_participation/example/left_detect_later",
+    "warrant/d202b_participation/negctl/example/right/invert",
+    "warrant/d202b_participation/example/right_detect_after_skip",
+    "warrant/d202b_participation/example/left_detect_ignore_last_byte",
+    "warrant/d202b_participation/example/combined_left_then_right",
+    "warrant/d202b_participation/negctl/example/left/ignore-last-byte",
+];
 const EXPECTED_ROWS: [(&str, &str); 13] = [
     (
         "warrant/d202b_participation/example/right_detect_before_skip",
@@ -113,6 +128,15 @@ fn unfiltered_writer_credits_only_members_that_called_the_target() {
         .filter(|line| line.starts_with("ok ") || line.starts_with("not ok "))
         .collect();
     assert_eq!(tap_rows.len(), EXPECTED_ROWS.len(), "{tap}");
+    let expected_ids: Vec<_> = EXPECTED_ROWS.iter().map(|(id, _)| *id).collect();
+    let tap_ids: Vec<_> = tap_rows
+        .iter()
+        .map(|line| line.split_once(" - ").expect("TAP row ID").1)
+        .collect();
+    assert_eq!(
+        tap_ids, EXPECTED_TAP_IDS,
+        "TAP order matches the fixed seed-0 shuffle"
+    );
     for (id, _) in EXPECTED_ROWS {
         assert_eq!(
             tap_rows
@@ -157,6 +181,19 @@ fn unfiltered_writer_credits_only_members_that_called_the_target() {
     assert!(manifest.contains("\"module\": \"d202b_participation\""));
     let tests = runner::objects_in_array(&manifest, "tests");
     assert_eq!(tests.len(), EXPECTED_ROWS.len(), "complete exact roster");
+    let manifest_ids: Vec<_> = tests
+        .iter()
+        .map(|row| {
+            EXPECTED_ROWS
+                .iter()
+                .find_map(|(id, _)| row.contains(&format!("\"id\": \"{id}\"")).then_some(*id))
+                .unwrap_or_else(|| panic!("manifest row has unknown ID: {row}"))
+        })
+        .collect();
+    assert_eq!(
+        manifest_ids, expected_ids,
+        "manifest row order matches registration order"
+    );
     for (id, verdict) in EXPECTED_ROWS {
         let row = runner::object_with_string(&tests, "id", id);
         assert!(
