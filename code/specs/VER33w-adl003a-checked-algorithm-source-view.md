@@ -423,9 +423,37 @@ and constructor cases using the same checker decision that typed the arm.
 
 The constructor-pattern form exposes its resolved `ConstructorIdentity` and
 ordered field slots. Each slot contains its field index, resolved field type,
-and nested checked pattern. A wildcard slot such as `Some(_)` remains a slot
-with no binder; it is not removed. Binder slots contain their `BinderId`.
-Tuple slots retain tuple indices. For a tuple pattern, `constructor()` returns
+and the pattern information actually checked for that slot. Binder slots
+contain their `BinderId`; tuple slots retain tuple indices. Pattern metadata
+must preserve version-specific checker behavior rather than reclassifying an
+AST node by shape.
+
+For Version::V1, a wildcard slot such as `Some(_)` remains a slot with a
+`Wildcard` resolution and no binder; it is not removed. V1 constructor payloads
+are recursively checked, so nested patterns retain their checked tree. The
+consumer can distinguish a nested pattern from a flat wildcard and hand nested
+patterns to 003b as specified below.
+
+Version::V0 has a legacy Option/Result payload path: for a checked `Some(p)`,
+`Ok(p)`, or `Err(p)` arm, the existing checker does not recursively check `p`.
+It binds that payload slot using the actual name selected by
+`p.as_binder().unwrap_or("_")`. The view therefore records that slot as
+`PatternResolution::Binder`, with `BinderOrigin::MatchPattern`, field path
+`[0]`, the effective checker binder name (including the fallback `_`), and a
+`BinderId` shared by the corresponding local reference. The pattern's
+`source()` remains the exact original AST node, whether it was a wildcard, a
+nested constructor, or another accepted form. No checked descendants or
+semantic facts are fabricated for an uninspected nested subtree. This preserves
+legacy checker semantics; it does not claim that the V0 subtree was validated
+as a nested pattern.
+
+In particular, V0 `Some(Wild)` and `Some(Some(z))` both retain their original
+source trees but have the legacy effective payload binder `_`; a body reference
+to `z` remains rejected by the checker. If `_` is already occupied in the
+scope, the checker's existing duplicate-binder diagnostic remains authoritative.
+The V1 `Some(_)` case is different: it is a wildcard slot with no binder.
+
+For a tuple pattern, `constructor()` returns
 `Some(ConstructorIdentity::Tuple { arity })`; non-binder patterns return
 `None` from `binder()`. Bool, Option, Result, user ADT, record, and
 error-case identities are only supplied when recognized by this checker.
@@ -509,6 +537,11 @@ focused tests proving:
   binder names, nested patterns, Bool/Option/Result/error/ADT patterns, and
   `Some(_)`; anonymous fields keep their slots and binder references remain
   linked by identity without claiming kernel indices;
+* Version::V0 `Some(Wild)` and `Some(Some(z))` preserve their exact nested
+  source while exposing the legacy effective `_` payload binder and its linked
+  local reference; a nested-body reference to `z` and an already-occupied `_`
+  still produce the existing checker errors. Version::V1 `Some(_)` instead
+  exposes a wildcard slot with no binder;
 * profile errors, checker diagnostics, and custom `CheckerLimits` are
   preserved; view-local lookups reject handles created by another view;
 * the view borrows the exact AST, exposes no mutable references, and retains
