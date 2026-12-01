@@ -1659,6 +1659,8 @@ return { digest = "e94e06a717f95dc73235e1b79c0b2eb2c60f3ebae14071a4a6f6f0f1d2677
             "data/index.landing",
             "landing.css",
           },
+          ["reason"] = "The landing Forme pipeline consumes exactly the reviewed landing document, persisted identities, checked image, and root stylesheet.",
+        },
         {
           ["id"] = "typescript-products-site-authored-inputs",
           ["owner"] = "build-tool-site-authored-resource-source-input-extension",
@@ -1709,8 +1711,6 @@ return { digest = "e94e06a717f95dc73235e1b79c0b2eb2c60f3ebae14071a4a6f6f0f1d2677
             "products.css",
           },
           ["reason"] = "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files here and re-running sync-boundary.",
-        },
-          ["reason"] = "The landing Forme pipeline consumes exactly the reviewed landing document, persisted identities, checked image, and root stylesheet.",
         },
       },
       ["recursive_exact_basenames"] = {},
