@@ -793,6 +793,157 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 - What: §4.3.
 - Done when: the profile renders, the repo is pinned, and the privacy lint is clean.
 
+**PF-019: "Now building", an auto-updating activity feed on `/factory/`** (owner request, 2026-12-01).
+
+**What.** A section on `/factory/`, plus a per-product "Recent activity" block on each product page. It shows what the factory is working on right now and which product, spec and backlog item each change belongs to. Generated, never hand-written.
+
+**Data sources, all from the repository, no network at build time:**
+- **Recently shipped:** commits on `main` in the last 14 days. Squash subjects carry PR numbers (`(#NNNNN)`), so a subject maps to a PR link.
+- **Spec and backlog IDs:** extracted from each commit's subject and body. Patterns:
+  - spec prefixes as they appear in `code/specs/` file names (e.g. `KILN04`, `VER33`, `PF-046`, `ADL-061`, `BVM04`, `LANG84`, `TW05`);
+  - backlog row IDs that appear in `code/specs/*BACKLOG*` files.
+
+  An ID resolves only if a spec file or backlog row with that ID exists, so the feed never invents a link.
+- **Product mapping:** each product's `.product` `paths` and spec prefixes (PF01). A commit belongs to a product when it touches one of the product's paths or names one of its specs.
+- **In progress:** backlog rows whose status cell says in progress / PR pending / open in the `*BACKLOG*` files and `VER-BACKLOG.d/*`.
+
+**Open PRs.** A snapshot from the GitHub API, taken by the deploy workflow with its read-only `GITHUB_TOKEN` and written as a data file before the build. It is labelled with its timestamp and shown only if present, so local and test builds stay reproducible from a fixture. Open-PR titles and branch names are untrusted input: they are rendered as escaped text only, never as HTML, and run through the privacy lint.
+
+**Freshness.** The products/factory deploy gets a `schedule` trigger (daily) in addition to push, so the feed updates even when no products-site file changes.
+
+**Privacy.**
+- Commit subjects are already public, but the feed passes every rendered string through the privacy lint.
+- Bot commits (dependabot) are grouped, not itemised.
+- Author names are not shown; agent platform is shown only via branch prefix.
+
+**Done when:**
+- the generator is a tested script with a fixture repository history;
+- the IDs → spec links resolve, with an unknown ID rendered as plain text;
+- product pages show their last 5 items;
+- `/factory/` shows the last 14 days grouped by product line, plus "in progress" backlog rows;
+- the daily scheduled deploy works;
+- the Lighthouse and no-JS gates still pass;
+- the build is byte-identical for a fixed `--as-of` commit.
+
+**PF-020: The wayback machine: a collection page, then a landing page for every package** (owner request, 2026-12-01).
+
+**Framing.** The repository is "a bit of a wayback machine": it brings old technology back to life, to understand and appreciate the ingenuity of the people who built it and the constraints they worked within.
+
+**PF-020a: Collection page** at `/products/wayback/`. It lists every historical reconstruction from a declarative data file, grouped as follows:
+- early computers;
+- the gate-level CPU zoo (every `*-gatelevel` package);
+- historical languages;
+- historical software (VisiCalc, Macsyma, Unix history, MYCIN, games, the historical OS);
+- the early web (HTTP/0.9, HTML 1992/2.0, Venture).
+
+Each entry has: era, what was rebuilt, the constraint or ingenuity it shows, status (§2.1), source paths, live demo and spec. The README, landing page and `/about/` link to it.
+
+**PF-020b: A landing page for every package, with honest completeness against the VER ladder** (owner clarification, 2026-12-01: all packages, not only simulators).
+
+**Scale and shape.** One page per package name at `/products/packages/<name>/`: 2,320 distinct names across 6,063 `code/packages/<lane>/<name>` directories (2026-12-01). Each page has a per-lane table for its mirrors. There is also an index at `/products/packages/`, searchable without JavaScript: grouped by product line and first letter, and linked from each product page's "built from" list. Everything is generated from the repository at build time, and nothing is hand-written per package.
+
+**Each page shows:**
+- what the package is, taken from its README's first paragraph;
+- the product it belongs to;
+- its lanes and their status;
+- how to use it on its own (install line, minimal example from the README, dependencies);
+- built from / used by;
+- recent activity (PF-019);
+- links to its spec, specs and backlog rows.
+
+**Honest completeness, computed per lane.** Three parts:
+1. **VER31 floor checks F1–F12**, each shown as `met`, `not met` or `not computed yet`, and never guessed:
+   - computable statically from the tree:
+     - F7: README and CHANGELOG present;
+     - F8: zero third-party runtime dependencies, by parsing the manifest;
+     - F9: licence and `LICENSE` file;
+     - F4: `security-review.json` present;
+     - F6: bench manifest present;
+     - F5 and F10: assurance report present;
+     - tests present;
+   - shown as `not computed yet` until a CI job records them:
+     - F1: tests pass;
+     - F2: coverage;
+     - F3: lint;
+     - F11 and F12: release only.
+2. **Claim ladder rung (VER31 §4).** Read from the package's `assurance_report.json` where one exists; there are 57 today. The rungs are tested, bounded(N), checked, proved, and proved with baseline discharged, and the page shows the report's verdict. A package with no report says "not on the ladder yet". It never implies a rung.
+3. **What's pending:**
+   - the floor checks not met;
+   - open VER-BACKLOG rows that name the package;
+   - for a lane missing relative to the 18 host lanes, "no <lane> implementation".
+
+**Rollout.**
+1. The generator, the index, and one product line end to end.
+2. All packages.
+3. A CI job that records F1–F3 per package from the existing build, so "not computed yet" turns into facts over time.
+
+**Done when:**
+- every package directory maps to exactly one page;
+- no page states a rung or floor result that the repository doesn't compute;
+- the claims lint and privacy lint pass on the generated pages;
+- build time and page weight stay within the site's budgets: incremental builds reuse unchanged pages, and Lighthouse passes on a sampled set;
+- adding a package needs no hand-written page.
+
+**PF-020c: Package pages are the published documentation, kept current by agents** (owner direction, 2026-12-01).
+
+**Goal.** Every package can eventually be published to its own registry on its own (crates.io, npm, PyPI, RubyGems, Hex, pub.dev, NuGet, Maven Central, Go modules, …). It must have no third-party dependencies (VER31 F8). Any in-repository dependencies are either published first, leaf to root, or packaged into the artifact as source. Its landing page then tells a user exactly how to use it.
+
+**Content comes from text in the package.** The page is generated from plain-text files inside the package directory, never from text in the site:
+- the README sections `## What it is`, `## Install`, `## Usage` and `## Limitations`;
+- optional `docs/*.md`.
+
+So the agent that changes or fixes a package updates its README or docs in the same PR, and the page rebuilds from it. Missing sections render as "not documented yet", which is itself a pending item on the page.
+
+**Install instructions per lane, computed, never hand-typed.**
+- **Published:** the registry name and version come from the package manifest. The install command comes from a per-ecosystem template. The page shows it only when the version is actually on the registry, which a CI job records, with a link to the registry page and the provenance attestation.
+- **Not published yet:** "Not published yet", plus how to use it from source. Show the in-repository path and its local dependencies, leaf to root, from the build graph. State which VER31 floor checks still block publishing.
+- **Dependency shape:** whether the package is self-contained (zero third-party dependencies), and which in-repository packages it needs published or vendored first.
+
+**Agent rule.** Add a rule to `CLAUDE.md` and `AGENTS.md`: a change to a package's public behaviour updates that package's README usage and limitations in the same PR. A lint (PF-020d) flags a package whose public API files changed while its README did not, so the page never drifts from the code.
+
+**Done when:**
+- pages render install-from-source for every package and registry install for published ones;
+- usage text comes only from package files;
+- the drift lint runs in CI;
+- the first published package shows a working install command with a provenance link.
+
+**PF-021: Full documentation sites for flagship products, built with Forme** (owner request, 2026-12-01). This is also a deliberate Forme stress test.
+
+**What.** A flagship product gets a multi-page docs section under its product page, rendered by Forme from markdown that already lives in the repository. The section has a landing page, a persistent sidebar, previous/next links, per-page tables of contents, and code samples in each lane's language. It is no-JS by default; search is a later island.
+
+**First two sites.**
+- **CLI Builder**, `/products/cli-builder/docs/`. Pages:
+  - "Why a JSON-shaped CLI";
+  - getting started in each of its lanes;
+  - the spec format reference, from `code/specs/cli-builder-spec.md` and the v1.1 spec;
+  - help, errors and "did you mean";
+  - testing a CLI.
+  - **"Used across the repository"**, generated: every program that depends on cli-builder (about 20) and the CLI spec JSON files (about 340, e.g. the Unix tools, grammar-tools and closurec's 100-flag CLI), each linked to its source.
+- **Forme**, `/products/forme/docs/`. Pages:
+  - what Forme is (FM00);
+  - the stage DAG and capabilities (FM01–FM03);
+  - style IR and interactivity IR (FM04–FM05);
+  - AOT, CLI and deploy (FM06–FM08);
+  - the authoring shell (FM09);
+  - gates (Lighthouse, CSP, no-JS, reproducibility).
+  - **"Built with Forme"**, generated: the landing page, blog, products site, these docs, and every `forme-*` package with its role.
+  - A live build report.
+
+**Mechanism (generic, reusable for any product).** A product's `.product` data gains an optional `docs` list. Each entry names a repository markdown file or a generated section. The site renders them through Forme's markdown parse stage with stable anchors and link rewriting, so repository-relative links resolve to GitHub. Adding a docs page means adding a list entry; there is no new template.
+
+**Stress-test goals, recorded in the PR.**
+- Build time and incremental reuse when one doc changes (the release-benchmark style).
+- Page weight.
+- Lighthouse on a sample of docs pages.
+- No broken internal links: a link checker over the whole products site.
+- Byte-identical rebuilds.
+
+**Done when:**
+- both docs sites render from the repository sources;
+- the generated usage pages match the repository: the generator is tested against a fixture, and counts come from git;
+- the link checker, Lighthouse, no-JS and reproducibility gates pass;
+- any Forme bugs or gaps the stress test finds are filed as lessons and backlog rows, and fixed when they are small.
+
 **PF-017: `/about/`, the maintainer's page.**
 - Depends on: PF-010.
 - What: a short personal landing page inside the site, owner-approved (2026-11-30). It tells how the project grew:
