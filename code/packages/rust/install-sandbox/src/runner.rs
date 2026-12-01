@@ -30,8 +30,12 @@
 //! stalled) the report says so and the verdict fails closed.
 
 use crate::policy::{Allowlist, ExecGrant, NetGrant, PathGrant, PolicyError};
-use crate::profile::{self, ProfileError};
-use crate::report::{LogState, OpClass, Report, Violation};
+use crate::profile::ProfileError;
+#[cfg(target_os = "macos")]
+use crate::profile;
+#[cfg(target_os = "macos")]
+use crate::report::LogState;
+use crate::report::{OpClass, Report, Violation};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -63,6 +67,8 @@ const SENSITIVE_MARKERS: &[&str] = &[
 ];
 
 /// Cap on captured stdout/stderr kept for the report tails.
+// Only the macOS runner captures output today; other hosts refuse to run.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const OUTPUT_CAP: usize = 4096;
 
 /// What to run.
@@ -255,11 +261,13 @@ pub fn eperm_lines(output: &str, limit: usize) -> Vec<String> {
         .collect()
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn tail(text: &[u8]) -> String {
     let start = text.len().saturating_sub(OUTPUT_CAP);
     String::from_utf8_lossy(&text[start..]).into_owned()
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn describe_exec(grant: &ExecGrant) -> Vec<String> {
     match grant {
         ExecGrant::Any => vec!["*".to_string()],
@@ -267,6 +275,7 @@ fn describe_exec(grant: &ExecGrant) -> Vec<String> {
     }
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn describe_path(g: &PathGrant) -> String {
     match g {
         PathGrant::Literal(p) => p.clone(),
@@ -274,6 +283,7 @@ fn describe_path(g: &PathGrant) -> String {
     }
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn describe_net(g: &NetGrant) -> String {
     match g {
         NetGrant::AnyHostPort(p) => format!("*:{p}"),
