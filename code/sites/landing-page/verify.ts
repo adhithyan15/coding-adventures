@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseLandingModel } from "./model.ts";
+import { buildEvidence, parseStats } from "./evidence.ts";
+import { lineAnchor, parseLandingModel } from "./model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "dist");
@@ -40,6 +41,11 @@ if (reportFiles.size !== 2 || manifestAsset.path !== assetPath) {
 const html = htmlBytes.toString("utf8");
 // Content changes should update the authored model, not a second copy of its
 // statistics here. Still require every published statistic in the real output.
+// The evidence strip is generated from portfolio-stats.json, so that file is
+// the source of truth for the strip's values, label, stamp, and the footer date.
+const evidence = buildEvidence(parseStats(JSON.parse(
+  await readFile(resolve(here, "../data/portfolio-stats.json"), "utf8"),
+)));
 const model = parseLandingModel(JSON.parse(await readFile(resolve(here, "data/index.landing"), "utf8")));
 const expectedAssetUrl = `/coding-adventures/${assetPath}`;
 const requiredFragments = [
@@ -49,8 +55,14 @@ const requiredFragments = [
   'id="paths"',
   'id="labs"',
   'id="forme"',
-  `Updated ${model.site.updated}`,
-  ...model.snapshot.items.flatMap(item => [item.value, item.label]),
+  `Updated ${evidence.date}`,
+  `<code>${evidence.sha}</code>`,
+  ...evidence.items.flatMap(item => [`<strong>${item.value}</strong><span>${item.label}</span>`]),
+  ...model.doors.map(door => `href="${door.href}"`),
+  ...model.lines.items.map(line => `href="/coding-adventures/products/#${lineAnchor(line.name)}"`),
+  ...model.demos.items.map(item => `href="${item.href}"`),
+  'id="evidence"',
+  'id="main"',
   ...model.forme.status.flatMap(item => [item.value, item.label]),
 ];
 for (const fragment of requiredFragments) {
