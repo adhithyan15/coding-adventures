@@ -694,6 +694,20 @@ filtered-sabotage and tolerance command in both templates, and a bounded Rust
 test run under this override checks that debug assertions and checked overflow
 behavior remain active.
 
+**Filtered native-call diagnostics and the panic hook (VOS-D212).** The
+generated `run_main` installs a no-op panic hook before it builds and runs the
+suite. A filtered diagnostic that invokes `Suite::run_recorded` directly must
+be checked against that setup: the default hook may allocate while a panic is
+unwinding inside an allocation-observed export call. The current macOS B1
+tuple-native failure reports 144 observed bytes against the existing 128-byte
+`raw` bound; this is a measured failure, not evidence that the hook caused the
+extra bytes. D212 compares the production no-op hook with a deliberately
+allocating hook in separate isolated fixture children, restoring each prior
+hook before assertions. It changes no allocation bound, panic normalization,
+native-call count, refusal control, production allocator, or accepted
+evidence. Only a native macOS rerun can establish whether matching the
+production hook resolves the reported failure.
+
 **PR-A, the `-any`** (`VOS-Cnna`): the same file set with kind `any`: the `any`
 block (soundness, and coverage with witnesses, VOS01 section 3.3), **no
 canonical block**, the oracle field, and SH16 keeping the crate out of every
