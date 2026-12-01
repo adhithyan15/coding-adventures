@@ -413,7 +413,10 @@ function inlineCode(text: string): string {
  */
 export function routePattern(route: string): string {
   const parts = route.replace(/^\//, "").replace(/\/index\.html$/, "").split("/");
-  const named = new Set(["wayback", "build-report", "build-report.json"]);
+  const named = new Set(["wayback", "build-report", "build-report.json", "packages", "package-index"]);
+  // The package pages are generated, one per package name: group them like the product pages.
+  if (parts[0] === "products" && parts[1] === "packages" && parts.length === 3) parts[2] = "<package>";
+  if (parts[0] === "products" && parts[1] === "package-index" && parts.length === 3) parts[2] = "<letter>";
   if (parts[0] === "products" && parts.length >= 2 && !named.has(parts[1]!)) {
     parts[1] = "<product>";
     if (parts[2] === "docs" && parts.length === 4) parts[3] = "<page>";

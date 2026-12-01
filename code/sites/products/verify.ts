@@ -32,6 +32,9 @@ import { NOW_BUILDING_PAGE } from "./now-building-page.ts";
 import { activityStrings, loadActivity } from "./activity.ts";
 import { parseProductModel } from "./model.ts";
 import { docsRoutes } from "./render-docs.ts";
+import { indexPackages, loadPackages, parsePackages, slugsOfLine } from "./packages-model.ts";
+import { PACKAGES_LINE } from "./packages-scope.ts";
+import { packageRoutes, packageStrings } from "./render-packages.ts";
 import { checkLinks, productsLinkOptions } from "./link-check.ts";
 import { WAYBACK_ROUTE, parseWaybackCollection, waybackEntries } from "./wayback-model.ts";
 
@@ -63,6 +66,11 @@ const wayback = parseWaybackCollection(JSON.parse(await readFile(resolve(here, "
 const productModels = await Promise.all(dataFiles.map(async name =>
   parseProductModel(JSON.parse(await readFile(resolve(here, "data", name), "utf8")), name)));
 
+// The package pages (PF-020b): the same scope the render stage used.
+const packagesData = parsePackages(loadPackages(resolve(here, "../data")));
+const packages = indexPackages(packagesData, productModels,
+  PACKAGES_LINE === null ? null : slugsOfLine(PACKAGES_LINE, productModels, packagesData));
+
 const pageRoutes = [
   "/products/index.html",
   `/${WAYBACK_ROUTE}/index.html`,
@@ -70,6 +78,7 @@ const pageRoutes = [
   ...slugs.map(slug => `/products/${slug}/index.html`),
   ...pages.map(page => `/${page.route}/index.html`),
   ...docsRoutes(productModels),
+  ...packageRoutes(packages),
 ].sort();
 const expectedRoutes = [...pageRoutes, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE].sort();
 const actualRoutes = site.manifest.routes.map(route => route.pattern).sort();
@@ -126,6 +135,7 @@ for (const [index, page] of pages.entries()) {
 // PF-019: the optional activity feed and open-PR snapshot are public the moment
 // they render, so their strings face the same deny-list.  loadActivity also
 // validates their shape and refuses anything malformed.
+problems.push(...lintText(packageStrings(packages), "package pages", wordlist));
 problems.push(...lintText(activityStrings(loadActivity(resolve(repoRoot, "code/sites/data"))), "activity feed", wordlist));
 if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
 
@@ -134,7 +144,7 @@ const links = checkLinks(dist, productsLinkOptions(here));
 if (links.problems.length > 0) throw new Error(`Link check failed:\n${links.problems.join("\n")}`);
 
 await rm(reportPath);
-console.log(`products verification: ${links.pages} pages, ${links.internal} internal links resolved (${links.otherSite} to other sites, ${links.external} external not fetched), catalog + ${slugs.length} product pages + ${pages.length} prose pages (${pages.map(page => page.route).join(", ")}) + wayback collection (${waybackEntries(wayback).length} entries) + build report (${slugs.join(", ")})`);
+console.log(`products verification: ${links.pages} pages, ${links.internal} internal links resolved (${links.otherSite} to other sites, ${links.external} external not fetched), catalog + ${slugs.length} product pages + ${packages.data.packages.length} package pages + ${pages.length} prose pages (${pages.map(page => page.route).join(", ")}) + wayback collection (${waybackEntries(wayback).length} entries) + build report (${slugs.join(", ")})`);
 
 interface BuildReport {
   readonly schemaVersion: number;

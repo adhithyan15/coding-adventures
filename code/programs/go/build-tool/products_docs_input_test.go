@@ -20,6 +20,8 @@ func TestProductsDocsInputsSelectProductsSite(t *testing.T) {
 		"code/specs/DOC00-docs-vision.md":                   true,
 		"code/sites/blog/README.md":                         true,
 		"code/sites/data/portfolio-stats.json":              true,
+		"code/sites/data/portfolio-packages.json":           true,
+		"code/sites/data/portfolio-packages.json.bak":       false,
 		"code/packages/go/cli-builder/README.md":            true,
 		"code/packages/elixir/cli_builder/README.md":        true,
 		"code/packages/typescript/forme-stage/README.md":    true,

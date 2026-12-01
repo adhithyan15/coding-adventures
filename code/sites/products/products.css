@@ -174,3 +174,14 @@ thead th { background: var(--card); }
 .spec-list summary { cursor: pointer; font-weight: 700; padding: 0.4rem 0; }
 .specs { overflow-wrap: anywhere; line-height: 2; }
 .specs a { margin-right: 0.5rem; }
+/* Package pages (PF-020b): check states, short link lists and the letter lists.
+ * State is always spelled out in the cell; the colour only reinforces it. */
+.st-met { color: var(--live); font-weight: 700; } .st-no { color: var(--accent); font-weight: 700; } .st-nc { color: var(--muted); }
+.pkgs { list-style: none; display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; padding: 0; margin: 0.5rem 0; }
+.pkgs li { max-width: none; }
+.names-list { list-style: none; padding: 0; columns: 16rem; column-gap: 1.5rem; }
+.names-list li { break-inside: avoid; padding: 0.15rem 0; max-width: none; overflow-wrap: anywhere; }
+.readme h3, .readme h4, .readme h5 { margin: 1rem 0 0.35rem; }
+.readme p, .readme li { overflow-wrap: anywhere; }
+section h4 { margin: 1rem 0 0.35rem; }
+abbr[title] { text-decoration: underline dotted; text-underline-offset: 0.2em; }

@@ -50,6 +50,8 @@ import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
+import { PACKAGES_ROUTE, packageRoutes, productPackageLinks, renderPackages } from "./render-packages.ts";
 
 export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
 
@@ -61,6 +63,11 @@ interface RenderProductsConfig {
   readonly waybackPath: string;
   /** Directory holding portfolio-stats.json and ci-time-series.json. */
   readonly statsDir: string;
+  /**
+   * Render the package pages (PF-020b) for only the packages of this product line
+   * (the staged rollout), or for every package when null.
+   */
+  readonly packagesLine?: string | null;
   /** Repository root, where `git ls-files lessons.d` is asked. */
   readonly repoRoot: string;
   /**
@@ -87,6 +94,7 @@ const renderProducts = defineStage({
       pagesDir: { type: "string" },
       waybackPath: { type: "string" },
       statsDir: { type: "string" },
+      packagesLine: { type: ["string", "null"] },
       repoRoot: { type: "string" },
       repoStateDigest: { type: "string" },
     },
@@ -129,10 +137,15 @@ const renderProducts = defineStage({
     // inventory is assembled from the models before any docs page is rendered.
     const pagesList = [...await loadPages(config.pagesDir), NOW_BUILDING_PAGE];
     const waybackRoutes = [`/${WAYBACK_ROUTE}/index.html`, ...wayback.sections.flatMap(section => section.subpage === null ? [] : [`/${WAYBACK_ROUTE}/${section.subpage}/index.html`])];
+    // The package pages (PF-020b): generated data read from the shared data directory.
+    const packagesData = parsePackages(loadPackages(config.statsDir));
+    const scope = config.packagesLine === undefined || config.packagesLine === null ? null : slugsOfLine(config.packagesLine, models, packagesData);
+    const packages = indexPackages(packagesData, models, scope);
+    const scopeNote = scope === null ? null : `This is the first stage of the rollout: only the ${packages.data.packages.length} packages of the ${config.packagesLine} product line have pages so far.`;
     const inventory = {
       routes: [
         "/products/index.html", ...nodes.map(node => node.route!), ...waybackRoutes,
-        ...pagesList.map(page => `/${page.route}/index.html`), ...docsRoutes(models), REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE,
+        ...pagesList.map(page => `/${page.route}/index.html`), ...docsRoutes(models), ...packageRoutes(packages), REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE,
       ].sort(),
       docs: docsInventory(models),
     };
@@ -159,7 +172,7 @@ const renderProducts = defineStage({
 
     for (const [index, node] of nodes.entries()) {
       const model = models[index]!;
-      const pageHtml = renderProductPage(model, models, css, activity);
+      const pageHtml = renderProductPage(model, models, css, activity, packages);
       published.push(describeOutput(node.route!, pageHtml));
       yield {
         route: node.route!,
@@ -214,6 +227,20 @@ const renderProducts = defineStage({
         usedIslands: [],
         usedAssets: [],
         meta: meta(docs.title, docs.description, docs.canonicalUrl),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
+    // The package pages: the index, one page per first letter, one page per package.
+    for (const page of renderPackages(packages, models, css, scopeNote)) {
+      published.push(describeOutput(page.route, page.html));
+      yield {
+        route: page.route,
+        html: page.html,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(page.title, page.description, page.canonicalUrl),
         provenance: createOutputProvenance(nodes),
       } satisfies RenderedPage as never;
     }
@@ -306,6 +333,7 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
     <header class="page-head"><h1>Products</h1>
     <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet. To see how the factory itself works, read <a href="${BASE}/factory/">How it's built</a>, or <a href="${BASE}/about/">About</a> for who maintains it.</p></header>
     <p class="callout wayback-link"><a href="${BASE}/products/wayback/"><strong>Wayback machine collection</strong></a>: old technology brought back to life, from ENIAC and EDSAC to gate-level CPUs, historical languages and the early web.</p>
+    <p class="callout wayback-link"><a href="${BASE}/${PACKAGES_ROUTE}/"><strong>Packages</strong></a>: a generated page for every package in the repository, with what is computed about it and what is still pending.</p>
     ${sections}
   </main>`;
   return document({
@@ -345,7 +373,7 @@ function card(model: ProductModel): string {
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></li>`;
 }
 
-export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY): string {
+export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY, packages: PackagesIndex | null = null): string {
   const known = new Set(all.map(item => item.slug));
   const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
@@ -360,7 +388,7 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   }
   sections.push(section("lego", "Built from and used by", `<div class="two-col">
     <div><h3>Built from</h3>${linkList(model.builtFrom, known, "Nothing recorded yet.")}</div>
-    <div><h3>Used by</h3>${linkList(model.usedBy, known, "Nothing recorded yet.")}</div></div>`));
+    <div><h3>Used by</h3>${linkList(model.usedBy, known, "Nothing recorded yet.")}</div></div>${packages === null ? "" : productPackageLinks(model.slug, packages)}`));
   if (model.timeline.length > 0) {
     sections.push(section("timeline", "Timeline", `<ol class="timeline">${model.timeline.map(t =>
       `<li><time datetime="${attr(t.date)}">${html(t.date)}</time> <a href="${REPO_URL}/pull/${t.pr}">#${t.pr}</a> ${html(t.note)}</li>`).join("")}</ol>`));

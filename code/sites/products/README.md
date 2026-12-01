@@ -149,6 +149,51 @@ and an optional spec, demo link and product page. The gate-level zoo test
 fails if a tracked `*-gatelevel` package is missing from the page. Adding an
 entry means adding a card to the JSON; the file is one registry input.
 
+## Package pages: /products/packages/ (PF-020b, PF-020c)
+
+One page per package name, `/products/packages/<name>/`, plus an index
+(`/products/packages/`) and one list page per first letter
+(`/products/package-index/<letter>/`, split off so the index stays small).
+Nothing on them is written by hand.
+
+```sh
+python3 -I code/scripts/portfolio_packages.py          # writes code/sites/data/portfolio-packages.json
+python3 -I code/scripts/portfolio_packages.py --check  # CI: recompute at the recorded commit and compare
+```
+
+- **Data.** `portfolio_packages.py` reads git objects only (`git ls-tree`,
+  `git cat-file`), so a sparse and a full checkout agree and a fixed `--as-of`
+  commit gives the same bytes. A page is keyed by the lower-cased directory name
+  with other characters turned into `-`, so `avl_tree` and `avl-tree` share one
+  page and no two files differ only by case. Every `code/packages/<lane>/<dir>`
+  maps to exactly one page.
+- **Text.** The first README paragraph (or `## What it is`), `## Install`,
+  `## Usage`, `## Limitations`, and `docs/*.md` titles, from the first lane in
+  the script's preference order that has a paragraph. A missing section renders
+  "not documented yet" and counts as pending. README Markdown goes through the
+  docs renderer: raw HTML is dropped, links are rewritten to GitHub, unsafe
+  schemes are refused.
+- **Floor checks.** Per lane directory, VER31 section 5: tests present, F4
+  (record outcome and the SHA-256 of every file it lists), F5 (the gate's rule
+  over the report's claims), F6, F7, F8 (manifest read per ecosystem; Perl and
+  Haskell and C have no reader, so `not computed yet`), F9, F10 (a report is
+  present: `--check` and reproduction need CI, so `not computed yet`; no report:
+  `not met`). F1-F3, F11 and F12 are always `not computed yet`.
+- **Rung.** `release_gate.py` is read from git at the same commit and its own
+  `claim_rung` and `weakest` compute the weakest claim, with no sign-off. No
+  report means "not on the ladder yet"; a lane named by a parent report is
+  `tested` only when the report lists it as `live`.
+- **Install (PF-020c).** A registry command appears only for a lane recorded in
+  `code/specs/data/registry-publications.json`, which no CI job writes yet, so
+  every lane says "Not published yet". Use-from-source lists the in-repo path
+  and the local dependencies leaf to root from each manifest.
+- **Rollout.** `packages-scope.ts` names the product line whose packages get
+  pages (`null` = all). Product pages list their packages under "Built from".
+- **Where the build reads it.** The render stage reads
+  `code/sites/data/portfolio-packages.json` from `statsDir`; the build-tool's
+  `unknown/products` repository-input consumer lists that file, so regenerating it
+  schedules the site.
+
 ## Prose pages: /factory/, /factory/lessons/, /factory/playbook/, /about/
 
 These are documents, not product records, so they live in `data/pages/*.page`
