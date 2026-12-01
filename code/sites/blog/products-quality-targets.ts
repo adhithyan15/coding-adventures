@@ -6,6 +6,8 @@
  * strict Content-Security-Policy on the loopback server, the same no-script
  * fallback inspection.  Only the mount and the targets differ.  The products
  * site must already be built (`cd ../products && npm run build:clean`).
+ * Targets cover the catalog, a product page, and the four prose pages
+ * (/factory/, /factory/lessons/, /factory/playbook/, /about/).
  *
  * Budgets, set from the built pages (catalog ~20 KB, product page ~14-18 KB):
  *   - accessibility exactly 1.00 on every sample, performance median >= 0.95;
@@ -16,8 +18,14 @@ import type { QualityTarget, StaticMount } from "./web-quality.js";
 
 /** Public URL prefix of the products pages on GitHub Pages. */
 export const PRODUCTS_ROUTE_PREFIX = "/coding-adventures/products/";
-/** Directory, relative to this package, that holds the built `products/` tree. */
-export const PRODUCTS_DIST_DIR = "../products/dist/products";
+/**
+ * The top-level directories the products deploy owns (it publishes the catalog
+ * and product pages under `products/`, the "How it's built" pages under
+ * `factory/` and the maintainer page under `about/`).
+ */
+export const PRODUCTS_OWNED_DIRS = ["products", "factory", "about"] as const;
+/** Directory, relative to this package, that holds the built site: one folder per owned directory. */
+export const PRODUCTS_DIST_DIR = "../products/dist";
 /** Where the retained summary goes (inside this package's `dist/`). */
 export const PRODUCTS_SUMMARY_FILE = "dist/.forme-products-web-quality.json";
 
@@ -25,7 +33,7 @@ export const productsTargets: readonly QualityTarget[] = [
   {
     id: "products-catalog",
     route: PRODUCTS_ROUTE_PREFIX,
-    document: `${PRODUCTS_DIST_DIR}/index.html`,
+    document: `${PRODUCTS_DIST_DIR}/products/index.html`,
     performanceMinimum: 0.95,
     accessibilityMinimum: 1,
     resources: { total: 96 * 1024, script: 0 },
@@ -40,7 +48,7 @@ export const productsTargets: readonly QualityTarget[] = [
   {
     id: "products-kiln",
     route: `${PRODUCTS_ROUTE_PREFIX}kiln/`,
-    document: `${PRODUCTS_DIST_DIR}/kiln/index.html`,
+    document: `${PRODUCTS_DIST_DIR}/products/kiln/index.html`,
     performanceMinimum: 0.95,
     accessibilityMinimum: 1,
     resources: { total: 64 * 1024, script: 0 },
@@ -52,9 +60,35 @@ export const productsTargets: readonly QualityTarget[] = [
       maximumScripts: 0,
     },
   },
+  ...[
+    // The prose pages.  Ceilings leave about 40% headroom over the built
+    // sizes (factory ~43 KB, lessons ~30 KB, playbook ~27 KB, about ~13 KB).
+    { id: "factory", path: "factory", total: 72 * 1024, selectors: ["main#main section#workflow ol.steps", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
+    { id: "factory-lessons", path: "factory/lessons", total: 56 * 1024, selectors: ["main#main section#categories table", "main#main ol.lessons li.lesson"], text: 4_000 },
+    { id: "factory-playbook", path: "factory/playbook", total: 48 * 1024, selectors: ["main#main section#went-wrong ol", "main#main pre"], text: 4_000 },
+    { id: "about", path: "about", total: 24 * 1024, selectors: ["main#main section#next ul"], text: 1_000 },
+  ].map((page): QualityTarget => ({
+    id: page.id,
+    route: `/coding-adventures/${page.path}/`,
+    document: `${PRODUCTS_DIST_DIR}/${page.path}/index.html`,
+    performanceMinimum: 0.95,
+    accessibilityMinimum: 1,
+    resources: { total: page.total, script: 0 },
+    fallback: {
+      requiredSelectors: ["header.site-header nav[aria-label]", "main#main", "footer.site-footer a[href]", ...page.selectors],
+      minimumTextCharacters: page.text,
+      minimumLinks: 8,
+      minimumListItems: 8,
+      maximumScripts: 0,
+    },
+  })),
 ] as const;
 
-/** The loopback mount: the products tree at its real GitHub Pages prefix. */
+/**
+ * The loopback mounts: each owned directory at its real GitHub Pages prefix.
+ * `canonicalRoot` is the realpath of the built site (`PRODUCTS_DIST_DIR`).
+ * Nothing else is mounted, so a request outside the three directories is refused.
+ */
 export function productsMounts(canonicalRoot: string): readonly StaticMount[] {
-  return [{ routePrefix: PRODUCTS_ROUTE_PREFIX, root: canonicalRoot }];
+  return PRODUCTS_OWNED_DIRS.map(dir => ({ routePrefix: `/coding-adventures/${dir}/`, root: `${canonicalRoot}/${dir}` }));
 }

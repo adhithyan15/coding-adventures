@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseSuite } from "./release-web-quality.js";
 import {
   PRODUCTS_DIST_DIR,
+  PRODUCTS_OWNED_DIRS,
   PRODUCTS_ROUTE_PREFIX,
   PRODUCTS_SUMMARY_FILE,
   productsMounts,
@@ -18,14 +19,16 @@ import {
 
 describe("products web-quality targets", () => {
   it("hold the PF00 budgets: accessibility 1.0, performance 0.95, no script bytes", () => {
-    expect(productsTargets.map(target => target.id)).toEqual(["products-catalog", "products-kiln"]);
+    expect(productsTargets.map(target => target.id)).toEqual([
+      "products-catalog", "products-kiln", "factory", "factory-lessons", "factory-playbook", "about",
+    ]);
     for (const target of productsTargets) {
       expect(target.accessibilityMinimum).toBe(1);
       expect(target.performanceMinimum).toBeGreaterThanOrEqual(0.95);
       expect(target.resources.script).toBe(0);
       expect(target.resources.total).toBeGreaterThan(0);
       expect(target.fallback.maximumScripts).toBe(0);
-      expect(target.route.startsWith(PRODUCTS_ROUTE_PREFIX)).toBe(true);
+      expect(PRODUCTS_OWNED_DIRS.some(dir => target.route.startsWith(`/coding-adventures/${dir}/`))).toBe(true);
       expect(target.document.startsWith(`${PRODUCTS_DIST_DIR}/`)).toBe(true);
     }
   });
@@ -35,10 +38,16 @@ describe("products web-quality targets", () => {
     expect(PRODUCTS_SUMMARY_FILE).not.toBe("dist/.forme-web-quality.json");
   });
 
-  it("mounts only the products tree and refuses every other prefix", () => {
-    const mounts = productsMounts("/srv/products");
+  it("mounts only the three owned directories and refuses every other prefix", () => {
+    const mounts = productsMounts("/srv/dist");
     expect(resolveStaticRequest("GET", `${PRODUCTS_ROUTE_PREFIX}kiln/`, mounts)).toBe(
-      resolve("/srv/products", "kiln/index.html"),
+      resolve("/srv/dist/products", "kiln/index.html"),
+    );
+    expect(resolveStaticRequest("GET", "/coding-adventures/factory/lessons/", mounts)).toBe(
+      resolve("/srv/dist/factory", "lessons/index.html"),
+    );
+    expect(resolveStaticRequest("GET", "/coding-adventures/about/", mounts)).toBe(
+      resolve("/srv/dist/about", "index.html"),
     );
     expect(() => resolveStaticRequest("GET", "/coding-adventures/blog/", mounts)).toThrow();
     expect(() => resolveStaticRequest("GET", `${PRODUCTS_ROUTE_PREFIX}../secret`, mounts)).toThrow();
@@ -52,7 +61,7 @@ describe("products web-quality targets", () => {
   });
 
   const built = resolve(import.meta.dirname, PRODUCTS_DIST_DIR);
-  it.skipIf(!existsSync(resolve(built, "index.html")))(
+  it.skipIf(!existsSync(resolve(built, "products/index.html")))(
     "are satisfied by the built products site's script-free initial DOM",
     async () => {
       for (const target of productsTargets) {
