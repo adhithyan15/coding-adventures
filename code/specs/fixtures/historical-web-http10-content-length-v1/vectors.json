@@ -1,0 +1,36 @@
+{
+  "format": "historical-web-http10-content-length-v1",
+  "profile": "http-1.0-content-length-value-1996",
+  "positive": [
+    {"id": "zero", "value_hex": "30", "expected_decimal": "0"},
+    {"id": "ordinary-decimal", "value_hex": "3432", "expected_decimal": "42"},
+    {"id": "leading-zeroes", "value_hex": "303030303432", "expected_decimal": "42"},
+    {"id": "outer-space", "value_hex": "20343220", "expected_decimal": "42"},
+    {"id": "outer-horizontal-tab", "value_hex": "09343209", "expected_decimal": "42"},
+    {"id": "mixed-outer-whitespace", "value_hex": "200930320920", "expected_decimal": "2"},
+    {"id": "large-in-range", "value_hex": "31303030303030303030303030303030303030", "expected_decimal": "1000000000000000000"},
+    {"id": "signed-64-bit-maximum", "value_hex": "39323233333732303336383534373735383037", "expected_decimal": "9223372036854775807"},
+    {"id": "maximum-after-leading-zeroes", "value_hex": "30303039323233333732303336383534373735383037", "expected_decimal": "9223372036854775807"},
+    {"id": "all-leading-zeroes", "value_hex": "3030303030303030", "expected_decimal": "0"}
+  ],
+  "negative": [
+    {"id": "empty", "value_hex": ""},
+    {"id": "spaces-only", "value_hex": "202020"},
+    {"id": "tabs-only", "value_hex": "090909"},
+    {"id": "plus-sign", "value_hex": "2b31"},
+    {"id": "minus-sign", "value_hex": "2d31"},
+    {"id": "decimal-point", "value_hex": "312e30"},
+    {"id": "comma-list", "value_hex": "312c32"},
+    {"id": "internal-space", "value_hex": "312032"},
+    {"id": "internal-tab", "value_hex": "310932"},
+    {"id": "line-feed", "value_hex": "310a"},
+    {"id": "carriage-return", "value_hex": "310d"},
+    {"id": "embedded-nul", "value_hex": "310032"},
+    {"id": "non-ascii-arabic-digit", "value_hex": "d9a1"},
+    {"id": "non-ascii-fullwidth-digit", "value_hex": "efbc91"},
+    {"id": "one-above-maximum", "value_hex": "39323233333732303336383534373735383038"},
+    {"id": "large-out-of-range", "value_hex": "3939393939393939393939393939393939393939"},
+    {"id": "delete-byte", "value_hex": "317f32"}
+  ],
+  "type_errors": [null, true, 1, "12", [], {}]
+}

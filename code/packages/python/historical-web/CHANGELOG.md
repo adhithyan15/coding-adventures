@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Add the HTTP/1.0 Content-Length scalar parser with outer SP/HT trimming
+  and a documented signed 64-bit teaching limit.
+
 ## 0.9.0
 
 - Add the HTTP/1.0 response-head profile composed from the strict status-line

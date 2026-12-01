@@ -1,8 +1,10 @@
-// Package ftlmetadatareplayorder admits one committed mapping or erase-intent
-// record at a time. Applying accepted records to media ownership is separate.
+// Package ftlmetadatareplayorder admits committed mapping and erase-intent
+// records through typed observations or validated canonical frames. Applying
+// accepted records to media ownership is handled by later transitions.
 package ftlmetadatareplayorder
 
 import (
+	"encoding/binary"
 	"errors"
 
 	ftleraseintentrecord "github.com/adhithyan15/coding-adventures/code/packages/go/ftl-erase-intent-record"
@@ -63,7 +65,23 @@ func RestoreCheckpoint(last ftlmetadatarecordslot.Observation) (Cursor, error) {
 	if err != nil {
 		return Cursor{}, err
 	}
-	return Cursor{sequence: sequence, frame: frame, hasLast: true}, nil
+	return restoreFrame(frame, sequence), nil
+}
+
+// RestoreValidatedFrame restores a fixed-width frame already validated by its
+// family codec and known to come from a committed slot. This layer retains its
+// exact bytes and rank. Family validity and committed provenance are caller
+// preconditions. Rank zero returns a zero cursor and ErrShape.
+func RestoreValidatedFrame(frame [canonicalFrameSize]byte) (Cursor, error) {
+	sequence := binary.LittleEndian.Uint64(frame[8:16])
+	if sequence == 0 {
+		return Cursor{}, ErrShape
+	}
+	return restoreFrame(frame, sequence), nil
+}
+
+func restoreFrame(frame [canonicalFrameSize]byte, sequence uint64) Cursor {
+	return Cursor{sequence: sequence, frame: frame, hasLast: true}
 }
 
 var (
@@ -88,6 +106,23 @@ func Admit(cursor Cursor, observation ftlmetadatarecordslot.Observation) (Cursor
 		return cursor, Outcome{}, err
 	}
 
+	return admitCanonicalFrame(cursor, sequence, frame)
+}
+
+// AdmitValidatedFrame advances an immutable cursor using one exact canonical
+// 52-byte frame supplied by a family codec. Committed provenance and family
+// validity are caller preconditions. This layer checks mixed-rank progression
+// and exact retry identity. Rank zero returns the input cursor, zero Outcome,
+// and ErrShape.
+func AdmitValidatedFrame(cursor Cursor, frame [canonicalFrameSize]byte) (Cursor, Outcome, error) {
+	sequence := binary.LittleEndian.Uint64(frame[8:16])
+	if sequence == 0 {
+		return cursor, Outcome{}, ErrShape
+	}
+	return admitCanonicalFrame(cursor, sequence, frame)
+}
+
+func admitCanonicalFrame(cursor Cursor, sequence uint64, frame [canonicalFrameSize]byte) (Cursor, Outcome, error) {
 	if !cursor.hasLast {
 		if sequence != 1 {
 			return cursor, Outcome{}, ErrGap

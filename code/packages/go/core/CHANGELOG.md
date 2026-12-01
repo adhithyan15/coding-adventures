@@ -16,6 +16,9 @@ All notable changes to the `core` package will be documented in this file.
   distinct from the precise WB store receipt.
 
 ### Fixed
+- Core branch recovery now flushes every configured front-end slot before the
+  first execute stage when that stage resolves a misprediction; the generic
+  pipeline's explicit flush-count behavior and classic two-slot case are unchanged.
 - Core stage slots now report ALU use at EX, not at both ID and EX, so the
   structural detector no longer serializes ordinary adjacent ALU instructions.
 - Load-use stalls insert their bubble at the configured execute stage instead

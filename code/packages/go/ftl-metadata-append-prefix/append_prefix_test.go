@@ -2,6 +2,9 @@ package ftlmetadataappendprefix
 
 import (
 	"bytes"
+	"encoding/binary"
+	"encoding/hex"
+	"hash/crc32"
 	"reflect"
 	"testing"
 
@@ -437,4 +440,307 @@ func observePage(t testing.TB, page nandpageprogramcuts.PageState) ftlmetadatare
 
 func erasedPage() nandpageprogramcuts.PageState {
 	return nandpageprogramcuts.PageState{Bytes: bytes.Repeat([]byte{0xff}, pageSize)}
+}
+
+const validatedFTLRRankOne = "46544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515"
+
+func TestValidatedFrameMatchesTypedFTLMAndFTLE(t *testing.T) {
+	rows := []ftlmetadatarecordslot.Observation{
+		mappingObservation(1, 2, 8),
+		intentObservation(2, 3, []bool{true, false, true, false}),
+	}
+	var typed, validated Progress
+	for _, row := range rows {
+		frame := encodedFrame(t, row)
+		typedNext, typedOutcome, typedErr := Admit(typed, programObservation(t, row, nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.AfterMedia}))
+		validNext, validOutcome, validErr := AdmitValidatedFrame(validated, row.State, frame)
+		if typedErr != validErr || typedOutcome != validOutcome || typedNext != validNext {
+			t.Fatalf("typed/validated mismatch: typed=%+v/%v/%v validated=%+v/%v/%v", typedNext, typedOutcome, typedErr, validNext, validOutcome, validErr)
+		}
+		typed, validated = typedNext, validNext
+	}
+}
+
+func TestValidatedFramePhysicalPrecedenceAndIgnoredBytes(t *testing.T) {
+	first := validatedFrame(t, 1, 0)
+	second := validatedFrame(t, 2, 0)
+	cursor, outcome, err := AdmitValidatedFrame(Progress{}, ftlmappingrecordpage.Committed, first)
+	if err != nil || outcome != Accepted {
+		t.Fatalf("seed frame: %+v/%v", outcome, err)
+	}
+	if next, spent, err := AdmitValidatedFrame(cursor, ftlmappingrecordpage.Spent, second); err != nil || spent != Spent || next != cursor {
+		t.Fatalf("spent frame bytes were not ignored: %+v/%v/%v", next, spent, err)
+	}
+	if _, outcome, err := AdmitValidatedFrame(cursor, ftlmappingrecordpage.Erased, first); err != nil || outcome != FirstErased {
+		t.Fatalf("first erased: %v/%v", outcome, err)
+	}
+	closed := Progress{Cursor: cursor.Cursor, SeenErased: true}
+	zeroRank := validatedFrame(t, 0, 0)
+	if next, outcome, err := AdmitValidatedFrame(closed, ftlmappingrecordpage.Committed, zeroRank); err != ErrAppendPosition || outcome != 0 || next != closed {
+		t.Fatalf("closed prefix must precede zero rank: %+v/%v/%v", next, outcome, err)
+	}
+	if next, outcome, err := AdmitValidatedFrame(cursor, ftlmappingrecordpage.Committed, zeroRank); err != ftlmetadatareplayorder.ErrShape || outcome != 0 || next != cursor {
+		t.Fatalf("open prefix zero rank = %+v/%v/%v", next, outcome, err)
+	}
+	if next, outcome, err := AdmitValidatedFrame(cursor, ftlmappingrecordpage.SlotState(255), zeroRank); err != ErrSlotState || outcome != 0 || next != cursor {
+		t.Fatalf("unknown state precedes rank: %+v/%v/%v", next, outcome, err)
+	}
+}
+
+func TestValidatedFrameCursorOwnsExactFrameAndMaximumRank(t *testing.T) {
+	frame := validatedFrame(t, 1, 0)
+	progress, outcome, err := AdmitValidatedFrame(Progress{}, ftlmappingrecordpage.Committed, frame)
+	if err != nil || outcome != Accepted {
+		t.Fatalf("accept rank one = %v/%v", outcome, err)
+	}
+	original := frame
+	frame[32] ^= 0xff
+	if next, duplicate, err := AdmitValidatedFrame(progress, ftlmappingrecordpage.Committed, original); err != nil || duplicate != Duplicate || next != progress {
+		t.Fatalf("original frame retry = %+v/%v/%v", next, duplicate, err)
+	}
+	if next, conflict, err := AdmitValidatedFrame(progress, ftlmappingrecordpage.Committed, frame); err != ftlmetadatareplayorder.ErrConflict || conflict != 0 || next != progress {
+		t.Fatalf("mutated frame conflict = %+v/%v/%v", next, conflict, err)
+	}
+	maximum := decodeValidatedFrame(t, "46544c5201017f80ffffffffffffffffffffffffffffffffffffffffffff1f00010000000000000000000000000000800024147c")
+	maxCursor, err := ftlmetadatareplayorder.RestoreValidatedFrame(maximum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxProgress := Progress{Cursor: maxCursor}
+	if next, duplicate, err := AdmitValidatedFrame(maxProgress, ftlmappingrecordpage.Committed, maximum); err != nil || duplicate != Duplicate || next != maxProgress {
+		t.Fatalf("maximum duplicate = %+v/%v/%v", next, duplicate, err)
+	}
+	if next, err := maxProgress.Cursor.NextSequence(); next != 0 || err != ftlmetadatareplayorder.ErrSequenceExhausted {
+		t.Fatalf("maximum next sequence=%d err=%v", next, err)
+	}
+}
+
+func TestCleanValidatedCommittedAfterHoleControl(t *testing.T) {
+	frame := validatedFrame(t, 1, 0)
+	before := Progress{SeenErased: true}
+	next, outcome, err := AdmitValidatedFrame(before, ftlmappingrecordpage.Committed, frame)
+	if err != ErrAppendPosition || outcome != 0 || next != before {
+		t.Fatalf("validated programmed slot after first erased must be refused: %+v outcome=%v err=%v", next, outcome, err)
+	}
+}
+
+func TestCleanValidatedSpentFrameControl(t *testing.T) {
+	first := validatedFrame(t, 1, 0)
+	second := validatedFrame(t, 2, 0)
+	beforeCursor, outcome, err := AdmitValidatedFrame(Progress{}, ftlmappingrecordpage.Committed, first)
+	if err != nil || outcome != Accepted {
+		t.Fatalf("seed cursor: %v/%v", outcome, err)
+	}
+	next, outcome, err := AdmitValidatedFrame(beforeCursor, ftlmappingrecordpage.Spent, second)
+	if err != nil || outcome != Spent || next.Cursor != beforeCursor.Cursor {
+		t.Fatalf("spent slot advanced replay cursor: %+v outcome=%v err=%v", next, outcome, err)
+	}
+}
+
+func TestBoundedValidatedPhysicalHistories(t *testing.T) {
+	frame1 := validatedFrame(t, 1, 0)
+	frame1Other := validatedFrame(t, 1, 1)
+	frame2 := validatedFrame(t, 2, 0)
+	frame3 := validatedFrame(t, 3, 0)
+	frame0 := validatedFrame(t, 0, 0)
+	alphabet := []struct {
+		state ftlmappingrecordpage.SlotState
+		frame [52]byte
+	}{
+		{ftlmappingrecordpage.Erased, frame0},
+		{ftlmappingrecordpage.Spent, frame2},
+		{ftlmappingrecordpage.Committed, frame1},
+		{ftlmappingrecordpage.Committed, frame1Other},
+		{ftlmappingrecordpage.Committed, frame2},
+		{ftlmappingrecordpage.Committed, frame3},
+		{ftlmappingrecordpage.Committed, frame0},
+		{ftlmappingrecordpage.SlotState(255), frame2},
+	}
+	checked := 0
+	var visit func([]int, int)
+	visit = func(history []int, remaining int) {
+		if len(history) > 0 {
+			var actual Progress
+			model := validatedPrefixModel{}
+			for position, symbol := range history {
+				input := alphabet[symbol]
+				want, wantOutcome, wantErr := model.step(input.state, input.frame)
+				before := actual
+				got, gotOutcome, gotErr := AdmitValidatedFrame(actual, input.state, input.frame)
+				if got != want.Progress || gotOutcome != wantOutcome || gotErr != wantErr {
+					t.Fatalf("history=%v position=%d got=%+v/%v/%v want=%+v/%v/%v", history, position, got, gotOutcome, gotErr, want.Progress, wantOutcome, wantErr)
+				}
+				if gotErr != nil && got != before {
+					t.Fatalf("history=%v position=%d refusal changed progress", history, position)
+				}
+				actual, model = got, want
+				checked++
+			}
+		}
+		if remaining == 0 {
+			return
+		}
+		for symbol := range alphabet {
+			visit(append(append([]int(nil), history...), symbol), remaining-1)
+		}
+	}
+	visit(nil, 4)
+	if checked != 8+128+1536+16384 {
+		t.Fatalf("checked %d bounded history prefixes", checked)
+	}
+}
+
+func FuzzAdmitValidatedFrame(f *testing.F) {
+	for _, seed := range [][]byte{
+		{2, 3, 1},
+		{0, 1, 0, 4},
+		{2, 4, 0, 3},
+		{0x80, 2, 4},
+		{2, 5, 7},
+		{6, 1},
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, input []byte) {
+		if len(input) == 0 {
+			return
+		}
+		if len(input) > 8 {
+			input = input[:8]
+		}
+		actual := Progress{}
+		model := validatedPrefixModel{}
+		for _, event := range input {
+			state, frame := validatedFuzzObservation(t, event)
+			want, wantOutcome, wantErr := model.step(state, frame)
+			before := actual
+			got, gotOutcome, gotErr := AdmitValidatedFrame(actual, state, frame)
+			if got != want.Progress || gotOutcome != wantOutcome || gotErr != wantErr {
+				t.Fatalf("event=%02x got=%+v/%v/%v want=%+v/%v/%v", event, got, gotOutcome, gotErr, want.Progress, wantOutcome, wantErr)
+			}
+			if gotErr != nil && got != before {
+				t.Fatalf("event=%02x refusal changed prefix", event)
+			}
+			actual, model = got, want
+		}
+	})
+}
+
+type validatedPrefixModel struct {
+	Progress Progress
+	sequence uint64
+	last     [52]byte
+	hasLast  bool
+}
+
+func (model validatedPrefixModel) step(state ftlmappingrecordpage.SlotState, frame [52]byte) (validatedPrefixModel, Outcome, error) {
+	switch state {
+	case ftlmappingrecordpage.Erased:
+		if model.Progress.SeenErased {
+			return model, ErasedTail, nil
+		}
+		model.Progress.SeenErased = true
+		return model, FirstErased, nil
+	case ftlmappingrecordpage.Spent:
+		if model.Progress.SeenErased {
+			return model, 0, ErrAppendPosition
+		}
+		return model, Spent, nil
+	case ftlmappingrecordpage.Committed:
+		if model.Progress.SeenErased {
+			return model, 0, ErrAppendPosition
+		}
+		sequence := binary.LittleEndian.Uint64(frame[8:16])
+		if sequence == 0 {
+			return model, 0, ftlmetadatareplayorder.ErrShape
+		}
+		if !model.hasLast {
+			if sequence != 1 {
+				return model, 0, ftlmetadatareplayorder.ErrGap
+			}
+			model.sequence, model.last, model.hasLast = sequence, frame, true
+			model.Progress.Cursor, _ = ftlmetadatareplayorder.RestoreValidatedFrame(frame)
+			return model, Accepted, nil
+		}
+		switch {
+		case sequence == model.sequence:
+			if frame == model.last {
+				return model, Duplicate, nil
+			}
+			return model, 0, ftlmetadatareplayorder.ErrConflict
+		case sequence < model.sequence:
+			return model, 0, ftlmetadatareplayorder.ErrOlder
+		case model.sequence < ^uint64(0) && sequence == model.sequence+1:
+			model.sequence, model.last = sequence, frame
+			model.Progress.Cursor, _ = ftlmetadatareplayorder.RestoreValidatedFrame(frame)
+			return model, Accepted, nil
+		default:
+			return model, 0, ftlmetadatareplayorder.ErrGap
+		}
+	default:
+		return model, 0, ErrSlotState
+	}
+}
+
+func validatedFuzzObservation(t testing.TB, event byte) (ftlmappingrecordpage.SlotState, [52]byte) {
+	t.Helper()
+	rank := uint64((event >> 3) & 7)
+	bank := event >> 6
+	frame := validatedFrame(t, rank, bank&1)
+	switch event & 7 {
+	case 0:
+		return ftlmappingrecordpage.Erased, frame
+	case 1:
+		return ftlmappingrecordpage.Spent, frame
+	case 2, 4:
+		return ftlmappingrecordpage.Committed, frame
+	case 3:
+		return ftlmappingrecordpage.Committed, validatedFrame(t, uint64((event>>3)&7)+1, bank&1)
+	case 5:
+		return ftlmappingrecordpage.Committed, validatedFrame(t, uint64((event>>3)&7)+2, bank&1)
+	default:
+		return ftlmappingrecordpage.SlotState(255), frame
+	}
+}
+
+func validatedFrame(t testing.TB, sequence uint64, bank uint8) [52]byte {
+	t.Helper()
+	frame := decodeValidatedFrame(t, validatedFTLRRankOne)
+	frame[5] = bank
+	binary.LittleEndian.PutUint64(frame[8:16], sequence)
+	binary.LittleEndian.PutUint32(frame[48:52], crc32.Checksum(frame[:48], crc32.MakeTable(crc32.Castagnoli)))
+	return frame
+}
+
+func decodeValidatedFrame(t testing.TB, encoded string) [52]byte {
+	t.Helper()
+	decoded, err := hex.DecodeString(encoded)
+	if err != nil || len(decoded) != 52 {
+		t.Fatalf("invalid validated FTLR fixture length=%d err=%v", len(decoded), err)
+	}
+	var frame [52]byte
+	copy(frame[:], decoded)
+	return frame
+}
+
+func encodedFrame(t testing.TB, slot ftlmetadatarecordslot.Observation) [52]byte {
+	t.Helper()
+	var frame [52]byte
+	switch slot.Family {
+	case ftlmetadatarecordslot.Mapping:
+		encoded, err := ftlmappingrecord.Encode(slot.Mapping)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	case ftlmetadatarecordslot.EraseIntent:
+		encoded, err := ftleraseintentrecord.Encode(slot.EraseIntent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	default:
+		t.Fatalf("unsupported typed family %d", slot.Family)
+	}
+	return frame
 }

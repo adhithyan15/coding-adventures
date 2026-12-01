@@ -1,0 +1,6 @@
+  -- Policy selects the lowest-numbered free id, or Empty for an empty set.
+  claim alloc_policy:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
+      policy_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7),
+                   alloc_out(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7))),
+                   dec(alpha_w(alloc_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)))))))
