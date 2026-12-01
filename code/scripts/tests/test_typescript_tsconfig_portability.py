@@ -482,7 +482,10 @@ console.log(prose, nested);
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx (PAR-W15-C DAW01-DAW06 standalone
         # packages with pinned lockfiles and isolated dist output).
-        self.assertEqual(summary.total_projects, 531)
+        # +7: synth-subtractive, synth-fm-wavetable, synth-physical-granular,
+        # indian-music-theory, indian-plucked-drone, indian-wind-bowed-reed,
+        # and indian-percussion (PAR-W15-D standalone packages).
+        self.assertEqual(summary.total_projects, 538)
         self.assertEqual(summary.shared_projects, 307)
         self.assertEqual(summary.inherited_root_dir, 138)
         self.assertEqual(summary.inherited_out_dir, 141)
@@ -525,8 +528,10 @@ console.log(prose, nested);
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx are isolated standalone emitters
         # (PAR-W15-C).
-        self.assertEqual(summary.standalone_emit_projects, 190)
-        self.assertEqual(summary.isolated_standalone_projects, 190)
+        # +7: PAR-W15-D packages (SYN01-SYN03, IND01-IND04) are isolated
+        # standalone emitters.
+        self.assertEqual(summary.standalone_emit_projects, 197)
+        self.assertEqual(summary.isolated_standalone_projects, 197)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -699,7 +704,10 @@ console.log(prose, nested);
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx lock their standalone compilers
         # and test-bootstrap graphs (PAR-W15-C).
-        self.assertEqual(summary.locked_compilers, 544)
+        # +7: PAR-W15-D packages (synth-subtractive, synth-fm-wavetable,
+        # synth-physical-granular, indian-music-theory, indian-plucked-drone,
+        # indian-wind-bowed-reed, indian-percussion) lock their standalone compilers.
+        self.assertEqual(summary.locked_compilers, 551)
 
 
 if __name__ == "__main__":

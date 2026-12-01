@@ -653,6 +653,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
 		{Name: "java/test-bootstrap", Language: "java"},
+		{Name: "kotlin/test-bootstrap", Language: "kotlin"},
 		{Name: "csharp/test-bootstrap", Language: "csharp"},
 		{Name: "rust/ct-compare", Language: "rust"},
 	}
@@ -661,7 +662,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "csharp/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
@@ -671,7 +672,14 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if wantJava := map[string]bool{"java/test-bootstrap": true}; !reflect.DeepEqual(gotJava, wantJava) {
 		t.Fatalf("java filter: got %v, want %v", gotJava, wantJava)
 	}
-	if _, err := repositoryInputConsumersForChange(corpus, packages[3:], "all"); err == nil {
+	gotKotlin, err := repositoryInputConsumersForChange(corpus, packages, "kotlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantKotlin := map[string]bool{"kotlin/test-bootstrap": true}; !reflect.DeepEqual(gotKotlin, wantKotlin) {
+		t.Fatalf("kotlin filter: got %v, want %v", gotKotlin, wantKotlin)
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[5:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
 	}
 	if _, err := repositoryInputConsumersForChange(corpus, packages[:1], "all"); err == nil {
