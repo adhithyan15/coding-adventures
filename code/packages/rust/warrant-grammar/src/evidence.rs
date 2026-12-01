@@ -5607,10 +5607,14 @@ fn generate_evidence_harness_with_tables_checked(
     struct Ex {
         name: String,
         op: String,
+        /// D202b's current example slice covers only unmonitored, non-driver
+        /// profiles. Other example wrappers retain their legacy verdict path.
+        typed_origin: bool,
         /// Every operation the body calls: negctl membership. `op` (the
         /// first) stays the display/manifest attribution.
         ops: Vec<String>,
     }
+    let typed_example_profile = !obs && !mixed_monitors && !has_post && !has_driver_binding;
     let mut examples: Vec<Ex> = Vec::new();
     for d in &file.declarations {
         if let Declaration::Example(ex) = d {
@@ -5678,6 +5682,19 @@ fn generate_evidence_harness_with_tables_checked(
                     ex.name,
                     emit(&ex.body, &mut cx)?
                 );
+            } else if typed_example_profile {
+                // Preserve the existing public example's one expression
+                // evaluation and raw unwind behavior. Negative controls call
+                // the private value helper once and classify that same value.
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nfn eval_example_{}(fault: Fault) -> V {{\n    {}\n}}\n\n\
+                     #[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    eval_example_{}(fault).truthy()\n}}\n\n",
+                    ex.name,
+                    emit(&ex.body, &mut cx)?,
+                    ex.name,
+                    ex.name,
+                );
             } else {
                 let _ = write!(
                     body,
@@ -5689,9 +5706,15 @@ fn generate_evidence_harness_with_tables_checked(
             examples.push(Ex {
                 name: ex.name.to_string(),
                 op: op.to_string(),
+                typed_origin: typed_example_profile,
                 ops: all_ops,
             });
         }
+    }
+    let has_typed_example = examples.iter().any(|example| example.typed_origin);
+    if has_typed_example {
+        features.insert("d202_member");
+        features.insert("d202_example");
     }
 
     // Claims.
@@ -5805,6 +5828,7 @@ fn generate_evidence_harness_with_tables_checked(
             && cbody.is_some();
         if typed_exhaustive {
             features.insert("d202_exh");
+            features.insert("d202_member");
         }
         if claims.iter().any(|c| c.ident == ident) {
             return Err(unsupported(
@@ -7000,11 +7024,19 @@ fn generate_evidence_harness_with_tables_checked(
         );
     }
     for ex in &examples {
-        let _ = write!(
-            neg_wrappers,
-            "fn neg_ex_{n}(fault: Fault) -> Verdict {{\n    example_verdict(example_{n}(fault))\n}}\n\n",
-            n = ex.name
-        );
+        if ex.typed_origin {
+            let _ = write!(
+                neg_wrappers,
+                "fn neg_ex_{n}(fault: Fault) -> MemberDetection {{\n    match catch_unwind(AssertUnwindSafe(|| eval_example_{n}(fault))) {{\n        Ok(value) => classify_example_value(&value),\n        Err(_) => MemberDetection::Inconclusive,\n    }}\n}}\n\n",
+                n = ex.name
+            );
+        } else {
+            let _ = write!(
+                neg_wrappers,
+                "fn neg_ex_{n}(fault: Fault) -> Verdict {{\n    example_verdict(example_{n}(fault))\n}}\n\n",
+                n = ex.name
+            );
+        }
     }
     for c in &claims {
         if c.kind == ClaimKind::Lemma {
@@ -7074,14 +7106,22 @@ fn generate_evidence_harness_with_tables_checked(
             if members.is_empty() {
                 continue;
             }
-            let run_result_type = if kind == "fuzz" {
-                if has_typed_exhaustive { "MemberDetection" } else { "(Verdict, Stats)" }
+            let run_result_type = if kind == "example" && has_typed_example {
+                "MemberDetection"
+            } else if kind == "fuzz" {
+                if has_typed_exhaustive {
+                    "MemberDetection"
+                } else {
+                    "(Verdict, Stats)"
+                }
             } else if has_typed_exhaustive && ["exhaustive", "property"].contains(&kind) {
                 "MemberDetection"
             } else {
                 "Verdict"
             };
-            let detected_fn = if has_typed_exhaustive && ["exhaustive", "property", "fuzz"].contains(&kind) {
+            let detected_fn = if (kind == "example" && has_typed_example)
+                || (has_typed_exhaustive && ["exhaustive", "property", "fuzz"].contains(&kind))
+            {
                 "is_detected_member"
             } else if kind == "fuzz" {
                 "is_detected_fuzz"
