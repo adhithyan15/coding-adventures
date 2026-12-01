@@ -222,6 +222,26 @@ vos-capacity-probe merge [--add] --base A.json --fresh B.json --experiment E1 [-
   hand-written label (`R3, compiled lane, reduced`, `K = 2`, the memory verdict) with the rows, so
   a hand-edited label fails.
 
+## Full-verify boundary notes (VOS-028c3e-2)
+
+`check --full` and the joined-file `decision-diff` use the same `results::compare_verify` rule.
+For a row stopped near both its wall and conflict cap, only the cap may be tolerated; identity,
+single-instance structure, and `wall_s` stay checked. A wall stop against `unsat` is tolerated
+only when that `unsat` row is not live under the predicate its decision uses (the 8.6 route
+predicate for B5/D5, otherwise 8.3). A wall stop against `killed` is also tolerated. Each
+tolerated difference appears in a separate `boundary notes` section marked as not a finding.
+
+The more-than-5% ceiling applies to the complete joined verify file only. A shard can print notes
+without failing on their percentage; `decision-diff` and `sign` apply the same joined population
+rule, so a note-only comparison above the ceiling is still refused. The comparison never changes
+`decision_differences`, and the spot-check comparison remains the plain deterministic rerun rule.
+
+The amended rule is enabled only for an unmerged record produced by exactly version `0.3.0`; an
+unrecognized producer version requires a wholesale re-record. The superseded run `45486250172` is
+permanently ineligible, including when its run id has leading zeroes. `check --full`,
+`decision-diff`, and `sign` apply this eligibility check to the recording side before verification.
+Plain `check` and spot checks retain their existing comparison behavior for historical files.
+
 ## Where it fits
 
 ```text
