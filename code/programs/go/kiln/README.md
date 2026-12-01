@@ -100,6 +100,22 @@ Rules, overlays, interpolation, fetch, shell blocks, and action keys are not
 part of this bootstrap profile. See
 [`KILN05`](../../../specs/KILN05-native-bootstrap.md) for its exact limits.
 
+`kiln build --check` runs one admitted target on Linux/amd64. Pin every
+declared tool by lowercase SHA-256 and absolute executable path:
+
+```
+./kiln build --check --root /path/to/repository --package code/packages/go/example \
+  --tool "compiler=${COMPILER_SHA256}@${COMPILER_PATH}"
+```
+
+Set `COMPILER_SHA256` to the tool's lowercase SHA-256 and `COMPILER_PATH` to
+its absolute executable path; repeat `--tool` for every declared tool.
+The command stages the static runner and tools privately, executes build and
+the required nonempty test phase in separate disposable workspaces, and emits
+a compact receipt only after successful testing and cleanup. It is uncached
+and does not copy outputs into the checkout. The accepted execution and
+receipt contract is in [`KILN05`](../../../specs/KILN05-native-bootstrap.md).
+
 ```go
 k, err := key.Key(action)   // [32]byte
 fmt.Println(key.Hex(k))     // 64 lowercase hex characters

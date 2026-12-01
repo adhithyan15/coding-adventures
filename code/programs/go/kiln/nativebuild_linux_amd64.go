@@ -1443,13 +1443,14 @@ func (p *nativePreparedRun) Close() error {
 func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativePreparedRun, retErr error) {
 	frozen, err := prepareFrozenNativePlan(root, pkg)
 	if err != nil {
-		return nil, err
+		return nil, nativeBuildFail("INPUT", "", 0, "", err)
 	}
 	prepared := &nativePreparedRun{Frozen: frozen, Plan: frozen.Plan, Configs: map[string]nativeSealedConfig{}}
 	failed := true
 	defer func() {
 		if failed {
 			var cleanupErr error
+			runID := ""
 			if prepared.Build != nil {
 				cleanupErr = errors.Join(cleanupErr, prepared.Build.Close())
 				prepared.Build = nil
@@ -1459,7 +1460,7 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativeP
 				prepared.Test = nil
 			}
 			if prepared.Layout != nil {
-				runID := prepared.Layout.RunID
+				runID = prepared.Layout.RunID
 				if err := cleanupNativeLayout(prepared.Layout); err != nil {
 					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("run %s cleanup failed: %w", runID, err))
 				}
@@ -1472,37 +1473,37 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativeP
 				cleanupErr = errors.Join(cleanupErr, closeErr)
 			}
 			if cleanupErr != nil {
-				retErr = errors.Join(retErr, cleanupErr)
+				retErr = errors.Join(nativeBuildFail("CLEANUP", "", 0, runID, cleanupErr), retErr)
 			}
 		}
 	}()
 	if err := validateNativeRunPlan(prepared.Plan); err != nil {
-		return nil, err
+		return nil, nativeBuildFail("ADMISSION", "", 0, "", err)
 	}
 	// This worst-case check precedes every caller-supplied pin-file open.
 	if err := checkNativeReceiptBudget(prepared.Plan, maxNativeReceiptBytes); err != nil {
-		return nil, err
+		return nil, nativeBuildFail("ADMISSION", "", 0, "", err)
 	}
 	if home == "" {
 		home, err = nativeUserHome()
 		if err != nil {
-			return nil, err
+			return nil, nativeBuildFail("ADMISSION", "", 0, "", err)
 		}
 	}
 	prepared.Layout, err = createNativeLayout(home, root)
 	if err != nil {
-		return nil, err
+		return nil, nativeBuildFail("ADMISSION", "", 0, "", err)
 	}
 	prepared.Executables, err = stageNativeExecutables(prepared.Layout, rawPins, prepared.Plan)
 	if err != nil {
-		return nil, err
+		return nil, nativeBuildFail("TOOL_PIN", "", 0, "", err)
 	}
 	if err := prepared.Executables.Verify(prepared.Layout); err != nil {
-		return nil, fmt.Errorf("verify staged executable paths: %w", err)
+		return nil, nativeBuildFail("TOOL_PIN", "", 0, "", fmt.Errorf("verify staged executable paths: %w", err))
 	}
 	prepared.Build, prepared.Test, err = createNativePhaseWorkspaces(prepared.Layout, frozen)
 	if err != nil {
-		return nil, err
+		return nil, nativeBuildFail("INPUT", "", 0, "", err)
 	}
 	for _, phase := range prepared.Plan.Phases {
 		workspace := prepared.Build
@@ -1515,7 +1516,7 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativeP
 			}
 			cfg, data, digest, configPath, err := sealNativeStepConfig(prepared.Layout, prepared.Executables, workspace.Path, phase.Name, index)
 			if err != nil {
-				return nil, fmt.Errorf("prepare %s step %d configuration: %w", phase.Name, index, err)
+				return nil, nativeBuildFail("SANDBOX", phase.Name, index+1, "", fmt.Errorf("prepare step configuration: %w", err))
 			}
 			prepared.Configs[fmt.Sprintf("%s:%d", phase.Name, index)] = nativeSealedConfig{Config: cfg, Bytes: data, SHA256: digest, Path: configPath}
 		}

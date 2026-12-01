@@ -1,0 +1,430 @@
+//go:build linux && amd64
+
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/sandbox"
+)
+
+const nativeInvocationLimit = 5 * time.Minute
+
+type nativeBuildFailure struct {
+	Code  string
+	Phase string
+	Step  int
+	RunID string
+	Cause error
+}
+
+func (e *nativeBuildFailure) Error() string { return e.Cause.Error() }
+func (e *nativeBuildFailure) Unwrap() error { return e.Cause }
+
+func nativeBuildFail(code, phase string, step int, runID string, err error) error {
+	return &nativeBuildFailure{Code: code, Phase: phase, Step: step, RunID: runID, Cause: err}
+}
+
+type nativeBuildControl struct {
+	mu        sync.Mutex
+	ctx       context.Context
+	cancel    context.CancelFunc
+	deadline  time.Time
+	signal    os.Signal
+	timedOut  bool
+	committed bool
+	finished  bool
+	stop      chan struct{}
+	once      sync.Once
+	stopFn    func()
+}
+
+func newNativeBuildControl() *nativeBuildControl {
+	deadline := time.Now().Add(nativeInvocationLimit)
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &nativeBuildControl{ctx: ctx, cancel: cancel, deadline: deadline, stop: make(chan struct{})}
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	timer := time.AfterFunc(time.Until(deadline), func() { c.acceptTimeout() })
+	go func() {
+		select {
+		case s := <-signals:
+			c.acceptSignal(s)
+		case <-c.stop:
+		}
+	}()
+	c.stopFn = func() {
+		timer.Stop()
+		signal.Stop(signals)
+	}
+	return c
+}
+
+// stopFn is kept separately so the signal watcher and timer are stopped once
+// the command has reached a terminal result.
+func (c *nativeBuildControl) stopControl() {
+	c.once.Do(func() {
+		close(c.stop)
+		c.stopFn()
+		c.cancel()
+	})
+}
+
+func (c *nativeBuildControl) acceptSignal(s os.Signal) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.committed && !c.finished && c.signal == nil {
+		c.signal = s
+		c.cancel()
+	}
+}
+
+func (c *nativeBuildControl) acceptTimeout() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.committed && !c.finished {
+		c.timedOut = true
+		c.cancel()
+	}
+}
+
+func (c *nativeBuildControl) cancellation() (os.Signal, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.committed && !c.timedOut && time.Now().After(c.deadline) {
+		c.timedOut = true
+		c.cancel()
+	}
+	return c.signal, c.timedOut
+}
+
+func (c *nativeBuildControl) commitPublication() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.committed || c.finished {
+		return false
+	}
+	if !c.timedOut && time.Now().After(c.deadline) {
+		c.timedOut = true
+		c.cancel()
+	}
+	if c.signal != nil || c.timedOut || c.ctx.Err() != nil {
+		return false
+	}
+	c.committed = true
+	return true
+}
+
+// finishFailure serializes the final prepublication status with handled
+// cancellation. It is called after cleanup or residue preservation is set.
+func (c *nativeBuildControl) finishFailure(f *nativeBuildFailure) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.committed && !c.finished && !c.timedOut && time.Now().After(c.deadline) {
+		c.timedOut = true
+		c.cancel()
+	}
+	if !c.committed {
+		c.finished = true
+	}
+	if c.committed {
+		return 1
+	}
+	if c.signal != nil {
+		if f.Code != "RESIDUE" && f.Code != "CLEANUP" {
+			f.Code = "CANCELLED"
+		}
+		if c.signal == syscall.SIGTERM {
+			return 143
+		}
+		return 130
+	}
+	if c.timedOut {
+		if f.Code != "RESIDUE" && f.Code != "CLEANUP" {
+			f.Code = "TIMEOUT"
+		}
+		return 1
+	}
+	if f.Code == "CANCELLED" {
+		return 130
+	}
+	return 1
+}
+
+func runNativeBuild(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("build", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	check := flags.Bool("check", false, "run a disposable build and test check")
+	root := flags.String("root", "", "source root directory")
+	pkg := flags.String("package", "", "package path relative to root")
+	var pins []string
+	flags.Func("tool", "NAME=SHA256@ABSFILE caller tool pin (repeatable)", func(value string) error {
+		pins = append(pins, value)
+		return nil
+	})
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || !*check || *root == "" || *pkg == "" {
+		fmt.Fprintln(stderr, "kiln: USAGE")
+		return 2
+	}
+	control := newNativeBuildControl()
+	defer control.stopControl()
+	if err := executeNativeBuild(control, *root, *pkg, pins, stdout); err != nil {
+		var failure *nativeBuildFailure
+		if !errors.As(err, &failure) {
+			failure = &nativeBuildFailure{Code: "INTERNAL", Cause: err}
+		}
+		status := control.finishFailure(failure)
+		writeNativeBuildDiagnostic(stderr, failure)
+		return status
+	}
+	return 0
+}
+
+func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []string, stdout io.Writer) error {
+	prepared, err := prepareNativeRun(root, pkg, "", pins)
+	if err != nil {
+		var f *nativeBuildFailure
+		if errors.As(err, &f) {
+			return err
+		}
+		return nativeBuildFail("ADMISSION", "", 0, "", err)
+	}
+	cleanupAllowed := true // no child has been attempted yet
+	keepResidue := false
+	var failure error
+	var outputRows []nativeReceiptOutput
+	toolRows := make([]nativeReceiptTool, 0, len(prepared.Executables.Tools))
+	for _, tool := range prepared.Executables.Tools {
+		toolRows = append(toolRows, nativeReceiptTool{Name: tool.Name, SHA256: tool.SHA256})
+	}
+
+	for _, phase := range prepared.Plan.Phases {
+		workspace := prepared.Build
+		if phase.Name == "test" {
+			workspace = prepared.Test
+		}
+		for index, step := range phase.Steps {
+			if err := control.ctx.Err(); err != nil {
+				failure = nativeBuildCancellation(control, phase.Name, index+1, prepared.Layout.RunID)
+				break
+			}
+			if step.Kind == "builtin" {
+				if err := workspace.ApplyBuiltin(step); err != nil {
+					failure = nativeBuildFail("STEP", phase.Name, index+1, prepared.Layout.RunID, err)
+					break
+				}
+				continue
+			}
+			cfg, ok := prepared.Configs[fmt.Sprintf("%s:%d", phase.Name, index)]
+			if !ok {
+				failure = nativeBuildFail("INTERNAL", phase.Name, index+1, prepared.Layout.RunID, errors.New("sealed step configuration is missing"))
+				break
+			}
+			if err := prepared.Layout.VerifyPathIdentities(); err != nil {
+				failure = nativeBuildFail("SANDBOX", phase.Name, index+1, prepared.Layout.RunID, err)
+				break
+			}
+			if err := prepared.Executables.Verify(prepared.Layout); err != nil {
+				failure = nativeBuildFail("SANDBOX", phase.Name, index+1, prepared.Layout.RunID, err)
+				break
+			}
+			cleanupAllowed = false
+			result, runErr := sandbox.RunNativeStep(control.ctx, sandbox.NativeStepRequest{
+				RunnerPath: prepared.Executables.RunnerPath, ConfigPath: cfg.Path,
+				ConfigSHA256: cfg.SHA256, Action: ".", Workspace: workspace.Path,
+				Argv: append([]string{step.Name}, step.Argv...),
+			})
+			cleanupAllowed = result.Quiescent
+			if !result.Quiescent {
+				keepResidue = true
+				failure = nativeBuildFail("RESIDUE", phase.Name, index+1, prepared.Layout.RunID, runErrOrDefault(runErr, "sandbox quiescence is unknown"))
+				break
+			}
+			if result.Cancelled || errors.Is(runErr, sandbox.ErrNativeStepCancelled) || control.ctx.Err() != nil {
+				failure = nativeBuildCancellation(control, phase.Name, index+1, prepared.Layout.RunID)
+				break
+			}
+			if runErr != nil {
+				code := nativeStepFailureCode(result, runErr)
+				failure = nativeBuildFail(code, phase.Name, index+1, prepared.Layout.RunID, runErr)
+				break
+			}
+		}
+		if failure != nil {
+			break
+		}
+		if phase.Name == "build" {
+			if err := control.ctx.Err(); err != nil {
+				failure = nativeBuildCancellation(control, "build", 0, prepared.Layout.RunID)
+				break
+			}
+			outputRows, err = transferNativeOutputs(prepared.Build, prepared.Test, prepared.Plan.Outputs)
+			if err != nil {
+				failure = nativeBuildFail("OUTPUT", "build", 0, prepared.Layout.RunID, err)
+				break
+			}
+		}
+	}
+
+	if failure != nil {
+		if keepResidue || !cleanupAllowed {
+			_ = prepared.Close()
+			return failure
+		}
+		runID := prepared.LayoutRunID()
+		if cleanupErr := cleanupPreparedNativeRun(prepared); cleanupErr != nil {
+			var f *nativeBuildFailure
+			if errors.As(failure, &f) {
+				return nativeBuildFail("CLEANUP", f.Phase, f.Step, runID, cleanupErr)
+			}
+			return nativeBuildFail("CLEANUP", "", 0, runID, cleanupErr)
+		}
+		return failure
+	}
+
+	if !cleanupAllowed {
+		_ = prepared.Close()
+		return nativeBuildFail("RESIDUE", "", 0, prepared.Layout.RunID, errors.New("run did not reach a cleanup-safe terminal state"))
+	}
+	runID := prepared.Layout.RunID
+	if err := cleanupPreparedNativeRun(prepared); err != nil {
+		return nativeBuildFail("CLEANUP", "", 0, runID, err)
+	}
+	receipt, err := encodeNativeReceipt(nativeReceiptFromPlan(prepared.Plan, toolRows, outputRows))
+	if err != nil || len(receipt) > maxNativeReceiptBytes {
+		if err == nil {
+			err = errors.New("receipt exceeded its admitted size")
+		}
+		return nativeBuildFail("INTERNAL", "", 0, "", err)
+	}
+	if !control.commitPublication() {
+		return nativeBuildCancellation(control, "", 0, "")
+	}
+	if err := publishNativeReceipt(stdout, receipt); err != nil {
+		return nativeBuildFail("INTERNAL", "", 0, "", err)
+	}
+	return nil
+}
+
+func nativeStepFailureCode(result sandbox.NativeStepResult, err error) string {
+	if result.Refused || errors.Is(err, sandbox.ErrNativeStepRefused) || (!result.Spawned && result.Quiescent) {
+		return "SANDBOX"
+	}
+	return "STEP"
+}
+
+func publishNativeReceipt(w io.Writer, receipt []byte) error {
+	n, err := w.Write(receipt)
+	if err != nil {
+		return err
+	}
+	if n != len(receipt) {
+		return io.ErrShortWrite
+	}
+	return nil
+}
+
+func (p *nativePreparedRun) LayoutRunID() string {
+	if p == nil || p.Layout == nil {
+		return ""
+	}
+	return p.Layout.RunID
+}
+
+func cleanupPreparedNativeRun(p *nativePreparedRun) error {
+	if p == nil || p.Layout == nil {
+		return errors.New("private run layout is unavailable")
+	}
+	var closeErr error
+	if p.Build != nil {
+		closeErr = errors.Join(closeErr, p.Build.Close())
+		p.Build = nil
+	}
+	if p.Test != nil {
+		closeErr = errors.Join(closeErr, p.Test.Close())
+		p.Test = nil
+	}
+	if p.Frozen != nil {
+		closeErr = errors.Join(closeErr, p.Frozen.Close())
+		p.Frozen = nil
+	}
+	runID := p.Layout.RunID
+	layout := p.Layout
+	cleanupErr := cleanupNativeLayout(layout)
+	if cleanupErr != nil {
+		cleanupErr = errors.Join(cleanupErr, layout.CloseDescriptors())
+	}
+	p.Layout = nil
+	return errors.Join(closeErr, cleanupErrWithRunID(runID, cleanupErr))
+}
+
+func cleanupErrWithRunID(runID string, err error) error {
+	if err != nil {
+		return fmt.Errorf("run %s cleanup failed: %w", runID, err)
+	}
+	return nil
+}
+
+func runErrOrDefault(err error, message string) error {
+	if err != nil {
+		return err
+	}
+	return errors.New(message)
+}
+
+func nativeBuildCancellation(control *nativeBuildControl, phase string, step int, runID string) error {
+	sig, timeout := control.cancellation()
+	if sig != nil {
+		return nativeBuildFail("CANCELLED", phase, step, runID, context.Canceled)
+	}
+	if timeout {
+		return nativeBuildFail("TIMEOUT", phase, step, runID, context.DeadlineExceeded)
+	}
+	if errors.Is(control.ctx.Err(), context.Canceled) {
+		return nativeBuildFail("CANCELLED", phase, step, runID, context.Canceled)
+	}
+	return nativeBuildFail("INTERNAL", phase, step, runID, errors.New("cancellation state is unavailable"))
+}
+
+func writeNativeBuildDiagnostic(w io.Writer, f *nativeBuildFailure) {
+	if f == nil || f.Code == "" {
+		_, _ = io.WriteString(w, "kiln: INTERNAL\n")
+		return
+	}
+	var b strings.Builder
+	b.WriteString("kiln: ")
+	b.WriteString(f.Code)
+	if f.Phase != "" && f.Step > 0 {
+		fmt.Fprintf(&b, " [phase=%s step=%d]", f.Phase, f.Step)
+	}
+	if len(f.RunID) == 16 && nativeLowerHex(f.RunID) {
+		b.WriteString(" [run=")
+		b.WriteString(f.RunID)
+		b.WriteByte(']')
+	}
+	b.WriteByte('\n')
+	if b.Len() > 256 {
+		_, _ = io.WriteString(w, "kiln: INTERNAL\n")
+		return
+	}
+	_, _ = io.WriteString(w, b.String())
+}
+
+func nativeLowerHex(s string) bool {
+	for _, r := range s {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+			return false
+		}
+	}
+	return s != ""
+}
