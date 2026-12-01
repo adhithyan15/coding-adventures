@@ -15,6 +15,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		"code/specs/data/pif/adl-int.pif",
 		"code/specs/data/pif/adl-int-additive.pif",
 		"code/specs/data/pif/adl-int-multiplicative.pif",
+		"code/specs/data/pif/adl-order.pif",
 	}
 	if !reflect.DeepEqual(adlPreludePifPaths, wantInputs) {
 		t.Fatalf("ADL prelude external inputs = %v; want exactly %v", adlPreludePifPaths, wantInputs)
@@ -41,6 +42,9 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering for %s: got %v, err %v", input, got, err)
 		}
+		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "rust"); err != nil || !got["rust/adl-prelude"] {
+			t.Fatalf("Rust language filtering for %s: got %v, err %v", input, got, err)
+		}
 	}
 	for _, lookalike := range []string{
 		"code/specs/data/pif/other.pif",
@@ -49,8 +53,11 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		"code/specs/data/pif/adl-int.pif.bak",
 		"code/specs/data/pif/adl-int-additive.pif.bak",
 		"code/specs/data/pif/adl-int-multiplicative.pif.bak",
+		"code/specs/data/pif/adl-order.pif.bak",
+		"code/specs/data/pif/adl-order.pif.copy",
 		"code/specs/data/pifx/adl-core.pif",
 		"docs/code/specs/data/pif/adl-core.pif",
+		"docs-copy/code/specs/data/pif/adl-order.pif",
 		`code\specs\data\pif\adl-core.pif`,
 	} {
 		if isAdlPreludePifInput(lookalike) {
@@ -65,6 +72,6 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 	}
 	exported := repositoryInputsByPackage()["rust/adl-prelude"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, adlPreludePifPaths) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Kiln input export = %#v; want exactly the six PIF fixtures", exported)
+		t.Fatalf("Kiln input export = %#v; want exactly the seven PIF fixtures", exported)
 	}
 }

@@ -174,6 +174,10 @@ class Compiler {
   private loopCount = 0;
   private ifCount = 0;
   private readonly constValues = new Map<string, number>();
+  /** First register index not owned by a variable (mirrors `nextRegister` while compiling). */
+  private regTop = REG_VAR_BASE;
+  /** Registers currently holding a spilled left operand (see protectLeft). */
+  private readonly liveTemps: number[] = [];
 
   constructor(private readonly config: BuildConfig) {}
 
@@ -304,17 +308,20 @@ class Compiler {
       nextRegister += 1;
     }
 
+    this.regTop = nextRegister;
     this.compileBlock(blockNode, registers, nextRegister);
     this.emit(IrOp.RET);
   }
 
   private compileBlock(block: ASTNode, registers: Map<string, number>, nextRegister: number): number {
     let current = nextRegister;
+    this.regTop = current;
     for (const child of block.children) {
       if (isAstNode(child) && child.ruleName === "stmt") {
         const inner = child.children[0];
         if (inner && isAstNode(inner)) {
           current = this.compileStatement(inner, registers, current);
+          this.regTop = current;
         }
       }
     }
@@ -373,6 +380,7 @@ class Compiler {
 
     const destination = nextRegister;
     registers.set(name, destination);
+    this.regTop = destination + 1; // temporaries must not land on the new variable
     const resultRegister = this.compileExpr(expression, registers);
     if (resultRegister !== destination) {
       this.emit(IrOp.ADD_IMM, reg(destination), reg(resultRegister), imm(0));
@@ -441,6 +449,7 @@ class Compiler {
     this.loopCount += 1;
 
     registers.set(loopVar, loopRegister);
+    this.regTop = nextRegister + 2;
     const startValueRegister = this.compileExpr(exprs[0], registers);
     if (startValueRegister !== loopRegister) {
       this.emit(IrOp.ADD_IMM, reg(loopRegister), reg(startValueRegister), imm(0));
@@ -457,6 +466,7 @@ class Compiler {
 
     const nested = new Map(registers);
     this.compileBlock(blockNode, nested, nextRegister + 2);
+    this.regTop = nextRegister + 2;
     this.emit(IrOp.ADD_IMM, reg(loopRegister), reg(loopRegister), imm(1));
     this.emit(IrOp.JUMP, lbl(startLabel));
     this.emitLabel(endLabel);
@@ -486,6 +496,7 @@ class Compiler {
       this.compileBlock(blocks[1], new Map(registers), nextRegister);
     }
     this.emitLabel(endLabel);
+    this.regTop = nextRegister;
   }
 
   private compileExpr(node: ASTNode | Token, registers: Map<string, number>): number {
@@ -537,13 +548,23 @@ class Compiler {
       return REG_SCRATCH;
     }
 
-    return REG_SCRATCH;
+    // Fail closed: loading nothing for a name we cannot resolve would give the
+    // program a wrong value without any diagnostic.
+    throw new Error(
+      `nib-ir-compiler: cannot resolve name '${token.value}' (static variable reads are not implemented)`,
+    );
   }
 
   private compilePrimary(node: ASTNode, registers: Map<string, number>): number {
     const first = node.children[0];
     if (!first) {
       return REG_SCRATCH;
+    }
+    // Parenthesized: `(` expr `)`.  Must be tested before the generic token
+    // case, which would treat the LPAREN token as a leaf and silently drop the
+    // whole inner expression.
+    if (!isAstNode(first) && tokenType(first) === "LPAREN" && node.children.length >= 2) {
+      return this.compileExpr(node.children[1], registers);
     }
     return this.compileExpr(first, registers);
   }
@@ -572,6 +593,16 @@ class Compiler {
       return REG_SCRATCH;
     }
 
+    // A spilled left operand lives in a register the callee may reuse: copy
+    // each live temporary aside before the call and restore it afterwards.
+    const saved: Array<[number, number]> = [];
+    let nextSave = this.firstFreeTemp();
+    for (const temp of this.liveTemps) {
+      this.emit(IrOp.ADD_IMM, reg(nextSave), reg(temp), imm(0));
+      saved.push([temp, nextSave]);
+      nextSave += 1;
+    }
+    this.liveTemps.push(...saved.map(([, copy]) => copy));
     args.forEach((arg, index) => {
       const valueRegister = this.compileExpr(arg, registers);
       const destination = REG_VAR_BASE + index;
@@ -580,6 +611,10 @@ class Compiler {
       }
     });
     this.emit(IrOp.CALL, lbl(`_fn_${functionName}`));
+    this.liveTemps.length -= saved.length;
+    for (const [temp, copy] of saved) {
+      this.emit(IrOp.ADD_IMM, reg(temp), reg(copy), imm(0));
+    }
     return REG_SCRATCH;
   }
 
@@ -604,8 +639,11 @@ class Compiler {
       const operator = children[index];
       const rightNode = children[index + 1];
       const operatorValue = isAstNode(operator) ? firstTokenValue(operator) : operator.value;
+      const spilled = this.protectLeft(leftRegister, rightNode, registers);
       const rightRegister = this.compileExpr(rightNode, registers);
-      leftRegister = this.emitBinary(operatorValue, leftRegister, rightRegister);
+      const result = this.emitBinary(operatorValue, spilled.reg, rightRegister);
+      this.releaseLeft(spilled);
+      leftRegister = result;
     }
     return leftRegister;
   }
@@ -621,11 +659,66 @@ class Compiler {
       const operator = children[index];
       const rightNode = children[index + 1];
       const operatorValue = isAstNode(operator) ? firstTokenValue(operator) : operator.value;
+      const spilled = this.protectLeft(leftRegister, rightNode, registers);
       const rightRegister = this.compileExpr(rightNode, registers);
       const nibType = (node as TypedAstNode)._nibType ?? null;
-      leftRegister = this.emitAddOp(operatorValue, leftRegister, rightRegister, nibType);
+      const result = this.emitAddOp(operatorValue, spilled.reg, rightRegister, nibType);
+      this.releaseLeft(spilled);
+      leftRegister = result;
     }
     return leftRegister;
+  }
+
+  /*
+   * Expression temporaries.
+   *
+   * Every literal, call result and operator result lands in scratch v1.  That
+   * is fine for `a +% b` (variables have their own registers) but wrong when
+   * BOTH operands are scratch-resident: `2 +% 3` loaded 2 then 3 into v1 and
+   * computed 3 + 3.  The same clobbering hit `(a +% 1) +% 2` and `~(a +% 1)`.
+   * If the left result is in v1 and the right operand is anything but a plain
+   * variable, copy the left value to a temporary above the variable registers
+   * first; the temporary is released once the operator has been emitted.
+   */
+  private firstFreeTemp(): number {
+    return Math.max(this.regTop, ...this.liveTemps.map((temp) => temp + 1));
+  }
+
+  private isPlainVariable(node: ASTNode | Token, registers: Map<string, number>): boolean {
+    let current: ASTNode | Token = node;
+    while (isAstNode(current)) {
+      if (current.children.length !== 1) {
+        return false;
+      }
+      current = current.children[0];
+    }
+    return (
+      tokenType(current) === "NAME" &&
+      registers.has(current.value) &&
+      !this.constValues.has(current.value) &&
+      current.value !== "true" &&
+      current.value !== "false"
+    );
+  }
+
+  private protectLeft(
+    left: number,
+    rightNode: ASTNode | Token,
+    registers: Map<string, number>,
+  ): { reg: number; spilled: boolean } {
+    if (left !== REG_SCRATCH || this.isPlainVariable(rightNode, registers)) {
+      return { reg: left, spilled: false };
+    }
+    const temp = this.firstFreeTemp();
+    this.emit(IrOp.ADD_IMM, reg(temp), reg(left), imm(0));
+    this.liveTemps.push(temp);
+    return { reg: temp, spilled: true };
+  }
+
+  private releaseLeft(spilled: { spilled: boolean }): void {
+    if (spilled.spilled) {
+      this.liveTemps.pop();
+    }
   }
 
   private emitUnary(operator: string, operandRegister: number, node: ASTNode): number {
@@ -637,12 +730,16 @@ class Compiler {
     if (operator === "~") {
       const nibType = (node as TypedAstNode)._nibType ?? null;
       const mask = nibType === NibType.U8 ? 0xff : 0x0f;
-      this.emit(IrOp.LOAD_IMM, reg(REG_SCRATCH), imm(mask));
-      this.emit(IrOp.SUB, reg(REG_SCRATCH), reg(REG_SCRATCH), reg(operandRegister));
+      // Load the mask into a TEMPORARY, not v1: the operand itself may be
+      // sitting in v1 (e.g. `~(a +% 1)`).
+      const maskRegister = this.firstFreeTemp();
+      this.emit(IrOp.LOAD_IMM, reg(maskRegister), imm(mask));
+      this.emit(IrOp.SUB, reg(REG_SCRATCH), reg(maskRegister), reg(operandRegister));
       return REG_SCRATCH;
     }
 
-    return operandRegister;
+    // Fail closed: never silently return the operand for an unknown operator.
+    throw new Error(`nib-ir-compiler: unsupported unary operator '${operator}'`);
   }
 
   private emitBinary(operator: string, leftRegister: number, rightRegister: number): number {
@@ -659,11 +756,15 @@ class Compiler {
       case ">":
         this.emit(IrOp.CMP_GT, reg(REG_SCRATCH), reg(leftRegister), reg(rightRegister));
         return REG_SCRATCH;
+      // a <= b is NOT (a > b); a >= b is NOT (a < b).  (They used to be the
+      // strict comparisons with swapped operands, which answer "false" when a == b.)
       case "<=":
-        this.emit(IrOp.CMP_GT, reg(REG_SCRATCH), reg(rightRegister), reg(leftRegister));
+        this.emit(IrOp.CMP_GT, reg(REG_SCRATCH), reg(leftRegister), reg(rightRegister));
+        this.emit(IrOp.CMP_EQ, reg(REG_SCRATCH), reg(REG_SCRATCH), reg(REG_ZERO));
         return REG_SCRATCH;
       case ">=":
-        this.emit(IrOp.CMP_LT, reg(REG_SCRATCH), reg(rightRegister), reg(leftRegister));
+        this.emit(IrOp.CMP_LT, reg(REG_SCRATCH), reg(leftRegister), reg(rightRegister));
+        this.emit(IrOp.CMP_EQ, reg(REG_SCRATCH), reg(REG_SCRATCH), reg(REG_ZERO));
         return REG_SCRATCH;
       case "&&":
         this.emit(IrOp.AND, reg(REG_SCRATCH), reg(leftRegister), reg(rightRegister));
@@ -676,7 +777,7 @@ class Compiler {
         this.emit(IrOp.AND, reg(REG_SCRATCH), reg(leftRegister), reg(rightRegister));
         return REG_SCRATCH;
       default:
-        return leftRegister;
+        throw new Error(`nib-ir-compiler: unsupported binary operator '${operator}'`);
     }
   }
 
@@ -697,11 +798,13 @@ class Compiler {
         this.emit(IrOp.SUB, reg(REG_SCRATCH), reg(leftRegister), reg(rightRegister));
         return REG_SCRATCH;
       case "+":
-      case "+?":
         this.emit(IrOp.ADD, reg(REG_SCRATCH), reg(leftRegister), reg(rightRegister));
         return REG_SCRATCH;
+      case "+?":
+        // A plain ADD would silently WRAP instead of saturating (15 +? 1 = 0).
+        throw new Error("nib-ir-compiler: saturating addition '+?' is not implemented");
       default:
-        return leftRegister;
+        throw new Error(`nib-ir-compiler: unsupported arithmetic operator '${operator}'`);
     }
   }
 }
