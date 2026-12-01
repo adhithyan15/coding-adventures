@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { TreeSet, fromValues } from "../src/index.js";
 
 describe("TreeSet", () => {
@@ -57,6 +57,32 @@ describe("TreeSet", () => {
     byLength.add("apple");
 
     expect(byLength.toSortedArray()).toEqual(["fig", "apple", "banana"]);
+  });
+
+  it("supports deletion, extrema, iteration, and edge cases", () => {
+    const empty = new TreeSet<number>();
+    expect(empty.isEmpty()).toBe(true);
+    expect(empty.min()).toBeUndefined();
+    expect(empty.max()).toBeUndefined();
+    expect(empty.first()).toBeUndefined();
+    expect(empty.last()).toBeUndefined();
+    expect(empty.delete(1)).toBe(false);
+    expect(empty.byRank(-1)).toBeUndefined();
+    expect(empty.kthSmallest(0)).toBeUndefined();
+
+    const set = fromValues([4, 2, 6, 8]);
+    expect(set.isEmpty()).toBe(false);
+    expect(set.first()).toBe(2);
+    expect(set.last()).toBe(8);
+    expect(set.delete(4)).toBe(true);
+    expect(set.discard(6)).toBe(true);
+    expect(set.discard(99)).toBe(false);
+    expect(set.range(10, 1)).toEqual([]);
+    expect([...set]).toEqual([2, 8]);
+    expect(set.toString()).toBe("TreeSet([2,8])");
+    expect(set.isDisjoint(fromValues([2]))).toBe(false);
+    expect(set.equals(fromValues([2]))).toBe(false);
+    expect(set.equals(fromValues([2, 9]))).toBe(false);
   });
 });
 

@@ -1,10 +1,6 @@
-load("code/packages/starlark/library-rules/typescript_library.star", "ts_library")
-
-_targets = [
-    ts_library(
-        name = "arithmetic",
-        srcs = ["src/**/*.ts", "tests/**/*.ts"],
-        deps = [],
-        test_runner = "vitest",
-    ),
-]
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../transistors --quiet
+npm ci --prefix ../logic-gates --quiet
+npm ci --quiet
+npx vitest run --coverage
