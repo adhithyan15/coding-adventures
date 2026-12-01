@@ -431,7 +431,8 @@ fn the_list_cap_applies_wherever_a_literal_appears_in_v1() {
 
 #[test]
 fn a_v1_parameter_or_quantifier_binder_named_like_a_built_in_is_w0203() {
-    let op = |p: &str| format!("warrant t v1\n  op f({p}: U8) -> U8\n  labels f:\n    {p} public\n");
+    let op =
+        |p: &str| format!("warrant t v1\n  op f({p}: U8) -> U8\n  labels f:\n    {p} public\n");
     for (what, src) in [
         (
             "take(take, 0)",
@@ -451,10 +452,16 @@ fn a_v1_parameter_or_quantifier_binder_named_like_a_built_in_is_w0203() {
             v1_model("a: U8", "Bool", "forall map: U8. map == a"),
         ),
         // Every reserved v1 built-in, not only the twelve WX-D names.
-        ("popcount parameter", v1_model("popcount: U8", "U8", "popcount")),
+        (
+            "popcount parameter",
+            v1_model("popcount: U8", "U8", "popcount"),
+        ),
         ("len parameter", v1_model("len: Bytes", "Nat", "len(len)")),
         ("U16 parameter", v1_model("U16: U8", "U8", "U16")),
-        ("Some binder", v1_model("a: U8", "Bool", "forall Some: U8. a == a")),
+        (
+            "Some binder",
+            v1_model("a: U8", "Bool", "forall Some: U8. a == a"),
+        ),
         ("op parameter", op("rem")),
     ] {
         let e = rejected(&src);
@@ -660,11 +667,11 @@ fn operation_discovery_enters_list_literals_in_v1_and_v0_is_unchanged() {
     assert_eq!(find(" v1", "[f(1)] == g(1)").0, some("g"));
     assert_eq!(find(" v1", "[f(1)] == popcount(g(1))").0, some("f"));
     assert_eq!(find(" v1", "[1] == [popcount(1)]").0, None);
-    // v0 is unchanged, and so is the version-blind search the evidence
-    // generator still uses (S2a switches it).
+    // The version-aware finder keeps v0's list rule; the evidence classifier
+    // uses the complete applied-call walker for both versions.
     assert_eq!(find("", "[f(a)] == [b]").0, None);
     assert_eq!(find("", "f(1) == g(1)").0, some("f"));
-    assert_eq!(find(" v1", "[f(a)] == [b]").1, None);
+    assert_eq!(find(" v1", "[f(a)] == [b]").1, some("f"));
 }
 
 // ---------------------------------------------------------------------------
@@ -833,7 +840,10 @@ mod dotted_names {
             ))
             .expect_err("E.NOPE");
             assert_eq!(e.code, DiagnosticCode::W0202);
-            assert_eq!(e.kind, CheckerErrorKind::UnboundConstructor("E.NOPE".into()));
+            assert_eq!(
+                e.kind,
+                CheckerErrorKind::UnboundConstructor("E.NOPE".into())
+            );
         }
         // v1 binder projection, one and two levels deep.
         let src = "warrant t v1\n  record In(v: U8)\n  record Out(i: In, w: U8)\n  model f(o: Out) -> U8 = o.i.v\n  model g(o: Out) -> U8 = o.w\n  example e0:\n    f(Out(In(7u8), 9u8)) == 7u8\n  example e1:\n    g(Out(In(7u8), 9u8)) == 9u8\n  example e2:\n    f(Out(In(7u8), 9u8)) == 9u8\n";
@@ -909,7 +919,11 @@ mod generation {
         for (name, body, want) in [
             ("take", "len(take(be_bytes(a), 1)) == 1", "V::seq_take("),
             ("drop", "len(drop(be_bytes(a), 1)) == 0", "V::seq_drop("),
-            ("slice", "len(slice(be_bytes(a), 0, 1)) == 1", "V::seq_slice("),
+            (
+                "slice",
+                "len(slice(be_bytes(a), 0, 1)) == 1",
+                "V::seq_slice(",
+            ),
         ] {
             let out = generate(&doc("a: U8", body)).unwrap_or_else(|e| panic!("{body}: {e:?}"));
             assert!(out.contains(want), "{name}: {out}");

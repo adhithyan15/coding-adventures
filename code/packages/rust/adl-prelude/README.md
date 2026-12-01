@@ -61,6 +61,20 @@ three helpers do not establish `Adl.Nat.beq_spec` or complete ADL-004a/G-M1. Tes
 file from the existing three candidate inputs, pin its SHA-256, then read it and independently
 check theorem types and empty assumption footprints.
 
+## In-memory Nat reflection directions
+
+`generate_nat_beq_reflection_helpers` accepts the exact ordered prefix, including the shared
+proof-helper file, and emits only `AdlProof.Nat.beq_sound` and
+`AdlProof.Nat.beq_complete` as unsigned `ProofSide` theorems. The producer retains the shared
+64-import and nonempty-prefix bounds and has no committed fixture or CLI route. Its tests build
+the four-input prefix in memory from the existing prelude, core, Nat, and generated helper bytes;
+they pin the output SHA-256 and independently check both full universal theorem types.
+
+This direction file does not pair the proofs into `Adl.Nat.beq_spec` or create a Claim. The
+short local chain checks the derivations only; an E7 Claim consumer must regenerate against its
+complete exact signed base, including the reviewed model and optional axioms file. This does not
+establish G4, ADL-004a completion, source equivalence, a signature, or authorization.
+
 Run the package tests from `code/packages/rust` with:
 
 ```sh
