@@ -64,7 +64,7 @@ The output is a plain text string with one instruction per line:
   - Instructions are indented with 4 spaces: ``    LDM 5``
   - Comments use ``;``: ``; this is a comment``
   - HALT becomes the simulator halt instruction: ``    HLT``
-  - Syscalls emit a comment (not natively supported on 4004)
+  - Syscalls (and any other op with no 4004 lowering) raise an error
 
 Example output::
 
@@ -85,6 +85,33 @@ from compiler_ir import (
     IrProgram,
     IrRegister,
 )
+from intel_4004_ir_validator import IrValidationError
+
+# ---------------------------------------------------------------------------
+# Fail closed: a backend must never turn semantics into a comment
+# ---------------------------------------------------------------------------
+#
+# An earlier version of this file answered "I cannot lower this op" by
+# emitting an assembly *comment* (``; CMP_NE -- no direct 4004 equivalent``).
+# The assembler accepts comments, so the program assembled, ran, and silently
+# computed the wrong answer.  A comment is the one output that can never be
+# right: the instruction it replaced had meaning, and the comment has none.
+#
+# Rule: every IR op either lowers to real instructions or raises.  Comments
+# are only ever emitted for the IR ``COMMENT`` op itself (and for the
+# ``NOP``-like cases where the lowering is *provably* empty, such as masking a
+# 4-bit register with 0xF).
+
+
+def _unsupported(what: str, why: str) -> IrValidationError:
+    """Build the error raised for an IR construct the 4004 cannot express."""
+    return IrValidationError(rule="unsupported_op", message=f"{what}: {why}")
+
+
+def _malformed(op_name: str, why: str) -> IrValidationError:
+    """Build the error raised for an instruction with bad operands."""
+    return IrValidationError(rule="malformed_instruction", message=f"{op_name}: {why}")
+
 
 # ---------------------------------------------------------------------------
 # Physical register name tables
@@ -218,8 +245,10 @@ class CodeGenerator:
                 return self._emit_cmp_eq(ops)
             case IrOp.CMP_LT:
                 return self._emit_cmp_lt(ops)
-            case IrOp.CMP_NE | IrOp.CMP_GT:
-                return self._emit_cmp_ne_gt(ops, op)
+            case IrOp.CMP_NE:
+                return self._emit_cmp_ne(ops)
+            case IrOp.CMP_GT:
+                return self._emit_cmp_gt(ops)
             case IrOp.JUMP:
                 return self._emit_jump(ops)
             case IrOp.BRANCH_Z:
@@ -239,10 +268,8 @@ class CodeGenerator:
             case IrOp.SYSCALL:
                 return self._emit_syscall(ops)
             case _:
-                # Unknown or unsupported opcode — emit a comment so the
-                # assembler doesn't error and the programmer can see what
-                # was skipped.
-                return [f"{_INDENT}; unsupported opcode: {op.name}"]
+                # Fail closed: never emit a comment in place of semantics.
+                raise _unsupported(op.name, "no Intel 4004 lowering for this IR opcode")
 
     # ------------------------------------------------------------------
     # LABEL lbl  →  lbl:
@@ -275,10 +302,10 @@ class CodeGenerator:
     def _emit_load_imm(self, ops: list) -> list[str]:
         """Emit LOAD_IMM: LDM+XCH for small k, FIM for larger k."""
         if len(ops) < 2:
-            return [f"{_INDENT}; LOAD_IMM: missing operands"]
+            raise _malformed("LOAD_IMM", "missing operands")
         dst, imm = ops[0], ops[1]
         if not isinstance(dst, IrRegister) or not isinstance(imm, IrImmediate):
-            return [f"{_INDENT}; LOAD_IMM: unexpected operand types"]
+            raise _malformed("LOAD_IMM", "unexpected operand types")
 
         k = imm.value
         rn = _preg(dst.index)
@@ -307,10 +334,10 @@ class CodeGenerator:
     def _emit_load_addr(self, ops: list) -> list[str]:
         """Emit LOAD_ADDR: FIM Pn, symbol_name."""
         if len(ops) < 2:
-            return [f"{_INDENT}; LOAD_ADDR: missing operands"]
+            raise _malformed("LOAD_ADDR", "missing operands")
         dst, lbl = ops[0], ops[1]
         if not isinstance(dst, IrRegister) or not isinstance(lbl, IrLabel):
-            return [f"{_INDENT}; LOAD_ADDR: unexpected operand types"]
+            raise _malformed("LOAD_ADDR", "unexpected operand types")
 
         pn = _vreg_to_pair(dst.index)
         return [f"{_INDENT}FIM {pn}, {lbl.name}"]
@@ -330,10 +357,10 @@ class CodeGenerator:
     def _emit_load_byte(self, ops: list) -> list[str]:
         """Emit LOAD_BYTE: SRC Pbase, RDM, XCH Rdst."""
         if len(ops) < 2:
-            return [f"{_INDENT}; LOAD_BYTE: missing operands"]
+            raise _malformed("LOAD_BYTE", "missing operands")
         dst, base = ops[0], ops[1]
         if not isinstance(dst, IrRegister) or not isinstance(base, IrRegister):
-            return [f"{_INDENT}; LOAD_BYTE: unexpected operand types"]
+            raise _malformed("LOAD_BYTE", "unexpected operand types")
 
         rdst = _preg(dst.index)
         pbase = _vreg_to_pair(base.index)
@@ -353,10 +380,10 @@ class CodeGenerator:
     def _emit_store_byte(self, ops: list) -> list[str]:
         """Emit STORE_BYTE: LD Rsrc, SRC Pbase, WRM."""
         if len(ops) < 2:
-            return [f"{_INDENT}; STORE_BYTE: missing operands"]
+            raise _malformed("STORE_BYTE", "missing operands")
         src, base = ops[0], ops[1]
         if not isinstance(src, IrRegister) or not isinstance(base, IrRegister):
-            return [f"{_INDENT}; STORE_BYTE: unexpected operand types"]
+            raise _malformed("STORE_BYTE", "unexpected operand types")
 
         rsrc = _preg(src.index)
         pbase = _vreg_to_pair(base.index)
@@ -373,19 +400,26 @@ class CodeGenerator:
     # The 4004 ADD instruction adds the contents of a register to the
     # accumulator (ACC = ACC + Rn + carry).  So we: load A into ACC,
     # add B to it, then store the result in Rr.
+    #
+    # The "+ carry" is the trap.  The carry flag is a 1-bit register that
+    # *any* earlier arithmetic instruction may have left set (15 + 1 overflows
+    # and sets it).  The IR ADD means plain "a + b", so we must clear carry
+    # first with CLC; otherwise an overflow in one statement silently adds an
+    # extra 1 to the next, unrelated addition.
 
     def _emit_add(self, ops: list) -> list[str]:
-        """Emit ADD: LD Ra, ADD Rb, XCH Rr."""
+        """Emit ADD: CLC, LD Ra, ADD Rb, XCH Rr."""
         if len(ops) < 3:
-            return [f"{_INDENT}; ADD: missing operands"]
+            raise _malformed("ADD", "missing operands")
         dst, a, b = ops[0], ops[1], ops[2]
         if not all(isinstance(o, IrRegister) for o in [dst, a, b]):
-            return [f"{_INDENT}; ADD: unexpected operand types"]
+            raise _malformed("ADD", "unexpected operand types")
 
         rr = _preg(dst.index)
         ra = _preg(a.index)
         rb = _preg(b.index)
         return [
+            f"{_INDENT}CLC",
             f"{_INDENT}LD {ra}",
             f"{_INDENT}ADD {rb}",
             f"{_INDENT}XCH {rr}",
@@ -433,12 +467,12 @@ class CodeGenerator:
         - k > 0 otherwise: use R1 as scratch for the immediate nibble.
         """
         if len(ops) < 3:
-            return [f"{_INDENT}; ADD_IMM: missing operands"]
+            raise _malformed("ADD_IMM", "missing operands")
         dst, src, imm = ops[0], ops[1], ops[2]
         if not isinstance(dst, IrRegister) or not isinstance(src, IrRegister):
-            return [f"{_INDENT}; ADD_IMM: unexpected operand types"]
+            raise _malformed("ADD_IMM", "unexpected operand types")
         if not isinstance(imm, IrImmediate):
-            return [f"{_INDENT}; ADD_IMM: immediate operand expected"]
+            raise _malformed("ADD_IMM", "immediate operand expected")
 
         k = imm.value
         rn = _preg(src.index)
@@ -461,6 +495,7 @@ class CodeGenerator:
             return [
                 f"{_INDENT}LDM {k}",
                 f"{_INDENT}XCH {scratch}",
+                f"{_INDENT}CLC",  # ADD adds the carry flag too; start clean
                 f"{_INDENT}LD {rn}",
                 f"{_INDENT}ADD {scratch}",
                 f"{_INDENT}XCH {rr}",
@@ -470,206 +505,307 @@ class CodeGenerator:
             # then ADD R14 (low nibble of pair)
             return [
                 f"{_INDENT}FIM P7, {k}",
+                f"{_INDENT}CLC",  # ADD adds the carry flag too; start clean
                 f"{_INDENT}LD {rn}",
                 f"{_INDENT}ADD R14",
                 f"{_INDENT}XCH {rr}",
             ]
 
     # ------------------------------------------------------------------
-    # SUB vR, vA, vB  →  LD Ra; SUB Rb; XCH Rr
+    # SUB vR, vA, vB  →  CLC; LD Ra; SUB Rb; XCH Rr
     # ------------------------------------------------------------------
+    #
+    # The 4004 subtracts by complement-add: ACC = ACC + ~Rn + (1 - carry).
+    # The carry flag going *in* is a borrow-in in disguise: carry = 0 adds the
+    # extra +1 that makes the two's-complement result exactly a - b, while
+    # carry = 1 gives a - b - 1.  So a plain a - b needs carry = 0, which is
+    # what CLC provides.  Without it the result depends on whatever the
+    # previous instruction left in carry.  (Coming *out*, carry = 1 means "no
+    # borrow occurred", i.e. a >= b; CMP_LT below relies on that.)
 
     def _emit_sub(self, ops: list) -> list[str]:
-        """Emit SUB: LD Ra, SUB Rb, XCH Rr."""
+        """Emit SUB: CLC, LD Ra, SUB Rb, XCH Rr."""
         if len(ops) < 3:
-            return [f"{_INDENT}; SUB: missing operands"]
+            raise _malformed("SUB", "missing operands")
         dst, a, b = ops[0], ops[1], ops[2]
         if not all(isinstance(o, IrRegister) for o in [dst, a, b]):
-            return [f"{_INDENT}; SUB: unexpected operand types"]
+            raise _malformed("SUB", "unexpected operand types")
 
         rr = _preg(dst.index)
         ra = _preg(a.index)
         rb = _preg(b.index)
         return [
+            f"{_INDENT}CLC",
             f"{_INDENT}LD {ra}",
             f"{_INDENT}SUB {rb}",
             f"{_INDENT}XCH {rr}",
         ]
 
     # ------------------------------------------------------------------
-    # AND_IMM vN, vN, mask
+    # AND_IMM vR, vA, mask
     # ------------------------------------------------------------------
     #
-    # Two common cases from the spec:
+    # Every virtual register on the 4004 is ONE nibble (4 bits).  So the
+    # *effective* mask is ``mask & 0xF``: bits 4 and up of the mask can never
+    # select anything.  That gives three cases:
     #
-    #   AND_IMM vN, vN, 15  (u4 wrap): mask to lower nibble
-    #     LD Rn; LDM 0xF; AND Rtmp; XCH Rn
-    #     (AND is bitwise AND of ACC with a register — we need 0xF in a reg)
+    #   effective mask 0xF  (this covers the 15 and 255 that Nib emits for
+    #                        wrapping adds): the value is already in range.
+    #                        Nothing to compute -- only a register copy if
+    #                        dst and src differ.
+    #   anything else      : a genuine bit-mask.  Load the mask into R15 and
+    #                        run the same bit-serial AND sequence as ``AND``.
     #
-    #   AND_IMM vN, vN, 255 (u8 wrap): no-op on 4004 since pairs naturally
-    #     hold 8 bits.  Emit a comment.
-    #
-    # For arbitrary masks, load the mask into R1 (scratch) first.
+    # (An earlier version emitted a *comment* for every other mask, so the
+    # program assembled and silently skipped the masking.  See the "fail
+    # closed" note at the top of this file.)
 
     def _emit_and_imm(self, ops: list) -> list[str]:
-        """Emit AND_IMM: mask a register by a 4-bit or 8-bit immediate."""
+        """Emit AND_IMM: mask a 4-bit register by an immediate."""
         if len(ops) < 3:
-            return [f"{_INDENT}; AND_IMM: missing operands"]
+            raise _malformed("AND_IMM", "missing operands")
         dst, src, imm = ops[0], ops[1], ops[2]
         if not isinstance(dst, IrRegister) or not isinstance(src, IrRegister):
-            return [f"{_INDENT}; AND_IMM: unexpected operand types"]
+            raise _malformed("AND_IMM", "unexpected operand types")
         if not isinstance(imm, IrImmediate):
-            return [f"{_INDENT}; AND_IMM: immediate operand expected"]
+            raise _malformed("AND_IMM", "immediate operand expected")
 
-        mask = imm.value
-        rn = _preg(src.index)
+        effective = imm.value & 0xF
         rr = _preg(dst.index)
+        ra = _preg(src.index)
 
-        if mask == 255:
-            # u8 AND_IMM with 0xFF: the 4004 stores u8 values in register pairs
-            # (R2:R3, R4:R5, ...).  Each nibble is 4 bits, so a pair is naturally
-            # 8 bits.  No instruction needed.
-            return [f"{_INDENT}; AND_IMM 255 is a no-op on 4004 (8-bit pair)"]
+        if effective == 0xF:
+            if rr == ra:
+                # The 4004 accumulator and every register are 4-bit, so the
+                # value is already inside the mask: provably empty lowering.
+                return [f"{_INDENT}; AND_IMM {imm.value} on a 4-bit register: no-op"]
+            return [f"{_INDENT}LD {ra}", f"{_INDENT}XCH {rr}"]
 
-        if mask == 15:
-            # u4 AND_IMM with 0xF: the 4004 accumulator and all registers are
-            # 4-bit (a single nibble), so values are always in range 0–15.
-            # The AND is hardware-enforced — no instruction needed.
-            # (The carry flag captures overflow separately; the low nibble is clean.)
-            return [f"{_INDENT}; AND_IMM 15 is a no-op on 4004 (4-bit register)"]
-
-        # General mask (rare — Nib only generates mask=15 and mask=255 in practice).
-        # The 4004 has no native AND instruction, so we emit a placeholder comment.
-        # A full implementation would require a nibble-by-nibble lookup table in RAM.
-        return [f"{_INDENT}; AND_IMM {mask} (unsupported on 4004 — requires RAM lookup table)"]
+        return self._and_sequence(
+            rr,
+            load_a=[f"{_INDENT}LD {ra}", f"{_INDENT}XCH R14"],
+            load_b=[f"{_INDENT}LDM {effective}", f"{_INDENT}XCH R15"],
+        )
 
     # ------------------------------------------------------------------
-    # AND vR, vA, vB  →  LD Ra; AND Rb; XCH Rr
+    # AND vR, vA, vB  →  bit-serial AND (the 4004 has NO "AND" instruction)
     # ------------------------------------------------------------------
+    #
+    # An earlier version emitted ``AND Rb``.  There is no such opcode on the
+    # 4004 (the assembler rightly rejects it), so any program using ``&`` or
+    # ``&&`` failed to assemble.  We build AND from what the chip does have:
+    # rotate-through-carry (RAL), transfer-carry (TCC) and add.
+    #
+    # Idea: walk the four bits from most significant to least significant.
+    # For each bit position we ask "are BOTH operand bits 1?" and shift the
+    # answer into a result register.
+    #
+    #   RAL  with carry cleared:  ACC <<= 1, and the old bit 3 lands in carry.
+    #   TCC                    :  ACC = carry (0 or 1), carry = 0.
+    #
+    # So ``CLC; LD Ra; RAL; XCH Ra; TCC`` consumes the top bit of A and leaves
+    # it, as 0 or 1, in ACC.  Do the same for B, add the two single bits
+    # (0, 1 or 2) and shift right once with RAR (carry is 0 after the add):
+    #
+    #       bitA + bitB :  0    1    2
+    #       RAR         :  0    0    1      <- 1 only when both bits were 1
+    #
+    # The result is doubled then incremented by that bit (CLC; ADD).  After
+    # four rounds R1 holds A & B.  The sequence is branch-free, so it needs no
+    # labels and runs in constant time.
+    #
+    # Scratch registers: R14 = copy of A, R15 = copy of B, R13 = A's current
+    # bit, R1 = the result under construction.  A and B are copied first
+    # because vA or vB may itself *be* R1 (v1 is the expression temporary),
+    # and the destination Rr is only written at the very end.  R12:R13 is the
+    # RAM-address pair, but only R12 is ever allocated to a vreg, and R13 is
+    # idle outside LOAD_BYTE/STORE_BYTE, which finish before we run.
+    #
+    # Operand width: this is a *4-bit* AND, which is exactly Nib's ``u4`` (and
+    # the 0/1 booleans of ``&&``).
 
     def _emit_and(self, ops: list) -> list[str]:
-        """Emit AND: LD Ra, AND Rb, XCH Rr."""
+        """Emit AND as four rounds of rotate/transfer-carry/add (no AND opcode)."""
         if len(ops) < 3:
-            return [f"{_INDENT}; AND: missing operands"]
+            raise _malformed("AND", "missing operands")
         dst, a, b = ops[0], ops[1], ops[2]
         if not all(isinstance(o, IrRegister) for o in [dst, a, b]):
-            return [f"{_INDENT}; AND: unexpected operand types"]
+            raise _malformed("AND", "unexpected operand types")
 
         rr = _preg(dst.index)
         ra = _preg(a.index)
         rb = _preg(b.index)
-        return [
-            f"{_INDENT}LD {ra}",
-            f"{_INDENT}AND {rb}",
+        return self._and_sequence(
+            rr,
+            load_a=[f"{_INDENT}LD {ra}", f"{_INDENT}XCH R14"],  # R14 = A (private copy)
+            load_b=[f"{_INDENT}LD {rb}", f"{_INDENT}XCH R15"],  # R15 = B (private copy)
+        )
+
+    def _and_sequence(self, rr: str, load_a: list[str], load_b: list[str]) -> list[str]:
+        """The shared bit-serial AND: R14 & R15 -> ``rr`` (see the block above).
+
+        ``load_a`` / ``load_b`` are the lines that put the two operands into
+        R14 and R15; everything after that is operand-independent.
+        """
+        lines = [
+            *load_a,
+            *load_b,
+            f"{_INDENT}CLB",  # ACC = 0, carry = 0
+            f"{_INDENT}XCH R1",  # R1 = 0 (result so far)
+        ]
+        for _ in range(4):
+            lines += [
+                # result <<= 1
+                f"{_INDENT}CLC",
+                f"{_INDENT}LD R1",
+                f"{_INDENT}ADD R1",
+                f"{_INDENT}XCH R1",
+                # ACC = top bit of A (0/1); keep it in R13
+                f"{_INDENT}CLC",
+                f"{_INDENT}LD R14",
+                f"{_INDENT}RAL",
+                f"{_INDENT}XCH R14",
+                f"{_INDENT}TCC",
+                f"{_INDENT}XCH R13",
+                # ACC = top bit of B (0/1)
+                f"{_INDENT}CLC",
+                f"{_INDENT}LD R15",
+                f"{_INDENT}RAL",
+                f"{_INDENT}XCH R15",
+                f"{_INDENT}TCC",
+                # bitA + bitB is 0..2 with carry 0; RAR turns 2 into 1, else 0
+                f"{_INDENT}ADD R13",
+                f"{_INDENT}RAR",
+                # result += (bitA AND bitB)
+                f"{_INDENT}CLC",
+                f"{_INDENT}ADD R1",
+                f"{_INDENT}XCH R1",
+            ]
+        lines += [
+            f"{_INDENT}LD R1",
             f"{_INDENT}XCH {rr}",
         ]
+        return lines
 
     # ------------------------------------------------------------------
-    # CMP_LT vR, vA, vB  →  LD Ra; SUB Rb; TCS; XCH Rr
+    # CMP_LT vR, vA, vB  →  CLC; LD Ra; SUB Rb; CMC; TCC; XCH Rr
     # ------------------------------------------------------------------
     #
-    # The 4004 SUB instruction sets the carry/borrow flag.  On the 4004,
-    # carry is set if A ≥ B (no borrow), and clear if A < B (borrow occurred).
-    # TCS (Transfer Carry Subtract) loads carry ? 10 : 0 into ACC.
-    # Hmm — that gives 10 or 0, not 1 or 0.
+    # Result: 1 if A < B, else 0 (a real boolean).
     #
-    # For a simple "A < B" boolean we want:
-    #   A < B → 1, A ≥ B → 0
+    # SUB leaves carry = 1 when there was NO borrow (A >= B) and 0 when A < B.
+    # We want the opposite, so CMC (complement carry) flips it, and TCC
+    # (transfer carry to accumulator) copies carry into ACC as 0 or 1.
     #
-    # After SUB Rb: carry=0 means borrow=1 means A<B.
-    # CMC (complement carry) is not in the 4004 set.
-    # We use TCS: if carry=1 (A≥B) → ACC=10, if carry=0 (A<B) → ACC=0.
-    # Then CMA: ACC becomes 0xF (15) or 0x5 — not ideal.
-    #
-    # Simpler: use the carry directly as a 1-bit result.
-    # After SUB: if A < B then carry=0 (borrow set), else carry=1.
-    # Complement: CLC isn't available.
-    # We invert by: TCS gives {10 or 0}, too coarse.
-    #
-    # Per the spec table: "TCS; XCH Rr  (carry = borrow = A<B)".
-    # The spec accepts carry semantics — Rr gets 10 if A<B, 0 otherwise.
-    # For use in BRANCH_Z/NZ this still works (0 vs non-zero).
+    # The earlier lowering used TCS instead of CMC;TCC.  TCS is "transfer
+    # carry *subtract*": ACC = 9 + carry, i.e. 9 or 10, **never 0**.  A
+    # ``for`` loop tests this value with BRANCH_Z ("exit if zero"), so it could
+    # never exit.  (The old comment believed TCS gave 0 or 10.)
 
     def _emit_cmp_lt(self, ops: list) -> list[str]:
-        """Emit CMP_LT: LD Ra, SUB Rb, TCS, XCH Rr."""
+        """Emit CMP_LT: CLC, LD Ra, SUB Rb, CMC, TCC, XCH Rr."""
         if len(ops) < 3:
-            return [f"{_INDENT}; CMP_LT: missing operands"]
+            raise _malformed("CMP_LT", "missing operands")
         dst, a, b = ops[0], ops[1], ops[2]
         if not all(isinstance(o, IrRegister) for o in [dst, a, b]):
-            return [f"{_INDENT}; CMP_LT: unexpected operand types"]
+            raise _malformed("CMP_LT", "unexpected operand types")
 
         rr = _preg(dst.index)
         ra = _preg(a.index)
         rb = _preg(b.index)
         return [
+            f"{_INDENT}CLC",  # no borrow in (see SUB)
             f"{_INDENT}LD {ra}",
-            f"{_INDENT}SUB {rb}",
-            f"{_INDENT}TCS",
+            f"{_INDENT}SUB {rb}",  # carry = 1 iff A >= B
+            f"{_INDENT}CMC",  # carry = 1 iff A <  B
+            f"{_INDENT}TCC",  # ACC = carry (0 or 1)
             f"{_INDENT}XCH {rr}",
         ]
 
     # ------------------------------------------------------------------
-    # CMP_EQ vR, vA, vB  →  LD Ra; SUB Rb; CMA; IAC; XCH Rr
+    # CMP_EQ vR, vA, vB  →  CLC; LD Ra; SUB Rb; CMA; IAC; TCC; XCH Rr
     # ------------------------------------------------------------------
     #
-    # If A == B then A - B = 0.
-    # After SUB Rb: ACC = A - B (mod 16).
-    # If ACC == 0 (A==B): CMA → 0xF (15), IAC → 0 (overflow) — hmm, wraps.
-    # Actually IAC on 4004 wraps in 4 bits: 0xF + 1 = 0 (no carry out).
-    # Wait — 0xF + 1 = 16 = 0 mod 16. So CMA; IAC gives:
-    #   A==B → 0-0=0 → CMA→15 → IAC→0. Still 0?
+    # Result: 1 if A == B, else 0.  (The earlier lowering returned 0 for
+    # equal and non-zero for unequal -- inverted -- so ``if a == b`` took the
+    # else arm when the operands matched.)
     #
-    # Per spec: "using complement" — let's re-read.
-    # Actually: SUB when A==B gives 0, CMA gives 0xF (15), IAC gives 0.
-    # SUB when A!=B gives nonzero k, CMA gives 0xF-k (nonzero), IAC gives 0xF-k+1.
+    # Let d = (A - B) mod 16.  d is 0 exactly when A == B.  Then:
     #
-    # That doesn't reliably give 1.  Let's use a different approach:
+    #   CMA   ACC = 15 - d        (15 exactly when d == 0)
+    #   IAC   ACC = 16 - d        and carry is set only if ACC was 15,
+    #                             i.e. carry = 1 exactly when d == 0
+    #   TCC   ACC = carry         ->  1 if equal, 0 otherwise
     #
-    # The spec says "(1 if equal, 0 otherwise — using complement)".
-    # The intended sequence might be interpreted as:
-    #   If A==B: SUB gives 0 → CMA gives 0xF → IAC gives 0 (with carry!)
-    #   If A!=B: SUB gives nonzero → ...
-    #
-    # For branch-based equality checks (the common use case), the result
-    # in Rr being 0 or non-zero is sufficient for BRANCH_Z/BRANCH_NZ.
-    # After SUB Rb: result is 0 iff A==B.  So:
-    #   LD Ra; SUB Rb; XCH Rr  — Rr=0 means equal, nonzero means unequal.
-    # This matches the BRANCH_Z usage pattern exactly.
-    # We follow the spec literally even though the result isn't strictly 1.
+    # We read the answer out of the *carry flag* of IAC, which is the one
+    # place the 4-bit accumulator can express "was it zero?" as 0/1.
 
     def _emit_cmp_eq(self, ops: list) -> list[str]:
-        """Emit CMP_EQ: LD Ra, SUB Rb, CMA, IAC, XCH Rr."""
+        """Emit CMP_EQ: CLC, LD Ra, SUB Rb, CMA, IAC, TCC, XCH Rr."""
         if len(ops) < 3:
-            return [f"{_INDENT}; CMP_EQ: missing operands"]
+            raise _malformed("CMP_EQ", "missing operands")
         dst, a, b = ops[0], ops[1], ops[2]
         if not all(isinstance(o, IrRegister) for o in [dst, a, b]):
-            return [f"{_INDENT}; CMP_EQ: unexpected operand types"]
+            raise _malformed("CMP_EQ", "unexpected operand types")
 
         rr = _preg(dst.index)
         ra = _preg(a.index)
         rb = _preg(b.index)
         return [
+            f"{_INDENT}CLC",
             f"{_INDENT}LD {ra}",
-            f"{_INDENT}SUB {rb}",
-            f"{_INDENT}CMA",
-            f"{_INDENT}IAC",
+            f"{_INDENT}SUB {rb}",  # ACC = d = (A - B) mod 16
+            f"{_INDENT}CMA",  # 15 - d
+            f"{_INDENT}IAC",  # carry = 1 iff d == 0
+            f"{_INDENT}TCC",  # ACC = carry (1 if equal)
             f"{_INDENT}XCH {rr}",
         ]
 
     # ------------------------------------------------------------------
-    # CMP_NE / CMP_GT — emit a comment (not natively expressible simply)
+    # CMP_NE vR, vA, vB  →  CLC; LD Ra; SUB Rb; CMA; IAC; CMC; TCC; XCH Rr
     # ------------------------------------------------------------------
     #
-    # CMP_NE and CMP_GT don't have clean 4004 equivalents in 3–4 instructions.
-    # For now we emit a comment explaining the limitation.  Programs using
-    # CMP_NE/CMP_GT should be restructured to use CMP_EQ/CMP_LT + BRANCH.
+    # CMP_EQ reads "A == B" out of the carry flag left by ``CMA; IAC``
+    # (carry = 1 exactly when (A-B) mod 16 == 0).  "Not equal" is the
+    # complement of that carry, so one extra CMC before TCC negates it.
+    #
+    # CMP_GT vR, vA, vB  is  CMP_LT vR, vB, vA  -- "A > B" is "B < A".  The
+    # operands are swapped; the lowering is exactly the CMP_LT sequence.
 
-    def _emit_cmp_ne_gt(self, ops: list, op: IrOp) -> list[str]:
-        """Emit a comment for CMP_NE/CMP_GT (no direct 4004 equivalent)."""
+    def _emit_cmp_ne(self, ops: list) -> list[str]:
+        """Emit CMP_NE: CLC, LD Ra, SUB Rb, CMA, IAC, CMC, TCC, XCH Rr."""
+        rr, ra, rb = self._three_regs("CMP_NE", ops)
         return [
-            f"{_INDENT}; {op.name} — no direct 4004 equivalent; "
-            "use CMP_EQ/CMP_LT + BRANCH restructuring"
+            f"{_INDENT}CLC",
+            f"{_INDENT}LD {ra}",
+            f"{_INDENT}SUB {rb}",  # ACC = d = (A - B) mod 16
+            f"{_INDENT}CMA",  # 15 - d
+            f"{_INDENT}IAC",  # carry = 1 iff d == 0 (equal)
+            f"{_INDENT}CMC",  # carry = 1 iff not equal
+            f"{_INDENT}TCC",  # ACC = carry (0 or 1)
+            f"{_INDENT}XCH {rr}",
         ]
+
+    def _emit_cmp_gt(self, ops: list) -> list[str]:
+        """Emit CMP_GT as CMP_LT with swapped operands."""
+        rr, ra, rb = self._three_regs("CMP_GT", ops)
+        return [
+            f"{_INDENT}CLC",
+            f"{_INDENT}LD {rb}",
+            f"{_INDENT}SUB {ra}",  # carry = 1 iff B >= A
+            f"{_INDENT}CMC",  # carry = 1 iff B <  A, i.e. A > B
+            f"{_INDENT}TCC",
+            f"{_INDENT}XCH {rr}",
+        ]
+
+    @staticmethod
+    def _three_regs(name: str, ops: list) -> tuple[str, str, str]:
+        """Validate ``dst, a, b`` register operands and return physical names."""
+        if len(ops) < 3:
+            raise _malformed(name, "missing operands")
+        if not all(isinstance(o, IrRegister) for o in ops[:3]):
+            raise _malformed(name, "unexpected operand types")
+        return _preg(ops[0].index), _preg(ops[1].index), _preg(ops[2].index)
 
     # ------------------------------------------------------------------
     # JUMP lbl  →  JUN lbl
@@ -682,7 +818,7 @@ class CodeGenerator:
         """Emit JUMP: JUN label."""
         if ops and isinstance(ops[0], IrLabel):
             return [f"{_INDENT}JUN {ops[0].name}"]
-        return [f"{_INDENT}; JUMP: missing label operand"]
+        raise _malformed("JUMP", "missing label operand")
 
     # ------------------------------------------------------------------
     # BRANCH_Z vN, lbl  →  LD Rn; JCN 0x4, lbl
@@ -699,10 +835,10 @@ class CodeGenerator:
     def _emit_branch_z(self, ops: list) -> list[str]:
         """Emit BRANCH_Z: LD Rn, JCN 0x4, label."""
         if len(ops) < 2:
-            return [f"{_INDENT}; BRANCH_Z: missing operands"]
+            raise _malformed("BRANCH_Z", "missing operands")
         reg, lbl = ops[0], ops[1]
         if not isinstance(reg, IrRegister) or not isinstance(lbl, IrLabel):
-            return [f"{_INDENT}; BRANCH_Z: unexpected operand types"]
+            raise _malformed("BRANCH_Z", "unexpected operand types")
 
         rn = _preg(reg.index)
         return [
@@ -720,10 +856,10 @@ class CodeGenerator:
     def _emit_branch_nz(self, ops: list) -> list[str]:
         """Emit BRANCH_NZ: LD Rn, JCN 0xC, label."""
         if len(ops) < 2:
-            return [f"{_INDENT}; BRANCH_NZ: missing operands"]
+            raise _malformed("BRANCH_NZ", "missing operands")
         reg, lbl = ops[0], ops[1]
         if not isinstance(reg, IrRegister) or not isinstance(lbl, IrLabel):
-            return [f"{_INDENT}; BRANCH_NZ: unexpected operand types"]
+            raise _malformed("BRANCH_NZ", "unexpected operand types")
 
         rn = _preg(reg.index)
         return [
@@ -742,7 +878,7 @@ class CodeGenerator:
         """Emit CALL: JMS label."""
         if ops and isinstance(ops[0], IrLabel):
             return [f"{_INDENT}JMS {ops[0].name}"]
-        return [f"{_INDENT}; CALL: missing label operand"]
+        raise _malformed("CALL", "missing label operand")
 
     # ------------------------------------------------------------------
     # RET  →  BBL 0
@@ -792,23 +928,15 @@ class CodeGenerator:
         return [f"{_INDENT};"]
 
     # ------------------------------------------------------------------
-    # SYSCALL n  →  ; syscall(n) — not natively supported
+    # SYSCALL n  →  compile-time error
     # ------------------------------------------------------------------
     #
-    # The Intel 4004 has no operating system, no I/O syscall layer, and
-    # no interrupt mechanism.  I/O is handled through external hardware
-    # connected to the data bus.  Syscall stubs emit a comment so the
-    # programmer knows the call was omitted.
+    # The Intel 4004 has no operating system, no I/O syscall layer, and no
+    # interrupt mechanism; I/O is external hardware on the data bus.  A
+    # syscall therefore has no lowering.  It used to become a comment, which
+    # made a program that "printed" something assemble and print nothing.
 
     def _emit_syscall(self, ops: list) -> list[str]:
-        """Emit SYSCALL: a comment explaining the limitation."""
-        n = 0
-        if ops and isinstance(ops[0], IrImmediate):
-            n = ops[0].value
-        if n == 1:
-            desc = "WRITE"
-        elif n == 2:
-            desc = "READ"
-        else:
-            desc = f"syscall_{n}"
-        return [f"{_INDENT}; syscall({n}) — {desc} — not natively supported on 4004"]
+        """Reject SYSCALL: the 4004 has no syscall mechanism."""
+        n = ops[0].value if ops and isinstance(ops[0], IrImmediate) else "?"
+        raise _unsupported(f"SYSCALL {n}", "the Intel 4004 has no syscall mechanism")
