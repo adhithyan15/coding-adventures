@@ -40,15 +40,15 @@ MUTATIONS = (
         "restore-sequence-one-early",
         "TestRestoreCheckpointPreservesLastSequence",
         "restore rank=",
-        "return Cursor{sequence: sequence, frame: frame, hasLast: true}, nil",
-        "return Cursor{sequence: sequence-1, frame: frame, hasLast: true}, nil",
+        "return Cursor{sequence: sequence, frame: frame, hasLast: true}\n}",
+        "return Cursor{sequence: sequence-1, frame: frame, hasLast: true}\n}",
     ),
     (
         "restore-without-exact-frame",
         "TestRestoreCheckpointPreservesExactFrameIdentity",
         "restored original frame not duplicate",
-        "return Cursor{sequence: sequence, frame: frame, hasLast: true}, nil",
-        "frame = [canonicalFrameSize]byte{}\n\treturn Cursor{sequence: sequence, frame: frame, hasLast: true}, nil",
+        "return Cursor{sequence: sequence, frame: frame, hasLast: true}\n}",
+        "frame = [canonicalFrameSize]byte{}\n\treturn Cursor{sequence: sequence, frame: frame, hasLast: true}\n}",
     ),
     (
         "next-sequence-wraps-at-maximum",
@@ -63,6 +63,20 @@ MUTATIONS = (
         "last legal next=",
         "if cursor.sequence == ^uint64(0) {",
         "if cursor.sequence >= ^uint64(0)-1 {",
+    ),
+    (
+        "validated-accept-sequence-gap",
+        "TestValidatedFrameGapControl",
+        "validated sequence gap",
+        "sequence == cursor.sequence+1",
+        "sequence <= cursor.sequence+2",
+    ),
+    (
+        "validated-same-rank-conflict-as-retry",
+        "TestValidatedFrameSameRankControl",
+        "FTLM/FTLE/FTLR same-rank conflict",
+        "if frame == cursor.frame {",
+        "if frame == cursor.frame || sequence == cursor.sequence {",
     ),
 )
 
@@ -110,6 +124,8 @@ def main() -> int:
             "TestRestoreCheckpointPreservesExactFrameIdentity",
             "TestNextSequenceReturnsOneAndOrdinarySuccessor",
             "TestNextSequenceExhaustionBoundaryAndWrappedRefusal",
+            "TestValidatedFrameGapControl",
+            "TestValidatedFrameSameRankControl",
         ):
             result = run(go, clean, test)
             marker = f"--- PASS: {test}"

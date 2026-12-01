@@ -92,6 +92,39 @@ class JudgeRule(unittest.TestCase):
         text = "TAP version 14\n1..3\nnot ok 1 - a\n"
         self.assertTrue(any("plan says 3" in p for p in negctl.judge(1, text)))
 
+    def test_zero_plan_has_no_sequence_error_but_cannot_catch_a_fault(self):
+        problems = negctl.judge(1, "TAP version 14\n1..0\n")
+        self.assertTrue(any("no 'not ok'" in problem for problem in problems))
+        self.assertFalse(any("plan says" in problem for problem in problems))
+        too_many = negctl.judge(1, "TAP version 14\n1..0\nnot ok 1 - a\n")
+        self.assertTrue(any("plan says 0" in problem for problem in too_many))
+
+    def test_plan_value_does_not_allocate_a_declared_sequence(self):
+        # This numeral is well below Python's integer-string limit but too large
+        # to be represented as a Python range length; validation must use the
+        # one observed point rather than constructing the declared range.
+        huge_count = "9" * 100
+        text = f"TAP version 14\n1..{huge_count}\nnot ok 1 - caught\n"
+        problems = negctl.judge(1, text)
+        self.assertTrue(any("100-digit decimal" in problem for problem in problems))
+
+    def test_large_decimal_tokens_do_not_use_python_integer_string_limit(self):
+        huge_count = "9" * 5000
+        text = f"TAP version 14\n1..{huge_count}\nnot ok 1 - caught\n"
+        problems = negctl.judge(1, text)
+        self.assertTrue(any("5000-digit decimal" in problem for problem in problems))
+
+        zero_prefix = "0" * 5000
+        accepted = (
+            f"TAP version 14\n1..{zero_prefix}2\n"
+            f"not ok {zero_prefix}1 - caught\nok {zero_prefix}2 - pass\n"
+        )
+        self.assertEqual(negctl.judge(1, accepted), [])
+
+    def test_unicode_and_mixed_decimal_digits_keep_their_values(self):
+        text = "TAP version 14\n1..٠2\nnot ok 0١ - caught\nok ٢ - pass\n"
+        self.assertEqual(negctl.judge(1, text), [])
+
     def test_plan_smaller_than_points_fails(self):
         text = "TAP version 14\n1..1\nnot ok 1 - a\nok 2 - b\n"
         self.assertTrue(any("plan says 1" in p for p in negctl.judge(1, text)))
@@ -149,6 +182,90 @@ class JudgeRule(unittest.TestCase):
         self.assertEqual(negctl.judge(1, text), [])
 
 
+class ExactFailureTarget(unittest.TestCase):
+    """VOS-D165 pins the positive claim/example point, not an internal negctl row."""
+
+    target = "warrant/vos_pool_any/exhaustive/free_oracle_32"
+
+    def judge(self, text: str, target: str | None = None):
+        return negctl.judge(101, text, expected_failure_id=target or self.target)
+
+    def test_exact_named_failure_passes(self):
+        text = f"1..1\nnot ok 1 - {self.target}\n"
+        self.assertEqual(self.judge(text), [])
+
+    def test_passing_target_is_not_masked_by_failed_prefix_sibling(self):
+        sibling = f"{self.target}_sibling"
+        text = f"1..2\nok 1 - {self.target}\nnot ok 2 - {sibling}\n"
+        problems = self.judge(text)
+        self.assertTrue(any("non-TODO/non-SKIP" in p for p in problems))
+
+    def test_missing_target_fails_even_when_sibling_fails(self):
+        text = f"1..1\nnot ok 1 - {self.target}_sibling\n"
+        problems = self.judge(text)
+        self.assertTrue(any("found 0" in p for p in problems))
+
+    def test_duplicate_exact_target_fails(self):
+        text = f"1..2\nnot ok 1 - {self.target}\nnot ok 2 - {self.target}\n"
+        problems = self.judge(text)
+        self.assertTrue(any("found 2" in p for p in problems))
+
+    def test_todo_target_is_not_a_failure_target(self):
+        text = f"1..1\nnot ok 1 - {self.target} # TODO known\n"
+        problems = self.judge(text)
+        self.assertTrue(any("non-TODO/non-SKIP" in p for p in problems))
+
+    def test_skip_target_is_not_a_failure_target(self):
+        text = f"1..1\nnot ok 1 - {self.target} # SKIP disabled\n"
+        problems = self.judge(text)
+        self.assertTrue(any("non-TODO/non-SKIP" in p for p in problems))
+
+    def test_wrong_module_failure_does_not_match_target(self):
+        wrong_module = self.target.replace("vos_pool_any", "vos_pool_bitmap")
+        text = f"1..1\nnot ok 1 - {wrong_module}\n"
+        problems = self.judge(text)
+        self.assertTrue(any("found 0" in p for p in problems))
+
+    def test_internal_negctl_id_is_not_a_vos_expected_target(self):
+        internal = "warrant/vos_pool_any/negctl/exhaustive/alloc_img/field-zero"
+        text = f"1..1\nnot ok 1 - {internal}\n"
+        problems = self.judge(text, internal)
+        self.assertTrue(any("invalid expected failure ID" in p for p in problems))
+
+    def test_other_failure_does_not_invalidate_exact_failure(self):
+        text = f"1..2\nnot ok 1 - {self.target}\nnot ok 2 - a sibling\n"
+        self.assertEqual(self.judge(text), [])
+
+    def test_target_validation_rejects_controls_unicode_and_overlong_ids(self):
+        for invalid in (
+            self.target + "\nnot ok 9",
+            self.target + "# TODO",
+            "warrant/vös_pool_any/exhaustive/free_oracle_32",
+            "warrant/" + "m" * 240 + "/exhaustive/c",
+        ):
+            with self.subTest(invalid=repr(invalid)):
+                self.assertFalse(negctl._valid_expected_id(invalid))
+
+    def test_invalid_or_repeated_target_options_fail_before_execution(self):
+        for args in (
+            ["--expect-failure-id", "warrant/vos_pool_any/negctl/exhaustive/f/f", "--", "true"],
+            ["--expect-failure-id", self.target + "\n", "--", "true"],
+            ["--expect-failure-id", self.target, "--expect-failure-id", self.target, "--", "true"],
+            ["--expect-failure-i", self.target, "--", "true"],
+        ):
+            with self.subTest(args=args), unittest.mock.patch.object(negctl, "run_command") as run_command:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    negctl.main(args)
+                run_command.assert_not_called()
+
+    def test_standalone_help_does_not_require_command_separator(self):
+        with unittest.mock.patch.object(negctl, "run_command") as run_command:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                negctl.main(["--help"])
+            self.assertEqual(raised.exception.code, 0)
+            run_command.assert_not_called()
+
+
 class EndToEnd(unittest.TestCase):
     """The script against real child processes."""
 
@@ -156,6 +273,16 @@ class EndToEnd(unittest.TestCase):
         status, out = run(emit(GOOD, 101))
         self.assertEqual(status, 0)
         self.assertIn("fault caught", out)
+
+    def test_exact_target_rejects_a_failing_prefix_sibling(self):
+        target = "warrant/vos_pool_any/exhaustive/free_oracle_32"
+        sibling = target + "_sibling"
+        text = f"TAP version 14\n1..2\nok 1 - {target}\nnot ok 2 - {sibling}\n".encode()
+        status, out = run(
+            emit(text, 101), "--expect-failure-id", target
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("expected TAP point", out)
 
     def test_no_not_ok(self):
         status, out = run(emit(b"TAP version 14\n1..1\nok 1 - a\n", 101))
@@ -309,6 +436,22 @@ class EndToEnd(unittest.TestCase):
             stdin=subprocess.DEVNULL,
         )
         self.assertEqual(done.returncode, 1)
+
+    def test_command_line_reports_a_huge_plan_without_traceback(self):
+        import subprocess
+
+        script = pathlib.Path(negctl.__file__)
+        huge_count = "9" * 100
+        output = f"TAP version 14\n1..{huge_count}\nnot ok 1 - caught\n".encode()
+        done = subprocess.run(
+            [sys.executable, str(script), "--", *emit(output, 101)],
+            capture_output=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(b"100-digit decimal", done.stdout)
+        self.assertNotIn(b"Traceback", done.stdout + done.stderr)
 
 
 class Hang(unittest.TestCase):
