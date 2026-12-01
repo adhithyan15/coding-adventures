@@ -5,13 +5,13 @@ import hashlib
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -143,6 +143,213 @@ class StrictJsonTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, "SCHEMA_REFERENCE_FORBIDDEN")
             retrieve.assert_not_called()
 
+    def setUp(self) -> None:
+        runner._check_schema_metadata.cache_clear()
+
+    def test_schema_metadata_cache_rechecks_each_independent_instance(self) -> None:
+        import jsonschema
+
+        schema = {"type": "string"}
+        original_check = jsonschema.Draft202012Validator.check_schema
+        original_iter = jsonschema.Draft202012Validator.iter_errors
+        document_validations = []
+
+        def count_document_validation(validator: Any, instance: Any):
+            if validator.schema == schema:
+                document_validations.append(instance)
+            return original_iter(validator, instance)
+
+        with (
+            mock.patch.object(
+                jsonschema.Draft202012Validator,
+                "check_schema",
+                side_effect=original_check,
+            ) as check_schema,
+            mock.patch.object(
+                jsonschema.Draft202012Validator,
+                "iter_errors",
+                autospec=True,
+                side_effect=count_document_validation,
+            ) as iter_errors,
+        ):
+            self.assertEqual(runner._schema_errors("valid", schema), [])
+            self.assertEqual(len(runner._schema_errors(42, {"type": "string"})), 1)
+
+        check_schema.assert_called_once()
+        self.assertEqual(len(document_validations), 2)
+        self.assertGreaterEqual(iter_errors.call_count, 2)
+        self.assertEqual(runner._check_schema_metadata.cache_info().hits, 1)
+
+    def test_mutating_warmed_nested_refs_is_checked_before_cache_lookup(self) -> None:
+        schema = {"properties": {"nested": {"$ref": "#/$defs/value"}}}
+        schema["$defs"] = {"value": {"type": "string"}}
+        self.assertEqual(runner._schema_errors({"nested": "ok"}, schema), [])
+
+        schema["properties"]["nested"]["$ref"] = "https://example.invalid/schema"
+        with self.assertRaises(runner.ConformanceError) as raised:
+            runner._schema_errors({"nested": "ok"}, schema)
+        self.assertEqual(raised.exception.code, "SCHEMA_REFERENCE_FORBIDDEN")
+
+    def test_mutating_warmed_nested_dynamic_ref_is_checked_before_cache_lookup(self) -> None:
+        schema = {
+            "$dynamicAnchor": "node",
+            "properties": {"nested": {"$dynamicRef": "#node"}},
+        }
+        self.assertEqual(runner._schema_errors({"nested": {"nested": {}}}, schema), [])
+
+        schema["properties"]["nested"]["$dynamicRef"] = (
+            "https://example.invalid/schema"
+        )
+        with self.assertRaises(runner.ConformanceError) as raised:
+            runner._schema_errors({"nested": "ok"}, schema)
+        self.assertEqual(raised.exception.code, "SCHEMA_REFERENCE_FORBIDDEN")
+
+    def test_failed_metadata_check_is_not_cached(self) -> None:
+        import jsonschema
+
+        schema = {"type": 7}
+        original_check = jsonschema.Draft202012Validator.check_schema
+        with mock.patch.object(
+            jsonschema.Draft202012Validator,
+            "check_schema",
+            side_effect=original_check,
+        ) as check_schema:
+            for _ in range(2):
+                with self.assertRaises(runner.ConformanceError) as raised:
+                    runner._schema_errors("value", schema)
+                self.assertEqual(raised.exception.code, "SCHEMA_VALIDATION_FAILED")
+        self.assertEqual(check_schema.call_count, 2)
+        self.assertEqual(runner._check_schema_metadata.cache_info().currsize, 0)
+
+    def test_metadata_diagnostics_keep_schema_keyword_order(self) -> None:
+        schema = {"enum": ["text"], "type": "string"}
+        errors = runner._schema_errors(3, schema)
+        self.assertIn("is not one of", errors[0])
+
+        reverse_schema = {"type": "string", "enum": ["text"]}
+        reverse_errors = runner._schema_errors(3, reverse_schema)
+        self.assertIn("is not of type 'string'", reverse_errors[0])
+
+    def test_finite_float_schema_is_snapshot_eligible(self) -> None:
+        schema = {"minimum": 1.5}
+        detached, snapshot = runner._schema_snapshot(schema)
+        self.assertEqual(detached, schema)
+        self.assertIsNot(detached, schema)
+        self.assertEqual(snapshot, b'{"minimum":1.5}')
+
+    def test_string_subclass_with_coercible_metaclass_is_not_snapshotted(self) -> None:
+        class CoercibleMeta(type):
+            def __eq__(cls, other: object) -> bool:
+                return other is int
+
+        class CoercibleString(str, metaclass=CoercibleMeta):
+            pass
+
+        self.assertIsNone(
+            runner._schema_snapshot({"description": CoercibleString("text")})
+        )
+
+    def test_exotic_schema_values_keep_uncached_legacy_validation(self) -> None:
+        import jsonschema
+
+        class DictSubclass(dict):
+            pass
+
+        cases = (
+            (
+                "tuple",
+                {"type": ("string", "integer")},
+                1,
+                "SCHEMA_VALIDATION_FAILED",
+            ),
+            (
+                "non-string key",
+                {"properties": {1: {"type": "string"}}},
+                1,
+                None,
+            ),
+            ("dict subclass", DictSubclass({"type": "string"}), "ok", None),
+            ("non-finite float", {"minimum": float("nan")}, 1, None),
+            ("unpaired surrogate", {"description": "\ud800"}, 1, None),
+            ("huge integer", {"const": 10**5000}, 10**5000, None),
+        )
+        original_check = jsonschema.Draft202012Validator.check_schema
+        with (
+            mock.patch.object(
+                jsonschema.Draft202012Validator,
+                "check_schema",
+                side_effect=original_check,
+            ) as check_schema,
+            mock.patch.object(runner, "_check_schema_metadata") as cached_check,
+        ):
+            for label, schema, instance, expected_error in cases:
+                with self.subTest(label=label):
+                    if expected_error is None:
+                        self.assertEqual(runner._schema_errors(instance, schema), [])
+                    else:
+                        with self.assertRaises(runner.ConformanceError) as raised:
+                            runner._schema_errors(instance, schema)
+                        self.assertEqual(raised.exception.code, expected_error)
+        self.assertEqual(check_schema.call_count, len(cases))
+        cached_check.assert_not_called()
+
+    def test_oversized_schema_bypasses_cache_but_validates(self) -> None:
+        import jsonschema
+
+        schema = {"description": "x" * runner.MAX_SCHEMA_CACHE_KEY_BYTES}
+        original_check = jsonschema.Draft202012Validator.check_schema
+        with mock.patch.object(
+            jsonschema.Draft202012Validator,
+            "check_schema",
+            side_effect=original_check,
+        ) as check_schema:
+            self.assertEqual(runner._schema_errors({}, schema), [])
+        check_schema.assert_called_once()
+        self.assertEqual(runner._check_schema_metadata.cache_info().currsize, 0)
+
+    def test_success_cache_is_bounded_and_evicts_oldest_schema(self) -> None:
+        cache_size = runner._check_schema_metadata.cache_parameters()["maxsize"]
+        assert isinstance(cache_size, int)
+        self.assertEqual(cache_size, 16)
+        for index in range(cache_size + 1):
+            self.assertEqual(
+                runner._schema_errors(index, {"const": index}),
+                [],
+            )
+        self.assertEqual(runner._schema_errors(0, {"const": 0}), [])
+        info = runner._check_schema_metadata.cache_info()
+        self.assertEqual(info.currsize, cache_size)
+        self.assertEqual(info.misses, cache_size + 2)
+
+    def test_validator_is_fresh_for_each_schema_error_call(self) -> None:
+        import jsonschema
+
+        original_iter = jsonschema.Draft202012Validator.iter_errors
+        seen_schemas: list[Any] = []
+        seen_validators: list[Any] = []
+
+        def capture_validator_schema(validator: Any, instance: Any):
+            if validator.schema == {"type": "string"}:
+                seen_schemas.append(validator.schema)
+                seen_validators.append(validator)
+            return original_iter(validator, instance)
+
+        with mock.patch.object(
+            jsonschema.Draft202012Validator,
+            "iter_errors",
+            autospec=True,
+            side_effect=capture_validator_schema,
+        ):
+            caller_schema = {"type": "string"}
+            runner._schema_errors("one", caller_schema)
+            runner._schema_errors("two", caller_schema)
+
+        self.assertEqual(len(seen_schemas), 2)
+        self.assertIsNot(seen_schemas[0], caller_schema)
+        self.assertIsNot(seen_schemas[1], caller_schema)
+        self.assertIsNot(seen_schemas[0], seen_schemas[1])
+        self.assertIsNot(seen_validators[0], seen_validators[1])
+
 
 class CorpusTests(unittest.TestCase):
     def test_checked_in_corpus_and_manifest_validate(self) -> None:
@@ -160,8 +367,8 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(summary["conformance_status"], "not-run")
         self.assertEqual(summary["source_input_language_count"], 23)
         self.assertEqual(len(summary["source_input_registry_sha256"]), 64)
-        self.assertEqual(summary["repository_source_boundary_count"], 27)
-        self.assertEqual(summary["repository_source_input_count"], 42)
+        self.assertEqual(summary["repository_source_boundary_count"], 46)
+        self.assertEqual(summary["repository_source_input_count"], 61)
         self.assertEqual(len(summary["repository_source_boundary_sha256"]), 64)
         self.assertEqual(
             summary["domains"],
@@ -445,15 +652,15 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(
             summary,
             {
-                "boundary_count": 27,
-                "input_count": 42,
-                "scope_count": 510,
-                "authorization_count": 531,
+                "boundary_count": 46,
+                "input_count": 61,
+                "scope_count": 546,
+                "authorization_count": 567,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "d556af0abf4f5521ab4c87b8aa636cb00bee15977cc95ce37d948022cc339e8f",
+            "48a83920de70dd095dee776d450cca72c11a930c9390706d671fd3580c8dc041",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -604,123 +811,24 @@ class CorpusTests(unittest.TestCase):
             visicalc_deno,
         )
 
-        def build_roots(root: Path, needle: str | None = None) -> list[str]:
-            roots: set[str] = set()
-            for build_file in root.rglob("BUILD*"):
-                if not build_file.is_file() or build_file.name not in {
-                    "BUILD",
-                    "BUILD_windows",
-                }:
-                    continue
-                if needle is not None and needle not in build_file.read_text(
-                    encoding="utf-8"
-                ):
-                    continue
-                roots.add(build_file.parent.relative_to(runner.REPO_ROOT).as_posix())
-            return sorted(roots, key=lambda path: path.encode("utf-8"))
-
-        haskell_root = runner.REPO_ROOT / "code/packages/haskell"
-        expected_haskell = [
-            root
-            for root in build_roots(haskell_root)
-            if not (runner.REPO_ROOT / root / "cabal.project").exists()
-        ]
-        self.assertEqual(
-            by_id["haskell-workspace-project"]["applies_to"]["exact_roots"],
-            expected_haskell,
-        )
-        self.assertEqual(
-            by_id["lua-workspace-lint-configuration"]["applies_to"]["exact_roots"],
-            build_roots(runner.REPO_ROOT / "code/packages/lua", "luacheck"),
-        )
-        python_workspace = (
-            runner.REPO_ROOT / "code/packages/python/pyproject.toml"
-        ).read_text(encoding="utf-8")
-        member_block = python_workspace.split("[tool.uv.workspace]", 1)[1].split(
-            "[tool.uv.sources]", 1
-        )[0]
-        project_aware_uv = re.compile(
-            r"\buv\s+(?:add|build|export|lock|remove|run|sync|tree|venv)\b",
-            re.IGNORECASE,
-        )
-        expected_python = []
-        for member in re.findall(r'"([^"]+)"', member_block):
-            root = runner.REPO_ROOT / "code/packages/python" / member
-            lines = [
-                line
-                for build_file in root.glob("BUILD*")
-                for line in build_file.read_text(encoding="utf-8").splitlines()
-                if not line.lstrip().startswith("#")
-            ]
-            if any(
-                project_aware_uv.search(line) and "--no-project" not in line.lower()
-                for line in lines
-            ):
-                expected_python.append(root.relative_to(runner.REPO_ROOT).as_posix())
-        expected_python.sort(key=lambda path: path.encode("utf-8"))
-        self.assertEqual(
-            by_id["python-uv-workspace-manifest"]["applies_to"]["exact_roots"],
-            expected_python,
-        )
-        self.assertEqual(
-            by_id["rust-windows-cargo-launcher"]["applies_to"]["exact_roots"],
-            build_roots(runner.REPO_ROOT / "code/packages/rust", "_windows_cargo.sh"),
-        )
-        external_workspace_cargo_roots: set[str] = set()
-        for search_root in (
-            runner.REPO_ROOT / "code/packages",
-            runner.REPO_ROOT / "code/programs",
-        ):
-            for build_file in search_root.rglob("BUILD*"):
-                if not build_file.is_file() or build_file.name not in {
-                    "BUILD",
-                    "BUILD_windows",
-                }:
-                    continue
-                root = build_file.parent.relative_to(runner.REPO_ROOT).as_posix()
-                if root.startswith("code/packages/rust/"):
-                    continue
-                for line in build_file.read_text(encoding="utf-8").splitlines():
-                    if line.lstrip().startswith("#") or not re.search(
-                        r"\bcargo\b", line, re.IGNORECASE
-                    ):
-                        continue
-                    if re.search(r"(?:^|[/\\])rust(?:[/\\]|$)", line, re.IGNORECASE):
-                        external_workspace_cargo_roots.add(root)
-                        break
-        self.assertEqual(
-            by_id["rust-root-workspace-manifest-cross-consumers"]["applies_to"][
-                "exact_roots"
-            ],
-            sorted(
-                external_workspace_cargo_roots, key=lambda path: path.encode("utf-8")
-            ),
-        )
-        expected_typescript = []
-        for root in build_roots(runner.REPO_ROOT / "code/packages/typescript"):
-            tsconfig = runner.REPO_ROOT / root / "tsconfig.json"
-            if tsconfig.is_file() and "../tsconfig.base.json" in tsconfig.read_text(
-                encoding="utf-8"
-            ):
-                expected_typescript.append(root)
-        self.assertEqual(
-            by_id["typescript-workspace-configuration"]["applies_to"]["exact_roots"],
-            expected_typescript,
-        )
-        for language in ("elixir", "go", "rust", "typescript"):
-            boundary_id = f"starlark-{language}-library-rule-consumers"
-            input_path = f"code/packages/starlark/library-rules/{language}_library.star"
-            self.assertEqual(
-                by_id[boundary_id]["applies_to"]["exact_roots"],
-                build_roots(runner.REPO_ROOT / "code/packages", input_path),
-            )
-        self.assertEqual(
-            by_id["starlark-ruby-library-rule-consumer"]["applies_to"]["exact_roots"],
-            build_roots(
-                runner.REPO_ROOT / "code/packages",
-                "code/packages/starlark/library-rules/ruby_library.star",
-            ),
-        )
+        # Every boundary whose roots are *derived* from the repository (every
+        # Rust crate that loads rust_library.star, every TypeScript workspace
+        # root, ...) is recomputed by the same function that `sync-boundary`
+        # uses to rewrite the fixture.  If this fails, a package was added or
+        # removed: run
+        #   python3 code/scripts/build_tool_conformance.py sync-boundary
+        # and commit what it changes.  Do not hand-edit the roots.
+        derived_roots = runner.expected_repository_source_exact_roots()
+        self.assertGreaterEqual(len(derived_roots), 10)
+        for boundary_id, expected_roots in derived_roots.items():
+            with self.subTest(boundary=boundary_id):
+                self.assertEqual(
+                    by_id[boundary_id]["applies_to"]["exact_roots"],
+                    expected_roots,
+                    "repository-source-input-boundary.json is out of sync with "
+                    "the repository; run `python3 "
+                    "code/scripts/build_tool_conformance.py sync-boundary`",
+                )
         grammar_build = (
             runner.REPO_ROOT / "code/packages/typescript/human-language-data/BUILD"
         ).read_text(encoding="utf-8")
@@ -772,6 +880,11 @@ class CorpusTests(unittest.TestCase):
         )
         canonical = runner.load_document(
             FIXTURE_ROOT / "repository-source-input-boundary.json"
+        )
+        # The size limits are exercised relative to the real corpus, so adding
+        # a root never needs a matching bump here.
+        canonical_summary = runner._validate_repository_source_input_boundary(
+            canonical, schema, source_registry
         )
 
         def boundary_by_id(document: dict[str, object], boundary_id: str):
@@ -1061,7 +1174,11 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, expected_code)
 
         with (
-            mock.patch.object(runner, "MAX_REPOSITORY_SOURCE_SCOPES", 487),
+            mock.patch.object(
+                runner,
+                "MAX_REPOSITORY_SOURCE_SCOPES",
+                canonical_summary["scope_count"] - 1,
+            ),
             self.assertRaises(runner.ConformanceError) as raised,
         ):
             runner._validate_repository_source_input_boundary(
@@ -1072,7 +1189,11 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "REPOSITORY_SOURCE_SCOPE_LIMIT")
 
         with (
-            mock.patch.object(runner, "MAX_REPOSITORY_SOURCE_AUTHORIZATIONS", 489),
+            mock.patch.object(
+                runner,
+                "MAX_REPOSITORY_SOURCE_AUTHORIZATIONS",
+                canonical_summary["authorization_count"] - 1,
+            ),
             self.assertRaises(runner.ConformanceError) as raised,
         ):
             runner._validate_repository_source_input_boundary(

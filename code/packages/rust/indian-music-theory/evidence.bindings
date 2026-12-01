@@ -1,0 +1,30 @@
+# Warrant binding manifest (VER04 section 6, VER04j section 4.6) for
+# code/specs/indian-music-theory.warrant.
+#
+# Each Warrant operation binds to a real public export of
+# `indian_music_theory`, mapping every `MusicTheoryError` variant to its
+# corresponding Warrant case via `errors=`.
+#
+# proofs_not_live=frontend-refuses-lib: the Rust-subset WIR front end refuses
+# `src/lib.rs` (inner attribute `#![forbid(unsafe_code)]`, `pub mod` submodules,
+# `f64`/`String`/`Vec`/trait types), so every `steps-bound` obligation is
+# recorded `not-live` (VER04h section 9, check 18).
+package indian_music_theory
+revision 0.1.0
+spec code/specs/indian-music-theory.warrant
+output code/packages/rust/indian-music-theory/tests/generated/warrant_evidence.rs
+seed 0x494e_4430_315f_5631
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct RationalRatio path=indian_music_theory::RationalRatio fields=num:u64,den:u64
+struct MelakartaSwaras path=indian_music_theory::MelakartaSwaras fields=r:u8,g:u8,m:u8,d:u8,n:u8
+struct TihaiPlan path=indian_music_theory::TihaiPlan fields=total_span:u64,cycles_spanned:u64,start_beat:u64
+struct PitchBend14 path=indian_music_theory::PitchBend14 fields=value:u16
+
+op shruti_ratio export=shruti_ratio errors=indian_music_theory::MusicTheoryError/InvalidInput=INVALID_INPUT,Overflow=OVERFLOW,MalformedScale=MALFORMED_SCALE,CapacityExceeded=CAPACITY_EXCEEDED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op melakarta_swaras export=melakarta_swaras errors=indian_music_theory::MusicTheoryError/InvalidInput=INVALID_INPUT,Overflow=OVERFLOW,MalformedScale=MALFORMED_SCALE,CapacityExceeded=CAPACITY_EXCEEDED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op tihai_solve export=tihai_solve errors=indian_music_theory::MusicTheoryError/InvalidInput=INVALID_INPUT,Overflow=OVERFLOW,MalformedScale=MALFORMED_SCALE,CapacityExceeded=CAPACITY_EXCEEDED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op mpe_pitch_bend_14bit export=mpe_pitch_bend_14bit_record errors=indian_music_theory::MusicTheoryError/InvalidInput=INVALID_INPUT,Overflow=OVERFLOW,MalformedScale=MALFORMED_SCALE,CapacityExceeded=CAPACITY_EXCEEDED faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib

@@ -1,0 +1,6 @@
+(test
+ (name test_historical_web_assurance)
+ (libraries
+  alcotest
+  coding_adventures_historical_web
+  coding-adventures-test-bootstrap))

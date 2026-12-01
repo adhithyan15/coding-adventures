@@ -96,7 +96,7 @@ vos-capacity-probe check --full --at-checkout [--shard K/N ...] code/specs/data/
 vos-capacity-probe decision-diff --recorded R.json --rerun J.json [--expect-shards N]
 vos-capacity-probe validate code/specs/data/vos30-capacity-results.json
 vos-capacity-probe table [--check | --write]
-vos-capacity-probe decide
+vos-capacity-probe decide [--replan]
 vos-capacity-probe merge [--add] --base A.json --fresh B.json --experiment E1 [--where field=value] [--ignore-outside] --out C.json
 ```
 
@@ -170,7 +170,8 @@ vos-capacity-probe merge [--add] --base A.json --fresh B.json --experiment E1 [-
   digest, the verdict, the control and the conflict count, prints a non-fatal `stale:` line for
   every recorded tree id (`trees`: the probe and its four solver crates, `git rev-parse
   HEAD:<path>`) that differs from the working tree, and runs a **seeded spot check**: full-tier
-  non-E rows whose knob group the **plan** classes cheap (`cost::CHEAP`; never the recorded times)
+  non-E rows whose knob group the **plan** classes cheap (`cost::CHEAP`; never the recorded times; it is exactly the set `cost::derive_cheap` gives the
+  committed CI recording, groups whose slowest seed is at most 3 s: 122 of 400 groups, 610 of 2,000 rows)
   are drawn in an order seeded by the SHA-256 of the results file's own bytes, each re-run in a
   child process under `run`'s limits and under what is left of a fixed 60 s budget (plus 15 s), until
   the budget is spent; expensive groups are skipped but counted; a child that does not finish is
@@ -215,7 +216,31 @@ vos-capacity-probe merge [--add] --base A.json --fresh B.json --experiment E1 [-
   `table --write`.
 * `table` renders the generated block of VOS30 section 9.8 (maximum over seeds, banner and the six
   validity limits first); `table --check` fails on drift, on a missing block, or on a section 8.5
-  decision that the rows do not give.
+  decision that the rows do not give. `decide --replan` prints section 8.6's re-plan decision (the
+  row, the cut density K, the memory verdict and the conditions); `table --write` also renders those
+  lines into the replan block of section 8.6, and `table --check` compares that block and 8.6's
+  hand-written label (`R3, compiled lane, reduced`, `K = 2`, the memory verdict) with the rows, so
+  a hand-edited label fails.
+
+## Full-verify boundary notes (VOS-028c3e-2)
+
+`check --full` and the joined-file `decision-diff` use the same `results::compare_verify` rule.
+For a row stopped near both its wall and conflict cap, only the cap may be tolerated; identity,
+single-instance structure, and `wall_s` stay checked. A wall stop against `unsat` is tolerated
+only when that `unsat` row is not live under the predicate its decision uses (the 8.6 route
+predicate for B5/D5, otherwise 8.3). A wall stop against `killed` is also tolerated. Each
+tolerated difference appears in a separate `boundary notes` section marked as not a finding.
+
+The more-than-5% ceiling applies to the complete joined verify file only. A shard can print notes
+without failing on their percentage; `decision-diff` and `sign` apply the same joined population
+rule, so a note-only comparison above the ceiling is still refused. The comparison never changes
+`decision_differences`, and the spot-check comparison remains the plain deterministic rerun rule.
+
+The amended rule is enabled only for an unmerged record produced by exactly version `0.3.0`; an
+unrecognized producer version requires a wholesale re-record. The superseded run `45486250172` is
+permanently ineligible, including when its run id has leading zeroes. `check --full`,
+`decision-diff`, and `sign` apply this eligibility check to the recording side before verification.
+Plain `check` and spot checks retain their existing comparison behavior for historical files.
 
 ## Where it fits
 

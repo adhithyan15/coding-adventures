@@ -249,6 +249,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "adl-prelude"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "lean-kernel",
+ "pif-check",
+ "pif-writer",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3389,6 +3399,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding-adventures-heap"
+version = "0.1.0"
+
+[[package]]
 name = "coding-adventures-html-lexer"
 version = "0.1.0"
 dependencies = [
@@ -4818,6 +4832,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_historical_web"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "serde_json",
+]
+
+[[package]]
 name = "coding_adventures_hkdf"
 version = "0.1.0"
 dependencies = [
@@ -4845,16 +4867,6 @@ dependencies = [
 [[package]]
 name = "coding_adventures_md5"
 version = "0.1.0"
-
-[[package]]
-name = "coding_adventures_microbenchmark"
-version = "0.1.0"
-dependencies = [
- "coding_adventures_rank_statistics",
- "coding_adventures_test_bootstrap",
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "coding_adventures_music_analysis"
@@ -4977,13 +4989,10 @@ name = "coding_adventures_pif_grammar"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "lean-kernel",
  "lexer",
  "parser",
 ]
-
-[[package]]
-name = "coding_adventures_rank_statistics"
-version = "0.1.0"
 
 [[package]]
 name = "coding_adventures_scrypt"
@@ -6096,6 +6105,23 @@ dependencies = [
  "numeric-tower",
  "r-vector",
  "wall-clock",
+]
+
+[[package]]
+name = "daw-envelope-lfo"
+version = "0.1.0"
+
+[[package]]
+name = "daw-time-fx"
+version = "0.1.0"
+
+[[package]]
+name = "daw-timeline"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -7558,10 +7584,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "heap"
-version = "0.1.0"
-
-[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7590,6 +7612,14 @@ dependencies = [
  "libc",
  "pkg-config",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "historical-web-twig"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "twig-vm",
 ]
 
 [[package]]
@@ -7839,7 +7869,7 @@ dependencies = [
 name = "huffman-tree"
 version = "0.1.0"
 dependencies = [
- "heap",
+ "coding-adventures-heap",
 ]
 
 [[package]]
@@ -8391,9 +8421,9 @@ dependencies = [
 name = "in-memory-data-store-engine"
 version = "0.1.0"
 dependencies = [
+ "coding-adventures-heap",
  "hash-map",
  "hash-set",
- "heap",
  "hyperloglog",
  "in-memory-data-store-protocol",
  "skip-list",
@@ -8412,6 +8442,19 @@ dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
 ]
+
+[[package]]
+name = "indian-music-theory"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "indian-percussion"
+version = "0.1.0"
 
 [[package]]
 name = "inout"
@@ -9971,6 +10014,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-core"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11462,6 +11512,17 @@ name = "pic16f84a-simulator"
 version = "0.1.0"
 
 [[package]]
+name = "pif-check"
+version = "0.1.0"
+dependencies = [
+ "bignum-core",
+ "coding_adventures_sha256",
+ "lean-kernel",
+ "pif-prelude",
+ "pif-writer",
+]
+
+[[package]]
 name = "pif-prelude"
 version = "0.1.0"
 dependencies = [
@@ -12102,7 +12163,10 @@ version = "0.1.0"
 name = "riscv-simulator"
 version = "0.1.0"
 dependencies = [
+ "core",
+ "cpu-pipeline",
  "cpu-simulator",
+ "serde_json",
 ]
 
 [[package]]
@@ -12735,6 +12799,18 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-nes-ppu"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "palette-indexed",
+ "pixel-container",
 ]
 
 [[package]]
@@ -14530,6 +14606,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-physical-granular"
+version = "0.1.0"
+
+[[package]]
+name = "synth-subtractive"
+version = "0.1.0"
+
+[[package]]
 name = "synthesis"
 version = "0.1.0"
 dependencies = [
@@ -14834,6 +14918,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "tls-limb-arithmetic"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "serde_json",
+]
+
+[[package]]
+name = "tls-p256-field"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "serde_json",
+ "tls-limb-arithmetic",
+]
+
+[[package]]
 name = "tls-platform"
 version = "0.1.0"
 dependencies = [
@@ -15032,6 +15136,7 @@ name = "tls13-hkdf-label"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_hkdf",
+ "serde_json",
 ]
 
 [[package]]
@@ -15988,6 +16093,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
+name = "unix-history-simulator"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16301,6 +16413,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-pool-contract"
+version = "0.1.0"
+
+[[package]]
 name = "vos-probe-ready"
 version = "0.1.0"
 dependencies = [
@@ -16349,6 +16465,10 @@ dependencies = [
  "lexer",
  "parser",
 ]
+
+[[package]]
+name = "vos-thread-contract"
+version = "0.1.0"
 
 [[package]]
 name = "wall-clock"
@@ -16806,6 +16926,18 @@ name = "window-c"
 version = "0.1.0"
 dependencies = [
  "window-appkit",
+ "window-core",
+]
+
+[[package]]
+name = "window-cadence-input"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
  "window-core",
 ]
 

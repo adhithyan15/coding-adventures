@@ -1280,6 +1280,9 @@ pub fn cmd_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         .copied()
         .ok_or_else(|| Failure::Usage("check needs a results file".into()))?;
     let res = Results::from_canonical_text(&read(Path::new(path))?).map_err(Failure::Usage)?;
+    if full {
+        results::amended_verify_recording_eligibility(&res).map_err(Failure::Usage)?;
+    }
     let w = |e: std::io::Error| Failure::Usage(e.to_string());
     let guards = results::check_guards(&res);
     if !guards.is_empty() {
@@ -1350,6 +1353,7 @@ pub fn cmd_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
             bad.extend(full_refusals(&res, &current));
         }
     }
+    let mut boundary_notes = Vec::new();
     let tail = if !bad.is_empty() {
         // Nothing is re-run: the file is already refused.
         String::new()
@@ -1370,6 +1374,13 @@ pub fn cmd_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
             spot::full_rerun_collect_in(&res, &exe, jobs(args), &progress, only.as_ref());
         bad.extend(full_bad);
         rerun_rows.extend(full_rows);
+        for rec in &res.rows {
+            if let Some(now) = rerun_rows.get(&results::row_text_id(rec)) {
+                boundary_notes.extend(results::compare_verify(rec, now).boundary_notes);
+            }
+        }
+        boundary_notes.sort();
+        boundary_notes.dedup();
         // Post-condition: the rows re-run are exactly the shard's rows that the file holds.  A
         // slice row that silently was not re-run would be a hole in the verification.
         if let Some(ids) = &only {
@@ -1485,6 +1496,16 @@ pub fn cmd_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
             res.rows.len()
         )
     };
+    if full {
+        let _ = writeln!(
+            out,
+            "check: boundary notes ({}; not findings):",
+            boundary_notes.len()
+        );
+        for note in &boundary_notes {
+            let _ = writeln!(out, "check:   boundary: {note}");
+        }
+    }
     for b in &bad {
         let _ = writeln!(err, "check: {b}");
     }
@@ -1517,12 +1538,23 @@ pub struct RerunComparison {
     pub row_diffs: Vec<String>,
     /// [`results::decision_differences`] lines: the decision, the re-plan decision and K.
     pub decision_diffs: Vec<String>,
+    /// Tolerated boundary differences, separated from findings.
+    pub boundary_notes: Vec<String>,
+    /// The joined-file-only ceiling from VOS30 9.12.1, item 6.
+    pub boundary_ceiling: Option<String>,
 }
 
 impl RerunComparison {
     /// No row and no decision difference: the recorded rows reproduce.
     pub fn is_clean(&self) -> bool {
-        self.row_diffs.is_empty() && self.decision_diffs.is_empty()
+        self.finding_count() == 0
+    }
+
+    /// Number of findings in the joined comparison, including its aggregate ceiling finding.
+    pub fn finding_count(&self) -> usize {
+        self.row_diffs.len()
+            + self.decision_diffs.len()
+            + usize::from(self.boundary_ceiling.is_some())
     }
 }
 
@@ -1562,6 +1594,8 @@ pub fn compare_rerun(
 ) -> Result<RerunComparison, String> {
     let (rc, rr) = (l.recorded, l.rerun);
     let refuse = |m: String| -> Result<RerunComparison, String> { Err(m) };
+    results::amended_verify_recording_eligibility(recorded)
+        .map_err(|m| format!("{rc} is not eligible for amended verification: {m}"))?;
     match &rerun.meta.recording {
         Some(rec) if rec.mode == "verify" && rec.shard.is_none() && rec.shards.is_some() => {
             if let (Some(want), Some(got)) = (expect_shards, rec.shards) {
@@ -1675,9 +1709,20 @@ pub fn compare_rerun(
     let mut again: Vec<Row> = Vec::new();
     for rec in &recorded.rows {
         if let Some(now) = by_id.get(&results::identity_of(rec)) {
-            out.row_diffs.extend(results::compare_verify(rec, now));
+            let compared = results::compare_verify(rec, now);
+            out.row_diffs.extend(compared.differences);
+            out.boundary_notes.extend(compared.boundary_notes);
             again.push((*now).clone());
         }
+    }
+    out.boundary_notes.sort();
+    out.boundary_notes.dedup();
+    if results::boundary_note_ceiling_exceeded(out.boundary_notes.len(), recorded.rows.len()) {
+        out.boundary_ceiling = Some(format!(
+            "boundary notes exceed 5%: {} of {} joined rows carry a boundary note",
+            out.boundary_notes.len(),
+            recorded.rows.len()
+        ));
     }
     out.decision_diffs = results::decision_differences(&recorded.rows, &again);
     Ok(out)
@@ -1748,6 +1793,19 @@ pub fn cmd_decision_diff(
             let _ = writeln!(err, "decision-diff:   row: {d}");
         }
     }
+    if !found.boundary_notes.is_empty() {
+        let _ = writeln!(
+            err,
+            "decision-diff: boundary notes ({}; not findings):",
+            found.boundary_notes.len()
+        );
+        for note in &found.boundary_notes {
+            let _ = writeln!(err, "decision-diff:   boundary: {note}");
+        }
+    }
+    if let Some(finding) = &found.boundary_ceiling {
+        let _ = writeln!(err, "decision-diff: boundary finding (1): {finding}");
+    }
     if !diffs.is_empty() {
         let _ = writeln!(
             err,
@@ -1767,7 +1825,7 @@ pub fn cmd_decision_diff(
         )
         .map_err(|e| Failure::Usage(e.to_string()))
     } else {
-        Err(Failure::Violations(row_diffs.len() + diffs.len()))
+        Err(Failure::Violations(found.finding_count()))
     }
 }
 
@@ -1874,8 +1932,17 @@ pub fn cmd_table(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     refuse_unrenderable(&res)?;
     let block = table::render_block(&res);
     if has(args, "--write") {
-        let new = table::splice(&spec, &block)
+        let mut new = table::splice(&spec, &block)
             .ok_or_else(|| Failure::Usage("the spec has no marker pair to write between".into()))?;
+        // The re-plan block of 8.6 (VOS-D142) is written in the same pass when the spec has its
+        // marker pair; a broken pair is a usage error, not a silent skip.
+        if table::extract_replan_block(&new)
+            .map_err(Failure::Usage)?
+            .is_some()
+        {
+            new = table::splice_replan(&new, &table::render_replan_block(&res))
+                .ok_or_else(|| Failure::Usage("the spec has no replan marker pair".into()))?;
+        }
         write_atomic(&sp, &new)?;
     } else {
         write!(out, "{block}").map_err(|e| Failure::Usage(e.to_string()))?;
@@ -1883,12 +1950,19 @@ pub fn cmd_table(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     Ok(())
 }
 
-/// `decide`.
+/// `decide`; `decide --replan` prints section 8.6's decision instead (VOS-D142): the row, K, the
+/// memory verdict and the conditions, the lines `table --write` renders into the replan block.
 pub fn cmd_decide(args: &[String], out: &mut dyn Write) -> Result<(), Failure> {
     let (rp, _) = paths(args);
     let res = Results::from_canonical_text(&read(&rp)?).map_err(Failure::Usage)?;
-    let d = decide(&res.rows);
     let w = |e: std::io::Error| Failure::Usage(e.to_string());
+    if has(args, "--replan") {
+        for l in table::replan_lines(&results::decide_replan(&res.rows)) {
+            writeln!(out, "{l}").map_err(w)?;
+        }
+        return Ok(());
+    }
+    let d = decide(&res.rows);
     writeln!(out, "row {}: {}", d.row, d.title).map_err(w)?;
     for b in &d.because {
         writeln!(out, "  {b}").map_err(w)?;

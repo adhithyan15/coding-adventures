@@ -538,7 +538,39 @@ elaborator, compiler and every lifter.
 | Realization | data only, in the binding schema (4.8) |
 
 Diagnostic codes for the new checks (totality, measure type, realization shape, tier
-refusal) are allocated by ADL-001 in the existing registry.
+refusal) are allocated by ADL-001 in the existing registry. **ADL-001a allocated** (VER04i
+registry, `W0801` to `W0807`; implemented in `rust/warrant-grammar`):
+
+| Code | Stage | Meaning |
+|---|---|---|
+| `W0801` | parsing | Bad `profile` clause: a name other than `algorithm`, a missing name, a second clause, or a profile on a v0 document (a profile **requires `v1`**; `pure` is the absence of a clause, never spelled) |
+| `W0802` | parsing | `measure` in an algorithm-profile document (the `rec ... measure` form and the word anywhere). Admitted by ADL-001b |
+| `W0803` | parsing | Unbounded loop or recursion: `rec`, `while`, `loop`, `for`, `until`, `repeat`, `goto`. `fold` over `range` is not refused |
+| `W0804` | parsing, checking | `F32` or `F64` (4.5) |
+| `W0805` | parsing, checking | Effects and state (4.5): `inout`, `fresh`, `vectors`, `ensures`, `driver`, `mut`, `mutable`, `state`, `effect`, `io` |
+| `W0806` | binding | Invalid `realizes`: unknown embedding, missing model function or module, a model module not in `profile algorithm`, arity or type mismatch, `realizes` without `embedding` (or the reverse), `panic` without `realizes` |
+| `W0807` | binding | Invalid `panic` template: empty, wildcard (`*`, `?`, or only format holes), duplicate, more than 16, or compiler-generated (`attempt to`, `unwrap()`, `index out of bounds`, ...) |
+
+**Panic templates (2026-11-24 security review of ADL-001a).** A template must begin with a
+literal **anchor of at least 8 ASCII alphanumeric characters** counted before its first `{}`
+hole (spaces and punctuation may sit between them; no leading hole; holes after the anchor are
+allowed), so `a must be 0 or 1, got {}` passes and `{}: {}`, `a{}`, `{} !` fail: a near-wildcard
+would otherwise match `index out of bounds: the len is 3 but the index is 5` (R5). Only
+printable ASCII (0x20 to 0x7E) is allowed, which refuses NBSP, zero-width, bidi and U+2028/2029
+characters. The compiler-generated denylist is matched after collapsing whitespace, and again
+with the holes removed, and covers the Rust, Go, Java, Python and JS/TS wordings. It is a
+backstop: the long-term check is the lifter confirming each template against a literal panic
+message in the lane source (ADL-032, ADL-033). `ModelModule` is built only from a parsed file
+(its profile is read from the file) and duplicate model module names are `W0806`; the profile
+words are also reserved in the module name.
+
+Inside the profile the refused words are reserved wherever they appear (a model named
+`state` is refused), the first one in source order wins, and a document without the
+clause never sees them. **Binding syntax (ADL-001a):** in `evidence.bindings`, `op NAME ...
+realizes=MODULE.MODEL embedding=int-by-value|bytes-identity` and one `panic OP TEMPLATE`
+line per message (the template is the rest of the line, because it contains spaces);
+`Option`, `Result`, `List` and tuples embed componentwise around the leaf embedding.
+Nothing consumes a realization yet.
 
 ---
 
@@ -573,8 +605,10 @@ declaration-identical to Lean's `Init` is `Pif.*`, `Adl.*` or the module's own, 
 lives in **exactly one** place. A **claim id** matches VER32 G3's charset
 `[A-Za-z0-9_.-]{1,128}`: `<module>.claim.<name>` (finding 18). **Generated goals live under a reserved segment**,
 `<module>.gen.<name>.total`, `<module>.gen.<name>.witness.<n>`, `<module>.gen.<name>.beq_spec`
-and so on, and **`claim` and `gen` are reserved** (a module, type or claim named either is a
-diagnostic), so a user name cannot collide with a generated id. The totality rule compares the
+and so on, and **`claim`, `gen` and `contract` are reserved** (a module, type or claim named
+any of them is a diagnostic), so a user name cannot collide with a generated id. `contract`
+is the segment of the exact-rejection goals `<module>.contract.<f>.<n>` (5.10); it joins the
+reserved set for the same reason `gen` is in it (the redesign recorded in 15). The totality rule compares the
 **regenerated goal digest**, not the id.
 
 ### 5.2 The ADL prelude, as append-only layers
@@ -585,23 +619,136 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 
 | Layer | Contents | Needed by |
 |---|---|---|
-| L1 `adl.core` | `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}` and `add`, ..., `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, generic `beq` combinators | every model |
-| L2 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
-| L3 `adl.fixed` (K1) | native fixed-width words (no `Init`), `Vec`, bytes | K1 models |
+| L1 `adl.core` | Intended helpers: `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, and generic `beq` combinators. The finite B8 companion below adopts six helper groups as one inventory; its materialization remains separately gated. Other listed helpers remain pending. | every model |
+| L2 `adl.int-additive` | signed natural difference, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, and their constructor equations (5.4) | models using Int/Nat `+`, `-`, or unary `-` |
+| L3 `adl.int-multiplicative` | `Adl.Nat.mul`, `Adl.Int.mul`, and their constructor equations (5.4) | models using Int/Nat `*` |
+| L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
+| L5 `adl.fixed` (K1) | native fixed-width words (no `Init`), `Vec`, bytes | K1 models |
+
+**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned initial
+physical prefix is `[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
+`adl-int-additive.pif` importing those four exact files, then one
+`adl-int-multiplicative.pif` importing those five exact files. The former contains signed natural
+difference, negation, addition and subtraction; the latter contains natural and signed
+multiplication. Preserve each exact predecessor file byte-for-byte. This specifies two append-only
+files, not one permanent file per helper; generated outputs, role pins and signatures are not
+supplied by this specification change. The earlier `.4a` implementation and its files are not on
+current `main`, and no unsigned proof file is a base prerequisite. Publication timing and the
+complete-prefix delivery path are governed by [VER33s](VER33s-adl-complete-prefix-delivery.md);
+that path changes no math, ABI, proof or authority requirement.
+
+**Reviewed helper member contracts.** The following exact ABIs and immediate equations are the
+reviewed member specifications used by the finite B8 inventory below. They do not by themselves
+authorize a combined artifact.
+
+- `Adl.Option.isSome.{u}` has implicit `{alpha : Sort (succ u)}` followed by explicit
+  `(o : Option.{u} alpha)`, and returns `Bool`. Raw PIF applications supply `alpha` as the first
+  term argument. Its body is `Option.rec` with levels `[result = 1, payload = u]` and arguments
+  `alpha`, `fun _ => Bool`, `false`, `(fun (_ : alpha) => true)`, and `o`, in that order. Its
+  complete type is `Π {alpha : Sort (succ u)}, Π (o : Option.{u} alpha), Bool`. Its exact two
+  universal `Eq.{1} Bool` equations, in order, are `Adl.Option.isSome_none`, for every implicit
+  `alpha`, `@isSome.{u} alpha (@Option.none.{u} alpha) = false`; and `Adl.Option.isSome_some`,
+  for every implicit `alpha` and explicit `x : alpha`,
+  `@isSome.{u} alpha (@Option.some.{u} alpha x) = true`. The implicit `alpha` and explicit
+  `o`/`x` wire binder flags are part of the ABI.
+- `Adl.Bool.beq (a : Bool) (b : Bool) : Bool` has two explicit default binders in that order
+  and no universe parameters. Its body is
+  `Bool.rec.{1} (fun (_ : Bool) => Bool) (Pif.not b) b a`, with the `false` branch first. Its
+  exact two universal `Eq.{1} Bool` equations, in order, are
+  `Adl.Bool.beq_false_left : beq Bool.false b = Pif.not b` and
+  `Adl.Bool.beq_true_left : beq Bool.true b = b`, each with one explicit default `b : Bool`
+  binder and no universe parameters.
+
+#### ADL-004a.7g — adopted finite B8 core-support companion
+
+By this separate two-document inventory adoption amendment, adopt exactly one proposed
+`adl-core-support.pif` as the eighth physical file, appended after
+`[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif, adl-int-additive.pif,
+adl-int-multiplicative.pif, adl-order.pif]` and before the still-unpublished L4 list and L5
+fixed families. The companion imports those seven predecessor digests in order, and preserves
+their bytes. This is one finite companion, not a standing one-file-per-helper policy. The
+standalone manifest and combined acceptance are specified in
+[VER33i](VER33i-adl-004a-7g-core-support-manifest.md).
+
+The adopted inventory is exactly six interleaved groups, each definition immediately followed
+by its universal immediate equations, for 21 declarations total:
+
+1. `Adl.Option.isSome` (**Definition**); `Adl.Option.isSome_none` and
+   `Adl.Option.isSome_some` (**Theorems**).
+2. `Adl.Bool.beq` (**Definition**); `Adl.Bool.beq_false_left` and
+   `Adl.Bool.beq_true_left` (**Theorems**).
+3. `Adl.foldRange` (**Definition**); `Adl.foldRange_zero` and
+   `Adl.foldRange_succ` (**Theorems**).
+4. `Adl.Option.beqBy` (**Definition**); `Adl.Option.beqBy_none_none`,
+   `Adl.Option.beqBy_none_some`, `Adl.Option.beqBy_some_none`, and
+   `Adl.Option.beqBy_some_some` (**Theorems**).
+5. `Adl.Result.beqBy` (**Definition**); `Adl.Result.beqBy_ok_ok`,
+   `Adl.Result.beqBy_ok_err`, `Adl.Result.beqBy_err_ok`, and
+   `Adl.Result.beqBy_err_err` (**Theorems**).
+6. `Adl.Prod.beqBy` (**Definition**); `Adl.Prod.beqBy_mk_mk` (**Theorem**).
+
+Each group's ABI, body, theorem telescopes, universe levels, and raw binder visibility remain
+exactly those in its reviewed member specification: Option `isSome` (`530c13486b9dab6c29a7bd3eaf01a56f1ed7f318`);
+Bool `beq` (`1eb7b6a4b88f765d56cead0efe12346fd86f8eb9`, with comparator-selection clarification
+`15d667f10a71e6ff141cc0fdfff625ee8e03233c`); `foldRange`
+(`276f77389ab3478d78b652f0ce71a64b23c93c63`); Option `beqBy`
+(`9b2bc98f8acd59d10117da2b181c5c0b94803469`); Result `beqBy`
+(`4957cf0b19898a5802ca0148c5c01efbdb214ece`); and Prod `beqBy`
+(`84d64b4d731ce766173f199e0cba841541558223`). These revisions are the member contracts, not
+permission to alter their terms for the combined file. The corresponding normative adoption appears in the prose subsection
+[ADL-004a.7g of the authoritative backlog](VER-BACKLOG.d/warrant-adl.md#adl-004a7g-finite-b8-inventory-adoption).
+
+This spec-only adoption changes no fixture, generator, CLI, API, route, pin, allow-list entry,
+Claim, signature, or signed base, and asserts no current-main B8 file or validated prefix. Do not
+begin B8 generator, API, or CLI implementation until all three prerequisites in VER33i §5 are
+met: all six member leaves and their required tests are separately approved, the standalone
+manifest is approved, and this dual-document inventory adoption has passed review. After those
+prerequisites, local candidate generation and staging needed for the VER33i §4 checks is
+permitted. Source publication requires the exact B7 parents on main and fresh prefix checks; the
+B8 file must not be published, admitted, pinned, or released as an accepted prelude until the
+complete VER33i §4 acceptance passes as one unit. None of the immediate equations proves
+Bool/container reflection, source/evaluator equivalence, G4, ADL-003a or ADL-004a completion, or
+ADL-008a completion.
+
+The operational publication and review sequence for this already-adopted finite inventory is
+specified in [VER33u](VER33u-adl-core-support-publication.md); it adds no adoption authority or
+stage-specific `main` prerequisite.
+
+**Candidate initial L1 sequence.** Reviewed local candidate bytes define the incomplete
+initial L1 sequence as `[adl-core.pif, adl-nat.pif, adl-int.pif]`, in that order after the PIF
+prelude. The local B3 candidates for `adl-core.pif` and `adl-nat.pif` are prerequisites for the
+candidate Int file, but none of these candidate files is added to or admitted by this
+documentation change; they are absent from current `main`. The candidate Int imports the PIF
+prelude, `adl-core.pif`, and `adl-nat.pif` digests, in order. Each later admitted physical file
+would consume one of VER32 3.7's 65 chain slots and require its own `role=adl` digest allow-list
+entry and rules pin. This spec supplies no such entry, pin, or signature. A sign-off authenticates
+only the exact prefix it names; an additional file does not extend an existing sign-off. This is
+a finite initial sequence, not a standing one-file-per-layer or one-helper-per-file policy.
 
 **Ordering rule (finding R2).** VER32 E2 makes a file's `import`s the digests of **everything
-before it**, so a layer used under two different prefixes is **two files with two
-signatures**. Therefore the layers form **one global append-only sequence L1..Ln**; **a model's
-chain is always a *prefix* L1..Lk, never a subset**; and a new layer or helper goes **at the
-end** (a new layer file, never an edit; an edit re-signs everything after it). A model that
-needs only `adl.core` has the prefix `[L1]` and **does not change digest when later layers are
-appended**. **Costs, stated plainly:** one chain entry and one allow-list entry per layer in
-the prefix, at most the 65-file chain of VER32 3.7; and a **model file imported under a longer
-prefix is a new file with a new digest and a new signature**. The gates' model under `[L1]` and
-the same text under `[L1, L2]` (for the adders, which need lists) are **different files**.
-Cross-module models (the adders calling gate models) place the called module after the shared
-prefix, so editing the gates' model re-signs the adders' base chain; the sign-off records the
-base chain per claim (VER32 E1), so the re-sign is per claim set, not repository-wide.
+before it**, so a layer used under two different prefixes is **two files with two signatures**.
+The layers form **one global append-only sequence L1..Ln**; a model's chain is always a prefix,
+never a subset; and new files append at the global tail, never before an existing layer. A model
+that needs only `adl.core` has prefix `[L1]` and does not change digest when later layers are
+appended. **Costs, stated plainly:** one chain entry and allow-list entry per physical file in
+the prefix, at most the 65-file chain of VER32 3.7; and a model imported under a longer prefix
+is a new file with a new digest and signature. Models for different prefixes are therefore
+different files. Cross-module models (the adders calling gate models) place the called module
+after the shared prefix, so editing the gates' model re-signs the adders' base chain; the
+sign-off records the base chain per claim (VER32 E1), so the re-sign is per claim set, not
+repository-wide.
+
+`Adl.Nat.beq`'s definitional constructor equations belong to the candidate layer specification.
+The universal reflection theorem `Adl.Nat.beq_spec` is explicitly deferred to ADL-004a.3; the
+constructor equations do not discharge that blocker. In the reviewed local Int candidate,
+`Adl.Int.beq : Int → Int → Bool` uses nested `Int.rec.{1}`: the `ofNat`/`ofNat` and
+`negSucc`/`negSucc` rows delegate to `Adl.Nat.beq`, and the mixed-constructor rows return
+`Bool.false`. It carries four universal Nat-argument constructor equations as checked `Eq Bool`
+theorems. The producer/source and PIF bytes remain local; the definition depends only on
+signed-base declarations and imports no proof-side theorem. The bounded producer/publication
+split is specified in [VER33p](VER33p-adl-int-beq-publication.md). The universal
+`Adl.Int.beq_spec` reflection theorem is a separate proof-side item (ADL-004a.4b), after `.4a`
+and `.3b.2`; neither `.4a` nor these equations discharge G4.
 
 **Proof libraries are not layers.** The prefix rule governs only the signed base. A proof
 library (VER34) is on the proof side and is added to, or changed, without touching any
@@ -635,13 +782,107 @@ the kernel, not only by review.
 | `not a`, `a and b`, `a or b`, `a => b` | `Pif.not`, `Pif.and`, `Pif.or` (defined by `Bool.rec`, hence lazy); `a => b` is `Pif.or (Pif.not a) b` |
 | `match e with ...` | the type's recursor with a non-dependent motive, **after pattern compilation** (below) |
 | call `g(a, b)` | `g ⟦a⟧ ⟦b⟧` |
-| `a == b` | `Adl.beq_T ⟦a⟧ ⟦b⟧` where a top-level claim `==` is stated as `Eq T` (5.10); the elaborator **derives** `beq_T` per declared type |
+| `a == b` | If this is the whole top-level claim conclusion, state `Eq T` (5.10), including when `T` is `Bool` or `Pif.Result`. Otherwise choose the comparator from the operands' common type: `Adl.Bool.beq` for Bool, `Adl.Nat.beq` for Nat, `Adl.Int.beq` for Int after any required Nat-to-Int widening, and the derived comparator for another supported type |
+| `a != b` | `Pif.not` applied to the same comparator selected from the operands' common type: `Adl.Bool.beq`, `Adl.Nat.beq`, or `Adl.Int.beq` (after any required Nat-to-Int widening), or the derived comparator for another supported type. This is a Bool-valued expression, not a top-level disequality obligation |
 | `a < b`, `<=`, `>`, `>=`, `==` on `Int` | **`Adl.Int.lt`, `Adl.Int.le`, `Adl.Int.beq`** (there is no `Int.ble` or `Int.blt` in the prelude). `a > b` is `Adl.Int.lt ⟦b⟧ ⟦a⟧` and `a >= b` is `Adl.Int.le ⟦b⟧ ⟦a⟧` (the arguments are swapped, no extra constant) |
 | `a < b`, `<=`, `==` on `Nat` | **`Adl.Nat.blt`, `Adl.Nat.ble`, `Adl.Nat.beq`**, with `>` and `>=` by swapping, as for `Int` |
+| unary `-a` for `Int` or `Nat` | `Adl.Int.neg ι(a)`; result type `Int` |
+| `a + b`, `a - b`, `a * b` for `Int` and/or `Nat` operands | `Adl.Int.add ι(a) ι(b)`, `Adl.Int.sub ι(a) ι(b)`, `Adl.Int.mul ι(a) ι(b)` respectively; each result type is `Int` |
 | `len`, `at`, `concat`, `div`, `fixed<N>` | the prelude function of the same name |
-| `fold(range(n), init, f)` | `Adl.foldRange ⟦n⟧ ⟦init⟧ ⟦f⟧`; `foldRange 0 a f = a`, `foldRange (k+1) a f = f (foldRange k a f) k` (the order of VER04k 2.7) |
+| `fold(range(n), init, f)` | `Adl.foldRange count ⟦init⟧ ⟦f⟧`, where `count = ⟦n⟧` for source type `Nat`, and for source type `Int`, `count = Int.rec.{1} (fun _ : Int => Nat) (fun k : Nat => k) (fun _ : Nat => Nat.zero) ⟦n⟧`; `foldRange 0 a f = a`, `foldRange (Nat.succ k) a f = f (foldRange k a f) k` (VER04k 2.7) |
 | `forall x: T \| p. q` (claims) | `∀ x : ⟦T⟧, Eq Bool ⟦p⟧ true → Eq Bool ⟦q⟧ true` |
 | `exists x: T \| p. q` (claims) | `Exists (fun x => And (Eq Bool ⟦p⟧ true) (Eq Bool ⟦q⟧ true))` |
+
+#### ADL-004a.7c — `foldRange` member contract
+
+The reviewed `Adl.foldRange` ABI is
+`Adl.foldRange.{u} {alpha : Type u} (n : Nat) (init : alpha)
+(step : alpha → Nat → alpha) : alpha`, with the first carrier binder `{alpha : Type u}`
+`Implicit`, followed by explicit/default `n`, `init`, and `step` binders, and result `alpha`. The
+carrier binder is `Implicit` in the helper telescope, its corresponding lambda/type builders,
+the equation telescopes, and their proof lambdas; ordinary data and callback binders are
+`Default`. Do not describe the carrier flag as "implicit default." Its body is
+`Nat.rec.{succ u}` with motive `fun _ : Nat => alpha`, base `init`, successor minor
+`fun k acc => step acc k`, and major `n`, in that order. It has exactly two immediate equations:
+`Adl.foldRange_zero` and `Adl.foldRange_succ`, with exact universal types:
+
+```text
+Adl.foldRange_zero.{u} {A : Type u}
+    (init : A) (step : A → Nat → A) :
+    Eq.{succ u} A (Adl.foldRange.{u} A Nat.zero init step) init
+Adl.foldRange_succ.{u} {A : Type u}
+    (k : Nat) (init : A) (step : A → Nat → A) :
+    Eq.{succ u} A
+      (Adl.foldRange.{u} A (Nat.succ k) init step)
+      (step (Adl.foldRange.{u} A k init step) k)
+```
+
+Here `{A : Type u}` has `Implicit` binder info and all subsequent data binders have `Default`
+binder info. The raw helper applications therefore supply `A` first; the successor theorem
+arguments are ordered `k`, `init`, `step`. The callback receives the accumulated value first and
+the zero-based index second.
+
+For a future WX-D2 `fold(range(n), init, step)`, the fold count and callback index have type
+`Nat`. A signed `Int` bound lowers inline to
+`Int.rec.{1} (fun _ : Int => Nat) (fun k : Nat => k) (fun _ : Nat => Nat.zero) n` before
+calling `Adl.foldRange`; its negative-constructor branch is `Nat.zero`, matching `range(n)` for
+nonpositive bounds. An already-`Nat` count passes through unchanged. Do not add a named clamp
+helper. This is a future lowering rule only: WX-D2 remains refused with W0202 until its separate
+implementation is reviewed.
+
+The complete Nat and Int comparison helper inventory, local preparation, independent checks, and
+later single-file publication contract are specified in
+[VER33t §1–7](VER33t-adl-order-publication.md). That contract adds only the finite comparison
+definitions and their immediate equations; it does not establish order laws, G4, or release
+evidence.
+
+For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
+when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
+when both source operands are `Nat`. Thus unary negation, addition, subtraction and multiplication
+all return `Int` for both `Int` and `Nat` source operands, as required by VER04/VER04d. The mapping
+applies unchanged to the full-Int `ref_not`, `ref_and`, `ref_or` and `ref_xor` specifications in
+the ADL-002 gate model; it does not specialize those oracles to bits. It does not add fixed-width
+arithmetic or a K0 fallback.
+
+The following universally quantified constructor equations are the immediate specifications for
+the planned arithmetic helpers. Write `P n = Int.ofNat n`, `N n = Int.negSucc n`, `S n = Nat.succ
+n`, and `A m n = Pif.Nat.add m n`. The pinned `Pif.Nat.add` recurses on its second operand and
+satisfies `A m 0 = m` and `A m (S n) = S (A m n)`. Define
+`D = Adl.Int.subNatNat : Nat → Nat → Int` and `M = Adl.Nat.mul : Nat → Nat → Nat` by:
+
+```text
+D 0 0 = P 0
+D 0 (S n) = N n
+D (S m) 0 = P (S m)
+D (S m) (S n) = D m n
+
+Adl.Int.neg (P 0) = P 0
+Adl.Int.neg (P (S n)) = N n
+Adl.Int.neg (N n) = P (S n)
+
+Adl.Int.add (P m) (P n) = P (A m n)
+Adl.Int.add (P m) (N n) = D m (S n)
+Adl.Int.add (N m) (P n) = D n (S m)
+Adl.Int.add (N m) (N n) = N (S (A m n))
+Adl.Int.sub x y = Adl.Int.add x (Adl.Int.neg y)
+
+M m 0 = 0
+M m (S n) = A (M m n) m
+Adl.Int.mul (P m) (P n) = P (M m n)
+Adl.Int.mul (P m) (N n) = Adl.Int.neg (P (M m (S n)))
+Adl.Int.mul (N m) (P n) = Adl.Int.neg (P (M (S m) n))
+Adl.Int.mul (N m) (N n) = P (M (S m) (S n))
+```
+
+In each equation, quantify every displayed Nat variable over `Nat` and `x`, `y` over `Int`; state
+the equality at the result type (`Int` for `D`, `neg`, `add`, `sub`, and `Int.mul`; `Nat` for
+`M`). In particular, the mixed-sign multiplication equations use `Adl.Int.neg`, whose zero case
+is fixed above. The signed-difference equations use no Nat comparison or truncated subtraction.
+These constructor equations do not discharge the additional algebraic laws deferred to
+ADL-008a, including commutativity/associativity of addition and `sub a a = 0`.
+The `.5b` preparation, `.5c` in-memory generator, and later atomic B5 fixture publication are
+staged in [VER33q](VER33q-adl-int-additive-publication.md); none adds those deferred laws,
+G4, a role pin, or a signature.
 
 **Pattern compilation (finding 21).** Warrant matching is **first-match** (VER04j 4.5), with
 `_` wildcards in v1. The K0 elaborator accepts only **flat** matches: each arm a single
@@ -847,18 +1088,89 @@ lemmas.
 **What the signer sees**: the printed model file, the printed goals list and, per package
 claim, its transport elaboration. Nothing was written by the proof producer.
 
-### 5.10 Mandatory lemmas and witnesses (findings 8, 9)
+### 5.10 Mandatory lemmas and witnesses (findings 8, 9; redesigned 2026-11-25)
 
 Gate conditions, each a **generated line on the goals list** (claim ids as in 5.1), proved in
-the claim file or the prelude layer:
+the claim file or the prelude layer. The first design of this section had the gate *detect*
+Warrant constructs in kernel terms and relax an obligation whenever a detector said "no". Three
+security-review rounds each found a new way for that to fail open, and Fable's design review
+(15, 2026-11-25) traced all of them to that one habit. The design below is **derive, don't
+detect**: the gate derives every obligation from the signed goals by a fixed syntactic
+transformation, and nothing a detector decides can remove one.
+
+**What an accepted chain guarantees.**
+
+- **(G1)** For every `claim` goal `Π Γ. C` with a binder, the kernel has proved
+  `(Π Γ. False) → False`, i.e. the telescope is inhabited.
+- **(G2)** For every claim with a hypothesis, the kernel has proved the hypotheses and the
+  conclusion at closed values the goal displays.
+- **(G3)** For every constant outside the pinned prelude and ADL files whose result type reduces
+  to `Pif.Result a b`, the kernel has proved one input returning `ok` and one returning `err`.
+- **(G4)** Every constant named `…beq` has type `T → T → Bool`, and its `beq_spec` is proved.
+- **(G5)** Every `contract` goal is a biconditional `P ↔ f xs = err E` over a single call of `f`.
+
+The gate derives each generated statement from the signed claim and model by a fixed syntactic
+transformation. **No rule exempts a goal because the gate failed to recognise something.**
+
+**What the gate does not guarantee.**
+
+- A guard written inside a Boolean conclusion or inside a model definition is **not a
+  hypothesis**, and gets no witness.
+- A `Result` nested inside another type gets **no outcome witnesses**.
+- That every source `rejects`, `==` and `measure` produced its goal is covered by
+  `warrant.model.elaboration-faithful` (5.8 item 1), **not by a gate condition**.
+
+**The invariants** the design keeps, which a reviewer should test any later change against:
+
+- **I1 Totality.** The obligations are a **total function** of the signed goals list plus the
+  base. No "no" from a detector removes an obligation: where the gate cannot classify
+  something, it keeps the obligation, or it refuses.
+- **I2 The kernel decides semantics.** The gate may only classify a binder by its **kernel
+  sort**. It never inspects a body to decide what a goal "means".
+- **I3 Discovery is role-independent.** A constant is found by its name and type wherever it is
+  declared; which file or role declares it changes nothing about whether it is checked.
+- **I4 Applicability is an explicit input.** Whether the ADL rules apply (`--profile adl|plain`)
+  is a value the sign-off binds and the signature covers; it is never inferred from the files.
+- **I5 Generated goals are functions of claims and the model.** No generated goal depends on
+  the proof side, so a proof producer cannot change what it is asked to prove.
+- **I6 Completeness against source belongs to elaboration faithfulness.** "Every source
+  construct produced its goal" is a statement about the elaborator, closed by 5.8's mechanical
+  evidence, not by a gate condition that would have to re-derive source from kernel terms.
+
+
+**Claim shape (R1; refusal only).** The gate splits each `claim` goal's statement into
+`Π Γ. C`. This is the rule by which the gate classifies binders (I2) and it closes the
+conclusion-type hiding of finding F6. It is enforced **by refusal only**: it never exempts
+anything.
+
+- `C` must be `Eq U l r`, where `U` is a closed type with a whitelisted data head: `Bool`,
+  `Nat`, `Int`, `List`, `Option`, `Prod`, `Pif.Result`, or a model-declared inductive. This is
+  the **only use of a data whitelist**, and it prevents a hypothesis hiding inside the
+  conclusion's type (for example `Eq Prop (h → Q) True`).
+- For each binder in `Γ`, the kernel infers the sort of its type:
+  - `Sort 0`: a **hypothesis**. It must be a non-dependent `Eq Bool p true`, otherwise refuse.
+  - `Sort 1`: a **variable** of any type. No data check is made, because inhabitation is
+    covered by G1.
+  - Any other sort, or an inference error: refuse.
 
 | Condition | Statement |
 |---|---|
-| **`beq` specification** | for every derived `beq_T`: `beq_T a b = true ↔ a = b` (`<module>.<T>.beq_spec`), **emitted as an `And` of the two implications** `And (beq_T a b = true → a = b) (a = b → beq_T a b = true)`: the PIF prelude has **no `Iff`** (`Iff` appears only through the `iff` role of an axioms file, VER32 3.5). The same holds for every `↔` in this section and in 4.4. **A goal uses `Eq T` wherever the claim is a top-level `==`**, and `beq_T` only nested inside a Bool expression |
-| **Helper specifications** | `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.Option.isSome`, `fdiv`, `get?` and each other helper against its stated specification, in its prelude layer. **Deferred from `adl.core` to ADL-008a** (the first layer ships the definitions and the specifications it can prove at once): `Int` order against `add`, `add` commutative and associative, `sub a a = 0`, `Nat.sub` against `add`, and `beq_spec` for `Option`, `Result` and `Prod` |
-| **Non-vacuity witnesses** | for **every goal with a hypothesis, and for every `Refines` and `Equiv` goal**: (i) a **witness in the domain** (`Exists x, hypothesis x = true`); (ii) **one witness on each outcome** (`ok` and `err`); (iii) **one concrete run** (`Eq.refl`). A guard that elaborates to something unsatisfiable, or an empty domain, fails (i) |
-| **Totality** | `<f>.total` and `<f>.mono` for every `measure` model (5.5) |
-| **Exact rejection** | for every `rejects P with E`: `P x ↔ f x = Err E` (4.4), as an `And` of both directions |
+| **`beq` specification** | for every constant **found by the reserved name `…beq` only** (its name ends in `beq`; discovery never looks at how a constant is defined), whose type must be `T → T → Bool`, and for every derived `beq_T`: `beq_T a b = true ↔ a = b` (`<module>.<T>.beq_spec`), **emitted as an `And` of the two implications** `And (beq_T a b = true → a = b) (a = b → beq_T a b = true)`: the PIF prelude has **no `Iff`** (`Iff` appears only through the `iff` role of an axioms file, VER32 3.5). The same holds for every `↔` in this section and in 4.4. **A goal uses `Eq T` wherever the claim is a top-level `==`**, and `beq_T` only nested inside a Bool expression |
+| **Helper specifications** | `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.Option.isSome`, `fdiv`, `get?` and each other helper against its stated specification, in its prelude layer. The immediate universal constructor equations for `Adl.Int.subNatNat`, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, `Adl.Nat.mul` and `Adl.Int.mul` are mandatory helper-specification goals (5.4). **Deferred from the arithmetic layers to ADL-008a**: addition commutative and associative, `sub a a = 0`, `Nat.sub` against `add`, `Int` order against `add`, and `beq_spec` for `Option`, `Result` and `Prod`. The immediate equations do not close these algebraic laws or G4. |
+| **Non-vacuity (i)** | for **every `claim` goal with a binder**, `(Π Γ. False) → False`: the telescope of the goal is inhabited. This replaces the earlier `Exists x, hypothesis x = true`, which needed the gate to find the hypothesis inside the goal (a detector; I1) |
+| **Non-vacuity (ii)** | **outcome witnesses for every `Result` model in the module**: one input returning `ok` and one returning `err`, whatever goals mention the model. This replaces the per-goal wording, which let a goal with no recognisable `Result` skip the witness |
+| **Run witness** | **unchanged**: for every claim with a hypothesis, one concrete run (`Eq.refl`) at closed values the goal displays, for the hypotheses and for the conclusion |
+| **Exact rejection** | `rejects P with E` elaborates to the **single goal** `<module>.contract.<f>.<n>`: `P x ↔ f x = Err E` (4.4), as an `And` of both directions. A claim `forall x | P. f x == Err E` is **one-directional** and carries **no** exactness obligation. **Interim:** until `rejects` exists as a source construct (backlog ADL-008d), the gate's exact-rejection check is a **lint, not a guarantee**: it can report a missing converse, but its silence proves nothing (G5 holds only for `contract` goals that are present) |
+| **Totality** `.total`, `.mono` | **Moved to "not yet a gate condition"** (backlog ADL-008e). 5.5 still says what the goals are; the gate does not yet require them. Until it does, a `measure` model is covered only by 5.5's refusal rule, not by this list |
+
+**Configuration.**
+
+- `--profile adl|plain` is **required whenever goals exist**, and is **recorded in the sign-off
+  together with `rules sha256`** (VER32 3.9), so a signature covers the profile that was run.
+- The rules file `pif-rules 2` **pins the prelude and ADL layer digests** (VER32 3.9).
+- **The gate refuses to build** with any constant (`Eq`, `And`, `False`, `Exists`, `Bool`,
+  `Pif.Result` and its constructors and recursor) that is **not declared in a pinned file**,
+  so a base file cannot shadow a constant the obligations are written in terms of.
 
 ---
 
@@ -1219,7 +1531,7 @@ report measured cost and K1 is scheduled** (Q3).
 | 1 | **Rust** | Front end exists; VER25c and KRN-015/016 are queued; gives the calibration |
 | 2 | decided after the measurement; candidates **Go** (static, panics only) and **OCaml** (the direct target) | needs measured cost and the K1 dependency |
 | later | Java, Kotlin, C# (separate semantics each), Swift, Dart, C, C++ (undefined behaviour and memory) | as above |
-| last | TypeScript, Python, Ruby, Lua, Perl, Elixir (dynamic) | type-confusion inside the semantics; **may stay at A0/A1 indefinitely**; **not early** |
+| last | TypeScript, Python, Ruby, Lua, Perl, Elixir (dynamic) | type-confusion inside the semantics; A0/A1 is an intermediate current limit, not the all-18-lane end goal; **not early** |
 
 ### 8.5 Fail closed
 
@@ -1335,6 +1647,18 @@ separate claims** `<name>_over_int` and the checks against the specification fun
 signs, and no existing id is renamed). A guard compares the oracle rows with the
 LG02 corpus. The existing `op`s get `realizes` data in their binding file, one per gate.
 
+**ADL-002 landed (2026-11-24); what differs from the sketch above.** The document has 34
+claims, not 26: the 26 LG02 names unchanged (the four `*_equals_*` stay over `Bool`, as in
+LG02) plus eight additions: `nand_{not,and,or,xor}_equals_{not,and,or,xor}_over_int` (VER32
+T3 over every `Int`, error cases included, which LG02's claims never compare) and
+`nand_*_matches_ref` (construction = `ref_*` specification function). `ref_not/and/or/xor` are
+integer-arithmetic specifications behind an `is_bit` range test, with no `to_bit` and no `Bool`
+operator, so a slip in `to_bit` cannot hide on both sides. The truth-table claims use the
+claims' own helper `b2i` (not the model's `from_bit`); `bit` is a built-in name and cannot be
+used. Rejection hypotheses are written `a != 0 and a != 1`, directly, rather than through
+`to_bit`. The checker does not run models; `warrant-grammar/tests/logic_gates_model.rs`
+evaluates every claim and replays all 39 LG02 examples against the model.
+
 **These model claims are not the package claims** (1.4). Each package claim over `U8` gets its
 own transport-rule goal; the model theorems and `Equiv` are lemmas in its proof.
 
@@ -1421,6 +1745,12 @@ names; ADL-009 and ADL-050/051 list WX-R1 and WX-D2; every A3-source row lists K
 ADL-010, ADL-012 to ADL-015 cite VER34's CVM-020 to CVM-023, **CVM-170a/170b** (not "CVM-170") and CVM-173; the
 WIR-to-SMT encoder and the claim-to-VC generator are their own rows (ADL-012a/b, ADL-013), split
 from VER34.
+
+The word **complete** in the ADL-004a → ADL-003a edge means the candidate evidence bundle in
+[VER33v](VER33v-adl-helper-completion-and-k0-prerequisites.md), not merely that helper source
+files exist or that a subset passed. The crosswalk keeps private candidate preparation distinct
+from public source publication and governed release admission; it does not assert that the
+completion evidence is currently present.
 
 ---
 
@@ -1510,7 +1840,9 @@ Requests to VER32:
 - That any rung above A0 exists for any package. A0 largely exists; A1 to A4 are a queue.
 - That `proved` is reachable for any lane: it is **blocked** on VER11a Q3 per lane, KRN-019 and the
   VER31 §6.2 amendment (9.2).
-- That a lane without a lifter ever gets one. Dynamic lanes may stay at A0/A1.
+- The current specification does not itself promise completion of every lane. The coordinator's
+  expanded roadmap end goal is generated packages and checkable evidence across all 18 lanes;
+  dynamic lanes currently remain the last and hardest lifter scope.
 - That generated code replaces anything, that it is independently verified, or that it is the
   fastest or smallest.
 - That the model is *right*: the signature says it is what a person meant, the proof says
@@ -1607,3 +1939,109 @@ document's own four requests to VER32.
 
 **Not applied, and why.** Nothing in VER34 13.1 addressed to VER33 was left out. G7 needed no
 edit because the text already says it. G15 is a recorded judgment, not a decision.
+
+### Follow-up / G-M1 registration 2026-11-25
+
+**Status: ADL-006a and ADL-006b are drafted, proposed, pending owner signature.** Nothing in
+sections 1 to 14 above is edited; this is the review-record note.
+
+| # | Change | Source | Where |
+|---|---|---|---|
+| J1 | **ADL-006b drafted** as VER31 section 13.4 to 13.6: the section 6.2 cap on lane packages lifts per claim, by computation through the claim's own signed goal and the ordinary ladder (finding 12; `proved` stays unreachable for any lane until VER11a Q3 is decided for it); the A-rung is computed by the gate, never declared, printed beside the VER31 rung, and **A2 is never rendered as a package-level word containing "proved"** (1.5, Q7); the model-theorem category and link status come from VER32 Q8 and PIF-020 (13.3 there). Marked "proposed, pending owner signature" | 1.5, 9.2, 13; backlog ADL-006b | VER31 13.4, 13.5 |
+| J2 | **Resolved: VER31 cites CVM-170b for `solver-attested`, it does not copy it**, as the ADL-006b row says. VER31 13.6 carries a non-normative summary, and asks CVM-170b to read its `pif:sha256:` clause "as defined in VER31 13.2" so the scheme has one owner | VER34 6.6, 6.7; CVM-170b | VER31 13.6 |
+| J3 | **ADL-006a drafted** as data (VER13 section 10; `catalogue-v2.proposed.json`, `buckets-v2.proposed.json`): the ids 9.1 marks *new* that G-M1 opens or relies on are registered with a proposed bucket and closing route. The scheme `<pkg>.model.faithful` is instantiated as `gates.model.faithful` (VER32 9.2 pins the spelling), so **`logic_gates.model.faithful` is not registered**. `tcb.vcgen.claim-faithful` and `adl.wir-abi.faithful` are registered now although A1 and A3 open them, because ADL-006a and PIF-016a name them. Not registered here (G-M2 and later): `wir.semantics.lean-faithful`, `wir.typing.checker-guarantees`, `src.<lane>.lean-semantics.faithful`, `src.<lane>.subset-conformance`, `<lane>.backend.code-link`, `tcb.<lane>-toolchain.trusted`, `<pkg>.model.code-link` beyond the gates'; `tcb.bitblast.encoding-correct`, `tcb.symexec.engine-correct` and `tcb.drat.checker-correct` are already in the catalogue | 9.1; backlog ADL-006a | VER13 section 10 |
+| J4 | **G-M1 status on 2026-11-25 (historical snapshot):** a model file, 89-line goals list and claim file were reported; 89 goals kernel-checked with empty footprints through `pif-check` with a **test-fixture** sign-off; vectors 1021/1021. This report describes that branch snapshot, not verified `main` state. The Warrant model source is now merged, but the ADL prelude, elaborator/goals pipeline and complete proof chain are not present on the inspected base. The fixture sign-off is not a cryptographic signature; required gate conditions and owner signatures remain release criteria | backlog G-M1 | warrant-adl shard |
+
+**Not applied, and why.** No bucket moved and no VER31 rule is in force before the owner signs
+VER31 section 13. ADL-006c1 to c3 (the gate code) wait for that signature.
+
+### Fable design review of the mandatory gate, 2026-11-25
+
+**Context.** The gate in `pif-check` enforces 5.10 before a Warrant-derived proof chain can be
+signed. Three security-review rounds (below) each found a new fail-open hole, so the
+coordinator asked Fable for an adversarial *design* review rather than a fourth patch.
+
+**Root cause** (Fable, three parts):
+
+- **RC1 The gate inverts the elaborator.** 5.10 defined obligations over Warrant *source*
+  constructs (a `|` guard, `rejects`, a derived `==`, a `measure` model), but the gate never
+  sees source. It re-derived "which construct was this?" from kernel terms, and the term
+  language is full CIC, so every recogniser had an escape (a wrapper, an alias, a redex, a
+  different role, a different name shape). `rejects P with E` was not even a source construct,
+  and the elaborator's stub generator pattern-matched the claim's shape too, so the gate copied
+  a heuristic instead of checking a fact.
+- **RC2 A negative detection means "no obligation".** Every hole had this shape:
+  `requires_exact_rejection` false skipped exactness; no hypotheses skipped all witnesses;
+  `NotResult` skipped outcome witnesses; `is_data` true skipped inhabitation; a role other than
+  model hid a declaration; a name shape other than `[m, s]` was skipped; and
+  `is_algorithm_chain` false turned the whole gate off.
+- **RC3 The gate reasons semantically itself, and the property has no definition.**
+  Inhabitation and "returns `Err`" are undecidable and the kernel is the only sound judge; the
+  gate's `is_data`/`data_types` was a private, weaker inhabitation checker inside the trusted
+  base. 5.10 never stated what an accepted chain guarantees, so reviewers measured against
+  intuition and every gap became a "hole". What held up was the part where the gate builds a
+  statement and the kernel proves it (`Checker::verify` with exact comparison; the run
+  witness's match, rebuild and compare).
+
+**Findings F1 to F12** (at `a2d9029d167`):
+
+| # | Severity | Finding (the attack in one line) | Closed by |
+|---|---|---|---|
+| F1 | HIGH | Discovery keyed on the chain role: real functions in a `library` file (`lib.f : Int → Pif.Result A E`) with a dummy model constant get no exact-rejection, no outcome witnesses and no `beq_spec` | I3 |
+| F2 | HIGH | Empty instances of indexed families pass even after the N1 fix: `inductive m.T : Type → Type \| mk : m.T Bool` makes `(x : m.T Nat)` pass `is_data` though `m.T Nat` is empty; only a kernel-proved witness sees it | I2, G1 |
+| F3 | MEDIUM | Outcome witnesses skipped by name shape or declaration kind (`m.sub.f`, `opaque`, `axiom`) | I1, I3, G3 |
+| F4 | MEDIUM | Wrappers evade outcome witnesses (`m.R \| mk : Pif.Result A E → m.R`; `m.g x := isOk (m.f x)`; a `Result` model called only transitively) | I1, G3 |
+| F5 | MEDIUM | Spec-level: a guard moved out of the telescope (`∀ x, imp (p x) (q x) = true`, or folded into a model) removes every obligation; detection cannot close it | "does not guarantee" list |
+| F6 | MEDIUM | Latent: the conclusion's `Eq` type is unchecked, so `Eq Prop (h → Q) True` would hide a hypothesis; unprovable today only while the prelude lacks `propext`, `Quot` and `funext` | claim-shape rule (`Eq` at a data head) |
+| F7 | MEDIUM | The gate's vocabulary (`Exists`, `And`, `Eq`, `Bool.true`, `Pif.Result.rec`) is looked up by name and the rules lemmas are bound by type digest only; the sign-off has no `rules` line, so a one-lemma rules file passes unless a consumer pins `rules_sha256` | `pif-rules 2`, `rules sha256` |
+| F8 | MEDIUM | The gate and 5.10 disagree: `.total`/`.mono` are listed but not enforced, and such goals are refused as unrequired | totality row moved out |
+| F9 | LOW (soundness), HIGH (usability) | False refusals: any `E → E → Bool` model not named `beq`; `List`/`Option`/`Prod` models; unused binders breaking the run witness; every one-directional `P → f x = Err E` forced to be exact; a `Result` model that never errs cannot be mentioned | G4, G5, exact-rejection row |
+| F10 | LOW | `beq` discovery used two heuristics; an alias head, an uncurried test or a test outside the model role evades both | `beq_spec` by reserved name |
+| F11 | LOW | Applicability detected from content: odd ids, a `library` role or `(h : G x)` hypotheses read as "not an algorithm chain", making `--accept-not-required` a label dodge | I4, `--profile` |
+| F12 | informational | Distinctness (`Checker::used`) is not a soundness property once statements are exact; it can only cause refusals | none (dropped) |
+
+**The redesign** is **"derive, don't detect"**, adopted by the coordinator; implementation is
+on local branches (backlog ADL-008a/b, redesigned, implementation pending). It is stated in
+5.10: guarantees G1 to G5, a list of what the gate does not guarantee, invariants I1 to I6, the
+changed obligation rows (non-vacuity (i) and (ii), exact rejection as a `contract` goal,
+`beq_spec` by reserved name, totality moved out of the gate), the explicit `--profile` and
+`rules sha256` configuration, and `contract` as a reserved id segment (5.1). The `pif-rules 1`
+format is refused rather than upgraded (VER32 3.9).
+
+**Prior rounds 1 to 3** (security reviews of the ADL-008a/b implementation, before this
+review). Their patches were to the detectors, the cause Fable named in RC1 and RC2; each fix
+is superseded in mechanism by the redesign and each finding stays a test case for it.
+
+| Round | Findings | Fixed then by |
+|---|---|---|
+| 1 | 4 HIGH, 4 MEDIUM, 1 LOW, 1 INFO. Obligations were discovered from producer-chosen labels and checked by loose "mentions X" tests. HIGH: a real claim disguised as `m.gen.c1` escaped every witness check; a foreign id prefix made `module_call` miss the model; a hypothesis not spelled `Eq Bool p true` was not counted; degenerate witnesses passed (`Exists Nat (fun x => x = x)`, identical `.ok`/`.err` witnesses, one theorem backing several obligations). MEDIUM: weak `beq_spec` and exact-rejection; `beq` found by name only; a role-label bypass; top-level-only called-model discovery | exact expected statements compared by hash-consed term equality; discovery from model files and claim types; a strict claim grammar |
+| 2 | 1 HIGH, 4 MEDIUM. HIGH: hidden hypotheses as binder types (`h : m.G x`) and empty-type binders. MEDIUM: exponential `match_pattern`; `Result` detection failing open; rejection discovery evaded by redexes, wrappers or `isErr`; content enforcement dodged with library-filed models | greatest-fixpoint data-type check; memoisation; fail-closed `Result` classification; broader rejection discovery; goal-based enforcement with exit 5 |
+| 3 | N1 HIGH: empty recursive types (`m.Void2 \| mk : m.Void2 → m.Void2`) and recursive `Prop` inductives pass the greatest-fixpoint check. N2 MEDIUM: a wrapper definition (`m.fail e := err e`) evades rejection discovery. N3 MEDIUM: exponential `is_data`. N4 LOW: quadratic `data_types` | superseded: Fable showed the planned N1 fix (least-fixpoint inhabitation) is itself bypassable (F2) |
+
+**New requests recorded.** VER32 3.9 gains `rules sha256` and `profile` sign-off lines and the
+`pif-rules 2` format. Backlog ADL-008d (`rejects P with E` as a source construct) and ADL-008e
+(totality as a gate condition) are added.
+
+### Second adversarial review, 2026-11-29
+
+This is a review record and backlog input, not a claim that the findings below are already
+closed. Follow-up work is tracked under the existing ADL rows in
+[the Warrant backlog shard](VER-BACKLOG.d/warrant-adl.md); do not treat a review note as release
+evidence.
+
+| Finding | Adversarial result | Required follow-up |
+|---|---|---|
+| S2-1 — A3-source package identity | A digest of one source string does not establish which package was shipped. A package may contain multiple members, an export surface, build-selected files, and toolchain/profile-dependent meaning. Comparing a source digest while resolving any of those from another tree can certify a different artifact. | **ADL-030 / VER33a:** bind canonical member paths and member bytes, the export map, and build profiles/toolchain to one actual shipped-artifact root. The same root must supply every input used for source lifting and the artifact claim. Specify path normalization, duplicate/case-collision handling where relevant, and fail-closed refusal for missing, extra, or unbound members. |
+| S2-2 — Partial results and execution status | `enc` is partial, but a refinement relation stated only as equality of outcomes can accidentally treat an unrepresentable model success as success, or leave stuck, still-running, and fuel-exhausted executions outside the comparison. Trap identity also needs to be tied to the exact allowed site: `warrant-ir` `lower.rs` currently collapses an `assert!` reason to `assertion failed`, losing the distinction the contract needs. | **ADL-020 / VER33b:** define a typed `Matches(modelResult, terminalStatus)` relation over both the model result and terminal execution status. It returns false for an unrepresentable successful result and for stuck, running, or exhausted execution. Accept only exact approved trap sites/messages; do not use a broad “some trap” match. Preserve identity through lowering and include a negative case for every non-approved trap. This is a blocker to the relevant G-M2 trap-identity claim until implemented. |
+| S2-3 — Sign-off chain and instantiated claims | VER32 E8 permits at most one model file and requires the claim file to be last in the signed base/proof-side sequence. VER33's cross-package discussion of extra models/lemmas can be read as allowing a foreign or longer base, or as composing claims without replaying them against their precise instantiated goals. The transitive assumption footprint must be visible for each accepted theorem. | **ADL-020.2 and composition dependency:** require same-base replay/rechecking, record each exact instantiated goal and its transitive assumption footprint, and refuse cycles or foreign bases until a separate specification defines them. Enforce VER32's exact role/order rules, including at most one model file and final claim-file position; do not confuse model-file count with the number of claim theorems. No extra cross-package model or lemma may silently extend the signed base. |
+| S2-4 — Program contracts beyond pure functions | The long-term algorithm-definition goal includes stateful programs and composable contracts. A relation about a return value alone does not establish the program's initial state, reachable states, post-state, frame/effect behavior, or rollback behavior. | **ADL-061 and composition rows:** define the initial-state and reachable-state relation, return plus post-state, frame/effect conditions, and rollback semantics before claiming program-level assurance. Composed contracts must retain exact transitive assumptions. Keep these out of the current pure-function profile until specified; sequence behind ADL-047, ADL-050/051 and G-M3a/b. |
+| S2-5 — Totality obligations through composition | VER33 5.5 includes both `.total` and `.mono` obligations for measure-defined functions, but a composed theorem can still omit a transitive callee's totality/monotonicity obligation if checks inspect only the directly named function. | **ADL-008e / ADL-020.2:** require both `.total` and `.mono` for every transitively used measure-defined function in the instantiated proof dependency closure; bind the exact obligations and assumption footprint to the checked goal. Refuse missing or cyclic dependencies. Keep this gate condition distinct from the result/status relation in S2-2. |
+
+**Disposition.** S2-1 belongs in the whole-unit/export/build-profile specification before an A3-source
+package claim. S2-2 belongs in the WIR ABI and refinement specification before G-M2 can claim
+identity-sensitive traps. S2-3 is a chain-composition constraint: exact goals and footprints must
+be checked on the same base, and cycles/foreign bases remain refused pending specification.
+S2-4 expands the future program scope but does not amend the current pure model semantics. S2-5
+requires transitive `.total` and `.mono` obligations for measure-defined dependencies. The backlog
+records these follow-ups; no signature, proof, or blocked release condition is inferred from this
+review record.

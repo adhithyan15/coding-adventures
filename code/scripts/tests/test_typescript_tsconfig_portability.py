@@ -11,7 +11,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import typescript_tsconfig_portability as portability  # noqa: E402
+import typescript_tsconfig_portability as portability
 
 
 def write_json(path: Path, value: object) -> None:
@@ -463,15 +463,45 @@ console.log(prose, nested);
         # +1: game-clock, the GAME10 TypeScript clock contract port.
         # +1: game-input-frame, a shared-config project with explicit src/dist
         # roots; Node APIs are confined to tests and do not enter shipped src.
+        # +1: nand-flash, the DB01 logical SLC media leaf. It inherits the shared paths.
+        # +1: hdd-simulator, the DB02 deterministic HDD leaf, with explicit src/dist roots.
+        # +1: unix-history-simulator, the reusable First Edition Unix kernel model.
+        # +1: unix-history-simulator browser program, which exercises shared
+        # trace fixtures through the simulator's public API.
         # -4 shared_projects: note-frequency, audio-device-sink, pcm-audio, and
         # web-audio-sink migrated from tsconfig.base.json to standalone configs
         # (TS-W7-A; total_projects unchanged because they already had build scripts).
         # -3 shared_projects: wave, analog-waveform, and discrete-waveform
         # migrated from tsconfig.base.json to standalone configs (PHY-W8-E).
-        self.assertEqual(summary.total_projects, 517)
-        self.assertEqual(summary.shared_projects, 303)
-        self.assertEqual(summary.inherited_root_dir, 135)
-        self.assertEqual(summary.inherited_out_dir, 138)
+        # +1: os-architecture-simulator is a standalone noEmit semantic package.
+        # +1: rank-statistics is the deterministic MB02 TypeScript foundation.
+        # Its shared compiler configuration adds one inherited rootDir and outDir.
+        # +1: riscv-core-adapter is a bounded shared-config RV32I package.
+        # +1: historical-web is the HWEB04 TypeScript profile package with
+        # standalone TypeScript configuration and a pinned package lockfile.
+        self.assertEqual(summary.total_projects, 525)
+        self.assertEqual(summary.shared_projects, 307)
+        self.assertEqual(summary.inherited_root_dir, 138)
+        self.assertEqual(summary.inherited_out_dir, 141)
+        adapter_config_path = (
+            REPO_ROOT / "code/packages/typescript/riscv-core-adapter/tsconfig.json"
+        )
+        adapter_config = json.loads(adapter_config_path.read_text(encoding="utf-8"))
+        self.assertTrue(
+            portability._extends_shared_base(
+                REPO_ROOT, adapter_config_path, adapter_config
+            )
+        )
+        self.assertTrue(portability._has_input_boundary(adapter_config))
+        self.assertEqual(
+            portability._effective_root_dir(
+                REPO_ROOT,
+                adapter_config_path,
+                adapter_config,
+                portability._compiler_options(adapter_config),
+            ),
+            (adapter_config_path.parent / "src").resolve(),
+        )
         # forme-authoring-core, forme-authoring-editor,
         # forme-authoring-preview, forme-authoring-publish, and
         # forme-authoring-shell are isolated standalone emitters, adding five
@@ -488,8 +518,9 @@ console.log(prose, nested);
         # are isolated standalone emitters (TS-W7-A).
         # +3: wave, analog-waveform, and discrete-waveform are isolated
         # standalone emitters (PHY-W8-E).
-        self.assertEqual(summary.standalone_emit_projects, 183)
-        self.assertEqual(summary.isolated_standalone_projects, 183)
+        # +1: historical-web has an isolated TypeScript output configuration.
+        self.assertEqual(summary.standalone_emit_projects, 184)
+        self.assertEqual(summary.isolated_standalone_projects, 184)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -544,7 +575,8 @@ console.log(prose, nested);
         # -1: the retired checklist-app (its Electron shell used Node APIs).
         # +1: neural-framework reads fixtures and checkpoint stdin in tests/CLI.
         # +1: ca-capability-analyzer reads TypeScript packages off disk via Node APIs.
-        self.assertEqual(summary.node_api_projects, 89)
+        # +1: os-architecture-simulator uses node:test and node:assert in its inline tests; shipped src stays Node-API-free.
+        self.assertEqual(summary.node_api_projects, 90)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -578,7 +610,8 @@ console.log(prose, nested);
         # -1: the retired checklist-app (its Electron shell used Node APIs).
         # +1: neural-framework directly owns its test/CLI Node type provider.
         # +1: ca-capability-analyzer owns `@types/node` directly.
-        self.assertEqual(summary.node_provider_projects, 89)
+        # +1: os-architecture-simulator directly owns @types/node for those test compiler inputs.
+        self.assertEqual(summary.node_provider_projects, 90)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
@@ -649,7 +682,15 @@ console.log(prose, nested);
         # +1: music-analysis locks its standalone compiler.
         # +1: game-clock locks its standalone compiler and test toolchain.
         # +1: game-input-frame locks its shared compiler and test toolchain.
-        self.assertEqual(summary.locked_compilers, 530)
+        # +1: nand-flash locks its shared compiler and test toolchain.
+        # +1: hdd-simulator locks its compiler, Node test types, and Vitest.
+        # +1: unix-history-simulator locks its standalone compiler and test graph.
+        # +1: the browser program locks its standalone compiler and test graph.
+        # +1: os-architecture-simulator locks its standalone TypeScript compiler.
+        # +1: rank-statistics locks its standalone compiler and test graph.
+        # +1: historical-web locks its standalone compiler and local test harness.
+        # +1: riscv-core-adapter locks its shared compiler and test toolchain.
+        self.assertEqual(summary.locked_compilers, 538)
 
 
 if __name__ == "__main__":

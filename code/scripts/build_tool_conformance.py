@@ -16,6 +16,7 @@ import binascii
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import posixpath
 import re
@@ -60,6 +61,7 @@ CLI_MAX_ARGUMENT_CHARACTERS = 256
 CLI_MAX_ARGUMENT_BYTES = 4096
 MAX_DECLARED_SOURCE_MATCH_WORK = 50_000_000
 MAX_DIFF_SELECTION_MATCH_WORK = 50_000_000
+MAX_SCHEMA_CACHE_KEY_BYTES = 128 * 1024
 # Package-local metadata for the `metadata_policy: "package_local"` variant of
 # diff selection.  These package-root files are checked by the package's own
 # BUILD but read by no dependent's build or tests (the repository-wide evidence
@@ -1744,6 +1746,211 @@ def _default_repository_source_input_boundary() -> dict[str, Any]:
     return boundary
 
 
+#: Filenames that make a directory a "package root" for boundary discovery.
+#: ``BUILD`` is the portable front; ``BUILD_windows`` is the Windows override.
+#: The other BUILD variants (``BUILD_linux`` ...) never introduce a root on
+#: their own, because every package that has them also has a plain ``BUILD``.
+_BOUNDARY_BUILD_FILENAMES = frozenset({"BUILD", "BUILD_windows"})
+
+#: Directories never descended into by boundary discovery.  Verified against
+#: the repository: no package root, and no root named by the boundary, lives
+#: inside one of these.
+_BOUNDARY_PRUNED_DIRECTORIES = frozenset(
+    {
+        "node_modules",
+        "target",
+        ".venv",
+        "__pycache__",
+        ".build",
+        "dist",
+        ".git",
+        "bin",
+        "obj",
+    }
+)
+
+#: Discovery reads BUILD, tsconfig.json and pyproject.toml files; none is
+#: legitimately large, so a bigger one is rejected rather than slurped.
+_BOUNDARY_MAX_INPUT_BYTES = 1024 * 1024
+
+
+def _utf8_sorted(paths: Any) -> list[str]:
+    """Sort repository paths in UTF-8 byte order, the boundary's canonical order."""
+
+    return sorted(set(paths), key=lambda path: path.encode("utf-8"))
+
+
+def expected_repository_source_exact_roots(
+    repo_root: Path = REPO_ROOT,
+) -> dict[str, list[str]]:
+    """Recompute, from the repository, every boundary whose roots are derived.
+
+    Most boundaries in ``repository-source-input-boundary.json`` name a fixed
+    handful of packages.  A few, however, name *every package that has some
+    property*, for example "every Rust package whose BUILD loads
+    ``rust_library.star``" or "every TypeScript package whose tsconfig extends
+    ``../tsconfig.base.json``".  Those lists silently go stale whenever someone
+    adds a package, which is exactly how main went red four times (#19903,
+    #20109, #20124, #20143).
+
+    This function is the single source of truth for those lists.  The corpus
+    test compares the fixture against it, and ``sync-boundary`` rewrites the
+    fixture from it, so the two cannot disagree about what "derived" means.
+
+    Returns ``{boundary_id: exact_roots}`` with every list in UTF-8 byte order.
+    Discovery is deliberately a plain filesystem walk (not ``git ls-files``) so
+    that a freshly created, still-untracked package is seen immediately.
+    """
+
+    def read_text(path: Path) -> str:
+        """Read one discovery input; refuse symlinks and oversized files."""
+
+        if path.is_symlink():
+            raise ConformanceError(
+                "BOUNDARY_DISCOVERY_SYMLINK",
+                f"discovery input is a symlink: {path.relative_to(repo_root)}",
+            )
+        if path.stat().st_size > _BOUNDARY_MAX_INPUT_BYTES:
+            raise ConformanceError(
+                "BOUNDARY_DISCOVERY_FILE_TOO_LARGE",
+                f"discovery input exceeds {_BOUNDARY_MAX_INPUT_BYTES} bytes: "
+                f"{path.relative_to(repo_root)}",
+            )
+        return path.read_text(encoding="utf-8")
+
+    def raise_walk_error(error: OSError) -> None:
+        raise ConformanceError(
+            "BOUNDARY_DISCOVERY_UNREADABLE",
+            f"cannot list a directory during boundary discovery: {error}",
+        )
+
+    # One walk over both package trees; every question below is answered from
+    # the resulting {package_root: [BUILD file text, ...]} map.  Generated and
+    # vendored directories are pruned: no package root lives inside them, and
+    # walking node_modules or target dominates the run time.
+    build_texts: dict[str, list[str]] = {}
+    for tree in ("code/packages", "code/programs"):
+        for directory, subdirectories, filenames in os.walk(
+            repo_root / tree, onerror=raise_walk_error
+        ):
+            subdirectories[:] = [
+                name
+                for name in subdirectories
+                if name not in _BOUNDARY_PRUNED_DIRECTORIES
+            ]
+            names = sorted(_BOUNDARY_BUILD_FILENAMES.intersection(filenames))
+            if not names:
+                continue
+            directory_path = Path(directory)
+            texts = [read_text(directory_path / name) for name in names]
+            root = directory_path.relative_to(repo_root).as_posix()
+            build_texts[root] = texts
+
+    def build_roots(prefix: str, needle: str | None = None) -> list[str]:
+        """Package roots under ``prefix`` whose BUILD files mention ``needle``."""
+
+        return _utf8_sorted(
+            root
+            for root, texts in build_texts.items()
+            if (root == prefix or root.startswith(prefix + "/"))
+            and (needle is None or any(needle in text for text in texts))
+        )
+
+    # Haskell: every package without its own cabal.project joins the shared
+    # workspace project.
+    haskell = [
+        root
+        for root in build_roots("code/packages/haskell")
+        if not (repo_root / root / "cabal.project").exists()
+    ]
+
+    # Python: uv workspace members whose BUILD runs a project-aware uv command
+    # (a bare `uv run` reads the workspace pyproject.toml; `--no-project` does
+    # not).
+    python_workspace = read_text(repo_root / "code/packages/python/pyproject.toml")
+    member_block = python_workspace.split("[tool.uv.workspace]", 1)[1].split(
+        "[tool.uv.sources]", 1
+    )[0]
+    project_aware_uv = re.compile(
+        r"\buv\s+(?:add|build|export|lock|remove|run|sync|tree|venv)\b",
+        re.IGNORECASE,
+    )
+    python_roots = []
+    for member in re.findall(r'"([^"]+)"', member_block):
+        # A workspace member is a path below code/packages/python.  Refuse
+        # anything that could name a directory outside it.
+        member_parts = member.replace("\\", "/").split("/")
+        if member.startswith(("/", "\\")) or ".." in member_parts or ":" in member:
+            raise ConformanceError(
+                "BOUNDARY_DISCOVERY_MEMBER_ESCAPES",
+                f"uv workspace member escapes code/packages/python: {member!r}",
+            )
+        root = repo_root / "code/packages/python" / member
+        lines = [
+            line
+            for build_file in sorted(root.glob("BUILD*"))
+            for line in read_text(build_file).splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+        if any(
+            project_aware_uv.search(line) and "--no-project" not in line.lower()
+            for line in lines
+        ):
+            python_roots.append(root.relative_to(repo_root).as_posix())
+
+    # Packages outside code/packages/rust whose BUILD runs cargo against the
+    # Rust workspace (a non-comment line naming both `cargo` and a `rust` path
+    # component).
+    cargo_consumers = set()
+    for root, texts in build_texts.items():
+        if root.startswith("code/packages/rust/"):
+            continue
+        for text in texts:
+            if any(
+                not line.lstrip().startswith("#")
+                and re.search(r"\bcargo\b", line, re.IGNORECASE)
+                and re.search(r"(?:^|[/\\])rust(?:[/\\]|$)", line, re.IGNORECASE)
+                for line in text.splitlines()
+            ):
+                cargo_consumers.add(root)
+                break
+
+    # TypeScript: packages whose tsconfig extends the shared base config.
+    typescript = []
+    for root in build_roots("code/packages/typescript"):
+        tsconfig = repo_root / root / "tsconfig.json"
+        if (
+            tsconfig.is_symlink() or tsconfig.is_file()
+        ) and "../tsconfig.base.json" in read_text(tsconfig):
+            typescript.append(root)
+
+    expected = {
+        "haskell-workspace-project": haskell,
+        "lua-workspace-lint-configuration": build_roots(
+            "code/packages/lua", "luacheck"
+        ),
+        "python-uv-workspace-manifest": _utf8_sorted(python_roots),
+        "rust-windows-cargo-launcher": build_roots(
+            "code/packages/rust", "_windows_cargo.sh"
+        ),
+        "rust-root-workspace-manifest-cross-consumers": _utf8_sorted(cargo_consumers),
+        "typescript-workspace-configuration": typescript,
+    }
+    # Every language's library rule has one consumer boundary; Ruby's id is the
+    # singular form for historical reasons.
+    for language in ("elixir", "go", "rust", "typescript", "ruby"):
+        boundary_id = (
+            "starlark-ruby-library-rule-consumer"
+            if language == "ruby"
+            else f"starlark-{language}-library-rule-consumers"
+        )
+        expected[boundary_id] = build_roots(
+            "code/packages",
+            f"code/packages/starlark/library-rules/{language}_library.star",
+        )
+    return expected
+
+
 def _cli_argument_is_unsafe(argument: str) -> bool:
     if argument.startswith("@"):
         return True
@@ -2058,6 +2265,85 @@ def preflight_workspace(case: dict[str, Any]) -> list[WorkspaceFile]:
     return sorted(staged_files, key=lambda entry: entry.path.casefold())
 
 
+class _SchemaSnapshotIneligible(Exception):
+    """The caller supplied a schema that is not an exact JSON tree."""
+
+
+def _detach_schema_json(value: Any) -> Any:
+    """Copy exact JSON built-ins without retaining aliases to caller data."""
+
+    value_type = type(value)
+    if value_type is dict:
+        detached: dict[str, Any] = {}
+        for key, item in value.items():
+            if type(key) is not str:
+                raise _SchemaSnapshotIneligible
+            detached[key] = _detach_schema_json(item)
+        return detached
+    if value_type is list:
+        return [_detach_schema_json(item) for item in value]
+    if (
+        value is None
+        or value_type is bool
+        or value_type is int
+        or value_type is str
+    ):
+        return value
+    if value_type is float and math.isfinite(value):
+        return value
+    raise _SchemaSnapshotIneligible
+
+
+def _schema_snapshot(schema: Any) -> tuple[Any, bytes] | None:
+    """Return a detached JSON schema and its ordered compact UTF-8 key."""
+
+    try:
+        detached = _detach_schema_json(schema)
+        snapshot = json.dumps(
+            detached,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (
+        _SchemaSnapshotIneligible,
+        UnicodeEncodeError,
+        ValueError,
+        RecursionError,
+    ):
+        # Preserve the legacy validation path for values that cannot be keyed
+        # without coercion. This catch intentionally ends before validation.
+        return None
+    return detached, snapshot
+
+
+def _reject_external_schema_refs(value: Any) -> None:
+    if isinstance(value, dict):
+        for keyword in ("$ref", "$dynamicRef"):
+            reference = value.get(keyword)
+            if isinstance(reference, str) and not reference.startswith("#"):
+                raise ConformanceError(
+                    "SCHEMA_REFERENCE_FORBIDDEN",
+                    f"external schema reference is forbidden: {reference}",
+                )
+        for item in value.values():
+            _reject_external_schema_refs(item)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_external_schema_refs(item)
+
+
+@lru_cache(maxsize=16)
+def _check_schema_metadata(snapshot: bytes) -> None:
+    """Cache only successful ref scans and Draft 2020-12 schema checks."""
+
+    import jsonschema
+
+    schema = json.loads(snapshot)
+    _reject_external_schema_refs(schema)
+    jsonschema.Draft202012Validator.check_schema(schema)
+
+
 def _schema_errors(
     instance: dict[str, Any],
     schema: dict[str, Any],
@@ -2070,25 +2356,20 @@ def _schema_errors(
             "install jsonschema==4.26.0 to validate conformance documents",
         ) from error
 
-    def reject_external_refs(value: Any) -> None:
-        if isinstance(value, dict):
-            for keyword in ("$ref", "$dynamicRef"):
-                reference = value.get(keyword)
-                if isinstance(reference, str) and not reference.startswith("#"):
-                    raise ConformanceError(
-                        "SCHEMA_REFERENCE_FORBIDDEN",
-                        f"external schema reference is forbidden: {reference}",
-                    )
-            for item in value.values():
-                reject_external_refs(item)
-        elif isinstance(value, list):
-            for item in value:
-                reject_external_refs(item)
-
-    reject_external_refs(schema)
+    snapshot = _schema_snapshot(schema)
     try:
-        jsonschema.Draft202012Validator.check_schema(schema)
-        validator = jsonschema.Draft202012Validator(schema)
+        if snapshot is None:
+            validation_schema = schema
+            _reject_external_schema_refs(validation_schema)
+            jsonschema.Draft202012Validator.check_schema(validation_schema)
+        else:
+            validation_schema, snapshot_bytes = snapshot
+            if len(snapshot_bytes) <= MAX_SCHEMA_CACHE_KEY_BYTES:
+                _check_schema_metadata(snapshot_bytes)
+            else:
+                _reject_external_schema_refs(validation_schema)
+                jsonschema.Draft202012Validator.check_schema(validation_schema)
+        validator = jsonschema.Draft202012Validator(validation_schema)
         errors = sorted(
             validator.iter_errors(instance),
             key=lambda error: [str(part) for part in error.absolute_path],
@@ -5799,6 +6080,19 @@ def _build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_FIXTURE_ROOT,
     )
 
+    sync_parser = subparsers.add_parser(
+        "sync-boundary",
+        help=(
+            "Regenerate the repository-source-input boundary, its C#/Swift "
+            "projections and every pinned digest from the repository."
+        ),
+    )
+    sync_parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Change nothing; exit 1 with a precise diff if anything is stale.",
+    )
+
     result_parser = subparsers.add_parser(
         "validate-result",
         help="Compare an externally produced result with one fixture.",
@@ -5809,6 +6103,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # sync-boundary is a repository-maintenance command with its own exit codes
+    # (0 in sync, 1 stale under --check, 2 error); it lives in its own module
+    # so this runner stays a pure validator.
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["sync-boundary"]:
+        import build_tool_boundary_sync
+
+        return build_tool_boundary_sync.run(raw[1:])
     parser = _build_parser()
     try:
         arguments = parser.parse_args(argv)

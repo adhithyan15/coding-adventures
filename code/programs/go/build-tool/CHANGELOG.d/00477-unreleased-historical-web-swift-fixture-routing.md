@@ -1,0 +1,3 @@
+- The shared HWEB-00 vectors now select `swift/historical-web`, affect its fallback package hash, and appear as its exact Kiln input.
+- Swift historical-web's test-only edge to `swift/test-bootstrap` is verified in Linux and Windows plans. Kiln records the prerequisite's three existing corpora/reference-vector inputs and the exact Python PBT/Fuzz conformance scripts.
+- The Swift test-bootstrap Windows recipe now skips only when Swift is absent; a failed `swift test` propagates as a build failure.

@@ -815,7 +815,7 @@ def _render_typescript(cases: list[dict[str, Any]], digest: str) -> str:
     return (
         _header("//", digest, cases)
         + """
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { encrypt } from "../src/index.js";
 
 const s = (...codePoints: number[]): string => String.fromCodePoint(...codePoints);
@@ -828,7 +828,7 @@ describe("classical-ciphers-v1 Atbash", () => {
         + """
     ];
     for (const fixtureCase of cases) {
-      expect(encrypt(fixtureCase.input), fixtureCase.id).toBe(fixtureCase.expected);
+      expect(encrypt(fixtureCase.input)).toBe(fixtureCase.expected);
     }
   });
 });

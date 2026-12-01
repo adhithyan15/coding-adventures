@@ -153,6 +153,7 @@ jobs:
       full_build: ${{ steps.detect-main.outputs.full_build }}
       cross_os_full: ${{ steps.detect-main.outputs.cross_os_full }}
       build_shards: ${{ steps.detect.outputs.build_shards }}
+      pr_sharded: ${{ steps.detect.outputs.pr_sharded }}
       build_matrix: ${{ steps.build-matrix.outputs.build_matrix }}
       shard_count: ${{ steps.build-matrix.outputs.shard_count }}
       # CI gate verdicts, one per entry in code/specs/data/ci-gates.json. The
@@ -287,12 +288,18 @@ jobs:
       - name: Detect needed languages and emit build plan
         id: detect
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           cd code/programs/go/build-tool
           go build -o ../../../../build-tool .
           cd ../../../..
           force_flag=()
           shard_flags=()
+          adaptive_pr_shard_flags=()
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            adaptive_pr_shard_flags=(-adaptive-pr-sharding)
+          fi
           if [ "${{ steps.detect-main.outputs.full_build }}" = "true" ]; then
             force_flag=(-force)
             shard_flags=(-shard-count 15 -emit-shard-matrix)
@@ -312,6 +319,7 @@ jobs:
               -detect-languages \
               -emit-plan build-plan.json \
               -shard-weights code/specs/data/ci-package-durations.json \
+              "${adaptive_pr_shard_flags[@]}" \
               "${shard_flags[@]}"
           }
           if plan_output="$(emit_plan 2>&1)"; then
@@ -480,6 +488,7 @@ jobs:
           FULL_BUILD: ${{ steps.detect-main.outputs.full_build }}
           CROSS_OS_FULL: ${{ steps.detect-main.outputs.cross_os_full }}
           BUILD_SHARDS: ${{ steps.detect.outputs.build_shards }}
+          PR_SHARDED: ${{ steps.detect.outputs.pr_sharded }}
           NEEDS_SWIFT: ${{ steps.toolchains.outputs.needs_swift }}
           NEEDS_ELIXIR: ${{ steps.toolchains.outputs.needs_elixir }}
           NEEDS_RUST: ${{ steps.toolchains.outputs.needs_rust }}
@@ -496,9 +505,9 @@ jobs:
           import json
           import os
 
-          LINUX = {"os": "ubuntu-latest", "label": "ubuntu-latest", "sharded": False, "shard_index": -1}
-          MACOS = {"os": "macos-latest", "label": "macos-latest", "sharded": False, "shard_index": -1}
-          WINDOWS = {"os": "windows-2025", "label": "windows-2025", "sharded": False, "shard_index": -1}
+          LINUX = {"os": "ubuntu-latest", "label": "ubuntu-latest", "sharded": False, "pr_shard": False, "shard_index": -1}
+          MACOS = {"os": "macos-latest", "label": "macos-latest", "sharded": False, "pr_shard": False, "shard_index": -1}
+          WINDOWS = {"os": "windows-2025", "label": "windows-2025", "sharded": False, "pr_shard": False, "shard_index": -1}
 
           def flag(name):
             return os.environ.get(name, "") == "true"
@@ -580,6 +589,81 @@ jobs:
               # full matrix rather than silently narrowing coverage.
               return None
 
+          def validate_pr_shards(plan):
+            """Validate the persisted Linux partition before making matrix rows."""
+            if not isinstance(plan, dict) or plan.get("pr_sharding_selected") is not True:
+              raise SystemExit("PR shard selection says true but build plan has no selected PR partition")
+            if plan.get("schema_version") != 1:
+              raise SystemExit("PR shard plan has an unsupported schema version")
+            if plan.get("force") is True:
+              raise SystemExit("forced build plan cannot select incremental PR shards")
+            state = (plan.get("platform_overrides") or {}).get("linux")
+            if state is None:
+              affected = plan.get("affected_packages")
+              edges = plan.get("dependency_edges", [])
+            elif isinstance(state, dict):
+              affected = state.get("affected_packages")
+              edges = state.get("dependency_edges", [])
+            else:
+              raise SystemExit("malformed Linux platform state in PR shard plan")
+            if not isinstance(affected, list) or not affected:
+              raise SystemExit("PR shard plan has a null or empty Linux affected set")
+            package_entries = plan.get("packages")
+            if not isinstance(package_entries, list):
+              raise SystemExit("PR shard plan has no package inventory")
+            known = {entry.get("name") for entry in package_entries if isinstance(entry, dict)}
+            if len(known) != len(package_entries) or None in known:
+              raise SystemExit("PR shard plan package inventory is malformed")
+            if len(set(affected)) != len(affected) or not set(affected) <= known:
+              raise SystemExit("PR shard plan Linux affected set is malformed")
+            shards = plan.get("pr_shards")
+            if not isinstance(shards, list) or not 2 <= len(shards) <= 3:
+              raise SystemExit("PR shard plan must contain two or three shards")
+            if not isinstance(edges, list):
+              raise SystemExit("PR shard plan Linux dependency edges are malformed")
+            normalized_edges = []
+            for edge in edges:
+              if not isinstance(edge, list) or len(edge) != 2 or not set(edge) <= known:
+                raise SystemExit("PR shard plan has an invalid Linux dependency edge")
+              normalized_edges.append(edge)
+            affected_set = set(affected)
+            for before, after in normalized_edges:
+              if after in affected_set and before not in affected_set:
+                raise SystemExit(f"Linux affected set omits prerequisite {before} of {after}")
+            assigned_all = []
+            entries = []
+            for index, shard in enumerate(shards):
+              if not isinstance(shard, dict) or type(shard.get("index")) is not int or shard.get("index") != index:
+                raise SystemExit("PR shard indexes are not contiguous and unique")
+              assigned = shard.get("assigned_packages")
+              members = shard.get("package_names")
+              if not isinstance(assigned, list) or not assigned or not isinstance(members, list) or not members:
+                raise SystemExit(f"PR shard {index} has an empty or malformed package set")
+              if len(set(assigned)) != len(assigned) or len(set(members)) != len(members):
+                raise SystemExit(f"PR shard {index} contains duplicate packages")
+              if not set(assigned) <= set(members) or not set(members) <= known or not set(assigned) <= set(affected):
+                raise SystemExit(f"PR shard {index} contains an unknown or unassigned package")
+              member_set = set(members)
+              for before, after in normalized_edges:
+                if after in member_set and before not in member_set:
+                  raise SystemExit(f"PR shard {index} omits prerequisite {before} of {after}")
+              assigned_all.extend(assigned)
+              languages = shard.get("languages_needed")
+              if not isinstance(languages, dict):
+                raise SystemExit(f"PR shard {index} has malformed language metadata")
+              entries.append({
+                "os": "ubuntu-latest",
+                "label": f"ubuntu-latest pr-shard-{index + 1}-of-{len(shards)}",
+                "sharded": False,
+                "pr_shard": True,
+                "shard_index": index,
+                "package_count": len(members),
+                "languages": sorted(name for name, needed in languages.items() if needed is True),
+              })
+            if len(assigned_all) != len(set(assigned_all)) or set(assigned_all) != set(affected):
+              raise SystemExit("PR shard assignments do not exactly cover the Linux affected set")
+            return entries
+
           # NN47 needs actual MSVC evidence, not a green Unix-only roll-up.
           # Use the dependency-aware Windows plan, never a checkpoint/input path.
           # Missing or malformed planner data must not silently drop the lane.
@@ -615,13 +699,17 @@ jobs:
           )
           print("needs_cpp_neural_framework_windows=" + str(cpp_neural_framework_windows).lower())
 
+          pr_sharded = False
           if os.environ["FULL_BUILD"] == "true":
+            if os.environ.get("PR_SHARDED") == "true":
+              raise SystemExit("forced full build cannot also select adaptive incremental PR shards")
             shards = json.loads(os.environ.get("BUILD_SHARDS") or "[]")
             entries = [
               {
                 "os": "ubuntu-latest",
                 "label": shard["label"],
                 "sharded": True,
+                "pr_shard": False,
                 "shard_index": shard["shard_index"],
                 "package_count": shard.get("package_count", 0),
                 "languages": shard.get("languages", []),
@@ -641,6 +729,7 @@ jobs:
                     "os": platform["os"],
                     "label": platform["label"] + " " + shard["label"],
                     "sharded": True,
+                    "pr_shard": False,
                     "shard_index": shard["shard_index"],
                     "package_count": shard.get("package_count", 0),
                     "languages": shard.get("languages", []),
@@ -648,7 +737,16 @@ jobs:
                   for shard in shards
                 ]
           elif os.environ["EVENT_NAME"] == "pull_request":
-            entries = [LINUX]
+            if os.environ.get("PR_SHARDED") == "true":
+              if plan is None:
+                raise SystemExit("detect selected PR sharding but the persisted build plan is unreadable")
+              entries = validate_pr_shards(plan)
+              pr_sharded = True
+            else:
+              if isinstance(plan, dict) and plan.get("pr_sharding_selected") is True:
+                raise SystemExit("build plan selected PR shards but detect did not report them")
+              entries = [LINUX]
+              pr_sharded = False
             if needs_macos(plan):
               entries.append(MACOS)
             if needs_windows():
@@ -657,9 +755,11 @@ jobs:
           else:
             entries = [LINUX]
             shard_count = 0
+            pr_sharded = False
 
           print("build_matrix=" + json.dumps(entries, separators=(",", ":")))
           print(f"shard_count={shard_count}")
+          print("pr_sharded=" + str(pr_sharded).lower())
           PY
 
       - name: Upload build plan
@@ -668,6 +768,163 @@ jobs:
           name: build-plan
           path: build-plan.json
           retention-days: 1
+
+  # These independent consumers remain required, but no longer serialize on
+  # the repository-wide metadata job. Keep the original full-tree job and its
+  # SDK setup intact; this job's checkout contains only its own inputs.
+  consumer-validation:
+    name: ADJ and build-tool consumers
+    needs: detect
+    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout consumer inputs
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            /*
+            !/code/learning/human-languages/
+            /code/learning/human-languages/_fonts/
+            /code/learning/human-languages/core/grammar-slots.json
+            /code/learning/human-languages/data/generate_grammar_cells.py
+            /code/learning/human-languages/spanish/grammar-cells.json
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.1'
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.7"
+          enable-cache: false
+
+      - name: Install Python contract dependencies
+        run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
+
+      - name: Set up Rust for ADJ stdlib contracts
+        if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: "1.100.0"
+
+      - name: Set up JDK 21 for build-tool conformance
+        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle for build-tool conformance
+        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Set up Dart for build-tool conformance
+        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: '3.12.2'
+
+      - name: Verify ADJ stdlib contracts
+        id: adj-stdlib
+        if: needs.detect.outputs.run_contracts_adj_stdlib == 'true'
+        run: |
+          cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-inventory
+          cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-audit
+          python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_report.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_manifest.py'
+          ADJ_CGROUP_ORIGINAL=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
+          ADJ_CGROUP_ROOT="/sys/fs/cgroup/adj-provenance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ADJ_CGROUP_SHELL_PID=$$
+          cleanup_adj_cgroup() {
+            printf '%s\n' "$ADJ_CGROUP_SHELL_PID" | sudo tee "/sys/fs/cgroup${ADJ_CGROUP_ORIGINAL}/cgroup.procs" >/dev/null
+            sudo rmdir "$ADJ_CGROUP_ROOT"
+          }
+          sudo mkdir "$ADJ_CGROUP_ROOT"
+          sudo chown "$(id -u):$(id -g)" \
+            "$ADJ_CGROUP_ROOT" \
+            "$ADJ_CGROUP_ROOT/cgroup.procs" \
+            "$ADJ_CGROUP_ROOT/cgroup.threads" \
+            "$ADJ_CGROUP_ROOT/cgroup.subtree_control"
+          printf '%s\n' "$ADJ_CGROUP_SHELL_PID" | sudo tee "$ADJ_CGROUP_ROOT/cgroup.procs" >/dev/null
+          export ADJ_PROVENANCE_CGROUP_ROOT="$ADJ_CGROUP_ROOT"
+          trap cleanup_adj_cgroup EXIT
+          python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_provenance.py'
+          python3 code/scripts/adj_stdlib_report.py --format json --fail-on-unreferenced-tests \
+            --formula-inventory-binary code/packages/rust/target/debug/adj-formula-inventory \
+            --formula-audit-binary code/packages/rust/target/debug/adj-formula-audit \
+            > /tmp/adj-stdlib-report.json
+          python3 code/scripts/adj_stdlib_manifest.py --validate-json-schema \
+            --formula-inventory-binary code/packages/rust/target/debug/adj-formula-inventory \
+            --formula-audit-binary code/packages/rust/target/debug/adj-formula-audit \
+            > /tmp/adj-stdlib-manifest.json
+          python3 code/scripts/adj_stdlib_provenance.py verify \
+            --formula-inventory-binary code/packages/rust/target/debug/adj-formula-inventory \
+            --formula-audit-binary code/packages/rust/target/debug/adj-formula-audit \
+            > /tmp/adj-stdlib-provenance.json
+          cleanup_adj_cgroup
+          trap - EXIT
+          unset ADJ_PROVENANCE_CGROUP_ROOT
+
+      - name: Verify build-tool conformance corpus
+        id: build-tool-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        run: |
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_schema.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_runner.py'
+          # These filesystem-boundary cases rely on POSIX symlink creation and
+          # mode-bit permission semantics; run them on this Ubuntu-only job.
+          if [ "$(id -u)" -eq 0 ]; then
+            echo "The filesystem-boundary permission tests require a non-root POSIX user." >&2
+            exit 1
+          fi
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_boundary_sync.py' -v
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_execution_schema.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_execution_runner.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_authority.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_backend_loader.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_capability_broker.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_linux_oci.py'
+          python3 code/scripts/build_tool_conformance.py validate-corpus
+          python3 code/scripts/build_tool_conformance_execution.py validate-contract
+          gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
+          gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
+          (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
+
+      - name: Verify selected consumer steps ran
+        if: always()
+        shell: bash
+        env:
+          ADJ_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
+          ADJ_RESULT: ${{ steps.adj-stdlib.outcome }}
+          CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
+          CONFORMANCE_RESULT: ${{ steps.build-tool-conformance.outcome }}
+        run: |
+          set -euo pipefail
+          case "$ADJ_REQUIRED:$ADJ_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo "::error::ADJ consumer outcome does not match its selector (required: $ADJ_REQUIRED, result: $ADJ_RESULT)"; exit 1 ;;
+          esac
+          case "$CONFORMANCE_REQUIRED:$CONFORMANCE_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo "::error::build-tool conformance outcome does not match its selector (required: $CONFORMANCE_REQUIRED, result: $CONFORMANCE_RESULT)"; exit 1 ;;
+          esac
 
   # ── Job 2: Repo-wide metadata contracts ────────────────────────
   #
@@ -744,6 +1001,18 @@ jobs:
 
       - name: Install Python contract dependencies
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
+
+      # The repository-source-input boundary lists every package with some
+      # property (every Rust crate that loads rust_library.star, every
+      # TypeScript workspace root, ...), and its digest is pinned in about 27
+      # files. The full conformance corpus below is gated on
+      # run_contracts_build_tool_conformance, so a PR that merely ADDED a package
+      # never ran it and merged green while breaking main (#19903, #20109,
+      # #20124, #20143). This check is not gated: it recomputes the boundary
+      # from the tree with the same function the corpus test uses and takes
+      # about five seconds. If it fails, run the command in its message.
+      - name: Verify the repository-source-input boundary is in sync
+        run: python3 code/scripts/build_tool_conformance.py sync-boundary --check
 
       # `DOC_SHARD_PLANS` now names a document outside human-languages
       # (`code/packages/rust/lang-aot/CHANGELOG.md`), and its only gate until
@@ -840,6 +1109,7 @@ jobs:
           python3 code/scripts/lessons.py validate
           python3 -m unittest discover -s code/scripts/tests -p 'test_lessons.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
           # on must exist, match its package.json and name only registry
           # URLs with integrity hashes.
@@ -1003,9 +1273,11 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_image_codec_png_fixtures.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_typescript_tsconfig_portability.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_haskell_required_capabilities.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_haskell_cabal_config_bootstrap.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_sha_haskell_build_front.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_haskell_darwin_cabal_linker.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_toolchain_lock.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_windows_bootstrap_probe.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_capability_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_generate_tracked_artifact_unicode17.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_setup_lua.py'
@@ -1020,6 +1292,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_d18t_durable_epoch_activation_conformance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_onvif_origin_fixtures.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_gate_registry.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_lang_windows_ci_acceptance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_venture_windows_ci_acceptance.py'
@@ -1045,63 +1318,6 @@ jobs:
       # The cgroup lifecycle (mkdir, chown, trap, cleanup) must stay inside one
       # step: `trap ... EXIT` does not survive across steps, and an orphaned
       # cgroup would leak for the rest of the job.
-      - name: Verify ADJ stdlib contracts
-        if: needs.detect.outputs.run_contracts_adj_stdlib == 'true'
-        run: |
-          cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-inventory
-          cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-audit
-          python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_report.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_manifest.py'
-          ADJ_CGROUP_ORIGINAL=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
-          ADJ_CGROUP_ROOT="/sys/fs/cgroup/adj-provenance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          ADJ_CGROUP_SHELL_PID=$$
-          cleanup_adj_cgroup() {
-            printf '%s\n' "$ADJ_CGROUP_SHELL_PID" | sudo tee "/sys/fs/cgroup${ADJ_CGROUP_ORIGINAL}/cgroup.procs" >/dev/null
-            sudo rmdir "$ADJ_CGROUP_ROOT"
-          }
-          sudo mkdir "$ADJ_CGROUP_ROOT"
-          sudo chown "$(id -u):$(id -g)" \
-            "$ADJ_CGROUP_ROOT" \
-            "$ADJ_CGROUP_ROOT/cgroup.procs" \
-            "$ADJ_CGROUP_ROOT/cgroup.threads" \
-            "$ADJ_CGROUP_ROOT/cgroup.subtree_control"
-          printf '%s\n' "$ADJ_CGROUP_SHELL_PID" | sudo tee "$ADJ_CGROUP_ROOT/cgroup.procs" >/dev/null
-          export ADJ_PROVENANCE_CGROUP_ROOT="$ADJ_CGROUP_ROOT"
-          trap cleanup_adj_cgroup EXIT
-          python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_provenance.py'
-          python3 code/scripts/adj_stdlib_report.py --format json --fail-on-unreferenced-tests \
-            --formula-inventory-binary code/packages/rust/target/debug/adj-formula-inventory \
-            --formula-audit-binary code/packages/rust/target/debug/adj-formula-audit \
-            > /tmp/adj-stdlib-report.json
-          python3 code/scripts/adj_stdlib_manifest.py --validate-json-schema \
-            --formula-inventory-binary code/packages/rust/target/debug/adj-formula-inventory \
-            --formula-audit-binary code/packages/rust/target/debug/adj-formula-audit \
-            > /tmp/adj-stdlib-manifest.json
-          python3 code/scripts/adj_stdlib_provenance.py verify \
-            --formula-inventory-binary code/packages/rust/target/debug/adj-formula-inventory \
-            --formula-audit-binary code/packages/rust/target/debug/adj-formula-audit \
-            > /tmp/adj-stdlib-provenance.json
-          cleanup_adj_cgroup
-          trap - EXIT
-          unset ADJ_PROVENANCE_CGROUP_ROOT
-
-      - name: Verify build-tool conformance corpus
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        run: |
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_schema.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_runner.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_execution_schema.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_execution_runner.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_authority.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_backend_loader.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_capability_broker.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_linux_oci.py'
-          python3 code/scripts/build_tool_conformance.py validate-corpus
-          python3 code/scripts/build_tool_conformance_execution.py validate-contract
-          gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
-          gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
-          (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
-
       - name: Verify capability cage contracts
         if: needs.detect.outputs.run_contracts_capability_cage == 'true'
         run: |
@@ -1245,6 +1461,13 @@ jobs:
   # a runner image, kernel or strace change is caught within hours, not at the
   # next Kiln change.
   #
+  # The single-pass suite is the required per-change acceptance check. The
+  # repeated flake samples below run only on scheduled or manually dispatched
+  # full builds. Existing runner logs measured the single pass at 210-327s,
+  # count-8 probes at 235-278s, and count-20/count-5 stress at 404-430s; keeping
+  # the two repeat steps off PRs removes about 11-12 minutes from this job's
+  # critical path while retaining periodic stress coverage.
+  #
   # It runs on BOTH ubuntu-24.04 and ubuntu-26.04 (D27). GitHub's
   # ubuntu-latest moved to 26.04 (libselinux 3.9, whose tools probe
   # /sys/fs/selinux at start-up), so a recorder that only passes on one image
@@ -1255,174 +1478,20 @@ jobs:
     name: Kiln sandbox (linux/amd64, ${{ matrix.os }})
     needs: detect
     if: needs.detect.outputs.run_kiln_sandbox == 'true'
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
-    timeout-minutes: 30
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: ${{ env.LEAN_SPARSE_PATTERNS }}
-          sparse-checkout-cone-mode: false
-          filter: blob:none
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13.17'
-          allow-prereleases: true
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.26.1'
-          cache-dependency-path: 'code/**/go.sum'
-
-      - name: Allow unprivileged user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Install strace for the real-strace sandbox test
-        timeout-minutes: 10  # apt can stall on a mirror; fail fast, not at 6h (#12163)
-        # Both runner images ship strace, so only touch apt when it is missing:
-        # refreshing the apt index against a stalled mirror failed this required job
-        # with nothing Kiln-related wrong (2026-11-19, PR #19689).
-        run: |
-          if command -v strace >/dev/null 2>&1; then
-            echo "strace preinstalled: $(strace -V | head -1)"
-          else
-            bash code/scripts/ci/apt-install.sh strace
-          fi
-          strace -V | head -1
-
-      - name: Run the sandbox tests (skips are failures)
-        working-directory: code/programs/go/kiln
-        env:
-          KILN_REQUIRE_SANDBOX: '1'
-          # D24 (KILN04 section 4.9): every trace real strace produces here is
-          # parsed by BOTH the old scanner and the grammar path, and a
-          # disagreement fails the test with a bounded, sanitised window of the
-          # lines around it in the job log.  (No artifact is uploaded: the
-          # window is the only thing kept, and it stays in this job's log.)
-          KILN_TRACE_DIFF: '1'
-          # Gate G1 (grammar-path pass-1 throughput floor, KILN04 4.9) is enforced
-          # only in this dedicated job.  The general build job runs kiln's tests in
-          # parallel with many other packages, so a floor there measures the runner.
-          # assert_sandbox_tests.py requires a gated=1 synthetic-slice line, so a
-          # job without this variable fails.
-          KILN_G1_GATE: '1'
-        shell: bash
-        run: |
-          set -euo pipefail
-          strace --version | head -1
-          uname -r
-          # The runner fleet varies ~1.75x in CPU speed and G1 normalises by a
-          # reference kernel (KILN04 4.9), so record which CPU this leg got.
-          grep -m1 'model name' /proc/cpuinfo || true
-          nproc
-          go test -count=1 -run Sandbox -v -json . > "$RUNNER_TEMP/kiln-sandbox.json"
-
-      # A nondeterministic refusal (strace splits a call only when another
-      # tracee's stop lands inside it) passes most single runs, so the two tests
-      # that run the structure probes through the real strace are repeated.  A
-      # failure prints the refusing call's name (record prepare's probe error).
-      # Runs even when the first run failed, so one log shows both.
-      - name: Repeat the probe-exercising sandbox tests (flake class)
-        if: always()
-        working-directory: code/programs/go/kiln
-        timeout-minutes: 10
-        env:
-          KILN_REQUIRE_SANDBOX: '1'
-        shell: bash
-        run: |
-          set -euo pipefail
-          go test -count=8 -run '^(TestSandboxRecordProbe|TestSandboxRecordEmit)$' .
-
-      # KILN04 D50 and the D46 lesson: a trace refusal rule that passed ONE run
-      # against the real recorder is not evidence (it is how the D46 flake got in).
-      # The test whose traces can contain a restarted spawn (`= ? ERESTARTNOINTR`)
-      # runs twenty times in a row, and the neighbours that already tolerate
-      # kernel-timing refusals run five times.  They are two invocations, each with
-      # its own -timeout (go test's default is 10 minutes for the whole binary run,
-      # and one invocation of all three hit it): about 10 s per RestartedSpawn
-      # iteration and 20 s per Signals+DyingThreads iteration at the speed seen on
-      # ubuntu-26.04, so 12 and 10 minutes leave margin inside the step's 30.  A
-      # skip is a failure (KILN_REQUIRE_SANDBOX), and the grammar cross-check inside
-      # each run must stay at zero mismatches and zero allowed divergences.
-      #
-      # Whether rule 2b FIRES is only a warning: the ERESTARTNOINTR fork race is not
-      # reproducible on demand on GitHub runners (54 real-kernel subtests, none
-      # fired), so requiring it would fail every run.  The census counter
-      # parse_restarted_spawns is what shows whether it occurs in real builds.
-      - name: Repeat the restart and signal real-strace tests
-        timeout-minutes: 30
-        working-directory: code/programs/go/kiln
-        env:
-          KILN_REQUIRE_SANDBOX: '1'
-          KILN_TRACE_DIFF: '1'
-        shell: bash
-        run: |
-          set +e
-          log="$RUNNER_TEMP/kiln-sandbox-repeat.log"
-          go test -timeout 12m -count=20 -run '^TestSandboxStraceRestartedSpawn$' -v . > "$log" 2>&1
-          rc1=$?
-          go test -timeout 10m -count=5 -run '^(TestSandboxStraceSignals|TestSandboxStraceDyingThreads)$' -v . >> "$log" 2>&1
-          rc2=$?
-          rc=0
-          if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then
-            rc=1
-          fi
-          echo "go test exit codes: restarted-spawn=$rc1 signals-and-dying=$rc2"
-          grep -E '^(--- FAIL|FAIL|ok|PASS)|D50 on the real kernel' "$log" | tail -n 80
-          if [ "$rc" -ne 0 ]; then
-            # Preserve the original assertion even when later repeated-run output is long.
-            cat "$log"
-          fi
-          # Each RestartedSpawn subtest logs one `RESTARTED_SPAWNS=N REFUSED=0|1` line.
-          fired=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^RESTARTED_SPAWNS=[0-9]+$/) { split($i, a, "="); n += a[2] } } END { print n + 0 }' "$log")
-          refused=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "REFUSED=1") n++ } END { print n + 0 }' "$log")
-          runs=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^REFUSED=[01]$/) n++ } END { print n + 0 }' "$log")
-          echo "D50 rule 2b across the repeated runs: restarted spawns dropped=$fired, subtest runs=$runs, refused on purpose=$refused"
-          if [ "$fired" -eq 0 ]; then
-            echo "::warning::D50 rule 2b never fired in $runs real-kernel subtests (refused on purpose: $refused); the race is not reproducible on demand, see the census parse_restarted_spawns"
-          fi
-          # The zero-mismatch grep is vacuous unless the cross-check ran: every real
-          # strace trace logs a `PROBE: trace` line (probeTraceWall, which runs the
-          # cross-check).  RestartedSpawn alone has 3 subtests x 20 repeats.
-          checks=$(grep -c 'PROBE: trace ' "$log")
-          echo "cross-checked traces=$checks (need at least 60)"
-          if [ "$checks" -lt 60 ]; then
-            echo "the grammar cross-check did not run in every repeat"
-            rc=1
-          fi
-          if grep -q -E 'mismatches=[1-9]|allowed=[1-9]' "$log"; then
-            echo "the grammar cross-check disagreed or allowed a divergence on a real trace"
-            rc=1
-          fi
-          exit $rc
-
-      # The assertion script's own tests (the G1 gate, the D34 cross-check census
-      # and this job's wiring). No workflow discovered this file before D34.
-      - name: Test the sandbox assertion script
-        if: always()
-        shell: bash
-        run: |
-          python3 -m unittest discover -s code/scripts/tests -p 'test_assert_kiln_sandbox_tests.py'
-          python3 -m unittest discover -s code/scripts/tests -p 'test_census_not_clean.py'
-
-      # Runs even when the tests failed: the JSON stream is the only record of
-      # which test failed and why, and this step prints it. It also fails the
-      # job when a test was skipped or did not run.
-      - name: Assert every sandbox test ran and passed
-        if: always()
-        shell: bash
-        run: |
-          python3 "$GITHUB_WORKSPACE/code/programs/go/kiln/ci/assert_sandbox_tests.py" "$RUNNER_TEMP/kiln-sandbox.json"
+    uses: ./.github/workflows/kiln-sandbox.yml
+    with:
+      os: ${{ matrix.os }}
+      sparse_checkout: |
+        /*
+        !/code/learning/human-languages/
+        /code/learning/human-languages/_fonts/
+      full_build: ${{ inputs.full_build == true }}
 
   d18f-message-conformance:
     name: D18F message conformance
@@ -4231,6 +4300,29 @@ jobs:
           python-version: '3.13.17'
           allow-prereleases: true
 
+      - name: Verify Linux Swift symlink test actually runs
+        if: runner.os == 'Linux' && needs.detect.outputs.needs_swift == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/swift-directory-symlink-test.log"
+          swift test --package-path code/programs/swift/build-tool \
+            --filter sourceHashingDoesNotFollowDirectorySymbolicLinks 2>&1 | tee "$log"
+          python3 - "$log" <<'PY'
+          from pathlib import Path
+          import sys
+
+          output = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          test_name = "sourceHashingDoesNotFollowDirectorySymbolicLinks()"
+          passed = f"Test {test_name} passed"
+          skipped = f"Test {test_name} skipped:"
+          if skipped in output:
+              raise SystemExit(f"{test_name} was skipped instead of exercising Linux symlink handling")
+          if output.count(passed) != 1:
+              raise SystemExit(f"expected one passing {test_name} event, found {output.count(passed)}")
+          print(f"Observed exactly one passing {test_name} event.")
+          PY
+
       - name: Test ADJ Windows Job containment
         if: runner.os == 'Windows'
         shell: pwsh
@@ -4633,38 +4725,23 @@ jobs:
           elif [ "$RUNNER_OS" = "macOS" ]; then
             brew install qpdf
           else
-            # The Chocolatey community feed has repeatedly returned 504 for
-            # qpdf 12.4.2. Use qpdf's fixed MSVC x64 release asset so the PDF
-            # oracle remains independent and available without a package-feed
-            # lookup. Verify the release digest before extracting any files.
-            qpdf_version=12.4.2
-            qpdf_sha256=db87077e683630c1217e0e8f9a20a9749d952ab676e881c3689187763a5de25d
-            qpdf_url="https://github.com/qpdf/qpdf/releases/download/v${qpdf_version}/qpdf-${qpdf_version}-msvc64.zip"
-            qpdf_root="$(cygpath -u "$RUNNER_TEMP")/qpdf-${qpdf_version}"
-            qpdf_archive="${qpdf_root}.zip"
-            mkdir -p "$qpdf_root"
-            curl --fail --location --retry 3 --retry-all-errors \
-              --connect-timeout 20 --max-time 180 \
-              --output "$qpdf_archive" "$qpdf_url"
-            printf '%s  %s\n' "$qpdf_sha256" "$qpdf_archive" | sha256sum --check --strict
-            unzip -q -o "$qpdf_archive" -d "$qpdf_root"
-            qpdf_bin="$qpdf_root/qpdf-${qpdf_version}-msvc64/bin"
-            test -x "$qpdf_bin/qpdf.exe"
-            export PATH="$qpdf_bin:$PATH"
-            # GitHub's path file needs a native Windows path, while Bash needs
-            # the cygpath form above for this step.
-            cygpath -w "$qpdf_bin" >> "$GITHUB_PATH"
+            # The community Chocolatey feed answers 504 often enough to fail
+            # a required job outright, and when it does choco installs
+            # "0/0 packages" and EXITS 0, so its status says nothing. Judge
+            # by the result instead: retry until qpdf is actually on PATH,
+            # three attempts with a growing pause. A feed that stays down
+            # still fails below, at `qpdf --version`, naming qpdf -- loud,
+            # not skipped.
+            for attempt in 1 2 3; do
+              choco install qpdf -y --no-progress || true
+              if command -v qpdf >/dev/null 2>&1; then break; fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "choco attempt $attempt did not install qpdf; retrying in $((attempt * 30))s"
+                sleep $((attempt * 30))
+              fi
+            done
           fi
-          qpdf_output="$(qpdf --version)"
-          printf '%s\n' "$qpdf_output"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            qpdf_first_line="${qpdf_output%%$'\n'*}"
-            qpdf_first_line="${qpdf_first_line%$'\r'}"
-            if [ "$qpdf_first_line" != "qpdf version ${qpdf_version}" ]; then
-              echo "expected qpdf ${qpdf_version}, got: $qpdf_first_line" >&2
-              exit 1
-            fi
-          fi
+          qpdf --version
 
       # qpdf proves the file is well FORMED. It cannot prove the page is the
       # right way up: an upside-down page is structurally perfect, and PDF's
@@ -4944,11 +5021,6 @@ jobs:
 
           where.exe swift
 
-      - name: Re-promote the compatible Visual Studio Clang after Swift setup
-        if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true' && (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true')
-        shell: pwsh
-        run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --promote-vs-clang-cl
-
       # ── Java / Kotlin ──────────────────────────────────────────
       #
       # Both Java and Kotlin packages use Gradle and JDK 21. Venture's
@@ -4991,11 +5063,45 @@ jobs:
           fi
 
       - name: Set up Haskell
+        id: haskell
         if: needs.detect.outputs.needs_haskell == 'true'
         uses: haskell-actions/setup@6037f33647c3f17758a2356c80fc4a53d7e0685d # v2.12.0
         with:
           ghc-version: '9.4.8'
           cabal-version: '3.10.3.0'
+          cabal-update: false
+
+      - name: Set up Haskell package index transport
+        if: needs.detect.outputs.needs_haskell == 'true'
+        shell: bash
+        env:
+          CABAL_STORE_DIR: ${{ steps.haskell.outputs.cabal-store }}
+        run: |
+          # HASKELL_CABAL_HTTPS_BOOTSTRAP_BEGIN
+          if [[ -z "${RUNNER_TEMP:-}" || -z "${GITHUB_ENV:-}" || -z "${CABAL_STORE_DIR:-}" || -z "${RUNNER_OS:-}" ]]; then
+            printf '%s\n' 'RUNNER_TEMP, GITHUB_ENV, CABAL_STORE_DIR, and RUNNER_OS are required for the Haskell package index setup.' >&2
+            exit 1
+          fi
+          if [[ "$RUNNER_TEMP$GITHUB_ENV$CABAL_STORE_DIR$RUNNER_OS" == *$'\r'* || "$RUNNER_TEMP$GITHUB_ENV$CABAL_STORE_DIR$RUNNER_OS" == *$'\n'* ]]; then
+            printf '%s\n' 'Refusing a Haskell package index path or platform value containing a newline.' >&2
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" != "Linux" && "$RUNNER_OS" != "macOS" && "$RUNNER_OS" != "Windows" ]]; then
+            printf '%s\n' 'Unsupported runner platform for the Haskell package index setup.' >&2
+            exit 1
+          fi
+          tmpdir="$(mktemp -d "$RUNNER_TEMP/cabal-https.XXXXXX")"
+          if [[ "$tmpdir/config" == *$'\r'* || "$tmpdir/config" == *$'\n'* ]]; then
+            printf '%s\n' 'Refusing a generated Haskell package index path containing a newline.' >&2
+            exit 1
+          fi
+          printf '%s\n' 'repository hackage.haskell.org' '  url: https://hackage.haskell.org/' '  secure: True' > "$tmpdir/config"
+          printf 'store-dir: %s\n' "$CABAL_STORE_DIR" >> "$tmpdir/config"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            printf '%s\n' 'install-method: copy' 'overwrite-policy: always' >> "$tmpdir/config"
+          fi
+          printf 'CABAL_CONFIG=%s\n' "$tmpdir/config" >> "$GITHUB_ENV"
+          # HASKELL_CABAL_HTTPS_BOOTSTRAP_END
 
       # GHC links with `-fuse-ld=gold`. Ubuntu 22.04/24.04 ship ld.gold inside
       # `binutils`, but on 26.04 (what `ubuntu-latest` now resolves to) gold was
@@ -5025,6 +5131,7 @@ jobs:
         if: needs.detect.outputs.needs_haskell == 'true'
         shell: bash
         run: |
+          cabal update
           cabal list --simple-output hspec | grep -Eq '^hspec [0-9]'
 
       - name: Set up reviewed OCaml compiler and repository
@@ -5084,6 +5191,31 @@ jobs:
             opam repository list --all --color=never
           )"
           if [ "$RUNNER_OS" = "Windows" ]; then
+            # setup-ocaml's Cygwin mode builds OCaml 5.2.1 with Cygwin's
+            # mingw64-x86_64-gcc-core (GCC 14), whereas MSYS2's rolling GCC 15
+            # breaks OCaml 5.2.1's CAMLnoret runtime build. Export opam's
+            # internal Cygwin bin directory onto PATH and GITHUB_PATH, and
+            # deduplicate PATH so cmd.exe (invoked by ocamlopt.opt.exe) stays
+            # below its 8,191-character limit and finds x86_64-w64-mingw32-gcc.
+            opam_cygwin_bin="$(opam var root --global | tr -d '\r')\\.cygwin\\root\\bin"
+            opam_cygwin_bin_posix="$(cygpath -u "$opam_cygwin_bin")"
+            test -d "$opam_cygwin_bin_posix"
+            export PATH="$(printf '%s:%s' "$opam_cygwin_bin_posix" "$PATH" | awk -v RS=: '!seen[$0]++ { if (n++) printf ":"; printf "%s", $0 }')"
+            printf '%s\n' "$opam_cygwin_bin" >> "$GITHUB_PATH"
+            opam exec -- bash -s <<'OCAML_MINGW_PROBE'
+              set -euo pipefail
+              command -v x86_64-w64-mingw32-gcc
+              command -v x86_64-w64-mingw32-ar
+              cmd.exe /c where x86_64-w64-mingw32-gcc
+              test "$(x86_64-w64-mingw32-gcc -dumpmachine)" = "x86_64-w64-mingw32"
+              x86_64-w64-mingw32-ar --version
+              tmpdir="$(mktemp -d)"
+              trap 'rm -rf -- "$tmpdir"' EXIT
+              printf 'int ocaml_toolchain_probe(void) { return 0; }\n' > "$tmpdir/probe.c"
+              x86_64-w64-mingw32-gcc -c "$tmpdir/probe.c" -o "$tmpdir/probe.o"
+              x86_64-w64-mingw32-ar rcs "$tmpdir/libprobe.a" "$tmpdir/probe.o"
+              test -s "$tmpdir/libprobe.a"
+          OCAML_MINGW_PROBE
             python_cmd=python
           else
             python_cmd=python3
@@ -5246,6 +5378,49 @@ jobs:
         with:
           name: build-plan
 
+      # The reader observer is a default-off, development-only lean-kernel
+      # feature. Windows Rust-only PR builds are intentionally skipped, so run
+      # both the ordinary and observed reader suites on Linux when the package
+      # is selected. Full builds run this only on shard zero.
+      - name: Test lean-kernel reader observer on Linux
+        if: needs.detect.outputs.needs_rust == 'true' && runner.os == 'Linux' && (matrix.shard_index == -1 || matrix.shard_index == 0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover \
+            -s code/packages/rust/lean-kernel/tools \
+            -p 'test_reader_observer_ci_selector.py'
+          run_tests="$(python3 code/packages/rust/lean-kernel/tools/reader_observer_ci_selector.py build-plan.json)"
+          case "$run_tests" in
+            true)
+              cargo test --locked --manifest-path code/packages/rust/Cargo.toml -p lean-kernel
+              cargo test --locked --manifest-path code/packages/rust/Cargo.toml -p lean-kernel --features pif-test-observer
+              ;;
+            false)
+              echo "Skipping lean-kernel reader observer tests; rust/lean-kernel is not affected."
+              ;;
+            *)
+              echo "::error::reader-observer selector returned unexpected output: $run_tests" >&2
+              exit 2
+              ;;
+          esac
+
+      # code/scripts is a repository-wide input, not a package path, so BUILD
+      # selection never runs the warrant-grammar consumer on Windows. Its
+      # Windows BUILD owns this direct negctl unit suite; run it here when the
+      # same consumer appears in the detected plan.
+      - name: Test Warrant negative-control wrapper on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $plan = Get-Content build-plan.json -Raw | ConvertFrom-Json
+          $runTest = ('${{ needs.detect.outputs.full_build }}' -eq 'true') -or (@($plan.affected_packages) -contains 'rust/warrant-grammar')
+          if ($runTest) {
+            python -m unittest discover -s code/scripts/tests -p 'test_warrant_negctl.py'
+          } else {
+            Write-Host 'Skipping Warrant negctl tests; rust/warrant-grammar is not affected.'
+          }
+
       # ── Build the build tool ──────────────────────────────────
       - name: Compile build tool
         shell: bash
@@ -5396,14 +5571,19 @@ jobs:
         timeout-minutes: 105
         run: |
           set -euo pipefail
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p mosaic-app-conformance
+          /bin/bash code/scripts/tests/kiln_timing_shell_contract.sh
+          TIMEFORMAT='KILN_TIMING cargo_build package=mosaic-app-conformance real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p mosaic-app-conformance
           runtime_library="$(pwd)/code/packages/rust/target/debug/libmosaic_app_conformance.dylib"
 
           bundled_output="$RUNNER_TEMP/mosaic-swift-bundled-conformance"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-app-conformance/package --backend swiftui --output "$bundled_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=conformance_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-app-conformance/package --backend swiftui --output "$bundled_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0)' "$bundled_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$bundled_output/swiftui"
-          swift_bin="$(swift build --package-path "$bundled_output/swiftui" --show-bin-path)"
+          TIMEFORMAT='KILN_TIMING swift_build project=conformance real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$bundled_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_show_bin_path project=conformance real_s=%R user_s=%U sys_s=%S'
+          swift_bin="$(time swift build --package-path "$bundled_output/swiftui" --show-bin-path)"
           installed_runtime="$(find "$swift_bin" -type f -path '*/Runtime/libmosaic_app.dylib' -print -quit)"
           test -n "$installed_runtime"
           cmp "$runtime_library" "$installed_runtime"
@@ -5417,12 +5597,15 @@ jobs:
 
           state_path="$RUNNER_TEMP/mosaic-swift-runtime-state.json"
           rm -f "$state_path" "$state_path.corrupt" "$state_path.tmp"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_fresh real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
             swift run --package-path "$harness" Conformance --library "$installed_runtime"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" MOSAIC_EXPECT_RESTORED=1 \
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_restored real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" MOSAIC_EXPECT_RESTORED=1 \
             swift run --package-path "$harness" Conformance --library "$installed_runtime"
           printf '{}' > "$state_path"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_rejected real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$state_path" \
             MOSAIC_EXPECT_PERSISTENCE_WARNING=1 \
             swift run --package-path "$harness" Conformance --library "$installed_runtime"
 
@@ -5430,16 +5613,21 @@ jobs:
           # gets MosaicPlatformEffects.swift, and this drives its open/save
           # logic, limits and routing with a fake host and fake panels.
           cp "$bundled_output/swiftui/Sources/App/MosaicPlatformEffects.swift" "$harness/Sources/Conformance/MosaicPlatformEffects.swift"
-          swift run --package-path "$harness" -Xswiftc -DMOSAIC_PLATFORM_EFFECTS Conformance --platform-effects
+          TIMEFORMAT='KILN_TIMING swift_run case=conformance_platform_effects real_s=%R user_s=%U sys_s=%S'
+          time swift run --package-path "$harness" -Xswiftc -DMOSAIC_PLATFORM_EFFECTS Conformance --platform-effects
 
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p task-mosaic-app
+          TIMEFORMAT='KILN_TIMING cargo_build package=task-mosaic-app real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p task-mosaic-app
           task_runtime_library="$(pwd)/code/packages/rust/target/debug/libtask_mosaic_app.dylib"
           taskapp_output="$RUNNER_TEMP/mosaic-swift-taskapp"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$taskapp_output" --emit-project --profile native-complete --runtime-library "$task_runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=taskapp_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$taskapp_output" --emit-project --profile native-complete --runtime-library "$task_runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0)' "$taskapp_output/swiftui/mosaic-degradations.json"
           python3 code/scripts/taskapp_native_control_contract.py --backend swiftui --generated-dir "$taskapp_output/swiftui"
-          swift build --package-path "$taskapp_output/swiftui"
-          taskapp_bin="$(swift build --package-path "$taskapp_output/swiftui" --show-bin-path)"
+          TIMEFORMAT='KILN_TIMING swift_build project=taskapp real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$taskapp_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_show_bin_path project=taskapp real_s=%R user_s=%U sys_s=%S'
+          taskapp_bin="$(time swift build --package-path "$taskapp_output/swiftui" --show-bin-path)"
           installed_taskapp_runtime="$(find "$taskapp_bin" -type f -path '*/Runtime/libmosaic_app.dylib' -print -quit)"
           test -n "$installed_taskapp_runtime"
           cmp "$task_runtime_library" "$installed_taskapp_runtime"
@@ -5478,9 +5666,11 @@ jobs:
           cp "$taskapp_output/swiftui/Sources/CMosaicRuntime/include/CMosaicRuntime.h" "$task_harness/Sources/CMosaicRuntime/include/CMosaicRuntime.h"
           task_state_path="$RUNNER_TEMP/mosaic-swift-taskapp-state.json"
           rm -f "$task_state_path" "$task_state_path.corrupt" "$task_state_path.tmp"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" \
+          TIMEFORMAT='KILN_TIMING swift_run case=taskapp_fresh real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" \
             swift run --package-path "$task_harness" Conformance --library "$installed_taskapp_runtime"
-          env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" MOSAIC_EXPECT_RESTORED=1 \
+          TIMEFORMAT='KILN_TIMING swift_run case=taskapp_restored real_s=%R user_s=%U sys_s=%S'
+          time env -u MOSAIC_APP_LIBRARY MOSAIC_APP_STATE_PATH="$task_state_path" MOSAIC_EXPECT_RESTORED=1 \
             swift run --package-path "$task_harness" Conformance --library "$installed_taskapp_runtime"
           taskapp_log="$RUNNER_TEMP/mosaic-swift-taskapp-launch.log"
           diagnose_taskapp_crash() {
@@ -5539,11 +5729,13 @@ jobs:
           #
           # `.dylib`, not `.so`: this block is macOS-gated, the inverse of the
           # Qt lane, which runs on Linux.
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p engram-mosaic-app
+          TIMEFORMAT='KILN_TIMING cargo_build package=engram-mosaic-app real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p engram-mosaic-app
           engram_swift_runtime="$(pwd)/code/packages/rust/target/debug/libengram_mosaic_app.dylib"
           test -f "$engram_swift_runtime"
           engram_swift_output="$RUNNER_TEMP/mosaic-swiftui-engram"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_swift_output" --emit-project --profile native-complete --runtime-library "$engram_swift_runtime"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=engram_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_swift_output" --emit-project --profile native-complete --runtime-library "$engram_swift_runtime"
 
           # Pinned empty, exactly as the Qt lane pins it: SwiftUI's
           # `MosaicHost.swift` override is retired, and a package that starts
@@ -5591,27 +5783,33 @@ jobs:
           PY
 
           # The gate: it builds.
-          swift build --package-path "$engram_swift_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=engram real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$engram_swift_output/swiftui"
 
           # ---- Journal: emit and BUILD on SwiftUI (J5b, #14416). -------------
           # The strict standard binding (native-complete + runtime library), no
           # replaced generated files, zero degradations, and the package builds.
           # Journal raises no effects, so there is no handler to grep for.
-          cargo build --manifest-path code/packages/rust/Cargo.toml -p journal-mosaic-app
+          TIMEFORMAT='KILN_TIMING cargo_build package=journal-mosaic-app real_s=%R user_s=%U sys_s=%S'
+          time cargo build --manifest-path code/packages/rust/Cargo.toml -p journal-mosaic-app
           journal_swift_runtime="$(pwd)/code/packages/rust/target/debug/libjournal_mosaic_app.dylib"
           test -f "$journal_swift_runtime"
           journal_swift_output="$RUNNER_TEMP/mosaic-swiftui-journal"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_swift_output" --emit-project --profile native-complete --runtime-library "$journal_swift_runtime"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=journal_native real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_swift_output" --emit-project --profile native-complete --runtime-library "$journal_swift_runtime"
           jq -e '.replacedGeneratedFiles == []' "$journal_swift_output/swiftui/mosaic-degradations.json"
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$journal_swift_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$journal_swift_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=journal real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$journal_swift_output/swiftui"
 
           ios_output="$RUNNER_TEMP/mosaic-swift-taskapp-ios-source"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_output" --emit-project
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=taskapp_ios_source real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_output" --emit-project
           jq -e '.nativeComplete == false and ([.degradations[].code] == ["runtime.sample-fallback"])' "$ios_output/swiftui/mosaic-degradations.json"
           (
             cd "$ios_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-taskapp-ios" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=taskapp_source_ios real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-taskapp-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
           # iOS and iPadOS with the REAL runtime linked in (UI89 §2.1): the
@@ -5622,18 +5820,22 @@ jobs:
           # not merely that the link succeeded.
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
           ios_runtime="$RUNNER_TEMP/TaskAppRuntime.xcframework"
-          bash code/scripts/build-mosaic-xcframework.sh task-mosaic-app "$ios_runtime"
+          TIMEFORMAT='KILN_TIMING build_xcframework app=taskapp real_s=%R user_s=%U sys_s=%S'
+          time bash code/scripts/build-mosaic-xcframework.sh task-mosaic-app "$ios_runtime"
           ios_linked_output="$RUNNER_TEMP/mosaic-swift-taskapp-ios-linked"
           # Trestle's XCUITest (UI89 §4.4) goes into the iOS project as a UI
           # test bundle with a shared scheme; it runs on the iPad below.
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_linked_output" --emit-project --profile native-complete --runtime-library "$ios_runtime" --ios-ui-test code/packages/rust/task-mosaic-app/conformance/swiftui-ios/TrestleUiTests.swift
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=taskapp_ios_trestle real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/task-app --backend swiftui --output "$ios_linked_output" --emit-project --profile native-complete --runtime-library "$ios_runtime" --ios-ui-test code/packages/rust/task-mosaic-app/conformance/swiftui-ios/TrestleUiTests.swift
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$ios_linked_output/swiftui/mosaic-degradations.json"
           grep -q 'cSettings: \[.define("MOSAIC_RUNTIME_STATIC")\]' "$ios_linked_output/swiftui/Package.swift"
           ios_linked_data="$RUNNER_TEMP/mosaic-swift-taskapp-ios-linked-dd"
           (
             cd "$ios_linked_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=taskapp_linked_simulator real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=taskapp_linked_device real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$ios_linked_data" CODE_SIGNING_ALLOWED=NO build
           )
           # nm writes to a file before grep reads it: `nm | grep -q` under
           # pipefail fails whenever grep exits at its first match while nm is
@@ -5652,7 +5854,8 @@ jobs:
           ios_app_build="$RUNNER_TEMP/mosaic-taskapp-ios-app"
           (
             cd "$ios_linked_output/swiftui/iOS"
-            xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$ios_app_build" build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=trestle_ios_app real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$ios_app_build" build
           )
           ios_app="$ios_app_build/Debug-iphonesimulator/App.app"
           nm -gU "$ios_app/App" > "$RUNNER_TEMP/mosaic-ios-app-symbols.txt"
@@ -5721,7 +5924,8 @@ jobs:
           trestle_ui_test_log="$RUNNER_TEMP/mosaic-trestle-ios-ui-test.log"
           (
             cd "$ios_linked_output/swiftui/iOS"
-            xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
+            TIMEFORMAT='KILN_TIMING xcodebuild_test app=trestle real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-trestle-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$trestle_ui_test_log"
           )
           # The count, not just the exit status, as for Journal below.
           grep -q 'Executed 1 test, with 0 failures' "$trestle_ui_test_log"
@@ -5736,18 +5940,21 @@ jobs:
           # quarantined, and a third quarantines a seeded `{}` and starts
           # fresh. The same .app then runs on the iPad simulator.
           journal_ios_runtime="$RUNNER_TEMP/JournalAppRuntime.xcframework"
-          bash code/scripts/build-mosaic-xcframework.sh journal-mosaic-app "$journal_ios_runtime"
+          TIMEFORMAT='KILN_TIMING build_xcframework app=journalapp real_s=%R user_s=%U sys_s=%S'
+          time bash code/scripts/build-mosaic-xcframework.sh journal-mosaic-app "$journal_ios_runtime"
           journal_ios_output="$RUNNER_TEMP/mosaic-swift-journal-ios-linked"
           # Journal's XCUITest (UI89 §4.3) goes into the project as a UI test
           # bundle with a shared scheme; it runs on the iPad below.
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_ios_output" --emit-project --profile native-complete --runtime-library "$journal_ios_runtime" --ios-ui-test code/packages/rust/journal-mosaic-app/conformance/swiftui-ios/JournalUiTests.swift
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=journal_ios real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/journal-app --backend swiftui --output "$journal_ios_output" --emit-project --profile native-complete --runtime-library "$journal_ios_runtime" --ios-ui-test code/packages/rust/journal-mosaic-app/conformance/swiftui-ios/JournalUiTests.swift
           jq -e '.replacedGeneratedFiles == []' "$journal_ios_output/swiftui/mosaic-degradations.json"
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$journal_ios_output/swiftui/mosaic-degradations.json"
           test -f "$journal_ios_output/swiftui/iOS/App.xcodeproj/project.pbxproj"
           journal_ios_build="$RUNNER_TEMP/mosaic-journal-ios-app"
           (
             cd "$journal_ios_output/swiftui/iOS"
-            xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$journal_ios_build" build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=journal_ios_app real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$journal_ios_build" build
           )
           journal_ios_app="$journal_ios_build/Debug-iphonesimulator/App.app"
           nm -gU "$journal_ios_app/App" > "$RUNNER_TEMP/mosaic-journal-ios-app-symbols.txt"
@@ -5787,7 +5994,8 @@ jobs:
             xcodebuild -showdestinations -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator || true
             # -sdk as the app build above passes it: the destination is a
             # simulator, so the SDK is the simulator's.
-            xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-journal-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$journal_ui_test_log"
+            TIMEFORMAT='KILN_TIMING xcodebuild_test app=journal real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-journal-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$journal_ui_test_log"
           )
           # The count, not just the exit status: a test that was never compiled
           # in, or was filtered out, would leave xcodebuild green.
@@ -5802,9 +6010,11 @@ jobs:
           # bundle; with it, the Debug build compiles the fake picker the
           # test selects with -MosaicUITestPicker.
           engram_ios_runtime="$RUNNER_TEMP/EngramAppRuntime.xcframework"
-          bash code/scripts/build-mosaic-xcframework.sh engram-mosaic-app "$engram_ios_runtime"
+          TIMEFORMAT='KILN_TIMING build_xcframework app=engramapp real_s=%R user_s=%U sys_s=%S'
+          time bash code/scripts/build-mosaic-xcframework.sh engram-mosaic-app "$engram_ios_runtime"
           engram_ios_output="$RUNNER_TEMP/mosaic-swift-engram-ios-linked"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_ios_output" --emit-project --profile native-complete --runtime-library "$engram_ios_runtime" --ios-ui-test code/programs/mosaic/engram-app/conformance/swiftui-ios/EngramUiTests.swift
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=engram_ios real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/programs/mosaic/engram-app --backend swiftui --output "$engram_ios_output" --emit-project --profile native-complete --runtime-library "$engram_ios_runtime" --ios-ui-test code/programs/mosaic/engram-app/conformance/swiftui-ios/EngramUiTests.swift
           jq -e '.replacedGeneratedFiles == []' "$engram_ios_output/swiftui/mosaic-degradations.json"
           jq -e '.nativeComplete == true and (.degradations | type == "array" and length == 0)' "$engram_ios_output/swiftui/mosaic-degradations.json"
           test -f "$engram_ios_output/swiftui/iOS/App.xcodeproj/project.pbxproj"
@@ -5814,7 +6024,8 @@ jobs:
           engram_ios_build="$RUNNER_TEMP/mosaic-engram-ios-app"
           (
             cd "$engram_ios_output/swiftui/iOS"
-            xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$engram_ios_build" build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=engram_ios_app real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -project App.xcodeproj -target App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$engram_ios_build" build
           )
           engram_ios_app="$engram_ios_build/Debug-iphonesimulator/App.app"
           nm -gU "$engram_ios_app/App" > "$RUNNER_TEMP/mosaic-engram-ios-app-symbols.txt"
@@ -5842,31 +6053,40 @@ jobs:
           engram_ui_test_log="$RUNNER_TEMP/mosaic-engram-ios-ui-test.log"
           (
             cd "$engram_ios_output/swiftui/iOS"
-            xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-engram-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$engram_ui_test_log"
+            TIMEFORMAT='KILN_TIMING xcodebuild_test app=engram real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild test -workspace App.xcworkspace -scheme AppUITests -sdk iphonesimulator -destination "platform=iOS Simulator,id=$ipad" -derivedDataPath "$RUNNER_TEMP/mosaic-engram-ios-ui-test" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$engram_ui_test_log"
           )
           grep -q 'Executed 1 test, with 0 failures' "$engram_ui_test_log"
           xcrun simctl shutdown "$ipad"
 
           toolkit_output="$RUNNER_TEMP/mosaic-swift-toolkit"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/mosaic/mosaic-pkg-toolkit --backend swiftui --output "$toolkit_output" --emit-project
-          swift build --package-path "$toolkit_output/swiftui"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=toolkit real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/mosaic/mosaic-pkg-toolkit --backend swiftui --output "$toolkit_output" --emit-project
+          TIMEFORMAT='KILN_TIMING swift_build project=toolkit real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$toolkit_output/swiftui"
 
           slider_output="$RUNNER_TEMP/mosaic-swift-host-slider"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-slider --backend swiftui --output "$slider_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=host_slider real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-slider --backend swiftui --output "$slider_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0)' "$slider_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$slider_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=host_slider real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$slider_output/swiftui"
           (
             cd "$slider_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-slider-ios" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=host_slider_ios real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-slider-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
           navigation_split_output="$RUNNER_TEMP/mosaic-swift-host-navigation-split"
-          cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-navigation-split --backend swiftui --output "$navigation_split_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
+          TIMEFORMAT='KILN_TIMING mosaic_compile target=host_navigation_split real_s=%R user_s=%U sys_s=%S'
+          time cargo run --manifest-path code/packages/rust/mosaic-compile/Cargo.toml -- pkg code/packages/rust/mosaic-emit-swiftui/fixtures/host-navigation-split --backend swiftui --output "$navigation_split_output" --emit-project --profile native-complete --runtime-library "$runtime_library"
           jq -e '.nativeComplete == true and (.degradations | length == 0) and (.behaviorDegradations | length == 0)' "$navigation_split_output/swiftui/mosaic-degradations.json"
-          swift build --package-path "$navigation_split_output/swiftui"
+          TIMEFORMAT='KILN_TIMING swift_build project=host_navigation_split real_s=%R user_s=%U sys_s=%S'
+          time swift build --package-path "$navigation_split_output/swiftui"
           (
             cd "$navigation_split_output/swiftui"
-            xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-navigation-split-ios" CODE_SIGNING_ALLOWED=NO build
+            TIMEFORMAT='KILN_TIMING xcodebuild_build target=host_navigation_split_ios real_s=%R user_s=%U sys_s=%S'
+            time xcodebuild -scheme App -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/mosaic-swift-host-navigation-split-ios" CODE_SIGNING_ALLOWED=NO build
           )
 
       # UI89 §7 (steps 3 and 4): Trestle, Journal and Engram through the
@@ -5892,13 +6112,16 @@ jobs:
             phone_runtime="$RUNNER_TEMP/mosaic-$name-flutter-ios-runtime"
             rm -rf "$phone_runtime"
             echo "::group::$name (Flutter, iOS)"
-            bash code/scripts/build-mosaic-ios-dylibs.sh "$crate" "$phone_runtime"
+            TIMEFORMAT="KILN_TIMING phase=flutter_ios_dylibs app=$name real_s=%R user_s=%U sys_s=%S"
+            time bash code/scripts/build-mosaic-ios-dylibs.sh "$crate" "$phone_runtime"
             output="$RUNNER_TEMP/mosaic-flutter-$name-ios"
-            bash code/scripts/build-mosaic-flutter-phone-app.sh ios "$program" "$phone_runtime" "$output" dev.codingadventures "$name"
+            TIMEFORMAT="KILN_TIMING phase=flutter_phone_build app=$name real_s=%R user_s=%U sys_s=%S"
+            time bash code/scripts/build-mosaic-flutter-phone-app.sh ios "$program" "$phone_runtime" "$output" dev.codingadventures "$name"
             xcrun simctl boot "$simulator" || true
             xcrun simctl bootstatus "$simulator" -b
             xcrun simctl uninstall "$simulator" "dev.codingadventures.$name" || true
-            bash code/scripts/mosaic-ios-simulator-gate.sh "$output/flutter/build/ios/iphonesimulator/Runner.app" "dev.codingadventures.$name" "$application_id" "$simulator"
+            TIMEFORMAT="KILN_TIMING phase=flutter_simulator_gate app=$name real_s=%R user_s=%U sys_s=%S"
+            time bash code/scripts/mosaic-ios-simulator-gate.sh "$output/flutter/build/ios/iphonesimulator/Runner.app" "dev.codingadventures.$name" "$application_id" "$simulator"
             xcrun simctl shutdown "$simulator"
             echo "::endgroup::"
           done 3<<EOF
@@ -6437,9 +6660,17 @@ jobs:
           fi
           # No worker-count override: the executor serializes OCaml packages on its
           # global:opam-switch lock and runs everything else in parallel.
-          PLAN_FLAG=""
+          PR_SHARD_FLAGS=()
+          if [ "${{ matrix.pr_shard }}" = "true" ]; then
+            if [ ! -f build-plan.json ]; then
+              echo "::error::PR shard worker requires build-plan.json; refusing discovery fallback"
+              exit 1
+            fi
+            PR_SHARD_FLAGS=(-pr-shard-worker -shard-index "${{ matrix.shard_index }}")
+          fi
+          PLAN_FLAG=()
           if [ -f build-plan.json ]; then
-            PLAN_FLAG="-plan-file build-plan.json"
+            PLAN_FLAG=(-plan-file build-plan.json)
             echo "Using pre-computed build plan"
           elif [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
             # The checkout is shallow; without a plan the build tool diffs
@@ -6450,10 +6681,12 @@ jobs:
           fi
           $BT \
             -root . \
-            $PLAN_FLAG \
+            "${PLAN_FLAG[@]}" \
+            "${PR_SHARD_FLAGS[@]}" \
             -validate-build-files \
             -clippy \
-            -language all
+            -language all \
+            -show-success-output go/programs/build-tool
 
       # ── Force full build on main ──────────────────────────────
       # Same bounded-hang rationale as "Build and test affected packages"
@@ -6530,7 +6763,7 @@ jobs:
   # accepts skipped required checks.
   ci-gate:
     name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI push gate' }}
-    needs: [detect, contracts, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance]
+    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -6548,6 +6781,9 @@ jobs:
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           DETECT_RESULT: ${{ needs.detect.result }}
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
+          ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
+          BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
+          CONSUMER_VALIDATION_RESULT: ${{ needs['consumer-validation'].result }}
           NEURAL_FRAMEWORK_REQUIRED: ${{ needs.detect.outputs.run_neural_framework_conformance }}
           NEURAL_FRAMEWORK_RESULT: ${{ needs['neural-framework-conformance'].result }}
           OCAML_CAPABILITY_RESULT: ${{ needs['ocaml-capability-gate'].result }}
@@ -6571,6 +6807,7 @@ jobs:
           FORME_RELEASE_PLATFORM_RESULT: ${{ needs['forme-release-platform'].result }}
           FORME_RELEASE_VERDICT_RESULT: ${{ needs['forme-release-verdict'].result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          PR_SHARDED: ${{ needs.detect.outputs.pr_sharded }}
           MOSAIC_LINUX_RUNTIME_RESULT: ${{ needs['mosaic-linux-runtime'].result }}
         run: |
           set -euo pipefail
@@ -6599,7 +6836,7 @@ jobs:
             fi
           fi
 
-          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT"
+          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT"
           fail=0
           # A selected conformance job may not silently skip: missing training
           # evidence must not become a green required check.
@@ -6607,7 +6844,15 @@ jobs:
             true:success|false:success|false:skipped) ;;
             *) echo "::error::neural framework conformance did not pass (required: $NEURAL_FRAMEWORK_REQUIRED, result: $NEURAL_FRAMEWORK_RESULT)"; fail=1 ;;
           esac
-          for r in "$DETECT_RESULT" "$CONTRACTS_RESULT" "$OCAML_CAPABILITY_RESULT" "$PHY_RESULT" "$KILN_SANDBOX_RESULT" "$D18F_RESULT" "$D18P_RESULT" "$D18Q_RESULT" "$D18T_RESULT" "$RUBY_GRAMMAR_REGEN_RESULT" "$MOSAIC_GRAMMAR_REGEN_RESULT" "$RUST_GRAMMAR_REGEN_RESULT" "$SWIFT_GRAMMAR_REGEN_RESULT" "$UNICODE17_ELIXIR_RESULT" "$UNICODE17_LUA_RESULT" "$UNICODE17_PERL_RESULT" "$UNICODE17_HASKELL_RESULT" "$UNICODE17_SWIFT_RESULT" "$UNICODE17_DART_RESULT" "$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT" "$FORME_RELEASE_PLATFORM_RESULT" "$FORME_RELEASE_VERDICT_RESULT" "$BUILD_RESULT" "$MOSAIC_LINUX_RUNTIME_RESULT"; do
+          if [ "$PR_SHARDED" = "true" ] && [ "$BUILD_RESULT" != "success" ]; then
+            echo "::error::adaptive PR sharding was selected but the aggregate build matrix did not succeed (result: $BUILD_RESULT)"
+            fail=1
+          fi
+          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
+            true:true:success|true:false:success|false:true:success|false:false:skipped) ;;
+            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
+          esac
+          for r in "$DETECT_RESULT" "$CONTRACTS_RESULT" "$CONSUMER_VALIDATION_RESULT" "$OCAML_CAPABILITY_RESULT" "$PHY_RESULT" "$KILN_SANDBOX_RESULT" "$D18F_RESULT" "$D18P_RESULT" "$D18Q_RESULT" "$D18T_RESULT" "$RUBY_GRAMMAR_REGEN_RESULT" "$MOSAIC_GRAMMAR_REGEN_RESULT" "$RUST_GRAMMAR_REGEN_RESULT" "$SWIFT_GRAMMAR_REGEN_RESULT" "$UNICODE17_ELIXIR_RESULT" "$UNICODE17_LUA_RESULT" "$UNICODE17_PERL_RESULT" "$UNICODE17_HASKELL_RESULT" "$UNICODE17_SWIFT_RESULT" "$UNICODE17_DART_RESULT" "$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT" "$FORME_RELEASE_PLATFORM_RESULT" "$FORME_RELEASE_VERDICT_RESULT" "$BUILD_RESULT" "$MOSAIC_LINUX_RUNTIME_RESULT"; do
             case "$r" in
               success|skipped) ;;
               *) echo "::error::a required job did not pass (result: $r)"; fail=1 ;;

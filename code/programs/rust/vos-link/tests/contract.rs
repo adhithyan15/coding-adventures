@@ -294,6 +294,38 @@ fn ck02_the_evaluation_document_must_type_check() {
     assert!(o.findings.iter().all(|f| f.code == "CK02"), "{}", show(&o));
 }
 
+#[test]
+fn ck02_contract_part_cannot_depend_on_the_generated_config_preamble() {
+    let r = generated("ck02-shared-contract");
+    let table_before = r.read(TABLE);
+    let part_path = pkg_path("warrant/contract.part");
+    let part_before = r.read(&part_path);
+    r.write(
+        &part_path,
+        format!("{part_before}  model leaked() -> U8 = cfg_N()\n"),
+    );
+
+    // `cfg_N()` is available in the combined lemma-evaluation document.  It is deliberately
+    // unused here: every declaration body in the shared block must still type-check alone.
+    let generated = gen(&r);
+    only(
+        &generated,
+        "CK02",
+        "warrant/contract.part does not type-check by itself",
+    );
+    let checked = chk(&r);
+    only(
+        &checked,
+        "CK02",
+        "warrant/contract.part does not type-check by itself",
+    );
+    assert_eq!(
+        r.read(TABLE),
+        table_before,
+        "a failed check never rewrites the table"
+    );
+}
+
 // --- CK03: the budget and the domain ---------------------------------------------------------------
 
 fn add_lemma(r: &Repo, text: &str) {
@@ -1014,7 +1046,10 @@ fn component(label: &str) -> Repo {
         "[package]\nname = \"vos-fixture-contract\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n",
     );
     r.write(&pkg_path("required_capabilities.json"), "{}\n");
-    r.write(&pkg_path("src/lib.rs"), "pub trait T {}\n");
+    r.write(
+        &pkg_path("src/lib.rs"),
+        "#![deny(clippy::arithmetic_side_effects)]\npub trait T {}\n",
+    );
     r.write("code/programs/go/build-tool/repository_inputs.go", ROWS_GO);
     let o = gen_build(&r.pkg(C), None).expect("a verdict");
     assert!(o.findings.is_empty(), "{}", show(&o));
@@ -1041,7 +1076,7 @@ fn a_generated_contract_crate_is_a_component() {
         r.read(&pkg_path("BUILD_windows")),
         "no shell syntax to differ on"
     );
-    assert_eq!(build, canonical_contract_build(C));
+    assert_eq!(build, canonical_contract_build(C, None));
     assert!(build.contains("\ncargo test -p vos-fixture-contract --lib --tests -- --nocapture\n"));
     assert!(build.contains("-- check-contract .\n"));
     assert!(build.ends_with(&format!("-- check-component .\n{MARKER}\n")));
@@ -1061,6 +1096,18 @@ fn a_generated_contract_crate_is_a_component() {
     );
     assert!(r.read(&pkg_path("BUILD")).ends_with("echo mine\n"));
     assert!(cc(&r).findings.is_empty());
+}
+
+#[test]
+fn cc13_applies_to_contract_crates_too() {
+    let r = component("cc13-contract");
+    assert!(cc(&r).findings.is_empty(), "{}", show(&cc(&r)));
+
+    r.write(
+        &pkg_path("src/lib.rs"),
+        "mod nested { #![deny(clippy::arithmetic_side_effects)] }\npub trait T {}\n",
+    );
+    only(&cc(&r), "CC13", "lacks the direct crate-root");
 }
 
 #[test]
@@ -1426,10 +1473,10 @@ fn the_spec_states_the_budget_and_every_code() {
     );
     assert_eq!(MAX_LEMMAS, 64);
     for code in [
-        "CK01", "CK02", "CK03", "CK04", "CK05", "CK06", "CK07", "CK08", "CK09", "CK10",
+        "CK01", "CK02", "CK03", "CK04", "CK05", "CK06", "CK07", "CK08", "CK09", "CK10", "CK11",
     ] {
         assert!(
-            spec.contains(&format!("| `{code}` |")),
+            spec.contains(&format!("| `{code}`")),
             "VOS04 5.6 has no row for {code}"
         );
     }

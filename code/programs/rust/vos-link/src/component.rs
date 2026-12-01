@@ -22,6 +22,7 @@
 //!   CC09 `bound` rows against the ceilings of contract.vos (VOS-039b-2b, [`crate::bounds`])
 //!   CC10 a contract crate has no dependency, build script or proc-macro (VOS-D112)
 //!   CC11 every `-any` attacks the oracle of each state-producing operation (VOS-039c, [`crate::oracle`])
+//!   CC13 every component kind has a root arithmetic lint and no scoped waiver (VOS-D032)
 //! ```
 //!
 //! ## Contract crates (VOS-039b-1)
@@ -45,11 +46,12 @@ use std::fs;
 use std::path::Path;
 
 use coding_adventures_bounded_json::{parse as parse_json, JsonNumber, JsonValue};
-use coding_adventures_test_bootstrap::manifest::source_tree_framing;
+use coding_adventures_test_bootstrap::manifest::{source_tree_framing, validate_regular_file};
 use vos_shape_check::manifest::{
     parse_vos_toml, Kind, VosToml, CARGO_TOML_MAX_BYTES, VOS_TOML_MAX_BYTES,
 };
 use vos_shape_check::toml::{self as toml_reader, Value};
+use vos_shape_check::{lexer, syntax};
 
 use crate::bounds;
 use crate::build_gen::{
@@ -275,12 +277,14 @@ pub fn check_component(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Outc
         notes: Vec::new(),
     };
 
+    arithmetic_lint_rule(&mut cx)?;
+
     if kind == Kind::Contract {
         contract_component(&mut cx)?;
         out.findings = cx.f;
         out.notes = cx.notes;
         out.notes.push(
-            "check-component (contract crate): the file set, BUILD and BUILD_windows byte-equal to `gen-build`'s contract region (VOS04 5.6, which runs `check-contract`: lemmas, mutants, config mutants, the Rust-enum/Warrant-variant correspondence and the generated table, and `vos-shape-check` with its command-type rule SH19) and the build-tool row `vosContractRow` are present and consistent. Not checked: that the lines PASS (the build does that). A contract has no evidence manifest, coverage floor or `-any` rule (VOS10 section 15).".to_string(),
+            "check-component (contract crate): the root arithmetic lint (CC13), file set, BUILD and BUILD_windows byte-equal to `gen-build`'s contract region (VOS04 5.6, which runs `check-contract`: lemmas, mutants, config mutants, the Rust-enum/Warrant-variant correspondence and the generated table, and `vos-shape-check` with its command-type rule SH19) and the build-tool row `vosContractRow` are present and consistent. Not checked: that the lines PASS (the build does that). A contract has no evidence manifest, coverage floor or `-any` rule (VOS10 section 15).".to_string(),
         );
         return Ok(out);
     }
@@ -296,13 +300,257 @@ pub fn check_component(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Outc
     build_tool_row(&mut cx)?;
     publish_rule(&mut cx)?;
     bounds_rule(&mut cx)?;
+    no_sat_claim(&mut cx)?;
 
     out.findings = cx.f;
     out.notes = cx.notes;
     out.notes.push(
-        "check-component: the file set, BUILD and BUILD_windows byte-equal to `gen-build` (VOS04 5.2 lines 1 to 9, the coverage gate and this command), the sabotage plan, the tolerance script, the build-tool row, publish = false for `-any`, the `bound` rows at or under the contract's ceilings (CC09), the oracle attack of each state-producing operation of an `-any` (CC11) and the evidence manifest bound to the document are present and consistent. Not checked: that the lines PASS (the build does that), that a bound is the TRUE worst case (the step counter, VOS-D089), the exact operations-times-tiers control count (VOS-D105), a parser's fuzz corpus (VOS-D106), the command-type check (VOS-D077), deriving the plan (VOS-D108), and line 10 (SAT, n/a until VOS-029).".to_string(),
+        "check-component: the root arithmetic lint and absence of scoped waivers (CC13), file set, BUILD and BUILD_windows byte-equal to `gen-build` (VOS04 5.2 lines 1 to 9, the coverage gate and this command), the sabotage plan, the tolerance script, the build-tool row, publish = false for `-any`, the `bound` rows at or under the contract's ceilings (CC09), the oracle attack of each state-producing operation of an `-any` (CC11) and the evidence manifest bound to the document are present and consistent. Not checked: that the lines PASS (the build does that), that a bound is the TRUE worst case (the step counter, VOS-D089), the exact operations-times-tiers control count (VOS-D105), a parser's fuzz corpus (VOS-D106), the command-type check (VOS-D077), deriving the plan (VOS-D108), and line 10 (SAT, n/a until VOS-029; CC12 fails an implementation whose vos.toml, BUILD or warrant/ makes any SAT claim).".to_string(),
     );
     Ok(out)
+}
+
+/// CC13 (VOS-D032): every component kind protects arithmetic with a crate-root lint.
+///
+/// Only a literal inner attribute in the leading crate-level run counts. The same lexer and
+/// bracket matcher used by `vos-shape-check` discard comments and keep nested module attributes
+/// distinct from crate attributes. A root `forbid` is accepted as stronger than `deny`; any
+/// scoped `allow`, `warn` or `expect` for this lint is refused, including one nested in `cfg_attr`.
+fn arithmetic_lint_rule(cx: &mut Ctx) -> Result<(), NoVerdict> {
+    let src_dir = cx.layout.impl_dir.join("src");
+    match fs::symlink_metadata(&src_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            cx.find(
+                "CC13",
+                "src/lib.rs is missing; every component needs a direct root arithmetic lint (VOS-D032)",
+            );
+            return Ok(());
+        }
+        Err(e) => return Err(NoVerdict::new(format!("{}: {e}", q(&src_dir)))),
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(NoVerdict::new(format!("{}: is a symlink", q(&src_dir))))
+        }
+        Ok(m) if !m.is_dir() => {
+            return Err(NoVerdict::new(format!(
+                "{}: is not a directory",
+                q(&src_dir)
+            )))
+        }
+        Ok(_) => {}
+    }
+    let sources =
+        vos_shape_check::loader::load_sources(&cx.layout.impl_dir).map_err(NoVerdict::new)?;
+
+    let mut root_lint = false;
+    let mut weakener_file = None;
+    for source in &sources {
+        let tokens = lexer::lex(&source.text).map_err(|e| {
+            NoVerdict::new(format!(
+                "{}:{}: cannot lex {} for CC13: {}",
+                q(&cx.layout.impl_dir),
+                e.line,
+                esc(&source.path),
+                esc(&e.message)
+            ))
+        })?;
+        let pairs = lexer::pair_brackets(&tokens).map_err(|e| {
+            NoVerdict::new(format!(
+                "{}:{}: cannot pair {} for CC13: {}",
+                q(&cx.layout.impl_dir),
+                e.line,
+                esc(&source.path),
+                esc(&e.message)
+            ))
+        })?;
+        let attrs = syntax::find_attrs(&tokens, &pairs);
+
+        if source.path == "src/lib.rs" {
+            // Crate attributes are the leading run of #![...] items. An inner attribute inside a
+            // module or after an item is not a crate-root attribute and cannot satisfy this rule.
+            let mut root_starts = BTreeSet::new();
+            let mut cursor = 0usize;
+            while tokens.get(cursor).is_some_and(|t| t.is_punct("#"))
+                && tokens.get(cursor + 1).is_some_and(|t| t.is_punct("!"))
+                && tokens.get(cursor + 2).is_some_and(|t| t.is_punct("["))
+            {
+                root_starts.insert(cursor);
+                cursor = pairs[cursor + 2] + 1;
+            }
+            root_lint = attrs.iter().any(|attr| {
+                if !attr.inner || !root_starts.contains(&attr.start) {
+                    return false;
+                }
+                let body = &tokens[attr.open + 1..attr.close];
+                body.len() == 6
+                    && (body[0].is_ident("deny") || body[0].is_ident("forbid"))
+                    && body[1].is_punct("(")
+                    && body[2].is_ident("clippy")
+                    && body[3].is_punct("::")
+                    && body[4].is_ident("arithmetic_side_effects")
+                    && body[5].is_punct(")")
+            });
+        }
+
+        // `deny` can be lowered in a narrower scope. Find lint-level overrides in every attribute of
+        // every source file, including list arguments after another lint and nested `cfg_attr`.
+        if weakener_file.is_none() && has_arithmetic_lint_weakener(&tokens, &pairs, &attrs) {
+            weakener_file = Some(source.path.clone());
+        }
+    }
+
+    if !root_lint || weakener_file.is_some() {
+        let why = match (root_lint, weakener_file) {
+            (false, Some(file)) => format!("has no direct root deny/forbid attribute and `{file}` contains a scoped lint-level override"),
+            (false, None) => "lacks the direct crate-root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]` attribute".to_string(),
+            (true, Some(file)) => format!("`{file}` contains an `allow`, `warn` or `expect` that can lower the arithmetic lint"),
+            (true, None) => unreachable!(),
+        };
+        cx.find(
+            "CC13",
+            format!("src/lib.rs: {why}; comments, `cfg_attr` and nested-module attributes do not satisfy the root rule (VOS-D032)"),
+        );
+    }
+    Ok(())
+}
+
+/// Does an attribute contain a scoped level override for the arithmetic lint or its Clippy group?
+///
+/// The `restriction` group contains `arithmetic_side_effects`; `all` and `warnings` do not, as
+/// verified with Clippy 1.100. Look only in attributes and parse the full level argument group,
+/// so later comma-separated names and `cfg_attr` nesting cannot hide a waiver in ordinary text.
+/// Each argument group is scanned once and then skipped, keeping the walk linear even for a
+/// deeply nested malformed attribute.
+fn has_arithmetic_lint_weakener(
+    tokens: &[lexer::Token],
+    pairs: &[usize],
+    attrs: &[syntax::Attr],
+) -> bool {
+    for attr in attrs {
+        let mut i = attr.open + 1;
+        while i < attr.close {
+            if (tokens[i].is_ident("allow")
+                || tokens[i].is_ident("warn")
+                || tokens[i].is_ident("expect"))
+                && tokens.get(i + 1).is_some_and(|t| t.is_punct("("))
+            {
+                let close = pairs[i + 1];
+                if (i + 2..close).any(|j| {
+                    tokens[j].is_ident("clippy")
+                        && tokens.get(j + 1).is_some_and(|t| t.is_punct("::"))
+                        && tokens.get(j + 2).is_some_and(|t| {
+                            t.is_ident("arithmetic_side_effects") || t.is_ident("restriction")
+                        })
+                }) {
+                    return true;
+                }
+                i = close + 1;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    false
+}
+
+/// CC12 (VOS-040c, VOS31 10.2): an **implementation** crate makes no SAT claim.
+///
+/// VOS04 5.2 line 10 reads "no SAT evidence" until VOS-029 can lower a scheduler to SAT, and
+/// "the line fails if it prints any SAT claim for one".  The model-SAT lane certifies the
+/// LEMMAS of a contract's model (VOS31 section 1); it says nothing about code.  So nothing of
+/// the lane may appear on an implementation, and this rule is the negative control that keeps
+/// it so.  It fails when the implementation
+///
+/// * says `sat = "model"` in `vos.toml` (the key belongs to a contract),
+/// * has any file under `warrant/` whose name contains `.sat` (`lemmas.sat`, but also
+///   `lemmas.sat.bak` or `foo.sat`: a table of SAT certificates by any name), or
+/// * names `vos-model-sat` or `lemmas.sat` on any non-comment LOGICAL line of `BUILD` or
+///   `BUILD_windows`, or runs cargo with a `--manifest-path` into `programs/rust/vos-model-sat`.
+///
+/// A logical line joins backslash-continued physical lines first (`vos-model-\` newline `sat`
+/// is one name).  Quotes are dropped before the scan, so `vos-model-"sat"` is caught too.
+///
+/// **Defence in depth, not a proof.**  A substring scan cannot be complete: shell concatenation
+/// (`vos-model-$X`), globs (`s?t`), command substitution or a script that builds the path at run
+/// time all evade it.  Generated BUILD files never contain any of these (`canonical_build` has
+/// no SAT line), so a hit is a hand edit or a copy from a contract crate, and the generated-region
+/// byte comparison (CC03) is what really keeps a hand-added line out.
+fn no_sat_claim(cx: &mut Ctx) -> Result<(), NoVerdict> {
+    if cx.vt.sat.is_some() {
+        cx.find(
+            "CC12",
+            "SAT: vos.toml says `sat = \"model\"` on an implementation crate; the model-SAT lane certifies a contract's lemmas only, and an implementation prints \"no SAT evidence\" (VOS04 5.2 line 10, VOS31 10.2)",
+        );
+    }
+    for name in list_names(&cx.layout.impl_dir.join("warrant"))? {
+        if name.contains(".sat") {
+            cx.find(
+                "CC12",
+                format!(
+                    "SAT: the file {} under warrant/ exists in an implementation crate; a table of SAT certificates, by any name, belongs to a contract crate only (VOS31 10.2)",
+                    esc(&name)
+                ),
+            );
+        }
+    }
+    for name in ["BUILD", "BUILD_windows"] {
+        let Some(text) = read_text(&cx.layout.impl_dir.join(name), BUILD_MAX_BYTES)? else {
+            continue; // CC02 reported it
+        };
+        let hit = logical_lines(&text)
+            .into_iter()
+            .find(|(_, l)| !l.trim_start().starts_with('#') && mentions_sat_lane(l));
+        if let Some((n, line)) = hit {
+            cx.find(
+                "CC12",
+                format!(
+                    "SAT: {name}:{n}: an implementation's BUILD runs the model-SAT lane (`{}`); an implementation prints \"no SAT evidence\" (VOS31 10.2)",
+                    esc(line.trim())
+                ),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The logical lines of a BUILD file, each with the 1-based number of its first physical line:
+/// a physical line ending in a backslash continues onto the next (the backslash is dropped and
+/// the pieces are joined with nothing between them, as `sh` does for an unquoted continuation).
+pub fn logical_lines(text: &str) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut open: Option<(usize, String)> = None;
+    for (i, raw) in text.lines().enumerate() {
+        let raw = raw.strip_suffix('\r').unwrap_or(raw);
+        let (start, mut acc) = open.take().unwrap_or((i + 1, String::new()));
+        match raw.strip_suffix('\\') {
+            Some(piece) => {
+                acc.push_str(piece);
+                open = Some((start, acc));
+            }
+            None => {
+                acc.push_str(raw);
+                out.push((start, acc));
+            }
+        }
+    }
+    if let Some(rest) = open {
+        out.push(rest);
+    }
+    out
+}
+
+/// Does a LOGICAL BUILD line name the model-SAT lane or its table, or point cargo at the lane's
+/// manifest?  Quotes and backslashes are dropped first, and path separators normalised, so
+/// `vos-model-"sat"` and a Windows-style `programs\rust\vos-model-sat\Cargo.toml` are seen as what they name.
+/// Not complete (see [`no_sat_claim`]).
+pub fn mentions_sat_lane(line: &str) -> bool {
+    let norm: String = line
+        .chars()
+        .filter(|c| *c != '"' && *c != '\\')
+        .collect::<String>();
+    let slashed = line.replace('\\', "/").replace(['"', '\''], "");
+    let manifest_into_lane =
+        (slashed.contains("--manifest-path")) && slashed.contains("programs/rust/vos-model-sat");
+    manifest_into_lane || norm.contains("vos-model-sat") || norm.contains("lemmas.sat")
 }
 
 /// CC02: the file set of VOS04 section 5.1.
@@ -394,7 +642,7 @@ fn contract_component(cx: &mut Ctx) -> Result<(), NoVerdict> {
     }
 
     // CC03: BUILD and BUILD_windows begin with the generated region, byte for byte.
-    let want = canonical_contract_build(&cx.krate);
+    let want = canonical_contract_build(&cx.krate, cx.vt.sat);
     for name in ["BUILD", "BUILD_windows"] {
         let Some(found) = read_text(&dir.join(name), BUILD_MAX_BYTES)? else {
             continue; // CC02 reported it
@@ -818,6 +1066,17 @@ fn manifest(cx: &mut Ctx, g: &GenInputs) -> Result<(), NoVerdict> {
         .impl_dir
         .join("evidence")
         .join("test-manifest.json");
+    match validate_regular_file(&path) {
+        Ok(true) => {}
+        Ok(false) => return Ok(()), // CC02 reports an absent manifest or parent.
+        Err(e) => {
+            cx.find(
+                "CC08",
+                format!("manifest: unsafe path: {}", esc(&e.to_string())),
+            );
+            return Ok(());
+        }
+    }
     let Some(text) = read_text(&path, MANIFEST_MAX_BYTES)? else {
         return Ok(()); // CC02 reported it
     };

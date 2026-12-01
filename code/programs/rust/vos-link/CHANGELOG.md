@@ -1,8 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
+- **VOS-D165:** `gen-build` passes the exact positive claim/example TAP id to `warrant_negctl.py`; `check-component` requires it in both canonical BUILD variants and tests reject passing, missing, duplicate, TODO/SKIP, prefix-sibling, and wrong-module targets while preserving generic mode.
+- **VOS-D173:** The Windows CC08 junction test uses a fixed cmd.exe tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
+- Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
+
 All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
+
+### Fixed (VOS-D162, evidence-manifest path safety)
+
+- `check-component` now validates the full parent chain of `evidence/test-manifest.json`, including Windows reparse points, before CC08 reads it.
+- `gen-build` replaces shell `rm`/`del` with the fixed-target `vos-link clear-evidence .` command in both BUILD variants. The command only removes the component's manifest and is safe when the parent or file is missing.
+- Added CLI coverage for the fixed target and parent-link CC08 coverage; generated BUILD assertions now require the safe cleanup command.
+
+### Changed (VOS-D163)
+
+- Generated full positive evidence, filtered sabotage, and tolerance-script commands use the command-scoped Cargo test profile `--config profile.test.opt-level=3` in both BUILD templates. Unit, behavior, doc, and coverage commands retain their existing profiles; the test profile's default debug assertions and overflow checks remain enabled.
+
+### Added (VOS-D158, common-part isolation slice)
+
+- `check-contract` and `gen-contract` independently type-check `warrant/contract.part` without generated `cfg_<KEY>` models before running the existing combined contract-and-lemmas check. An unused reference to an evaluator-only config helper now fails with CK02, matching the fact that `gen-doc` embeds the shared part without that preamble. The config-dependent lemmas and their V-1/V+1 checks remain unchanged. This does not type-check operation-bound tier obligation parts; reusable declaration contexts for those remain queued.
+- Regression: `ck02_contract_part_cannot_depend_on_the_generated_config_preamble` verifies both commands reject an unused `cfg_N()` reference and that a failed generation leaves `warrant/lemmas.table` unchanged.
+
+### Added (VOS-040c, VOS31 section 10)
+
+- **`sat = "model"`** is a `vos.toml` key (parsed by `vos-shape-check`); `canonical_contract_build(krate, sat)` takes it and, when set, writes a comment and the model-SAT lane line (`SAT_LINE`, `cargo run -q --release --manifest-path ../../../programs/rust/vos-model-sat/Cargo.toml -- check .`) between `check-contract` and `check-component`, in both BUILD files. Without the key the region is unchanged (every other contract keeps its BUILD). `gen_build_contract` and CC03 pass the key.
+- **`CK11`** (new module `sat_lane`, run by `check-contract`): files only. With the key: the lane line in the generated region of both BUILD files, `warrant/lemmas.sat` present and well formed (header, the two part digests as they are now, `route-budget`, exactly one row per claim of `lemmas.part` in order at N = 8, 16, 32, 64, `verdict unsat`, `control sat`, collapse word in the closed enum, optional `trivial <claim>`, `end`), and at least one counted row (none ran = fail). Without the key: a lane line or a `lemmas.sat` is a finding (decided where VOS31 10.3 was silent). `ContractInputs` gains `sat`, `builds` and `sat_table`.
+- **`CC12`** (`check-component`): the negative control that an implementation never claims SAT (`sat` key, `warrant/lemmas.sat`, or a non-comment BUILD line naming `vos-model-sat` or `lemmas.sat`).
+- **CC12 hardening (security review, LOW):** BUILD lines are joined across backslash continuations before the scan, quotes are dropped, and a `--manifest-path` into `programs/rust/vos-model-sat` is flagged; any file under `warrant/` whose name contains `.sat` (not only `lemmas.sat`) is flagged. The scan is defence in depth: shell concatenation, globs and run-time path building evade a substring check, and CC03's byte comparison is what really keeps a hand-added line out. Tests: `cc12_any_file_under_warrant_with_sat_in_its_name_is_refused`, `cc12_a_continued_or_quoted_name_and_a_manifest_path_are_caught`.
+- Tests: `tests/sat_lane.rs` (13) and three `cc12_*` tests in `tests/component.rs`; `tests/contract.rs` asserts VOS04 has a row for CK11.
 
 ### Fixed (VOS-039c security review, round 2)
 

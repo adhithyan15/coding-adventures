@@ -145,6 +145,375 @@
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "repository-database-media-ftl-allocation-retirement-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-allocation-retirement"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-allocation-retirement.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go allocation-retirement tests read their exact shared DB05d2a vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-block-reclamation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-block-reclamation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-copy-aware-victim-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-erase-victim"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-copy-aware-victim.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-erase-victim tests read their exact shared DB05c3c copy-aware victim-selection vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-erase-budget-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-erase-budget"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-erase-budget.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go erase-budget tests read their exact shared DB05d1 vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-erase-victim-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-erase-victim"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-erase-victim.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-erase-victim tests read their exact shared DB05c1 victim-selection vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-evacuation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-evacuation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-evacuation-plan-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-evacuation-plan"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-evacuation-plan.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-evacuation-plan tests read their exact shared DB05c3a evacuation vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-live-page-copy-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-live-page-copy.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-nand-relocation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-nand-relocation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-page-map-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-page-map"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-page-map.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-page-map tests read their exact shared DB05a vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-page-reclamation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-page-map"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-page-reclamation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-page-map tests read their exact shared DB05c2a vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-retirement-drain-plan-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-evacuation-plan"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-retirement-drain-plan.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-evacuation-plan tests read their exact shared DB05d2b1 retirement-drain vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-hdd-crash-cuts-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/hdd-write-crash-cuts"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/hdd-write-crash-cuts.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go hdd-write-crash-cuts tests read their exact shared DB04a crash-cut vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-hdd-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/c/hdd-simulator",
+          "code/packages/go/hdd-simulator",
+          "code/packages/python/hdd-simulator",
+          "code/packages/typescript/hdd-simulator"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/hdd-simulator.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The C, Go, Python and TypeScript hdd-simulator tests read only their exact shared DB media vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-block-erase-cuts-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/nand-block-erase-cuts"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-block-erase-cuts.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go nand-block-erase-cuts tests read their exact shared DB04d vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-factory-bad-blocks-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-allocation-retirement",
+          "code/packages/go/nand-factory-bad-blocks"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-factory-bad-blocks.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go NAND factory-bad-blocks tests and allocation-retirement composition tests both read the exact shared DB04c2 vector.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/c/nand-flash",
+          "code/packages/cpp/nand-flash",
+          "code/packages/go/nand-flash",
+          "code/packages/python/nand-flash",
+          "code/packages/typescript/nand-flash"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-flash.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The C, C++, Go, Python and TypeScript nand-flash tests read only their exact shared DB media vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-page-program-cuts-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/nand-page-program-cuts"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-page-program-cuts.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go nand-page-program-cuts tests read their exact shared DB04b interrupted-program vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-read-fault-schedule-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/nand-read-fault-schedule"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-read-fault-schedule.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go nand-read-fault-schedule tests read their exact shared DB04c1 vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "repository-human-language-grammar-cell-inputs",
       "input_origin": "repository",
       "applies_to": {
@@ -417,6 +786,7 @@
           "code/programs/rust/ircd",
           "code/programs/rust/vos-capacity-probe",
           "code/programs/rust/vos-link",
+          "code/programs/rust/vos-model-sat",
           "code/programs/swift/conduit-hello"
         ],
         "descendant_roots": [],
@@ -579,6 +949,7 @@
           "code/packages/rust/adjudication-polarity-modality",
           "code/packages/rust/adjudication-round-trip",
           "code/packages/rust/adjudication-tsa-demo",
+          "code/packages/rust/adl-prelude",
           "code/packages/rust/board-vm-esp-rom",
           "code/packages/rust/cas-algebraic",
           "code/packages/rust/cas-complex",
@@ -607,6 +978,9 @@
           "code/packages/rust/llm-provider-ollama",
           "code/packages/rust/logic-core",
           "code/packages/rust/logic-engine",
+          "code/packages/rust/pif-check",
+          "code/packages/rust/pif-prelude",
+          "code/packages/rust/pif-writer",
           "code/packages/rust/polynomial",
           "code/packages/rust/prolog-lexer",
           "code/packages/rust/prolog-loader",
@@ -871,6 +1245,7 @@
           "code/packages/typescript/haskell-lexer",
           "code/packages/typescript/haskell-parser",
           "code/packages/typescript/hazard-detection",
+          "code/packages/typescript/hdd-simulator",
           "code/packages/typescript/heap",
           "code/packages/typescript/human-language-data",
           "code/packages/typescript/hyperloglog",
@@ -925,6 +1300,7 @@
           "code/packages/typescript/mini-sqlite",
           "code/packages/typescript/mosaic-ir-to-layout",
           "code/packages/typescript/multi-directed-graph",
+          "code/packages/typescript/nand-flash",
           "code/packages/typescript/network-stack",
           "code/packages/typescript/neural-graph-vm",
           "code/packages/typescript/neural-network",
@@ -948,9 +1324,11 @@
           "code/packages/typescript/python-lexer",
           "code/packages/typescript/python-parser",
           "code/packages/typescript/radix-tree",
+          "code/packages/typescript/rank-statistics",
           "code/packages/typescript/register-vm",
           "code/packages/typescript/repl",
           "code/packages/typescript/resp-protocol",
+          "code/packages/typescript/riscv-core-adapter",
           "code/packages/typescript/riscv-simulator",
           "code/packages/typescript/rom-bios",
           "code/packages/typescript/rpc",

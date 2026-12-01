@@ -198,8 +198,12 @@ let env = report.env; // only returned when the WHOLE file was accepted
   `theorem` record that became an axiom would show. PIF-007's differential compares this.
 * **What the gate supplies** (`GateInputs`): the expected import chain (R-IMP-1), the
   allowed features (R-VER-2), withdrawn logic versions, the file class (`Library`,
-  `Reviewed`, `Claim`), the axiom registry predicate (R-AX-1), the constants occurring in
-  the goals (R-GOL-4), claim ids already used (R-GOL-2) and the limits (section 7).
+  `Reviewed`, `ProofSide`, `Claim`), the axiom registry predicate (R-AX-1), the constants
+  occurring in the goals (R-GOL-4), claim ids already used (R-GOL-2) and the limits (section 7).
+  `ProofSide` preserves library name freedom, rejects every axiom (R-AX-2), rejects any
+  declaration of a goal constant including inductive constructors and recursors (R-GOL-4),
+  and does not accept `goal` records. `Claim` remains the class for goal records and applies
+  the registry rule to its axioms.
 * **The accepted language is the grammar's** (`code/grammars/pif/pif.tokens`,
   `pif.grammar`): ASCII only, one space between fields, byte-exact brackets, no bytes after
   `end <count>` and its LF.
@@ -235,7 +239,16 @@ returned).
 
 ```bash
 cargo test -p lean-kernel
+cargo test -p lean-kernel --features pif-test-observer
 ```
+
+The default-off `pif-test-observer` feature exposes a read-only callback at the
+reader's real pre-dispatch calls for direct seam contract tests. The callback
+receives borrowed declaration or inductive arguments and the expression store;
+it has no gate inputs and cannot change the reader's verdict. This is diagnostic
+test support only, not a grammar differential or PIF-007 evidence. Its direct
+matcher has a small explicit fixture schema; other observed shapes are reported
+as inconclusive instead of being partially recorded.
 
 Level normalisation is tested semantically: levels are evaluated over a grid of parameter
 assignments to check that `normalize` never changes the value, `is_equiv` never equates

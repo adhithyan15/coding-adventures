@@ -32,13 +32,19 @@ uv pip install -e ".[dev]" --quiet
 .venv/bin/python -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/wasm-leb128-warrant-v2 --warrant ../../../specs/wasm-leb128.warrant --profile ../../../specs/fixtures/wasm-leb128-warrant-v2/corpus.profile --bindings ../../rust/wasm-leb128/evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
 # LGE-S1c (logic-gates-basic): the committed cross-lane basic-gates v2 fixture (590,350 cases), pinned as above; no --bindings (LG02 section 5.1).
 .venv/bin/python -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/logic-gates-basic-warrant-v2 --warrant ../../../specs/logic-gates-basic.warrant --profile ../../../specs/fixtures/logic-gates-basic-warrant-v2/corpus.profile --expect-generator warrant-corpus-gen@0.6.0
+# IND01 adopter (indian-music-theory): the committed indian-music-theory v2 fixture, pinned and profile-checked as above.
+.venv/bin/python -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/indian-music-theory-warrant-v2 --warrant ../../../specs/indian-music-theory.warrant --profile ../../../specs/fixtures/indian-music-theory-warrant-v2/corpus.profile --bindings ../../rust/indian-music-theory/evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
+# DAW-W11-D adopter (daw-timeline): the committed daw-timeline v2 fixture (774,234 cases), pinned and profile-checked as above.
+.venv/bin/python -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/daw-timeline-warrant-v2 --warrant ../../../specs/daw-timeline.warrant --profile ../../../specs/fixtures/daw-timeline-warrant-v2/corpus.profile --bindings ../../rust/daw-timeline/evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/ct-compare.warrant
+.venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/daw-timeline.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/gf256.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/wasm-leb128.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/logic-gates.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/lzw.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/arithmetic.warrant
 .venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/x25519.warrant
+.venv/bin/python -m coding_adventures_warrant_oracle check --spec ../../../specs/indian-music-theory.warrant
 # CV2-S10a: the synthetic ir.fixed document (every built-in at every width) and its committed
 # lowering dump, the file the generator's slice S10b must reproduce byte for byte.
 .venv/bin/python tests/fixtures/fixed-forms-v1/make_fixed_forms.py --check
