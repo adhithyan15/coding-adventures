@@ -3550,8 +3550,8 @@ where
         }
     }
 }
-//@endif
 
+//@endif
 /// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
 pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
 //@@EXHAUSTIVE_BODY@@
@@ -3567,8 +3567,8 @@ fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation
         CaseEvaluation::Refuted
     }
 }
-//@endif
 
+//@endif
 // ----- relation-biased generation (shared by property and fuzz) -----------
 
 trait Src {

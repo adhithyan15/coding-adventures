@@ -25,8 +25,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use child::Scratch;
-use runner::{number, object_with_string, objects_in_array};
 use coding_adventures_test_bootstrap::Verdict;
+use runner::{number, object_with_string, objects_in_array};
 
 const SUBJECT: &[u8] = include_bytes!("support/d202a_fuzz_subject.rs");
 
@@ -50,7 +50,10 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
     // its public result remains the existing property-counterexample verdict.
     let (faulted_echo, faulted_stats) =
         harness::exh_echo_is_identity(harness::Fault::BoolFieldFlip);
-    assert!(matches!(faulted_echo, Verdict::Fail { .. }));
+    assert!(matches!(
+        &faulted_echo,
+        Verdict::Fail { failure_id, .. } if *failure_id == "property-counterexample"
+    ));
     assert_eq!(faulted_stats.cases, 1);
 
     let scratch = Scratch::new(SUBJECT);
@@ -186,12 +189,12 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
     // subject profile. The earlier zero-case member is inconclusive, so the
     // same operation/fault continues to the later member that actually sees
     // a Bool(false). The no-witness control has no later detector to borrow.
-    let zero_exhaustive = object_with_string(
-        &tests,
-        "id",
-        "warrant/d202a_fuzz/exhaustive/zero_echo",
+    let zero_exhaustive =
+        object_with_string(&tests, "id", "warrant/d202a_fuzz/exhaustive/zero_echo");
+    assert!(
+        zero_exhaustive.contains("\"verdict\": \"fail\""),
+        "{zero_exhaustive}"
     );
-    assert!(zero_exhaustive.contains("\"verdict\": \"fail\""), "{zero_exhaustive}");
     assert_eq!(number(zero_exhaustive, "cases"), 0, "{zero_exhaustive}");
     assert_eq!(number(zero_exhaustive, "discarded"), 2, "{zero_exhaustive}");
 
@@ -200,7 +203,10 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "id",
         "warrant/d202a_fuzz/exhaustive/echo_is_identity",
     );
-    assert!(later_exhaustive.contains("\"verdict\": \"pass\""), "{later_exhaustive}");
+    assert!(
+        later_exhaustive.contains("\"verdict\": \"pass\""),
+        "{later_exhaustive}"
+    );
     assert_eq!(number(later_exhaustive, "cases"), 2, "{later_exhaustive}");
 
     let exhaustive_scoped = object_with_string(
@@ -208,7 +214,10 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "id",
         "warrant/d202a_fuzz/negctl/exhaustive/echo/bool-field-flip",
     );
-    assert!(exhaustive_scoped.contains("\"verdict\": \"pass\""), "{exhaustive_scoped}");
+    assert!(
+        exhaustive_scoped.contains("\"verdict\": \"pass\""),
+        "{exhaustive_scoped}"
+    );
     assert!(
         exhaustive_scoped.contains("\"caught_by\": \"echo_is_identity\""),
         "zero_echo has no admitted witness; later echo_is_identity owns the detection: {exhaustive_scoped}"
@@ -219,7 +228,10 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "id",
         "warrant/d202a_fuzz/negctl/exhaustive/never/bool-field-flip",
     );
-    assert!(exhaustive_no_witness.contains("\"verdict\": \"fail\""), "{exhaustive_no_witness}");
+    assert!(
+        exhaustive_no_witness.contains("\"verdict\": \"fail\""),
+        "{exhaustive_no_witness}"
+    );
     assert!(
         exhaustive_no_witness.contains("\"caught_by\": \"\""),
         "the empty-admission member must not claim detection: {exhaustive_no_witness}"

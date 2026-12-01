@@ -5324,7 +5324,10 @@ fn generate_evidence_harness_with_tables_checked(
     let env = TyEnv::new(file);
     // D202b's first profile deliberately excludes any package with a WX-F
     // driver binding: its current driven-work counter spans several members.
-    let has_driver_binding = manifest.bindings.values().any(|binding| binding.driver.is_some());
+    let has_driver_binding = manifest
+        .bindings
+        .values()
+        .any(|binding| binding.driver.is_some());
 
     // WX-E: every declared table must have been loaded (and verified) by the
     // caller; the copies' directory is embedded in a string literal, so it must
