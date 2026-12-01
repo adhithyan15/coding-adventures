@@ -111,5 +111,191 @@
     "cli-builder"
   ],
   "usedBy": [],
-  "posts": []
+  "posts": [],
+  "docs": [
+    {
+      "slug": "what-forme-is",
+      "title": "What Forme is",
+      "description": "Forme in one page: the observation behind it, its goals and where the completion roadmap stands.",
+      "source": [
+        {
+          "path": "code/specs/FM00-forme-vision.md",
+          "heading": "The vision (FM00)",
+          "sections": [
+            "## Implementation status",
+            "## 0. Preface",
+            "## 1. The Observation Behind the Design",
+            "## 2. Goals"
+          ]
+        },
+        {
+          "path": "code/specs/FM00-forme-completion-roadmap.md",
+          "heading": "The completion roadmap",
+          "sections": [
+            "## Implementation status",
+            "## What “complete” means"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "stages-dag-capabilities",
+      "title": "Stages, the DAG and capabilities",
+      "description": "The kernel's stage contract and capability model (FM01), the plugin host (FM02) and the orchestrator that runs the DAG (FM03).",
+      "source": [
+        {
+          "path": "code/specs/FM01-forme-kernel.md",
+          "heading": "The kernel (FM01)",
+          "sections": [
+            "## Implementation status",
+            "## 0. Preface",
+            "## 5. The Capability Model"
+          ]
+        },
+        {
+          "path": "code/specs/FM02-forme-plugin-host.md",
+          "heading": "The plugin host (FM02)",
+          "sections": [
+            "## Implementation status",
+            "## 0. Preface"
+          ]
+        },
+        {
+          "path": "code/specs/FM03-forme-orchestrator.md",
+          "heading": "The orchestrator (FM03)",
+          "sections": [
+            "## Implementation status",
+            "## 0. Preface",
+            "## 6. Incremental Rebuild",
+            "## 8. Reproducible Builds"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "style-and-interactivity-ir",
+      "title": "Style IR and interactivity IR",
+      "description": "The two intermediate representations that keep styling and behaviour out of content: FM04 and FM05.",
+      "source": [
+        {
+          "path": "code/specs/FM04-forme-style-ir.md",
+          "heading": "Style IR (FM04)",
+          "sections": [
+            "## Implementation status",
+            "## 0. Preface",
+            "## 10. Per-Page Collection (usedStyle)"
+          ]
+        },
+        {
+          "path": "code/specs/FM05-forme-interactivity-ir.md",
+          "heading": "Interactivity IR (FM05)",
+          "sections": [
+            "## Implementation status",
+            "## 1. Purpose and authority",
+            "## 2. Design constraints",
+            "## 9. Islands and progressive enhancement"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "aot-cli-deploy",
+      "title": "AOT, CLI and deploy",
+      "description": "Ahead-of-time compilation (FM06), the command line and dev server (FM07) and the deploy runner (FM08).",
+      "source": [
+        {
+          "path": "code/specs/FM06-forme-aot-compiler.md",
+          "heading": "The AOT compiler (FM06)",
+          "sections": [
+            "## Implementation status",
+            "## 1. Purpose",
+            "## 3. Per-page slicing",
+            "## 4. Incremental cache"
+          ]
+        },
+        {
+          "path": "code/specs/FM07-forme-cli-dev-server.md",
+          "heading": "The CLI and dev server (FM07)",
+          "sections": [
+            "## Implementation status",
+            "## 1. Purpose",
+            "## 2. Commands"
+          ]
+        },
+        {
+          "path": "code/specs/FM08-forme-deploy-runner.md",
+          "heading": "The deploy runner (FM08)",
+          "sections": [
+            "## Implementation status",
+            "## 1. Purpose",
+            "## 7. Atomicity guarantees",
+            "## 8. Idempotency",
+            "## 9. Dry-run mode"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "authoring-shell",
+      "title": "The authoring shell",
+      "description": "Editing, previewing and publishing through one transactional project (FM09), and the documentation-site cluster (DOC00).",
+      "source": [
+        {
+          "path": "code/specs/FM09-forme-authoring-shell.md",
+          "heading": "The authoring shell (FM09)",
+          "sections": [
+            "## Implementation status",
+            "## 1. Purpose and delivery boundary",
+            "## 2. Authoring project v1",
+            "## 7. Publish"
+          ]
+        },
+        {
+          "path": "code/specs/DOC00-docs-vision.md",
+          "heading": "Documentation sites (DOC00)",
+          "sections": [
+            "## 1. Purpose",
+            "## 3. Architecture overview"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "gates",
+      "title": "Gates: Lighthouse, CSP, no-JS, reproducibility",
+      "description": "What every Forme site must pass before it ships, from the site READMEs and the products site's own notes.",
+      "source": [
+        {
+          "path": "code/sites/blog/README.md",
+          "heading": "The blog: build, release gate and Lighthouse",
+          "sections": [
+            "## Local build"
+          ]
+        },
+        {
+          "path": "code/sites/landing-page/README.md",
+          "heading": "The landing page",
+          "sections": [
+            "## Build"
+          ]
+        },
+        {
+          "path": "code/sites/products/README.md",
+          "heading": "The products site",
+          "sections": [
+            "## Pipeline",
+            "## Commands"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "built-with-forme",
+      "title": "Built with Forme",
+      "description": "Every site Forme builds, these docs, and every forme-* package with its role, computed from the repository when the site is built.",
+      "source": {
+        "generated": "forme-built-with"
+      }
+    }
+  ]
 }
