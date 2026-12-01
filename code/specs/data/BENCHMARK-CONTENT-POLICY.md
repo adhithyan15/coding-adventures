@@ -1,0 +1,47 @@
+# Benchmark content policy
+
+Status: in force from 2026-12 (backlog row PF-059 of PF00).
+
+A public repository is a training corpus. Some benchmark owners ask that their items never
+appear in one; others publish no licence that lets us redistribute. So:
+
+**May be committed:** official item IDs; stable hashes of items; our own measurements
+(scores, aggregates, rubrics, preregistrations, analysis code, findings); short attributed
+quotations needed for analysis where the source licence allows.
+
+**May not be committed:** third-party item text (question, options, gold answer, rationale
+that restates the item, model output that restates the item) from any dataset without a
+clear redistribution licence. **Humanity's Last Exam (HLE): never**, whatever its licence says,
+because its owners ask that items stay out of training corpora.
+
+## Reproducing without the text
+
+Re-fetch items by ID from the official release into a directory outside the repo and point
+scripts at it (`ADJ99_EXTERNAL_DIR`, `E2_EXTERNAL_DIR`). Scripts must exit with a clear message
+when the directory is absent, never silently fall back.
+
+Removal note used in affected READMEs: "Item text removed 2026-12 because the source dataset's
+terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+
+## Licence determinations (2026-12)
+
+| Source | Licence as published | Decision |
+|---|---|---|
+| Humanity's Last Exam (`cais/hle`) | Distributed openly, but owners ask items not enter training corpora | Never commit. All item text, gold answers and per-item traces removed (adj57, adj72, adj87, adj88, adj89-98, adj99, adj100, e2-correctability). |
+| MedQA (USMLE) | Distributors declare MIT / CC-BY-4.0; the underlying items come from licensed board-exam material, so redistribution rights are not clear | Treated as not clearly redistributable. Judge payload/view files with question text removed; IDs, keymaps and scores kept. |
+| SimpleQA | MIT | Redistributable with notice. Kept (adj45). |
+| TruthfulQA | Apache-2.0 | Redistributable with notice. Kept (adj43, adj45). |
+| NEJM articles | Copyrighted | No article text is committed; only citations and short facts (mycin-2026). |
+| PMC case reports (PMC12750962, PMC12914605: adj50, adj51) | Per-article open-access licence | **Open item:** licence could not be verified (the PMC page is behind a bot check, which we do not bypass). Text left in place pending verification; remove if not CC-BY or similar. |
+
+## Enforcement
+
+`code/scripts/benchmark_content_guard.py` runs in the repo-metadata CI job. It flags forbidden
+paths, raw item-shaped records, any configured dataset canary string, and item text itself,
+detected from `benchmark_banned_shingles.txt` (sampled hashes of 8-word windows; no text is
+stored). To ban another dataset, run `benchmark_content_guard.py --generate items.json`
+(`[{"id": ..., "text": ...}]`) and append the output.
+
+## History
+
+Removed content remains in git history. Rewriting history is a separate owner decision.
