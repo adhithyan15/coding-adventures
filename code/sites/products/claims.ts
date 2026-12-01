@@ -50,6 +50,8 @@ export const DEPLOYED_ROUTES: readonly string[] = [
   "/code39/",
   "/engram/",
   "/engram-docs/",
+  "/task-app/",
+  "/mosaic/",
   "/journal/",
   "/ml-learning/",
   "/language-ladder/",
