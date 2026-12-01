@@ -29,8 +29,10 @@ warrant b1_tuple v1
     heap <= 0
   bound narrow:
     heap <= 0
+  -- The observed raw window includes panic capture and Err normalization.
+  -- macOS ARM64 measured 144 bytes; 192 leaves 48 bytes of headroom.
   bound raw:
-    heap <= 128
+    heap <= 192
   bound explode:
     heap <= 0
 

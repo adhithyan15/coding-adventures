@@ -273,6 +273,21 @@ fn tuple_heap_post_and_unreachable_observations_are_concrete() {
         0,
         "{raw_panic_obs}"
     );
+    assert_eq!(
+        number(raw_panic_obs, "heap_measurements"),
+        1,
+        "a normalized panic still finalizes its measured allocation window"
+    );
+    assert_eq!(
+        number(raw_panic_obs, "heap_bound_checks"),
+        1,
+        "{raw_panic_obs}"
+    );
+    assert_eq!(
+        number(raw_panic_obs, "heap_bound_violations"),
+        0,
+        "{raw_panic_obs}"
+    );
     assert!(raw_panic.contains("\"verdict\": \"pass\""), "{raw_panic}");
 
     for id in [
