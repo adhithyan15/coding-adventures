@@ -482,19 +482,19 @@
       "blocking": false,
       "counts": {
         "duplicate_destination": 0,
-        "font_substitution": 2,
+        "font_substitution": 0,
         "hyperref_warning": 0,
         "missing_character": 0,
         "overfull": 0,
         "underfull": 0
       },
-      "improvements": [],
+      "improvements": [
+        "font_substitution"
+      ],
       "log": "code/learning/human-languages/spanish/book/book.log",
       "regressions": [],
-      "samples": {
-        "font_substitution": "LaTeX Font Warning: Font shape `TU/LatinModernMono(0)/b/n' undefined"
-      },
-      "status": "ok",
+      "samples": {},
+      "status": "under baseline",
       "track": "spanish"
     },
     {
