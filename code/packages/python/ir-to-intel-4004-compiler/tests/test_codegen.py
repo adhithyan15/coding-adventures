@@ -11,6 +11,7 @@ output.  We test:
 
 from __future__ import annotations
 
+import pytest
 from compiler_ir import (
     IDGenerator,
     IrImmediate,
@@ -20,6 +21,7 @@ from compiler_ir import (
     IrProgram,
     IrRegister,
 )
+from intel_4004_ir_validator import IrValidationError
 
 from intel_4004_backend.codegen import CodeGenerator
 
@@ -351,7 +353,7 @@ class TestAndImm:
             return bool(s) and not s.startswith(";") and not s.startswith("ORG")
         assert not any(is_real_instr(ln) for ln in lines)
 
-    def test_and_imm_255_is_noop(self) -> None:
+    def test_and_imm_255_is_noop_second(self) -> None:
         """AND_IMM mask=255 is a no-op on 4004 (8-bit pairs naturally cap at 255)."""
         prog = single_instr(
             IrOp.AND_IMM, [IrRegister(2), IrRegister(2), IrImmediate(255)]
@@ -362,13 +364,28 @@ class TestAndImm:
             return bool(s) and not s.startswith(";") and not s.startswith("ORG")
         assert not any(is_real_instr(ln) for ln in lines)
 
-    def test_and_imm_arbitrary_mask_emits_comment(self) -> None:
-        """AND_IMM with an unsupported mask emits a comment (no real instruction)."""
+    def test_and_imm_arbitrary_mask_emits_instructions(self) -> None:
+        """AND_IMM with a real mask lowers to the bit-serial AND (never a comment)."""
         prog = single_instr(
             IrOp.AND_IMM, [IrRegister(2), IrRegister(2), IrImmediate(7)]
         )
-        lines = asm_lines(prog)
-        assert any("AND_IMM" in ln for ln in lines)
+        lines = [ln.strip() for ln in asm_lines(prog)]
+        assert "LDM 7" in lines
+        assert "RAL" in lines and "TCC" in lines
+
+    def test_and_imm_wide_mask_uses_low_nibble(self) -> None:
+        """Registers are 4-bit, so mask 0x1B selects with 0xB."""
+        prog = single_instr(
+            IrOp.AND_IMM, [IrRegister(2), IrRegister(2), IrImmediate(0x1B)]
+        )
+        assert "LDM 11" in [ln.strip() for ln in asm_lines(prog)]
+
+    def test_and_imm_15_copies_when_dst_differs(self) -> None:
+        prog = single_instr(
+            IrOp.AND_IMM, [IrRegister(3), IrRegister(2), IrImmediate(15)]
+        )
+        lines = [ln.strip() for ln in asm_lines(prog)]
+        assert lines[-2:] == ["LD R2", "XCH R3"]
 
 
 # ---------------------------------------------------------------------------
@@ -457,23 +474,103 @@ class TestCmpEq:
 
 
 class TestCmpNeGt:
-    """CMP_NE and CMP_GT emit a comment (no direct 4004 equivalent)."""
+    """CMP_NE and CMP_GT lower to real instructions."""
 
-    def test_cmp_ne_emits_comment(self) -> None:
-        """CMP_NE should emit a semicolon-prefixed comment."""
+    def test_cmp_ne_is_eq_with_negated_carry(self) -> None:
         prog = single_instr(
             IrOp.CMP_NE, [IrRegister(4), IrRegister(2), IrRegister(3)]
         )
-        lines = asm_lines(prog)
-        assert any(";" in ln and "CMP_NE" in ln for ln in lines)
+        lines = [ln.strip() for ln in asm_lines(prog)][1:]
+        assert lines == [
+            "CLC", "LD R2", "SUB R3", "CMA", "IAC", "CMC", "TCC", "XCH R4",
+        ]
 
-    def test_cmp_gt_emits_comment(self) -> None:
-        """CMP_GT should emit a semicolon-prefixed comment."""
+    def test_cmp_gt_is_lt_with_swapped_operands(self) -> None:
         prog = single_instr(
             IrOp.CMP_GT, [IrRegister(4), IrRegister(2), IrRegister(3)]
         )
-        lines = asm_lines(prog)
-        assert any(";" in ln and "CMP_GT" in ln for ln in lines)
+        lines = [ln.strip() for ln in asm_lines(prog)][1:]
+        assert lines == ["CLC", "LD R3", "SUB R2", "CMC", "TCC", "XCH R4"]
+
+
+# ---------------------------------------------------------------------------
+# Fail closed: no IR op may turn into a comment in place of semantics
+# ---------------------------------------------------------------------------
+
+# One representative, well-formed instruction per IR op that the backend
+# claims to lower.  Anything in IrOp that is NOT in this table must raise.
+_R = IrRegister
+_I = IrImmediate
+_LOWERED: dict[IrOp, list] = {  # type: ignore[type-arg]
+    IrOp.LOAD_IMM: [_R(2), _I(5)],
+    IrOp.LOAD_ADDR: [_R(2), IrLabel("tbl")],
+    IrOp.LOAD_BYTE: [_R(2), _R(3), _R(4)],
+    IrOp.STORE_BYTE: [_R(2), _R(3), _R(4)],
+    IrOp.ADD: [_R(4), _R(2), _R(3)],
+    IrOp.ADD_IMM: [_R(2), _R(2), _I(1)],
+    IrOp.SUB: [_R(4), _R(2), _R(3)],
+    IrOp.AND: [_R(4), _R(2), _R(3)],
+    IrOp.AND_IMM: [_R(2), _R(2), _I(6)],
+    IrOp.CMP_EQ: [_R(4), _R(2), _R(3)],
+    IrOp.CMP_NE: [_R(4), _R(2), _R(3)],
+    IrOp.CMP_LT: [_R(4), _R(2), _R(3)],
+    IrOp.CMP_GT: [_R(4), _R(2), _R(3)],
+    IrOp.JUMP: [IrLabel("l")],
+    IrOp.BRANCH_Z: [_R(2), IrLabel("l")],
+    IrOp.BRANCH_NZ: [_R(2), IrLabel("l")],
+    IrOp.CALL: [IrLabel("f")],
+    IrOp.RET: [],
+    IrOp.HALT: [],
+}
+# Ops that legitimately produce no semantic instructions.
+_STRUCTURAL = {IrOp.LABEL: [IrLabel("l")], IrOp.NOP: [], IrOp.COMMENT: [IrLabel("hi")]}
+
+
+def _is_instruction(line: str) -> bool:
+    s = line.strip()
+    if not s or s.startswith(";") or s.startswith("ORG"):
+        return False
+    return not s.endswith(":")
+
+
+class TestFailClosed:
+    """Every IR op either lowers to instructions or raises -- never a comment."""
+
+    @pytest.mark.parametrize("op", sorted(_LOWERED, key=lambda o: o.name))
+    def test_lowered_ops_emit_real_instructions(self, op: IrOp) -> None:
+        lines = asm_lines(single_instr(op, list(_LOWERED[op])))
+        assert any(_is_instruction(ln) for ln in lines), f"{op.name}: only comments"
+
+    @pytest.mark.parametrize(
+        "op", [o for o in IrOp if o not in _LOWERED and o not in _STRUCTURAL]
+    )
+    def test_every_other_op_raises(self, op: IrOp) -> None:
+        with pytest.raises(IrValidationError):
+            CodeGenerator().generate(single_instr(op, [_R(2), _R(3), _R(4)]))
+
+    def test_syscall_is_an_error(self) -> None:
+        with pytest.raises(IrValidationError, match="syscall"):
+            CodeGenerator().generate(single_instr(IrOp.SYSCALL, [IrImmediate(1)]))
+
+    @pytest.mark.parametrize("op", sorted(_LOWERED, key=lambda o: o.name))
+    def test_malformed_operands_raise(self, op: IrOp) -> None:
+        if not _LOWERED[op]:
+            return  # RET / HALT take no operands
+        with pytest.raises(IrValidationError):
+            CodeGenerator().generate(single_instr(op, []))
+
+    def test_no_comment_only_lowering_in_source(self) -> None:
+        """Static scan: codegen.py has no ``return [f"...; ..."]`` fallback paths."""
+        import inspect
+        import re
+
+        import ir_to_intel_4004_compiler.codegen as mod
+
+        src = inspect.getsource(mod)
+        hits = re.findall(r'return \[f"\{_INDENT\}; [^"]*"\]', src)
+        # Allowed: the COMMENT op, the provably-empty AND_IMM no-op, and nothing else.
+        allowed = [h for h in hits if "no-op" in h or "{ops[0]" in h]
+        assert hits == allowed, hits
 
 
 # ---------------------------------------------------------------------------
@@ -596,33 +693,6 @@ class TestComment:
         prog = single_instr(IrOp.COMMENT, [IrLabel("hello world")])
         lines = asm_lines(prog)
         assert any("; hello world" in ln for ln in lines)
-
-
-# ---------------------------------------------------------------------------
-# SYSCALL
-# ---------------------------------------------------------------------------
-
-
-class TestSyscall:
-    """SYSCALL n → ; syscall(n) — not natively supported."""
-
-    def test_syscall_1_write_emits_comment(self) -> None:
-        """SYSCALL 1 (WRITE) should emit a comment."""
-        prog = single_instr(IrOp.SYSCALL, [IrImmediate(1)])
-        lines = asm_lines(prog)
-        assert any(";" in ln and "1" in ln for ln in lines)
-
-    def test_syscall_2_read_emits_comment(self) -> None:
-        """SYSCALL 2 (READ) should emit a comment."""
-        prog = single_instr(IrOp.SYSCALL, [IrImmediate(2)])
-        lines = asm_lines(prog)
-        assert any(";" in ln and "2" in ln for ln in lines)
-
-    def test_syscall_includes_4004_note(self) -> None:
-        """Syscall comment should mention 4004 limitation."""
-        prog = single_instr(IrOp.SYSCALL, [IrImmediate(1)])
-        lines = asm_lines(prog)
-        assert any("4004" in ln for ln in lines)
 
 
 # ---------------------------------------------------------------------------
