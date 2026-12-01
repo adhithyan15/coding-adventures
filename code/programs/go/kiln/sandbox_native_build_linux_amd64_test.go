@@ -18,9 +18,12 @@ import (
 
 const nativeBuildFixtureSource = `package main
 import (
+  "errors"
   "os"
   "net"
+	"path/filepath"
   "strings"
+  "syscall"
   "time"
 )
 func main() {
@@ -47,6 +50,15 @@ func main() {
       delete(allowed, key)
     }
     if len(allowed) != 0 { os.Exit(40) }
+    toolsDir := os.Getenv("PATH")
+    if !filepath.IsAbs(toolsDir) { os.Exit(47) }
+    for _, hidden := range []string{
+      filepath.Join(toolsDir, "..", "runner", "kiln"),
+      filepath.Join(toolsDir, "..", "control"),
+      filepath.Join(toolsDir, "..", "control", "test-000.json"),
+    } {
+      if _, err := os.Stat(hidden); !errors.Is(err, syscall.ENOENT) { os.Exit(47) }
+    }
     conn, err := net.DialTimeout("tcp", "192.0.2.1:80", 250*time.Millisecond)
     if err == nil { conn.Close(); os.Exit(41) }
     hostConn, err := net.DialTimeout("tcp", os.Args[7], 250*time.Millisecond)

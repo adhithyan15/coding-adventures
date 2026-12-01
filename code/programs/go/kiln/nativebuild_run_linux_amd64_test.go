@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -400,4 +401,240 @@ app:
 	if _, err := os.Stat(filepath.Join(pkg, "artifact.bin")); !os.IsNotExist(err) {
 		t.Fatalf("cancelled builtin ran or output escaped: %v", err)
 	}
+}
+
+type nativeCleanupObservingWriter struct {
+	writes       int
+	writeN       int
+	writeErr     error
+	written      []byte
+	runsDir      string
+	beforeNames  []string
+	beforeAbsent bool
+	cleanupSeen  bool
+	inspectErr   error
+}
+
+func (w *nativeCleanupObservingWriter) Write(p []byte) (int, error) {
+	w.writes++
+	entries, err := os.ReadDir(w.runsDir)
+	if err != nil {
+		if !(w.beforeAbsent && os.IsNotExist(err)) {
+			w.inspectErr = err
+		}
+	} else {
+		names := make([]string, len(entries))
+		for i, entry := range entries {
+			names[i] = entry.Name()
+		}
+		w.cleanupSeen = reflect.DeepEqual(names, w.beforeNames)
+	}
+	if w.writeN < 0 {
+		w.written = append(w.written, p...)
+		return len(p), w.writeErr
+	}
+	n := w.writeN
+	if n > len(p) {
+		n = len(p)
+	}
+	if n > 0 {
+		w.written = append(w.written, p[:n]...)
+	}
+	return n, w.writeErr
+}
+
+func TestNativeBuildCheckReceiptWriterFailureAfterCleanupIsNotRetried(t *testing.T) {
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil || checkNativeStaticELF(self) != nil {
+		t.Skip("in-process runner coverage requires a CGO_ENABLED=0 test binary")
+	}
+	home, err := nativeUserHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runsDir := filepath.Join(home, ".local", "share", "kiln", "native-n2", "runs")
+	before, readErr := os.ReadDir(runsDir)
+	beforeAbsent := os.IsNotExist(readErr)
+	if readErr != nil && !beforeAbsent {
+		t.Fatal(readErr)
+	}
+	beforeNames := make([]string, len(before))
+	for i, entry := range before {
+		beforeNames[i] = entry.Name()
+	}
+	for _, tc := range []struct {
+		name      string
+		writeN    int
+		writeErr  error
+		wantBytes int
+	}{
+		{name: "short write", writeN: 1, wantBytes: 1},
+		{name: "write error", writeN: 0, writeErr: syscall.EPIPE},
+		{name: "full length with error", writeN: -1, writeErr: syscall.EPIPE, wantBytes: -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := makeNativeBuiltinFixture(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			control := &nativeBuildControl{ctx: ctx, cancel: cancel, deadline: time.Now().Add(nativeInvocationLimit)}
+			writer := &nativeCleanupObservingWriter{
+				writeN: tc.writeN, writeErr: tc.writeErr, runsDir: runsDir,
+				beforeNames: beforeNames, beforeAbsent: beforeAbsent,
+			}
+			err := executeNativeBuild(control, root, "pkg", nil, writer)
+			var failure *nativeBuildFailure
+			if !errors.As(err, &failure) || failure.Code != "INTERNAL" {
+				t.Fatalf("failure=%+v err=%v, want internal publication error", failure, err)
+			}
+			if writer.writes != 1 {
+				t.Fatalf("receipt write count=%d, want exactly one", writer.writes)
+			}
+			if writer.inspectErr != nil || !writer.cleanupSeen {
+				t.Fatalf("writer observed cleanup state=%v inspectErr=%v", writer.cleanupSeen, writer.inspectErr)
+			}
+			if (tc.wantBytes >= 0 && len(writer.written) != tc.wantBytes) || (tc.wantBytes < 0 && len(writer.written) == 0) {
+				t.Fatalf("visible bytes=%d, want %d", len(writer.written), tc.wantBytes)
+			}
+		})
+	}
+}
+
+func TestNativeBuildCheckExpiredBeforePublicationHasNoReceipt(t *testing.T) {
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil || checkNativeStaticELF(self) != nil {
+		t.Skip("in-process runner coverage requires a CGO_ENABLED=0 test binary")
+	}
+	root := makeNativeBuiltinFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	control := &nativeBuildControl{ctx: ctx, cancel: cancel, deadline: time.Now().Add(-time.Second)}
+	var stdout bytes.Buffer
+	err = executeNativeBuild(control, root, "pkg", nil, &stdout)
+	var failure *nativeBuildFailure
+	if !errors.As(err, &failure) || failure.Code != "TIMEOUT" {
+		t.Fatalf("failure=%+v err=%v, want expired publication deadline", failure, err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("expired invocation published bytes: %q", stdout.String())
+	}
+}
+
+func TestNativeBuildControlObservesOwnedProcessSignal(t *testing.T) {
+	control := newNativeBuildControl()
+	defer control.stopControl()
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-control.ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("signal watcher did not cancel invocation context")
+	}
+	sig, timedOut := control.cancellation()
+	if sig != syscall.SIGTERM || timedOut {
+		t.Fatalf("signal=%v timedOut=%v, want handled SIGTERM", sig, timedOut)
+	}
+}
+
+func TestNativeBuildToolFailurePreservesExactTerminalStatus(t *testing.T) {
+	self, err := os.ReadFile("/proc/self/exe")
+	if err != nil || checkNativeStaticELF(self) != nil {
+		t.Skip("in-process tool lifecycle coverage requires a CGO_ENABLED=0 test binary")
+	}
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	toolSource := filepath.Join(base, "tool-source")
+	if err := os.Mkdir(toolSource, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(toolSource, "main.go"), []byte(nativeBuildFixtureSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	toolPath := filepath.Join(base, "fixture-tool")
+	buildTool := exec.Command(goPath, "build", "-o", toolPath, ".")
+	buildTool.Dir = toolSource
+	buildTool.Env = setEnvValues(os.Environ(), map[string]string{"CGO_ENABLED": "0", "GO111MODULE": "off", "GOTOOLCHAIN": "local"})
+	if out, err := buildTool.CombinedOutput(); err != nil {
+		t.Fatalf("build static lifecycle helper: %v\n%s", err, out)
+	}
+	toolBytes, err := os.ReadFile(toolPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNativeStaticELF(toolBytes); err != nil {
+		t.Fatalf("fixture helper is outside the admitted static profile: %v", err)
+	}
+	root := filepath.Join(base, "repo")
+	pkg := filepath.Join(root, "pkg")
+	if err := os.MkdirAll(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	build := `kiln 1
+app:
+  tools: fixture
+  build:
+    fixture fail-build
+  test:
+    write marker "mandatory test"
+`
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	digest := nativeDigest(toolBytes)
+	pin := fmt.Sprintf("fixture=%s@%s", digest, toolPath)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	control := &nativeBuildControl{ctx: ctx, cancel: cancel, deadline: time.Now().Add(nativeInvocationLimit)}
+	var stdout bytes.Buffer
+	err = executeNativeBuild(control, root, "pkg", []string{pin}, &stdout)
+	var failure *nativeBuildFailure
+	if !errors.As(err, &failure) || failure.Code != "STEP" || failure.Phase != "build" || failure.Step != 1 {
+		t.Fatalf("failure=%+v err=%v, want exact terminal tool failure", failure, err)
+	}
+	if failure.Cause == nil || failure.Cause.Error() != "native sandbox step exited with status 42" {
+		t.Fatalf("terminal cause=%v, want helper status 42", failure.Cause)
+	}
+	if !nativeLowerHex(failure.RunID) || len(failure.RunID) != 16 {
+		t.Fatalf("failure run ID %q is not a fresh recovery identifier", failure.RunID)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("failed tool invocation published receipt: %q", stdout.String())
+	}
+	home, err := nativeUserHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runPath := filepath.Join(home, ".local", "share", "kiln", "native-n2", "runs", failure.RunID)
+	if _, err := os.Lstat(runPath); !os.IsNotExist(err) {
+		t.Fatalf("quiescent tool failure left owned run %q behind: %v", failure.RunID, err)
+	}
+}
+
+func makeNativeBuiltinFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	pkg := filepath.Join(root, "pkg")
+	if err := os.Mkdir(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "input.txt"), []byte("frozen"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build := `kiln 1
+app:
+  inputs: input.txt
+  outputs: artifact.bin
+  build:
+    copy input.txt artifact.bin
+  test:
+    copy artifact.bin tested.bin
+    remove tested.bin
+`
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }

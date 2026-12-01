@@ -97,6 +97,14 @@ type nativeLayout struct {
 
 type nativeFileIdentity struct{ Dev, Ino uint64 }
 
+type nativeLayoutCleanupFailure struct {
+	RunID string
+	Cause error
+}
+
+func (e *nativeLayoutCleanupFailure) Error() string { return e.Cause.Error() }
+func (e *nativeLayoutCleanupFailure) Unwrap() error { return e.Cause }
+
 func (l *nativeLayout) CloseDescriptors() error {
 	var first error
 	for key, f := range l.dirs {
@@ -284,7 +292,8 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 	if err != nil {
 		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
 		if removeErr != nil {
-			return nil, fmt.Errorf("run %s parent pin failed: %v; cleanup failed: %w", runID, err, removeErr)
+			cause := fmt.Errorf("run %s parent pin failed: %v; cleanup failed: %w", runID, err, removeErr)
+			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
 		}
 		return nil, fmt.Errorf("run %s parent pin: %w", runID, err)
 	}
@@ -294,7 +303,8 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
 		runsParent.Close()
 		if removeErr != nil {
-			return nil, fmt.Errorf("open run %s failed: %v; cleanup failed: %w", runID, err, removeErr)
+			cause := fmt.Errorf("open run %s failed: %v; cleanup failed: %w", runID, err, removeErr)
+			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
 		}
 		return nil, fmt.Errorf("open run %s: %w", runID, err)
 	}
@@ -303,7 +313,8 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
 		runsParent.Close()
 		if removeErr != nil {
-			return nil, fmt.Errorf("run %s ownership check failed: %v; cleanup failed: %w", runID, err, removeErr)
+			cause := fmt.Errorf("run %s ownership check failed: %v; cleanup failed: %w", runID, err, removeErr)
+			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
 		}
 		return nil, fmt.Errorf("run %s ownership check: %w", runID, err)
 	}
@@ -313,7 +324,8 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
 		runsParent.Close()
 		if removeErr != nil {
-			return nil, fmt.Errorf("run %s identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
+			cause := fmt.Errorf("run %s identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
+			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
 		}
 		return nil, fmt.Errorf("run %s identity read: %w", runID, err)
 	}
@@ -323,7 +335,8 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
 		runsParent.Close()
 		if removeErr != nil {
-			return nil, fmt.Errorf("run %s parent identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
+			cause := fmt.Errorf("run %s parent identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
+			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
 		}
 		return nil, fmt.Errorf("run %s parent identity read: %w", runID, err)
 	}
@@ -338,6 +351,7 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		{"build", "build", &l.BuildPath}, {"test", "test", &l.TestPath}, {"home", "home", &l.HomePath}, {"tmp", "tmp", &l.TmpPath},
 	}
 	for _, child := range children {
+		*child.dst = filepath.Join(rootPath, child.name)
 		if err := syscall.Mkdirat(runFD, child.name, 0o700); err != nil {
 			return nil, cleanupNativeLayoutError(l, err)
 		}
@@ -347,15 +361,14 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		}
 		f := os.NewFile(uintptr(fd), child.name)
 		l.dirs[child.key] = f
-		*child.dst = filepath.Join(rootPath, child.name)
-		if err := verifyPrivateDirectory(fd); err != nil {
-			return nil, cleanupNativeLayoutError(l, err)
-		}
 		identity, err := nativeIdentityForFD(fd)
 		if err != nil {
 			return nil, cleanupNativeLayoutError(l, err)
 		}
 		l.dirIdentities[child.key] = identity
+		if err := verifyPrivateDirectory(fd); err != nil {
+			return nil, cleanupNativeLayoutError(l, err)
+		}
 	}
 	return l, nil
 }
@@ -379,49 +392,62 @@ func removeNativeTreeContents(dirfd int) error {
 		return err
 	}
 	dir := os.NewFile(uintptr(dup), "native-staging-cleanup")
-	names, readErr := dir.Readdirnames(-1)
-	closeErr := dir.Close()
-	if readErr != nil {
-		return readErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	for _, name := range names {
-		if name == "." || name == ".." {
-			continue
-		}
-		child, openErr := syscall.Openat(dirfd, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		if openErr == nil {
-			removeErr := removeNativeTreeContents(child)
-			childCloseErr := syscall.Close(child)
-			if removeErr != nil {
-				return fmt.Errorf("remove staged directory %q: %w", name, removeErr)
+	for {
+		names, readErr := dir.Readdirnames(128)
+		for _, name := range names {
+			if name == "." || name == ".." {
+				continue
 			}
-			if childCloseErr != nil {
-				return childCloseErr
+			child, openErr := syscall.Openat(dirfd, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+			if openErr == nil {
+				removeErr := removeNativeTreeContents(child)
+				childCloseErr := syscall.Close(child)
+				if removeErr != nil {
+					_ = dir.Close()
+					return fmt.Errorf("remove staged directory %q: %w", name, removeErr)
+				}
+				if childCloseErr != nil {
+					_ = dir.Close()
+					return childCloseErr
+				}
+				if err := unlinkNativeAt(dirfd, name, atRemovedir); err != nil {
+					_ = dir.Close()
+					return fmt.Errorf("unlink staged directory %q: %w", name, err)
+				}
+				continue
 			}
-			if err := unlinkNativeAt(dirfd, name, atRemovedir); err != nil {
-				return fmt.Errorf("unlink staged directory %q: %w", name, err)
+			if openErr == syscall.ENOENT {
+				continue
 			}
-			continue
+			if openErr != syscall.ENOTDIR && openErr != syscall.ELOOP {
+				_ = dir.Close()
+				return fmt.Errorf("inspect staged entry %q: %w", name, openErr)
+			}
+			if err := unlinkNativeAt(dirfd, name, 0); err != nil && err != syscall.ENOENT {
+				_ = dir.Close()
+				return fmt.Errorf("unlink staged file %q: %w", name, err)
+			}
 		}
-		if openErr == syscall.ENOENT {
-			continue
-		}
-		if openErr != syscall.ENOTDIR && openErr != syscall.ELOOP {
-			return fmt.Errorf("inspect staged entry %q: %w", name, openErr)
-		}
-		if err := unlinkNativeAt(dirfd, name, 0); err != nil && err != syscall.ENOENT {
-			return fmt.Errorf("unlink staged file %q: %w", name, err)
+		if readErr != nil {
+			closeErr := dir.Close()
+			if readErr != io.EOF {
+				return errors.Join(readErr, closeErr)
+			}
+			return closeErr
 		}
 	}
-	return nil
 }
 
 func cleanupNativeLayout(l *nativeLayout) error {
 	if l == nil || l.root == nil || l.runsParent == nil {
 		return errors.New("private run handles are unavailable")
+	}
+	if err := l.VerifyPathIdentities(); err != nil {
+		closeErr := l.CloseDescriptors()
+		if closeErr != nil {
+			return errors.Join(fmt.Errorf("run %s identity check before cleanup: %w", l.RunID, err), closeErr)
+		}
+		return fmt.Errorf("run %s identity check before cleanup: %w", l.RunID, err)
 	}
 	var held syscall.Stat_t
 	if err := syscall.Fstat(int(l.root.Fd()), &held); err != nil {
@@ -473,9 +499,18 @@ func cleanupNativeLayout(l *nativeLayout) error {
 func cleanupNativeLayoutError(l *nativeLayout, cause error) error {
 	cleanupErr := cleanupNativeLayout(l)
 	if cleanupErr != nil {
-		return fmt.Errorf("run %s setup failed: %v; cleanup failed: %w", l.RunID, cause, cleanupErr)
+		joined := fmt.Errorf("run %s setup failed: %v; cleanup failed: %w", l.RunID, cause, cleanupErr)
+		return &nativeLayoutCleanupFailure{RunID: l.RunID, Cause: joined}
 	}
 	return fmt.Errorf("run %s setup failed: %w", l.RunID, cause)
+}
+
+func nativeLayoutPreparationFailure(err error) error {
+	var cleanupFailure *nativeLayoutCleanupFailure
+	if errors.As(err, &cleanupFailure) {
+		return nativeBuildFail("CLEANUP", "", 0, cleanupFailure.RunID, err)
+	}
+	return nativeBuildFail("ADMISSION", "", 0, "", err)
 }
 
 func openCanonicalNativeRoot(name string) (string, int, error) {
@@ -600,6 +635,19 @@ func (l *nativeLayout) VerifyPathIdentities() error {
 		return errors.New("run entry no longer identifies held root")
 	}
 	paths := map[string]string{"runner": l.RunnerPath, "tools": l.ToolsPath, "control": l.ControlPath, "build": l.BuildPath, "test": l.TestPath, "home": l.HomePath, "tmp": l.TmpPath}
+	for key, name := range paths {
+		if name == "" {
+			continue
+		}
+		if _, ok := l.dirs[key]; ok {
+			continue
+		}
+		if _, err := os.Lstat(name); err == nil {
+			return fmt.Errorf("%s pathname exists without a held directory", key)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect unheld %s pathname: %w", key, err)
+		}
+	}
 	for key, held := range l.dirs {
 		fdID, err := nativeIdentityForFD(int(held.Fd()))
 		if err != nil {
@@ -1451,6 +1499,14 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativeP
 		if failed {
 			var cleanupErr error
 			runID := ""
+			var priorCleanupFailure *nativeLayoutCleanupFailure
+			if errors.As(retErr, &priorCleanupFailure) {
+				runID = priorCleanupFailure.RunID
+			}
+			var priorBuildFailure *nativeBuildFailure
+			if runID == "" && errors.As(retErr, &priorBuildFailure) {
+				runID = priorBuildFailure.RunID
+			}
 			if prepared.Build != nil {
 				cleanupErr = errors.Join(cleanupErr, prepared.Build.Close())
 				prepared.Build = nil
@@ -1492,7 +1548,7 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativeP
 	}
 	prepared.Layout, err = createNativeLayout(home, root)
 	if err != nil {
-		return nil, nativeBuildFail("ADMISSION", "", 0, "", err)
+		return nil, nativeLayoutPreparationFailure(err)
 	}
 	prepared.Executables, err = stageNativeExecutables(prepared.Layout, rawPins, prepared.Plan)
 	if err != nil {

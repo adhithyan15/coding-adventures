@@ -379,6 +379,97 @@ func TestNativeCleanupErrorNamesRunAndRemovesKnownSetup(t *testing.T) {
 	}
 }
 
+func TestNativeLayoutCleanupFailureCarriesRunIDThroughAdmission(t *testing.T) {
+	l := nativeTestLayout(t)
+	runID := l.RunID
+	rootPath := l.RootPath
+	renamed := filepath.Join(filepath.Dir(rootPath), "renamed-cleanup-residue")
+	if err := os.Rename(rootPath, renamed); err != nil {
+		t.Fatal(err)
+	}
+	err := cleanupNativeLayoutError(l, errors.New("partial layout setup"))
+	var cleanupFailure *nativeLayoutCleanupFailure
+	if !errors.As(err, &cleanupFailure) || cleanupFailure.RunID != runID {
+		t.Fatalf("typed cleanup failure=%+v err=%v, want retained run ID %q", cleanupFailure, err, runID)
+	}
+	var failure *nativeBuildFailure
+	if mapped := nativeLayoutPreparationFailure(err); !errors.As(mapped, &failure) || failure.Code != "CLEANUP" || failure.RunID != runID {
+		t.Fatalf("mapped failure=%+v err=%v, want CLEANUP with run ID %q", failure, mapped, runID)
+	}
+	var diagnostic strings.Builder
+	writeNativeBuildDiagnostic(&diagnostic, failure)
+	if want := fmt.Sprintf("kiln: CLEANUP [run=%s]\n", runID); diagnostic.String() != want {
+		t.Fatalf("diagnostic=%q want=%q", diagnostic.String(), want)
+	}
+	if _, err := os.Stat(renamed); err != nil {
+		t.Fatalf("cleanup failure removed unknown renamed residue: %v", err)
+	}
+	if err := os.RemoveAll(renamed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeLayoutCleanupPreservesReplacedPhaseDirectoryAndContents(t *testing.T) {
+	l := nativeTestLayout(t)
+	runID := l.RunID
+	originalPath := l.BuildPath
+	originalSentinel := filepath.Join(originalPath, "original.sentinel")
+	if err := os.WriteFile(originalSentinel, []byte("held build contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	movedPath := filepath.Join(l.RootPath, "detached-build")
+	if err := os.Rename(originalPath, movedPath); err != nil {
+		t.Fatal(err)
+	}
+	originalSentinel = filepath.Join(movedPath, "original.sentinel")
+	if err := os.Mkdir(originalPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	replacementSentinel := filepath.Join(originalPath, "replacement.sentinel")
+	if err := os.WriteFile(replacementSentinel, []byte("replacement contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.VerifyPathIdentities(); err == nil {
+		t.Fatal("rebound build pathname passed the pre-cleanup identity check")
+	}
+	err := cleanupPreparedNativeRun(&nativePreparedRun{Layout: l})
+	if err == nil || !strings.Contains(err.Error(), runID) {
+		t.Fatalf("cleanup error=%v, want retained run ID %q", err, runID)
+	}
+	for _, sentinel := range []string{originalSentinel, replacementSentinel} {
+		if b, readErr := os.ReadFile(sentinel); readErr != nil || len(b) == 0 {
+			t.Fatalf("cleanup removed or changed sentinel %q: bytes=%q err=%v", sentinel, b, readErr)
+		}
+	}
+}
+
+func TestNativeLayoutCleanupReadsDirectoryNamesInBoundedBatches(t *testing.T) {
+	l := nativeTestLayout(t)
+	rootPath := l.RootPath
+	for i := 0; i < 257; i++ {
+		name := filepath.Join(l.BuildPath, fmt.Sprintf("entry-%03d", i))
+		if err := os.WriteFile(name, []byte("scratch"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nested := filepath.Join(l.TestPath, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 7; i++ {
+		name := filepath.Join(nested, fmt.Sprintf("nested-%d", i))
+		if err := os.WriteFile(name, []byte("nested scratch"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cleanupNativeLayout(l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(rootPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("bounded cleanup left run tree behind: %v", err)
+	}
+}
+
 func TestNativePathPreflightErrorsFailClosed(t *testing.T) {
 	if _, err := nativePathsOverlap("relative", "/tmp"); err == nil {
 		t.Fatal("relative overlap path silently compared")
