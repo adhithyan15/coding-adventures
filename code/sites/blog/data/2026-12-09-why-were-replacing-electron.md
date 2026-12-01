@@ -6,6 +6,8 @@ excerpt: Electron was never the whole problem. The npm toolchain a web or Electr
 
 # 92% of our dependency alerts came from the JavaScript toolchain
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 Most of this repository builds its own bricks, so we expected our security alerts to come from our own code. They did not. This post is about where they came from, why that is why we are retiring Electron releases, and what we are building instead. It is a snapshot: alert counts depend on which advisories exist on the day you ask, so a later run will differ.
 
 ## The alerts, with the commands

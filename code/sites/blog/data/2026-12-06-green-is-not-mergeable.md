@@ -6,6 +6,8 @@ excerpt: Armed auto-merge, every check green, and the PR still sat for a day. Wh
 
 # A green PR is not a mergeable PR
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 When many agents open pull requests against one main branch, the interesting
 failures stop being in the code. This post covers two of them: a PR that was
 green and stuck for a day, and a CI system that spent most of its wall-clock

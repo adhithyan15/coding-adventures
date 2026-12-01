@@ -6,6 +6,8 @@ excerpt: Most of this repository is written by coding agents. Every mistake they
 
 # One lesson per file: how 2,392 agent mistakes became rules
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 Most of the code in this repository is written by coding agents. The
 workflow is recorded with Claude models and with OpenAI Codex, and the human
 job is mostly to set direction, review, and make sure the same mistake is not

@@ -6,6 +6,8 @@ excerpt: We wrote the threat model before we had a CPU. Seven layers later, here
 
 # Nesting dolls: supply-chain defence since day two
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 A repository that intends to publish packages to registries in eighteen language lanes is an attractive target. The repo itself began on 2026-03-18. The next day, PR #21 landed the security spec (`code/specs/13-capability-security.md`) with one question at the top: if a maintainer's credentials are compromised, what prevents an attacker from publishing malicious code?
 
 The spec's answer is deliberately modest. It says the system is not a runtime sandbox; it is "friction engineering". Every layer can be bypassed on its own, but each bypass is a separate, visible action that leaves evidence. The spec draws the layers as concentric boxes, numbered 0 through 6 with a 0b inside 0. That picture is the nesting doll, and this post walks it from the outside in. Each doll assumes the one inside it has already failed.

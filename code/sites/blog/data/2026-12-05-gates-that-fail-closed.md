@@ -6,6 +6,8 @@ excerpt: A gate that cannot fail is worse than no gate, because it looks like as
 
 # Gates that fail closed (and the ones that didn't)
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 A check that cannot fail is worse than having no check, because it gets read as
 assurance. When most of your code is written by agents, you write more gates and
 you find out faster which ones are decorative. This post is a short catalogue of

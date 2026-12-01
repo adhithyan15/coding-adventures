@@ -6,6 +6,8 @@ excerpt: One repository, up to eighteen language lanes per package, and a build 
 
 # Why we wrote our own build tool
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 This is the first of three posts about the build system behind
 coding-adventures. This one covers why it exists and what it did well. The
 second covers how it failed us. The third covers what we are building to

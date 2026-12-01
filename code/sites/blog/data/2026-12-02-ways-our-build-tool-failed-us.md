@@ -6,6 +6,8 @@ excerpt: Twelve classes of failure from the repository's lessons directory, each
 
 # Ways our build tool failed us
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 The previous post described what the build tool got right. This one is the
 other half. The repository keeps a directory of short, one-file-per-mistake
 lessons (`lessons.d/`), and a large share of them are about the build. As

@@ -6,6 +6,8 @@ excerpt: Kiln is our design for replacing the build tool. Here is what it is mea
 
 # Swapping the engine while the car is running: Kiln
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 The last post ended with four root causes behind our build failures:
 undeclared inputs, shared mutable state, shell as the interface, and
 guesswork about what a change affects. This post is about Kiln, the build

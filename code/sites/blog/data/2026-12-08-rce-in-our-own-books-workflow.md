@@ -6,6 +6,8 @@ excerpt: A pull request could add one file and run Perl on our CI runner. How it
 
 # We found an RCE in our own books workflow
 
+> **How this post was written.** AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.
+
 Our rule is that a sub-agent performs a security review of every diff before it is pushed. This post is about three bugs from August 2026 that the rule is meant to catch, and one of them is the kind of bug you do not want to find in your own CI: a pull request could add a file and get arbitrary code running on the runner.
 
 ## The hole: #12758
