@@ -6112,6 +6112,10 @@ name = "daw-envelope-lfo"
 version = "0.1.0"
 
 [[package]]
+name = "daw-mixer"
+version = "0.1.0"
+
+[[package]]
 name = "daw-time-fx"
 version = "0.1.0"
 
@@ -16427,6 +16431,15 @@ dependencies = [
  "lexer",
  "parser",
  "vos-sched-contract",
+]
+
+[[package]]
+name = "vos-pool-any"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "vos-pool-contract",
 ]
 
 [[package]]
