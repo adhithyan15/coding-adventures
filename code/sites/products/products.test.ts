@@ -14,8 +14,9 @@ const kiln = models.find(model => model.slug === "kiln")!;
 const raw = (slug: string) => structuredClone(raws[files.indexOf(`${slug}.product`)]);
 
 describe("product model", () => {
-  it("accepts the three seed products", () => {
-    expect(models.map(model => model.slug)).toEqual(["build-tool", "kiln", "lattice"]);
+  it("accepts every product file, seeds included, with the slug equal to the file stem", () => {
+    expect(models.map(model => model.slug)).toEqual(files.map(name => name.replace(/\.product$/, "")));
+    expect(models.map(model => model.slug)).toEqual(expect.arrayContaining(["build-tool", "kiln", "lattice"]));
   });
 
   it("rejects words outside the closed vocabulary", () => {

@@ -1,0 +1,121 @@
+{
+  "slug": "adjudication",
+  "name": "Adjudication",
+  "line": "Trust & Security",
+  "status": "Research",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/adj-lang-cli",
+      "note": "golden CLI tests, and an end-to-end test that the verifier fails when a quoted span no longer matches its pinned source"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/specs/data/adj-ladder",
+      "note": "two-arm scoreboard: seven committed real-model scorecards at n=20, plus a contamination check on the item sets"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/adj-constraint-solver",
+      "note": "exact rational constraint solver with unsat cores; run here on a linear program and an infeasible system"
+    }
+  ],
+  "pitch": "Let a small language model read the messy text; let a deterministic engine decide, with a proof a second program can re-check.",
+  "why": "A model that turns 'patient denies chest pain' into a fact that means the opposite has produced valid syntax with the wrong meaning, and an engine that reasons correctly over a wrong fact is still wrong. Adjudication treats natural language to logic as a compilation pass: the model only decomposes source text into a typed program whose every citation is anchored to bytes of the source, and a deterministic engine (exact arithmetic, a logic engine, a constraint solver) computes the answer with zero model calls at answer time. This is research, with results and with the negative ones. Not medical advice: some examples use clinical formulas as arithmetic demonstrations, not guidance.",
+  "how": [
+    "The surface language, adj-lang, has observations, rules, exact-number arithmetic and a constraint sublanguage. The engine derives the answer and prints a proof tree with the source and locator of each fact.",
+    "adj-verify re-executes the proof and re-hashes the pinned source documents, which are stored under their SHA-256. It checks every quoted span at its recorded byte offset and exits 1 on any failure. Change one quoted number and it fails with quote_missing at byte 141. Even on the clean run it reports fully_verified false, with one of its two proofs fully verified: the verifier is deliberately conservative about what it calls fully checked.",
+    "The ladder asks the same questions of two arms: Gemma-3-4b alone, and the same model decomposing the question into a program that the engine runs. Seven real-model scorecards, 20 self-authored items each, contamination-checked, one model, greedy decoding. Rung 0 arithmetic: model alone 60%, with engine 95% (one abstention). Optimisation witness: 30% to 100%. Linear systems: 10% to 70% (six abstentions). Constraint feasibility 65% to 100%, quadratic roots 75% to 100%, cubic roots 80% to 100%, derived probability decisions 90% to 100%.",
+    "The engine arm made zero fabrications in all seven scorecards; its failures are abstentions. Rungs 4 to 157 are different: they are engine-only gold programs with no model in the loop. They show the engine and the item sets are sound, not that a small model can write those programs, and must be read that way.",
+    "Negative results are published. A localisation experiment (E2) is a clean null: pooled difference -0.097, confidence interval (-0.31, 0.10). An earlier headline that favoured the framework was traced to a format confound and a tiny sample.",
+    "A measurement audit found that the 'defensibility' metric in one earlier evaluation was a format detector: a one-line regex identified the arm 100% of the time. Rescoring with format normalised reversed the sign of the headline, and the audit then triaged every older run that used a blind judge against the same failure mode.",
+    "On a 200-item, 20-domain regulatory benchmark, rulebook byte-accounting was 100/100 and 98/100 on two corpora, with no hallucinated rules (100/100 both); the two misses were the input gate firing, not leakage. A separate audit of the project's own citations found fabricated ones, and the repair rule is that every citation must come from an extraction."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo run -q -p adj-lang-cli --bin adj-lang-cli -- ../../specs/data/adj-formula-stdlib/cockcroft_gault.query.adj",
+      "expected": "A JSON proof whose derived value is exactly 80 (exact rational 80/1), with each fact's source, locator and trust level and a derivation tree. No model is called. Arithmetic demonstration only; not medical advice."
+    },
+    {
+      "cmd": "cd code/packages/rust && S=$(mktemp -d) && printf 'symbol cheap : scalar\\nsymbol brand : scalar\\nconstrain cheap <= 40\\nconstrain cheap + brand >= 100\\nconstrain cheap >= 0\\nconstrain brand >= 0\\nminimize 2*cheap + 9*brand\\n' > $S/lp.adj && cargo run -q -p adj-lang-cli --bin adj-lang-cli -- $S/lp.adj",
+      "expected": "optimize outcome optimal, value 620, with brand = 60 and cheap = 40. An infeasible system (dose >= 50 and dose <= 30, then check) returns outcome unsat with core [0,1], naming the two clauses that conflict."
+    },
+    {
+      "cmd": "cd code/packages/rust && D=../../specs/data/adj-argument-ir && S=$(mktemp -d) && mkdir $S/snap && cp $D/axle-fatigue.source.txt $S/snap/15094eaf31481fdd3e39b0d9b394bd5fec80f8b8a2f7b07b885d6b188fe32dd7 && sed 's/420 MPa/520 MPa/' $D/axle-fatigue.adj > $S/tampered.adj && cargo run -q -p adj-lang-cli --bin adj-verify -- $D/axle-fatigue.adj --snapshots $S/snap; cargo run -q -p adj-lang-cli --bin adj-verify -- $S/tampered.adj --snapshots $S/snap",
+      "expected": "The original reports verified true with 6 of 6 quotes verified and fully_verified false (1 of 2 proofs fully verified). The tampered copy reports verified false, 5 quotes verified, and first_failure quote_missing (text_differs) at byte_offset 141, byte_len 29; the process exits 1."
+    },
+    {
+      "cmd": "cd code/specs/data/adj-ladder && PATH=$PWD/../../../packages/rust/target/debug:$PATH python3 ladder_eval.py rung0_arithmetic",
+      "expected": "Engine-only run, no model: Arm B correct 20/20, wrong 0, and 'engine computed every answer exactly'. It exercises the gold programs, not a model. Needs the Rust binaries built first (cargo build -p adj-lang-cli --bins)."
+    }
+  ],
+  "limitations": [
+    "Not medical advice. Nothing here is a clinical tool or a clinical-accuracy claim, and no result on this page rests on a medical licensing exam.",
+    "The ladder is one small model (Gemma-3-4b), 20 items per cell, items written by this project and screened for leakage of the answer into the item, not for outside contamination. The model-alone arm is arithmetic and algebra, where small models are known weak, so the gap is large by construction.",
+    "Rungs 4 to 157 are engine-only gold programs, with no model in the loop.",
+    "Several evaluations were pre-registered and falsified or came out null. The format-confounded earlier result was corrected by rescoring, and the rescored headline still scores a judged, self-defined construct.",
+    "The model-driven end-to-end demos need a local model server and were not run for this page.",
+    "There is no browser playground and no published paper: the manuscript is a skeleton with specs and data in the repository.",
+    "Honest gap: no end-to-end measurement on externally authored data at n >= 100 with a second model family."
+  ],
+  "timeline": [
+    {
+      "pr": 2652,
+      "date": "2026-05-11",
+      "note": "ADJ00: the typed-IR framework for natural language to logic as a compilation pass."
+    },
+    {
+      "pr": 3087,
+      "date": "2026-05-13",
+      "note": "ADJ25 foundational reset: the central guarantee was not enforced."
+    },
+    {
+      "pr": 4978,
+      "date": "2026-06-04",
+      "note": "Three-arm comparison: plain Claude also missed the case; only the grounded corpus caught it."
+    },
+    {
+      "pr": 5261,
+      "date": "2026-06-09",
+      "note": "The defensibility rescore: the format-confounded metric reversed under a counterfactual rubric."
+    },
+    {
+      "pr": 6692,
+      "date": "2026-06-27",
+      "note": "ADJ-LADDER: the two-arm reasoning scoreboard and rung 0."
+    },
+    {
+      "pr": 6777,
+      "date": "2026-06-27",
+      "note": "The first Gemma ladder result."
+    },
+    {
+      "pr": 8765,
+      "date": "2026-07-22",
+      "note": "adj-verify, the step-level proof re-checker."
+    }
+  ],
+  "paths": [
+    "code/specs/ADJ00-adjudication-framework.md",
+    "code/specs/ADJ-OVERVIEW.md",
+    "code/specs/ADJ-LADDER.md",
+    "code/specs/ADJ-ARGUMENT-IR.md",
+    "code/packages/rust/adj-lang",
+    "code/packages/rust/adj-lang-cli",
+    "code/packages/rust/adj-constraint-solver",
+    "code/specs/data/adj-ladder",
+    "code/specs/data/adj-argument-ir",
+    "code/specs/data/e2-correctability/FINDINGS.md",
+    "code/specs/papers/MEASUREMENT-VALIDITY-AUDIT.md"
+  ],
+  "builtFrom": [
+    "grammar-engine"
+  ],
+  "usedBy": [],
+  "posts": []
+}
