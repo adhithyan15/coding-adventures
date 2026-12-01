@@ -45,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true", help="exit 1 if the committed file is stale"
     )
     options = parser.parse_args(argv)
-    path = REPO_ROOT / sync.LUA_REGISTRY_PROJECTION
+    # Same guards as sync-boundary: no symlinks, nothing outside the repo.
+    path = sync._checked_path(REPO_ROOT, sync.LUA_REGISTRY_PROJECTION)
     text = generate()
     current = path.read_text(encoding="utf-8")
     if options.check:
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     if current == text:
         print("source_registry_data.lua: already in sync")
         return 0
-    path.write_text(text, encoding="utf-8", newline="\n")
+    sync._atomic_write(path, text)
     print("source_registry_data.lua: regenerated")
     return 0
 

@@ -320,7 +320,7 @@ def _lua_value(value: object, indent: int) -> str:
 def render_lua_registry(registry: dict, digest: str) -> str:
     """Return the full text of the Lua build tool's embedded registry file."""
 
-    return f'{_LUA_HEADER}return {{ digest = "{digest}", data = {_lua_value(registry, 0)} }}\n'
+    return f"{_LUA_HEADER}return {{ digest = {_lua_string(digest)}, data = {_lua_value(registry, 0)} }}\n"
 
 
 GENERATED_EMBEDS: tuple[GeneratedEmbed, ...] = (
