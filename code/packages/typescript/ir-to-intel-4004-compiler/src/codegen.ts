@@ -1,4 +1,23 @@
 import { IrOp, type IrInstruction, type IrImmediate, type IrLabel, type IrProgram, type IrRegister } from "@coding-adventures/compiler-ir";
+import { IrValidationError } from "@coding-adventures/intel-4004-ir-validator";
+
+/*
+ * Fail closed: a backend must never turn semantics into a comment.
+ *
+ * An earlier version answered "I cannot lower this IR op" by emitting an
+ * assembly comment (`; CMP_NE - no direct 4004 equivalent`).  Assemblers
+ * accept comments, so the program compiled, ran, and silently computed the
+ * wrong answer.  Every IR op either lowers to real instructions or throws.
+ * Comments are only emitted for the IR COMMENT op itself and for lowerings
+ * that are provably empty (masking a 4-bit register with 0xF).
+ */
+function unsupported(what: string, why: string): IrValidationError {
+  return new IrValidationError("unsupported_op", `${what}: ${why}`);
+}
+
+function malformed(op: string, why = "invalid operands"): IrValidationError {
+  return new IrValidationError("malformed_instruction", `${op}: ${why}`);
+}
 
 const INDENT = "    ";
 const VREG_TO_PREG = new Map<number, string>(Array.from({ length: 13 }, (_, index) => [index, `R${index}`]));
@@ -59,16 +78,19 @@ export class CodeGenerator {
       case IrOp.CMP_LT:
         return this.emitCmpLt(instruction.operands);
       case IrOp.CMP_NE:
+        return this.emitCmpNe(instruction.operands);
       case IrOp.CMP_GT:
-        return [`${INDENT}; ${IrOp[instruction.opcode]} - no direct 4004 equivalent`];
+        return this.emitCmpGt(instruction.operands);
       case IrOp.JUMP:
-        return isLabelOperand(instruction.operands[0]) ? [`${INDENT}JUN ${instruction.operands[0].name}`] : [];
+        if (!isLabelOperand(instruction.operands[0])) throw malformed("JUMP", "missing label operand");
+        return [`${INDENT}JUN ${instruction.operands[0].name}`];
       case IrOp.BRANCH_Z:
         return this.emitBranch(instruction.operands, "0x4");
       case IrOp.BRANCH_NZ:
         return this.emitBranch(instruction.operands, "0xC");
       case IrOp.CALL:
-        return isLabelOperand(instruction.operands[0]) ? [`${INDENT}JMS ${instruction.operands[0].name}`] : [];
+        if (!isLabelOperand(instruction.operands[0])) throw malformed("CALL", "missing label operand");
+        return [`${INDENT}JMS ${instruction.operands[0].name}`];
       case IrOp.RET:
         return [`${INDENT}BBL 0`];
       case IrOp.HALT:
@@ -78,19 +100,21 @@ export class CodeGenerator {
       case IrOp.COMMENT:
         return isLabelOperand(instruction.operands[0]) ? [`${INDENT}; ${instruction.operands[0].name}`] : [`${INDENT};`];
       case IrOp.SYSCALL:
-        return [`${INDENT}; syscall not supported on 4004`];
+        throw unsupported("SYSCALL", "the Intel 4004 has no syscall mechanism");
       default:
-        return [`${INDENT}; unsupported opcode ${IrOp[instruction.opcode]}`];
+        // Fail closed: never emit a comment in place of semantics.
+        throw unsupported(IrOp[instruction.opcode] ?? String(instruction.opcode), "no Intel 4004 lowering for this IR opcode");
     }
   }
 
   private emitLabel(operands: readonly unknown[]): string[] {
-    return isLabelOperand(operands[0]) ? [`${operands[0].name}:`] : [];
+    if (!isLabelOperand(operands[0])) throw malformed("LABEL", "missing label operand");
+    return [`${operands[0].name}:`];
   }
 
   private emitLoadImm(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isImmediateOperand(operands[1])) {
-      return [`${INDENT}; LOAD_IMM: invalid operands`];
+      throw malformed("LOAD_IMM");
     }
     const registerName = preg(operands[0].index);
     const registerPair = pair(operands[0].index);
@@ -102,14 +126,14 @@ export class CodeGenerator {
 
   private emitLoadAddr(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isLabelOperand(operands[1])) {
-      return [`${INDENT}; LOAD_ADDR: invalid operands`];
+      throw malformed("LOAD_ADDR");
     }
     return [`${INDENT}FIM ${pair(operands[0].index)}, ${operands[1].name}`];
   }
 
   private emitLoadByte(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1])) {
-      return [`${INDENT}; LOAD_BYTE: invalid operands`];
+      throw malformed("LOAD_BYTE");
     }
     return [
       `${INDENT}SRC ${pair(operands[1].index)}`,
@@ -120,7 +144,7 @@ export class CodeGenerator {
 
   private emitStoreByte(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1])) {
-      return [`${INDENT}; STORE_BYTE: invalid operands`];
+      throw malformed("STORE_BYTE");
     }
     return [
       `${INDENT}LD ${preg(operands[0].index)}`,
@@ -139,7 +163,7 @@ export class CodeGenerator {
    */
   private emitThreeRegister(operands: readonly unknown[], mnemonic: string): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isRegisterOperand(operands[2])) {
-      return [`${INDENT}; ${mnemonic}: invalid operands`];
+      throw malformed(mnemonic);
     }
     const target = preg(operands[0].index);
     const left = preg(operands[1].index);
@@ -164,16 +188,19 @@ export class CodeGenerator {
    */
   private emitAnd(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isRegisterOperand(operands[2])) {
-      return [`${INDENT}; AND: invalid operands`];
+      throw malformed("AND");
     }
     const target = preg(operands[0].index);
     const left = preg(operands[1].index);
     const right = preg(operands[2].index);
+    return this.andSequence(target, [`LD ${left}`, "XCH R14"], [`LD ${right}`, "XCH R15"]);
+  }
+
+  /** The shared bit-serial AND: R14 & R15 -> target.  `loadA`/`loadB` put the operands in R14/R15. */
+  private andSequence(target: string, loadA: string[], loadB: string[]): string[] {
     const lines = [
-      `LD ${left}`,
-      "XCH R14",
-      `LD ${right}`,
-      "XCH R15",
+      ...loadA,
+      ...loadB,
       "CLB",
       "XCH R1", // R1 = 0, the result so far
     ];
@@ -197,7 +224,7 @@ export class CodeGenerator {
 
   private emitAddImm(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isImmediateOperand(operands[2])) {
-      return [`${INDENT}; ADD_IMM: invalid operands`];
+      throw malformed("ADD_IMM");
     }
     const destination = preg(operands[0].index);
     const source = preg(operands[1].index);
@@ -225,23 +252,69 @@ export class CodeGenerator {
     ];
   }
 
+  /**
+   * AND_IMM: every virtual register is one nibble, so the effective mask is
+   * `mask & 0xF`.  0xF (this covers the 15 and 255 Nib emits for wrapping
+   * adds) means the value is already in range: nothing to compute, only a
+   * copy if dst and src differ.  Any other mask runs the bit-serial AND with
+   * the mask loaded into R15.  (It used to emit a comment for those.)
+   */
   private emitAndImm(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isImmediateOperand(operands[2])) {
-      return [`${INDENT}; AND_IMM: invalid operands`];
+      throw malformed("AND_IMM");
     }
     const mask = operands[2].value;
-    if (mask === 255) {
-      return [`${INDENT}; AND_IMM 255 is a no-op on 4004 (8-bit pair)`];
+    const effective = mask & 0xf;
+    const target = preg(operands[0].index);
+    const source = preg(operands[1].index);
+    if (effective === 0xf) {
+      if (target === source) {
+        return [`${INDENT}; AND_IMM ${mask} on a 4-bit register: no-op`];
+      }
+      return [`${INDENT}LD ${source}`, `${INDENT}XCH ${target}`];
     }
-    if (mask === 15) {
-      return [`${INDENT}; AND_IMM 15 is a no-op on 4004 (4-bit register)`];
+    return this.andSequence(target, [`LD ${source}`, "XCH R14"], [`LDM ${effective}`, "XCH R15"]);
+  }
+
+  /**
+   * CMP_NE: CMP_EQ with the carry negated (CMC before TCC).
+   */
+  private emitCmpNe(operands: readonly unknown[]): string[] {
+    if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isRegisterOperand(operands[2])) {
+      throw malformed("CMP_NE");
     }
-    return [`${INDENT}; AND_IMM ${mask} is unsupported on 4004`];
+    return [
+      `${INDENT}CLC`,
+      `${INDENT}LD ${preg(operands[1].index)}`,
+      `${INDENT}SUB ${preg(operands[2].index)}`,
+      `${INDENT}CMA`,
+      `${INDENT}IAC`, // carry = 1 iff equal
+      `${INDENT}CMC`, // carry = 1 iff not equal
+      `${INDENT}TCC`,
+      `${INDENT}XCH ${preg(operands[0].index)}`,
+    ];
+  }
+
+  /**
+   * CMP_GT a, b is CMP_LT b, a: "A > B" is "B < A", so swap the operands.
+   */
+  private emitCmpGt(operands: readonly unknown[]): string[] {
+    if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isRegisterOperand(operands[2])) {
+      throw malformed("CMP_GT");
+    }
+    return [
+      `${INDENT}CLC`,
+      `${INDENT}LD ${preg(operands[2].index)}`,
+      `${INDENT}SUB ${preg(operands[1].index)}`,
+      `${INDENT}CMC`,
+      `${INDENT}TCC`,
+      `${INDENT}XCH ${preg(operands[0].index)}`,
+    ];
   }
 
   private emitCmpLt(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isRegisterOperand(operands[2])) {
-      return [`${INDENT}; CMP_LT: invalid operands`];
+      throw malformed("CMP_LT");
     }
     // Result is 1 if A < B else 0.  SUB leaves carry = 1 when there was no
     // borrow (A >= B); CMC flips that and TCC copies carry into ACC as 0/1.
@@ -259,7 +332,7 @@ export class CodeGenerator {
 
   private emitCmpEq(operands: readonly unknown[]): string[] {
     if (!isRegisterOperand(operands[0]) || !isRegisterOperand(operands[1]) || !isRegisterOperand(operands[2])) {
-      return [`${INDENT}; CMP_EQ: invalid operands`];
+      throw malformed("CMP_EQ");
     }
     // Result is 1 if A == B else 0.  d = (A - B) mod 16 is 0 exactly when
     // equal; CMA gives 15 - d and IAC then sets carry only if ACC was 15,
@@ -278,7 +351,7 @@ export class CodeGenerator {
 
   private emitBranch(operands: readonly unknown[], condition: string): string[] {
     if (!isRegisterOperand(operands[0]) || !isLabelOperand(operands[1])) {
-      return [`${INDENT}; BRANCH: invalid operands`];
+      throw malformed("BRANCH");
     }
     return [
       `${INDENT}LD ${preg(operands[0].index)}`,
