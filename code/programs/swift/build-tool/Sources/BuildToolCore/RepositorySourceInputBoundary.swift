@@ -1124,16 +1124,11 @@ enum RepositorySourceInputBoundaryProjection {
                 "exact_roots": [
                   "code/packages/typescript/arithmetic",
                   "code/packages/typescript/repl",
-                  "code/packages/typescript/sir-runtime-array",
                   "code/packages/typescript/sir-runtime-core",
                   "code/packages/typescript/sir-runtime-exceptions",
                   "code/packages/typescript/sir-runtime-oop",
-                  "code/packages/typescript/sir-runtime-pairs",
-                  "code/packages/typescript/sir-runtime-range",
-                  "code/packages/typescript/sir-runtime-regex",
                   "code/packages/typescript/sir-runtime-shell",
-                  "code/packages/typescript/sir-runtime-symbolic",
-                  "code/packages/typescript/symbolic-ir"
+                  "code/packages/typescript/sir-runtime-symbolic"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []
