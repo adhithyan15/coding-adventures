@@ -26,7 +26,9 @@ install-sandbox run --dir <package dir>
 ```
 
 The allowlist is a standard `required_capabilities.json` manifest (spec 13;
-parsed by `capability-cage`). Only these capabilities are meaningful here:
+each entry validated by `capability-cage`'s `Capability::new`; the agent
+read/write separation rule is not applied, because an allowlist states what
+we permit, not what one agent combines). Only these capabilities are meaningful here:
 
 | Capability | Lowered to (macOS) |
 |---|---|

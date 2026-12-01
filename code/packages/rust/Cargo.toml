@@ -1325,6 +1325,7 @@ members = [
     "capability-cage",
     "capability-os-sandbox",
     "capability-runtime-conformance",
+    "install-sandbox",
     "iir-to-jvm-class-file",
     "semantic-ir",
     "twig-to-semantic-ir",
