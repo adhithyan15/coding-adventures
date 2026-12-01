@@ -1011,6 +1011,9 @@ jobs:
       # #20124, #20143). This check is not gated: it recomputes the boundary
       # from the tree with the same function the corpus test uses and takes
       # about five seconds. If it fails, run the command in its message.
+      # The same command owns the language source-input registry digest, its
+      # hand pins and byte copies, and verifies (never rewrites) the generated
+      # registry data embeds, naming the generator when one is stale.
       - name: Verify the repository-source-input boundary is in sync
         run: python3 code/scripts/build_tool_conformance.py sync-boundary --check
 

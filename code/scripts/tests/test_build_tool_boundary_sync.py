@@ -21,6 +21,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -43,11 +44,15 @@ def copy_working_set(destination: Path) -> None:
         sync.PYTHON_TEST_PATH,
         *(projection.path for projection in sync.PROJECTIONS),
         *(path for path, _pattern in sync.DIGEST_PINS),
+        *(path for path, _pattern in sync.REGISTRY_DIGEST_PINS),
+        *sync.REGISTRY_BYTE_COPIES,
+        *(embed.path for embed in sync.GENERATED_EMBEDS),
     ]
     paths += [
         path.relative_to(REAL)
         for path in (REAL / sync.CASES_DIR).glob("*.json")
         if "boundary_sha256" in path.read_text(encoding="utf-8")
+        or "registry_sha256" in path.read_text(encoding="utf-8")
     ]
     for relative in set(paths):
         target = destination / relative
@@ -377,6 +382,191 @@ class SyncBoundaryTests(unittest.TestCase):
             sync.apply(plan)
         self.assertEqual(victim.read_text("utf-8"), "precious")
 
+    # ---- the language-registry digest ------------------------------------
+
+    def change_registry(self) -> tuple[str, str]:
+        """Edit the checked registry; return ``(old_digest, new_digest)``."""
+
+        path = self.root / sync.REGISTRY_PATH
+        document = json.loads(path.read_text("utf-8"))
+        old = runner.source_input_registry_digest(document)
+        document["universal_inputs"]["build_filenames"].append("BUILD_zz_test")
+        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        return old, runner.source_input_registry_digest(document)
+
+    def without_embeds(self):
+        """Pretend the generated embeds were regenerated (they are tested apart).
+
+        Their digests are moved to the registry's current digest and the
+        embeds are then ignored; ``test_stale_generated_embed...`` covers the
+        real check.
+        """
+
+        digest = runner.source_input_registry_digest(
+            runner.load_document(self.root / sync.REGISTRY_PATH)
+        )
+        for embed in sync.GENERATED_EMBEDS:
+            if embed.digest_pattern:
+                path = self.root / embed.path
+                path.write_text(
+                    re.sub(
+                        embed.digest_pattern,
+                        rf"\g<1>{digest}\g<3>",
+                        path.read_text("utf-8"),
+                    ),
+                    encoding="utf-8",
+                )
+        return mock.patch.object(sync, "GENERATED_EMBEDS", ())
+
+    def test_registry_change_propagates_to_every_copy(self) -> None:
+        old, new = self.change_registry()
+        self.assertNotEqual(old, new)
+        registry_text = (self.root / sync.REGISTRY_PATH).read_text("utf-8")
+        with self.without_embeds():
+            code, _out, err = self.invoke()
+        self.assertEqual(code, 0, err)
+        for path, _pattern in sync.REGISTRY_DIGEST_PINS:
+            text = (self.root / path).read_text("utf-8")
+            self.assertIn(new, text, path)
+            self.assertNotIn(old, text, path)
+        for path in sync.REGISTRY_BYTE_COPIES:
+            self.assertEqual((self.root / path).read_text("utf-8"), registry_text)
+        pinned = 0
+        for path in (self.root / sync.CASES_DIR).glob("*.json"):
+            found = re.findall(
+                r'"registry_sha256": "([0-9a-f]{64})"', path.read_text("utf-8")
+            )
+            pinned += len(found)
+            self.assertEqual(set(found) - {new}, set(), path.name)
+        self.assertGreater(pinned, 0)
+        # The boundary field follows, and so do the C#/Swift projections.
+        self.assertEqual(
+            load_boundary(self.root)["language_source_input_registry_sha256"], new
+        )
+        for projection in sync.PROJECTIONS:
+            self.assertIn(new, (self.root / projection.path).read_text("utf-8"))
+        # A file that pins both digests keeps each one in its own place.
+        cs = (self.root / sync.REGISTRY_DIGEST_PINS[0][0]).read_text("utf-8")
+        boundary = runner.repository_source_input_boundary_digest(
+            load_boundary(self.root)
+        )
+        self.assertIn(boundary, cs)
+        with self.without_embeds():
+            self.assertEqual(self.invoke("--check")[0], 0)
+
+    def test_stale_generated_embed_fails_and_names_the_generator(self) -> None:
+        self.change_registry()
+        before = snapshot(self.root)
+        for arguments in ((), ("--check",)):
+            code, _out, err = self.invoke(*arguments)
+            self.assertEqual(code, 2, err)
+            self.assertEqual(snapshot(self.root), before, "nothing may be written")
+        for embed in sync.GENERATED_EMBEDS:
+            self.assertIn(str(embed.path), err)
+            self.assertIn(embed.generator, err)
+        self.assertIn("generate-language-source-input-registry.ps1", err)
+        self.assertIn("generate-source-input-registries.ps1", err)
+        self.assertIn("sync_source_input_registry.py", err)
+
+    def test_generated_digest_beside_stale_data_is_never_rewritten(self) -> None:
+        path = self.root / next(
+            e.path for e in sync.GENERATED_EMBEDS if e.digest_pattern
+        )
+        stale = "1" * 64
+        text = re.sub(
+            sync.GENERATED_EMBEDS[0].digest_pattern,
+            rf"\g<1>{stale}\g<3>",
+            path.read_text("utf-8"),
+        )
+        path.write_text(text, encoding="utf-8")
+        code, _out, err = self.invoke()
+        self.assertEqual(code, 2)
+        self.assertIn(stale, err)
+        self.assertEqual(path.read_text("utf-8"), text)
+
+    def test_unregistered_stale_registry_pin_is_an_error(self) -> None:
+        old, _new = self.change_registry()
+        stray = self.root / "code/programs/ocaml/build-tool/test/pin.ml"
+        stray.parent.mkdir(parents=True)
+        stray.write_text(f'let d = "{old}"\n', encoding="utf-8")
+        embeds = self.without_embeds()
+        before = snapshot(self.root)
+        with embeds:
+            code, _out, err = self.invoke()
+        self.assertEqual(code, 2)
+        self.assertIn("pin.ml", err)
+        self.assertIn("registry", err)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_stale_registry_copy_inside_a_rewritten_file_is_an_error(self) -> None:
+        old, _new = self.change_registry()
+        path = self.root / sync.REGISTRY_DIGEST_PINS[0][0]
+        path.write_text(
+            path.read_text("utf-8") + f'\n// stale: "{old}"\n', encoding="utf-8"
+        )
+        with self.without_embeds():
+            code, _out, err = self.invoke()
+        self.assertEqual(code, 2)
+        self.assertIn("still contains the stale registry digest", err)
+
+    def test_check_flags_a_swift_hand_pin_alone(self) -> None:
+        """The #20600 / #20623 incident: everything synced except Hasher.swift."""
+
+        swift = self.root / next(
+            p for p, _ in sync.REGISTRY_DIGEST_PINS if p.name == "Hasher.swift"
+        )
+        good = runner.source_input_registry_digest(
+            runner.load_document(self.root / sync.REGISTRY_PATH)
+        )
+        swift.write_text(
+            swift.read_text("utf-8").replace(good, "7" * 64), encoding="utf-8"
+        )
+        before = snapshot(self.root)
+        code, _out, err = self.invoke("--check")
+        self.assertEqual(code, 1, err)
+        self.assertIn("REGISTRY digest", err)
+        self.assertIn(str(swift.relative_to(self.root)), err)
+        self.assertNotIn("stale BOUNDARY digest", err)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertIn(good, swift.read_text("utf-8"))
+        self.assertEqual(self.invoke("--check")[0], 0)
+
+    def test_check_flags_a_stale_byte_copy(self) -> None:
+        copy = self.root / sync.REGISTRY_BYTE_COPIES[0]
+        copy.write_text(copy.read_text("utf-8") + "\n", encoding="utf-8")
+        code, _out, err = self.invoke("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(str(sync.REGISTRY_BYTE_COPIES[0]), err)
+
+    def test_check_names_a_stale_boundary_pin_as_boundary(self) -> None:
+        go = self.root / sync.DIGEST_PINS[0][0]
+        digest = runner.repository_source_input_boundary_digest(
+            load_boundary(self.root)
+        )
+        go.write_text(go.read_text("utf-8").replace(digest, "8" * 64), encoding="utf-8")
+        code, _out, err = self.invoke("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("stale BOUNDARY digest", err)
+        self.assertNotIn("stale REGISTRY digest", err)
+
+    def test_in_sync_registry_writes_nothing(self) -> None:
+        before = snapshot(self.root)
+        code, out, _err = self.invoke()
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to do", out)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_unrecognised_registry_pin_format_is_an_error(self) -> None:
+        path = self.root / sync.REGISTRY_DIGEST_PINS[9][0]  # Hasher.swift
+        path.write_text(
+            path.read_text("utf-8").replace(
+                "languageSourceInputRegistryDigest =", "renamedDigest ="
+            ),
+            encoding="utf-8",
+        )
+        self.assert_refuses_without_writing("registry-digest pin")
+
 
 class RealCorpusTests(unittest.TestCase):
     def test_every_case_fixture_pins_the_current_digest(self) -> None:
@@ -398,6 +588,22 @@ class RealCorpusTests(unittest.TestCase):
                 seen += 1
                 self.assertEqual(value, digest, path.name)
         self.assertGreater(seen, 0)
+
+
+class RealRegistryCopiesTests(unittest.TestCase):
+    """The committed copies really are in sync (what CI's --check enforces)."""
+
+    def test_every_registry_copy_matches_the_registry(self) -> None:
+        registry = runner.load_document(REAL / sync.REGISTRY_PATH)
+        digest = runner.source_input_registry_digest(registry)
+        fixture_bytes = (REAL / sync.REGISTRY_PATH).read_bytes()
+        for path in sync.REGISTRY_BYTE_COPIES:
+            self.assertEqual((REAL / path).read_bytes(), fixture_bytes, path)
+        for path, pattern in sync.REGISTRY_DIGEST_PINS:
+            match = re.search(pattern, (REAL / path).read_text("utf-8"))
+            self.assertIsNotNone(match, path)
+            self.assertEqual(match.group(2), digest, path)
+        sync.check_generated_embeds(REAL, registry, digest)
 
 
 class DiscoveryTests(unittest.TestCase):
