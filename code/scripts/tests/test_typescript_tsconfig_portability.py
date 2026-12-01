@@ -487,8 +487,10 @@ console.log(prose, nested);
         # +7: synth-subtractive, synth-fm-wavetable, synth-physical-granular,
         # indian-music-theory, indian-plucked-drone, indian-wind-bowed-reed,
         # and indian-percussion (PAR-W15-D standalone packages).
+        # +1: loss-functions added a standalone TypeScript `build` script when
+        # migrating off Jest onto @coding-adventures/test-bootstrap.
         # +1: TypeScript microbenchmark is a standalone package.
-        self.assertEqual(summary.total_projects, 539)
+        self.assertEqual(summary.total_projects, 540)
         self.assertEqual(summary.shared_projects, 307)
         self.assertEqual(summary.inherited_root_dir, 138)
         self.assertEqual(summary.inherited_out_dir, 141)
@@ -534,8 +536,10 @@ console.log(prose, nested);
         # (PAR-W15-C).
         # +7: PAR-W15-D packages (SYN01-SYN03, IND01-IND04) are isolated
         # standalone emitters.
-        self.assertEqual(summary.standalone_emit_projects, 198)
-        self.assertEqual(summary.isolated_standalone_projects, 198)
+        # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
+        # +1: TypeScript microbenchmark is an isolated standalone emitter.
+        self.assertEqual(summary.standalone_emit_projects, 199)
+        self.assertEqual(summary.isolated_standalone_projects, 199)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node

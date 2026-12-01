@@ -708,6 +708,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
 		{Name: "java/test-bootstrap", Language: "java"},
+		{Name: "lua/test_bootstrap", Language: "lua"},
 		{Name: "kotlin/test-bootstrap", Language: "kotlin"},
 		{Name: "rust/ct-compare", Language: "rust"},
 	}
@@ -716,7 +717,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "kotlin/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
@@ -735,6 +736,18 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	}
 	if _, err := repositoryInputConsumersForChange(corpus, packages[4:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
+	}
+	if got, err := repositoryInputConsumersForChange(corpus, packages, "lua"); err != nil || !reflect.DeepEqual(got, map[string]bool{"lua/test_bootstrap": true}) {
+		t.Fatalf("lua-only filter got %v, err %v", got, err)
+	}
+	var withoutLua []discovery.Package
+	for _, pkg := range packages {
+		if pkg.Name != "lua/test_bootstrap" {
+			withoutLua = append(withoutLua, pkg)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, withoutLua, "lua"); err == nil {
+		t.Fatal("a corpus change with lua/test_bootstrap missing must fail closed")
 	}
 }
 

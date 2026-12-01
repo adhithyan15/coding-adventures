@@ -4,7 +4,7 @@ source = {
     url = "git://github.com/adhithyan15/coding-adventures.git",
 }
 description = {
-    summary = "Property-based testing (VER05o) and coverage-guided fuzz (VER06p) engines for Lua: SplitMix64, integrated shrinking, honest verdicts, pbt-v1 and fuzz-v1 conformance",
+    summary = "TF01 Level 0 bootstrap harness (TF01p), Level 1 expect matchers, property-based testing (VER05o), and coverage-guided fuzz (VER06p) engines for Lua: TFV v1 AST, TAP v14 runner, SplitMix64, integrated shrinking, honest verdicts, test-bootstrap-v1, pbt-v1, and fuzz-v1 conformance",
     license = "MIT",
 }
 dependencies = {
@@ -17,6 +17,7 @@ build = {
         ["coding_adventures.test_bootstrap.budget"] = "src/coding_adventures/test_bootstrap/budget.lua",
         ["coding_adventures.test_bootstrap.canon"] = "src/coding_adventures/test_bootstrap/canon.lua",
         ["coding_adventures.test_bootstrap.corpus"] = "src/coding_adventures/test_bootstrap/corpus.lua",
+        ["coding_adventures.test_bootstrap.expect"] = "src/coding_adventures/test_bootstrap/expect.lua",
         ["coding_adventures.test_bootstrap.failure_ids"] = "src/coding_adventures/test_bootstrap/failure_ids.lua",
         ["coding_adventures.test_bootstrap.fuzz"] = "src/coding_adventures/test_bootstrap/fuzz/init.lua",
         ["coding_adventures.test_bootstrap.fuzz.bitmap"] = "src/coding_adventures/test_bootstrap/fuzz/bitmap.lua",
@@ -34,15 +35,23 @@ build = {
         ["coding_adventures.test_bootstrap.fuzz.signature"] = "src/coding_adventures/test_bootstrap/fuzz/signature.lua",
         ["coding_adventures.test_bootstrap.gen"] = "src/coding_adventures/test_bootstrap/gen.lua",
         ["coding_adventures.test_bootstrap.gens"] = "src/coding_adventures/test_bootstrap/gens.lua",
+        ["coding_adventures.test_bootstrap.harness"] = "src/coding_adventures/test_bootstrap/harness.lua",
         ["coding_adventures.test_bootstrap.hooks"] = "src/coding_adventures/test_bootstrap/hooks.lua",
         ["coding_adventures.test_bootstrap.int"] = "src/coding_adventures/test_bootstrap/int.lua",
         ["coding_adventures.test_bootstrap.limits"] = "src/coding_adventures/test_bootstrap/limits.lua",
         ["coding_adventures.test_bootstrap.prng"] = "src/coding_adventures/test_bootstrap/prng.lua",
         ["coding_adventures.test_bootstrap.runner"] = "src/coding_adventures/test_bootstrap/runner.lua",
         ["coding_adventures.test_bootstrap.safe"] = "src/coding_adventures/test_bootstrap/safe.lua",
+        ["coding_adventures.test_bootstrap.self_corpus"] = "src/coding_adventures/test_bootstrap/self_corpus.lua",
         ["coding_adventures.test_bootstrap.shrink"] = "src/coding_adventures/test_bootstrap/shrink.lua",
         ["coding_adventures.test_bootstrap.strict_json"] = "src/coding_adventures/test_bootstrap/strict_json.lua",
         ["coding_adventures.test_bootstrap.tfv"] = "src/coding_adventures/test_bootstrap/tfv.lua",
         ["coding_adventures.test_bootstrap.values"] = "src/coding_adventures/test_bootstrap/values.lua",
+        ["coding_adventures.test_bootstrap.verdict"] = "src/coding_adventures/test_bootstrap/verdict.lua",
+    },
+    install = {
+        bin = {
+            ["coding-adventures-test-bootstrap-self-corpus"] = "bin/self_corpus_runner.lua",
+        },
     },
 }

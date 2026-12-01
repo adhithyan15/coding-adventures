@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/install-sandbox",
+  "capabilities": [
+    {"category": "fs", "action": "read", "target": "*", "justification": "Reads the allowlist manifest, canonicalises allowlist paths, and reads /dev/urandom for the scratch-dir name."},
+    {"category": "fs", "action": "create", "target": "*", "justification": "Creates a private 0700 scratch directory and writes the JSON report."},
+    {"category": "fs", "action": "write", "target": "*", "justification": "Writes the JSON report file named by --report."},
+    {"category": "fs", "action": "delete", "target": "*", "justification": "Removes only the scratch directory it created itself."},
+    {"category": "proc", "action": "exec", "target": "*", "justification": "Spawns /usr/bin/sandbox-exec around the untrusted command, /usr/bin/log to read Seatbelt denials, and /bin/kill to reap the process group."},
+    {"category": "env", "action": "read", "target": "*", "justification": "Reads the caller's environment to pass allowed names through and to report withheld sensitive names (names only, never values)."},
+    {"category": "time", "action": "read", "target": "*", "justification": "Timeout and run-window measurement."},
+    {"category": "stdout", "action": "write", "target": "*", "justification": "Prints the verdict and the report."}
+  ],
+  "justification": "A sandbox runner must itself spawn processes and touch the filesystem; it is the trusted side of the boundary. The untrusted command runs with none of these."
+}
