@@ -109,17 +109,19 @@ export const productsTargets: readonly QualityTarget[] = [
     // The prose pages.  The playbook and about ceilings leave about 40% headroom
     // over the built sizes (~27 KB and ~13 KB).  /factory/ and /factory/lessons/
     // carry the generated feeds, so their ceilings are looser; both cap their
-    // lists (8 items per product line, 20 and 60 lessons) because an uncapped
+    // lists (3 items per product line and 5 lessons on /factory/, 8 per line on /factory/now-building/, 60 lessons) because an uncapped
     // lessons list (368 items, ~235 KB) scored 0.81 on performance.
-    { id: "factory", path: "factory", total: 128 * 1024, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
+    { id: "factory", path: "factory", total: 72 * 1024, performance: 0.97, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
+    // The full "Now building" feed, split off /factory/ so the front page stays under ~53 KB.
+    { id: "factory-now-building", path: "factory/now-building", total: 48 * 1024, selectors: ["main#main section#now-building ul.recent", "main#main ul.stats"], text: 3_000 },
     { id: "factory-lessons", path: "factory/lessons", total: 128 * 1024, selectors: ["main#main section#recent ol.recent", "main#main section#categories table", "main#main ol.lessons li.lesson"], text: 4_000 },
     { id: "factory-playbook", path: "factory/playbook", total: 48 * 1024, selectors: ["main#main section#went-wrong ol", "main#main pre"], text: 4_000 },
     { id: "about", path: "about", total: 24 * 1024, selectors: ["main#main section#next ul"], text: 1_000 },
-  ].map((page): QualityTarget => ({
+  ].map((page: { id: string; path: string; total: number; selectors: string[]; text: number; performance?: number }): QualityTarget => ({
     id: page.id,
     route: `/coding-adventures/${page.path}/`,
     document: `${PRODUCTS_DIST_DIR}/${page.path}/index.html`,
-    performanceMinimum: 0.95,
+    performanceMinimum: page.performance ?? 0.95,
     accessibilityMinimum: 1,
     resources: { total: page.total, script: 0 },
     fallback: {

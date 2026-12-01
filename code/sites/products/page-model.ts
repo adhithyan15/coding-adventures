@@ -33,7 +33,7 @@ export type Block =
   | { readonly t: "lessons-categories" }
   | { readonly t: "lessons-top"; readonly items: readonly TopLesson[] }
   | { readonly t: "recent-lessons"; readonly limit: number | null }
-  | { readonly t: "now-building" };
+  | { readonly t: "now-building"; readonly perGroup: number | null };
 
 /** One curated lesson: the file is the identity, everything else is read from it. */
 export interface TopLesson {
@@ -142,9 +142,18 @@ function parseBlock(raw: unknown, at: string): Block {
       return { t, id: id as ChartId };
     }
     case "lessons-categories":
-    case "now-building":
       exactKeys(b, ["t"], at);
       return { t };
+    case "now-building": {
+      // `perGroup` caps the items shown per product line (and the in-progress rows) so
+      // /factory/ stays small; null shows the full lists, as /factory/now-building/ does.
+      exactKeys(b, ["t", "perGroup"], at);
+      const perGroup = b.perGroup;
+      if (perGroup !== null && (typeof perGroup !== "number" || !Number.isInteger(perGroup) || perGroup <= 0)) {
+        throw new Error(`${at}.perGroup must be a positive integer or null`);
+      }
+      return { t, perGroup };
+    }
     case "recent-lessons": {
       exactKeys(b, ["t", "limit"], at);
       const limit = b.limit;

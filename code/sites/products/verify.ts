@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { PIPELINE_STAGES, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, type PublishedBuildReport } from "./build-report.ts";
 import { lintProduct, lintText, lintWayback, loadWordlist } from "./claims.ts";
 import { pageStrings, parsePageModel } from "./page-model.ts";
+import { NOW_BUILDING_PAGE } from "./now-building-page.ts";
 import { activityStrings, loadActivity } from "./activity.ts";
 import { parseProductModel } from "./model.ts";
 import { docsRoutes } from "./render-docs.ts";
@@ -49,8 +50,13 @@ const slugs = dataFiles.map(name => name.replace(/\.product$/, ""));
 
 const pageDataFiles = (await readdir(resolve(here, "data/pages"))).filter(name => name.endsWith(".page")).sort();
 if (pageDataFiles.length === 0) throw new Error("Products site has no prose pages");
-const pages = await Promise.all(pageDataFiles.map(async name =>
-  parsePageModel(JSON.parse(await readFile(resolve(here, "data/pages", name), "utf8")), name)));
+// The /factory/now-building/ page is a constant in now-building-page.ts, so it is added by hand here.
+const pageNames = [...pageDataFiles, "now-building-page.ts"];
+const pages = [
+  ...await Promise.all(pageDataFiles.map(async name =>
+    parsePageModel(JSON.parse(await readFile(resolve(here, "data/pages", name), "utf8")), name))),
+  NOW_BUILDING_PAGE,
+];
 
 const wayback = parseWaybackCollection(JSON.parse(await readFile(resolve(here, "data/wayback.collection"), "utf8")));
 
@@ -115,7 +121,7 @@ for (const name of dataFiles) {
 }
 problems.push(...lintWayback(wayback, new Set(slugs), { repoRoot, wordlist }));
 for (const [index, page] of pages.entries()) {
-  problems.push(...lintText(pageStrings(page), pageDataFiles[index]!, wordlist));
+  problems.push(...lintText(pageStrings(page), pageNames[index]!, wordlist));
 }
 // PF-019: the optional activity feed and open-PR snapshot are public the moment
 // they render, so their strings face the same deny-list.  loadActivity also

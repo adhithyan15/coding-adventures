@@ -73,6 +73,18 @@ describe("activity parsing", () => {
   });
 });
 
+describe("Now building, compact", () => {
+  it("caps each product line at perGroup and links the full feed", () => {
+    const out = renderNowBuilding(ctx, "now-building", 2);
+    expect(out).toContain("and 8 more merged in this window.");
+    expect(out).toContain('href="/coding-adventures/factory/now-building/"');
+    expect(out).not.toContain('id="open-prs"');
+  });
+  it("shows everything when perGroup is null", () => {
+    expect(renderNowBuilding(ctx, "now-building", null)).not.toContain("/factory/now-building/");
+  });
+});
+
 describe("Now building", () => {
   const out = renderNowBuilding(ctx, "now-building");
   it("groups by product line, caps each group, and counts the rest", () => {

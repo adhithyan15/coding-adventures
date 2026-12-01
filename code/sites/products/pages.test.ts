@@ -45,6 +45,9 @@ describe("page model", () => {
     expect(() => parsePageModel(block({ t: "lessons-top", items: [{ file: "x.md", takeaway: "t", pr: null }] }))).toThrow(/without .md/);
     expect(() => parsePageModel(block({ t: "lessons-top", items: [{ file: "x", takeaway: "t", pr: 0 }] }))).toThrow(/positive integer/);
     expect(() => parsePageModel(block({ t: "recent-lessons", limit: 0 }))).toThrow(/limit/);
+    expect(() => parsePageModel(block({ t: "now-building", perGroup: 0 }))).toThrow(/perGroup/);
+    expect(() => parsePageModel(block({ t: "now-building" }))).toThrow();
+    expect(parsePageModel(block({ t: "now-building", perGroup: null })).sections[0]!.blocks[0]).toEqual({ t: "now-building", perGroup: null });
   });
 });
 

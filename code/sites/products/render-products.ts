@@ -44,6 +44,7 @@ import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
 import { pageDescription, plain, renderPage } from "./render-pages.ts";
 import { readLessons, repoLessonIo } from "./lessons.ts";
 import { loadStats } from "./stats.ts";
+import { NOW_BUILDING_PAGE } from "./now-building-page.ts";
 import { NO_ACTIVITY, loadActivity, type ActivityContext } from "./activity.ts";
 import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
@@ -126,7 +127,7 @@ const renderProducts = defineStage({
     // Documentation sites (PF-021): products with a `docs` list.  The "Built with
     // Forme" generator needs to know every route this site publishes, so the
     // inventory is assembled from the models before any docs page is rendered.
-    const pagesList = await loadPages(config.pagesDir);
+    const pagesList = [...await loadPages(config.pagesDir), NOW_BUILDING_PAGE];
     const waybackRoutes = [`/${WAYBACK_ROUTE}/index.html`, ...wayback.sections.flatMap(section => section.subpage === null ? [] : [`/${WAYBACK_ROUTE}/${section.subpage}/index.html`])];
     const inventory = {
       routes: [

@@ -30,6 +30,7 @@ describe("reproducible build", () => {
         "products/index.html", "products/build-report.json", "products/build-report/index.html", "products/wayback/index.html", "products/wayback/gate-level/index.html",
         ...slugs.map(slug => `products/${slug}/index.html`),
         ...pageRoutes.map(route => `${route}/index.html`),
+        "factory/now-building/index.html", // a constant page (now-building-page.ts), not a data file
         ...docsRoutes(models).map(route => route.slice(1)),
       ].sort(),
     );

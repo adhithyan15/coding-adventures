@@ -93,7 +93,7 @@ function renderBlock(block: Block, ctx: PageContext, sectionId: string): string 
     case "recent-lessons":
       return renderRecentLessons(block.limit, ctx.activity);
     case "now-building":
-      return renderNowBuilding(ctx.activity, sectionId);
+      return renderNowBuilding(ctx.activity, sectionId, block.perGroup);
   }
 }
 
@@ -234,6 +234,11 @@ function growthSpec(ctx: PageContext): LineSpec {
   };
 }
 
+/** One decimal place, with a trailing ".0" dropped: "56" not "56.0". */
+function num(value: number): string {
+  return value.toFixed(1).replace(/\.0$/, "");
+}
+
 function niceMax(value: number): number {
   const exp = 10 ** Math.floor(Math.log10(Math.max(value, 1)));
   for (const step of [1, 2, 2.5, 5, 10]) if (step * exp >= value) return step * exp;
@@ -250,22 +255,22 @@ function lineChart(spec: LineSpec): string {
   const parts: string[] = [];
   for (let i = 0; i <= 4; i++) {
     const v = (yMax / 4) * i;
-    parts.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="tick" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${fmt(v)}</text>`);
+    parts.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${num(Y(v))}" y2="${num(Y(v))}"/><text class="tick" x="${L - 6}" y="${num(Y(v) + 4)}" text-anchor="end">${fmt(v)}</text>`);
   }
   spec.xs.forEach((x, i) => {
-    parts.push(`<text class="tick" x="${X(x).toFixed(1)}" y="${H - B + 18}" text-anchor="middle">${html(spec.xLabels[i]!)}</text>`);
+    parts.push(`<text class="tick" x="${num(X(x))}" y="${H - B + 18}" text-anchor="middle">${html(spec.xLabels[i]!)}</text>`);
   });
   parts.push(`<text class="tick" x="${L}" y="${T - 4}" text-anchor="start">${html(spec.yLabel)}</text>`);
   for (const s of spec.series) {
     const pts = s.values.flatMap((v, i) => v === null ? [] : [[X(spec.xs[i]!), Y(v)] as const]);
-    parts.push(`<polyline class="line ${s.cls}" fill="none" points="${pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>`);
-    for (const [px, py] of pts) {
-      parts.push(s.cls === "s1"
-        ? `<circle class="dot ${s.cls}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4"/>`
-        : `<rect class="dot ${s.cls}" x="${(px - 4).toFixed(1)}" y="${(py - 4).toFixed(1)}" width="8" height="8"/>`);
-    }
+    parts.push(`<polyline class="line ${s.cls}" fill="none" points="${pts.map(p => `${num(p[0])},${num(p[1])}`).join(" ")}"/>`);
+    // One <g> carries the series class, so each marker is a bare circle or rect
+    // (fill and stroke are inherited from the group): about 20 bytes less per point.
+    parts.push(`<g class="${s.cls}">${pts.map(([px, py]) => s.cls === "s1"
+      ? `<circle cx="${num(px)}" cy="${num(py)}" r="4"/>`
+      : `<rect x="${num(px - 4)}" y="${num(py - 4)}" width="8" height="8"/>`).join("")}</g>`);
     const last = pts[pts.length - 1]!;
-    parts.push(`<text class="label ${s.cls}" x="${(last[0] + 8).toFixed(1)}" y="${(last[1] + 4).toFixed(1)}">${fmt(s.values[s.values.length - 1]!)}</text>`);
+    parts.push(`<text class="label ${s.cls}" x="${num(last[0] + 8)}" y="${num(last[1] + 4)}">${fmt(s.values[s.values.length - 1]!)}</text>`);
   }
   const legend = spec.series.map(s => `<li><svg class="swatch" width="28" height="12" viewBox="0 0 28 12" aria-hidden="true"><line class="line ${s.cls}" x1="2" x2="26" y1="6" y2="6"/></svg> ${html(s.name)}</li>`).join("");
   return `<figure class="chart" id="chart-${spec.id}">

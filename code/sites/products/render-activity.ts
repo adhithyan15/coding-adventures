@@ -34,7 +34,9 @@ const MISSING = `<p class="empty">The activity feed is generated when the site i
 
 const n = (value: number) => value.toLocaleString("en-US");
 
-export function renderNowBuilding(ctx: ActivityContext, _sectionId: string): string {
+export function renderNowBuilding(ctx: ActivityContext, _sectionId: string, perGroup: number | null = null): string {
+  const compact = perGroup !== null;
+  const groupLimit = perGroup ?? PER_GROUP;
   const data = ctx.data;
   if (data === null) return MISSING + openPrsBlock(ctx.openPrs);
   const stats = `<ul class="stats" aria-label="Activity summary">
@@ -44,10 +46,10 @@ export function renderNowBuilding(ctx: ActivityContext, _sectionId: string): str
   const groups = [...LINES.map(line => line.name as string), OTHER].map(name => {
     const items = data.items.filter(item => (item.line ?? OTHER) === name);
     if (items.length === 0) return "";
-    const more = items.length > PER_GROUP ? `<li class="muted">and ${n(items.length - PER_GROUP)} more merged in this window.</li>` : "";
+    const more = items.length > groupLimit ? `<li class="muted">and ${n(items.length - groupLimit)} more merged in this window.</li>` : "";
     const id = name === OTHER ? "other-work" : lineId(name);
     return `<div class="activity-group"><h3 id="activity-${id}">${html(name)} <span class="muted">(${n(items.length)})</span></h3>
-      <ul class="recent">${items.slice(0, PER_GROUP).map(feedItem).join("")}${more}</ul></div>`;
+      <ul class="recent">${items.slice(0, groupLimit).map(feedItem).join("")}${more}</ul></div>`;
   }).join("\n    ");
   const bots = data.bots.count === 0
     ? ""
@@ -56,8 +58,8 @@ export function renderNowBuilding(ctx: ActivityContext, _sectionId: string): str
     ${stats}
     ${groups}
     ${bots}
-    ${inProgressBlock(data)}
-    ${openPrsBlock(ctx.openPrs)}`;
+    ${inProgressBlock(data, compact ? groupLimit : MAX_IN_PROGRESS)}
+    ${compact ? "" : openPrsBlock(ctx.openPrs)}${compact ? `<p><a href="${BASE}/factory/now-building/">Everything merged in this window, per product line, with the open pull requests</a>.</p>` : ""}`;
 }
 
 function feedItem(item: FeedItem): string {
@@ -70,11 +72,11 @@ function feedItem(item: FeedItem): string {
   return `<li>${pr}${html(item.title)}<p class="meta">${meta}</p></li>`;
 }
 
-function inProgressBlock(data: Activity): string {
+function inProgressBlock(data: Activity, limit: number): string {
   if (data.inProgress.length === 0) return "";
-  const rows = data.inProgress.slice(0, MAX_IN_PROGRESS).map(row =>
+  const rows = data.inProgress.slice(0, limit).map(row =>
     `<li><a href="${REPO_URL}/blob/main/${attr(row.file)}"><code>${html(row.id)}</code></a> ${html(row.text)}<p class="meta">${html(row.status)}</p></li>`).join("");
-  const more = data.inProgress.length > MAX_IN_PROGRESS ? `<li class="muted">and ${n(data.inProgress.length - MAX_IN_PROGRESS)} more rows in the backlog files.</li>` : "";
+  const more = data.inProgress.length > limit ? `<li class="muted">and ${n(data.inProgress.length - limit)} more rows in the backlog files.</li>` : "";
   return `<div class="activity-group"><h3 id="in-progress">In progress</h3><p class="muted">Backlog rows whose status says in progress or open PR.</p><ul class="recent">${rows}${more}</ul></div>`;
 }
 
