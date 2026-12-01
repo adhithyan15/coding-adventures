@@ -1,0 +1,175 @@
+{
+  "route": "factory/lessons",
+  "title": "Lessons",
+  "description": "The lessons the Coding Adventures agents wrote after their own mistakes: counts per category generated from lessons.d, and a curated list of 25 that show engineering judgment.",
+  "lede": "Every mistake an agent makes becomes a lesson file in the same change that fixes it; agents read the lessons before starting work.",
+  "sections": [
+    {
+      "id": "why",
+      "title": "Why lessons are files",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "A lesson is one Markdown file in `lessons.d/`, with a one-line category and a title that states the claim. One file per lesson is deliberate: this used to be a single large file that every branch appended to, so every pair of concurrent pull requests conflicted. The file name is the identity, so two agents recording different lessons never collide, and two recording the same one collide loudly, which is correct. See [how the workflow fits together](/factory/) and the [playbook](/factory/playbook/)."
+        },
+        {
+          "t": "p",
+          "text": "Lessons feed back into the rules: the recurring ones are summarised in `CLAUDE.md`, and the gates on the [factory page](/factory/#gates) are mostly lessons that became code."
+        }
+      ]
+    },
+    {
+      "id": "categories",
+      "title": "Lessons by category",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "These counts are generated when the site is built, by listing the tracked files in `lessons.d/` with git and reading each file's `category:` line. They are never typed by hand."
+        },
+        {
+          "t": "lessons-categories"
+        }
+      ]
+    },
+    {
+      "id": "top-25",
+      "title": "Top 25: lessons that show judgment",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Chosen by hand from the whole set. Each one states a general rule, and where a pull request is linked it is the change that fixed the problem or recorded the lesson. The titles and categories are read from the lesson files, so they stay correct."
+        },
+        {
+          "t": "lessons-top",
+          "items": [
+            {
+              "file": "a-package-with-no-build-file-is-invisible-to-ci-it-is",
+              "takeaway": "The build tool finds packages by their BUILD file, so a package without one is never built and its tests never run. The fix made that absence a CI failure instead of a silence.",
+              "pr": 12153
+            },
+            {
+              "file": "a-bare-grep-never-fails-a-set-e-bash-step",
+              "takeaway": "Under `set -e`, a line that starts with `! grep` does not fail the step, so a gate written that way never gates. Write the explicit `if grep ...; then exit 1; fi`.",
+              "pr": 15950
+            },
+            {
+              "file": "a-build-step-with-no-timeout-lets-one-hung-child-consume-a",
+              "takeaway": "Every spawned child needs a deadline, a kill that reaches its descendants and a failure message that names the command. One hung line idled a job for 4 hours 47 minutes.",
+              "pr": 19483
+            },
+            {
+              "file": "a-squash-merge-can-combine-two-prs-that-each-passed-ci-into",
+              "takeaway": "Two pull requests can each be green and still turn main red together. Re-run a new test that constrains a shared table against current main right before merging.",
+              "pr": 19283
+            },
+            {
+              "file": "a-ci-job-cancelled-at-six-hours-with-no-runner-and-no",
+              "takeaway": "A job cancelled after six hours with no runner and zero steps was queue starvation, not a hang. Check the runner name and step count before debugging code.",
+              "pr": 19909
+            },
+            {
+              "file": "a-build-step-that-cds-into-or-names-another-package-needs-a",
+              "takeaway": "A BUILD step that reaches into a sibling package needs a declared dependency even when Cargo already has one, and local tests do not run that validator.",
+              "pr": 20168
+            },
+            {
+              "file": "an-action-cache-keyed-on-a-workspace-wide-hashfiles-glob-can-fail",
+              "takeaway": "A cache key built on a workspace-wide glob can fail an otherwise green job in its post step once the workspace is large. Read an action's cache key before trusting `cache: true`.",
+              "pr": 18003
+            },
+            {
+              "file": "a-posix-env-assignment-prefix-in-a-build-line-breaks-on-windows",
+              "takeaway": "Windows runs BUILD lines under `cmd /C`, where `VAR=x tool` runs a program called `VAR`. Ship a `BUILD_windows` beside any POSIX-only line.",
+              "pr": 16391
+            },
+            {
+              "file": "a-security-review-runs-before-the-push-even-for-a-one-line",
+              "takeaway": "Run the security review before the push even for a one-line fix: a finding afterwards costs a whole CI cycle, a finding before costs an edit.",
+              "pr": 17158
+            },
+            {
+              "file": "a-negative-claim-about-the-record-needs-a-search-of-the-record",
+              "takeaway": "Before writing that something was never recorded, search the whole record, including issues and comments, not only the files you happened to open.",
+              "pr": 15938
+            },
+            {
+              "file": "a-marker-that-a-later-pass-scans-for-must-be-unspellable-by",
+              "takeaway": "A marker that a later pass scans for must be impossible for earlier-rendered data to spell, or host data can forge it into live attributes. The pre-push review caught it.",
+              "pr": 15461
+            },
+            {
+              "file": "a-trap-written-after-a-call-to-abort-is-dead-code-unless",
+              "takeaway": "The compiler deletes code after a `noreturn` call, so a trap placed there is dead. Call through a volatile function pointer when the callee can be replaced.",
+              "pr": 18447
+            },
+            {
+              "file": "a-workflow-guard-test-that-no-ci-job-runs-guards-nothing-and",
+              "takeaway": "A guard test that no CI job runs guards nothing, and the workflows drift right past it. Register a new guard in the CI list in the same PR.",
+              "pr": 16955
+            },
+            {
+              "file": "a-repository-wide-guard-test-only-protects-a-pr-when-the-build",
+              "takeaway": "A test that walks the whole tree only protects a PR if the build tool selects it for the files that changed. About twenty broken `.warrant` documents slipped past one.",
+              "pr": 19496
+            },
+            {
+              "file": "a-required-real-strace-test-that-tolerates-a-closed-list-of-refusals",
+              "takeaway": "A required test that tolerates a closed list of refusals will flake on the next timing shape. Tolerate exactly the shape you understand, and stay fail-closed for the rest.",
+              "pr": 19753
+            },
+            {
+              "file": "a-runner-that-fills-its-disk-loses-its-own-log-so-measure",
+              "takeaway": "A runner that fills its disk loses its own log. Print disk evidence early and on a schedule so a failure leaves a trace.",
+              "pr": 17759
+            },
+            {
+              "file": "auto-merge-merges-past-a-failing-non-required-check-disable-it-before",
+              "takeaway": "Auto-merge ignores a failing check that is not required. To pause a PR, turn auto-merge off explicitly and treat any red check on an armed PR as urgent.",
+              "pr": 17898
+            },
+            {
+              "file": "in-an-agent-worktree-on-a-detached-head-git-push-origin-name",
+              "takeaway": "From a detached HEAD, `git push origin NAME` pushes a stale local ref without an error. Push `HEAD:refs/heads/NAME` and verify the PR's head commit.",
+              "pr": 19343
+            },
+            {
+              "file": "in-a-no-checkout-worktree-configure-sparse-checkout-before-anything-that-populat",
+              "takeaway": "Configure sparse-checkout before anything populates the tree: a `reset --hard` first filled a shared disk to zero free bytes and broke every other agent's writes.",
+              "pr": null
+            },
+            {
+              "file": "o-nofollow-does-not-stop-a-write-through-a-planted-hard-link",
+              "takeaway": "`O_NOFOLLOW` stops symlinks but not a planted hard link. Write a fresh `O_EXCL` sibling and rename it over the target.",
+              "pr": 17849
+            },
+            {
+              "file": "a-pr-branched-before-a-new-ci-gate-landed-can-merge-state",
+              "takeaway": "A PR branched before a new gate landed can merge state that fails it. Three PRs went green on the old base and turned main red for everyone after.",
+              "pr": 19322
+            },
+            {
+              "file": "a-fixed-jvm-max-stack-is-a-guess-the-verifier-eventually-rejects",
+              "takeaway": "A fixed `max_stack` was a guess the verifier eventually rejected. Measure limits from the emitted output instead of asserting them in a comment.",
+              "pr": 17796
+            },
+            {
+              "file": "renaming-the-ci-yml-step-full-build-on-main-merge-silently-disables",
+              "takeaway": "A CI step name is an interface: renaming one silently switched off every validator that looked for the literal string.",
+              "pr": 19064
+            },
+            {
+              "file": "a-per-attempt-retry-budget-must-fit-inside-the-step-timeout-that",
+              "takeaway": "Three 600-second retries cannot fit inside a 20-minute step timeout, so the outer cap fired before a retry could reach a healthy mirror. Budget the layers together.",
+              "pr": 17187
+            },
+            {
+              "file": "git-reset-soft-origin-main-then-commit-reverts-everything-main-changed-since",
+              "takeaway": "Squashing with `git reset --soft origin/main && git commit` reverts everything main changed since you branched, in a commit that does not say so.",
+              "pr": 15282
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
