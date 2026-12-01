@@ -10,38 +10,38 @@ The inventory counts tracked directories. A program may have sibling ports. A gr
 
 | Site | Deployment source |
 |---|---|
-| [arithmetic/](https://adhithyan15.github.io/coding-adventures/arithmetic/) | [deploy-arithmetic.yml](../../../.github/workflows/deploy-arithmetic.yml) |
-| [arm1-web/](https://adhithyan15.github.io/coding-adventures/arm1-web/) | [deploy-arm1-web.yml](../../../.github/workflows/deploy-arm1-web.yml) |
-| [blog/](https://adhithyan15.github.io/coding-adventures/blog/) | [deploy-blog.yml](../../../.github/workflows/deploy-blog.yml) |
-| [busicom/](https://adhithyan15.github.io/coding-adventures/busicom/) | [deploy-busicom.yml](../../../.github/workflows/deploy-busicom.yml) |
-| [code39/](https://adhithyan15.github.io/coding-adventures/code39/) | [deploy-code39.yml](../../../.github/workflows/deploy-code39.yml) |
-| [commonmark/](https://adhithyan15.github.io/coding-adventures/commonmark/) | [deploy-commonmark.yml](../../../.github/workflows/deploy-commonmark.yml) |
-| [electronics-visualizers/](https://adhithyan15.github.io/coding-adventures/electronics-visualizers/) | [deploy-electronics-visualizers.yml](../../../.github/workflows/deploy-electronics-visualizers.yml) |
-| [engram-docs/](https://adhithyan15.github.io/coding-adventures/engram-docs/) | [deploy-engram-docs.yml](../../../.github/workflows/deploy-engram-docs.yml) |
-| [engram/](https://adhithyan15.github.io/coding-adventures/engram/) | [deploy-engram.yml](../../../.github/workflows/deploy-engram.yml) |
-| [eniac/](https://adhithyan15.github.io/coding-adventures/eniac/) | [deploy-eniac.yml](../../../.github/workflows/deploy-eniac.yml) |
-| [journal/](https://adhithyan15.github.io/coding-adventures/journal/) | [deploy-journal.yml](../../../.github/workflows/deploy-journal.yml) |
-| [language-ladder/](https://adhithyan15.github.io/coding-adventures/language-ladder/) | [deploy-language-ladder.yml](../../../.github/workflows/deploy-language-ladder.yml) |
-| [lattice/](https://adhithyan15.github.io/coding-adventures/lattice/) | [deploy-lattice-docs.yml](../../../.github/workflows/deploy-lattice-docs.yml) |
-| [logic-gates/](https://adhithyan15.github.io/coding-adventures/logic-gates/) | [deploy-logic-gates.yml](../../../.github/workflows/deploy-logic-gates.yml) |
-| [ml-learning/](https://adhithyan15.github.io/coding-adventures/ml-learning/) | [deploy-ml-learning.yml](../../../.github/workflows/deploy-ml-learning.yml) |
-| [mosaic/](https://adhithyan15.github.io/coding-adventures/mosaic/) | [deploy-mosaic-docs.yml](../../../.github/workflows/deploy-mosaic-docs.yml) |
-| [nib-web/](https://adhithyan15.github.io/coding-adventures/nib-web/) | [deploy-nib-web.yml](../../../.github/workflows/deploy-nib-web.yml) |
-| [root](https://adhithyan15.github.io/coding-adventures/) | [deploy-root.yml](../../../.github/workflows/deploy-root.yml) |
-| [task-app/](https://adhithyan15.github.io/coding-adventures/task-app/) | [deploy-task-app.yml](../../../.github/workflows/deploy-task-app.yml) |
-| [transistors/](https://adhithyan15.github.io/coding-adventures/transistors/) | [deploy-transistors.yml](../../../.github/workflows/deploy-transistors.yml) |
-| [human-languages/books/](https://adhithyan15.github.io/coding-adventures/human-languages/books/) | [human-languages-books.yml](../../../.github/workflows/human-languages-books.yml) |
+| [arithmetic/](https://adhithyan15.github.io/coding-adventures/arithmetic/) | [deploy-arithmetic&#46;yml](../../../.github/workflows/deploy-arithmetic.yml) |
+| [arm1-web/](https://adhithyan15.github.io/coding-adventures/arm1-web/) | [deploy-arm1-web&#46;yml](../../../.github/workflows/deploy-arm1-web.yml) |
+| [blog/](https://adhithyan15.github.io/coding-adventures/blog/) | [deploy-blog&#46;yml](../../../.github/workflows/deploy-blog.yml) |
+| [busicom/](https://adhithyan15.github.io/coding-adventures/busicom/) | [deploy-busicom&#46;yml](../../../.github/workflows/deploy-busicom.yml) |
+| [code39/](https://adhithyan15.github.io/coding-adventures/code39/) | [deploy-code39&#46;yml](../../../.github/workflows/deploy-code39.yml) |
+| [commonmark/](https://adhithyan15.github.io/coding-adventures/commonmark/) | [deploy-commonmark&#46;yml](../../../.github/workflows/deploy-commonmark.yml) |
+| [electronics-visualizers/](https://adhithyan15.github.io/coding-adventures/electronics-visualizers/) | [deploy-electronics-visualizers&#46;yml](../../../.github/workflows/deploy-electronics-visualizers.yml) |
+| [engram-docs/](https://adhithyan15.github.io/coding-adventures/engram-docs/) | [deploy-engram-docs&#46;yml](../../../.github/workflows/deploy-engram-docs.yml) |
+| [engram/](https://adhithyan15.github.io/coding-adventures/engram/) | [deploy-engram&#46;yml](../../../.github/workflows/deploy-engram.yml) |
+| [eniac/](https://adhithyan15.github.io/coding-adventures/eniac/) | [deploy-eniac&#46;yml](../../../.github/workflows/deploy-eniac.yml) |
+| [journal/](https://adhithyan15.github.io/coding-adventures/journal/) | [deploy-journal&#46;yml](../../../.github/workflows/deploy-journal.yml) |
+| [language-ladder/](https://adhithyan15.github.io/coding-adventures/language-ladder/) | [deploy-language-ladder&#46;yml](../../../.github/workflows/deploy-language-ladder.yml) |
+| [lattice/](https://adhithyan15.github.io/coding-adventures/lattice/) | [deploy-lattice-docs&#46;yml](../../../.github/workflows/deploy-lattice-docs.yml) |
+| [logic-gates/](https://adhithyan15.github.io/coding-adventures/logic-gates/) | [deploy-logic-gates&#46;yml](../../../.github/workflows/deploy-logic-gates.yml) |
+| [ml-learning/](https://adhithyan15.github.io/coding-adventures/ml-learning/) | [deploy-ml-learning&#46;yml](../../../.github/workflows/deploy-ml-learning.yml) |
+| [mosaic/](https://adhithyan15.github.io/coding-adventures/mosaic/) | [deploy-mosaic-docs&#46;yml](../../../.github/workflows/deploy-mosaic-docs.yml) |
+| [nib-web/](https://adhithyan15.github.io/coding-adventures/nib-web/) | [deploy-nib-web&#46;yml](../../../.github/workflows/deploy-nib-web.yml) |
+| [root](https://adhithyan15.github.io/coding-adventures/) | [deploy-root&#46;yml](../../../.github/workflows/deploy-root.yml) |
+| [task-app/](https://adhithyan15.github.io/coding-adventures/task-app/) | [deploy-task-app&#46;yml](../../../.github/workflows/deploy-task-app.yml) |
+| [transistors/](https://adhithyan15.github.io/coding-adventures/transistors/) | [deploy-transistors&#46;yml](../../../.github/workflows/deploy-transistors.yml) |
+| [human-languages/books/](https://adhithyan15.github.io/coding-adventures/human-languages/books/) | [human-languages-books&#46;yml](../../../.github/workflows/human-languages-books.yml) |
 
 ## Release workflow inventory
 
-- [release-bookmarks-extension.yml](../../../.github/workflows/release-bookmarks-extension.yml)
-- [release-engram.yml](../../../.github/workflows/release-engram.yml)
-- [release-hello-world-extension.yml](../../../.github/workflows/release-hello-world-extension.yml)
-- [release-journal.yml](../../../.github/workflows/release-journal.yml)
-- [release-task-app.yml](../../../.github/workflows/release-task-app.yml)
-- [release-twig-vscode.yml](../../../.github/workflows/release-twig-vscode.yml)
-- [release-venture.yml](../../../.github/workflows/release-venture.yml)
-- [release-visicalc.yml](../../../.github/workflows/release-visicalc.yml)
+- [release-bookmarks-extension&#46;yml](../../../.github/workflows/release-bookmarks-extension.yml)
+- [release-engram&#46;yml](../../../.github/workflows/release-engram.yml)
+- [release-hello-world-extension&#46;yml](../../../.github/workflows/release-hello-world-extension.yml)
+- [release-journal&#46;yml](../../../.github/workflows/release-journal.yml)
+- [release-task-app&#46;yml](../../../.github/workflows/release-task-app.yml)
+- [release-twig-vscode&#46;yml](../../../.github/workflows/release-twig-vscode.yml)
+- [release-venture&#46;yml](../../../.github/workflows/release-venture.yml)
+- [release-visicalc&#46;yml](../../../.github/workflows/release-visicalc.yml)
 
 ## Grammar families
 

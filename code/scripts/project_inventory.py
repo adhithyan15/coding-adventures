@@ -45,7 +45,7 @@ def relative_files(paths: list[str], subtree: str, levels: int) -> dict[str, lis
 def markdown_text(value: str) -> str:
     """Keep contributor-authored names on one line and render them as text."""
     line = "".join(char if char.isprintable() else " " for char in value)
-    return re.sub(r"[&<>\[\]\\|*_`~!#]", lambda match: f"&#{ord(match[0])};", line)
+    return re.sub(r"[&<>\[\]\\|*_`~!#.:@]", lambda match: f"&#{ord(match[0])};", line)
 
 
 def link(label: str, path: str) -> str:
