@@ -785,6 +785,75 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 - What: §4.3.
 - Done when: the profile renders, the repo is pinned, and the privacy lint is clean.
 
+**PF-017: `/about/`, the maintainer's page.**
+- Depends on: PF-010.
+- What: a short personal landing page inside the site, owner-approved (2026-11-30). It tells how the project grew:
+  - **Origin:** wanting to teach computer science and computer architecture from first principles (transistors → gates → CPUs → languages). This grew out of years of volunteer CS teaching.
+  - **Then:** it became an experimental lab for ideas: product lines, agentic engineering, correctness and supply-chain work.
+  - **Links:** the three doors and the playbook (PF-018).
+- Done when:
+  - the page is owner-reviewed before merge;
+  - the privacy lint is clean, with no employment, immigration or contact details beyond what the owner supplies;
+  - the §5.4 gates pass.
+
+**PF-018: The agentic engineering playbook (`/factory/playbook/`).** This is the "how" behind S1, written so another team can adopt it. Its sections:
+- specs first;
+- one-file-per-entry sharding;
+- worktree isolation and its costs (full checkouts of this repo take minutes, hence sparse worktrees);
+- PR slicing (100–400 lines);
+- fail-closed gates;
+- mistakes → lessons → rules;
+- security review before push;
+- babysitting and auto-merge;
+- loop state and backlogs;
+- coordinator/worker model tiers;
+- holding PRs when CI is saturated;
+- what went wrong (B6, B15).
+
+**Agent-platform independence.**
+- **The claim:** the workflow is platform-agnostic. `AGENTS.md` defers to `CLAUDE.md`; rules live in the repository, not in a vendor's configuration.
+- **Recorded evidence:**
+  - Claude models across Sonnet 4.6 through Opus 5.5 (commit trailers);
+  - OpenAI Codex: 68 `[codex]`-titled merged PRs and 690 `codex/*` remote branches.
+- **Not yet recorded:** the owner reports also using Gemini and Muse, but commit metadata does not record them.
+- **The fix:** PF-018b adds an `Agent:` commit trailer convention, so every platform is counted from now on.
+- **Done when:**
+  - every claim on the page carries a commit or command;
+  - the platform table is generated from trailers and branch prefixes;
+  - unrecorded platforms are labelled "reported, not yet recorded".
+
+**PF-018c: Open-model trial.**
+- What: run 5 backlog rows (spec, docs, small code) end to end with an open-weight model (e.g. DeepSeek or Qwen via a local or hosted endpoint), using only the repository's instructions.
+- Measure:
+  - PR merged yes/no;
+  - CI attempts;
+  - human interventions;
+  - lessons created.
+- Done when: results are published honestly on the playbook page, including failures.
+
+**PF-059: Remove unpublishable benchmark content from the tree** (owner-directed, 2026-11-30).
+
+Scope:
+- Humanity's Last Exam (HLE) item text and answers under `code/specs/data/{adj99-hle100-run,adj72/hle-*,adj88-hle-run10,adj100-defensible-hle-reruns,adj57}` and any HLE text in `e2-correctability`. HLE asks that its items not appear in training corpora, and a public repository is exactly that.
+- Third-party content whose licence does not clearly permit redistribution: NEJM/PMC vignettes, and MedQA, SimpleQA and TruthfulQA items or outputs. Check each licence and remove anything unclear.
+
+Method:
+- Replace item text with the official item IDs.
+- Keep our own measurements: aggregates, findings and code.
+- Each findings document says the text was removed and how to re-fetch it by ID.
+
+Gates:
+- Extend PF-008's deny list to these dataset markers.
+- Add a CI guard that fails if benchmark canary or item text reappears.
+- Record a lesson.
+
+**History caveat.** Removal from HEAD stops further distribution in the current tree, but the content remains in public git history. Rewriting `main`'s history is a separate owner decision, with a large blast radius: every open branch and worktree.
+
+Done when:
+- the guard is green;
+- the findings still reproduce from IDs;
+- no HLE or unlicensed item text is in the tree (grep-verified).
+
 ### W2. Product pages
 These run in parallel, one PR per 2–3 products. Haiku drafts each page from the template and the audit notes; Sonnet verifies it.
 
