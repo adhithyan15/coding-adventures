@@ -1239,10 +1239,15 @@ separate evidence and review.
 
 **Refusal-only process-image query status (VOS-D209).** In the existing bounded
 Job-member refusal diagnostic, report a closed `image_status` separately from
-the sanitized basename: `ok`, `query_failed`, `invalid_length`,
-`empty_basename`, `inspection_error`, or `omitted_deadline`. Retain the existing
-PID cap, process rights, membership-before-image ordering, fixed image buffer,
-basename sanitization, handle closure, and command/cleanup deadlines. Only when
+the sanitized basename only for a PID whose opened handle was confirmed in the
+owned Job: `ok`, `query_failed`, `invalid_length`, `empty_basename`,
+`inspection_error`, or `omitted_deadline`. Do not synthesize an image status
+for a PID that could not be opened or whose membership was false, unavailable,
+or raced. For a successful `QueryFullProcessImageNameW`, the reported
+WCHAR-count must be in `1..capacity-1`; zero, full-capacity, or larger values
+are `invalid_length`. Retain the existing PID cap, process rights,
+membership-before-image ordering, fixed image buffer, basename sanitization,
+handle closure, and command/cleanup deadlines. Only when
 `QueryFullProcessImageNameW` returns false, immediately capture that call's
 saved Win32 last-error DWORD before another API call; emit its unsigned decimal
 value, or `unavailable` if it cannot be captured. Never read or report stale
@@ -1253,22 +1258,29 @@ diagnostic only and cannot alter refusal or cleanup credit.
 
 **First-stage Windows cleanup diagnostics (VOS-D210).** When the existing
 Windows supervisor refuses an overflowed command because cleanup cannot be
-certified, retain the first sticky cleanup-failure stage using a fixed closed
-vocabulary such as `direct_root_kill_error`, `root_wait_error`,
-`root_wait_timeout`, `job_count_query_error`, `final_job_active`, and
-`unsettled_root_only`. Preserve separately whether the existing Job
-termination call succeeded or required fallback, and report only root-wait and
-Job active-count facts that the existing path already observed; use explicit
-unavailable values when they were not observed. Include a bounded unsigned
-DWORD only when the already-failed native call supplied a reliable error code.
-Do not make another query, poll, wait, member walk, or cleanup attempt for
-diagnostics. Do not emit commands, paths, or exception text. Preserve the
-result tuple, overflow/deadline flags, cleanup decision, five-second cleanup
-bound, and durable dirty fence. Diagnostic formatting must neither grant nor
-remove cleanup credit. Keep the overflow child alive after its write and flush
-so the existing supervisor exercises the same bounded teardown; do not change
-the child, output cap, timeout, or cleanup policy. These fields are
-observability only, not a causal finding or behavioral fix.
+certified, retain the first existing transition to incomplete cleanup using
+this closed stage vocabulary: `root_poll_error`, `stdout_read_error`,
+`stderr_read_error`, `root_handle_release_error`, `completion_refusal`,
+`root_kill_error`, `root_wait_error`, `root_wait_timeout`,
+`job_count_query_error`, `final_job_active`, `process_or_pipe_close_error`,
+`job_handle_close_error`, `supervision_exception`, or
+`other_existing_uncertainty`. Latch the stage at the transition; later
+successful teardown must not replace it. Preserve any existing specific error
+as the primary diagnostic and append only these bounded structured facts; if
+no specific error exists, the bounded diagnostic may populate the existing
+empty error slot. Preserve separately whether the existing Job termination
+call succeeded or required fallback. Report only root-wait and Job
+active-count facts already observed on the existing path; `unknown` must not
+be rendered as observed zero. Include a bounded unsigned DWORD only when an
+already-failed native call supplied a reliable error code. Do not make another
+query, poll, wait, member walk, or cleanup attempt for diagnostics. Do not emit
+commands, paths, or exception text. Preserve the result tuple,
+overflow/deadline flags, cleanup decision, five-second cleanup bound, and
+durable dirty fence. Diagnostic formatting must neither grant nor remove
+cleanup credit. Keep the overflow child alive after its write and flush so the
+existing supervisor exercises the same bounded teardown; do not change the
+child, output cap, timeout, or cleanup policy. These fields are observability
+only, not a causal finding or behavioral fix.
 
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
