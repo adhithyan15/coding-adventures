@@ -1,4 +1,6 @@
-# Deploy the Unix History Simulator to GitHub Pages
+### Added
+
+- **Deploy the Unix History Simulator to GitHub Pages.**
 
 Added `.github/workflows/deploy-unix-history.yml`: builds, tests and checks the
 `unix-history-simulator` Vite app (PRs build only; pushes to `main` deploy to
