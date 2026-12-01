@@ -232,7 +232,7 @@ Each showcase uses the same eight fields: problem, decisions and trade-offs, imp
 - 1,571 Rust crates in total.
 - 1,298 (83%) declare no non-path dependencies at all.
 - 273 declare at least one registry dependency, counting dev and build dependencies. Examples include the adjudication, chief-of-staff and closure-pass families.
-- Explicit `#![no_std]` is detected in only 1 crate.
+- Explicit `no_std` (plain or `cfg_attr`) is declared in 34 crates' `lib.rs`.
 
 So the bare-metal rung is almost entirely ahead of us. The page must say that plainly.
 
@@ -346,7 +346,15 @@ So the bare-metal rung is almost entirely ahead of us. The page must say that pl
 
 The composed result is a simple browser engine that does not try to rival Chromium's breadth. It aims to be a trustworthy embedding target (help viewers, kiosks, in-app documentation, constrained devices). The JS engine follows the same rule: a small, test262-gated engine on the LANG VM, aimed at embedding rather than at V8 parity. The product page says this in its first paragraph, which turns the gaps into scope decisions.
 
-**Origin motive: replace Electron, a supply-chain liability.** Most of the repo's security alerts came from Electron apps' transitive dependency trees, not from our own code. The commit evidence:
+**Origin motive: replace Electron, a supply-chain liability.**
+
+Measured on 2026-12-01 with the GitHub alerts API, across all states:
+- **Dependabot:** 6,543 alerts. 6,055 of them (92.5%) are in the JavaScript dev/build toolchain that web and Electron apps pull in: vite, vitest, postcss, esbuild, nanoid and others.
+- **The `electron` package itself:** 169 alerts (2.6%).
+- **Per app:** the Electron-bearing apps are the worst, because they bundle the whole toolchain. Journal 141, Todo 132, Engram's Electron host 114, Checklist 90.
+- **CodeQL:** 244 alerts, none in Electron paths. CodeQL flags our own code.
+
+So the precise claim is "third-party JavaScript tooling produced about 92% of dependency alerts". It is not "Electron caused most alerts". The commit evidence:
 - #11876: Electron's own `extract-zip` dependency carried an unpatched symlink path-traversal CVE with no upstream fix, which forced an Electron major bump across all 5 Electron apps.
 - #5693: 55 Dependabot alerts (9 critical) in build-tool dependencies.
 - #15839: clearing every npm advisory.
