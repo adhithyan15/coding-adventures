@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `tests/expressions.rs`: comparisons over all 256 u4 pairs, `-`, chained `+`, nested parentheses and `2 +% 3 == 5`, compiled from Nib and run on the 4004 simulator.
+
 - Added `tests/wrapping_add.rs`: Nib `+%` source compiled and run on the 4004 simulator (it did not compile at all before: `AND_IMM` was rejected).
 
 - `compile_source` now returns an error for constructs `nib-ir-compiler` cannot compile (`if`, `for`, `&`, ...) instead of compiling a program with them silently removed; added `tests/failclosed.rs`.

@@ -3,6 +3,9 @@ pub mod codegen;
 use compiler_ir::{IrInstruction, IrOp, IrOperand, IrProgram};
 use intel_4004_ir_validator::{IrValidator, ValidationDiagnostic};
 
+/// Highest virtual register that maps to a 4004 register (R12).
+const MAX_VIRTUAL_REGISTER: usize = 12;
+
 pub struct IrToIntel4004Compiler {
     validator: IrValidator,
 }
@@ -20,6 +23,23 @@ impl IrToIntel4004Compiler {
         let errors = self.validator.validate(program);
         if !errors.is_empty() {
             return Err(errors);
+        }
+
+        // v0..v12 are R0..R12; R13-R15 are reserved as back-end scratch.  A
+        // higher register would silently alias (or fail to assemble).
+        for instruction in &program.instructions {
+            for operand in &instruction.operands {
+                if let IrOperand::Register(index) = operand {
+                    if *index > MAX_VIRTUAL_REGISTER {
+                        return Err(vec![ValidationDiagnostic {
+                            rule: "register-range".to_string(),
+                            message: format!(
+                                "virtual register v{index} does not fit the 4004 (v0..v{MAX_VIRTUAL_REGISTER})"
+                            ),
+                        }]);
+                    }
+                }
+            }
         }
 
         let mut lines = vec!["    ORG 0x000".to_string()];
@@ -78,6 +98,66 @@ fn emit_instruction(instruction: &IrInstruction) -> Result<Vec<String>, Validati
                 format!("    XCH R{dest}"),
             ]
         }
+        // The 4004 subtracts by complement-add: ACC = ACC + ~Rn + (1 - carry).
+        // The carry going in is a borrow-in in disguise: carry = 0 gives exactly
+        // a - b, carry = 1 gives a - b - 1.  So a plain `a - b` needs CLC first.
+        // Coming out, carry = 1 means "no borrow" (a >= b); the comparisons
+        // below read it.
+        IrOp::Sub => {
+            let (dest, left, right) = three_registers(instruction)?;
+            vec![
+                "    CLC".to_string(),
+                format!("    LD R{left}"),
+                format!("    SUB R{right}"),
+                format!("    XCH R{dest}"),
+            ]
+        }
+        // a < b: SUB leaves carry = 1 iff a >= b, so CMC flips it to "a < b"
+        // and TCC copies carry into ACC as a real 0 or 1.  (TCS would give 9 or
+        // 10 and never 0, so a `for` loop testing it for zero never ended.)
+        IrOp::CmpLt => {
+            let (dest, left, right) = three_registers(instruction)?;
+            vec![
+                "    CLC".to_string(),
+                format!("    LD R{left}"),
+                format!("    SUB R{right}"),
+                "    CMC".to_string(),
+                "    TCC".to_string(),
+                format!("    XCH R{dest}"),
+            ]
+        }
+        // a > b is b < a: the same sequence with the operands swapped.
+        IrOp::CmpGt => {
+            let (dest, left, right) = three_registers(instruction)?;
+            vec![
+                "    CLC".to_string(),
+                format!("    LD R{right}"),
+                format!("    SUB R{left}"),
+                "    CMC".to_string(),
+                "    TCC".to_string(),
+                format!("    XCH R{dest}"),
+            ]
+        }
+        // Let d = (a - b) mod 16, zero exactly when a == b.  CMA gives 15 - d
+        // (15 only when d == 0) and IAC adds one: it carries out only when its
+        // input was 15, so carry = 1 iff a == b.  TCC reads that as 0/1.
+        // `!=` is the same with the carry complemented.
+        IrOp::CmpEq | IrOp::CmpNe => {
+            let (dest, left, right) = three_registers(instruction)?;
+            let mut lines = vec![
+                "    CLC".to_string(),
+                format!("    LD R{left}"),
+                format!("    SUB R{right}"),
+                "    CMA".to_string(),
+                "    IAC".to_string(),
+            ];
+            if instruction.opcode == IrOp::CmpNe {
+                lines.push("    CMC".to_string());
+            }
+            lines.push("    TCC".to_string());
+            lines.push(format!("    XCH R{dest}"));
+            lines
+        }
         IrOp::AndImm => {
             let dest = register_index(&instruction.operands[0]).unwrap_or(2);
             let src = register_index(&instruction.operands[1]).unwrap_or(dest);
@@ -126,6 +206,21 @@ fn emit_instruction(instruction: &IrInstruction) -> Result<Vec<String>, Validati
             })
         }
     })
+}
+
+/// `dst, a, b` as register numbers, or an error for a malformed instruction.
+fn three_registers(
+    instruction: &IrInstruction,
+) -> Result<(usize, usize, usize), ValidationDiagnostic> {
+    match instruction.operands.as_slice() {
+        [IrOperand::Register(dest), IrOperand::Register(left), IrOperand::Register(right)] => {
+            Ok((*dest, *left, *right))
+        }
+        _ => Err(ValidationDiagnostic {
+            rule: "malformed-instruction".to_string(),
+            message: format!("{:?} expects three register operands", instruction.opcode),
+        }),
+    }
 }
 
 fn register_index(operand: &IrOperand) -> Option<usize> {

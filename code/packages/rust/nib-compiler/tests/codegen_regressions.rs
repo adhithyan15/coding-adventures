@@ -9,12 +9,9 @@
 //! the expected values are worked out by hand from the *IR* semantics
 //! (`ADD` means plain a + b), not read back from a simulator.
 //!
-//! Scope note.  The other three bugs fixed in the Python, TypeScript and Go
-//! lanes (`for` never terminating, inverted `==`, the non-existent `AND`
-//! mnemonic) cannot be reproduced from Nib source in this lane: Rust
-//! `nib-ir-compiler` drops `if`, `for` and `&` from the IR, and the Rust
-//! validator rejects `AND_IMM`, `SUB` and the comparisons, so even `x + y`
-//! does not compile from source yet.  The test therefore starts from IR.
+//! These tests start from IR so the stale-carry case is isolated from the
+//! front end.  The same bug is also covered from Nib source in
+//! `wrapping_add.rs` and `expressions.rs`.
 
 use compiler_ir::{IrInstruction, IrOp, IrOperand, IrProgram};
 use intel4004_simulator::Intel4004Simulator;
