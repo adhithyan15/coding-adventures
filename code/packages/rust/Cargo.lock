@@ -1062,6 +1062,7 @@ dependencies = [
  "board-vm-language-core",
  "board-vm-loopback",
  "board-vm-protocol",
+ "board-vm-runtime",
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
@@ -6109,6 +6110,10 @@ dependencies = [
 
 [[package]]
 name = "daw-envelope-lfo"
+version = "0.1.0"
+
+[[package]]
+name = "daw-mixer"
 version = "0.1.0"
 
 [[package]]

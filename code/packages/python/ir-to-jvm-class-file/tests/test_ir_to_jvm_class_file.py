@@ -61,8 +61,13 @@ def test_brainfuck_source_compiles_to_parseable_class_file() -> None:
 
 
 def test_nib_source_compiles_to_parseable_class_file() -> None:
+    # The program used to read the static `x`, which nib-ir-compiler silently
+    # lowered as the constant 0 (a wrong value). The compiler now refuses
+    # unresolved names instead (fail closed), so this smoke test keeps the
+    # static declaration but reads a local; it still checks that Nib source
+    # becomes a parseable class file with the runtime helpers.
     parsed = parse_class_file(
-        compile_nib_program("static x: u4 = 7; fn main() { let y: u4 = x; }")
+        compile_nib_program("static x: u4 = 7; fn main() { let y: u4 = 3; }")
     )
 
     assert parsed.this_class_name == "NibProgram"

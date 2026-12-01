@@ -57,5 +57,5 @@ const shm = mgr.createSharedMemory("buffer", 8192, 1);
 
 ```bash
 npm install
-npx vitest run --coverage
+npm test
 ```
