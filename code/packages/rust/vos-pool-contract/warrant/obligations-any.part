@@ -1,0 +1,460 @@
+  -- The raw 8-bit choice is used when available, otherwise allocation falls back to lowest-free.
+  claim alloc_any_choice:
+    forall mask: U8, choice: U8. (
+      alloc_img(Impl(mask, choice)).lastchoice == choice and
+      alloc_out(Impl(mask, choice)) == alloc_with_oracle(dec(alpha_w(Impl(mask, choice))), choice).0 and
+      dec(alpha_w(alloc_img(Impl(mask, choice)))) == alloc_with_oracle(dec(alpha_w(Impl(mask, choice))), choice).1)
+
+  -- Abstraction of every built free set is independent of the full-byte oracle.
+  claim alpha_build_with_oracle:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, choice: U8. (
+      dec(alpha_w(Impl(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)).mask, choice))) ==
+      pool_of(b0, b1, b2, b3, b4, b5, b6, b7))
+
+  -- Full-byte oracle preservation, oracle-choice chunk 0..3; generated from two Bool binders.
+  claim free_oracle_00:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(0u8, c0, c1)), id).lastchoice == choice_chunk(0u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(0u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(0u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(0u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(0u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 4..7; generated from two Bool binders.
+  claim free_oracle_01:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(4u8, c0, c1)), id).lastchoice == choice_chunk(4u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(4u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(4u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(4u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(4u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 8..11; generated from two Bool binders.
+  claim free_oracle_02:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(8u8, c0, c1)), id).lastchoice == choice_chunk(8u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(8u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(8u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(8u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(8u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 12..15; generated from two Bool binders.
+  claim free_oracle_03:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(12u8, c0, c1)), id).lastchoice == choice_chunk(12u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(12u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(12u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(12u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(12u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 16..19; generated from two Bool binders.
+  claim free_oracle_04:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(16u8, c0, c1)), id).lastchoice == choice_chunk(16u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(16u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(16u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(16u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(16u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 20..23; generated from two Bool binders.
+  claim free_oracle_05:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(20u8, c0, c1)), id).lastchoice == choice_chunk(20u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(20u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(20u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(20u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(20u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 24..27; generated from two Bool binders.
+  claim free_oracle_06:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(24u8, c0, c1)), id).lastchoice == choice_chunk(24u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(24u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(24u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(24u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(24u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 28..31; generated from two Bool binders.
+  claim free_oracle_07:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(28u8, c0, c1)), id).lastchoice == choice_chunk(28u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(28u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(28u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(28u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(28u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 32..35; generated from two Bool binders.
+  claim free_oracle_08:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(32u8, c0, c1)), id).lastchoice == choice_chunk(32u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(32u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(32u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(32u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(32u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 36..39; generated from two Bool binders.
+  claim free_oracle_09:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(36u8, c0, c1)), id).lastchoice == choice_chunk(36u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(36u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(36u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(36u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(36u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 40..43; generated from two Bool binders.
+  claim free_oracle_10:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(40u8, c0, c1)), id).lastchoice == choice_chunk(40u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(40u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(40u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(40u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(40u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 44..47; generated from two Bool binders.
+  claim free_oracle_11:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(44u8, c0, c1)), id).lastchoice == choice_chunk(44u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(44u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(44u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(44u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(44u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 48..51; generated from two Bool binders.
+  claim free_oracle_12:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(48u8, c0, c1)), id).lastchoice == choice_chunk(48u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(48u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(48u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(48u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(48u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 52..55; generated from two Bool binders.
+  claim free_oracle_13:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(52u8, c0, c1)), id).lastchoice == choice_chunk(52u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(52u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(52u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(52u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(52u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 56..59; generated from two Bool binders.
+  claim free_oracle_14:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(56u8, c0, c1)), id).lastchoice == choice_chunk(56u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(56u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(56u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(56u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(56u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 60..63; generated from two Bool binders.
+  claim free_oracle_15:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(60u8, c0, c1)), id).lastchoice == choice_chunk(60u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(60u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(60u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(60u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(60u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 64..67; generated from two Bool binders.
+  claim free_oracle_16:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(64u8, c0, c1)), id).lastchoice == choice_chunk(64u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(64u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(64u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(64u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(64u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 68..71; generated from two Bool binders.
+  claim free_oracle_17:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(68u8, c0, c1)), id).lastchoice == choice_chunk(68u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(68u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(68u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(68u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(68u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 72..75; generated from two Bool binders.
+  claim free_oracle_18:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(72u8, c0, c1)), id).lastchoice == choice_chunk(72u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(72u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(72u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(72u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(72u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 76..79; generated from two Bool binders.
+  claim free_oracle_19:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(76u8, c0, c1)), id).lastchoice == choice_chunk(76u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(76u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(76u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(76u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(76u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 80..83; generated from two Bool binders.
+  claim free_oracle_20:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(80u8, c0, c1)), id).lastchoice == choice_chunk(80u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(80u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(80u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(80u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(80u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 84..87; generated from two Bool binders.
+  claim free_oracle_21:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(84u8, c0, c1)), id).lastchoice == choice_chunk(84u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(84u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(84u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(84u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(84u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 88..91; generated from two Bool binders.
+  claim free_oracle_22:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(88u8, c0, c1)), id).lastchoice == choice_chunk(88u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(88u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(88u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(88u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(88u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 92..95; generated from two Bool binders.
+  claim free_oracle_23:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(92u8, c0, c1)), id).lastchoice == choice_chunk(92u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(92u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(92u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(92u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(92u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 96..99; generated from two Bool binders.
+  claim free_oracle_24:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(96u8, c0, c1)), id).lastchoice == choice_chunk(96u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(96u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(96u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(96u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(96u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 100..103; generated from two Bool binders.
+  claim free_oracle_25:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(100u8, c0, c1)), id).lastchoice == choice_chunk(100u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(100u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(100u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(100u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(100u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 104..107; generated from two Bool binders.
+  claim free_oracle_26:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(104u8, c0, c1)), id).lastchoice == choice_chunk(104u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(104u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(104u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(104u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(104u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 108..111; generated from two Bool binders.
+  claim free_oracle_27:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(108u8, c0, c1)), id).lastchoice == choice_chunk(108u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(108u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(108u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(108u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(108u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 112..115; generated from two Bool binders.
+  claim free_oracle_28:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(112u8, c0, c1)), id).lastchoice == choice_chunk(112u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(112u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(112u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(112u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(112u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 116..119; generated from two Bool binders.
+  claim free_oracle_29:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(116u8, c0, c1)), id).lastchoice == choice_chunk(116u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(116u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(116u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(116u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(116u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 120..123; generated from two Bool binders.
+  claim free_oracle_30:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(120u8, c0, c1)), id).lastchoice == choice_chunk(120u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(120u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(120u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(120u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(120u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 124..127; generated from two Bool binders.
+  claim free_oracle_31:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(124u8, c0, c1)), id).lastchoice == choice_chunk(124u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(124u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(124u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(124u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(124u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 128..131; generated from two Bool binders.
+  claim free_oracle_32:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(128u8, c0, c1)), id).lastchoice == choice_chunk(128u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(128u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(128u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(128u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(128u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 132..135; generated from two Bool binders.
+  claim free_oracle_33:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(132u8, c0, c1)), id).lastchoice == choice_chunk(132u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(132u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(132u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(132u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(132u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 136..139; generated from two Bool binders.
+  claim free_oracle_34:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(136u8, c0, c1)), id).lastchoice == choice_chunk(136u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(136u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(136u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(136u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(136u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 140..143; generated from two Bool binders.
+  claim free_oracle_35:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(140u8, c0, c1)), id).lastchoice == choice_chunk(140u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(140u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(140u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(140u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(140u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 144..147; generated from two Bool binders.
+  claim free_oracle_36:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(144u8, c0, c1)), id).lastchoice == choice_chunk(144u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(144u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(144u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(144u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(144u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 148..151; generated from two Bool binders.
+  claim free_oracle_37:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(148u8, c0, c1)), id).lastchoice == choice_chunk(148u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(148u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(148u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(148u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(148u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 152..155; generated from two Bool binders.
+  claim free_oracle_38:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(152u8, c0, c1)), id).lastchoice == choice_chunk(152u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(152u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(152u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(152u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(152u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 156..159; generated from two Bool binders.
+  claim free_oracle_39:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(156u8, c0, c1)), id).lastchoice == choice_chunk(156u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(156u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(156u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(156u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(156u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 160..163; generated from two Bool binders.
+  claim free_oracle_40:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(160u8, c0, c1)), id).lastchoice == choice_chunk(160u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(160u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(160u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(160u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(160u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 164..167; generated from two Bool binders.
+  claim free_oracle_41:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(164u8, c0, c1)), id).lastchoice == choice_chunk(164u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(164u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(164u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(164u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(164u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 168..171; generated from two Bool binders.
+  claim free_oracle_42:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(168u8, c0, c1)), id).lastchoice == choice_chunk(168u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(168u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(168u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(168u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(168u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 172..175; generated from two Bool binders.
+  claim free_oracle_43:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(172u8, c0, c1)), id).lastchoice == choice_chunk(172u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(172u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(172u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(172u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(172u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 176..179; generated from two Bool binders.
+  claim free_oracle_44:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(176u8, c0, c1)), id).lastchoice == choice_chunk(176u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(176u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(176u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(176u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(176u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 180..183; generated from two Bool binders.
+  claim free_oracle_45:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(180u8, c0, c1)), id).lastchoice == choice_chunk(180u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(180u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(180u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(180u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(180u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 184..187; generated from two Bool binders.
+  claim free_oracle_46:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(184u8, c0, c1)), id).lastchoice == choice_chunk(184u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(184u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(184u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(184u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(184u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 188..191; generated from two Bool binders.
+  claim free_oracle_47:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(188u8, c0, c1)), id).lastchoice == choice_chunk(188u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(188u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(188u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(188u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(188u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 192..195; generated from two Bool binders.
+  claim free_oracle_48:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(192u8, c0, c1)), id).lastchoice == choice_chunk(192u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(192u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(192u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(192u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(192u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 196..199; generated from two Bool binders.
+  claim free_oracle_49:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(196u8, c0, c1)), id).lastchoice == choice_chunk(196u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(196u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(196u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(196u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(196u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 200..203; generated from two Bool binders.
+  claim free_oracle_50:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(200u8, c0, c1)), id).lastchoice == choice_chunk(200u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(200u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(200u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(200u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(200u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 204..207; generated from two Bool binders.
+  claim free_oracle_51:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(204u8, c0, c1)), id).lastchoice == choice_chunk(204u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(204u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(204u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(204u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(204u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 208..211; generated from two Bool binders.
+  claim free_oracle_52:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(208u8, c0, c1)), id).lastchoice == choice_chunk(208u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(208u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(208u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(208u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(208u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 212..215; generated from two Bool binders.
+  claim free_oracle_53:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(212u8, c0, c1)), id).lastchoice == choice_chunk(212u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(212u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(212u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(212u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(212u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 216..219; generated from two Bool binders.
+  claim free_oracle_54:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(216u8, c0, c1)), id).lastchoice == choice_chunk(216u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(216u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(216u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(216u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(216u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 220..223; generated from two Bool binders.
+  claim free_oracle_55:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(220u8, c0, c1)), id).lastchoice == choice_chunk(220u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(220u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(220u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(220u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(220u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 224..227; generated from two Bool binders.
+  claim free_oracle_56:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(224u8, c0, c1)), id).lastchoice == choice_chunk(224u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(224u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(224u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(224u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(224u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 228..231; generated from two Bool binders.
+  claim free_oracle_57:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(228u8, c0, c1)), id).lastchoice == choice_chunk(228u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(228u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(228u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(228u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(228u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 232..235; generated from two Bool binders.
+  claim free_oracle_58:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(232u8, c0, c1)), id).lastchoice == choice_chunk(232u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(232u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(232u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(232u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(232u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 236..239; generated from two Bool binders.
+  claim free_oracle_59:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(236u8, c0, c1)), id).lastchoice == choice_chunk(236u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(236u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(236u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(236u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(236u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 240..243; generated from two Bool binders.
+  claim free_oracle_60:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(240u8, c0, c1)), id).lastchoice == choice_chunk(240u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(240u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(240u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(240u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(240u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 244..247; generated from two Bool binders.
+  claim free_oracle_61:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(244u8, c0, c1)), id).lastchoice == choice_chunk(244u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(244u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(244u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(244u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(244u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 248..251; generated from two Bool binders.
+  claim free_oracle_62:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(248u8, c0, c1)), id).lastchoice == choice_chunk(248u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(248u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(248u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(248u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(248u8, c0, c1)))), id).1)
+
+  -- Full-byte oracle preservation, oracle-choice chunk 252..255; generated from two Bool binders.
+  claim free_oracle_63:
+    forall mask: U8, id: U8, c0: Bool, c1: Bool. (
+      free_img(Impl(mask, choice_chunk(252u8, c0, c1)), id).lastchoice == choice_chunk(252u8, c0, c1) and
+      free_out(Impl(mask, choice_chunk(252u8, c0, c1)), id) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(252u8, c0, c1)))), id).0 and
+      dec(alpha_w(free_img(Impl(mask, choice_chunk(252u8, c0, c1)), id))) == abs_free(dec(alpha_w(Impl(mask, choice_chunk(252u8, c0, c1)))), id).1)
