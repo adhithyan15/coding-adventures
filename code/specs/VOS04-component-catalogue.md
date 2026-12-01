@@ -1282,6 +1282,22 @@ existing supervisor exercises the same bounded teardown; do not change the
 child, output cap, timeout, or cleanup policy. These fields are observability
 only, not a causal finding or behavioral fix.
 
+**Release the signalled root before forced-teardown Job accounting (VOS-D211).**
+On an already-refused Windows command that enters the existing bounded forced
+teardown, after the owned root process has signalled and its actual exit status
+has been cached, release only that owned root-process handle before the existing
+Job active-process accounting check. Keep the private Job and pipe readers open,
+retain the existing cleanup deadline and waits, and still require a real observed
+zero active-process count before cleanup can be credited. A successful handle
+release or pipe EOF alone is not proof of quiescence; do not call the normal
+sole-root completion transition or clear an existing refusal on this forced
+path. If handle release fails, preserve the primary error and record the first
+`root_handle_release_error` cleanup stage with only a trusted process-source
+error code when available. Do not add a query, wait, retry, termination call,
+or deadline. This corrects the ownership order of the existing accounting
+check; it does not identify the cause of the historical `TotalProcesses=2,
+ActiveProcesses=1` observation.
+
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
 only; it is not VOS target evidence or Windows runtime validation. The generic
