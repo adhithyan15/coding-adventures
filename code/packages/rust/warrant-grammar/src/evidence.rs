@@ -1231,7 +1231,9 @@ fn lemma_domain_is_complete(ty: &Ty) -> bool {
         | Ty::NatCount
         | Ty::Bytes
         | Ty::BytesN(_)
-        | Ty::List(_) => false,
+        | Ty::List(_)
+        | Ty::BytesHinted(_)
+        | Ty::ListDriven => false,
     }
 }
 
