@@ -51,3 +51,14 @@ def test_const_is_shared_and_mux_bus() -> None:
     sim = HnlSimulator(b.finish())
     sim.set_input("s", 1)
     assert sim.read("o") == 3
+
+
+def test_fanout_buf_reads_the_renamed_wire() -> None:
+    b = NetlistBuilder("t")
+    (x,) = b.input("x")
+    n = b.not_(x)
+    b.output("p").drive(n)
+    b.output("q").drive(n)  # second port on the same wire: BUF from the first
+    sim = HnlSimulator(b.finish())
+    sim.set_input("x", 0)
+    assert (sim.read("p"), sim.read("q")) == (1, 1)

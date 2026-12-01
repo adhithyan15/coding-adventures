@@ -13,11 +13,18 @@ from nibble4_netlist.alu import (
     ripple_adder,
 )
 from nibble4_netlist.builder import NetlistBuilder, OutputPort, sig
+from nibble4_netlist.decoder import ONE_HOT, build_decoder_netlist, decoder_block
 from nibble4_netlist.pc import build_pc_netlist, program_counter
 from nibble4_netlist.regfile import build_regfile_netlist, decoder, mux_tree, register_file
 from nibble4_netlist.registers import build_acc_carry_netlist
+from nibble4_netlist.stack import build_stack_netlist, return_stack
 
 __all__ = [
+    "ONE_HOT",
+    "build_decoder_netlist",
+    "build_stack_netlist",
+    "decoder_block",
+    "return_stack",
     "OP_ADD",
     "OP_CMA",
     "OP_IAC",

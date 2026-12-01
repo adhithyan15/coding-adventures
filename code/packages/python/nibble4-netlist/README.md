@@ -17,6 +17,8 @@ logic gates -> adders -> ALU -> [ these builders ] -> flat netlist -> HnlSimulat
 | Accumulator + carry | `build_acc_carry_netlist` | `Accumulator`, `CarryFlag` | 10 (5 DFF_R) |
 | Register file R0-R15 (single + pair write) | `build_regfile_netlist` | `RegisterFile` | 271 (64 DFF_R) |
 | Program counter (W=8 TT, W=12) | `build_pc_netlist` | `ProgramCounter` | 4W-1: 31 (W=8), 47 (W=12) |
+| Return stack, 3 x W (W=8 / W=12) | `build_stack_netlist` | `HardwareStack` | 78 / 110 |
+| Decoder (16 opcodes, unimplemented = NOP) | `build_decoder_netlist` | `decode` | 43 |
 
 Block functions such as `alu(builder, ...)` append into an existing
 `NetlistBuilder`, so the top-level CPU (PF-046d) composes them into one flat
