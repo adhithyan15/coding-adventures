@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -125,7 +126,13 @@ func createNativePhaseWorkspaces(l *nativeLayout, frozen *frozenNativePlan) (*na
 		build.Close()
 		return nil, nil, err
 	}
-	if nativePathsOverlap(build.Path, test.Path) {
+	overlap, err := nativePathsOverlap(build.Path, test.Path)
+	if err != nil {
+		build.Close()
+		test.Close()
+		return nil, nil, err
+	}
+	if overlap {
 		build.Close()
 		test.Close()
 		return nil, nil, errors.New("build and test workspaces overlap")
@@ -296,6 +303,7 @@ func (w *nativeWorkspace) removeOne(name string) error {
 		return err
 	}
 	_, _, errno := syscall.Syscall(syscall.SYS_UNLINKAT, uintptr(parent), uintptr(unsafe.Pointer(leafPtr)), flags)
+	runtime.KeepAlive(leafPtr)
 	if errno != 0 {
 		return errno
 	}

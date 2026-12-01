@@ -3,12 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"debug/elf"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -28,7 +28,7 @@ func minimalStaticELF() []byte {
 	b[16], b[17] = byte(elf.ET_EXEC), byte(elf.ET_EXEC>>8)
 	binary.LittleEndian.PutUint16(b[18:20], uint16(elf.EM_X86_64))
 	binary.LittleEndian.PutUint32(b[20:24], 1)
-	binary.LittleEndian.PutUint64(b[24:32], 0x400078)
+	binary.LittleEndian.PutUint64(b[24:32], 0x400070)
 	binary.LittleEndian.PutUint64(b[32:40], header)
 	binary.LittleEndian.PutUint16(b[52:54], header)
 	binary.LittleEndian.PutUint16(b[54:56], program)
@@ -45,11 +45,11 @@ func minimalStaticELF() []byte {
 
 func nativeTestLayout(t *testing.T) *nativeLayout {
 	t.Helper()
-	u, err := user.Current()
+	home, err := nativeUserHome()
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := os.MkdirTemp(u.HomeDir, ".kiln-n2-stage-")
+	base, err := os.MkdirTemp(home, ".kiln-n2-stage-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,12 +62,80 @@ func nativeTestLayout(t *testing.T) *nativeLayout {
 	return l
 }
 
-func TestNativeUserHomeMatchesCurrentUser(t *testing.T) {
-	got, err := nativeUserHome()
-	if err != nil { t.Fatal(err) }
-	want, err := os.UserHomeDir()
-	if err != nil { t.Fatal(err) }
-	if got != filepath.Clean(want) { t.Fatalf("home=%q want=%q",got,want) }
+func TestNativeHomeTrustUsesCandidateAndChecksEveryAncestor(t *testing.T) {
+	base, err := nativeUserHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := os.MkdirTemp(base, ".kiln-n2-home-trust-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(parent) })
+	alt := filepath.Join(parent, "alternate-home")
+	if err := os.Mkdir(alt, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", alt)
+	candidate, err := nativeUserHome()
+	if err != nil || candidate != alt {
+		t.Fatalf("home candidate=%q err=%v", candidate, err)
+	}
+	fd, clean, err := openTrustedNativeHome(candidate)
+	if err != nil {
+		t.Fatalf("private HOME override rejected: %v", err)
+	}
+	if clean != filepath.Clean(alt) {
+		t.Fatalf("canonical candidate=%q", clean)
+	}
+	if err := syscall.Close(fd); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", "")
+	fallback, err := nativeUserHome()
+	if err != nil || !filepath.IsAbs(fallback) {
+		t.Fatalf("account-home fallback=%q err=%v", fallback, err)
+	}
+	fallbackFD, _, err := openTrustedNativeHome(fallback)
+	if err != nil {
+		t.Fatalf("account-home fallback failed full-chain validation: %v", err)
+	}
+	if err := syscall.Close(fallbackFD); err != nil {
+		t.Fatal(err)
+	}
+
+	writable := filepath.Join(parent, "writable-ancestor")
+	if err := os.Mkdir(writable, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(writable, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	unsafeHome := filepath.Join(writable, "home")
+	if err := os.Mkdir(unsafeHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := openTrustedNativeHome(unsafeHome); err == nil {
+		t.Fatal("group/world writable ancestor was trusted")
+	}
+	link := filepath.Join(parent, "home-link")
+	if err := os.Symlink(alt, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := openTrustedNativeHome(link); err == nil {
+		t.Fatal("symlink home candidate was trusted")
+	}
+	if _, _, err := openTrustedNativeHome(parent + "/../alternate-home"); err == nil {
+		t.Fatal("raw parent traversal in home candidate was normalized")
+	}
+	rootFD, err := syscall.Open("/", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(rootFD)
+	if err := verifyNativePathAncestor(rootFD); err != nil {
+		t.Fatalf("trusted root-owned non-writable ancestor rejected: %v", err)
+	}
 }
 
 func TestNativeStaticProfileAndStagedDigestBoundaries(t *testing.T) {
@@ -75,24 +143,89 @@ func TestNativeStaticProfileAndStagedDigestBoundaries(t *testing.T) {
 	if err := checkNativeStaticELF(data); err != nil {
 		t.Fatalf("valid static image refused: %v", err)
 	}
-	if err := checkNativeStaticELF([]byte("not elf")); err == nil {
-		t.Fatal("invalid ELF accepted")
-	}
-	if err := checkNativeStaticELF([]byte("not elf")); err == nil {
-		t.Fatal("invalid ELF accepted")
-	}
 
 	l := nativeTestLayout(t)
 	toolDir := l.dir("tools")
-	path, err := stageNativeExecutable(toolDir, l.ToolsPath, "fixture", data, nativeDigest(data), int64(len(data)))
+	path, identity, err := stageNativeExecutable(toolDir, l.ToolsPath, "fixture", data, nativeDigest(data), int64(len(data)))
 	if err != nil {
 		t.Fatalf("exact size staging failed: %v", err)
 	}
-	if path != filepath.Join(l.ToolsPath, "fixture") {
+	if path != filepath.Join(l.ToolsPath, "fixture") || identity.Ino == 0 {
 		t.Fatalf("staged path=%q", path)
 	}
-	if _, err := stageNativeExecutable(toolDir, l.ToolsPath, "too-small", data, nativeDigest(data), int64(len(data)-1)); err == nil {
+	if _, _, err := stageNativeExecutable(toolDir, l.ToolsPath, "too-small", data, nativeDigest(data), int64(len(data)-1)); err == nil {
 		t.Fatal("limit plus one accepted")
+	}
+	if _, _, err := stageNativeExecutable(toolDir, l.ToolsPath, "wrong-digest", data, strings.Repeat("0", 64), int64(len(data))); err == nil {
+		t.Fatal("staged digest mismatch accepted")
+	}
+}
+
+func TestNativeELFProfileRejectsMalformedAndDynamicFixtures(t *testing.T) {
+	base := minimalStaticELF()
+	mutate16 := func(offset int, value uint16) func([]byte) []byte {
+		return func(b []byte) []byte { binary.LittleEndian.PutUint16(b[offset:offset+2], value); return b }
+	}
+	mutate32 := func(offset int, value uint32) func([]byte) []byte {
+		return func(b []byte) []byte { binary.LittleEndian.PutUint32(b[offset:offset+4], value); return b }
+	}
+	mutate64 := func(offset int, value uint64) func([]byte) []byte {
+		return func(b []byte) []byte { binary.LittleEndian.PutUint64(b[offset:offset+8], value); return b }
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func([]byte) []byte
+	}{
+		{"PIE ET_DYN", mutate16(16, uint16(elf.ET_DYN))},
+		{"wrong machine", mutate16(18, 3)},
+		{"unsupported ABI", func(b []byte) []byte { b[7] = 9; return b }},
+		{"old ident version", func(b []byte) []byte { b[6] = 0; return b }},
+		{"old ELF version", mutate32(20, 0)},
+		{"PT_DYNAMIC without section table", mutate32(64, uint32(elf.PT_DYNAMIC))},
+		{"PT_INTERP", mutate32(64, uint32(elf.PT_INTERP))},
+		{"extended program header count", mutate16(56, 0xffff)},
+		{"zero program header count", mutate16(56, 0)},
+		{"wrong program entry size", mutate16(54, 48)},
+		{"program table before ELF header", mutate64(32, 0)},
+		{"program table offset overflow", mutate64(32, ^uint64(0)-20)},
+		{"truncated program table", func(b []byte) []byte { return b[:len(b)-1] }},
+		{"truncated ELF header", func(b []byte) []byte { return b[:63] }},
+		{"load file range outside bytes", mutate64(72, uint64(len(base)-1))},
+		{"load file size exceeds memory size", mutate64(104, 1)},
+		{"load virtual range overflow", func(b []byte) []byte { binary.LittleEndian.PutUint64(b[80:88], ^uint64(0)-8); return b }},
+		{"invalid load alignment", mutate64(112, 3)},
+		{"entry outside executable file bytes", mutate64(24, 0x500000)},
+		{"nonexecutable entry segment", mutate32(68, uint32(elf.PF_R))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := tc.mutate(append([]byte(nil), base...))
+			if err := checkNativeStaticELF(fixture); err == nil {
+				t.Fatal("invalid ELF profile accepted")
+			}
+		})
+	}
+	// Section metadata is not part of the admission profile. This file has no
+	// section table, and deliberately nonsensical section offsets remain ignored.
+	sectionless := append([]byte(nil), base...)
+	binary.LittleEndian.PutUint64(sectionless[40:48], ^uint64(0))
+	binary.LittleEndian.PutUint16(sectionless[58:60], 0xffff)
+	if err := checkNativeStaticELF(sectionless); err != nil {
+		t.Fatalf("optional section metadata affected admission: %v", err)
+	}
+	// These logical ranges are disjoint, but their 4 KiB mappings overlap;
+	// the second, non-executable map could replace the entry page.
+	pageOverlap := append(append([]byte(nil), base...), make([]byte, 56)...)
+	binary.LittleEndian.PutUint16(pageOverlap[56:58], 2)
+	second := pageOverlap[120:176]
+	binary.LittleEndian.PutUint32(second[0:4], uint32(elf.PT_LOAD))
+	binary.LittleEndian.PutUint32(second[4:8], uint32(elf.PF_R))
+	binary.LittleEndian.PutUint64(second[8:16], 120)
+	binary.LittleEndian.PutUint64(second[16:24], 0x400078)
+	binary.LittleEndian.PutUint64(second[32:40], 56)
+	binary.LittleEndian.PutUint64(second[40:48], 56)
+	binary.LittleEndian.PutUint64(second[48:56], 1)
+	if err := checkNativeStaticELF(pageOverlap); err == nil || !strings.Contains(err.Error(), "overlap") {
+		t.Fatalf("page-tail overlap error=%v", err)
 	}
 }
 
@@ -109,7 +242,7 @@ func TestStageCurrentNativeExecutableFreezesTrustedImage(t *testing.T) {
 	l := nativeTestLayout(t)
 	data := readCurrentExecutable(t)
 	profileErr := checkNativeStaticELF(data)
-	path, digest, size, err := stageCurrentNativeExecutable(l)
+	path, digest, size, identity, err := stageCurrentNativeExecutable(l)
 	if profileErr != nil {
 		if err == nil {
 			t.Fatal("unsupported running image was staged")
@@ -119,8 +252,8 @@ func TestStageCurrentNativeExecutableFreezesTrustedImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("supported running image failed to stage: %v", err)
 	}
-	if size != int64(len(data)) || digest != nativeDigest(data) || path != filepath.Join(l.RunnerPath, "kiln") {
-		t.Fatalf("staged runner=(%q,%q,%d)", path, digest, size)
+	if size != int64(len(data)) || digest != nativeDigest(data) || path != filepath.Join(l.RunnerPath, "kiln") || identity.Ino == 0 {
+		t.Fatalf("staged runner=(%q,%q,%d,%+v)", path, digest, size, identity)
 	}
 }
 
@@ -146,6 +279,146 @@ func TestNativePinnedToolAggregateIncludesRunner(t *testing.T) {
 	}
 }
 
+func TestNativeLayoutPreflightsRelativeCheckoutAndRejectsOverlapBeforeMkdir(t *testing.T) {
+	home, err := nativeUserHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := os.MkdirTemp(home, ".kiln-n2-layout-preflight-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	relative, err := createNativeLayout(base, ".")
+	if err != nil {
+		t.Fatalf("relative current-directory checkout was not canonicalized: %v", err)
+	}
+	if err := relative.CloseDescriptors(); err != nil {
+		t.Fatal(err)
+	}
+	homeFD, _, err := openTrustedNativeHome(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := preflightNativeDataPath(homeFD); err != nil {
+		t.Fatalf("existing private data path failed preflight: %v", err)
+	}
+	if err := syscall.Close(homeFD); err != nil {
+		t.Fatal(err)
+	}
+	checkout := filepath.Join(base, "checkout")
+	privateHome := filepath.Join(checkout, "home")
+	if err := os.MkdirAll(privateHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createNativeLayout(privateHome, checkout); err == nil || !strings.Contains(err.Error(), "overlaps checkout") {
+		t.Fatalf("overlapping checkout error=%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(privateHome, ".local")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rejected location created an ancestor: %v", err)
+	}
+}
+
+func TestNativeKnownUnstartedCleanupRemovesOnlyHeldRunTree(t *testing.T) {
+	l := nativeTestLayout(t)
+	external := filepath.Join(t.TempDir(), "sentinel")
+	if err := os.WriteFile(external, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(l.ControlPath, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.ControlPath, "nested", "sealed.json"), []byte("private"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(l.ControlPath, "external-link")); err != nil {
+		t.Fatal(err)
+	}
+	rootPath, runID := l.RootPath, l.RunID
+	if err := cleanupNativeLayout(l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(rootPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("known run %s still exists: %v", runID, err)
+	}
+	if b, err := os.ReadFile(external); err != nil || string(b) != "outside" {
+		t.Fatalf("cleanup followed staging symlink: bytes=%q err=%v", b, err)
+	}
+}
+
+func TestNativeCleanupFailureReportsRunIDAndPreservesUnknownName(t *testing.T) {
+	l := nativeTestLayout(t)
+	runID := l.RunID
+	renamed := filepath.Join(filepath.Dir(l.RootPath), "renamed-run")
+	if err := os.Rename(l.RootPath, renamed); err != nil {
+		t.Fatal(err)
+	}
+	err := cleanupNativeLayout(l)
+	if err == nil || !strings.Contains(err.Error(), runID) {
+		t.Fatalf("cleanup error did not report run ID %q: %v", runID, err)
+	}
+	if _, err := os.Stat(renamed); err != nil {
+		t.Fatalf("unexpectedly removed renamed residue: %v", err)
+	}
+}
+
+func TestNativeCleanupErrorNamesRunAndRemovesKnownSetup(t *testing.T) {
+	l := nativeTestLayout(t)
+	rootPath, runID := l.RootPath, l.RunID
+	err := cleanupNativeLayoutError(l, errors.New("child-directory fixture failure"))
+	if err == nil || !strings.Contains(err.Error(), runID) || !strings.Contains(err.Error(), "child-directory fixture failure") {
+		t.Fatalf("setup cleanup error=%v", err)
+	}
+	if _, err := os.Lstat(rootPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("known setup residue remains: %v", err)
+	}
+}
+
+func TestNativePathPreflightErrorsFailClosed(t *testing.T) {
+	if _, err := nativePathsOverlap("relative", "/tmp"); err == nil {
+		t.Fatal("relative overlap path silently compared")
+	}
+	if err := checkNativeStageLocation("/var/tmp/private", "/workspace"); err == nil {
+		t.Fatal("fixed scratch overlap accepted")
+	}
+	if err := checkNativeStageLocation("/private\nbase", "/workspace"); err == nil {
+		t.Fatal("control path accepted")
+	}
+}
+
+func TestPrepareNativeRunCleansFailedUnstartedRun(t *testing.T) {
+	root := t.TempDir()
+	pkg := filepath.Join(root, "demo")
+	if err := os.MkdirAll(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	build := "kiln 1\napp:\n  tools: (fixture)\n  build:\n    fixture build\n  test:\n    fixture test\n"
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base, err := nativeUserHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.MkdirTemp(base, ".kiln-n2-cleanup-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	raw := []string{"fixture=" + strings.Repeat("a", 64) + "@" + filepath.Join(home, "missing-tool")}
+	if _, err := prepareNativeRun(root, "demo", home, raw); err == nil {
+		t.Fatal("missing caller tool was admitted")
+	}
+	runs := filepath.Join(home, ".local", "share", "kiln", "native-n2", "runs")
+	entries, err := os.ReadDir(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("failed unstarted run left residue: %v", entries)
+	}
+}
+
 func TestNativeToolPinParsingAndWorstCaseReceipt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tool")
 	digest := strings.Repeat("a", 64)
@@ -168,6 +441,22 @@ func TestNativeToolPinParsingAndWorstCaseReceipt(t *testing.T) {
 	}
 	if err := checkNativeReceiptBudget(plan, len(worst)-1); err == nil {
 		t.Fatal("receipt limit plus one accepted")
+	}
+}
+
+func TestNativeReceiptEmptyArraysAndReservedOutputAdmission(t *testing.T) {
+	builtinOnly := NativePlan{Package: ".", Target: "app", Phases: []NativePlanPhase{{Name: "build"}, {Name: "test", Steps: []NativePlanStep{{Kind: "builtin", Name: "mkdir", Argv: []string{"out"}}}}}}
+	got, err := encodeNativeReceipt(nativeReceiptFromPlan(builtinOnly, nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("{\"schema\":\"kiln.native-run.v1\",\"package\":\".\",\"target\":\"app\",\"build_steps\":0,\"test_steps\":1,\"tools\":[],\"outputs\":[]}\n")
+	if !bytes.Equal(got, want) {
+		t.Fatalf("empty receipt=%s want=%s", got, want)
+	}
+	plan := NativePlan{Package: "demo", Target: "app", Phases: []NativePlanPhase{{Name: "build"}, {Name: "test", Steps: []NativePlanStep{{Kind: "builtin", Name: "mkdir"}}}}, Outputs: []string{".git/hidden"}}
+	if err := validateNativeRunPlan(plan); err == nil || !strings.Contains(err.Error(), ".git") {
+		t.Fatalf("reserved output admitted: %v", err)
 	}
 }
 
@@ -302,6 +591,86 @@ func TestNativeWorkspaceHandoffBuiltinsAndOutputLimits(t *testing.T) {
 	}
 }
 
+func TestNativeBuiltinRejectedOperationsPreserveWorkspace(t *testing.T) {
+	l := nativeTestLayout(t)
+	w, err := openNativeWorkspace(l.BuildPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+
+	if err := w.writeNew("source.txt", []byte("source"), 0o600, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.writeNew("existing.txt", []byte("keep"), 0o600, false); err != nil {
+		t.Fatal(err)
+	}
+	for name, step := range map[string]NativePlanStep{
+		"non-builtin kind":      {Kind: "tool", Name: "copy"},
+		"unsupported builtin":   {Kind: "builtin", Name: "execute"},
+		"copy arity":            {Kind: "builtin", Name: "copy", Argv: []string{"source.txt"}},
+		"mkdir arity":           {Kind: "builtin", Name: "mkdir"},
+		"remove arity":          {Kind: "builtin", Name: "remove", Argv: []string{"one", "two"}},
+		"invalid write text":    {Kind: "builtin", Name: "write", Argv: []string{"bad.txt", string([]byte{0xff})}},
+		"unsafe workspace path": {Kind: "builtin", Name: "mkdir", Argv: []string{"../escape"}},
+	} {
+		if err := w.ApplyBuiltin(step); err == nil {
+			t.Errorf("%s unexpectedly succeeded", name)
+		}
+	}
+	if err := w.copyNew("source.txt", "existing.txt"); err == nil {
+		t.Fatal("copy replaced an existing output")
+	}
+	if err := w.copyNew("missing.txt", "new.txt"); err == nil {
+		t.Fatal("copy accepted a missing source")
+	}
+	if err := w.mkdirNew("existing.txt/child"); err == nil {
+		t.Fatal("mkdir traversed a regular file")
+	}
+	if err := w.writeNew("existing.txt", []byte("replace"), 0o600, false); err == nil {
+		t.Fatal("write replaced an existing file")
+	}
+	if data, err := w.readRegular("existing.txt", 32); err != nil || string(data) != "keep" {
+		t.Fatalf("rejected write changed existing bytes to %q (err %v)", data, err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(w.Path, "fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.removeOne("fifo"); err == nil {
+		t.Fatal("remove accepted a FIFO")
+	}
+	if err := os.Symlink("source.txt", filepath.Join(w.Path, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.removeOne("link"); err == nil {
+		t.Fatal("remove accepted a symlink")
+	}
+}
+
+func TestNativeWorkspaceRejectsReplacedRootAndClosesCleanly(t *testing.T) {
+	l := nativeTestLayout(t)
+	w, err := openNativeWorkspace(l.BuildPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := l.BuildPath + ".moved"
+	if err := os.Rename(l.BuildPath, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(l.BuildPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.checkStable(); err == nil {
+		t.Fatal("replaced workspace root was accepted")
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("second close error=%v, want os.ErrClosed", err)
+	}
+}
+
 func TestNativePrivateLayoutAndSealedConfig(t *testing.T) {
 	l := nativeTestLayout(t)
 	workspace, err := openNativeWorkspace(l.BuildPath)
@@ -310,11 +679,17 @@ func TestNativePrivateLayoutAndSealedConfig(t *testing.T) {
 	}
 	defer workspace.Close()
 	runnerBytes := minimalStaticELF()
-	runnerPath, err := stageNativeExecutable(l.dir("runner"), l.RunnerPath, "kiln", runnerBytes, nativeDigest(runnerBytes), int64(len(runnerBytes)))
+	runnerPath, runnerIdentity, err := stageNativeExecutable(l.dir("runner"), l.RunnerPath, "kiln", runnerBytes, nativeDigest(runnerBytes), int64(len(runnerBytes)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	exe := nativeStagedExecutables{RunnerPath: runnerPath, RunnerSHA256: nativeDigest(runnerBytes), RunnerSize: int64(len(runnerBytes))}
+	exe := nativeStagedExecutables{RunnerPath: runnerPath, RunnerSHA256: nativeDigest(runnerBytes), RunnerSize: int64(len(runnerBytes)), RunnerIdentity: runnerIdentity}
+	if err := exe.Verify(l); err != nil {
+		t.Fatalf("fresh staged paths did not verify: %v", err)
+	}
+	if _, _, _, _, err := sealNativeStepConfig(l, exe, workspace.Path, "unknown", 0); err == nil {
+		t.Fatal("unknown phase was accepted for a sealed configuration")
+	}
 	cfg, data, digest, configPath, err := sealNativeStepConfig(l, exe, workspace.Path, "build", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -328,9 +703,49 @@ func TestNativePrivateLayoutAndSealedConfig(t *testing.T) {
 	if len(cfg.StateRoots) != 0 || len(cfg.Masks) != 0 {
 		t.Fatalf("unexpected state or masks: %+v", cfg)
 	}
+	stored, err := os.ReadFile(configPath)
+	if err != nil || !bytes.Equal(stored, data) || nativeDigest(stored) != digest {
+		t.Fatalf("readback config bytes differ from sealed bytes: err=%v", err)
+	}
+	if _, _, _, _, err := sealNativeStepConfig(l, exe, workspace.Path, "build", 0); err == nil {
+		t.Fatal("repeated step configuration replaced an existing sealed file")
+	}
 	parsed, err := sandboxConfigFromBytes(data)
 	if err != nil || parsed.KilnExe != runnerPath {
 		t.Fatalf("config parse=%+v err=%v", parsed, err)
+	}
+}
+
+func TestNativeExecutableIdentityIsRetainedForLaterPathUse(t *testing.T) {
+	l := nativeTestLayout(t)
+	original := minimalStaticELF()
+	runnerPath, runnerIdentity, err := stageNativeExecutable(l.dir("runner"), l.RunnerPath, "kiln", original, nativeDigest(original), int64(len(original)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(pinPath, original, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	tools, total, err := stageNativePinnedTools(l, []nativeToolPin{{Name: "tool", SHA256: nativeDigest(original), Path: pinPath}}, int64(len(original)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := nativeStagedExecutables{RunnerPath: runnerPath, RunnerSHA256: nativeDigest(original), RunnerSize: int64(len(original)), RunnerIdentity: runnerIdentity, Tools: tools, TotalBytes: total}
+	if err := exe.Verify(l); err != nil {
+		t.Fatalf("staged executable identities failed: %v", err)
+	}
+	saved := filepath.Join(l.RunnerPath, "kiln.saved")
+	if err := os.Rename(runnerPath, saved); err != nil {
+		t.Fatal(err)
+	}
+	replacement := minimalStaticELF()
+	binary.LittleEndian.PutUint64(replacement[24:32], 0x400071)
+	if err := os.WriteFile(runnerPath, replacement, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := exe.Verify(l); err == nil || !strings.Contains(err.Error(), "inode changed") {
+		t.Fatalf("replacement runner identity error=%v", err)
 	}
 }
 
@@ -352,7 +767,7 @@ func TestPrepareNativeRunStopsAtSealedPreparation(t *testing.T) {
 	if err := os.WriteFile(pinned, fixture, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	userHome, err := os.UserHomeDir()
+	userHome, err := nativeUserHome()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,6 +833,14 @@ func TestPrepareNativeRunRejectsPlanBeforeOpeningToolPin(t *testing.T) {
 	_, err := prepareNativeRun(root, "demo", "", []string{"fixture=" + digest + "@/no/such/tool"})
 	if err == nil || !strings.Contains(err.Error(), "test phase") {
 		t.Fatalf("error=%v; plan admission did not precede pin opening", err)
+	}
+	build = "kiln 1\napp:\n  outputs: (.git/hidden)\n  tools: (fixture)\n  build:\n    fixture build\n  test:\n    fixture test\n"
+	if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte(build), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = prepareNativeRun(root, "demo", "", []string{"fixture=" + digest + "@/no/such/tool"})
+	if err == nil || !strings.Contains(err.Error(), ".git") {
+		t.Fatalf("unsafe output was not refused before tool staging: %v", err)
 	}
 }
 

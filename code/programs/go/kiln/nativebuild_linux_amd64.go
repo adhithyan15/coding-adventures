@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
-	"debug/elf"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,11 +16,13 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/sandbox"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/source"
@@ -36,6 +38,11 @@ const (
 	maxNativeOutputBytes          = int64(16 << 20)
 	maxNativeOutputTotalBytes     = int64(64 << 20)
 	maxNativeReceiptBytes         = 256 << 10
+	nativeELF64HeaderSize         = uint64(64)
+	nativeELF64ProgramHeaderSize  = uint64(56)
+	maxNativeProgramTableBytes    = uint64(64 << 10)
+	nativeELFPageSize             = uint64(4096)
+	atRemovedir                   = uintptr(0x200)
 )
 
 var nativeToolNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
@@ -44,13 +51,15 @@ type nativeToolPin struct{ Name, SHA256, Path string }
 type nativeStagedTool struct {
 	Name, SHA256, Path string
 	Size               int64
+	Identity           nativeFileIdentity
 }
 type nativeStagedExecutables struct {
-	RunnerPath   string
-	RunnerSHA256 string
-	RunnerSize   int64
-	Tools        []nativeStagedTool
-	TotalBytes   int64
+	RunnerPath     string
+	RunnerSHA256   string
+	RunnerSize     int64
+	RunnerIdentity nativeFileIdentity
+	Tools          []nativeStagedTool
+	TotalBytes     int64
 }
 
 type nativeReceiptTool struct {
@@ -76,24 +85,38 @@ type nativeReceipt struct {
 // staging in sibling directories under one unique owner-only run directory.
 // The run root itself is never mounted into an action.
 type nativeLayout struct {
-	RunID, RootPath                        string
+	RunID, RootPath, RunsPath              string
 	RunnerPath, ToolsPath, ControlPath     string
 	BuildPath, TestPath, HomePath, TmpPath string
 	root                                   *os.File
+	runsParent                             *os.File
 	dirs                                   map[string]*os.File
+	rootIdentity                           nativeFileIdentity
+	runsIdentity                           nativeFileIdentity
+	dirIdentities                          map[string]nativeFileIdentity
 }
+
+type nativeFileIdentity struct{ Dev, Ino uint64 }
 
 func (l *nativeLayout) CloseDescriptors() error {
 	var first error
-	for _, f := range l.dirs {
+	for key, f := range l.dirs {
 		if err := f.Close(); err != nil && first == nil {
 			first = err
 		}
+		delete(l.dirs, key)
 	}
 	if l.root != nil {
 		if err := l.root.Close(); err != nil && first == nil {
 			first = err
 		}
+		l.root = nil
+	}
+	if l.runsParent != nil {
+		if err := l.runsParent.Close(); err != nil && first == nil {
+			first = err
+		}
+		l.runsParent = nil
 	}
 	return first
 }
@@ -101,6 +124,12 @@ func (l *nativeLayout) CloseDescriptors() error {
 func (l *nativeLayout) dir(name string) *os.File { return l.dirs[name] }
 
 func nativeUserHome() (string, error) {
+	if home, ok := os.LookupEnv("HOME"); ok && home != "" {
+		if !filepath.IsAbs(home) {
+			return "", errors.New("HOME candidate is not absolute")
+		}
+		return home, nil
+	}
 	u, err := user.Current()
 	if err != nil {
 		return "", fmt.Errorf("resolve current user home: %w", err)
@@ -111,18 +140,128 @@ func nativeUserHome() (string, error) {
 	return u.HomeDir, nil
 }
 
+type nativeDirTrust uint8
+
+const (
+	nativeDirRootOrEUID nativeDirTrust = iota
+	nativeDirEUID
+	nativeDirPrivate
+)
+
+type nativeDataPathPart struct {
+	name   string
+	policy nativeDirTrust
+}
+
+var nativeDataPathParts = []nativeDataPathPart{
+	{name: ".local", policy: nativeDirRootOrEUID},
+	{name: "share", policy: nativeDirEUID},
+	{name: "kiln", policy: nativeDirPrivate},
+	{name: "native-n2", policy: nativeDirPrivate},
+	{name: "runs", policy: nativeDirPrivate},
+}
+
+func openTrustedNativeHome(name string) (int, string, error) {
+	if !filepath.IsAbs(name) {
+		return -1, "", errors.New("home path is not absolute")
+	}
+	for _, part := range strings.Split(name, string(filepath.Separator)) {
+		if part == ".." {
+			return -1, "", errors.New("home path contains parent traversal")
+		}
+	}
+	clean := filepath.Clean(name)
+	fd, err := syscall.Open(string(filepath.Separator), syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, "", err
+	}
+	if err := verifyNativePathAncestor(fd); err != nil {
+		syscall.Close(fd)
+		return -1, "", err
+	}
+	parts := strings.Split(strings.TrimPrefix(clean, string(filepath.Separator)), string(filepath.Separator))
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		next, e := syscall.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+		if e != nil {
+			syscall.Close(fd)
+			return -1, "", fmt.Errorf("open home component %q: %w", part, e)
+		}
+		if e := verifyNativePathAncestor(next); e != nil {
+			syscall.Close(next)
+			syscall.Close(fd)
+			return -1, "", fmt.Errorf("home component %q: %w", part, e)
+		}
+		syscall.Close(fd)
+		fd = next
+	}
+	if err := verifyNativeOwnerDir(fd, nativeDirEUID); err != nil {
+		syscall.Close(fd)
+		return -1, "", fmt.Errorf("final home: %w", err)
+	}
+	return fd, clean, nil
+}
+
+func verifyNativePathAncestor(fd int) error {
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return err
+	}
+	uid := uint32(os.Geteuid())
+	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR || (st.Uid != 0 && st.Uid != uid) || st.Mode&0o022 != 0 {
+		return errors.New("home path ancestor has an untrusted owner or write mode")
+	}
+	return nil
+}
+
+func preflightNativeDataPath(homeFD int) error {
+	current, err := dupNativeCloexec(homeFD)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if current >= 0 {
+			_ = syscall.Close(current)
+		}
+	}()
+	for _, item := range nativeDataPathParts {
+		fd, err := syscall.Openat(current, item.name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+		if err == syscall.ENOENT {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("open existing %s: %w", item.name, err)
+		}
+		if err := verifyNativeOwnerDir(fd, item.policy); err != nil {
+			syscall.Close(fd)
+			return fmt.Errorf("existing %s: %w", item.name, err)
+		}
+		syscall.Close(current)
+		current = -1
+		current = fd
+	}
+	return nil
+}
+
 func createNativeLayout(home, checkout string) (*nativeLayout, error) {
-	homeFD, homePath, err := openNativeDirectoryPath(home)
+	checkoutPath, checkoutFD, err := openCanonicalNativeRoot(checkout)
+	if err != nil {
+		return nil, fmt.Errorf("open checkout root for staging isolation: %w", err)
+	}
+	defer syscall.Close(checkoutFD)
+	homeFD, homePath, err := openTrustedNativeHome(home)
 	if err != nil {
 		return nil, fmt.Errorf("open user home: %w", err)
 	}
 	defer syscall.Close(homeFD)
-	var homeStat syscall.Stat_t
-	if err := syscall.Fstat(homeFD, &homeStat); err != nil {
+	runsPath := filepath.Join(homePath, ".local", "share", "kiln", "native-n2", "runs")
+	if err := checkNativeStageLocation(runsPath, checkoutPath); err != nil {
 		return nil, err
 	}
-	if homeStat.Uid != uint32(os.Geteuid()) || homeStat.Mode&0o022 != 0 {
-		return nil, errors.New("user home is not privately owned")
+	if err := preflightNativeDataPath(homeFD); err != nil {
+		return nil, fmt.Errorf("private user data path preflight: %w", err)
 	}
 	parent := homeFD
 	owned := []int{}
@@ -131,8 +270,8 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 			syscall.Close(fd)
 		}
 	}()
-	for _, part := range []string{".local", "share", "kiln", "native-n2", "runs"} {
-		fd, e := openOrCreateNativeDir(parent, part, 0o700, part == "kiln" || part == "native-n2" || part == "runs")
+	for _, item := range nativeDataPathParts {
+		fd, e := openOrCreateNativeDir(parent, item.name, 0o700, item.policy)
 		if e != nil {
 			return nil, fmt.Errorf("prepare private data path: %w", e)
 		}
@@ -140,10 +279,6 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		parent = fd
 	}
 	runsFD := parent
-	runsPath := filepath.Join(homePath, ".local", "share", "kiln", "native-n2", "runs")
-	if err := checkNativeStageLocation(runsPath, checkout); err != nil {
-		return nil, err
-	}
 	var token [8]byte
 	if _, err := rand.Read(token[:]); err != nil {
 		return nil, err
@@ -152,14 +287,56 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 	if err := syscall.Mkdirat(runsFD, runID, 0o700); err != nil {
 		return nil, fmt.Errorf("create private run directory: %w", err)
 	}
+	runsParentFD, err := dupNativeCloexec(runsFD)
+	if err != nil {
+		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
+		if removeErr != nil {
+			return nil, fmt.Errorf("run %s parent pin failed: %v; cleanup failed: %w", runID, err, removeErr)
+		}
+		return nil, fmt.Errorf("run %s parent pin: %w", runID, err)
+	}
+	runsParent := os.NewFile(uintptr(runsParentFD), runsPath)
 	runFD, err := syscall.Openat(runsFD, runID, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		_ = syscall.Unlinkat(runsFD, runID)
-		return nil, err
+		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
+		runsParent.Close()
+		if removeErr != nil {
+			return nil, fmt.Errorf("open run %s failed: %v; cleanup failed: %w", runID, err, removeErr)
+		}
+		return nil, fmt.Errorf("open run %s: %w", runID, err)
+	}
+	if err := verifyNativeOwnerDir(runFD, nativeDirPrivate); err != nil {
+		syscall.Close(runFD)
+		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
+		runsParent.Close()
+		if removeErr != nil {
+			return nil, fmt.Errorf("run %s ownership check failed: %v; cleanup failed: %w", runID, err, removeErr)
+		}
+		return nil, fmt.Errorf("run %s ownership check: %w", runID, err)
+	}
+	rootIdentity, err := nativeIdentityForFD(runFD)
+	if err != nil {
+		syscall.Close(runFD)
+		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
+		runsParent.Close()
+		if removeErr != nil {
+			return nil, fmt.Errorf("run %s identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
+		}
+		return nil, fmt.Errorf("run %s identity read: %w", runID, err)
+	}
+	runsIdentity, err := nativeIdentityForFD(runsParentFD)
+	if err != nil {
+		syscall.Close(runFD)
+		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
+		runsParent.Close()
+		if removeErr != nil {
+			return nil, fmt.Errorf("run %s parent identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
+		}
+		return nil, fmt.Errorf("run %s parent identity read: %w", runID, err)
 	}
 	rootFile := os.NewFile(uintptr(runFD), runID)
 	rootPath := filepath.Join(runsPath, runID)
-	l := &nativeLayout{RunID: runID, RootPath: rootPath, root: rootFile, dirs: map[string]*os.File{}}
+	l := &nativeLayout{RunID: runID, RootPath: rootPath, RunsPath: runsPath, root: rootFile, runsParent: runsParent, dirs: map[string]*os.File{}, rootIdentity: rootIdentity, runsIdentity: runsIdentity, dirIdentities: map[string]nativeFileIdentity{}}
 	children := []struct {
 		key, name string
 		dst       *string
@@ -169,26 +346,163 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 	}
 	for _, child := range children {
 		if err := syscall.Mkdirat(runFD, child.name, 0o700); err != nil {
-			_ = l.CloseDescriptors()
-			_ = os.RemoveAll(rootPath)
-			return nil, err
+			return nil, cleanupNativeLayoutError(l, err)
 		}
 		fd, err := syscall.Openat(runFD, child.name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 		if err != nil {
-			_ = l.CloseDescriptors()
-			_ = os.RemoveAll(rootPath)
-			return nil, err
+			return nil, cleanupNativeLayoutError(l, err)
 		}
 		f := os.NewFile(uintptr(fd), child.name)
 		l.dirs[child.key] = f
 		*child.dst = filepath.Join(rootPath, child.name)
 		if err := verifyPrivateDirectory(fd); err != nil {
-			_ = l.CloseDescriptors()
-			_ = os.RemoveAll(rootPath)
-			return nil, err
+			return nil, cleanupNativeLayoutError(l, err)
 		}
+		identity, err := nativeIdentityForFD(fd)
+		if err != nil {
+			return nil, cleanupNativeLayoutError(l, err)
+		}
+		l.dirIdentities[child.key] = identity
 	}
 	return l, nil
+}
+
+func unlinkNativeAt(parent int, name string, flags uintptr) error {
+	namePtr, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return err
+	}
+	_, _, errno := syscall.Syscall(syscall.SYS_UNLINKAT, uintptr(parent), uintptr(unsafe.Pointer(namePtr)), flags)
+	runtime.KeepAlive(namePtr)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+func removeNativeTreeContents(dirfd int) error {
+	dup, err := dupNativeCloexec(dirfd)
+	if err != nil {
+		return err
+	}
+	dir := os.NewFile(uintptr(dup), "native-staging-cleanup")
+	names, readErr := dir.Readdirnames(-1)
+	closeErr := dir.Close()
+	if readErr != nil {
+		return readErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	for _, name := range names {
+		if name == "." || name == ".." {
+			continue
+		}
+		child, openErr := syscall.Openat(dirfd, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		if openErr == nil {
+			removeErr := removeNativeTreeContents(child)
+			childCloseErr := syscall.Close(child)
+			if removeErr != nil {
+				return fmt.Errorf("remove staged directory %q: %w", name, removeErr)
+			}
+			if childCloseErr != nil {
+				return childCloseErr
+			}
+			if err := unlinkNativeAt(dirfd, name, atRemovedir); err != nil {
+				return fmt.Errorf("unlink staged directory %q: %w", name, err)
+			}
+			continue
+		}
+		if openErr == syscall.ENOENT {
+			continue
+		}
+		if openErr != syscall.ENOTDIR && openErr != syscall.ELOOP {
+			return fmt.Errorf("inspect staged entry %q: %w", name, openErr)
+		}
+		if err := unlinkNativeAt(dirfd, name, 0); err != nil && err != syscall.ENOENT {
+			return fmt.Errorf("unlink staged file %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func cleanupNativeLayout(l *nativeLayout) error {
+	if l == nil || l.root == nil || l.runsParent == nil {
+		return errors.New("private run handles are unavailable")
+	}
+	var held syscall.Stat_t
+	if err := syscall.Fstat(int(l.root.Fd()), &held); err != nil {
+		return err
+	}
+	namedFD, err := syscall.Openat(int(l.runsParent.Fd()), l.RunID, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		_ = l.CloseDescriptors()
+		return fmt.Errorf("verify run %s pathname before cleanup: %w", l.RunID, err)
+	}
+	var named syscall.Stat_t
+	statErr := syscall.Fstat(namedFD, &named)
+	closeErr := syscall.Close(namedFD)
+	if statErr != nil || closeErr != nil {
+		_ = l.CloseDescriptors()
+		if statErr != nil {
+			return fmt.Errorf("stat run %s cleanup name: %w", l.RunID, statErr)
+		}
+		return closeErr
+	}
+	if named.Dev != held.Dev || named.Ino != held.Ino || named.Mode&syscall.S_IFMT != syscall.S_IFDIR {
+		_ = l.CloseDescriptors()
+		return fmt.Errorf("run %s name no longer identifies the owned directory", l.RunID)
+	}
+	if err := removeNativeTreeContents(int(l.root.Fd())); err != nil {
+		closeErr := l.CloseDescriptors()
+		if closeErr != nil {
+			return errors.Join(fmt.Errorf("clean run %s contents: %w", l.RunID, err), closeErr)
+		}
+		return fmt.Errorf("clean run %s contents: %w", l.RunID, err)
+	}
+	for key, file := range l.dirs {
+		if err := file.Close(); err != nil {
+			_ = l.CloseDescriptors()
+			return fmt.Errorf("close run %s directory %s: %w", l.RunID, key, err)
+		}
+		delete(l.dirs, key)
+	}
+	if err := unlinkNativeAt(int(l.runsParent.Fd()), l.RunID, atRemovedir); err != nil {
+		closeErr := l.CloseDescriptors()
+		if closeErr != nil {
+			return errors.Join(fmt.Errorf("remove run %s directory: %w", l.RunID, err), closeErr)
+		}
+		return fmt.Errorf("remove run %s directory: %w", l.RunID, err)
+	}
+	return l.CloseDescriptors()
+}
+
+func cleanupNativeLayoutError(l *nativeLayout, cause error) error {
+	cleanupErr := cleanupNativeLayout(l)
+	if cleanupErr != nil {
+		return fmt.Errorf("run %s setup failed: %v; cleanup failed: %w", l.RunID, cause, cleanupErr)
+	}
+	return fmt.Errorf("run %s setup failed: %w", l.RunID, cause)
+}
+
+func openCanonicalNativeRoot(name string) (string, int, error) {
+	if name == "" {
+		return "", -1, errors.New("checkout root is empty")
+	}
+	for _, part := range strings.Split(name, string(filepath.Separator)) {
+		if part == ".." {
+			return "", -1, errors.New("checkout root contains parent traversal")
+		}
+	}
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return "", -1, err
+	}
+	fd, canonical, err := openNativeDirectoryPath(abs)
+	if err != nil {
+		return "", -1, err
+	}
+	return canonical, fd, nil
 }
 
 func openNativeDirectoryPath(name string) (int, string, error) {
@@ -221,7 +535,94 @@ func openNativeDirectoryPath(name string) (int, string, error) {
 	return fd, clean, nil
 }
 
-func openOrCreateNativeDir(parent int, name string, mode uint32, private bool) (int, error) {
+func nativeIdentityForFD(fd int) (nativeFileIdentity, error) {
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return nativeFileIdentity{}, err
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR && st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		return nativeFileIdentity{}, errors.New("held path has unsupported file type")
+	}
+	return nativeFileIdentity{Dev: uint64(st.Dev), Ino: st.Ino}, nil
+}
+
+func compareNativeDirectoryPath(path string, expected nativeFileIdentity) error {
+	fd, canonical, err := openNativeDirectoryPath(path)
+	if err != nil {
+		return err
+	}
+	defer syscall.Close(fd)
+	if canonical != path {
+		return errors.New("directory path is not canonical")
+	}
+	got, err := nativeIdentityForFD(fd)
+	if err != nil {
+		return err
+	}
+	if got != expected {
+		return errors.New("directory path no longer identifies its held inode")
+	}
+	return nil
+}
+
+// VerifyPathIdentities lets the future supervisor recheck pathname identities
+// immediately before any path-based re-exec or mount. It launches nothing.
+func (l *nativeLayout) VerifyPathIdentities() error {
+	if l.root == nil || l.runsParent == nil {
+		return errors.New("private run directory handles are closed")
+	}
+	rootID, err := nativeIdentityForFD(int(l.root.Fd()))
+	if err != nil {
+		return err
+	}
+	if rootID != l.rootIdentity {
+		return errors.New("held run root identity changed")
+	}
+	runsID, err := nativeIdentityForFD(int(l.runsParent.Fd()))
+	if err != nil {
+		return err
+	}
+	if runsID != l.runsIdentity {
+		return errors.New("held runs directory identity changed")
+	}
+	if err := compareNativeDirectoryPath(l.RunsPath, l.runsIdentity); err != nil {
+		return fmt.Errorf("runs pathname identity: %w", err)
+	}
+	if err := compareNativeDirectoryPath(l.RootPath, l.rootIdentity); err != nil {
+		return fmt.Errorf("run pathname identity: %w", err)
+	}
+	namedFD, err := syscall.Openat(int(l.runsParent.Fd()), l.RunID, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return fmt.Errorf("open run entry: %w", err)
+	}
+	namedID, statErr := nativeIdentityForFD(namedFD)
+	closeErr := syscall.Close(namedFD)
+	if statErr != nil {
+		return statErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if namedID != l.rootIdentity {
+		return errors.New("run entry no longer identifies held root")
+	}
+	paths := map[string]string{"runner": l.RunnerPath, "tools": l.ToolsPath, "control": l.ControlPath, "build": l.BuildPath, "test": l.TestPath, "home": l.HomePath, "tmp": l.TmpPath}
+	for key, held := range l.dirs {
+		fdID, err := nativeIdentityForFD(int(held.Fd()))
+		if err != nil {
+			return fmt.Errorf("held %s directory: %w", key, err)
+		}
+		if fdID != l.dirIdentities[key] {
+			return fmt.Errorf("held %s directory identity changed", key)
+		}
+		if err := compareNativeDirectoryPath(paths[key], l.dirIdentities[key]); err != nil {
+			return fmt.Errorf("%s pathname identity: %w", key, err)
+		}
+	}
+	return nil
+}
+
+func openOrCreateNativeDir(parent int, name string, mode uint32, policy nativeDirTrust) (int, error) {
 	err := syscall.Mkdirat(parent, name, mode)
 	if err != nil && err != syscall.EEXIST {
 		return -1, err
@@ -230,41 +631,91 @@ func openOrCreateNativeDir(parent int, name string, mode uint32, private bool) (
 	if err != nil {
 		return -1, err
 	}
-	if err := verifyNativeOwnerDir(fd, private); err != nil {
+	if err := verifyNativeOwnerDir(fd, policy); err != nil {
 		syscall.Close(fd)
 		return -1, err
 	}
 	return fd, nil
 }
 
-func verifyNativeOwnerDir(fd int, private bool) error {
+func verifyNativeOwnerDir(fd int, policy nativeDirTrust) error {
 	var st syscall.Stat_t
 	if err := syscall.Fstat(fd, &st); err != nil {
 		return err
 	}
-	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR || st.Uid != uint32(os.Geteuid()) || st.Mode&0o022 != 0 || (private && st.Mode&0o077 != 0) {
+	uid := uint32(os.Geteuid())
+	ownerOK := st.Uid == uid
+	if policy == nativeDirRootOrEUID {
+		ownerOK = st.Uid == 0 || st.Uid == uid
+	}
+	modeOK := st.Mode&0o022 == 0
+	if policy == nativeDirPrivate {
+		modeOK = st.Mode&0o7777 == 0o700
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR || !ownerOK || !modeOK {
 		return errors.New("private user data directory has unsafe owner or mode")
 	}
 	return nil
 }
-func verifyPrivateDirectory(fd int) error { return verifyNativeOwnerDir(fd, true) }
+func verifyPrivateDirectory(fd int) error { return verifyNativeOwnerDir(fd, nativeDirPrivate) }
 
 func checkNativeStageLocation(stage, checkout string) error {
+	if err := validateNativeAbsolutePath(stage); err != nil {
+		return fmt.Errorf("private staging path: %w", err)
+	}
+	if err := validateNativeAbsolutePath(checkout); err != nil {
+		return fmt.Errorf("checkout path: %w", err)
+	}
 	for _, scratch := range []string{"/tmp", "/var/tmp", "/run"} {
-		if nativePathsOverlap(stage, scratch) {
+		overlap, err := nativePathsOverlap(stage, scratch)
+		if err != nil {
+			return err
+		}
+		if overlap {
 			return fmt.Errorf("private staging location overlaps %s", scratch)
 		}
 	}
-	if checkout != "" && nativePathsOverlap(stage, checkout) {
+	overlap, err := nativePathsOverlap(stage, checkout)
+	if err != nil {
+		return err
+	}
+	if overlap {
 		return errors.New("private staging location overlaps checkout")
 	}
 	return nil
 }
 
-func nativePathsOverlap(a, b string) bool { return nativeWithin(a, b) || nativeWithin(b, a) }
-func nativeWithin(child, parent string) bool {
-	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
-	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
+func validateNativeAbsolutePath(name string) error {
+	if !filepath.IsAbs(name) || filepath.Clean(name) != name || !utf8.ValidString(name) {
+		return errors.New("path must be absolute and clean")
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || r == ':' || r == ',' {
+			return errors.New("path contains a control character or config separator")
+		}
+	}
+	return nil
+}
+
+func nativePathsOverlap(a, b string) (bool, error) {
+	aUnderB, err := nativeWithin(a, b)
+	if err != nil || aUnderB {
+		return aUnderB, err
+	}
+	return nativeWithin(b, a)
+}
+func nativeWithin(child, parent string) (bool, error) {
+	if err := validateNativeAbsolutePath(child); err != nil {
+		return false, err
+	}
+	if err := validateNativeAbsolutePath(parent); err != nil {
+		return false, err
+	}
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false, err
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))), nil
 }
 
 func validateNativeRunPlan(plan NativePlan) error {
@@ -349,7 +800,7 @@ func validateNativeRunPlan(plan NativePlan) error {
 		if len(out) > maxNativeOutputPathBytes || !utf8.ValidString(out) {
 			return fmt.Errorf("output path exceeds %d UTF-8 bytes or is invalid", maxNativeOutputPathBytes)
 		}
-		if err := validateNativePath(out); err != nil {
+		if err := validateNativeWorkspacePath(out); err != nil {
 			return fmt.Errorf("output path: %w", err)
 		}
 		if outputs[out] {
@@ -457,8 +908,8 @@ func nativeReceiptFromPlan(plan NativePlan, toolRows []nativeReceiptTool, output
 			test = len(phase.Steps)
 		}
 	}
-	tools := append([]nativeReceiptTool(nil), toolRows...)
-	outputs := append([]nativeReceiptOutput(nil), outputRows...)
+	tools := append(make([]nativeReceiptTool, 0, len(toolRows)), toolRows...)
+	outputs := append(make([]nativeReceiptOutput, 0, len(outputRows)), outputRows...)
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	sort.Slice(outputs, func(i, j int) bool { return outputs[i].Path < outputs[j].Path })
 	return nativeReceipt{Schema: "kiln.native-run.v1", Package: plan.Package, Target: plan.Target, BuildSteps: build, TestSteps: test, Tools: tools, Outputs: outputs}
@@ -497,30 +948,30 @@ func checkNativeReceiptBudget(plan NativePlan, limit int) error {
 	return nil
 }
 
-func stageCurrentNativeExecutable(l *nativeLayout) (string, string, int64, error) {
+func stageCurrentNativeExecutable(l *nativeLayout) (string, string, int64, nativeFileIdentity, error) {
 	// /proc/self/exe is intentionally followed: it is the kernel magic link to
 	// this running image, not an ordinary symlink path.
 	f, err := os.Open("/proc/self/exe")
 	if err != nil {
-		return "", "", 0, fmt.Errorf("open running executable image: %w", err)
+		return "", "", 0, nativeFileIdentity{}, fmt.Errorf("open running executable image: %w", err)
 	}
 	data, err := readNativeHandle(f, maxNativeExecutableBytes)
 	closeErr := f.Close()
 	if err != nil {
-		return "", "", 0, err
+		return "", "", 0, nativeFileIdentity{}, err
 	}
 	if closeErr != nil {
-		return "", "", 0, closeErr
+		return "", "", 0, nativeFileIdentity{}, closeErr
 	}
 	if err := checkNativeStaticELF(data); err != nil {
-		return "", "", 0, fmt.Errorf("running executable profile: %w", err)
+		return "", "", 0, nativeFileIdentity{}, fmt.Errorf("running executable profile: %w", err)
 	}
 	digest := nativeDigest(data)
-	staged, err := stageNativeExecutable(l.dir("runner"), l.RunnerPath, "kiln", data, digest, maxNativeExecutableBytes)
+	staged, identity, err := stageNativeExecutable(l.dir("runner"), l.RunnerPath, "kiln", data, digest, maxNativeExecutableBytes)
 	if err != nil {
-		return "", "", 0, err
+		return "", "", 0, nativeFileIdentity{}, err
 	}
-	return staged, digest, int64(len(data)), nil
+	return staged, digest, int64(len(data)), identity, nil
 }
 
 func readNativeHandle(f *os.File, max int64) ([]byte, error) {
@@ -552,46 +1003,104 @@ func readNativeHandle(f *os.File, max int64) ([]byte, error) {
 }
 
 func checkNativeStaticELF(data []byte) error {
-	ef, err := elf.NewFile(bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("not a valid ELF: %w", err)
+	if uint64(len(data)) < nativeELF64HeaderSize || !bytes.Equal(data[:4], []byte{0x7f, 'E', 'L', 'F'}) {
+		return errors.New("executable is not a complete ELF64 header")
 	}
-	defer ef.Close()
-	if ef.Class != elf.ELFCLASS64 || ef.Data != elf.ELFDATA2LSB || ef.Machine != elf.EM_X86_64 || (ef.Type != elf.ET_EXEC && ef.Type != elf.ET_DYN) {
-		return errors.New("executable is not Linux/amd64 ELF64 little-endian")
+	if data[4] != 2 || data[5] != 1 || data[6] != 1 {
+		return errors.New("ELF must be current-version little-endian ELF64")
 	}
-	if ef.OSABI != elf.ELFOSABI_NONE && ef.OSABI != elf.ELFOSABI_LINUX {
-		return errors.New("ELF OS ABI is not Linux-compatible")
+	if data[7] != 0 && data[7] != 3 {
+		return errors.New("ELF ABI must be System V or Linux")
 	}
-	loadExec := false
-	for _, p := range ef.Progs {
-		if p.Type == elf.PT_INTERP {
-			return errors.New("dynamic ELF interpreter is not allowed")
+	if binary.LittleEndian.Uint16(data[16:18]) != 2 || binary.LittleEndian.Uint16(data[18:20]) != 62 {
+		return errors.New("executable must be ELF64 ET_EXEC for EM_X86_64")
+	}
+	if binary.LittleEndian.Uint32(data[20:24]) != 1 || binary.LittleEndian.Uint16(data[52:54]) != uint16(nativeELF64HeaderSize) {
+		return errors.New("ELF header version or size is invalid")
+	}
+	phoff := binary.LittleEndian.Uint64(data[32:40])
+	phentsize := uint64(binary.LittleEndian.Uint16(data[54:56]))
+	phnum := uint64(binary.LittleEndian.Uint16(data[56:58]))
+	if phnum == 0 || phnum == 0xffff || phentsize != nativeELF64ProgramHeaderSize {
+		return errors.New("ELF requires a nonempty ordinary program-header table")
+	}
+	tableBytes := phnum * nativeELF64ProgramHeaderSize
+	if tableBytes/nativeELF64ProgramHeaderSize != phnum || tableBytes > maxNativeProgramTableBytes {
+		return errors.New("ELF program-header table exceeds 64 KiB")
+	}
+	fileSize := uint64(len(data))
+	if phoff < nativeELF64HeaderSize || phoff > fileSize || tableBytes > fileSize-phoff {
+		return errors.New("ELF program-header table is outside the staged bytes")
+	}
+	entry := binary.LittleEndian.Uint64(data[24:32])
+	type loadRange struct {
+		start, end, mapStart, mapEnd, fileStart, fileEnd uint64
+		flags                                            uint32
+	}
+	var loads []loadRange
+	entryIsExecutableFileBacked := false
+	for index := uint64(0); index < phnum; index++ {
+		off := phoff + index*nativeELF64ProgramHeaderSize
+		h := data[int(off):int(off+nativeELF64ProgramHeaderSize)]
+		kind := binary.LittleEndian.Uint32(h[0:4])
+		flags := binary.LittleEndian.Uint32(h[4:8])
+		pOffset := binary.LittleEndian.Uint64(h[8:16])
+		vaddr := binary.LittleEndian.Uint64(h[16:24])
+		fileBytes := binary.LittleEndian.Uint64(h[32:40])
+		memoryBytes := binary.LittleEndian.Uint64(h[40:48])
+		align := binary.LittleEndian.Uint64(h[48:56])
+		switch kind {
+		case 2:
+			return errors.New("PT_DYNAMIC is not allowed")
+		case 3:
+			return errors.New("PT_INTERP is not allowed")
+		case 1:
+			if fileBytes > memoryBytes {
+				return errors.New("PT_LOAD file size exceeds memory size")
+			}
+			if pOffset > fileSize || fileBytes > fileSize-pOffset {
+				return errors.New("PT_LOAD file range is outside staged bytes")
+			}
+			if vaddr > ^uint64(0)-memoryBytes {
+				return errors.New("PT_LOAD virtual range overflows")
+			}
+			if align > 1 {
+				if align&(align-1) != 0 || pOffset%align != vaddr%align {
+					return errors.New("PT_LOAD alignment is invalid")
+				}
+			}
+			end := vaddr + memoryBytes
+			if memoryBytes != 0 {
+				if end > ^uint64(0)-(nativeELFPageSize-1) {
+					return errors.New("PT_LOAD page-rounded range overflows")
+				}
+				mapStart := vaddr &^ (nativeELFPageSize - 1)
+				mapEnd := (end + nativeELFPageSize - 1) &^ (nativeELFPageSize - 1)
+				for _, previous := range loads {
+					if mapStart < previous.mapEnd && previous.mapStart < mapEnd {
+						return errors.New("PT_LOAD page mappings overlap ambiguously")
+					}
+				}
+				loads = append(loads, loadRange{start: vaddr, end: end, mapStart: mapStart, mapEnd: mapEnd, fileStart: pOffset, fileEnd: pOffset + fileBytes, flags: flags})
+			}
+			if flags&1 != 0 && entry >= vaddr && entry-vaddr < fileBytes {
+				entryIsExecutableFileBacked = true
+			}
 		}
-		if p.Type == elf.PT_LOAD && p.Flags&elf.PF_X != 0 {
-			loadExec = true
-		}
 	}
-	if !loadExec {
-		return errors.New("ELF has no executable load segment")
-	}
-	libs, err := ef.ImportedLibraries()
-	if err != nil {
-		return fmt.Errorf("inspect ELF dependencies: %w", err)
-	}
-	if len(libs) != 0 {
-		return errors.New("ELF has shared-library dependencies")
+	if len(loads) == 0 || !entryIsExecutableFileBacked {
+		return errors.New("ELF entry is not in an executable file-backed PT_LOAD")
 	}
 	return nil
 }
 
-func stageNativeExecutable(dir *os.File, dirPath, name string, data []byte, expected string, max int64) (string, error) {
+func stageNativeExecutable(dir *os.File, dirPath, name string, data []byte, expected string, max int64) (string, nativeFileIdentity, error) {
 	if int64(len(data)) > max {
-		return "", fmt.Errorf("executable exceeds %d bytes", max)
+		return "", nativeFileIdentity{}, fmt.Errorf("executable exceeds %d bytes", max)
 	}
 	fd, err := syscall.Openat(int(dir.Fd()), name, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o700)
 	if err != nil {
-		return "", err
+		return "", nativeFileIdentity{}, err
 	}
 	f := os.NewFile(uintptr(fd), name)
 	n, writeErr := f.Write(data)
@@ -606,36 +1115,48 @@ func stageNativeExecutable(dir *os.File, dirPath, name string, data []byte, expe
 	}
 	closeErr := f.Close()
 	if writeErr != nil {
-		return "", writeErr
+		return "", nativeFileIdentity{}, writeErr
 	}
 	if closeErr != nil {
-		return "", closeErr
+		return "", nativeFileIdentity{}, closeErr
 	}
 	rfd, err := syscall.Openat(int(dir.Fd()), name, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return "", err
+		return "", nativeFileIdentity{}, err
 	}
 	r := os.NewFile(uintptr(rfd), name)
 	readback, err := readNativeHandle(r, max)
+	identity, identityErr := nativeIdentityForFD(int(r.Fd()))
+	var stagedStat syscall.Stat_t
+	statErr := syscall.Fstat(int(r.Fd()), &stagedStat)
 	closeErr = r.Close()
 	if err != nil {
-		return "", err
+		return "", nativeFileIdentity{}, err
+	}
+	if identityErr != nil {
+		return "", nativeFileIdentity{}, identityErr
+	}
+	if statErr != nil {
+		return "", nativeFileIdentity{}, statErr
 	}
 	if closeErr != nil {
-		return "", closeErr
+		return "", nativeFileIdentity{}, closeErr
+	}
+	if stagedStat.Uid != uint32(os.Geteuid()) || stagedStat.Mode&0o7777 != 0o500 {
+		return "", nativeFileIdentity{}, errors.New("staged executable owner or mode changed")
 	}
 	if int64(len(readback)) != int64(len(data)) || nativeDigest(readback) != expected {
-		return "", errors.New("staged executable digest does not match source bytes")
+		return "", nativeFileIdentity{}, errors.New("staged executable digest does not match source bytes")
 	}
 	if err := checkNativeStaticELF(readback); err != nil {
-		return "", fmt.Errorf("staged executable profile: %w", err)
+		return "", nativeFileIdentity{}, fmt.Errorf("staged executable profile: %w", err)
 	}
 	full := filepath.Join(dirPath, name)
 	real, err := filepath.EvalSymlinks(full)
 	if err != nil || real != full {
-		return "", errors.New("staged executable path is not canonical")
+		return "", nativeFileIdentity{}, errors.New("staged executable path is not canonical")
 	}
-	return full, nil
+	return full, identity, nil
 }
 
 func stageNativeExecutables(l *nativeLayout, raw []string, plan NativePlan) (nativeStagedExecutables, error) {
@@ -650,11 +1171,11 @@ func stageNativeExecutables(l *nativeLayout, raw []string, plan NativePlan) (nat
 	if err != nil {
 		return nativeStagedExecutables{}, err
 	}
-	runnerPath, runnerHash, runnerSize, err := stageCurrentNativeExecutable(l)
+	runnerPath, runnerHash, runnerSize, runnerIdentity, err := stageCurrentNativeExecutable(l)
 	if err != nil {
 		return nativeStagedExecutables{}, err
 	}
-	out := nativeStagedExecutables{RunnerPath: runnerPath, RunnerSHA256: runnerHash, RunnerSize: runnerSize}
+	out := nativeStagedExecutables{RunnerPath: runnerPath, RunnerSHA256: runnerHash, RunnerSize: runnerSize, RunnerIdentity: runnerIdentity}
 	tools, total, err := stageNativePinnedTools(l, pins, runnerSize)
 	if err != nil {
 		return nativeStagedExecutables{}, err
@@ -683,14 +1204,82 @@ func stageNativePinnedTools(l *nativeLayout, pins []nativeToolPin, runnerSize in
 		if nativeDigest(data) != pin.SHA256 {
 			return nil, total, fmt.Errorf("tool %q digest mismatch", pin.Name)
 		}
-		file, err := stageNativeExecutable(l.dir("tools"), l.ToolsPath, pin.Name, data, pin.SHA256, limit)
+		file, identity, err := stageNativeExecutable(l.dir("tools"), l.ToolsPath, pin.Name, data, pin.SHA256, limit)
 		if err != nil {
 			return nil, total, fmt.Errorf("stage tool %q: %w", pin.Name, err)
 		}
 		total += int64(len(data))
-		tools = append(tools, nativeStagedTool{Name: pin.Name, SHA256: pin.SHA256, Path: file, Size: int64(len(data))})
+		tools = append(tools, nativeStagedTool{Name: pin.Name, SHA256: pin.SHA256, Path: file, Size: int64(len(data)), Identity: identity})
 	}
 	return tools, total, nil
+}
+
+// Verify checks that protected executable paths still name the exact staged
+// inode and bytes before any later path-based launch. It does not launch them.
+func (e nativeStagedExecutables) Verify(l *nativeLayout) error {
+	if l == nil {
+		return errors.New("private staging layout is unavailable")
+	}
+	if err := l.VerifyPathIdentities(); err != nil {
+		return err
+	}
+	if err := verifyNativeStagedExecutable(l.dir("runner"), l.RunnerPath, "kiln", e.RunnerPath, e.RunnerIdentity, e.RunnerSize, e.RunnerSHA256); err != nil {
+		return fmt.Errorf("runner: %w", err)
+	}
+	for _, tool := range e.Tools {
+		if err := verifyNativeStagedExecutable(l.dir("tools"), l.ToolsPath, tool.Name, tool.Path, tool.Identity, tool.Size, tool.SHA256); err != nil {
+			return fmt.Errorf("tool %q: %w", tool.Name, err)
+		}
+	}
+	return nil
+}
+
+func verifyNativeStagedExecutable(dir *os.File, dirPath, name, stagedPath string, expectedIdentity nativeFileIdentity, size int64, digest string) error {
+	if dir == nil || filepath.Join(dirPath, name) != stagedPath {
+		return errors.New("staged executable path does not match its private directory")
+	}
+	fd, err := syscall.Openat(int(dir.Fd()), name, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	identity, err := nativeIdentityForFD(fd)
+	if err != nil {
+		f.Close()
+		return err
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		f.Close()
+		return err
+	}
+	if st.Uid != uint32(os.Geteuid()) || st.Mode&0o7777 != 0o500 {
+		f.Close()
+		return errors.New("staged executable owner or mode changed")
+	}
+	if identity != expectedIdentity {
+		f.Close()
+		return errors.New("staged executable inode changed")
+	}
+	data, err := readNativeHandle(f, maxNativeExecutableBytes)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if int64(len(data)) != size || nativeDigest(data) != digest {
+		return errors.New("staged executable bytes or digest changed")
+	}
+	if err := checkNativeStaticELF(data); err != nil {
+		return fmt.Errorf("staged executable profile changed: %w", err)
+	}
+	canonical, err := filepath.EvalSymlinks(stagedPath)
+	if err != nil || canonical != stagedPath {
+		return errors.New("staged executable pathname is not canonical")
+	}
+	return nil
 }
 
 func nativeDigest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
@@ -845,7 +1434,7 @@ func (p *nativePreparedRun) Close() error {
 
 // prepareNativeRun completes admission, freezing, private staging, and phase
 // workspace construction. It never launches Kiln or a caller tool.
-func prepareNativeRun(root, pkg, home string, rawPins []string) (*nativePreparedRun, error) {
+func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativePreparedRun, retErr error) {
 	frozen, err := prepareFrozenNativePlan(root, pkg)
 	if err != nil {
 		return nil, err
@@ -854,7 +1443,31 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (*nativePrepared
 	failed := true
 	defer func() {
 		if failed {
-			_ = prepared.Close()
+			var cleanupErr error
+			if prepared.Build != nil {
+				cleanupErr = errors.Join(cleanupErr, prepared.Build.Close())
+				prepared.Build = nil
+			}
+			if prepared.Test != nil {
+				cleanupErr = errors.Join(cleanupErr, prepared.Test.Close())
+				prepared.Test = nil
+			}
+			if prepared.Layout != nil {
+				runID := prepared.Layout.RunID
+				if err := cleanupNativeLayout(prepared.Layout); err != nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("run %s cleanup failed: %w", runID, err))
+				}
+			}
+			if prepared.Frozen != nil {
+				cleanupErr = errors.Join(cleanupErr, prepared.Frozen.Close())
+				prepared.Frozen = nil
+			}
+			if closeErr := prepared.Close(); closeErr != nil {
+				cleanupErr = errors.Join(cleanupErr, closeErr)
+			}
+			if cleanupErr != nil {
+				retErr = errors.Join(retErr, cleanupErr)
+			}
 		}
 	}()
 	if err := validateNativeRunPlan(prepared.Plan); err != nil {
@@ -877,6 +1490,9 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (*nativePrepared
 	prepared.Executables, err = stageNativeExecutables(prepared.Layout, rawPins, prepared.Plan)
 	if err != nil {
 		return nil, err
+	}
+	if err := prepared.Executables.Verify(prepared.Layout); err != nil {
+		return nil, fmt.Errorf("verify staged executable paths: %w", err)
 	}
 	prepared.Build, prepared.Test, err = createNativePhaseWorkspaces(prepared.Layout, frozen)
 	if err != nil {
