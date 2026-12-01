@@ -1,4 +1,6 @@
-# PF-002: portfolio claims lint and the PF01 `.product` format
+### Added
+
+- **PF-002: portfolio claims lint and the PF01 `.product` format.**
 
 Adds `code/specs/PF01-product-data-format.md` (the `.product` JSON schema and
 the closed status, badge and line vocabularies of PF00) and
