@@ -105,7 +105,7 @@
     }
   },
   "scripts": {
-    "build": "node node_modules/typescript/bin/tsc -p . && node node_modules/esbuild/bin/esbuild src/extension.ts --bundle --outfile=out/bundle.js --external:vscode --format=cjs --platform=node",
+    "build": "node node_modules/typescript/bin/tsc -p . && npx esbuild src/extension.ts --bundle --outfile=out/bundle.js --external:vscode --format=cjs --platform=node",
     "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.mjs",
     "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.mjs"
   },
