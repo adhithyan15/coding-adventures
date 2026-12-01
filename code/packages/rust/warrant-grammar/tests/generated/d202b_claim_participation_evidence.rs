@@ -1117,13 +1117,16 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     (verdict, stats)
 }
 
-fn property_member(
+fn property_member<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     property_core(tag, tys, admit, evaluate, fault)
 }
 
@@ -1253,14 +1256,17 @@ pub fn fuzz_claim(
     (verdict, stats)
 }
 
-fn fuzz_claim_member(
+fn fuzz_claim_member<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
@@ -1675,13 +1681,40 @@ fn claim_selected_ops_bool_domain_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_selected_ops_bool_domain_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+impl V {
+    fn __warrant_d202_claim_after_adapter_selected_ops_bool_domain(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_selected_ops_bool_domain(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b = env[0].clone();
-    match V::Bool(V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && op_left(&[], &[V::Bytes(vec![0x22, 0x01]), V::Bytes(vec![0x22, 0x01])], fault).truthy()).truthy() && op_right(&[], &[V::Bytes(vec![0x22, 0x01]), V::Bytes(vec![0x22, 0x01])], fault).truthy()) {
+        let result = match V::Bool(V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && V::__warrant_d202_claim_after_adapter_selected_ops_bool_domain("left", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_left(&[], &[V::Bytes(vec![0x22, 0x01]), V::Bytes(vec![0x22, 0x01])], fault)).truthy()).truthy() && V::__warrant_d202_claim_after_adapter_selected_ops_bool_domain("right", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_right(&[], &[V::Bytes(vec![0x22, 0x01]), V::Bytes(vec![0x22, 0x01])], fault)).truthy()) {
         V::Bool(true) => CaseEvaluation::Satisfied,
         V::Bool(false) => CaseEvaluation::Refuted,
         _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_selected_ops_bool_domain_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_selected_ops_bool_domain(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -1689,31 +1722,31 @@ fn claim_selected_ops_bool_domain_holds(env: &[V], fault: Fault) -> bool {
     claim_selected_ops_bool_domain_exh_case(env, fault).positive()
 }
 
-fn exh_selected_ops_bool_domain_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    let (v, s, detection) = exhaustive_core(CLAIM_SELECTED_OPS_BOOL_DOMAIN_TYS, claim_selected_ops_bool_domain_admit, claim_selected_ops_bool_domain_exh_case, fault);
+fn exh_selected_ops_bool_domain_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SELECTED_OPS_BOOL_DOMAIN_TYS, claim_selected_ops_bool_domain_admit, |env, case_fault| V::__warrant_d202_claim_eval_selected_ops_bool_domain(env, case_fault, target_op), fault);
     (v, s, detection)
 }
 
 pub fn exh_selected_ops_bool_domain(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_selected_ops_bool_domain_member(fault);
+    let (v, s, _) = exh_selected_ops_bool_domain_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_selected_ops_bool_domain_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    property_member("claim/d202b_claim_participation/selected_ops_bool_domain", CLAIM_SELECTED_OPS_BOOL_DOMAIN_TYS, claim_selected_ops_bool_domain_admit, claim_selected_ops_bool_domain_exh_case, fault)
+fn prop_selected_ops_bool_domain_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/d202b_claim_participation/selected_ops_bool_domain", CLAIM_SELECTED_OPS_BOOL_DOMAIN_TYS, claim_selected_ops_bool_domain_admit, |env, case_fault| V::__warrant_d202_claim_eval_selected_ops_bool_domain(env, case_fault, target_op), fault)
 }
 
 pub fn prop_selected_ops_bool_domain(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_selected_ops_bool_domain_member(fault);
+    let (v, s, _) = prop_selected_ops_bool_domain_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_selected_ops_bool_domain_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
-    fuzz_claim_member("fuzz/d202b_claim_participation/selected_ops_bool_domain", CLAIM_SELECTED_OPS_BOOL_DOMAIN_TYS, claim_selected_ops_bool_domain_admit, claim_selected_ops_bool_domain_exh_case, fault, iterations)
+fn fuz_selected_ops_bool_domain_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/d202b_claim_participation/selected_ops_bool_domain", CLAIM_SELECTED_OPS_BOOL_DOMAIN_TYS, claim_selected_ops_bool_domain_admit, |env, case_fault| V::__warrant_d202_claim_eval_selected_ops_bool_domain(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_selected_ops_bool_domain(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_selected_ops_bool_domain_member(fault, iterations);
+    let (v, s, _) = fuz_selected_ops_bool_domain_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -1730,13 +1763,40 @@ fn claim_add_replacement_claim_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add_replacement_claim_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add_replacement_claim(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add_replacement_claim(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b = env[0].clone();
-    match V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && V::Bool(op_add(&[], &[V::Fixed(F::U8, 255i128), V::Fixed(F::U8, 1i128)], fault) == V::Fixed(F::U8, 0i128)).truthy()) {
+        let result = match V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && V::Bool(V::__warrant_d202_claim_after_adapter_add_replacement_claim("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[V::Fixed(F::U8, 255i128), V::Fixed(F::U8, 1i128)], fault)) == V::Fixed(F::U8, 0i128)).truthy()) {
         V::Bool(true) => CaseEvaluation::Satisfied,
         V::Bool(false) => CaseEvaluation::Refuted,
         _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_add_replacement_claim_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add_replacement_claim(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -1744,31 +1804,31 @@ fn claim_add_replacement_claim_holds(env: &[V], fault: Fault) -> bool {
     claim_add_replacement_claim_exh_case(env, fault).positive()
 }
 
-fn exh_add_replacement_claim_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    let (v, s, detection) = exhaustive_core(CLAIM_ADD_REPLACEMENT_CLAIM_TYS, claim_add_replacement_claim_admit, claim_add_replacement_claim_exh_case, fault);
+fn exh_add_replacement_claim_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD_REPLACEMENT_CLAIM_TYS, claim_add_replacement_claim_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_replacement_claim(env, case_fault, target_op), fault);
     (v, s, detection)
 }
 
 pub fn exh_add_replacement_claim(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_add_replacement_claim_member(fault);
+    let (v, s, _) = exh_add_replacement_claim_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_add_replacement_claim_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    property_member("claim/d202b_claim_participation/add_replacement_claim", CLAIM_ADD_REPLACEMENT_CLAIM_TYS, claim_add_replacement_claim_admit, claim_add_replacement_claim_exh_case, fault)
+fn prop_add_replacement_claim_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/d202b_claim_participation/add_replacement_claim", CLAIM_ADD_REPLACEMENT_CLAIM_TYS, claim_add_replacement_claim_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_replacement_claim(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add_replacement_claim(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_add_replacement_claim_member(fault);
+    let (v, s, _) = prop_add_replacement_claim_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_add_replacement_claim_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
-    fuzz_claim_member("fuzz/d202b_claim_participation/add_replacement_claim", CLAIM_ADD_REPLACEMENT_CLAIM_TYS, claim_add_replacement_claim_admit, claim_add_replacement_claim_exh_case, fault, iterations)
+fn fuz_add_replacement_claim_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/d202b_claim_participation/add_replacement_claim", CLAIM_ADD_REPLACEMENT_CLAIM_TYS, claim_add_replacement_claim_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_replacement_claim(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add_replacement_claim(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_add_replacement_claim_member(fault, iterations);
+    let (v, s, _) = fuz_add_replacement_claim_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -1785,13 +1845,40 @@ fn claim_cross_case_right_no_donor_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_cross_case_right_no_donor_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+impl V {
+    fn __warrant_d202_claim_after_adapter_cross_case_right_no_donor(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_cross_case_right_no_donor(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b = env[0].clone();
-    match (if b_b.clone().truthy() { V::Bool(op_left(&[], &[V::Bytes(vec![0x00, 0x00]), V::Bytes(vec![0x00, 0x00])], fault).truthy() && op_right(&[], &[V::Bytes(vec![0x00, 0x00]), V::Bytes(vec![0x00, 0x00])], fault).truthy()) } else { V::Bool(op_right(&[], &[V::Bytes(vec![0x11, 0x01]), V::Bytes(vec![0x11, 0x01])], fault) == op_right(&[], &[V::Bytes(vec![0x11, 0x01]), V::Bytes(vec![0x11, 0x01])], fault)) }) {
+        let result = match (if b_b.clone().truthy() { V::Bool(V::__warrant_d202_claim_after_adapter_cross_case_right_no_donor("left", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_left(&[], &[V::Bytes(vec![0x00, 0x00]), V::Bytes(vec![0x00, 0x00])], fault)).truthy() && V::__warrant_d202_claim_after_adapter_cross_case_right_no_donor("right", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_right(&[], &[V::Bytes(vec![0x00, 0x00]), V::Bytes(vec![0x00, 0x00])], fault)).truthy()) } else { V::Bool(V::__warrant_d202_claim_after_adapter_cross_case_right_no_donor("right", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_right(&[], &[V::Bytes(vec![0x11, 0x01]), V::Bytes(vec![0x11, 0x01])], fault)) == V::__warrant_d202_claim_after_adapter_cross_case_right_no_donor("right", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_right(&[], &[V::Bytes(vec![0x11, 0x01]), V::Bytes(vec![0x11, 0x01])], fault))) }) {
         V::Bool(true) => CaseEvaluation::Satisfied,
         V::Bool(false) => CaseEvaluation::Refuted,
         _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_cross_case_right_no_donor_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_cross_case_right_no_donor(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -1799,31 +1886,31 @@ fn claim_cross_case_right_no_donor_holds(env: &[V], fault: Fault) -> bool {
     claim_cross_case_right_no_donor_exh_case(env, fault).positive()
 }
 
-fn exh_cross_case_right_no_donor_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    let (v, s, detection) = exhaustive_core(CLAIM_CROSS_CASE_RIGHT_NO_DONOR_TYS, claim_cross_case_right_no_donor_admit, claim_cross_case_right_no_donor_exh_case, fault);
+fn exh_cross_case_right_no_donor_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_CROSS_CASE_RIGHT_NO_DONOR_TYS, claim_cross_case_right_no_donor_admit, |env, case_fault| V::__warrant_d202_claim_eval_cross_case_right_no_donor(env, case_fault, target_op), fault);
     (v, s, detection)
 }
 
 pub fn exh_cross_case_right_no_donor(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_cross_case_right_no_donor_member(fault);
+    let (v, s, _) = exh_cross_case_right_no_donor_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_cross_case_right_no_donor_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    property_member("claim/d202b_claim_participation/cross_case_right_no_donor", CLAIM_CROSS_CASE_RIGHT_NO_DONOR_TYS, claim_cross_case_right_no_donor_admit, claim_cross_case_right_no_donor_exh_case, fault)
+fn prop_cross_case_right_no_donor_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/d202b_claim_participation/cross_case_right_no_donor", CLAIM_CROSS_CASE_RIGHT_NO_DONOR_TYS, claim_cross_case_right_no_donor_admit, |env, case_fault| V::__warrant_d202_claim_eval_cross_case_right_no_donor(env, case_fault, target_op), fault)
 }
 
 pub fn prop_cross_case_right_no_donor(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_cross_case_right_no_donor_member(fault);
+    let (v, s, _) = prop_cross_case_right_no_donor_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_cross_case_right_no_donor_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
-    fuzz_claim_member("fuzz/d202b_claim_participation/cross_case_right_no_donor", CLAIM_CROSS_CASE_RIGHT_NO_DONOR_TYS, claim_cross_case_right_no_donor_admit, claim_cross_case_right_no_donor_exh_case, fault, iterations)
+fn fuz_cross_case_right_no_donor_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/d202b_claim_participation/cross_case_right_no_donor", CLAIM_CROSS_CASE_RIGHT_NO_DONOR_TYS, claim_cross_case_right_no_donor_admit, |env, case_fault| V::__warrant_d202_claim_eval_cross_case_right_no_donor(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_cross_case_right_no_donor(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_cross_case_right_no_donor_member(fault, iterations);
+    let (v, s, _) = fuz_cross_case_right_no_donor_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -1840,13 +1927,40 @@ fn claim_later_right_detector_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_later_right_detector_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+impl V {
+    fn __warrant_d202_claim_after_adapter_later_right_detector(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_later_right_detector(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b = env[0].clone();
-    match V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && V::Bool(!op_right(&[], &[V::Bytes(vec![0x40, 0x00]), V::Bytes(vec![0x40, 0x01])], fault).truthy()).truthy()) {
+        let result = match V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && V::Bool(!V::__warrant_d202_claim_after_adapter_later_right_detector("right", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_right(&[], &[V::Bytes(vec![0x40, 0x00]), V::Bytes(vec![0x40, 0x01])], fault)).truthy()).truthy()) {
         V::Bool(true) => CaseEvaluation::Satisfied,
         V::Bool(false) => CaseEvaluation::Refuted,
         _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_later_right_detector_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_later_right_detector(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -1854,31 +1968,31 @@ fn claim_later_right_detector_holds(env: &[V], fault: Fault) -> bool {
     claim_later_right_detector_exh_case(env, fault).positive()
 }
 
-fn exh_later_right_detector_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    let (v, s, detection) = exhaustive_core(CLAIM_LATER_RIGHT_DETECTOR_TYS, claim_later_right_detector_admit, claim_later_right_detector_exh_case, fault);
+fn exh_later_right_detector_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_LATER_RIGHT_DETECTOR_TYS, claim_later_right_detector_admit, |env, case_fault| V::__warrant_d202_claim_eval_later_right_detector(env, case_fault, target_op), fault);
     (v, s, detection)
 }
 
 pub fn exh_later_right_detector(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_later_right_detector_member(fault);
+    let (v, s, _) = exh_later_right_detector_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_later_right_detector_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    property_member("claim/d202b_claim_participation/later_right_detector", CLAIM_LATER_RIGHT_DETECTOR_TYS, claim_later_right_detector_admit, claim_later_right_detector_exh_case, fault)
+fn prop_later_right_detector_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/d202b_claim_participation/later_right_detector", CLAIM_LATER_RIGHT_DETECTOR_TYS, claim_later_right_detector_admit, |env, case_fault| V::__warrant_d202_claim_eval_later_right_detector(env, case_fault, target_op), fault)
 }
 
 pub fn prop_later_right_detector(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_later_right_detector_member(fault);
+    let (v, s, _) = prop_later_right_detector_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_later_right_detector_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
-    fuzz_claim_member("fuzz/d202b_claim_participation/later_right_detector", CLAIM_LATER_RIGHT_DETECTOR_TYS, claim_later_right_detector_admit, claim_later_right_detector_exh_case, fault, iterations)
+fn fuz_later_right_detector_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/d202b_claim_participation/later_right_detector", CLAIM_LATER_RIGHT_DETECTOR_TYS, claim_later_right_detector_admit, |env, case_fault| V::__warrant_d202_claim_eval_later_right_detector(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_later_right_detector(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_later_right_detector_member(fault, iterations);
+    let (v, s, _) = fuz_later_right_detector_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -1895,13 +2009,40 @@ fn claim_later_left_detector_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_later_left_detector_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+impl V {
+    fn __warrant_d202_claim_after_adapter_later_left_detector(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_later_left_detector(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b = env[0].clone();
-    match V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && V::Bool(!op_left(&[], &[V::Bytes(vec![0x30, 0x00]), V::Bytes(vec![0x30, 0x01])], fault).truthy()).truthy()) {
+        let result = match V::Bool(V::Bool(b_b.clone() == b_b.clone()).truthy() && V::Bool(!V::__warrant_d202_claim_after_adapter_later_left_detector("left", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_left(&[], &[V::Bytes(vec![0x30, 0x00]), V::Bytes(vec![0x30, 0x01])], fault)).truthy()).truthy()) {
         V::Bool(true) => CaseEvaluation::Satisfied,
         V::Bool(false) => CaseEvaluation::Refuted,
         _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_later_left_detector_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_later_left_detector(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -1909,31 +2050,31 @@ fn claim_later_left_detector_holds(env: &[V], fault: Fault) -> bool {
     claim_later_left_detector_exh_case(env, fault).positive()
 }
 
-fn exh_later_left_detector_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    let (v, s, detection) = exhaustive_core(CLAIM_LATER_LEFT_DETECTOR_TYS, claim_later_left_detector_admit, claim_later_left_detector_exh_case, fault);
+fn exh_later_left_detector_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_LATER_LEFT_DETECTOR_TYS, claim_later_left_detector_admit, |env, case_fault| V::__warrant_d202_claim_eval_later_left_detector(env, case_fault, target_op), fault);
     (v, s, detection)
 }
 
 pub fn exh_later_left_detector(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_later_left_detector_member(fault);
+    let (v, s, _) = exh_later_left_detector_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_later_left_detector_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
-    property_member("claim/d202b_claim_participation/later_left_detector", CLAIM_LATER_LEFT_DETECTOR_TYS, claim_later_left_detector_admit, claim_later_left_detector_exh_case, fault)
+fn prop_later_left_detector_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/d202b_claim_participation/later_left_detector", CLAIM_LATER_LEFT_DETECTOR_TYS, claim_later_left_detector_admit, |env, case_fault| V::__warrant_d202_claim_eval_later_left_detector(env, case_fault, target_op), fault)
 }
 
 pub fn prop_later_left_detector(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_later_left_detector_member(fault);
+    let (v, s, _) = prop_later_left_detector_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_later_left_detector_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
-    fuzz_claim_member("fuzz/d202b_claim_participation/later_left_detector", CLAIM_LATER_LEFT_DETECTOR_TYS, claim_later_left_detector_admit, claim_later_left_detector_exh_case, fault, iterations)
+fn fuz_later_left_detector_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/d202b_claim_participation/later_left_detector", CLAIM_LATER_LEFT_DETECTOR_TYS, claim_later_left_detector_admit, |env, case_fault| V::__warrant_d202_claim_eval_later_left_detector(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_later_left_detector(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_later_left_detector_member(fault, iterations);
+    let (v, s, _) = fuz_later_left_detector_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2028,64 +2169,64 @@ fn neg_ex_replacement_without_native(target_op: &'static str, fault: Fault) -> :
     }
 }
 
-fn neg_exh_selected_ops_bool_domain(fault: Fault) -> MemberDetection {
-    exh_selected_ops_bool_domain_member(fault).2
+fn neg_exh_selected_ops_bool_domain(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_selected_ops_bool_domain_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_selected_ops_bool_domain(fault: Fault) -> MemberDetection {
-    prop_selected_ops_bool_domain_member(fault).2
+fn neg_prop_selected_ops_bool_domain(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_selected_ops_bool_domain_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_selected_ops_bool_domain(fault: Fault) -> MemberDetection {
-    fuz_selected_ops_bool_domain_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_selected_ops_bool_domain(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_selected_ops_bool_domain_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add_replacement_claim(fault: Fault) -> MemberDetection {
-    exh_add_replacement_claim_member(fault).2
+fn neg_exh_add_replacement_claim(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add_replacement_claim_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add_replacement_claim(fault: Fault) -> MemberDetection {
-    prop_add_replacement_claim_member(fault).2
+fn neg_prop_add_replacement_claim(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add_replacement_claim_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add_replacement_claim(fault: Fault) -> MemberDetection {
-    fuz_add_replacement_claim_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_add_replacement_claim(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add_replacement_claim_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_cross_case_right_no_donor(fault: Fault) -> MemberDetection {
-    exh_cross_case_right_no_donor_member(fault).2
+fn neg_exh_cross_case_right_no_donor(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_cross_case_right_no_donor_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_cross_case_right_no_donor(fault: Fault) -> MemberDetection {
-    prop_cross_case_right_no_donor_member(fault).2
+fn neg_prop_cross_case_right_no_donor(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_cross_case_right_no_donor_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_cross_case_right_no_donor(fault: Fault) -> MemberDetection {
-    fuz_cross_case_right_no_donor_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_cross_case_right_no_donor(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_cross_case_right_no_donor_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_later_right_detector(fault: Fault) -> MemberDetection {
-    exh_later_right_detector_member(fault).2
+fn neg_exh_later_right_detector(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_later_right_detector_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_later_right_detector(fault: Fault) -> MemberDetection {
-    prop_later_right_detector_member(fault).2
+fn neg_prop_later_right_detector(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_later_right_detector_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_later_right_detector(fault: Fault) -> MemberDetection {
-    fuz_later_right_detector_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_later_right_detector(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_later_right_detector_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_later_left_detector(fault: Fault) -> MemberDetection {
-    exh_later_left_detector_member(fault).2
+fn neg_exh_later_left_detector(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_later_left_detector_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_later_left_detector(fault: Fault) -> MemberDetection {
-    prop_later_left_detector_member(fault).2
+fn neg_prop_later_left_detector(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_later_left_detector_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_later_left_detector(fault: Fault) -> MemberDetection {
-    fuz_later_left_detector_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_later_left_detector(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_later_left_detector_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2171,18 +2312,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/exhaustive/add/saturate-add", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 1] = [("add_replacement_claim", neg_exh_add_replacement_claim)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("add_replacement_claim", neg_exh_add_replacement_claim)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "property".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/property/add/saturate-add", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 1] = [("add_replacement_claim", neg_prop_add_replacement_claim)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("add_replacement_claim", neg_prop_add_replacement_claim)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "fuzz".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/fuzz/add/saturate-add", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 1] = [("add_replacement_claim", neg_fuz_add_replacement_claim)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("add_replacement_claim", neg_fuz_add_replacement_claim)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "example".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/example/left/invert", "negctl", "left", "") }, || {
@@ -2196,33 +2337,33 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/exhaustive/left/invert", "negctl", "left", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_left_detector", neg_exh_later_left_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_left_detector", neg_exh_later_left_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("left", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/exhaustive/left/ignore-last-byte", "negctl", "left", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_left_detector", neg_exh_later_left_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_left_detector", neg_exh_later_left_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("left", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "property".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/property/left/invert", "negctl", "left", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_left_detector", neg_prop_later_left_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_left_detector", neg_prop_later_left_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("left", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "property".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/property/left/ignore-last-byte", "negctl", "left", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_left_detector", neg_prop_later_left_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_left_detector", neg_prop_later_left_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("left", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "fuzz".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/fuzz/left/invert", "negctl", "left", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_left_detector", neg_fuz_later_left_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_left_detector", neg_fuz_later_left_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("left", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/fuzz/left/ignore-last-byte", "negctl", "left", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_left_detector", neg_fuz_later_left_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_left_detector", neg_fuz_later_left_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("left", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "example".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/example/right/invert", "negctl", "right", "") }, || {
@@ -2236,33 +2377,33 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/exhaustive/right/invert", "negctl", "right", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_right_detector", neg_exh_later_right_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_right_detector", neg_exh_later_right_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("right", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/exhaustive/right/ignore-last-byte", "negctl", "right", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_right_detector", neg_exh_later_right_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_exh_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_exh_cross_case_right_no_donor), ("later_right_detector", neg_exh_later_right_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("right", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "property".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/property/right/invert", "negctl", "right", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_right_detector", neg_prop_later_right_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_right_detector", neg_prop_later_right_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("right", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "property".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/property/right/ignore-last-byte", "negctl", "right", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_right_detector", neg_prop_later_right_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_prop_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_prop_cross_case_right_no_donor), ("later_right_detector", neg_prop_later_right_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("right", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "fuzz".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/fuzz/right/invert", "negctl", "right", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_right_detector", neg_fuz_later_right_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_right_detector", neg_fuz_later_right_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("right", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/d202b_claim_participation/negctl/fuzz/right/ignore-last-byte", "negctl", "right", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_right_detector", neg_fuz_later_right_detector)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("selected_ops_bool_domain", neg_fuz_selected_ops_bool_domain), ("cross_case_right_no_donor", neg_fuz_cross_case_right_no_donor), ("later_right_detector", neg_fuz_later_right_detector)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("right", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     suite
