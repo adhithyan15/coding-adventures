@@ -1,6 +1,6 @@
 # run-tests.ps1 -- Windows counterpart of the Unix BUILD for lua/tcp_client.
 #
-# Unix recipe:  luarocks install luasocket --local && cd tests && busted ...
+# Unix recipe:  luarocks install luasocket --local && luac -p ... && cd tests && lua test_tcp_client.lua
 #
 # luasocket is a C module, so luarocks compiles it with the MSVC toolchain the CI
 # job puts on PATH.  The first Windows run showed the trap this script avoids:
@@ -59,21 +59,26 @@ try {
     }
     if (-not (Get-Command cl -ErrorAction SilentlyContinue)) { throw 'cl.exe is not on PATH.' }
     if (-not (Get-Command luarocks -ErrorAction SilentlyContinue)) { throw 'luarocks was not found on PATH.' }
-    if (-not (Get-Command busted -ErrorAction SilentlyContinue)) { throw 'busted was not found on PATH.' }
+    if (-not (Get-Command lua -ErrorAction SilentlyContinue)) { throw 'lua was not found on PATH.' }
+    if (-not (Get-Command luac -ErrorAction SilentlyContinue)) { throw 'luac was not found on PATH.' }
 
-    # ---- 2. Install luasocket into the tree busted lives in -----------------------
+    # ---- 2. Install luasocket into the tree lua lives in -------------------------
     # No --local: the user tree would need extra LUA_PATH/LUA_CPATH entries.
     Write-Host '==> luarocks install luasocket'
     $rc = Invoke-Native { & luarocks install luasocket }
     if ($rc -ne 0) { Write-Host "==> luarocks install FAILED with exit code $rc"; exit $rc }
 
-    # ---- 3. Same busted command as the Unix BUILD -------------------------------
+    # ---- 3. Syntax-check and run the test_bootstrap TAP suite --------------------
+    Write-Host '==> luac -p'
+    $rc = Invoke-Native { & luac -p src\coding_adventures\tcp_client\init.lua tests\test_tcp_client.lua }
+    if ($rc -ne 0) { Write-Host "==> luac FAILED with exit code $rc"; exit $rc }
+
     Set-Location -LiteralPath (Join-Path $packageDir 'tests')
-    $env:LUA_PATH = '../src/?.lua;../src/?/init.lua;;'
-    Write-Host '==> busted'
-    $rc = Invoke-Native { & busted . --verbose --pattern=test_ }
-    if ($rc -ne 0) { Write-Host "==> busted FAILED with exit code $rc"; exit $rc }
-    Write-Host '==> busted passed'
+    $env:LUA_PATH = '../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;'
+    Write-Host '==> lua test_tcp_client.lua'
+    $rc = Invoke-Native { & lua test_tcp_client.lua }
+    if ($rc -ne 0) { Write-Host "==> lua test_tcp_client.lua FAILED with exit code $rc"; exit $rc }
+    Write-Host '==> tcp_client tests passed'
     exit 0
 }
 catch {
