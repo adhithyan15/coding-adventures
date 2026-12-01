@@ -482,7 +482,9 @@ console.log(prose, nested);
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx (PAR-W15-C DAW01-DAW06 standalone
         # packages with pinned lockfiles and isolated dist output).
-        self.assertEqual(summary.total_projects, 531)
+        # +1: loss-functions added a standalone TypeScript `build` script when
+        # migrating off Jest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.total_projects, 532)
         self.assertEqual(summary.shared_projects, 307)
         self.assertEqual(summary.inherited_root_dir, 138)
         self.assertEqual(summary.inherited_out_dir, 141)
@@ -525,8 +527,9 @@ console.log(prose, nested);
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx are isolated standalone emitters
         # (PAR-W15-C).
-        self.assertEqual(summary.standalone_emit_projects, 190)
-        self.assertEqual(summary.isolated_standalone_projects, 190)
+        # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
+        self.assertEqual(summary.standalone_emit_projects, 191)
+        self.assertEqual(summary.isolated_standalone_projects, 191)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node

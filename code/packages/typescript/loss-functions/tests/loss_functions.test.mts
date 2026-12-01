@@ -1,4 +1,14 @@
-import { mse, mae, bce, cce, mseDerivative, maeDerivative, bceDerivative, cceDerivative } from "../src/loss_functions";
+import { describe, test, expect } from "@coding-adventures/test-bootstrap";
+import {
+  mse,
+  mae,
+  bce,
+  cce,
+  mseDerivative,
+  maeDerivative,
+  bceDerivative,
+  cceDerivative,
+} from "../src/loss_functions.js";
 
 describe("Loss Functions", () => {
   const yTrue = [1.0, 0.0];
@@ -9,11 +19,11 @@ describe("Loss Functions", () => {
   }
 
   test("MSE calculates correctly", () => {
-    expect(almostEqual(mse(yTrue, yPred), 0.010)).toBe(true);
+    expect(almostEqual(mse(yTrue, yPred), 0.01)).toBe(true);
   });
 
   test("MAE calculates correctly", () => {
-    expect(almostEqual(mae(yTrue, yPred), 0.100)).toBe(true);
+    expect(almostEqual(mae(yTrue, yPred), 0.1)).toBe(true);
   });
 
   test("BCE calculates correctly", () => {
@@ -29,6 +39,10 @@ describe("Loss Functions", () => {
     expect(() => mae([1.0], yPred)).toThrow();
     expect(() => bce([1.0], yPred)).toThrow();
     expect(() => cce([1.0], yPred)).toThrow();
+    expect(() => mseDerivative([1.0], yPred)).toThrow();
+    expect(() => maeDerivative([1.0], yPred)).toThrow();
+    expect(() => bceDerivative([1.0], yPred)).toThrow();
+    expect(() => cceDerivative([1.0], yPred)).toThrow();
   });
 
   test("Errors on empty arrays", () => {
@@ -36,6 +50,10 @@ describe("Loss Functions", () => {
     expect(() => mae([], [])).toThrow();
     expect(() => bce([], [])).toThrow();
     expect(() => cce([], [])).toThrow();
+    expect(() => mseDerivative([], [])).toThrow();
+    expect(() => maeDerivative([], [])).toThrow();
+    expect(() => bceDerivative([], [])).toThrow();
+    expect(() => cceDerivative([], [])).toThrow();
   });
 
   test("Identical slices return 0 for MAE and MSE", () => {
@@ -52,8 +70,8 @@ describe("Loss Functions", () => {
 
   test("MAE Derivative calculates correctly", () => {
     const res = maeDerivative([1.0, 0.0, 0.5], [0.8, 0.2, 0.5]);
-    expect(almostEqual(res[0], -1.0/3.0)).toBe(true);
-    expect(almostEqual(res[1], 1.0/3.0)).toBe(true);
+    expect(almostEqual(res[0], -1.0 / 3.0)).toBe(true);
+    expect(almostEqual(res[1], 1.0 / 3.0)).toBe(true);
     expect(almostEqual(res[2], 0.0)).toBe(true);
   });
 
@@ -67,5 +85,12 @@ describe("Loss Functions", () => {
     const res = cceDerivative([1.0, 0.0], [0.8, 0.2]);
     expect(almostEqual(res[0], -0.625)).toBe(true);
     expect(almostEqual(res[1], 0.0)).toBe(true);
+  });
+
+  test("BCE and CCE clamp extreme probabilities safely", () => {
+    expect(Number.isFinite(bce([1.0, 0.0], [0.0, 1.0]))).toBe(true);
+    expect(Number.isFinite(cce([1.0, 0.0], [0.0, 1.0]))).toBe(true);
+    expect(Number.isFinite(bceDerivative([1.0, 0.0], [0.0, 1.0])[0])).toBe(true);
+    expect(Number.isFinite(cceDerivative([1.0, 0.0], [0.0, 1.0])[0])).toBe(true);
   });
 });

@@ -1,10 +1,11 @@
+import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
 import {
   Matrix,
   getMatrixBackend,
   resetMatrixBackend,
   setMatrixBackend,
   type MatrixBackend,
-} from "../src/matrix";
+} from "../src/matrix.js";
 
 // ─── Original Base Tests ─────────────────────────────────────────────
 
