@@ -226,12 +226,13 @@ adapter (the crate is never modified):
 | `swap-choice` | `select_bytes` | `choice` negated |
 | `missing-error` | `select_bytes` | length mismatch returns `Ok(a)` instead of an error |
 
-Negative controls are per (suite kind, operation, fault): the test passes iff
-at least one suite of that kind for that operation, run with the fault, *fails*
-with a registered failure id (`property-counterexample`, `fuzz-crash`,
-`not-deep-equal`), and the manifest records which claims caught it
-(`caught_by`). A fault that no claim catches fails the control. The same
-faults are selectable from the command line for BUILD-level checking:
+Negative controls are per (suite kind, operation, fault). Their ordinary
+failure ids include `property-counterexample`, `fuzz-crash`, and
+`not-deep-equal`; those ids describe the public result vocabulary, not by
+themselves a caught fault. A negative control passes only when §6.1's internal
+attribution rule admits at least one detector and the manifest records which
+claims caught it (`caught_by`). A fault that no claim catches fails the
+control. The same faults are selectable from the command line for BUILD-level checking:
 `WARRANT_EVIDENCE_FAULT=<fault> cargo test … --test warrant_evidence` must print
 `not ok` lines (and exit non-zero) for the affected suites. The BUILD files run
 every fault in that mode.
@@ -270,10 +271,15 @@ ordinary `Verdict` or failure id. The private member classification is:
 * **Detected** only when an admitted evaluation of that member refutes the
   checked claim predicate or establishes a contractual monitored inequality
   under the selected fault. The false result and its semantic origin MUST come
-  from the same evaluation; a detector name MUST NOT combine observations from
-  different cases, invocations, operations, suite kinds, or fault reruns.
-* **NoDetection** when the member has no qualifying refutation, including an
-  ordinary pass, a valid false antecedent, or an unreachable-by-type skip.
+  from the same evaluation; a detector name MUST NOT borrow or combine
+  observations from different cases, invocations, suite kinds, or fault
+  reruns, or use another operation/member's observation as a donor. This does
+  not forbid one checked relational assertion from evaluating multiple bound
+  operations as operands of that same assertion; their values are usable only
+  as part of that one admitted evaluation.
+* **NoDetection** when the member completes normally without a qualifying
+  refutation, including an ordinary pass, a valid false antecedent, or an
+  unreachable-by-type skip.
 * **Inconclusive** when the member fails without a qualifying semantic
   refutation, including zero admission, generation exhaustion, malformed or
   mismatched corpus/table data, unavailable observations, evaluator or fuzz
@@ -301,6 +307,15 @@ bookkeeping: public positive/faulted results, failure vocabulary, TAP,
 manifest schema, campaign limits, shrink policy, and test-bootstrap behavior
 remain unchanged. This rule does not claim universal counterfactual causation,
 native invocation counts, or compiled proof.
+
+For property shrinking and fuzz crash minimization, the original admitted
+candidate's origin MUST be captured before optional shrink/probe callbacks.
+A minimization-only callback cannot create or replace the original member's
+semantic witness; preserve the existing public fallback, calls, counters,
+first-crash selection, and seed triage. For a needy WX-F driver fault, the
+existing requirement of at least two drives of the target operation MUST be
+established in the same qualifying case and member as the detected semantic
+refutation; a suite-level maximum across a member search cannot be donated.
 
 The D202a producer regression must run the actual unfiltered generated
 `run_main` entrypoint and writer against the exact compiled subject bytes in a
