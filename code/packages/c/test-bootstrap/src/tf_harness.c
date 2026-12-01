@@ -21,6 +21,7 @@ tf_options_t tf_options_default(void)
     tf_options_t opts;
     opts.seed = 0;
     opts.sabotage = false;
+    opts.lane = NULL;
     return opts;
 }
 
@@ -349,6 +350,13 @@ void tf_suite_init(tf_suite_t *suite)
     memset(suite, 0, sizeof *suite);
 }
 
+void tf_suite_set_lane(tf_suite_t *suite, const char *lane)
+{
+    if (suite != NULL) {
+        suite->lane = lane;
+    }
+}
+
 void tf_suite_free(tf_suite_t *suite)
 {
     size_t i;
@@ -517,8 +525,16 @@ int tf_suite_run(const tf_suite_t *suite, const tf_options_t *options, const tf_
     }
     sum.total = suite->test_count;
 
-    (void)snprintf(header, sizeof header, "TAP version 14\n# tf-lane: %s\n# tf-seed: %llu\n", TF_LANE,
-                   (unsigned long long)opts.seed);
+    {
+        const char *lane = TF_LANE;
+        if (opts.lane != NULL && opts.lane[0] != '\0') {
+            lane = opts.lane;
+        } else if (suite->lane != NULL && suite->lane[0] != '\0') {
+            lane = suite->lane;
+        }
+        (void)snprintf(header, sizeof header, "TAP version 14\n# tf-lane: %s\n# tf-seed: %llu\n", lane,
+                       (unsigned long long)opts.seed);
+    }
     if (sink_write_cstr(out, header) != 0) {
         sum.exit_code = 1;
         goto done;
