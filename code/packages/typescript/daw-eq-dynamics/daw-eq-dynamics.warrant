@@ -1,0 +1,253 @@
+-- DAW05 -- Studio 8-Band Parametric EQ, Compressor, Lookahead Limiter, Noise Gate, and LUFS Meter.
+--
+-- Warrant specification for rust/daw-eq-dynamics (VER04c / DAW05).
+-- Compatible with both test-bootstrap parseWarrant(...) and warrant-grammar.
+-- Covers bounded resource limits (CWE-400), finite/Nyquist/gain input validation
+-- (CWE-20), zero-division / overflow prevention (CWE-190 / CWE-369),
+-- iterative execution (CWE-674), and safe narrowing (CWE-681).
+
+warrant daw_eq_dynamics
+  error EqDynamicsError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | UNSTABLE_FILTER | SHAPE_MISMATCH
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 1 and rate_hz <= 384000
+  model valid_loudness_rate(rate_hz: Int) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_channels(channels: Int) -> Bool = channels >= 1 and channels <= 16
+  model valid_eq_bands(bands: Int) -> Bool = bands >= 0 and bands <= 8
+  model valid_eq_gain_cdb(gain_cdb: Int) -> Bool = gain_cdb >= 0 - 3600 and gain_cdb <= 3600
+  model valid_knee_cdb(knee_cdb: Int) -> Bool = knee_cdb >= 0 and knee_cdb <= 4800
+  model valid_ratio_centi(ratio_centi: Int) -> Bool = ratio_centi >= 100 and ratio_centi <= 10000
+  model valid_lookahead_us(lookahead_us: Int) -> Bool = lookahead_us >= 0 and lookahead_us <= 50000
+  model valid_frames(frames: Int) -> Bool = frames >= 0 and frames <= 65536
+  model clamp_eq_gain_model(g: Int) -> Int = if g > 3600 then 3600 else (if g < 0 - 3600 then 0 - 3600 else g)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, EqDynamicsError>
+  op validate_loudness_rate(rate_hz: Int) -> Result<Int, EqDynamicsError>
+  op validate_channels(channels: Int) -> Result<Int, EqDynamicsError>
+  op validate_eq_band_count(bands: Int) -> Result<Int, EqDynamicsError>
+  op validate_eq_freq_hz(freq_hz: Int, rate_hz: Int) -> Result<Int, EqDynamicsError>
+  op validate_eq_gain_cdb(gain_cdb: Int) -> Result<Int, EqDynamicsError>
+  op validate_q_milli(q_milli: Int) -> Result<Int, EqDynamicsError>
+  op validate_ratio_centi(ratio_centi: Int) -> Result<Int, EqDynamicsError>
+  op validate_knee_cdb(knee_cdb: Int) -> Result<Int, EqDynamicsError>
+  op validate_lookahead_us(lookahead_us: Int) -> Result<Int, EqDynamicsError>
+  op validate_block_frames(frames: Int) -> Result<Int, EqDynamicsError>
+  op clamp_eq_gain_cdb(gain_cdb: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_loudness_rate:
+    rate_hz public
+  labels validate_channels:
+    channels public
+  labels validate_eq_band_count:
+    bands public
+  labels validate_eq_freq_hz:
+    freq_hz public
+    rate_hz public
+  labels validate_eq_gain_cdb:
+    gain_cdb public
+  labels validate_q_milli:
+    q_milli public
+  labels validate_ratio_centi:
+    ratio_centi public
+  labels validate_knee_cdb:
+    knee_cdb public
+  labels validate_lookahead_us:
+    lookahead_us public
+  labels validate_block_frames:
+    frames public
+  labels clamp_eq_gain_cdb:
+    gain_cdb public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with EqDynamicsError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_loudness_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with EqDynamicsError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_channels.channels:
+    hostile
+    rejects channels > 16 with EqDynamicsError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_eq_band_count.bands:
+    hostile
+    rejects bands > 8 with EqDynamicsError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_eq_freq_hz.freq_hz:
+    hostile
+    ensures no_panic, terminates
+  input validate_eq_freq_hz.rate_hz:
+    hostile
+    rejects rate_hz == 0 with EqDynamicsError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_eq_gain_cdb.gain_cdb:
+    hostile
+    rejects gain_cdb > 3600 or gain_cdb < 0 - 3600 with EqDynamicsError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_q_milli.q_milli:
+    hostile
+    rejects q_milli == 0 with EqDynamicsError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_ratio_centi.ratio_centi:
+    hostile
+    rejects ratio_centi == 0 with EqDynamicsError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_knee_cdb.knee_cdb:
+    hostile
+    rejects knee_cdb < 0 or knee_cdb > 4800 with EqDynamicsError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_lookahead_us.lookahead_us:
+    hostile
+    rejects lookahead_us < 0 or lookahead_us > 50000 with EqDynamicsError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_block_frames.frames:
+    hostile
+    rejects frames > 65536 with EqDynamicsError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input clamp_eq_gain_cdb.gain_cdb:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_loudness_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_channels:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_eq_band_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_eq_freq_hz:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_eq_gain_cdb:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_q_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_ratio_centi:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_knee_cdb:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_lookahead_us:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_eq_gain_cdb:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(EqDynamicsError.ZERO_DIVISION)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(EqDynamicsError.OUT_OF_RANGE)
+  example loudness_rate_48000_ok:
+    validate_loudness_rate(48000) == Ok(48000)
+  example loudness_rate_below_min_rejected:
+    validate_loudness_rate(4000) == Err(EqDynamicsError.OUT_OF_RANGE)
+  example channels_2_ok:
+    validate_channels(2) == Ok(2)
+  example channels_zero_rejected:
+    validate_channels(0) == Err(EqDynamicsError.ZERO_DIMENSION)
+  example channels_17_rejected:
+    validate_channels(17) == Err(EqDynamicsError.LIMIT_EXCEEDED)
+  example eq_bands_8_ok:
+    validate_eq_band_count(8) == Ok(8)
+  example eq_bands_9_rejected:
+    validate_eq_band_count(9) == Err(EqDynamicsError.LIMIT_EXCEEDED)
+  example eq_freq_1000_at_48k_ok:
+    validate_eq_freq_hz(1000, 48000) == Ok(1000)
+  example eq_freq_nyquist_rejected:
+    validate_eq_freq_hz(24000, 48000) == Err(EqDynamicsError.OUT_OF_RANGE)
+  example eq_gain_plus_12db_ok:
+    validate_eq_gain_cdb(1200) == Ok(1200)
+  example eq_gain_over_36db_rejected:
+    validate_eq_gain_cdb(3601) == Err(EqDynamicsError.OUT_OF_RANGE)
+  example q_zero_rejected:
+    validate_q_milli(0) == Err(EqDynamicsError.ZERO_DIVISION)
+  example q_707_ok:
+    validate_q_milli(707) == Ok(707)
+  example ratio_zero_rejected:
+    validate_ratio_centi(0) == Err(EqDynamicsError.ZERO_DIVISION)
+  example ratio_400_ok:
+    validate_ratio_centi(400) == Ok(400)
+  example ratio_over_100_rejected:
+    validate_ratio_centi(10001) == Err(EqDynamicsError.OUT_OF_RANGE)
+  example knee_12db_ok:
+    validate_knee_cdb(1200) == Ok(1200)
+  example knee_over_48db_rejected:
+    validate_knee_cdb(4801) == Err(EqDynamicsError.OUT_OF_RANGE)
+  example lookahead_5ms_ok:
+    validate_lookahead_us(5000) == Ok(5000)
+  example lookahead_over_50ms_rejected:
+    validate_lookahead_us(50001) == Err(EqDynamicsError.OUT_OF_RANGE)
+  example frames_65536_ok:
+    validate_block_frames(65536) == Ok(65536)
+  example frames_65537_rejected:
+    validate_block_frames(65537) == Err(EqDynamicsError.LIMIT_EXCEEDED)
+  example clamp_pos_overflow:
+    clamp_eq_gain_cdb(5000) == 3600
+  example clamp_neg_overflow:
+    clamp_eq_gain_cdb(0 - 5000) == 0 - 3600
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim eq_gain_always_bounded:
+    forall g: Int. clamp_eq_gain_cdb(g) == clamp_eq_gain_model(g)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0

@@ -6,12 +6,15 @@
 //! with an iterative graph walk so the verifier itself tolerates deep trees.
 
 use coding_adventures_historical_web::{
-    HtmlDocument, HtmlNodeKind, Http09Address, Http09RequestError, Http09ResponseError,
-    decode_http09_response, encode_http09_request, parse_html_tags_1992, parse_http09_request,
+    Html2ParagraphsError, HtmlDocument, HtmlNodeKind, Http09Address, Http09RequestError,
+    Http09ResponseError, decode_http09_response, encode_http09_request, parse_html_tags_1992,
+    parse_html2_paragraphs_1995, parse_http09_request,
 };
+use coding_adventures_test_bootstrap::Verdict;
 use coding_adventures_test_bootstrap::fuzz::{
     CoverageBitmap, FuzzOptions, FuzzOutcome, fuzz_target,
 };
+use coding_adventures_test_bootstrap::pbt::{Gen, PbtOptions, check_property, shrink_bytes};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
@@ -479,4 +482,570 @@ fn repository_fuzz_engine_exercises_wire_and_markup_with_independent_checks() {
     );
     assert_eq!(response_report.timeouts, 0);
     assert_eq!(response_report.ooms, 0);
+}
+
+// HWEB41 keeps HWEB06's shared bytes and models only its four recognized tags,
+// surrounding whitespace rule, one-pass archived entities, and flat P/H1 tree.
+const HTML2_PARAGRAPHS_FIXTURE: &str =
+    "../../../specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json";
+const HWEB41_TOKENS: &[&str] = &[
+    "<P>", "</P>", "<H1>", "</H1>", "x", "é", "&amp;", "\r\n", "<Q>", "<P x>",
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Hweb41ModelState {
+    Outside,
+    Paragraph,
+    Heading,
+}
+
+fn hweb41_push_block(roots: &mut Vec<Value>, tag: &str, text: &mut String) {
+    let children = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Value::String(std::mem::take(text))]
+    };
+    roots.push(json!({"tag": tag, "attributes": {}, "children": children}));
+}
+
+fn hweb41_decode_entities_once(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        let remaining = &bytes[cursor..];
+        let entity = if remaining.starts_with(b"&lt;") {
+            Some((4, "<"))
+        } else if remaining.starts_with(b"&gt;") {
+            Some((4, ">"))
+        } else if remaining.starts_with(b"&amp;") {
+            Some((5, "&"))
+        } else {
+            None
+        };
+        if let Some((width, replacement)) = entity {
+            decoded.push_str(replacement);
+            cursor += width;
+        } else {
+            let character = text[cursor..].chars().next().expect("valid UTF-8 boundary");
+            decoded.push(character);
+            cursor += character.len_utf8();
+        }
+    }
+    decoded
+}
+
+fn hweb41_tag_at(source: &[u8], start: usize) -> Option<(&'static str, usize)> {
+    [
+        (b"<P>".as_slice(), "p-start"),
+        (b"</P>".as_slice(), "p-end"),
+        (b"<H1>".as_slice(), "h1-start"),
+        (b"</H1>".as_slice(), "h1-end"),
+    ]
+    .into_iter()
+    .find_map(|(tag, kind)| {
+        let end = start.checked_add(tag.len())?;
+        source
+            .get(start..end)
+            .filter(|candidate| candidate.eq_ignore_ascii_case(tag))
+            .map(|_| (kind, end))
+    })
+}
+
+fn hweb41_model(source: &str) -> Option<Value> {
+    let normalized = source.replace("\r\n", "\n");
+    let bytes = normalized.as_bytes();
+    let mut roots = Vec::new();
+    let mut state = Hweb41ModelState::Outside;
+    let mut text = String::new();
+    let mut tag = "";
+    let mut cursor = 0;
+
+    while cursor < bytes.len() {
+        let Some(relative) = bytes[cursor..].iter().position(|byte| *byte == b'<') else {
+            break;
+        };
+        let start = cursor + relative;
+        if start > cursor {
+            let segment = &normalized[cursor..start];
+            match state {
+                Hweb41ModelState::Outside => {
+                    if !segment
+                        .bytes()
+                        .all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0c))
+                    {
+                        return None;
+                    }
+                }
+                Hweb41ModelState::Paragraph | Hweb41ModelState::Heading => {
+                    text.push_str(&hweb41_decode_entities_once(segment));
+                }
+            }
+        }
+        let (marker, end) = hweb41_tag_at(bytes, start)?;
+        match marker {
+            "p-start" => match state {
+                Hweb41ModelState::Heading => return None,
+                Hweb41ModelState::Paragraph => {
+                    hweb41_push_block(&mut roots, tag, &mut text);
+                    tag = "p";
+                }
+                Hweb41ModelState::Outside => tag = "p",
+            },
+            "p-end" => {
+                if state != Hweb41ModelState::Paragraph {
+                    return None;
+                }
+                hweb41_push_block(&mut roots, tag, &mut text);
+                tag = "";
+            }
+            "h1-start" => match state {
+                Hweb41ModelState::Heading => return None,
+                Hweb41ModelState::Paragraph => {
+                    hweb41_push_block(&mut roots, tag, &mut text);
+                    tag = "h1";
+                }
+                Hweb41ModelState::Outside => tag = "h1",
+            },
+            "h1-end" => {
+                if state != Hweb41ModelState::Heading {
+                    return None;
+                }
+                hweb41_push_block(&mut roots, tag, &mut text);
+                tag = "";
+            }
+            _ => unreachable!("the independent tag recognizer has a closed vocabulary"),
+        }
+        state = match marker {
+            "p-start" => Hweb41ModelState::Paragraph,
+            "p-end" | "h1-end" => Hweb41ModelState::Outside,
+            "h1-start" => Hweb41ModelState::Heading,
+            _ => unreachable!(),
+        };
+        cursor = end;
+    }
+
+    if cursor < bytes.len() {
+        let segment = &normalized[cursor..];
+        match state {
+            Hweb41ModelState::Outside => {
+                if !segment
+                    .bytes()
+                    .all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0c))
+                {
+                    return None;
+                }
+            }
+            Hweb41ModelState::Paragraph | Hweb41ModelState::Heading => {
+                text.push_str(&hweb41_decode_entities_once(segment));
+            }
+        }
+    }
+    if state == Hweb41ModelState::Heading {
+        return None;
+    }
+    if state == Hweb41ModelState::Paragraph {
+        hweb41_push_block(&mut roots, tag, &mut text);
+    }
+    Some(Value::Array(roots))
+}
+
+fn hweb41_matches_model(source: &str) -> bool {
+    match (hweb41_model(source), parse_html2_paragraphs_1995(source)) {
+        (Some(expected), Ok(actual)) => {
+            assert_arena_well_formed(&actual);
+            doc_json(&actual) == expected
+        }
+        (None, Err(Html2ParagraphsError::InvalidMarkup)) => true,
+        _ => false,
+    }
+}
+
+#[test]
+fn hweb41_replays_every_unchanged_hweb06_paragraph_vector() {
+    let raw = std::fs::read_to_string(HTML2_PARAGRAPHS_FIXTURE)
+        .expect("canonical HWEB06 paragraph fixture is readable");
+    let vectors: Value = serde_json::from_str(&raw).expect("canonical fixture is valid JSON");
+    assert_eq!(vectors["format"], "historical-web-html2-paragraphs-v1");
+    assert_eq!(vectors["profile"], "html2-paragraphs-1995");
+    let positives = vectors["positive"].as_array().expect("positive vectors");
+    let negatives = vectors["negative"].as_array().expect("negative vectors");
+    assert_eq!(positives.len(), 9);
+    assert_eq!(negatives.len(), 12);
+
+    for vector in positives {
+        let source = vector["source"].as_str().expect("source string");
+        let expected = &vector["tree"];
+        assert_eq!(
+            hweb41_model(source).as_ref(),
+            Some(expected),
+            "{}",
+            vector["id"]
+        );
+        let document = parse_html2_paragraphs_1995(source)
+            .unwrap_or_else(|error| panic!("{}: {error}", vector["id"]));
+        assert_arena_well_formed(&document);
+        assert_eq!(doc_json(&document), *expected, "{}", vector["id"]);
+    }
+    for vector in negatives {
+        let source = vector["source"].as_str().expect("source string");
+        assert!(
+            hweb41_model(source).is_none(),
+            "oracle accepted {}",
+            vector["id"]
+        );
+        assert_eq!(
+            parse_html2_paragraphs_1995(source),
+            Err(Html2ParagraphsError::InvalidMarkup),
+            "{}",
+            vector["id"]
+        );
+    }
+}
+
+#[test]
+fn hweb41_exhausts_short_marker_text_and_unicode_token_histories() {
+    let alphabet = HWEB41_TOKENS;
+    let mut checked = 0usize;
+    let mut invalid = 0usize;
+    for length in 0..=4usize {
+        let cases = alphabet.len().pow(length as u32);
+        for encoded in 0..cases {
+            let mut value = encoded;
+            let mut source = String::new();
+            for _ in 0..length {
+                source.push_str(alphabet[value % alphabet.len()]);
+                value /= alphabet.len();
+            }
+            let expected = hweb41_model(&source);
+            let parsed = parse_html2_paragraphs_1995(&source);
+            match (expected, parsed) {
+                (Some(expected), Ok(document)) => {
+                    assert_arena_well_formed(&document);
+                    assert_eq!(doc_json(&document), expected, "source={source:?}");
+                }
+                (None, Err(Html2ParagraphsError::InvalidMarkup)) => invalid += 1,
+                pair => panic!("model/parser disagreement for {source:?}: {pair:?}"),
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 11_111);
+    assert!(invalid > 0 && invalid < checked);
+}
+
+#[test]
+fn hweb41_checks_unicode_crlf_entity_and_atomic_error_boundaries() {
+    for character in ["é", "e\u{301}", "\u{a0}", "雪", "🛰️", "𐀀"] {
+        let source = format!("<P>{character}</P>");
+        assert!(hweb41_matches_model(&source), "{source:?}");
+        assert!(
+            hweb41_model(&format!("{character}<P>x</P>")).is_none(),
+            "non-ASCII outside text must remain invalid"
+        );
+    }
+    for source in [
+        "<P>line1\r\nline2</P>",
+        "<P>line1\rline2\nline3</P>",
+        "<P>&lt;&gt;&amp;</P>",
+        "<P>&amp;lt; &unknown; &#65;</P>",
+        "<P>&amp;</P>",
+        "<P><H1>paragraph closes first</H1>",
+        "<P>first<P>second",
+        " \t\r\n<P>inside</P>\x0c ",
+    ] {
+        assert!(hweb41_matches_model(source), "{source:?}");
+    }
+    for source in [
+        "<H1>open",
+        "<H1>outer<H1>inner</H1>",
+        "<H1>paragraph forbidden<P>x</P>",
+        "</P>",
+        "</H1>",
+        "<P>complete</P><DIV>reject the whole source</DIV>",
+        "<P>partial\r\n< P>x</P>",
+        "<P>partial</P>\u{a0}",
+    ] {
+        assert!(hweb41_model(source).is_none(), "oracle accepted {source:?}");
+        assert!(
+            hweb41_matches_model(source),
+            "parser disagrees on {source:?}"
+        );
+        assert_eq!(
+            parse_html2_paragraphs_1995(source),
+            Err(Html2ParagraphsError::InvalidMarkup),
+            "invalid input must not expose a partial document: {source:?}"
+        );
+    }
+}
+
+#[test]
+fn hweb41_ver05_raw_and_constructive_properties() {
+    let options = PbtOptions {
+        num_tests: 512,
+        max_retries: 100,
+        max_shrink_steps: 256,
+        is_ci: false,
+    };
+    let raw = Gen::<Vec<u8>>::bytes_gen(0, 256);
+    let raw_verdict = check_property(
+        0x4857_4542_3431,
+        &options,
+        |rng| raw.sample(rng),
+        |bytes: &Vec<u8>| hweb41_matches_model(&String::from_utf8_lossy(bytes)),
+        |candidate, property| shrink_bytes(&candidate, |smaller| property(&smaller.to_vec()), 256),
+    );
+    assert_eq!(raw_verdict, Verdict::Pass, "raw property: {raw_verdict:?}");
+
+    let constructive = Gen::<Vec<u8>>::bytes_gen(0, 128);
+    let valid_verdict = check_property(
+        0x1995_4101,
+        &options,
+        |rng| constructive.sample(rng),
+        |bytes: &Vec<u8>| {
+            let source = hweb41_constructive_source(bytes);
+            hweb41_model(&source).is_some() && hweb41_matches_model(&source)
+        },
+        |candidate, property| shrink_bytes(&candidate, |smaller| property(&smaller.to_vec()), 256),
+    );
+    assert_eq!(
+        valid_verdict,
+        Verdict::Pass,
+        "constructive property: {valid_verdict:?}"
+    );
+}
+
+fn hweb41_constructive_source(bytes: &[u8]) -> String {
+    let text = |slice: &[u8]| {
+        slice
+            .iter()
+            .map(|byte| match byte % 6 {
+                0 => "é",
+                1 => "🛰️",
+                2 => "&amp;lt;",
+                3 => "&lt;",
+                4 => "\r\n",
+                _ => "text",
+            })
+            .collect::<String>()
+    };
+    let split = bytes.len() / 2;
+    let first = text(&bytes[..split]);
+    let second = text(&bytes[split..]);
+    match bytes.first().copied().unwrap_or(0) % 4 {
+        0 => format!("<P>{first}</P><H1>{second}</H1>"),
+        1 => format!("<P>{first}<P>{second}"),
+        2 => format!("<P>{first}<H1>{second}</H1>"),
+        _ => format!("<H1>{first}</H1><P>{second}"),
+    }
+}
+
+fn hweb41_fuzz_outcome(source: &str) -> FuzzOutcome {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        hweb41_matches_model(source)
+    })) {
+        Ok(true) => FuzzOutcome::Pass,
+        Ok(false) => FuzzOutcome::Crash {
+            kind: "hweb41-oracle-mismatch".into(),
+            frames: vec!["HWEB41 independent model".into()],
+        },
+        Err(_) => FuzzOutcome::Crash {
+            kind: "hweb41-panic".into(),
+            frames: vec!["HWEB41 parser or arena projection".into()],
+        },
+    }
+}
+
+#[test]
+fn hweb41_ver06_fuzzes_marker_histories_with_explicit_transition_edges() {
+    let seeds = [
+        vec![],
+        vec![0],
+        vec![0, 4, 1],
+        vec![0, 4, 0, 5],
+        vec![2, 5, 3],
+        vec![2, 2, 3],
+        vec![6, 7, 8, 9],
+        vec![0, 1, 2, 3],
+    ];
+    let options = FuzzOptions {
+        max_iterations: 2_048,
+        seed: 0x4857_4542_3431,
+        max_input_len: 64,
+        base_energy: 10,
+    };
+    let tokens = HWEB41_TOKENS;
+    let mut observed = std::collections::HashSet::new();
+    let report = fuzz_target(&seeds, &options, |data, coverage: &mut CoverageBitmap| {
+        coverage.record_edge(data.len().min(255));
+        let mut source = String::new();
+        let mut state = 0usize; // outside, P, H1
+        for byte in data {
+            let token_id = *byte as usize % tokens.len();
+            observed.insert((state, token_id));
+            coverage.record_edge(1_000 + state * tokens.len() + token_id);
+            coverage.record_edge(1_100 + token_id);
+            source.push_str(tokens[token_id]);
+            state = match (state, token_id) {
+                (0, 0) | (1, 0) | (1, 4) => 1,
+                (0, 2) | (1, 2) => 2,
+                (1, 1) | (2, 3) => 0,
+                (outside, _) => outside,
+            };
+        }
+        if source.contains('&') {
+            coverage.record_edge(1_200);
+        }
+        if source.contains("\r\n") {
+            coverage.record_edge(1_201);
+        }
+        if source.contains('é') {
+            coverage.record_edge(1_202);
+        }
+        if source.contains("<Q>") || source.contains("<P x>") {
+            coverage.record_edge(1_203);
+        }
+        hweb41_fuzz_outcome(&source)
+    });
+    assert_eq!(report.iterations, options.max_iterations);
+    assert!(report.is_clean(), "fuzz report: {report:?}");
+    assert!(report.total_edges >= 20, "coverage feedback: {report:?}");
+    for required in [
+        (0, 0),
+        (1, 4),
+        (1, 1),
+        (0, 2),
+        (2, 5),
+        (2, 3),
+        (0, 8),
+        (0, 9),
+    ] {
+        assert!(
+            observed.contains(&required),
+            "missing marker/state edge {required:?}"
+        );
+    }
+}
+
+#[test]
+fn hweb41_ver06_fuzzes_valid_utf8_sources_with_explicit_byte_classes() {
+    let vectors = std::fs::read_to_string(HTML2_PARAGRAPHS_FIXTURE).unwrap();
+    let vectors: Value = serde_json::from_str(&vectors).unwrap();
+    let mut seeds: Vec<Vec<u8>> = vectors["positive"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["source"].as_str().unwrap().as_bytes().to_vec())
+        .collect();
+    seeds.extend([
+        b"<P>&lt; &gt; &amp; &amp;lt;</P>".to_vec(),
+        b"<P>line1\r\nline2</P>".to_vec(),
+        "<P>é🛰️</P>".as_bytes().to_vec(),
+        b"outside<P>x</P>".to_vec(),
+        b"<H1>unclosed".to_vec(),
+        b"<P x>unsupported</P>".to_vec(),
+    ]);
+    let options = FuzzOptions {
+        max_iterations: 2_048,
+        seed: 0x4857_4542_3432,
+        max_input_len: 512,
+        base_energy: 10,
+    };
+    let mut dimensions = std::collections::HashSet::new();
+    let report = fuzz_target(&seeds, &options, |bytes, coverage: &mut CoverageBitmap| {
+        coverage.record_edge(bytes.len().min(255));
+        if bytes.contains(&b'<') {
+            dimensions.insert("less-than");
+            coverage.record_edge(2_000);
+        }
+        if bytes.contains(&b'&') {
+            dimensions.insert("entity");
+            coverage.record_edge(2_001);
+        }
+        if bytes.windows(2).any(|pair| pair == b"\r\n") {
+            dimensions.insert("crlf");
+            coverage.record_edge(2_002);
+        }
+        match std::str::from_utf8(bytes) {
+            Ok(source) => {
+                dimensions.insert("valid-utf8");
+                coverage.record_edge(2_003);
+                if !source.is_ascii() {
+                    dimensions.insert("unicode");
+                    coverage.record_edge(2_004);
+                }
+                if source.starts_with('<') {
+                    coverage.record_edge(2_005);
+                }
+                if source
+                    .chars()
+                    .all(|character| character.is_ascii_whitespace())
+                {
+                    coverage.record_edge(2_006);
+                }
+                hweb41_fuzz_outcome(source)
+            }
+            Err(_) => {
+                dimensions.insert("invalid-utf8-outside-api-domain");
+                coverage.record_edge(2_007);
+                FuzzOutcome::Pass
+            }
+        }
+    });
+    assert_eq!(report.iterations, options.max_iterations);
+    assert!(report.is_clean(), "fuzz report: {report:?}");
+    assert!(report.total_edges >= 12, "coverage feedback: {report:?}");
+    assert!(dimensions.contains("valid-utf8"));
+    assert!(dimensions.contains("entity"));
+    assert!(dimensions.contains("crlf"));
+    assert!(dimensions.contains("unicode"));
+    assert!(dimensions.contains("less-than"));
+}
+
+#[test]
+fn hweb41_large_flat_inputs_and_errors_remain_atomic() {
+    let paragraph_count = 30_000;
+    let source = "<P>x".repeat(paragraph_count);
+    let document = parse_html2_paragraphs_1995(&source).expect("flat P sequence parses");
+    assert_arena_well_formed(&document);
+    assert_eq!(document.roots.len(), paragraph_count);
+    assert_eq!(document.nodes.len(), paragraph_count * 2);
+    for root in document.roots.iter().copied() {
+        assert!(matches!(
+            document.nodes[root].kind,
+            HtmlNodeKind::Element { .. }
+        ));
+    }
+
+    let large = "é&amptest\r\n".repeat(100_000);
+    let source = format!("<P>{large}</P>");
+    let document = parse_html2_paragraphs_1995(&source).expect("large text parses");
+    assert_arena_well_formed(&document);
+    assert_eq!(document.roots.len(), 1);
+    let HtmlNodeKind::Element { children, .. } = &document.nodes[document.roots[0]].kind else {
+        panic!("P root must be an element")
+    };
+    assert_eq!(children.len(), 1);
+    let HtmlNodeKind::Text(text) = &document.nodes[children[0]].kind else {
+        panic!("P child must be text")
+    };
+    assert_eq!(text, &large.replace("\r\n", "\n"));
+
+    let invalid = format!("<P>committed prefix</P><H1>{large}");
+    assert_eq!(
+        parse_html2_paragraphs_1995(&invalid),
+        Err(Html2ParagraphsError::InvalidMarkup)
+    );
+}
+
+#[test]
+fn hweb41_public_error_variants_keep_their_stable_display_text() {
+    assert_eq!(
+        Html2ParagraphsError::InvalidMarkup.to_string(),
+        "invalid HTML 2.0 paragraph markup"
+    );
+    assert_eq!(
+        Html2ParagraphsError::InvalidTreeState.to_string(),
+        "invalid HTML 2.0 paragraph tree state"
+    );
 }
