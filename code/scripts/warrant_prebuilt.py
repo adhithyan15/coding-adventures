@@ -2558,6 +2558,8 @@ def _job_process_diagnostic(job: Any, *, root_pid: int | None, deadline: float) 
 
         member_state = "unavailable"
         basename_state = "unavailable"
+        image_status = "inspection_error"
+        image_error_code: int | None = None
         process_state = "unavailable"
         try:
             if time.monotonic() >= deadline:
@@ -2583,23 +2585,53 @@ def _job_process_diagnostic(job: Any, *, root_pid: int | None, deadline: float) 
             member_state = "yes"
 
             if time.monotonic() >= deadline:
-                members.append(f"pid={pid} member=yes inspection=omitted(deadline)")
+                members.append(
+                    f"pid={pid} member=yes image={basename_state} "
+                    "image_status=omitted_deadline state=unavailable"
+                )
                 continue
             image_length = ctypes.c_uint32(len(image_buffer))
             try:
-                if query_image(handle, 0, image_buffer, ctypes.byref(image_length)) and (
-                    0 < image_length.value <= len(image_buffer)
-                ):
-                    basename = _safe_process_basename(image_buffer[: image_length.value])
-                    if basename is not None:
-                        basename_state = basename
-            except Exception:  # noqa: BLE001, S110 - omit identity on any query error.
-                pass
+                image_query_succeeded = bool(
+                    query_image(handle, 0, image_buffer, ctypes.byref(image_length))
+                )
+                if image_query_succeeded:
+                    reported_length = int(image_length.value)
+                    if 0 < reported_length < len(image_buffer):
+                        basename = _safe_process_basename(
+                            image_buffer[:reported_length]
+                        )
+                        if basename is None:
+                            image_status = "empty_basename"
+                        else:
+                            basename_state = basename
+                            image_status = "ok"
+                    else:
+                        image_status = "invalid_length"
+                else:
+                    image_status = "query_failed"
+                    # Capture this call's saved Win32 error immediately. No
+                    # intervening API call may replace it.
+                    try:
+                        saved_error = ctypes.get_last_error()
+                        if (
+                            isinstance(saved_error, int)
+                            and not isinstance(saved_error, bool)
+                            and 0 <= saved_error <= 0xFFFFFFFF
+                        ):
+                            image_error_code = saved_error
+                    except Exception:  # noqa: BLE001 - error detail is optional.
+                        image_error_code = None
+            except Exception:  # noqa: BLE001 - omit identity on any query error.
+                image_status = "inspection_error"
+
+            image_fields = f"image_status={image_status} image={basename_state}"
+            if image_status == "query_failed":
+                image_fields += f" image_error={image_error_code if image_error_code is not None else 'unavailable'}"
 
             if time.monotonic() >= deadline:
-                basename_state = "unavailable"
                 members.append(
-                    f"pid={pid} member={member_state} image={basename_state} "
+                    f"pid={pid} member={member_state} {image_fields} "
                     "state=unavailable inspection=omitted(deadline)"
                 )
                 continue
@@ -2612,15 +2644,14 @@ def _job_process_diagnostic(job: Any, *, root_pid: int | None, deadline: float) 
                 if time.monotonic() >= deadline:
                     process_state = "unavailable"
                     members.append(
-                        f"pid={pid} member={member_state} image={basename_state} "
+                        f"pid={pid} member={member_state} {image_fields} "
                         "state=unavailable inspection=omitted(deadline)"
                     )
                     continue
             except Exception:  # noqa: BLE001, S110 - omit state on any query error.
                 pass
             members.append(
-                f"pid={pid} member={member_state} image={basename_state} "
-                f"state={process_state}"
+                f"pid={pid} member={member_state} {image_fields} state={process_state}"
             )
         finally:
             try:

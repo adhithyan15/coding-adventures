@@ -1537,6 +1537,65 @@ class WindowsJobCompletion(unittest.TestCase):
             )
         return result, job, process
 
+    def member_image_report(self, query_image, events=None):
+        class ProcessIds(ctypes.Structure):
+            _fields_ = [
+                ("assigned", ctypes.c_uint32),
+                ("listed", ctypes.c_uint32),
+                ("pids", ctypes.c_size_t * d174.MAX_JOB_DIAGNOSTIC_PIDS),
+            ]
+
+        calls = []
+        if events is None:
+            events = []
+
+        def record(*event):
+            calls.append(event)
+            events.append(event)
+
+        def query_job(_job, _info_class, out, _size, returned):
+            record = ctypes.cast(out, ctypes.POINTER(ProcessIds)).contents
+            record.assigned = 1
+            record.listed = 1
+            record.pids[0] = 222
+            ctypes.cast(returned, ctypes.POINTER(ctypes.c_uint32)).contents.value = (
+                ProcessIds.pids.offset + ctypes.sizeof(ctypes.c_size_t)
+            )
+            return 1
+
+        def is_in_job(handle, _job, member):
+            record("member", handle)
+            ctypes.cast(member, ctypes.POINTER(ctypes.c_int)).contents.value = 1
+            return 1
+
+        def query_image_recording(handle, flags, buffer, length):
+            record("image", handle)
+            return query_image(handle, flags, buffer, length)
+
+        def wait(handle, _timeout):
+            record("state", handle)
+            return 258
+
+        kernel = type(
+            "Kernel",
+            (),
+            {
+                "QueryInformationJobObject": mock.Mock(side_effect=query_job),
+                "OpenProcess": mock.Mock(return_value=1222),
+                "IsProcessInJob": mock.Mock(side_effect=is_in_job),
+                "QueryFullProcessImageNameW": mock.Mock(side_effect=query_image_recording),
+                "WaitForSingleObject": mock.Mock(side_effect=wait),
+                "CloseHandle": mock.Mock(
+                    side_effect=lambda handle: (record("close", handle) or 1)
+                ),
+            },
+        )()
+        job = type("Job", (), {"_handle": 7, "_kernel32": kernel})()
+        report = d174._job_process_diagnostic(
+            job, root_pid=99, deadline=d174.time.monotonic() + 10
+        )
+        return report, calls, kernel
+
     def test_initial_quiescent_snapshot_allows_prior_completed_children(self):
         completion = d174._WindowsJobCompletion()
         self.assertEqual(completion.observe_initial(3, 0), "normal")
@@ -1644,8 +1703,10 @@ class WindowsJobCompletion(unittest.TestCase):
 
         self.assertIn("root_pid=99; truncated=false", report)
         self.assertIn("pid=111 member=no image=unavailable state=unavailable", report)
+        self.assertNotIn("pid=111 member=no image_status=", report)
         self.assertIn(
-            "pid=222 member=yes image=worker___pid_999_member_yes_image_spoof.exe state=signalled",
+            "pid=222 member=yes image_status=ok "
+            "image=worker___pid_999_member_yes_image_spoof.exe state=signalled",
             report,
         )
         self.assertNotIn(" ; pid=999", report)
@@ -1654,6 +1715,78 @@ class WindowsJobCompletion(unittest.TestCase):
             [("image", 1222), ("state", 1222)],
         )
         self.assertEqual([call for call in calls if call[0] == "close"], [("close", 1111), ("close", 1222)])
+
+    def test_member_image_query_failure_reports_immediate_error_code(self):
+        calls = []
+
+        def query_image(_handle, _flags, _buffer, _length):
+            calls.append(("image",))
+            return 0
+
+        def get_last_error():
+            calls.append(("last_error",))
+            return 1234
+
+        with mock.patch.object(d174.ctypes, "get_last_error", side_effect=get_last_error, create=True):
+            report, call_order, kernel = self.member_image_report(query_image, calls)
+        self.assertIn(
+            "pid=222 member=yes image_status=query_failed image=unavailable image_error=1234",
+            report,
+        )
+        self.assertLess(calls.index(("image",)), calls.index(("last_error",)))
+        self.assertLess(calls.index(("last_error",)), calls.index(("state", 1222)))
+        self.assertEqual(call_order[-1], ("close", 1222))
+        kernel.CloseHandle.assert_called_once_with(1222)
+
+    def test_member_image_success_never_reads_stale_last_error(self):
+        def query_image(_handle, _flags, buffer, length):
+            value = "C:\\trusted\\worker.exe"
+            for index, char in enumerate(value):
+                buffer[index] = char
+            buffer[len(value)] = "\0"
+            ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32)).contents.value = len(value)
+            return 1
+
+        with mock.patch.object(
+            d174.ctypes,
+            "get_last_error",
+            side_effect=AssertionError("success must not read stale last-error"),
+            create=True,
+        ) as get_last_error:
+            report, _calls, _kernel = self.member_image_report(query_image)
+        self.assertIn("image_status=ok image=worker.exe", report)
+        get_last_error.assert_not_called()
+
+    def test_member_image_success_rejects_invalid_lengths_and_empty_basename(self):
+        for reported_length in (0, 32_768, 32_769):
+            with self.subTest(reported_length=reported_length):
+                def query_image(_handle, _flags, _buffer, length, size=reported_length):
+                    ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32)).contents.value = (
+                        size
+                    )
+                    return 1
+
+                report, _calls, _kernel = self.member_image_report(query_image)
+                self.assertIn("image_status=invalid_length", report)
+
+        def empty_basename(_handle, _flags, buffer, length):
+            value = "C:\\trusted\\"
+            for index, char in enumerate(value):
+                buffer[index] = char
+            buffer[len(value)] = "\0"
+            ctypes.cast(length, ctypes.POINTER(ctypes.c_uint32)).contents.value = len(value)
+            return 1
+
+        report, _calls, _kernel = self.member_image_report(empty_basename)
+        self.assertIn("image_status=empty_basename image=unavailable", report)
+
+    def test_member_image_python_exception_is_bounded(self):
+        def query_image(_handle, _flags, _buffer, _length):
+            raise RuntimeError("private image query details")
+
+        report, _calls, _kernel = self.member_image_report(query_image)
+        self.assertIn("image_status=inspection_error image=unavailable", report)
+        self.assertNotIn("private image query details", report)
 
     def test_member_snapshot_is_fixed_cap_and_reports_truncation(self):
         class ProcessIds(ctypes.Structure):
