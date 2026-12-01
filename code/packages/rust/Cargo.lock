@@ -16496,6 +16496,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-pool-any"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "vos-pool-contract",
+]
+
+[[package]]
 name = "vos-pool-contract"
 version = "0.1.0"
 
