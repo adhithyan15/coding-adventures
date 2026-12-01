@@ -1062,6 +1062,7 @@ dependencies = [
  "board-vm-language-core",
  "board-vm-loopback",
  "board-vm-protocol",
+ "board-vm-runtime",
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
