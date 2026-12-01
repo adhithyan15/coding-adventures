@@ -1,0 +1,37 @@
+warrant d202b_claim_participation v1
+  op left(a: Bytes, b: Bytes) -> Bool
+  op right(a: Bytes, b: Bytes) -> Bool
+  op add(a: U8, b: U8) -> U8
+
+  labels left:
+    a public
+    b public
+  labels right:
+    a public
+    b public
+  labels add:
+    a public
+    b public
+
+  claim selected_ops_bool_domain:
+    forall b: Bool. (b == b) and left(b"2201", b"2201") and right(b"2201", b"2201")
+
+  claim cross_case_right_no_donor:
+    forall b: Bool. if b then (left(b"0000", b"0000") and right(b"0000", b"0000")) else (right(b"1101", b"1101") == right(b"1101", b"1101"))
+
+  claim later_right_detector:
+    forall b: Bool. (b == b) and not right(b"4000", b"4001")
+
+  claim later_left_detector:
+    forall b: Bool. (b == b) and not left(b"3000", b"3001")
+
+  example right_detect_before_skip:
+    right(b"bb01", b"bb01")
+  example right_detect_after_skip:
+    right(b"5001", b"5001")
+  example left_ignore_witness:
+    not left(b"3000", b"3001")
+  example right_ignore_witness:
+    not right(b"4000", b"4001")
+  example replacement_without_native:
+    add(255u8, 1u8) == 0u8
