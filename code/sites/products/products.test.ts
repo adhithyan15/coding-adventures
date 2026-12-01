@@ -62,7 +62,7 @@ describe("claims lint", () => {
   });
 
   it("refuses home paths, emails and private-wordlist hits", () => {
-    const dirty = { ...kiln, why: "see /Users/someone/x, mail a@b.example, the secret word" };
+    const dirty = { ...kiln, why: "see /Users/someone/x, mail a@b.example, the secret word" }; // privacy-lint: allow (deliberate fixture)
     const found = lintProduct(dirty, { repoRoot, wordlist: ["secret word"] }).join("\n");
     expect(found).toMatch(/home path/);
     expect(found).toMatch(/email/);

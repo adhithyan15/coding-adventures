@@ -170,7 +170,7 @@ describe("product Recent activity", () => {
 describe("feed privacy", () => {
   it("passes every published string through the deny-list", () => {
     expect(lintText(activityStrings(ctx), "feed", [])).toEqual([]);
-    const leaky = parseActivity({ ...feed, items: [{ ...feed.items[0], title: "see /Users/someone/x or me@host.org" }] });
+    const leaky = parseActivity({ ...feed, items: [{ ...feed.items[0], title: "see /Users/someone/x or me@host.org" }] }); // privacy-lint: allow (deliberate fixture)
     const found = lintText(activityStrings({ data: leaky, openPrs: null }), "feed", []).join("\n");
     expect(found).toMatch(/home path/);
     expect(found).toMatch(/email/);

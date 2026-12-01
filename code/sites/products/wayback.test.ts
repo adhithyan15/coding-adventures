@@ -70,7 +70,7 @@ describe("wayback model", () => {
   });
   it("applies the privacy deny-list to every string", () => {
     const bad = structuredClone(raw);
-    bad.intro[0] = "see /Users/someone/notes";
+    bad.intro[0] = "see /Users/someone/notes"; // privacy-lint: allow (deliberate fixture)
     expect(lintWayback(parseWaybackCollection(bad), slugs, { repoRoot }).join("\n")).toMatch(/absolute home path/);
   });
   it("rejects a year without a source, unknown fields, bad status, duplicate ids and unsafe links", () => {
