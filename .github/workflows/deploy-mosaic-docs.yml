@@ -83,6 +83,16 @@ jobs:
           set -euo pipefail
           cargo build --release --manifest-path code/packages/rust/mosaic-compile/Cargo.toml
 
+      # Fail-closed: the gallery's golden snapshots and nine-pane check must
+      # RUN here, so a missing compiler is an error rather than a skip.
+      - name: Test the generator (golden snapshots, nine gallery panes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd code/programs/go/mosaic-docs
+          MOSAIC_COMPILE="$GITHUB_WORKSPACE/code/packages/rust/target/release/mosaic-compile" \
+            MOSAIC_DOCS_REQUIRE_COMPILER=1 go test -count=1 ./...
+
       - name: Generate the site
         shell: bash
         run: |
@@ -100,6 +110,7 @@ jobs:
           # empty output directory would publish a blank site over a working
           # one, which is worse than not publishing.
           test -s public-mosaic/index.html
+          test "$(grep -c 'id="host-' public-mosaic/gallery.html)" -eq 9
           echo "pages: $(find public-mosaic -name '*.html' | wc -l)"
 
       # keep_files: true matches every other deploy workflow here: nineteen of
