@@ -331,8 +331,9 @@ and ends with one LF. It contains no host path, environment, or resolution
 state. Receipt size is at most 256 KiB; a conservative worst-case encoding is
 computed from bounded fields before execution and refused if it could exceed
 the limit. Internal errors go to stderr, identify phase/step where applicable,
-contain no raw host path or tool output, and produce no receipt bytes. The
-receipt is a run report, not a cache key or proof of reproducibility.
+contain no raw host path or tool output, and produce no receipt bytes before
+publication. The receipt is a run report, not a cache key or proof of
+reproducibility.
 
 Exit status is 0 for success, 2 for CLI syntax/usage errors, 1 for plan or
 admission refusal, step failure, timeout, or cleanup failure, 130 for handled
