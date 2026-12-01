@@ -192,6 +192,47 @@ func TestNativeExecutionRefusesControlAndGitSelectedPaths(t *testing.T) {
 	}
 }
 
+func TestNativeExecutionPreservesN1PunctuationInResolvedNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		want         []string
+	}{
+		{"default selector", "", []string{"BUILD", "report?.txt"}},
+		{"glob selector", "  inputs: (*.txt)\n", []string{"report?.txt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			pkg := filepath.Join(root, "demo")
+			if err := os.MkdirAll(pkg, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "BUILD"), []byte("kiln 1\napp:\n"+tc.fields), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "report?.txt"), []byte("punctuation preserved"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			frozen, err := prepareFrozenNativePlan(root, "demo")
+			if err != nil {
+				t.Fatalf("N1-valid punctuation was refused: %v", err)
+			}
+			defer frozen.Close()
+			if !reflect.DeepEqual(frozen.Plan.Inputs, tc.want) {
+				t.Fatalf("inputs=%q want=%q", frozen.Plan.Inputs, tc.want)
+			}
+			f, err := frozen.Source.Open("demo/report?.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(f)
+			f.Close()
+			if err != nil || string(b) != "punctuation preserved" {
+				t.Fatalf("frozen punctuation bytes=%q err=%v", b, err)
+			}
+		})
+	}
+}
+
 func TestNativeExecutionValidatesPackageBeforeOpeningRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "missing-root")
 	if _, err := prepareFrozenNativePlan(root, ".git"); err == nil || !strings.Contains(err.Error(), ".git") {
@@ -200,6 +241,10 @@ func TestNativeExecutionValidatesPackageBeforeOpeningRoot(t *testing.T) {
 	long := strings.Repeat("a", maxNativePackagePathBytes+1)
 	if _, err := prepareFrozenNativePlan(root, long); err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("long package error=%v", err)
+	}
+	longResolved := strings.Repeat("segment/", 600) + "leaf"
+	if err := validateNativeExecutionPath(longResolved); err != nil {
+		t.Fatalf("resolved path was incorrectly subjected to package-length limit: %v", err)
 	}
 	if err := validateNativeExecutionPath("pkg/.git/secret"); err == nil {
 		t.Fatal(".git component was admitted")

@@ -9,6 +9,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/source"
 )
@@ -129,11 +131,13 @@ func validateNativeExecutionPackage(pkg string) error {
 }
 
 func validateNativeExecutionPath(name string) error {
-	if len(name) > maxNativePackagePathBytes {
-		return fmt.Errorf("path exceeds %d bytes", maxNativePackagePathBytes)
+	if !utf8.ValidString(name) {
+		return fmt.Errorf("path contains invalid UTF-8")
 	}
-	if err := validateNativePath(name); err != nil {
-		return err
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("path contains a control character")
+		}
 	}
 	return rejectNativeGitPath(name)
 }
