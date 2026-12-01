@@ -122,7 +122,8 @@ fn ordinary_examples_keep_exact_origin_without_changing_public_rows() {
     );
     assert!(output.elapsed <= std::time::Duration::from_secs(30));
     let tap = String::from_utf8_lossy(&output.stdout);
-    assert!(tap.lines().any(|line| line == "1..12"), "{tap}");
+    let plans: Vec<_> = tap.lines().filter(|line| line.starts_with("1..")).collect();
+    assert_eq!(plans, ["1..12"], "exactly one complete TAP plan: {tap}");
     let tap_points: Vec<_> = tap
         .lines()
         .filter(|line| line.starts_with("ok ") || line.starts_with("not ok "))
