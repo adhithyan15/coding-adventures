@@ -33,7 +33,7 @@ mod harness {
 
             reset_entries();
             assert_eq!(
-                neg_ex_echo_panics_first(Fault::BoolFieldFlip),
+                neg_ex_echo_panics_first("echo", Fault::BoolFieldFlip),
                 ::std::option::Option::None,
             );
             assert_eq!(
@@ -42,11 +42,11 @@ mod harness {
                 "the private negative path evaluated the conditional once",
             );
             assert_eq!(
-                neg_ex_echo_always_true(Fault::BoolFieldFlip),
+                neg_ex_echo_always_true("echo", Fault::BoolFieldFlip),
                 ::std::option::Option::Some(true)
             );
             assert_eq!(
-                neg_ex_echo_detect_later(Fault::BoolFieldFlip),
+                neg_ex_echo_detect_later("echo", Fault::BoolFieldFlip),
                 ::std::option::Option::Some(false),
             );
         }

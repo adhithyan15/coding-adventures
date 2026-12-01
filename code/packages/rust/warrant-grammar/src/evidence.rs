@@ -710,8 +710,9 @@ struct Cx<'c> {
     v1: bool,
     /// WX-A constructors: name -> (type name, index, arity).
     ctors: &'c HashMap<String, (String, usize, usize)>,
-    /// Instrument operation returns only in D202b's private ordinary-example
-    /// evaluator. Public and all legacy expression paths keep the old bytes.
+    /// Instrument operation returns only in D202b's eligible ordinary-example
+    /// helpers. Excluded/legacy profiles and non-example expressions keep the
+    /// old bytes; eligible public example semantics and calls stay unchanged.
     example_call_tracking: Option<String>,
 }
 
@@ -7186,7 +7187,7 @@ fn generate_evidence_harness_with_tables_checked(
                     if needy {
                         let _ = write!(
                             suite,
-                        "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
+                            "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                              \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
                              \x20       driver_take_max_driven(\"{op}\");\n\
                              \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
@@ -7206,7 +7207,7 @@ fn generate_evidence_harness_with_tables_checked(
                     }
                     let _ = write!(
                         suite,
-                    "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
+                        "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                          \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
                          \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
                          \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
@@ -7225,7 +7226,7 @@ fn generate_evidence_harness_with_tables_checked(
                 }
                 let _ = write!(
                     suite,
-                "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
+                    "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                      \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
                      \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| {detected_call}).map(|(n, _)| *n).collect();\n\
                      \x20       negctl_result(caught, \"{fname}\")\n    }});\n",

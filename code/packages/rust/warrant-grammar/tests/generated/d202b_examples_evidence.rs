@@ -2035,98 +2035,234 @@ fn negctl_result(caught: Vec<&str>, fault: &str) -> (Verdict, Stats, String) {
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_echo_panics_first(fault: Fault) -> V {
-        (if op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault).field("ok").truthy() { op_echo(&[], &[V::Fixed(F::U8, 255i128)], fault).field("ok") } else { V::Bool(true) })
+    fn __warrant_d202_example_after_adapter_echo_panics_first(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_echo_panics_first(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        (if V::__warrant_d202_example_after_adapter_echo_panics_first("echo", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault)).field("ok").truthy() { V::__warrant_d202_example_after_adapter_echo_panics_first("echo", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_echo(&[], &[V::Fixed(F::U8, 255i128)], fault)).field("ok") } else { V::Bool(true) })
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_panics_first(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_echo_panics_first(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_echo_panics_first(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_echo_always_true(fault: Fault) -> V {
-        V::Bool(op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault).field("ok").truthy() || op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault).field("ok").truthy())
+    fn __warrant_d202_example_after_adapter_echo_always_true(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_echo_always_true(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_echo_always_true("echo", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_echo(&[], &[V::Fixed(F::U8, 0i128)], fault)).field("ok").truthy() || V::__warrant_d202_example_after_adapter_echo_always_true("echo", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault)).field("ok").truthy())
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_always_true(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_echo_always_true(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_echo_always_true(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_echo_detect_later(fault: Fault) -> V {
-        op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault).field("ok")
+    fn __warrant_d202_example_after_adapter_echo_detect_later(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_echo_detect_later(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::__warrant_d202_example_after_adapter_echo_detect_later("echo", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_echo(&[], &[V::Fixed(F::U8, 1i128)], fault)).field("ok")
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_detect_later(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_echo_detect_later(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_echo_detect_later(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_echo_detect_after(fault: Fault) -> V {
-        op_echo(&[], &[V::Fixed(F::U8, 2i128)], fault).field("ok")
+    fn __warrant_d202_example_after_adapter_echo_detect_after(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_echo_detect_after(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::__warrant_d202_example_after_adapter_echo_detect_after("echo", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_echo(&[], &[V::Fixed(F::U8, 2i128)], fault)).field("ok")
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_echo_detect_after(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_echo_detect_after(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_echo_detect_after(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_bytes_panics_first(fault: Fault) -> V {
-        (if op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault).truthy() { op_same_bytes(&[], &[V::Bytes(vec![0xff]), V::Bytes(vec![0xff])], fault) } else { V::Bool(true) })
+    fn __warrant_d202_example_after_adapter_bytes_panics_first(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bytes_panics_first(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        (if V::__warrant_d202_example_after_adapter_bytes_panics_first("same_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault)).truthy() { V::__warrant_d202_example_after_adapter_bytes_panics_first("same_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_same_bytes(&[], &[V::Bytes(vec![0xff]), V::Bytes(vec![0xff])], fault)) } else { V::Bool(true) })
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_panics_first(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_bytes_panics_first(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bytes_panics_first(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_bytes_always_true(fault: Fault) -> V {
-        V::Bool(op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x00])], fault).truthy() || op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault).truthy())
+    fn __warrant_d202_example_after_adapter_bytes_always_true(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bytes_always_true(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_bytes_always_true("same_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x00])], fault)).truthy() || V::__warrant_d202_example_after_adapter_bytes_always_true("same_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_same_bytes(&[], &[V::Bytes(vec![0x00]), V::Bytes(vec![0x01])], fault)).truthy())
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_always_true(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_bytes_always_true(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bytes_always_true(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_bytes_detect_later(fault: Fault) -> V {
-        op_same_bytes(&[], &[V::Bytes(vec![0x01]), V::Bytes(vec![0x01])], fault)
+    fn __warrant_d202_example_after_adapter_bytes_detect_later(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bytes_detect_later(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::__warrant_d202_example_after_adapter_bytes_detect_later("same_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_same_bytes(&[], &[V::Bytes(vec![0x01]), V::Bytes(vec![0x01])], fault))
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_detect_later(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_bytes_detect_later(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bytes_detect_later(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 #[allow(unused_variables)]
 impl V {
-    fn __warrant_d202_example_eval_bytes_detect_after(fault: Fault) -> V {
-        op_same_bytes(&[], &[V::Bytes(vec![0x02]), V::Bytes(vec![0x02])], fault)
+    fn __warrant_d202_example_after_adapter_bytes_detect_after(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bytes_detect_after(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::__warrant_d202_example_after_adapter_bytes_detect_after("same_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_same_bytes(&[], &[V::Bytes(vec![0x02]), V::Bytes(vec![0x02])], fault))
     }
 }
 
 #[allow(unused_variables)]
 pub fn example_bytes_detect_after(fault: Fault) -> bool {
-    V::__warrant_d202_example_eval_bytes_detect_after(fault).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bytes_detect_after(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_CLOSED_TRUE_NAMES: &[&str] = &[];
@@ -2196,58 +2332,98 @@ const HARNESS_OPS: &[&str] = &["echo", "same_bytes"];
 
 const HARNESS_BOOL_FIELD_FLIP_OPS: &[&str] = &["echo"];
 
-fn neg_ex_echo_panics_first(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_panics_first(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_echo_panics_first(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_panics_first(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_echo_always_true(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_always_true(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_echo_always_true(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_always_true(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_echo_detect_later(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_detect_later(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_echo_detect_later(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_detect_later(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_echo_detect_after(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_detect_after(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_echo_detect_after(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_echo_detect_after(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_panics_first(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_panics_first(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_bytes_panics_first(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_panics_first(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_always_true(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_always_true(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_bytes_always_true(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_always_true(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_detect_later(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_detect_later(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_bytes_detect_later(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_detect_later(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
 
-fn neg_ex_bytes_detect_after(fault: Fault) -> ::std::option::Option<bool> {
-    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_detect_after(fault))) {
-        Ok(value) => V::__warrant_d202_example_classify(value),
+fn neg_ex_bytes_detect_after(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bytes_detect_after(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
         Err(_) => ::std::option::Option::None,
     }
 }
@@ -2283,18 +2459,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "example".into(), ..Meta::new("warrant/d202b_examples/negctl/example/echo/bool-field-flip", "negctl", "echo", "") }, || {
-        let runs: [(&str, fn(Fault) -> ::std::option::Option<bool>); 4] = [("echo_panics_first", neg_ex_echo_panics_first), ("echo_always_true", neg_ex_echo_always_true), ("echo_detect_later", neg_ex_echo_detect_later), ("echo_detect_after", neg_ex_echo_detect_after)];
-        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("echo_panics_first", neg_ex_echo_panics_first), ("echo_always_true", neg_ex_echo_always_true), ("echo_detect_later", neg_ex_echo_detect_later), ("echo_detect_after", neg_ex_echo_detect_after)];
+        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("echo", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "example".into(), ..Meta::new("warrant/d202b_examples/negctl/example/same_bytes/invert", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> ::std::option::Option<bool>); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("same_bytes", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "example".into(), ..Meta::new("warrant/d202b_examples/negctl/example/same_bytes/ignore-last-byte", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> ::std::option::Option<bool>); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("bytes_panics_first", neg_ex_bytes_panics_first), ("bytes_always_true", neg_ex_bytes_always_true), ("bytes_detect_later", neg_ex_bytes_detect_later), ("bytes_detect_after", neg_ex_bytes_detect_after)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("same_bytes", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     suite

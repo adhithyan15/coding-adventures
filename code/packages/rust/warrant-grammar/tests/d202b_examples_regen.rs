@@ -5,9 +5,9 @@ use std::path::Path;
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::checker::check_warrant;
-use coding_adventures_warrant_grammar::evidence::{compile_rust_evidence_harness, EvidenceOptions};
-use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
-use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
+use coding_adventures_warrant_grammar::evidence::{EvidenceOptions, compile_rust_evidence_harness};
+use coding_adventures_warrant_grammar::layout::{LayoutLimits, capture_layout};
+use coding_adventures_warrant_grammar::parser::{ParserLimits, parse_document};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 const SPEC: &str = include_str!("fixtures/d202b_examples.warrant");
@@ -39,14 +39,16 @@ fn generate() -> String {
 #[test]
 fn checked_in_d202b_examples_harness_matches_generator() {
     let generated = generate();
-    assert!(generated
-        .contains("fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool>"));
     assert!(
-        generated.contains("fn __warrant_d202_example_eval_echo_panics_first(fault: Fault) -> V")
+        generated.contains(
+            "fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool>"
+        )
     );
+    assert!(generated.contains("fn __warrant_d202_example_eval_echo_panics_first("));
     assert!(!generated.contains("fn eval_example_echo_panics_first("));
-    assert!(generated
-        .contains("fn neg_ex_echo_panics_first(fault: Fault) -> ::std::option::Option<bool>"));
+    assert!(generated.contains(
+        "fn neg_ex_echo_panics_first(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool>"
+    ));
     assert!(generated.contains("eval_example_echo_panics_first(p0)"));
     assert!(!generated.contains("enum MemberDetection"));
     // This fixture has one required lemma but no typed subject claim. Example
