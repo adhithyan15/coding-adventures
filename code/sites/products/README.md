@@ -78,3 +78,24 @@ that entry into the per-language build-tool projections, and re-run
 `python3 code/scripts/build_tool_conformance.py sync-boundary` (needs
 `jsonschema==4.26.0`). Without it the build tool refuses to hash this package
 (`HASH_PACKAGE_FAILED`), and `products.test.ts` fails with these instructions.
+
+## Prose pages: /factory/, /factory/lessons/, /factory/playbook/, /about/
+
+These are documents, not product records, so they live in `data/pages/*.page`
+(JSON, validated by `page-model.ts`) and are rendered by `render-pages.ts`.
+A page is a route plus sections of blocks (`p`, `callout`, `ul`, `ol`, `table`,
+`code`, `flow`) and a few generated blocks (`chart`, `lessons-categories`,
+`lessons-top`). Text may use `` `code` ``, `[text](url)` and `{{stat:a.b.c}}`
+only; root-relative links are written without the `/coding-adventures` prefix.
+
+- Numbers come from `code/sites/data/portfolio-stats.json` and
+  `ci-time-series.json` (`{{stat:...}}` tokens and the charts), or from git:
+  lesson counts are read from `git ls-files lessons.d` at build time. Counts
+  therefore refresh on the next site deploy, not on every lesson commit.
+- `pages.test.ts` checks that every repository path in a code span and every
+  lesson link exists at HEAD, every stat token resolves, and the text passes the
+  privacy deny-list. The maintainer page (`about.page`) is also checked for
+  employment, immigration and contact details.
+- A new page needs one entry in the registry (`data/pages/<name>.page`, no
+  identity file) and a re-run of `sync-boundary`, as above.
+- DRAFT: `about.page` is pending owner review and must be approved before it lands.

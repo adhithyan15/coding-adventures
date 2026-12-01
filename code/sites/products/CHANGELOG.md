@@ -16,6 +16,18 @@ All notable changes to the products site are recorded here.
 
 - Pages for `nib`, `nibble-4`, `board-vm`, `adjudication`, `chief-of-staff` and `database`; tests and BUILD checks now follow `data/*.product` rather than a fixed list of three.
 
+- Prose-page pipeline (PF-013, PF-014, PF-017, PF-018): `data/pages/*.page` are declarative JSON documents (`page-model.ts`, a small block vocabulary: paragraphs, lists, tables, code, a step flow, and generated charts and lesson lists) rendered by `render-pages.ts` through the same stage as the catalog. Text carries three inline markups only (code spans, links, `{{stat:...}}` tokens substituted from `portfolio-stats.json`); an unknown stat key, unsafe link or unknown block stops the build. The router template is now `/{slug}/index.html` and product slugs carry their `products/` prefix, so prose pages can live at `/factory/...` and `/about/`.
+- Accessible charts: growth and CI-time line charts and the Rust dependency-ladder bars are inline SVG (`role="img"`, title, description, colour plus line style plus marker shape) with a real data table in a `<details>` beside each. No scripts.
+- `lessons.ts` counts the lessons per category at build time from `git ls-files lessons.d` and each file's `category:` line, so no lesson number is typed by hand.
+- `site-shell.ts` holds the shared document frame; the header and every footer now link `/factory/` ("How it's built") and `/about/`, and the catalog introduction links both.
+- `/factory/` "How it's built" (PF-013): workflow diagram with a text equivalent, gates table (`ci-gate` over 26 jobs, build-file validation with `BUILD-EXEMPTIONS`, doc-shard gate, claims and privacy lints, benchmark-content guard, Kiln sandbox gate, Miri), growth and CI charts with the queueing caveat, the build tool to Kiln failure-class table, the nesting-dolls section with the measured dependency ladder, platform independence (Gemini and Muse as "reported, not yet recorded"), and honest limits.
+- `/factory/lessons/` (PF-014): generated category counts and a curated Top 25 (title and category read from the lesson files, each linked to the file on GitHub and, where known, to its PR).
+- `/factory/playbook/` (PF-018): the agentic engineering playbook, including the stalled closurec loop (#17288 to #19029), the green-but-unmergeable PR (#13815) and the open-model trial as Planned (PF-018c).
+- `/about/` (PF-017): the maintainer page. DRAFT, pending owner review: the owner must approve this text before it lands.
+- Deploy ownership: the products deploy now owns `products/`, `factory/` and `about/`; `route-preservation.ts` allows exactly those prefixes (the dry-run assertion is `assertPlanTouchesOnlyOwnedRoutes`) and refuses them as "preserved" routes. `deploy-products.yml` checks and curls the new pages and triggers on `code/sites/data/**`.
+- Web-quality targets for the four prose pages (`quality:products`), with a mount per owned directory.
+- Registered the prose pages in the build-tool source-input registry (`typescript-products-site-authored-inputs`, one entry per `data/pages/*.page`, no identity files) and regenerated the boundary with `sync-boundary`.
+
 ### Changed
 
 - Forme page: the "Cross-backend" evidence row is re-badged "Tested" (the badge means the language execution matrix, not output formats) and points at the terminal renderer's tests.

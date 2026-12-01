@@ -154,7 +154,7 @@ describe("published build report", () => {
 });
 
 describe("build-tool source-input registry", () => {
-  it("lists every data file, its identity sidecar and the stylesheet", async () => {
+  it("lists every data file, its identity sidecar, every prose page and the stylesheet", async () => {
     const registryPath = resolve(repoRoot, "code/specs/fixtures/build-tool-v1/language-source-input-registry.json");
     const registry = JSON.parse(await readFile(registryPath, "utf8")) as {
       languages: { package_exact_inputs?: { package_root: string; paths: string[] }[] }[];
@@ -163,11 +163,17 @@ describe("build-tool source-input registry", () => {
       .flatMap(language => language.package_exact_inputs ?? [])
       .find(candidate => candidate.package_root === "code/sites/products");
     const listed = new Set(entry?.paths ?? []);
-    const expected = ["products.css", ...files.flatMap(name => [`data/${name}`, `data/.${name}.id.json`])];
+    // Prose pages are read by the render stage directly, so they have no identity sidecar.
+    const pageFiles = (await readdir(new URL("pages/", dataDir))).filter(name => name.endsWith(".page")).sort();
+    const expected = [
+      "products.css",
+      ...files.flatMap(name => [`data/${name}`, `data/.${name}.id.json`]),
+      ...pageFiles.map(name => `data/pages/${name}`),
+    ];
     const missing = expected.filter(path => !listed.has(path));
     expect(
       missing,
-      "Adding a product page requires adding its two data files to the typescript-products-site-authored-inputs " +
+      "Adding a product page requires adding its two data files (a prose page, one file) to the typescript-products-site-authored-inputs " +
         "entry in code/specs/fixtures/build-tool-v1/language-source-input-registry.json, mirroring it into the " +
         "build-tool projections, and running: python3 code/scripts/build_tool_conformance.py sync-boundary",
     ).toEqual([]);

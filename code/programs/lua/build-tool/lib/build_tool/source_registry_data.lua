@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "e94e06a717f95dc73235e1b79c0b2eb2c60f3ebae14071a4a6f6f0f1d2677fef", data = {
+return { digest = "1b8848869cc3b92e0359e94bc2ae9cc1e93a66812ced29142ee6f7b22b50c973", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1701,6 +1701,10 @@ return { digest = "e94e06a717f95dc73235e1b79c0b2eb2c60f3ebae14071a4a6f6f0f1d2677
             "data/mosaic.product",
             "data/nib.product",
             "data/nibble-4.product",
+            "data/pages/about.page",
+            "data/pages/factory-lessons.page",
+            "data/pages/factory-playbook.page",
+            "data/pages/factory.page",
             "data/proof-kernel.product",
             "data/trestle.product",
             "data/twig.product",
@@ -1708,7 +1712,7 @@ return { digest = "e94e06a717f95dc73235e1b79c0b2eb2c60f3ebae14071a4a6f6f0f1d2677
             "data/warrant.product",
             "products.css",
           },
-          ["reason"] = "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files here and re-running sync-boundary.",
+          ["reason"] = "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, the prose pages under data/pages (read by the render stage, so with no identity files), and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files (a prose page, its one file) here and re-running sync-boundary.",
         },
           ["reason"] = "The landing Forme pipeline consumes exactly the reviewed landing document, persisted identities, checked image, and root stylesheet.",
         },
