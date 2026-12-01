@@ -1108,6 +1108,12 @@ jobs:
           # lesson could be filed twice without git ever seeing a collision.
           python3 code/scripts/lessons.py validate
           python3 -m unittest discover -s code/scripts/tests -p 'test_lessons.py'
+          # PF-008: published portfolio content must not leak home paths, e-mail
+          # addresses, private terms or unpublishable benchmark markers. The site
+          # build will add its output directories; the private wordlist comes from
+          # PORTFOLIO_PRIVATE_WORDLIST and is never committed.
+          python3 -I code/scripts/portfolio_privacy_lint.py code/sites/data
+          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_privacy_lint.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
