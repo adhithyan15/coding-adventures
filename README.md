@@ -64,12 +64,12 @@ rigor varies by lane.
 
 | Line | Flagship products |
 |---|---|
-| [**Developer infrastructure**](https://adhithyan15.github.io/coding-adventures/products/#infra) | build tool, Kiln, Forme, CLI Builder, scaffold generator |
-| [**Trust and security**](https://adhithyan15.github.io/coding-adventures/products/#trust) | Warrant, proof kernel, capability security, adjudication (research), vault-pm |
-| [**Languages and compilers**](https://adhithyan15.github.io/coding-adventures/products/#languages) | grammar engine, Lattice, Twig, Nib, language platform (IIR, AOT, JIT) |
-| [**Interfaces and apps**](https://adhithyan15.github.io/coding-adventures/products/#interfaces) | Mosaic, Trestle, Engram, Journal, Venture browser |
-| [**Systems and data**](https://adhithyan15.github.io/coding-adventures/products/#systems) | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
-| [**Machines**](https://adhithyan15.github.io/coding-adventures/products/#machines) | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
+| [**Developer infrastructure**](https://adhithyan15.github.io/coding-adventures/products/#line-developer-infrastructure) | build tool, Kiln, Forme, CLI Builder, scaffold generator |
+| [**Trust and security**](https://adhithyan15.github.io/coding-adventures/products/#line-trust-security) | Warrant, proof kernel, capability security, adjudication (research), vault-pm |
+| [**Languages and compilers**](https://adhithyan15.github.io/coding-adventures/products/#line-languages-compilers) | grammar engine, Lattice, Twig, Nib, language platform (IIR, AOT, JIT) |
+| [**Interfaces and apps**](https://adhithyan15.github.io/coding-adventures/products/#line-interfaces-apps) | Mosaic, Trestle, Engram, Journal, Venture browser |
+| [**Systems and data**](https://adhithyan15.github.io/coding-adventures/products/#line-systems-data) | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
+| [**Machines**](https://adhithyan15.github.io/coding-adventures/products/#line-machines) | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
 | [**Learn**](https://adhithyan15.github.io/coding-adventures/#paths) | human-language curriculum, Language Ladder, books, visualizers |
 
 Thirty-four Rust packages model processors at gate level, from the Manchester
