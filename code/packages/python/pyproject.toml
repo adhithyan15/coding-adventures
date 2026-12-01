@@ -71,6 +71,12 @@ members = [
     "dsp-stft",
     "dsp-wavelets",
     "music-analysis",
+    "daw-envelope-lfo",
+    "daw-mixer",
+    "midi-core",
+    "daw-timeline",
+    "daw-eq-dynamics",
+    "daw-time-fx",
 ]
 
 [tool.uv.sources]
@@ -140,6 +146,12 @@ coding-adventures-dsp-conv = { workspace = true }
 coding-adventures-dsp-stft = { workspace = true }
 coding-adventures-dsp-wavelets = { workspace = true }
 coding-adventures-music-analysis = { workspace = true }
+coding-adventures-daw-envelope-lfo = { workspace = true }
+coding-adventures-daw-mixer = { workspace = true }
+coding-adventures-midi-core = { workspace = true }
+coding-adventures-daw-timeline = { workspace = true }
+coding-adventures-daw-eq-dynamics = { workspace = true }
+coding-adventures-daw-time-fx = { workspace = true }
 
 [dependency-groups]
 dev = [

@@ -75,6 +75,8 @@ var indexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
 <h1>Mosaic components</h1>
 <p class="sub">{{.Count}} components across {{.PkgCount}} packages. Every page on this site is
 generated from the packages themselves, so it republishes whenever a component ships.</p>
+<p class="sub"><a href="gallery.html">One component, nine hosts →</a> the same component
+lowered by every emitter, source and all.</p>
 <p class="sub"><a href="coverage.html">Backend style coverage →</a> which mosstyle properties each
 backend actually lowers, measured on every build.</p>
 {{range .Packages}}
@@ -190,7 +192,7 @@ type pkgGroup struct {
 	Components []Component
 }
 
-func render(comps []Component, outDir string, coverage CoverageReport) error {
+func render(comps []Component, outDir string, coverage CoverageReport, gallery Gallery) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
@@ -240,6 +242,10 @@ func render(comps []Component, outDir string, coverage CoverageReport) error {
 	err = coverageTmpl.Execute(cov, coverage)
 	cov.Close()
 	if err != nil {
+		return err
+	}
+
+	if err := renderGallery(gallery, outDir); err != nil {
 		return err
 	}
 

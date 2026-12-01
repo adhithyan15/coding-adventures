@@ -1409,6 +1409,11 @@ configuration with **defaults** and hard ceilings. K-M0 (Lean's `Init`) needs
 larger values and raises them in a named, reviewed configuration, never by
 disabling a check.
 
+The 200-call budget bounds simultaneously live recursive checker calls. A
+checker may iteratively schedule repeated unary constructor application checks
+within its existing structural depth, step, and node budgets; every ordinary
+application premise and resource check still applies.
+
 | Limit | Default | Notes |
 |---|---|---|
 | File size | 64 MiB | Checked against the declared length and while reading |
@@ -1614,6 +1619,23 @@ names) and the kernel-facing facts; the **ADL prelude** (a VER33 artefact) holds
 `Option`, `Result` and the helpers once, so they are **not redeclared** in each
 model file. Native functions and lemmas are in the **`Pif.*` namespace** (6.4); the
 model file's constants are `Pif.*` or its own reviewed names.
+
+**A separate ADL reflection proof uses E7.** This does not change the original
+PIF-006 case-split route or the G-M1 chain above. For the ADL-004a
+`Adl.Nat.beq_spec` theorem, any proof-side helper file is checked after the
+**complete signed base** for the intended claim: the PIF prelude, every ordered
+ADL layer, the reviewed model, and the optional axioms file. Each helper imports
+that entire prefix. The final `claim` file imports the same base followed by all
+proof-side files and declares the goal theorem with the exact statement VER33
+5.10 requires; it may use proof-side helper theorems in its body. A shorter
+prelude-plus-ADL fixture can test a kernel derivation, but it cannot certify the
+same goal under a longer G-M1 base. Changing any base file changes the prefix
+digests and base environment digest: regenerate the proof and claim files and
+the signed goal aggregate/sign-off for the new base. This route uses the E7
+`ProofSide` reader class and `proof` chain role (PIF-002b and PIF-003e); it does
+not create a new meaning file, allow-list entry, or signature for a proof file.
+The dated F18 and G-M1 evidence records below remain historical reports of the
+earlier implementation state.
 
 **The model is read through the printer** (3.6): a reviewer reads `pif-pp`'s view of
 the model and prelude files, and the gate checks `parse(print(F)) = F` over them
