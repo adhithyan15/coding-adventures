@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Ported test suite from external `package:test` onto internal
+  `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14),
+  eliminating all external pub.dev dependencies.
+- Updated `BUILD` and `BUILD_windows` to run `dart pub get --offline` and
+  `dart run test/binary_tree_test.dart`.
+
 ## [0.1.0] - 2026-10-28
 
 ### Added

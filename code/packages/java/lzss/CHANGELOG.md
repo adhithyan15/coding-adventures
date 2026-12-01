@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated unit and hostile-header tests from JUnit 5 to `java/test-bootstrap` (`com.codingadventures:test-bootstrap:0.5.0`) emitting TAP v14 via `L0Runner`, removing external test dependencies for offline builds.
+
 ### Security
 
 - CWE-789/CWE-400: decode copied the whole output (out.toByteArray()) for every back-referenced byte (quadratic); it now uses a growable array and stops once originalLength is reached. deserialiseTokens reads block_count as unsigned (a count >= 2^31 went negative and decoded zero blocks) before capping it to the payload. Match offsets of 0 are now rejected with IllegalArgumentException instead of ArrayIndexOutOfBoundsException.

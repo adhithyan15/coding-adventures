@@ -17,7 +17,8 @@
  *      forward + backward.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import {
   Tensor,
   AddOp,
@@ -58,9 +59,9 @@ describe("broadcastShapes — shape math only", () => {
   });
 
   it("incompatible shapes throw RangeError", () => {
-    expect(() => broadcastShapes([2, 3], [3, 2])).toThrow(RangeError);
-    expect(() => broadcastShapes([2, 3], [4])).toThrow(RangeError);
-    expect(() => broadcastShapes([2, 3, 4], [5, 4])).toThrow(RangeError);
+    assert.throws(() => broadcastShapes([2, 3], [3, 2]), RangeError);
+    assert.throws(() => broadcastShapes([2, 3], [4]), RangeError);
+    assert.throws(() => broadcastShapes([2, 3, 4], [5, 4]), RangeError);
   });
 
   it("matching zero-sized dims pass through", () => {
@@ -104,7 +105,7 @@ describe("broadcastDataTo — materialize a broadcasted Float32Array", () => {
   });
 
   it("rejects incompatible target shape", () => {
-    expect(() => broadcastDataTo(new Float32Array([1, 2, 3]), [3], [4])).toThrow(RangeError);
+    assert.throws(() => broadcastDataTo(new Float32Array([1, 2, 3]), [3], [4]), RangeError);
   });
 });
 
@@ -188,7 +189,7 @@ describe("Binary ops accept broadcastable shapes", () => {
   });
 
   it("incompatible shapes still throw", () => {
-    expect(() => AddOp.apply(new Tensor([[1, 2, 3]]), new Tensor([[1, 2]]))).toThrow(RangeError);
+    assert.throws(() => AddOp.apply(new Tensor([[1, 2, 3]]), new Tensor([[1, 2]])), RangeError);
   });
 });
 

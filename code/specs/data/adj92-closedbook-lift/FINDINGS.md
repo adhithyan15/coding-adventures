@@ -1,5 +1,7 @@
 # ADJ92 — closed-book lift: is the knowledge latent, and does the framework help without the web?
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Direct test of two questions: (1) does Opus's training data most likely already contain the facts
 needed for these HLE items (knowledge latent in the weights)? (2) with the web **stripped**
 (closed-book), does the framework still lift Opus? Motivation: the ADJ90 batch (plain 2/10 →
