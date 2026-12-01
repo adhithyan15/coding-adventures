@@ -371,9 +371,10 @@ fn check_full_refuses_a_file_that_does_not_describe_the_tree() {
     // And through the command: exit status 1, nothing re-run (this returns at once).
     let dir = scratch("full-refuse");
     let p = dir.join("results.json");
-    // The committed recording describes this very tree, so `--full` would not refuse it (and
-    // would start the full re-run); record trees that differ from the tree's own.
-    let mut stale = Results::from_text(&committed_text()).unwrap();
+    // Use current synthetic producer metadata so eligibility permits the intended tree guard.
+    // Record trees that differ from this tree; the old committed run is tested separately for
+    // its permanent provenance refusal.
+    let mut stale = committed();
     stale.meta.trees = bogus_trees('a');
     std::fs::write(&p, stale.to_text()).unwrap();
     let (mut o, mut e) = (Vec::new(), Vec::new());

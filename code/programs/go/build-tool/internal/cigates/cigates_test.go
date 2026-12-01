@@ -542,6 +542,25 @@ func TestPathGlobFiresWithoutAnyAffectedPackage(t *testing.T) {
 	}
 }
 
+func TestKilnReusableWorkflowSelectsOnlyKilnSandbox(t *testing.T) {
+	reg := loadRealRegistry(t)
+	changed := ".github/workflows/kiln-sandbox.yml"
+	got := mustEvaluate(t, reg, map[string]bool{}, []string{changed}, false)
+	for _, id := range SortedGateIDs(reg) {
+		want := id == "kiln-sandbox"
+		if got[id] != want {
+			t.Errorf("gate %q selected for %s = %t, want %t", id, changed, got[id], want)
+		}
+	}
+
+	nearMiss := mustEvaluate(t, reg, map[string]bool{}, []string{".github/workflows/kiln-sandbox-copy.yml"}, false)
+	for id, selected := range nearMiss {
+		if selected {
+			t.Errorf("gate %q selected for an undeclared near-miss workflow path", id)
+		}
+	}
+}
+
 func TestExactPathMatchFires(t *testing.T) {
 	got := mustEvaluate(t, testRegistry(), map[string]bool{}, []string{"code/scripts/beta.py"}, false)
 	if !got["beta-job"] {
@@ -1125,6 +1144,38 @@ func TestCryptoSourceChangeFiresWithoutAnyGraphEdge(t *testing.T) {
 		if !got[id] {
 			t.Errorf("gate %q must fire from its path clause even with an empty affected closure", id)
 		}
+	}
+}
+
+func TestADJStdlibDirectInputsFireWithoutAnyAffectedPackage(t *testing.T) {
+	reg := loadRealRegistry(t)
+	// These files are read directly by the ADJ report/manifest/provenance
+	// commands or by Cargo itself. They can map to no build-tool package, so
+	// the path clause must select the gate even when the affected closure is
+	// empty.
+	for _, path := range []string{
+		"code/specs/data/adj-stdlib-provenance/cas/objects/sha256/example.json",
+		"code/specs/data/adj-stdlib-coverage/manifest.json",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/Cargo.lock",
+		".cargo/config.toml",
+	} {
+		t.Run(path, func(t *testing.T) {
+			got := mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)
+			if !got["contracts-adj-stdlib"] {
+				t.Errorf("contracts-adj-stdlib must fire for direct input %s with an empty affected closure", path)
+			}
+		})
+	}
+}
+
+func TestADJStdlibNearMissDoesNotFire(t *testing.T) {
+	reg := loadRealRegistry(t)
+	got := mustEvaluate(t, reg, map[string]bool{}, []string{
+		"code/specs/data/adj-stdlib-provenance-notes/README.md",
+	}, false)
+	if got["contracts-adj-stdlib"] {
+		t.Fatal("ADJ stdlib gate fired for a sibling path outside its declared inputs")
 	}
 }
 

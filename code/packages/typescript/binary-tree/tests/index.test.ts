@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   BinaryTree,
   BinaryTreeNode,
@@ -8,7 +8,7 @@ import {
   isFull,
   isPerfect,
   size,
-} from "../src/index";
+} from "../src/index.js";
 
 describe("BinaryTree", () => {
   it("round trips level-order input", () => {

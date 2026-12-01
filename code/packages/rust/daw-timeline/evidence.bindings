@@ -1,0 +1,30 @@
+# Warrant binding manifest (VER04 section 6, VER04j section 4.6) for
+# code/specs/daw-timeline.warrant.
+#
+# Each Warrant operation binds to a real public export of `daw_timeline`
+# (`src/lib.rs`), mapping every `TimelineError` variant to its corresponding
+# Warrant `TimelineError` case via `errors=`.
+#
+# proofs_not_live=frontend-refuses-lib: the Rust-subset WIR front end refuses
+# `src/lib.rs` (attributes, `pub mod` submodules, `f64`, `String`, `Vec`),
+# so every `steps-bound` obligation is recorded `not-live` (VER04h section 9,
+# check 18).
+package daw_timeline
+revision 0.1.0
+spec code/specs/daw-timeline.warrant
+output code/packages/rust/daw-timeline/tests/generated/warrant_evidence.rs
+seed 0x4441_5730_345f_544c
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct SampleCount path=daw_timeline::SampleCount fields=samples:u64
+struct BarBeatTick path=daw_timeline::BarBeatTick fields=bar:u64,beat:u64,tick:u64
+struct TalaStep path=daw_timeline::TalaStep fields=avartan:u64,matra:u8,tick_in_matra:u64
+
+op ticks_to_sample_count export=ticks_to_sample_count errors=daw_timeline::TimelineError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,Overlap=OVERLAP,NotFound=NOT_FOUND,BufferTooSmall=BUFFER_TOO_SMALL faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op tick_to_bar_beat_tick export=tick_to_bar_beat_tick errors=daw_timeline::TimelineError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,Overlap=OVERLAP,NotFound=NOT_FOUND,BufferTooSmall=BUFFER_TOO_SMALL faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op tala_position_at_tick export=tala_position_at_tick errors=daw_timeline::TimelineError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,Overlap=OVERLAP,NotFound=NOT_FOUND,BufferTooSmall=BUFFER_TOO_SMALL faults=field-zero,missing-error proofs_not_live=frontend-refuses-lib
+op quantize_tick_swung_checked export=quantize_tick_swung_checked ret=(u64,u64) errors=daw_timeline::TimelineError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,Overlap=OVERLAP,NotFound=NOT_FOUND,BufferTooSmall=BUFFER_TOO_SMALL faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib
+op split_clip_bounds export=split_clip_bounds ret=(u64,u64) errors=daw_timeline::TimelineError/InvalidParameter=INVALID_PARAMETER,ArithmeticOverflow=ARITHMETIC_OVERFLOW,LimitExceeded=LIMIT_EXCEEDED,Overlap=OVERLAP,NotFound=NOT_FOUND,BufferTooSmall=BUFFER_TOO_SMALL faults=drop-consumed,off-by-one-consumed,swap-components,ok-as-err,missing-error proofs_not_live=frontend-refuses-lib

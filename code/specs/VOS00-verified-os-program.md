@@ -316,7 +316,8 @@ contract-level state only, so any implementation that refines its contract
 preserves it.
 
 **Rule 4. Every interface ships a most-general implementation
-`vos-<iface>-any`.** It takes one extra oracle input and can return any
+`vos-<iface>-any`, subject to an explicitly documented bootstrap exception.**
+It takes one extra oracle input and can return any
 output the *safety* contract permits. System theorems that are single-trace
 safety properties (isolation, integrity, confinement) are evidenced over the
 `-any` components. Noninterference (a hyperproperty) and liveness do not follow
@@ -329,6 +330,15 @@ something obviously wrong is a contract that needs strengthening, and a
 contract so strong that no real implementation refines it is found when the
 first real one is attempted. Third, the first replacement exercise happens
 early and cheaply (backlog VOS-012) rather than late and expensively.
+
+**Bootstrap exception (thread only, VOS-D161).** The first reduced deterministic
+thread lifecycle profile in [VOS20](VOS20-thread-lifecycle-profile.md) defers
+`thread-any` for its T = 2 static model. This is an explicit exception to the
+default, not a general exemption for table interfaces. No spine theorem may
+claim closure for every safety-tier thread implementation while this exception
+is active; the profile's named deterministic trace is not a universal
+replaceability or progress claim. Revisit the exception before a profile needs
+nondeterministic thread transitions or a universal thread theorem.
 
 **Rule 5. Replacing a component means proving refinement, bounds and
 footprint of the new implementation only.** Section 8 states this exactly.
@@ -465,7 +475,10 @@ class K crates depend on `core`, so a VER13 catalogue entry for `core` is needed
 ### 4.8 A kernel entry, step by step
 
 The best way to see rules 1 to 3 at work is to follow one timer interrupt
-through the spine. The names are illustrative; VOS20 fixes the real ones.
+through the spine. The names are illustrative; the reduced two-task lifecycle
+profile and its limits are recorded in
+[VOS20](VOS20-thread-lifecycle-profile.md). That profile does not define a
+composed boot entry; the full K0 record and spine remain VOS-022a work.
 
 ```
   entry:   (K, Trap::TimerIrq)
@@ -1003,7 +1016,10 @@ row from 4 on.
   catalogue); `VOS1x` component contracts;
   `VOS2x` kernel and HAL; `VOS3x` proofs; `VOS4x` profiles; `VOS5x` GPOS and
   hypervisor. `EMU0x` for the emulator framework. The EMU prefix is unused
-  elsewhere in `code/specs`.
+  elsewhere in `code/specs`. VOS20's reduced thread-lifecycle profile is a
+  feasibility decision, not the completed K0 or kernel-spine specification.
+  See [VOS20](VOS20-thread-lifecycle-profile.md) for the T = 2 profile and
+  its open gates.
 * **Crate prefixes.** `vos-*` for kernel components, contract packages and
   profiles; `emu-*` for the emulator framework, devices and boards. Contract
   packages end in `-contract`; most-general implementations are
