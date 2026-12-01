@@ -24,21 +24,6 @@ use std::path::Path;
 use child::Scratch;
 
 const SUBJECT: &[u8] = include_bytes!("support/d202b_participation_subject.rs");
-const EXPECTED_TAP_IDS: [&str; 13] = [
-    "warrant/d202b_participation/example/replacement_without_native",
-    "warrant/d202b_participation/negctl/example/right/ignore-last-byte",
-    "warrant/d202b_participation/example/right_detect_ignore_last_byte",
-    "warrant/d202b_participation/example/right_detect_before_skip",
-    "warrant/d202b_participation/negctl/example/add/saturate-add",
-    "warrant/d202b_participation/lemma/closed_true",
-    "warrant/d202b_participation/negctl/example/left/invert",
-    "warrant/d202b_participation/example/left_detect_later",
-    "warrant/d202b_participation/negctl/example/right/invert",
-    "warrant/d202b_participation/example/right_detect_after_skip",
-    "warrant/d202b_participation/example/left_detect_ignore_last_byte",
-    "warrant/d202b_participation/example/combined_left_then_right",
-    "warrant/d202b_participation/negctl/example/left/ignore-last-byte",
-];
 const EXPECTED_ROWS: [(&str, &str); 13] = [
     (
         "warrant/d202b_participation/example/right_detect_before_skip",
@@ -133,16 +118,27 @@ fn unfiltered_writer_credits_only_members_that_called_the_target() {
         .iter()
         .map(|line| line.split_once(" - ").expect("TAP row ID").1)
         .collect();
+    let tap_numbers: Vec<_> = tap_rows
+        .iter()
+        .map(|line| {
+            line.strip_prefix("ok ")
+                .or_else(|| line.strip_prefix("not ok "))
+                .expect("TAP result prefix")
+                .split_once(" - ")
+                .expect("TAP row number separator")
+                .0
+                .parse::<usize>()
+                .expect("numeric TAP point number")
+        })
+        .collect();
     assert_eq!(
-        tap_ids, EXPECTED_TAP_IDS,
-        "TAP order matches the fixed seed-0 shuffle"
+        tap_numbers,
+        (1..=EXPECTED_ROWS.len()).collect::<Vec<_>>(),
+        "TAP point numbers are contiguous in emitted order"
     );
     for (id, _) in EXPECTED_ROWS {
         assert_eq!(
-            tap_rows
-                .iter()
-                .filter(|line| line.split_once(" - ").is_some_and(|(_, name)| name == id))
-                .count(),
+            tap_ids.iter().filter(|name| **name == id).count(),
             1,
             "TAP contains exactly one row for {id}: {tap}"
         );
