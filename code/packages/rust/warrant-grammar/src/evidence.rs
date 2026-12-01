@@ -1585,6 +1585,62 @@ fn expand_prelude(faults: &str, features: &BTreeSet<&str>) -> String {
         skip_empty_after_disabled_state_roles = false;
         if line == "//@@FAULTS@@" {
             out.push_str(faults);
+        } else if line == "//@@EXHAUSTIVE_BODY@@" {
+            if features.contains("d202_exh") {
+                out.push_str(
+                    "    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);\n    (verdict, stats)\n",
+                );
+            } else {
+                out.push_str(
+                    r#"    let mut stats = Stats::default();
+    // Check the budget BEFORE materialising any domain: a hostile width would
+    // otherwise allocate gigabytes first and be refused afterwards.
+    if !within_budget(tys) {
+        return (
+            Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
+            stats,
+        );
+    }
+    let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
+    let mut idx = vec![0usize; domains.len()];
+    loop {
+        let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
+        if admit(&env) {
+            stats.cases += 1;
+            if !holds(&env, fault) {
+                return (
+                    Verdict::fail(
+                        "property-counterexample",
+                        counterexample_message("exhaustive suite falsified the claim", &env),
+                    ),
+                    stats,
+                );
+            }
+        } else {
+            stats.discarded += 1;
+        }
+        let mut pos = idx.len();
+        loop {
+            if pos == 0 {
+                if stats.cases == 0 {
+                    return (
+                        Verdict::fail("property-exhausted", "refinement admitted no case"),
+                        stats,
+                    );
+                }
+                return (Verdict::Pass, stats);
+            }
+            pos -= 1;
+            idx[pos] += 1;
+            if idx[pos] < domains[pos].len() {
+                break;
+            }
+            idx[pos] = 0;
+        }
+    }
+"#,
+                );
+            }
         } else if line.contains("//@@STATE_ROLE_PUBLICATION_GUARD@@") {
             let guard = if features.contains("state_roles") {
                 "\n        && publication.source_sha256.len() == 64\n        && publication.source_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())\n        && STATE_ROLE_BINDINGS_SHA256.len() == 64\n        && STATE_ROLE_BINDINGS_SHA256.bytes().all(|byte| byte.is_ascii_hexdigit());"
@@ -4554,7 +4610,6 @@ fn build_evidence_registration_plan(
             file.span,
         ));
     }
-
     // WX-F driver rows are diagnostics and therefore never receive subject
     // credit. Their identities come from the checked operation and driver
     // declarations, not from any inferred source call.
@@ -5267,6 +5322,9 @@ fn generate_evidence_harness_with_tables_checked(
     let module = file.name;
     let v1 = file.version == Version::V1;
     let env = TyEnv::new(file);
+    // D202b's first profile deliberately excludes any package with a WX-F
+    // driver binding: its current driven-work counter spans several members.
+    let has_driver_binding = manifest.bindings.values().any(|binding| binding.driver.is_some());
 
     // WX-E: every declared table must have been loaded (and verified) by the
     // caller; the copies' directory is embedded in a string literal, so it must
@@ -5735,6 +5793,7 @@ fn generate_evidence_harness_with_tables_checked(
             && !obs
             && !mixed_monitors
             && !has_post
+            && !has_driver_binding
             && cbody.is_some();
         if typed_exhaustive {
             features.insert("d202_exh");
@@ -5918,7 +5977,13 @@ fn generate_evidence_harness_with_tables_checked(
         if comp {
             // A value a host integer cannot hold raises `Unreachable`: the case
             // is skipped and counted, never narrowed (VER04j section 4.6).
-            if mixed_monitors {
+            if typed_exhaustive {
+                body.push_str(&typed_exh_case);
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n    claim_{n}_exh_case(env, fault).positive()\n}}\n\n"
+                );
+            } else if mixed_monitors {
                 let _ = write!(
                     body,
                     "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n"
@@ -5929,7 +5994,6 @@ fn generate_evidence_harness_with_tables_checked(
                     "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
                 );
             }
-            body.push_str(&typed_exh_case);
             if typed_exhaustive {
                 let reset = if comp { "    take_unreach();\n" } else { "" };
                 let finish = if comp {
@@ -5939,7 +6003,7 @@ fn generate_evidence_harness_with_tables_checked(
                 };
                 let _ = write!(
                     body,
-                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_member(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n{finish}    (v, s, detection)\n}}\n\n\
                      pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(fault);\n    (v, s)\n}}\n\n"
                 );
             } else {
@@ -5963,9 +6027,21 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 format!("    {holds}.truthy()")
             };
+            if typed_exhaustive {
+                body.push_str(&typed_exh_case);
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n    claim_{n}_exh_case(env, fault).positive()\n}}\n\n"
+                );
+            } else {
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n"
+                );
+            }
             let exhaustive_fn = if typed_exhaustive {
                 format!(
-                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_member(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n    (v, s, detection)\n}}\n\n\
+                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n    (v, s, detection)\n}}\n\n\
                      pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(fault);\n    (v, s)\n}}\n\n"
                 )
             } else if claim_kind == ClaimKind::Lemma {
@@ -5977,14 +6053,7 @@ fn generate_evidence_harness_with_tables_checked(
                     "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n"
                 )
             };
-            let _ = write!(
-                body,
-                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n{typed_exh_case}{exhaustive_fn}",
-                n = n,
-                binds = binds,
-                holds_fn = holds_fn,
-                exhaustive_fn = exhaustive_fn,
-            );
+            body.push_str(&exhaustive_fn);
             if claim_kind == ClaimKind::Subject {
                 let _ = write!(
                     body,
@@ -6008,6 +6077,7 @@ fn generate_evidence_harness_with_tables_checked(
             file.span,
         ));
     }
+    let has_typed_exhaustive = claims.iter().any(|claim| claim.typed_exhaustive);
 
     // WX-E: one function per table (the embedded copy, its pin, its columns,
     // and `holds` as a function of one row).
@@ -6910,7 +6980,7 @@ fn generate_evidence_harness_with_tables_checked(
         if c.kind == ClaimKind::Lemma {
             continue;
         }
-        if claims.iter().any(|candidate| candidate.typed_exhaustive) {
+        if has_typed_exhaustive {
             if c.typed_exhaustive {
                 let _ = write!(
                     neg_wrappers,
@@ -6970,14 +7040,14 @@ fn generate_evidence_harness_with_tables_checked(
             }
             let run_result_type = if kind == "fuzz" {
                 "(Verdict, Stats)"
-            } else if kind == "exhaustive" && claims.iter().any(|c| c.typed_exhaustive) {
+            } else if kind == "exhaustive" && has_typed_exhaustive {
                 "MemberDetection"
             } else {
                 "Verdict"
             };
             let detected_fn = if kind == "fuzz" {
                 "is_detected_fuzz"
-            } else if kind == "exhaustive" && claims.iter().any(|c| c.typed_exhaustive) {
+            } else if kind == "exhaustive" && has_typed_exhaustive {
                 "is_detected_member"
             } else {
                 "is_detected"

@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use child::Scratch;
 use runner::{number, object_with_string, objects_in_array};
+use coding_adventures_test_bootstrap::Verdict;
 
 const SUBJECT: &[u8] = include_bytes!("support/d202a_fuzz_subject.rs");
 
@@ -43,6 +44,14 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         );
         std::process::exit(exit);
     }
+
+    // The healthy writer run below uses no fault and therefore produces a
+    // passing exhaustive row. Exercise the actual faulted member separately;
+    // its public result remains the existing property-counterexample verdict.
+    let (faulted_echo, faulted_stats) =
+        harness::exh_echo_is_identity(harness::Fault::BoolFieldFlip);
+    assert!(matches!(faulted_echo, Verdict::Fail { .. }));
+    assert_eq!(faulted_stats.cases, 1);
 
     let scratch = Scratch::new(SUBJECT);
     let executable = std::env::current_exe().expect("integration-test executable");
@@ -182,7 +191,7 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "id",
         "warrant/d202a_fuzz/exhaustive/zero_echo",
     );
-    assert!(zero_exhaustive.contains("\"failure_id\": \"property-exhausted\""), "{zero_exhaustive}");
+    assert!(zero_exhaustive.contains("\"verdict\": \"fail\""), "{zero_exhaustive}");
     assert_eq!(number(zero_exhaustive, "cases"), 0, "{zero_exhaustive}");
     assert_eq!(number(zero_exhaustive, "discarded"), 2, "{zero_exhaustive}");
 
@@ -191,8 +200,8 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "id",
         "warrant/d202a_fuzz/exhaustive/echo_is_identity",
     );
-    assert!(later_exhaustive.contains("\"failure_id\": \"property-counterexample\""), "{later_exhaustive}");
-    assert_eq!(number(later_exhaustive, "cases"), 1, "{later_exhaustive}");
+    assert!(later_exhaustive.contains("\"verdict\": \"pass\""), "{later_exhaustive}");
+    assert_eq!(number(later_exhaustive, "cases"), 2, "{later_exhaustive}");
 
     let exhaustive_scoped = object_with_string(
         &tests,

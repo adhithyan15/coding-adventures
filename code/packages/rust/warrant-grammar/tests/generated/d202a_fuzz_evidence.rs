@@ -1129,15 +1129,59 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1146,14 +1190,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1165,9 +1223,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1176,6 +1235,22 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -2169,22 +2244,31 @@ fn claim_zero_echo_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables, unused_mut)]
-fn claim_zero_echo_holds(env: &[V], fault: Fault) -> bool {
+fn claim_zero_echo_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
     let b_value = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_echo(&[], &[b_value.clone()], fault) == model_echo_model(b_value.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_echo(&[], &[b_value.clone()], fault) == model_echo_model(b_value.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     }
 }
 
-pub fn exh_zero_echo(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+fn claim_zero_echo_holds(env: &[V], fault: Fault) -> bool {
+    claim_zero_echo_exh_case(env, fault).positive()
+}
+
+fn exh_zero_echo_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, claim_zero_echo_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, claim_zero_echo_exh_case, fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_zero_echo(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_zero_echo_member(fault);
     (v, s)
 }
 
@@ -2215,22 +2299,31 @@ fn claim_echo_is_identity_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables, unused_mut)]
-fn claim_echo_is_identity_holds(env: &[V], fault: Fault) -> bool {
+fn claim_echo_is_identity_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
     let b_value = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_echo(&[], &[b_value.clone()], fault) == model_echo_model(b_value.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_echo(&[], &[b_value.clone()], fault) == model_echo_model(b_value.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     }
 }
 
-pub fn exh_echo_is_identity(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+fn claim_echo_is_identity_holds(env: &[V], fault: Fault) -> bool {
+    claim_echo_is_identity_exh_case(env, fault).positive()
+}
+
+fn exh_echo_is_identity_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, claim_echo_is_identity_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, claim_echo_is_identity_exh_case, fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_echo_is_identity(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_echo_is_identity_member(fault);
     (v, s)
 }
 
@@ -2262,23 +2355,32 @@ fn claim_zero_bytes_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables, unused_mut)]
-fn claim_zero_bytes_holds(env: &[V], fault: Fault) -> bool {
+fn claim_zero_bytes_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault) == model_same_bytes_model(b_a.clone(), b_b.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault) == model_same_bytes_model(b_a.clone(), b_b.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     }
 }
 
-pub fn exh_zero_bytes(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+fn claim_zero_bytes_holds(env: &[V], fault: Fault) -> bool {
+    claim_zero_bytes_exh_case(env, fault).positive()
+}
+
+fn exh_zero_bytes_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, claim_zero_bytes_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, claim_zero_bytes_exh_case, fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_zero_bytes(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_zero_bytes_member(fault);
     (v, s)
 }
 
@@ -2310,23 +2412,32 @@ fn claim_same_bytes_agrees_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables, unused_mut)]
-fn claim_same_bytes_agrees_holds(env: &[V], fault: Fault) -> bool {
+fn claim_same_bytes_agrees_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault) == model_same_bytes_model(b_a.clone(), b_b.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault) == model_same_bytes_model(b_a.clone(), b_b.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     }
 }
 
-pub fn exh_same_bytes_agrees(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+fn claim_same_bytes_agrees_holds(env: &[V], fault: Fault) -> bool {
+    claim_same_bytes_agrees_exh_case(env, fault).positive()
+}
+
+fn exh_same_bytes_agrees_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, claim_same_bytes_agrees_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, claim_same_bytes_agrees_exh_case, fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_same_bytes_agrees(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_same_bytes_agrees_member(fault);
     (v, s)
 }
 
@@ -2357,22 +2468,31 @@ fn claim_zero_only_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables, unused_mut)]
-fn claim_zero_only_holds(env: &[V], fault: Fault) -> bool {
+fn claim_zero_only_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
     let b_value = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_never(&[], &[b_value.clone()], fault) == model_never_model(b_value.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_never(&[], &[b_value.clone()], fault) == model_never_model(b_value.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
     }
 }
 
-pub fn exh_zero_only(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+fn claim_zero_only_holds(env: &[V], fault: Fault) -> bool {
+    claim_zero_only_exh_case(env, fault).positive()
+}
+
+fn exh_zero_only_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, claim_zero_only_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, claim_zero_only_exh_case, fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_zero_only(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_zero_only_member(fault);
     (v, s)
 }
 
@@ -2435,8 +2555,8 @@ const HARNESS_OPS: &[&str] = &["echo", "never", "same_bytes"];
 
 const HARNESS_BOOL_FIELD_FLIP_OPS: &[&str] = &["echo", "never"];
 
-fn neg_exh_zero_echo(fault: Fault) -> Verdict {
-    exh_zero_echo(fault).0
+fn neg_exh_zero_echo(fault: Fault) -> MemberDetection {
+    exh_zero_echo_member(fault).2
 }
 
 fn neg_prop_zero_echo(fault: Fault) -> Verdict {
@@ -2447,8 +2567,8 @@ fn neg_fuz_zero_echo(fault: Fault) -> (Verdict, Stats) {
     fuz_zero_echo(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
-fn neg_exh_echo_is_identity(fault: Fault) -> Verdict {
-    exh_echo_is_identity(fault).0
+fn neg_exh_echo_is_identity(fault: Fault) -> MemberDetection {
+    exh_echo_is_identity_member(fault).2
 }
 
 fn neg_prop_echo_is_identity(fault: Fault) -> Verdict {
@@ -2459,8 +2579,8 @@ fn neg_fuz_echo_is_identity(fault: Fault) -> (Verdict, Stats) {
     fuz_echo_is_identity(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
-fn neg_exh_zero_bytes(fault: Fault) -> Verdict {
-    exh_zero_bytes(fault).0
+fn neg_exh_zero_bytes(fault: Fault) -> MemberDetection {
+    exh_zero_bytes_member(fault).2
 }
 
 fn neg_prop_zero_bytes(fault: Fault) -> Verdict {
@@ -2471,8 +2591,8 @@ fn neg_fuz_zero_bytes(fault: Fault) -> (Verdict, Stats) {
     fuz_zero_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
-fn neg_exh_same_bytes_agrees(fault: Fault) -> Verdict {
-    exh_same_bytes_agrees(fault).0
+fn neg_exh_same_bytes_agrees(fault: Fault) -> MemberDetection {
+    exh_same_bytes_agrees_member(fault).2
 }
 
 fn neg_prop_same_bytes_agrees(fault: Fault) -> Verdict {
@@ -2483,8 +2603,8 @@ fn neg_fuz_same_bytes_agrees(fault: Fault) -> (Verdict, Stats) {
     fuz_same_bytes_agrees(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
-fn neg_exh_zero_only(fault: Fault) -> Verdict {
-    exh_zero_only(fault).0
+fn neg_exh_zero_only(fault: Fault) -> MemberDetection {
+    exh_zero_only_member(fault).2
 }
 
 fn neg_prop_zero_only(fault: Fault) -> Verdict {
@@ -2558,8 +2678,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/echo/bool-field-flip", "negctl", "echo", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("zero_echo", neg_exh_zero_echo), ("echo_is_identity", neg_exh_echo_is_identity)];
-        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_echo", neg_exh_zero_echo), ("echo_is_identity", neg_exh_echo_is_identity)];
+        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/d202a_fuzz/negctl/property/echo/bool-field-flip", "negctl", "echo", "") }, || {
@@ -2573,8 +2693,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/never/bool-field-flip", "negctl", "never", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("zero_only", neg_exh_zero_only)];
-        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> MemberDetection); 1] = [("zero_only", neg_exh_zero_only)];
+        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/d202a_fuzz/negctl/property/never/bool-field-flip", "negctl", "never", "") }, || {
@@ -2588,13 +2708,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/same_bytes/invert", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/same_bytes/ignore-last-byte", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "property".into(), ..Meta::new("warrant/d202a_fuzz/negctl/property/same_bytes/invert", "negctl", "same_bytes", "") }, || {
