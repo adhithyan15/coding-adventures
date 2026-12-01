@@ -2432,8 +2432,34 @@ def _known_win32_error_code(
         lifecycle_error = vars(module).get("_LifecycleError") if module else None
         if isinstance(lifecycle_error, type) and isinstance(error, lifecycle_error):
             return _normalize_win32_dword(error.failure.error_code)
-        if source in {"process", "job"} and type(error) is OSError:
-            return _normalize_win32_dword(error.winerror)
+        builtin_os_errors = {
+            OSError,
+            PermissionError,
+            FileNotFoundError,
+            FileExistsError,
+            IsADirectoryError,
+            NotADirectoryError,
+            InterruptedError,
+            ProcessLookupError,
+            TimeoutError,
+            ConnectionError,
+            BrokenPipeError,
+            ConnectionAbortedError,
+            ConnectionRefusedError,
+            ConnectionResetError,
+            BlockingIOError,
+        }
+        if source in {"process", "job"} and type(error) in builtin_os_errors:
+            # On Windows this is the built-in OSError field descriptor, which
+            # bypasses a foreign subclass property. The exact builtin-class
+            # allowlist also prevents treating arbitrary errno values as DWORDs.
+            descriptor = vars(OSError).get("winerror")
+            value = (
+                descriptor.__get__(error, type(error))
+                if descriptor is not None
+                else error.winerror
+            )
+            return _normalize_win32_dword(value)
     except BaseException:  # noqa: BLE001 - diagnostics must never disturb teardown.
         return None
     return None

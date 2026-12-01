@@ -1958,6 +1958,28 @@ class WindowsJobCompletion(unittest.TestCase):
                 else:
                     self.assertIn(f"winerror={expected}", result[3] or "")
 
+        if os.name == "nt":
+            permission_error = OSError(None, "TerminateProcess failed", None, 5)
+        else:
+            permission_error = PermissionError("TerminateProcess failed")
+            permission_error.winerror = 5
+        result, _job, _process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            unsignalled=True,
+            kill_error=permission_error,
+        )
+        self.assertIn("winerror=5", result[3] or "")
+
+    @unittest.skipUnless(os.name == "nt", "Windows OSError maps Win32 error 5 natively")
+    def test_native_windows_process_oserror_retains_mapped_winerror(self):
+        error = OSError(None, "TerminateProcess failed", None, 5)
+        self.assertIsInstance(error, PermissionError)
+        self.assertEqual(
+            d174._known_win32_error_code(error, source="process"), 5
+        )
+
     def test_overflow_cleanup_reports_final_nonzero_without_requerying(self):
         result, _job, _process = self.run_windows_with_counts(
             [(1, 0), (1, 1), (1, 1)],
