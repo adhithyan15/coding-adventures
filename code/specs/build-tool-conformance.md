@@ -334,6 +334,20 @@ strictly decoded, and every path must remain unique after platform-native case
 folding and Unicode normalization. The fixture `id` is data and is never used
 as a filesystem path.
 
+Implementations MAY memoize successful schema-metadata checks for repeated
+documents. Such a cache MUST be keyed by an insertion-order-preserving compact
+UTF-8 JSON snapshot of a recursively detached exact built-in JSON tree, and
+MUST store only successful external-reference scans and Draft 2020-12
+`check_schema` results. The bounded cache holds at most 16 snapshots, each no
+larger than 128 KiB; errors and per-document validation results are never
+cached. Oversized schemas bypass the cache but are still checked using their
+detached snapshot. Inputs that cannot be represented by exact JSON built-ins
+bypass snapshotting and retain the runner's uncached validation behavior. Each
+document MUST get a fresh validator over its own detached schema and MUST run
+instance validation independently. Snapshotting MUST preserve mapping order;
+sorting schema keys could change which same-path validation diagnostic is
+reported first.
+
 ## Canonical result
 
 The `expected` object and adapter output share this shape:

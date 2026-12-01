@@ -15,6 +15,8 @@ set -e
 (cd ../forme-capability && npm ci --quiet)
 (cd ../forme-stage && npm ci --quiet)
 (cd ../forme-pipeline-config && npm ci --quiet)
+npm ci --prefix ../test-bootstrap --quiet
+npm run build --prefix ../test-bootstrap
 (cd ../blake2b && npm ci --quiet)
 (cd ../sha512 && npm ci --quiet)
 (cd ../ed25519 && npm ci --quiet)

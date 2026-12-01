@@ -27,6 +27,20 @@ CASES = [
         "case ftlmappingrecordpage.Committed:\n\t\tif before.SeenErased {\n\t\t\treturn before, 0, ErrAppendPosition\n\t\t}",
         "case ftlmappingrecordpage.Committed:\n\t\tif false && before.SeenErased {\n\t\t\treturn before, 0, ErrAppendPosition\n\t\t}",
     ),
+    (
+        "validated-committed-after-hole-accepted",
+        "TestCleanValidatedCommittedAfterHoleControl",
+        "validated programmed slot after first erased must be refused",
+        "case ftlmappingrecordpage.Committed:\n\t\tif before.SeenErased {\n\t\t\treturn before, 0, ErrAppendPosition\n\t\t}",
+        "case ftlmappingrecordpage.Committed:\n\t\tif false && before.SeenErased {\n\t\t\treturn before, 0, ErrAppendPosition\n\t\t}",
+    ),
+    (
+        "spent-frame-advances-cursor",
+        "TestCleanValidatedSpentFrameControl",
+        "spent slot advanced replay cursor",
+        "return before, Spent, nil",
+        "next, _, err := admitCommitted(before.Cursor)\n\t\tif err != nil {\n\t\t\treturn before, 0, err\n\t\t}\n\t\tafter := before\n\t\tafter.Cursor = next\n\t\treturn after, Accepted, nil",
+    ),
 ]
 
 
