@@ -6,8 +6,7 @@
   `.github/workflows/deploy-macsyma.yml` (PRs build and test only).
 - Switch Vite `base` from the absolute `/coding-adventures/macsyma/` to `./` so
   the built artifact is relocatable.
-- Add `npm run check:dist`, which fails if `dist/` has root-absolute or missing
-  asset URLs.
+- CI verifies the built `dist/` with `code/scripts/verify_relocatable_bundle.py`.
 
 ## 0.2.0
 

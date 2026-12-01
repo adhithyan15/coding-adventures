@@ -18,5 +18,5 @@ input.
 GitHub Pages under `macsyma/` on every push to `main` that touches the app or
 one of its package dependencies. Pull requests build and test only. The build
 uses Vite `base: "./"` so every asset URL is relative, and
-`npm run check:dist` (`scripts/check-dist-relocatable.mjs`) fails if the built
-`dist/` contains a root-absolute or missing asset URL.
+CI runs `code/scripts/verify_relocatable_bundle.py` on the built `dist/`, which
+fails on root-absolute or missing asset URLs.
