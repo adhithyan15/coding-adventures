@@ -53,6 +53,7 @@ const wayback = parseWaybackCollection(JSON.parse(await readFile(resolve(here, "
 const pageRoutes = [
   "/products/index.html",
   `/${WAYBACK_ROUTE}/index.html`,
+  ...wayback.sections.filter(section => section.subpage !== null).map(section => `/${WAYBACK_ROUTE}/${section.subpage}/index.html`),
   ...slugs.map(slug => `/products/${slug}/index.html`),
   ...pages.map(page => `/${page.route}/index.html`),
 ].sort();

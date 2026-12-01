@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DEPLOYED_ROUTES, existsAtHead, lintWayback } from "./claims.ts";
 import { parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
-import { renderWayback } from "./render-wayback.ts";
+import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
 import { STATUSES, parseProductModel } from "./model.ts";
 
 const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
@@ -14,7 +14,11 @@ const collection = parseWaybackCollection(raw);
 const entries = waybackEntries(collection);
 const byId = (id: string) => entries.find(e => e.id === id)!;
 const slugs = new Set((await readdir(new URL("./data/", import.meta.url))).filter(n => n.endsWith(".product")).map(n => n.replace(/\.product$/, "")));
-const page = renderWayback(collection, "");
+const mainPage = renderWayback(collection, "");
+const zooSection = collection.sections.find(s => s.subpage !== null)!;
+const zooPage = renderWaybackSubpage(collection, zooSection, "");
+/** Every entry is a card on exactly one of these two pages. */
+const page = mainPage + zooPage;
 const head = (...paths: string[]) => execFileSync("git", ["ls-tree", "-r", "-t", "--name-only", "HEAD", ...paths], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 30 }).split("\n").filter(Boolean);
 
 describe("wayback model", () => {
@@ -93,6 +97,12 @@ describe("wayback page", () => {
       expect(page).toContain(`<li class="card" id="${e.id}">`);
     }
     expect((page.match(/class="card"/g) ?? []).length).toBe(entries.length);
+    // The zoo's cards are on their own page, linked from a compact index on the main page.
+    expect(mainPage).not.toContain('id="gl-edsac"><h');
+    expect(zooPage).toContain('<li class="card" id="gl-edsac">');
+    expect(mainPage).toContain('href="/coding-adventures/products/wayback/gate-level/#era-1940s-and-1950s"');
+    expect(zooPage).toContain('id="era-1940s-and-1950s"');
+    expect(mainPage).toContain("EDSAC");
     expect(page).toContain("Status: </span>Live");
   });
   it("opens with the owner's framing", () => {
@@ -110,9 +120,11 @@ describe("wayback page", () => {
     expect(card("eniac")).toContain("Original year: </span>1945");
   });
   it("keeps heading levels in order and every section labelled", () => {
-    const levels = [...page.matchAll(/<h([1-6])[ >]/g)].map(m => Number(m[1]));
-    for (let i = 1; i < levels.length; i++) expect(levels[i]! - levels[i - 1]!).toBeLessThanOrEqual(1);
-    for (const s of collection.sections) expect(page).toContain(`aria-labelledby="${s.id}-title"`);
+    for (const text of [mainPage, zooPage]) {
+      const levels = [...text.matchAll(/<h([1-6])[ >]/g)].map(m => Number(m[1]));
+      for (let i = 1; i < levels.length; i++) expect(levels[i]! - levels[i - 1]!).toBeLessThanOrEqual(1);
+    }
+    for (const s of collection.sections) expect(mainPage + zooPage).toContain(`aria-labelledby="${s.id}-title"`);
   });
   it("is reachable from the catalog, the about page and every footer", async () => {
     const products = await Promise.all([...slugs].map(async s => parseProductModel(JSON.parse(await readFile(new URL(`./data/${s}.product`, import.meta.url), "utf8")))));
@@ -124,7 +136,8 @@ describe("wayback page", () => {
     expect(about).toContain("[the wayback machine collection](/products/wayback/)");
   });
   it("is deterministic", () => {
-    expect(renderWayback(collection, "")).toBe(page);
+    expect(renderWayback(collection, "")).toBe(mainPage);
+    expect(renderWaybackSubpage(collection, zooSection, "")).toBe(zooPage);
   });
   it("only claims paths that git tracks (cross-check with the existence probe)", () => {
     for (const e of entries) for (const p of e.sources) expect(existsAtHead(repoRoot, resolve(repoRoot, p)), p).toBe(true);

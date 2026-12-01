@@ -7,7 +7,7 @@
  * fallback inspection.  Only the mount and the targets differ.  The products
  * site must already be built (`cd ../products && npm run build:clean`).
  * Targets cover the catalog, a product page, the wayback collection
- * (/products/wayback/, ~95 KB with 75 entry cards) and the four prose pages
+ * (/products/wayback/, ~50 KB: 31 entry cards and a compact index of the 44 gate-level CPUs, whose cards are on /products/wayback/gate-level/) and the four prose pages
  * (/factory/, /factory/lessons/, /factory/playbook/, /about/).
  *
  * Budgets, set from the built pages (catalog ~20 KB, product page ~14-18 KB):
@@ -73,10 +73,27 @@ export const productsTargets: readonly QualityTarget[] = [
     accessibilityMinimum: 1,
     resources: { total: 192 * 1024, script: 0 },
     fallback: {
-      requiredSelectors: ["header.site-header nav[aria-label]", "main#main", "footer.site-footer a[href]", "main#main section#gate-level-cpu-zoo ul.cards", "main#main section#early-computers li.card a.button", "main#main details.sources"],
-      minimumTextCharacters: 8_000,
+      requiredSelectors: ["header.site-header nav[aria-label]", "main#main", "footer.site-footer a[href]", "main#main section#gate-level-cpu-zoo p.names", "main#main section#early-computers li.card a.button", "main#main details.sources"],
+      minimumTextCharacters: 6_000,
       minimumLinks: 100,
-      minimumListItems: 100,
+      minimumListItems: 30,
+      maximumScripts: 0,
+    },
+  },
+  {
+    // The gate-level zoo's 44 cards, split out of the wayback page: carrying
+    // them inline made the page 96 KB and its performance score exactly 0.95.
+    id: "products-wayback-gate-level",
+    route: `${PRODUCTS_ROUTE_PREFIX}wayback/gate-level/`,
+    document: `${PRODUCTS_DIST_DIR}/products/wayback/gate-level/index.html`,
+    performanceMinimum: 0.95,
+    accessibilityMinimum: 1,
+    resources: { total: 96 * 1024, script: 0 },
+    fallback: {
+      requiredSelectors: ["header.site-header nav[aria-label]", "main#main", "footer.site-footer a[href]", "main#main section#gate-level-cpu-zoo ul.cards li.card"],
+      minimumTextCharacters: 6_000,
+      minimumLinks: 80,
+      minimumListItems: 40,
       maximumScripts: 0,
     },
   },

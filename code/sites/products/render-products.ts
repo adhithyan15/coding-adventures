@@ -40,7 +40,7 @@ import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describ
 import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
 import { parsePageModel, type PageModel } from "./page-model.ts";
 import { WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
-import { renderWayback } from "./render-wayback.ts";
+import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
 import { pageDescription, plain, renderPage } from "./render-pages.ts";
 import { readLessons, repoLessonIo } from "./lessons.ts";
 import { loadStats } from "./stats.ts";
@@ -160,6 +160,23 @@ const renderProducts = defineStage({
       meta: meta(wayback.title, wayback.description, `${SITE_ORIGIN}${BASE}/${wayback.route}/`),
       provenance: createOutputProvenance(nodes),
     } satisfies RenderedPage as never;
+
+    // Wayback sections that live on their own page (the gate-level zoo).
+    for (const section of wayback.sections) {
+      if (section.subpage === null) continue;
+      const route = `/${wayback.route}/${section.subpage}/index.html`;
+      const subpageHtml = renderWaybackSubpage(wayback, section, css);
+      published.push(describeOutput(route, subpageHtml));
+      yield {
+        route,
+        html: subpageHtml,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(section.title, section.intro, `${SITE_ORIGIN}${BASE}/${wayback.route}/${section.subpage}/`),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
 
     // The prose pages (inputs were loaded above).
     for (const page of await loadPages(config.pagesDir)) {

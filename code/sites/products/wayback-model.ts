@@ -21,7 +21,7 @@
  *
  *   { "route": "products/wayback", "title", "description", "lede",
  *     "intro": [paragraph, ...],
- *     "sections": [ { "id", "title", "intro", "groups": [
+ *     "sections": [ { "id", "title", "intro", "subpage"?, "groups": [
  *         { "title": string | null, "entries": [ Entry, ... ] } ] } ] }
  *
  *   Entry = { "id", "name",
@@ -77,6 +77,15 @@ export interface WaybackSection {
   readonly title: string;
   readonly intro: string;
   readonly groups: readonly WaybackGroup[];
+  /**
+   * When set, the section's cards live on their own page at
+   * `/products/wayback/<subpage>/` and the main page carries a compact index
+   * of names that link there.  Used for the gate-level zoo, whose 44 cards were
+   * more than half of the page's bytes: Lighthouse's simulated network turns
+   * every kilobyte into first-paint time, and collapsed `<details>` do not help
+   * because their content is still downloaded.  null keeps the cards inline.
+   */
+  readonly subpage: string | null;
 }
 
 export interface WaybackCollection {
@@ -104,10 +113,11 @@ export function parseWaybackCollection(raw: unknown, where = "wayback.collection
   if (route !== WAYBACK_ROUTE) throw new Error(`${where}.route must be ${JSON.stringify(WAYBACK_ROUTE)}`);
   const ids = new Set<string>();
   const sectionIds = new Set<string>();
+  const subpages = new Set<string>();
   const sections = arr(o.sections, `${where}.sections`).map((item, i) => {
     const at = `${where}.sections[${i}]`;
     const s = obj(item, at);
-    exactKeys(s, ["id", "title", "intro", "groups"], at);
+    exactKeys(s, ["id", "title", "intro", "groups"], at, ["subpage"]);
     const id = str(s.id, `${at}.id`);
     if (!ID.test(id)) throw new Error(`${at}.id must be a lowercase identifier`);
     if (sectionIds.has(id)) throw new Error(`${at}.id duplicates ${id}`);
@@ -121,7 +131,11 @@ export function parseWaybackCollection(raw: unknown, where = "wayback.collection
       return { title: group.title === null ? null : str(group.title, `${gat}.title`), entries };
     });
     if (groups.length === 0) throw new Error(`${at}.groups must not be empty`);
-    return { id, title: str(s.title, `${at}.title`), intro: str(s.intro, `${at}.intro`), groups };
+    const subpage = s.subpage === undefined ? null : str(s.subpage, `${at}.subpage`);
+    if (subpage !== null && !ID.test(subpage)) throw new Error(`${at}.subpage must be a lowercase identifier`);
+    if (subpage !== null && subpages.has(subpage)) throw new Error(`${at}.subpage duplicates ${subpage}`);
+    if (subpage !== null) subpages.add(subpage);
+    return { id, title: str(s.title, `${at}.title`), intro: str(s.intro, `${at}.intro`), groups, subpage };
   });
   if (sections.length === 0) throw new Error(`${where}.sections must not be empty`);
   const intro = arr(o.intro, `${where}.intro`).map((p, i) => str(p, `${where}.intro[${i}]`));
@@ -218,9 +232,9 @@ function obj(value: unknown, at: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function exactKeys(value: Record<string, unknown>, keys: readonly string[], at: string): void {
+function exactKeys(value: Record<string, unknown>, keys: readonly string[], at: string, optional: readonly string[] = []): void {
   for (const key of keys) if (!(key in value)) throw new Error(`${at} is missing required field ${JSON.stringify(key)}`);
-  for (const key of Object.keys(value)) if (!keys.includes(key)) throw new Error(`${at} has unknown field ${JSON.stringify(key)}`);
+  for (const key of Object.keys(value)) if (!keys.includes(key) && !optional.includes(key)) throw new Error(`${at} has unknown field ${JSON.stringify(key)}`);
 }
 
 function str(value: unknown, at: string): string {

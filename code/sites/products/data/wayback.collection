@@ -97,6 +97,7 @@
     {
       "id": "gate-level-cpu-zoo",
       "title": "Gate-level CPU zoo",
+      "subpage": "gate-level",
       "intro": "Every gate-level CPU package in the repository. Each one keeps every persistent bit in a simulated flip-flop and routes the arithmetic through the repository's own logic gates, so you can follow an instruction down to the gates. Packages are listed once per processor, with every language that has one.",
       "groups": [
         {

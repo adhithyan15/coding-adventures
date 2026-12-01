@@ -13,6 +13,97 @@ export const REPO_URL = "https://github.com/adhithyan15/coding-adventures";
 /** The "Built with Forme" link target: the post that explains the pipeline. */
 export const FORME_LINK = `${BASE}/blog/2026-05-12-why-forme.html`;
 
+/**
+ * Split a stylesheet into its top-level blocks: `prelude { body }` for rules and
+ * at-rules, or a bare statement ending in `;` (such as `@import`).  Braces only
+ * occur as block delimiters in products.css (no strings or urls carry one).
+ */
+function cssBlocks(css: string): { prelude: string; body: string | null }[] {
+  const blocks: { prelude: string; body: string | null }[] = [];
+  let i = 0;
+  while (i < css.length) {
+    let j = i;
+    while (j < css.length && css[j] !== "{" && css[j] !== ";") j += 1;
+    if (j >= css.length) break;
+    const prelude = css.slice(i, j).trim();
+    if (css[j] === ";") {
+      blocks.push({ prelude, body: null });
+      i = j + 1;
+      continue;
+    }
+    let depth = 1;
+    let k = j + 1;
+    while (k < css.length && depth > 0) {
+      if (css[k] === "{") depth += 1;
+      else if (css[k] === "}") depth -= 1;
+      k += 1;
+    }
+    blocks.push({ prelude, body: css.slice(j + 1, k - 1) });
+    i = k;
+  }
+  return blocks;
+}
+
+/**
+ * Keep only the rules a page can match.  A rule survives when at least one
+ * selector in its list names classes that all occur in the page's HTML (or
+ * names no class at all, such as `body` or `:root`).  At-rules with a block
+ * (`@media`) are sliced recursively and dropped when nothing is left.  This is
+ * the same idea as Forme's per-page CSS slicing (FM06), applied to the one
+ * hand-written stylesheet: a docs page does not ship the wayback card rules.
+ */
+export function sliceCss(css: string, usedClasses: ReadonlySet<string>): string {
+  const keep = (selector: string): boolean => {
+    const classes = [...selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(m => m[1]!);
+    return classes.every(name => usedClasses.has(name));
+  };
+  const out: string[] = [];
+  for (const block of cssBlocks(css)) {
+    if (block.body === null) { out.push(`${block.prelude};`); continue; }
+    if (block.prelude.startsWith("@media") || block.prelude.startsWith("@supports")) {
+      const inner = sliceCss(block.body, usedClasses);
+      if (inner !== "") out.push(`${block.prelude}{${inner}}`);
+    } else if (block.prelude.startsWith("@")) {
+      out.push(`${block.prelude}{${block.body}}`);
+    } else if (block.prelude.split(",").some(keep)) {
+      out.push(`${block.prelude}{${block.body}}`);
+    }
+  }
+  return out.join("\n");
+}
+
+/** Classes the shell itself uses (outside the page body). */
+const SHELL_CLASSES = ["shell", "skip-link", "site-header", "brand", "site-footer"];
+
+/** Every class name that appears in a `class="..."` attribute of the page body. */
+function usedClasses(body: string): Set<string> {
+  const used = new Set<string>(SHELL_CLASSES);
+  for (const match of body.matchAll(/class="([^"]*)"/g)) {
+    for (const name of match[1]!.split(/\s+/)) if (name !== "") used.add(name);
+  }
+  return used;
+}
+
+/**
+ * Strip comments and layout whitespace from the stylesheet before it is
+ * inlined, after slicing it to the rules the page can match.  The CSS is
+ * repeated in every page, and Lighthouse's simulated network makes every
+ * kilobyte of a page cost several milliseconds of first paint, so the readable
+ * source in `products.css` is shipped sliced and minified.  Only whitespace is
+ * touched (no property or selector is rewritten); the one string in the
+ * stylesheet (an arrow in `content`) has no whitespace, so the transform cannot
+ * change meaning.
+ */
+export function minifyCss(css: string): string {
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\s+/g, " ")
+    .replace(/ ?([{};,]) ?/g, "$1")
+    .replace(/: /g, ":")
+    .replace(/;}/g, "}")
+    .trim();
+}
+
 export function document(page: { title: string; description: string; canonical: string; css: string; body: string }): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -29,7 +120,7 @@ export function document(page: { title: string; description: string; canonical: 
   <meta name="generator" content="Forme">
   <title>${html(page.title)}</title>
   <style>
-${page.css}
+${minifyCss(sliceCss(page.css.replace(/\/\*[\s\S]*?\*\//g, ""), usedClasses(page.body)))}
   </style>
 </head>
 <body>
