@@ -1024,6 +1024,28 @@ def require_hardware_flags(sig: dict) -> None:
         raise GateError("SIG", f"security-key signature lacks {' and '.join(missing)}")
 
 
+def _validate_signer_options(principal: str, options: str) -> None:
+    """Accept only the VER31b namespace option, preserving its input spelling."""
+    option_name, separator, value = options.partition("=")
+    if not separator or option_name.lower() != "namespaces":
+        raise GateError("SIGNERS", f"signer {principal}: unsupported option {options}")
+
+    if value.startswith('"'):
+        if len(value) < 2 or not value.endswith('"'):
+            raise GateError("SIGNERS", f"signer {principal}: malformed namespaces option")
+        members = value[1:-1].split(",")
+    else:
+        members = [value]
+
+    def valid_member(member: str) -> bool:
+        return bool(member) and all(
+            "!" <= char <= "~" and char not in ',"' for char in member
+        )
+
+    if not all(valid_member(member) for member in members):
+        raise GateError("SIGNERS", f"signer {principal}: malformed namespaces option")
+
+
 def parse_signers(text: str) -> tuple[int, list[dict]]:
     """Parse ``.github/release-signers`` (OpenSSH allowed_signers format).
 
@@ -1053,9 +1075,8 @@ def parse_signers(text: str) -> tuple[int, list[dict]]:
             options, key_type, key = fields[1], fields[2], fields[3]
         else:
             raise GateError("SIGNERS", f"signer {principal} is not a security-key (sk-*) key")
-        for opt in [o for o in options.split(",") if o]:
-            if not opt.lower().startswith("namespaces="):
-                raise GateError("SIGNERS", f"signer {principal}: unsupported option {opt}")
+        if options:
+            _validate_signer_options(principal, options)
         entries.append({"principal": principal, "options": options, "key_type": key_type, "key": key})
     if revision is None:
         raise GateError("SIGNERS", "signers file has no '# revision: N' line")
@@ -1069,8 +1090,8 @@ def ssh_verify(signers_text: str, principal: str, namespace: str, data: bytes, s
     with tempfile.TemporaryDirectory() as tmp:
         allowed = Path(tmp) / "allowed_signers"
         sig = Path(tmp) / "data.sig"
-        allowed.write_text(signers_text, encoding="utf-8")
-        sig.write_text(signature, encoding="utf-8")
+        allowed.write_bytes(signers_text.encode("utf-8"))
+        sig.write_bytes(signature.encode("utf-8"))
         proc = run(["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", principal,
                     "-n", namespace, "-s", str(sig)], Path(tmp), stdin=data)
         return proc.returncode == 0

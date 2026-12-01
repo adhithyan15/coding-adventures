@@ -619,36 +619,136 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 
 | Layer | Contents | Needed by |
 |---|---|---|
-| L1 `adl.core` | `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, generic `beq` combinators | every model |
+| L1 `adl.core` | Intended helpers: `Adl.ite.{u}` (type argument explicit, 5.4), `Adl.Int.{beq, le, lt}`, `Adl.Nat.{beq, ble, blt}`, `Adl.foldRange`, `Adl.Option.isSome`, `Option`/`Pif.Result` helpers, and generic `beq` combinators. The finite B8 companion below adopts six helper groups as one inventory; its materialization remains separately gated. Other listed helpers remain pending. | every model |
 | L2 `adl.int-additive` | signed natural difference, `Adl.Int.neg`, `Adl.Int.add`, `Adl.Int.sub`, and their constructor equations (5.4) | models using Int/Nat `+`, `-`, or unary `-` |
 | L3 `adl.int-multiplicative` | `Adl.Nat.mul`, `Adl.Int.mul`, and their constructor equations (5.4) | models using Int/Nat `*` |
 | L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
 | L5 `adl.fixed` (K1) | native fixed-width words (no `Init`), `Vec`, bytes | K1 models |
 
-**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned
-initial prefix is the ordered set of physical files
-`[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
-`adl-int-additive.pif` that imports those four exact files, then one
-`adl-int-multiplicative.pif` that imports those five exact files. The former contains the signed
-natural difference, negation, addition and subtraction; the latter contains natural and signed
-multiplication. Keep the four existing files byte-for-byte unchanged. This specifies two planned
-append-only files, not one permanent file per helper; the files, generated outputs, role pins and
-signatures are not supplied by this specification change. The earlier `.4a` implementation is
-not on current `main`, and no unsigned proof file is a base prerequisite for these definitions.
+**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned initial
+physical prefix is `[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
+`adl-int-additive.pif` importing those four exact files, then one
+`adl-int-multiplicative.pif` importing those five exact files. The former contains signed natural
+difference, negation, addition and subtraction; the latter contains natural and signed
+multiplication. Preserve each exact predecessor file byte-for-byte. This specifies two append-only
+files, not one permanent file per helper; generated outputs, role pins and signatures are not
+supplied by this specification change. The earlier `.4a` implementation and its files are not on
+current `main`, and no unsigned proof file is a base prerequisite. Publication timing and the
+complete-prefix delivery path are governed by [VER33s](VER33s-adl-complete-prefix-delivery.md);
+that path changes no math, ABI, proof or authority requirement.
+
+**Reviewed helper member contracts.** The following exact ABIs and immediate equations are the
+reviewed member specifications used by the finite B8 inventory below. They do not by themselves
+authorize a combined artifact.
+
+- `Adl.Option.isSome.{u}` has implicit `{alpha : Sort (succ u)}` followed by explicit
+  `(o : Option.{u} alpha)`, and returns `Bool`. Raw PIF applications supply `alpha` as the first
+  term argument. Its body is `Option.rec` with levels `[result = 1, payload = u]` and arguments
+  `alpha`, `fun _ => Bool`, `false`, `(fun (_ : alpha) => true)`, and `o`, in that order. Its
+  complete type is `Π {alpha : Sort (succ u)}, Π (o : Option.{u} alpha), Bool`. Its exact two
+  universal `Eq.{1} Bool` equations, in order, are `Adl.Option.isSome_none`, for every implicit
+  `alpha`, `@isSome.{u} alpha (@Option.none.{u} alpha) = false`; and `Adl.Option.isSome_some`,
+  for every implicit `alpha` and explicit `x : alpha`,
+  `@isSome.{u} alpha (@Option.some.{u} alpha x) = true`. The implicit `alpha` and explicit
+  `o`/`x` wire binder flags are part of the ABI.
+- `Adl.Bool.beq (a : Bool) (b : Bool) : Bool` has two explicit default binders in that order
+  and no universe parameters. Its body is
+  `Bool.rec.{1} (fun (_ : Bool) => Bool) (Pif.not b) b a`, with the `false` branch first. Its
+  exact two universal `Eq.{1} Bool` equations, in order, are
+  `Adl.Bool.beq_false_left : beq Bool.false b = Pif.not b` and
+  `Adl.Bool.beq_true_left : beq Bool.true b = b`, each with one explicit default `b : Bool`
+  binder and no universe parameters.
+
+#### ADL-004a.7g — adopted finite B8 core-support companion
+
+By this separate two-document inventory adoption amendment, adopt exactly one proposed
+`adl-core-support.pif` as the eighth physical file, appended after
+`[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif, adl-int-additive.pif,
+adl-int-multiplicative.pif, adl-order.pif]` and before the still-unpublished L4 list and L5
+fixed families. The companion imports those seven predecessor digests in order, and preserves
+their bytes. This is one finite companion, not a standing one-file-per-helper policy. The
+standalone manifest and combined acceptance are specified in
+[VER33i](VER33i-adl-004a-7g-core-support-manifest.md).
+
+The adopted inventory is exactly six interleaved groups, each definition immediately followed
+by its universal immediate equations, for 21 declarations total:
+
+1. `Adl.Option.isSome` (**Definition**); `Adl.Option.isSome_none` and
+   `Adl.Option.isSome_some` (**Theorems**).
+2. `Adl.Bool.beq` (**Definition**); `Adl.Bool.beq_false_left` and
+   `Adl.Bool.beq_true_left` (**Theorems**).
+3. `Adl.foldRange` (**Definition**); `Adl.foldRange_zero` and
+   `Adl.foldRange_succ` (**Theorems**).
+4. `Adl.Option.beqBy` (**Definition**); `Adl.Option.beqBy_none_none`,
+   `Adl.Option.beqBy_none_some`, `Adl.Option.beqBy_some_none`, and
+   `Adl.Option.beqBy_some_some` (**Theorems**).
+5. `Adl.Result.beqBy` (**Definition**); `Adl.Result.beqBy_ok_ok`,
+   `Adl.Result.beqBy_ok_err`, `Adl.Result.beqBy_err_ok`, and
+   `Adl.Result.beqBy_err_err` (**Theorems**).
+6. `Adl.Prod.beqBy` (**Definition**); `Adl.Prod.beqBy_mk_mk` (**Theorem**).
+
+Each group's ABI, body, theorem telescopes, universe levels, and raw binder visibility remain
+exactly those in its reviewed member specification: Option `isSome` (`530c13486b9dab6c29a7bd3eaf01a56f1ed7f318`);
+Bool `beq` (`1eb7b6a4b88f765d56cead0efe12346fd86f8eb9`, with comparator-selection clarification
+`15d667f10a71e6ff141cc0fdfff625ee8e03233c`); `foldRange`
+(`276f77389ab3478d78b652f0ce71a64b23c93c63`); Option `beqBy`
+(`9b2bc98f8acd59d10117da2b181c5c0b94803469`); Result `beqBy`
+(`4957cf0b19898a5802ca0148c5c01efbdb214ece`); and Prod `beqBy`
+(`84d64b4d731ce766173f199e0cba841541558223`). These revisions are the member contracts, not
+permission to alter their terms for the combined file. The corresponding normative adoption appears in the prose subsection
+[ADL-004a.7g of the authoritative backlog](VER-BACKLOG.d/warrant-adl.md#adl-004a7g-finite-b8-inventory-adoption).
+
+This spec-only adoption changes no fixture, generator, CLI, API, route, pin, allow-list entry,
+Claim, signature, or signed base, and asserts no current-main B8 file or validated prefix. Do not
+begin B8 generator, API, or CLI implementation until all three prerequisites in VER33i §5 are
+met: all six member leaves and their required tests are separately approved, the standalone
+manifest is approved, and this dual-document inventory adoption has passed review. After those
+prerequisites, local candidate generation and staging needed for the VER33i §4 checks is
+permitted. Source publication requires the exact B7 parents on main and fresh prefix checks; the
+B8 file must not be published, admitted, pinned, or released as an accepted prelude until the
+complete VER33i §4 acceptance passes as one unit. None of the immediate equations proves
+Bool/container reflection, source/evaluator equivalence, G4, ADL-003a or ADL-004a completion, or
+ADL-008a completion.
+
+The operational publication and review sequence for this already-adopted finite inventory is
+specified in [VER33u](VER33u-adl-core-support-publication.md); it adds no adoption authority or
+stage-specific `main` prerequisite.
+
+**Candidate initial L1 sequence.** Reviewed local candidate bytes define the incomplete
+initial L1 sequence as `[adl-core.pif, adl-nat.pif, adl-int.pif]`, in that order after the PIF
+prelude. The local B3 candidates for `adl-core.pif` and `adl-nat.pif` are prerequisites for the
+candidate Int file, but none of these candidate files is added to or admitted by this
+documentation change; they are absent from current `main`. The candidate Int imports the PIF
+prelude, `adl-core.pif`, and `adl-nat.pif` digests, in order. Each later admitted physical file
+would consume one of VER32 3.7's 65 chain slots and require its own `role=adl` digest allow-list
+entry and rules pin. This spec supplies no such entry, pin, or signature. A sign-off authenticates
+only the exact prefix it names; an additional file does not extend an existing sign-off. This is
+a finite initial sequence, not a standing one-file-per-layer or one-helper-per-file policy.
 
 **Ordering rule (finding R2).** VER32 E2 makes a file's `import`s the digests of **everything
-before it**, so a layer used under two different prefixes is **two files with two
-signatures**. Therefore the layers form **one global append-only sequence L1..Ln**; **a model's
-chain is always a *prefix* L1..Lk, never a subset**; and a new layer or helper goes **at the
-end** (a new layer file, never an edit; an edit re-signs everything after it). A model that
-needs only `adl.core` has the prefix `[L1]` and **does not change digest when later layers are
-appended**. **Costs, stated plainly:** one chain entry and one allow-list entry per layer in
-the prefix, at most the 65-file chain of VER32 3.7; and a **model file imported under a longer
-prefix is a new file with a new digest and a new signature**. The gates' model under `[L1]` and
-the same text under `[L1, L2]` (for the adders, which need lists) are **different files**.
-Cross-module models (the adders calling gate models) place the called module after the shared
-prefix, so editing the gates' model re-signs the adders' base chain; the sign-off records the
-base chain per claim (VER32 E1), so the re-sign is per claim set, not repository-wide.
+before it**, so a layer used under two different prefixes is **two files with two signatures**.
+The layers form **one global append-only sequence L1..Ln**; a model's chain is always a prefix,
+never a subset; and new files append at the global tail, never before an existing layer. A model
+that needs only `adl.core` has prefix `[L1]` and does not change digest when later layers are
+appended. **Costs, stated plainly:** one chain entry and allow-list entry per physical file in
+the prefix, at most the 65-file chain of VER32 3.7; and a model imported under a longer prefix
+is a new file with a new digest and signature. Models for different prefixes are therefore
+different files. Cross-module models (the adders calling gate models) place the called module
+after the shared prefix, so editing the gates' model re-signs the adders' base chain; the
+sign-off records the base chain per claim (VER32 E1), so the re-sign is per claim set, not
+repository-wide.
+
+`Adl.Nat.beq`'s definitional constructor equations belong to the candidate layer specification.
+The universal reflection theorem `Adl.Nat.beq_spec` is explicitly deferred to ADL-004a.3; the
+constructor equations do not discharge that blocker. In the reviewed local Int candidate,
+`Adl.Int.beq : Int → Int → Bool` uses nested `Int.rec.{1}`: the `ofNat`/`ofNat` and
+`negSucc`/`negSucc` rows delegate to `Adl.Nat.beq`, and the mixed-constructor rows return
+`Bool.false`. It carries four universal Nat-argument constructor equations as checked `Eq Bool`
+theorems. The producer/source and PIF bytes remain local; the definition depends only on
+signed-base declarations and imports no proof-side theorem. The bounded producer/publication
+split is specified in [VER33p](VER33p-adl-int-beq-publication.md). The universal
+`Adl.Int.beq_spec` reflection theorem is a separate proof-side item (ADL-004a.4b), after `.4a`
+and `.3b.2`; neither `.4a` nor these equations discharge G4.
 
 **Proof libraries are not layers.** The prefix rule governs only the signed base. A proof
 library (VER34) is on the proof side and is added to, or changed, without touching any
@@ -682,15 +782,59 @@ the kernel, not only by review.
 | `not a`, `a and b`, `a or b`, `a => b` | `Pif.not`, `Pif.and`, `Pif.or` (defined by `Bool.rec`, hence lazy); `a => b` is `Pif.or (Pif.not a) b` |
 | `match e with ...` | the type's recursor with a non-dependent motive, **after pattern compilation** (below) |
 | call `g(a, b)` | `g ⟦a⟧ ⟦b⟧` |
-| `a == b` | `Adl.beq_T ⟦a⟧ ⟦b⟧` where a top-level claim `==` is stated as `Eq T` (5.10); the elaborator **derives** `beq_T` per declared type |
+| `a == b` | If this is the whole top-level claim conclusion, state `Eq T` (5.10), including when `T` is `Bool` or `Pif.Result`. Otherwise choose the comparator from the operands' common type: `Adl.Bool.beq` for Bool, `Adl.Nat.beq` for Nat, `Adl.Int.beq` for Int after any required Nat-to-Int widening, and the derived comparator for another supported type |
+| `a != b` | `Pif.not` applied to the same comparator selected from the operands' common type: `Adl.Bool.beq`, `Adl.Nat.beq`, or `Adl.Int.beq` (after any required Nat-to-Int widening), or the derived comparator for another supported type. This is a Bool-valued expression, not a top-level disequality obligation |
 | `a < b`, `<=`, `>`, `>=`, `==` on `Int` | **`Adl.Int.lt`, `Adl.Int.le`, `Adl.Int.beq`** (there is no `Int.ble` or `Int.blt` in the prelude). `a > b` is `Adl.Int.lt ⟦b⟧ ⟦a⟧` and `a >= b` is `Adl.Int.le ⟦b⟧ ⟦a⟧` (the arguments are swapped, no extra constant) |
 | `a < b`, `<=`, `==` on `Nat` | **`Adl.Nat.blt`, `Adl.Nat.ble`, `Adl.Nat.beq`**, with `>` and `>=` by swapping, as for `Int` |
 | unary `-a` for `Int` or `Nat` | `Adl.Int.neg ι(a)`; result type `Int` |
 | `a + b`, `a - b`, `a * b` for `Int` and/or `Nat` operands | `Adl.Int.add ι(a) ι(b)`, `Adl.Int.sub ι(a) ι(b)`, `Adl.Int.mul ι(a) ι(b)` respectively; each result type is `Int` |
 | `len`, `at`, `concat`, `div`, `fixed<N>` | the prelude function of the same name |
-| `fold(range(n), init, f)` | `Adl.foldRange ⟦n⟧ ⟦init⟧ ⟦f⟧`; `foldRange 0 a f = a`, `foldRange (k+1) a f = f (foldRange k a f) k` (the order of VER04k 2.7) |
+| `fold(range(n), init, f)` | `Adl.foldRange count ⟦init⟧ ⟦f⟧`, where `count = ⟦n⟧` for source type `Nat`, and for source type `Int`, `count = Int.rec.{1} (fun _ : Int => Nat) (fun k : Nat => k) (fun _ : Nat => Nat.zero) ⟦n⟧`; `foldRange 0 a f = a`, `foldRange (Nat.succ k) a f = f (foldRange k a f) k` (VER04k 2.7) |
 | `forall x: T \| p. q` (claims) | `∀ x : ⟦T⟧, Eq Bool ⟦p⟧ true → Eq Bool ⟦q⟧ true` |
 | `exists x: T \| p. q` (claims) | `Exists (fun x => And (Eq Bool ⟦p⟧ true) (Eq Bool ⟦q⟧ true))` |
+
+#### ADL-004a.7c — `foldRange` member contract
+
+The reviewed `Adl.foldRange` ABI is
+`Adl.foldRange.{u} {alpha : Type u} (n : Nat) (init : alpha)
+(step : alpha → Nat → alpha) : alpha`, with the first carrier binder `{alpha : Type u}`
+`Implicit`, followed by explicit/default `n`, `init`, and `step` binders, and result `alpha`. The
+carrier binder is `Implicit` in the helper telescope, its corresponding lambda/type builders,
+the equation telescopes, and their proof lambdas; ordinary data and callback binders are
+`Default`. Do not describe the carrier flag as "implicit default." Its body is
+`Nat.rec.{succ u}` with motive `fun _ : Nat => alpha`, base `init`, successor minor
+`fun k acc => step acc k`, and major `n`, in that order. It has exactly two immediate equations:
+`Adl.foldRange_zero` and `Adl.foldRange_succ`, with exact universal types:
+
+```text
+Adl.foldRange_zero.{u} {A : Type u}
+    (init : A) (step : A → Nat → A) :
+    Eq.{succ u} A (Adl.foldRange.{u} A Nat.zero init step) init
+Adl.foldRange_succ.{u} {A : Type u}
+    (k : Nat) (init : A) (step : A → Nat → A) :
+    Eq.{succ u} A
+      (Adl.foldRange.{u} A (Nat.succ k) init step)
+      (step (Adl.foldRange.{u} A k init step) k)
+```
+
+Here `{A : Type u}` has `Implicit` binder info and all subsequent data binders have `Default`
+binder info. The raw helper applications therefore supply `A` first; the successor theorem
+arguments are ordered `k`, `init`, `step`. The callback receives the accumulated value first and
+the zero-based index second.
+
+For a future WX-D2 `fold(range(n), init, step)`, the fold count and callback index have type
+`Nat`. A signed `Int` bound lowers inline to
+`Int.rec.{1} (fun _ : Int => Nat) (fun k : Nat => k) (fun _ : Nat => Nat.zero) n` before
+calling `Adl.foldRange`; its negative-constructor branch is `Nat.zero`, matching `range(n)` for
+nonpositive bounds. An already-`Nat` count passes through unchanged. Do not add a named clamp
+helper. This is a future lowering rule only: WX-D2 remains refused with W0202 until its separate
+implementation is reviewed.
+
+The complete Nat and Int comparison helper inventory, local preparation, independent checks, and
+later single-file publication contract are specified in
+[VER33t §1–7](VER33t-adl-order-publication.md). That contract adds only the finite comparison
+definitions and their immediate equations; it does not establish order laws, G4, or release
+evidence.
 
 For these arithmetic rows, `ι(x)` is `x` when the source type is `Int`, and `Int.ofNat x`
 when the source type is `Nat`. Apply it to **each** operand before calling the ADL helper, even
@@ -736,6 +880,9 @@ the equality at the result type (`Int` for `D`, `neg`, `add`, `sub`, and `Int.mu
 is fixed above. The signed-difference equations use no Nat comparison or truncated subtraction.
 These constructor equations do not discharge the additional algebraic laws deferred to
 ADL-008a, including commutativity/associativity of addition and `sub a a = 0`.
+The `.5b` preparation, `.5c` in-memory generator, and later atomic B5 fixture publication are
+staged in [VER33q](VER33q-adl-int-additive-publication.md); none adds those deferred laws,
+G4, a role pin, or a signature.
 
 **Pattern compilation (finding 21).** Warrant matching is **first-match** (VER04j 4.5), with
 `_` wildcards in v1. The K0 elaborator accepts only **flat** matches: each arm a single
@@ -1598,6 +1745,12 @@ names; ADL-009 and ADL-050/051 list WX-R1 and WX-D2; every A3-source row lists K
 ADL-010, ADL-012 to ADL-015 cite VER34's CVM-020 to CVM-023, **CVM-170a/170b** (not "CVM-170") and CVM-173; the
 WIR-to-SMT encoder and the claim-to-VC generator are their own rows (ADL-012a/b, ADL-013), split
 from VER34.
+
+The word **complete** in the ADL-004a → ADL-003a edge means the candidate evidence bundle in
+[VER33v](VER33v-adl-helper-completion-and-k0-prerequisites.md), not merely that helper source
+files exist or that a subset passed. The crosswalk keeps private candidate preparation distinct
+from public source publication and governed release admission; it does not assert that the
+completion evidence is currently present.
 
 ---
 

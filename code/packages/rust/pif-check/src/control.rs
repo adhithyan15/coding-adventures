@@ -31,8 +31,9 @@
 
 use crate::digest::Digest;
 use crate::error::CheckError;
+use crate::goals::MAX_GOAL_LINES;
 use lean_kernel::pif::FileClass;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// What a chain position means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -91,6 +92,32 @@ impl Role {
 pub struct ChainEntry {
     pub role: Role,
     pub digest: Digest,
+}
+
+/// The VER32 3.9 control profile. The diagnostic records this value but does not execute it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlProfile {
+    Adl,
+    Plain,
+}
+
+impl ControlProfile {
+    /// The canonical spelling in control files and diagnostic output.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Adl => "adl",
+            Self::Plain => "plain",
+        }
+    }
+
+    /// Parse one exact control-profile spelling.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "adl" => Some(Self::Adl),
+            "plain" => Some(Self::Plain),
+            _ => None,
+        }
+    }
 }
 
 /// The longest chain: 64 imports plus the file itself (VER32 3.7).
@@ -217,14 +244,57 @@ pub struct Signoff {
     pub goals_sha256: Option<Digest>,
 }
 
+/// The extra VER32 3.9 bindings required by the strict diagnostic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControlBindingSignoff {
+    pub signoff: Signoff,
+    pub rules_sha256: Digest,
+    pub profile: ControlProfile,
+}
+
 /// Parse a sign-off file.
 pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
+    parse_signoff_inner(text, false).map(|parsed| parsed.signoff)
+}
+
+/// Parse a sign-off including VER32 3.9 rules/profile fields for strict diagnostics.
+///
+/// The legacy parser intentionally keeps rejecting these fields, so merely adding them to a
+/// sign-off cannot make an ordinary CLI run look as though the rules were applied.
+pub fn parse_signoff_control_binding(text: &str) -> Result<ControlBindingSignoff, CheckError> {
+    let parsed = parse_signoff_inner(text, true)?;
+    let bad = |why| CheckError::BadControlFile {
+        what: "sign-off",
+        line: 0,
+        why,
+    };
+    Ok(ControlBindingSignoff {
+        signoff: parsed.signoff,
+        rules_sha256: parsed
+            .rules_sha256
+            .ok_or_else(|| bad("missing rules sha256"))?,
+        profile: parsed.profile.ok_or_else(|| bad("missing profile"))?,
+    })
+}
+
+struct ParsedSignoff {
+    signoff: Signoff,
+    rules_sha256: Option<Digest>,
+    profile: Option<ControlProfile>,
+}
+
+fn parse_signoff_inner(
+    text: &str,
+    allow_control_binding: bool,
+) -> Result<ParsedSignoff, CheckError> {
     let bad = |line, why| CheckError::BadControlFile {
         what: "sign-off",
         line,
         why,
     };
     let mut s = Signoff::default();
+    let (mut rules_sha256, mut profile) = (None, None);
+    let mut goal_ids = HashSet::new();
     for (n, f) in rows("sign-off", text, "pif-signoff")? {
         match f.as_slice() {
             ["base", role, d] => {
@@ -252,7 +322,10 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
                 if !claim_id_ok(id) {
                     return Err(bad(n, "bad claim id"));
                 }
-                if s.goals.iter().any(|(c, _)| c == id) {
+                if allow_control_binding && s.goals.len() >= MAX_GOAL_LINES {
+                    return Err(bad(n, "too many goal lines"));
+                }
+                if !goal_ids.insert((*id).to_string()) {
                     return Err(bad(n, "duplicate goal id"));
                 }
                 s.goals
@@ -260,6 +333,21 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
             }
             ["goals-sha256", d] if s.goals_sha256.is_none() => {
                 s.goals_sha256 = Some(digest_at("sign-off", n, d)?);
+            }
+            ["rules", d] if allow_control_binding && rules_sha256.is_none() => {
+                let raw = d
+                    .strip_prefix("sha256:")
+                    .ok_or_else(|| bad(n, "rules digest must use sha256:<64 lowercase hex>"))?;
+                if raw.len() != 64 {
+                    return Err(bad(n, "rules digest must use exactly one sha256 prefix"));
+                }
+                rules_sha256 = Some(digest_at("sign-off", n, d)?);
+            }
+            ["profile", p] if allow_control_binding && profile.is_none() => {
+                profile = Some(
+                    ControlProfile::parse(p)
+                        .ok_or_else(|| bad(n, "profile must be exactly adl or plain"))?,
+                );
             }
             _ => return Err(bad(n, "unknown or repeated entry")),
         }
@@ -274,7 +362,11 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
     if s.goals_sha256.is_none() {
         return Err(bad(0, "missing goals-sha256"));
     }
-    Ok(s)
+    Ok(ParsedSignoff {
+        signoff: s,
+        rules_sha256,
+        profile,
+    })
 }
 
 /// Parse an allow-list: a header and one `<role> <digest>` per line. Binding the role matters:

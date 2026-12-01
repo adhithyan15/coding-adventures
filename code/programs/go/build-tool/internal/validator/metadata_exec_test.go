@@ -5,9 +5,101 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// metadataPatternReferencesScanReference preserves the pre-prefilter scanner
+// as a small differential oracle. The fast path may avoid regex work, but it
+// must return exactly the same references in the same order.
+func metadataPatternReferencesScanReference(text string, patterns ...*regexp.Regexp) []string {
+	var found []string
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "#[") && !strings.HasPrefix(trimmed, "#!") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		for _, pattern := range patterns {
+			for _, match := range pattern.FindAllStringSubmatch(line, -1) {
+				if IsMetadataClassPath(match[1]) {
+					found = append(found, match[1])
+				}
+			}
+		}
+	}
+	return found
+}
+
+func TestMetadataPatternReferencesMatchHistoricalScan(t *testing.T) {
+	cargoPatterns := []*regexp.Regexp{metadataExecCargoPath}
+	rustPatterns := []*regexp.Regexp{metadataExecRustPath, metadataExecRustInclude}
+	cases := []struct {
+		name     string
+		patterns []*regexp.Regexp
+		text     string
+		want     []string
+	}{
+		{
+			name:     "four basename markers",
+			patterns: cargoPatterns,
+			text:     "path = \"CHANGELOG.md\"\nbuild='required_capabilities.json'\npath = \"effect_certificate.json\"\nbuild = \"assurance_report.json\"\n",
+			want:     []string{"CHANGELOG.md", "required_capabilities.json", "effect_certificate.json", "assurance_report.json"},
+		},
+		{
+			name:     "two directory markers",
+			patterns: cargoPatterns,
+			text:     "path = \"pkg/CHANGELOG.d/review.md\"\nbuild = 'pkg/evidence/check.json'\n",
+			want:     []string{"pkg/CHANGELOG.d/review.md", "pkg/evidence/check.json"},
+		},
+		{
+			name:     "Rust paths with CRLF backslashes and Unicode",
+			patterns: rustPatterns,
+			text:     "#[path = \"..\\\\evidence\\\\é.rs\"]\r\ninclude!('..\\\\CHANGELOG.d\\\\généré.rs');\r\n",
+			want:     []string{"..\\\\evidence\\\\é.rs", "..\\\\CHANGELOG.d\\\\généré.rs"},
+		},
+		{
+			name:     "multihit and surrounding quotes",
+			patterns: rustPatterns,
+			text:     "#[path = '../effect_certificate.json'] include!(\"../assurance_report.json\");",
+			want:     []string{"../effect_certificate.json", "../assurance_report.json"},
+		},
+		{
+			name:     "comments and similar names are not references",
+			patterns: cargoPatterns,
+			text:     "# path = \"evidence/x.json\"\npath = \"evidence.bindings\"\nbuild = \"CHANGELOG.md.bak\"\npath = \"pkg/CHANGELOG.draft/file.md\"\n",
+			want:     nil,
+		},
+		{
+			name:     "Rust comments and nearby literal text",
+			patterns: rustPatterns,
+			text:     "// #[path = \"../evidence/comment.rs\"]\nconst TEXT: &str = \"evidence.bindings CHANGELOG.md.bak\";\n#[path = \"ordinary/module.rs\"]\nmod ordinary;\n",
+			want:     nil,
+		},
+		{
+			name:     "no marker preserves nil result",
+			patterns: cargoPatterns,
+			text:     "[package]\nname = \"unrelated\"\n",
+			want:     nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := metadataPatternReferences(tc.text, tc.patterns...)
+			baseline := metadataPatternReferencesScanReference(tc.text, tc.patterns...)
+			if !reflect.DeepEqual(got, baseline) {
+				t.Errorf("fast path = %#v, historical scanner = %#v", got, baseline)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("references = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestIsMetadataClassPath(t *testing.T) {
 	for _, tc := range []struct {
@@ -33,6 +125,32 @@ func TestIsMetadataClassPath(t *testing.T) {
 		if got := IsMetadataClassPath(tc.path); got != tc.want {
 			t.Errorf("IsMetadataClassPath(%q) = %t, want %t", tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestMetadataPatternLineScreenUsesOnlyClassifierMarkers(t *testing.T) {
+	for marker := range metadataExecBasenames {
+		if !metadataPatternLineMayContainClassPath(marker) {
+			t.Errorf("basename marker %q was screened out", marker)
+		}
+	}
+	for marker := range metadataExecDirectories {
+		if !metadataPatternLineMayContainClassPath(marker) {
+			t.Errorf("directory marker %q was screened out", marker)
+		}
+	}
+	for _, line := range []string{"plain path = src/lib.rs", "unrelated README.md", "CHANGLEOG.d/x.md"} {
+		if metadataPatternLineMayContainClassPath(line) {
+			t.Errorf("marker-free line %q was kept for regex matching", line)
+		}
+	}
+	// A marker substring need not itself be an accepted path. This guard only
+	// removes lines the final classifier cannot accept.
+	if !metadataPatternLineMayContainClassPath("evidence.bindings") {
+		t.Fatal("similar-name line was incorrectly screened out")
+	}
+	if IsMetadataClassPath("evidence.bindings") {
+		t.Fatal("similar-name control unexpectedly became metadata-class")
 	}
 }
 

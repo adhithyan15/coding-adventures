@@ -3,6 +3,8 @@
 ## [0.4.0] - Unreleased
 
 ### Added
+
+- Added BUILD replay for the canonical RV32I branch-depth fixture on Unix and Windows.
 - Added native register-only RV32I topology checks for four-stage and
   classic five-stage Cores. The shared input explicitly disables hazard
   detection so the comparison isolates stage fill and retirement timing.

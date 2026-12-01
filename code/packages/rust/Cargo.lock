@@ -249,6 +249,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "adl-prelude"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "lean-kernel",
+ "pif-check",
+ "pif-writer",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14932,6 +14942,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tls-p256-field"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "serde_json",
+ "tls-limb-arithmetic",
+]
+
+[[package]]
 name = "tls-platform"
 version = "0.1.0"
 dependencies = [
@@ -16407,6 +16426,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-pool-contract"
+version = "0.1.0"
+
+[[package]]
 name = "vos-probe-ready"
 version = "0.1.0"
 dependencies = [
@@ -16455,6 +16478,10 @@ dependencies = [
  "lexer",
  "parser",
 ]
+
+[[package]]
+name = "vos-thread-contract"
+version = "0.1.0"
 
 [[package]]
 name = "wall-clock"

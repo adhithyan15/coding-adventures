@@ -44,10 +44,20 @@ claim   sha256:<64 hex>        (last; not on the allow-list by design, E4)
 ```
 
 Roles must appear in that order; the prelude comes first; a claim file anywhere but last is
-`ClaimNotLast`. The control parser recognizes repeated `proof` roles after the signed base, but
-`proof` is refused by sign-off and allow-list files. This control-language slice does not yet
-load proof-side files: `load_chain` returns `ProofSideUnsupported` before resolving any file
-digest, until PIF-003e wires base/full digest handling and the gate-side R-GOL-4 check.
+`ClaimNotLast`. Repeated `proof` roles follow the signed base. Proof-side files are unsigned and
+cannot appear in sign-off or allow-list files. They are loaded with the `ProofSide` reader
+class, must import every earlier file in order, cannot declare axioms or claim goals, and
+cannot declare any constant used by the signed goals. The gate rechecks the last rule from the
+kernel-accepted goal types even if no goals list was supplied.
+
+Unsigned `proof` and `claim` files share a gate-owned 64 MiB aggregate byte allowance by
+default. `LoadOptions::max_unsigned_chain_bytes` may lower it for a gate or test, and a larger
+value cannot raise the default. Signed base files are excluded. The loader charges each
+resolved unsigned file before PIF decoding, while the resolver independently enforces its
+per-file cap. This policy bounds the aggregate wire bytes accepted; because `Source::get` has
+already returned each file's buffer, it is not a hard aggregate I/O/heap, decoded-memory, or CPU
+limit. Broader resource limits are tracked under PIF-LIMIT-002. The gate enables proof-side
+loading with this aggregate quota and the intrinsic proof and goal checks described above.
 
 The role fixes the reader's `FileClass`: prelude, adl, model and axioms are *reviewed* (R-NAM-3,
 ASCII names), a library is not, proof maps to `ProofSide`, and the claim gets the strictest rules.
@@ -66,15 +76,18 @@ goals-sha256 <hex>            the signed aggregate (PIF-020)
 ```
 
 With `--signoff`, the base chain comes **from the sign-off**; the chain file may list only the
-claim and proof-side suffix, or repeat the base exactly before that suffix.
+proof-side suffix and claim, or repeat the base exactly before that suffix. Proof-side digests
+are not part of the sign-off base.
 
 ### Digests
 
 `file_sha256` is the SHA-256 of the exact bytes. The environment digest folds over the chain:
 `H0 = SHA-256("pif-env-1\n")`, `Hi = SHA-256(H(i-1) || file_sha256_i)`, with `||` the
 concatenation of the **raw 32-byte** values (VER32 8.3 does not say raw or hex; raw is the
-choice made here). The base digest folds over everything but the claim file; the full digest
-continues over it. Digests print as 64 lowercase hex digits.
+choice made here). The base digest stops after the signed base; the full digest continues over
+every proof-side file and the claim. Goal-signing aggregates use the base digest, while the
+report lists every proof-side digest and prints the full digest. Digests print as 64 lowercase
+hex digits.
 
 ### Vetting the base, the allow-list and the sign-off (security review)
 
@@ -97,6 +110,44 @@ continues over it. Digests print as 64 lowercase hex digits.
 * **`--withdrawn-logic n,n,...`** is gate configuration passed to the reader (R-VER-1); an empty
   list withdraws none.
 * Control files and store entries must be regular files (no symbolic links, FIFOs, devices).
+
+### Strict control-binding diagnostic (ADL-020.3a)
+
+This opt-in command emits a `diagnostic-only` projection after the actual loader and goal
+checker succeed. It requires the full caller chain, an independent goals list, an explicit
+`--profile adl|plain` equal to the sign-off profile, and a `pif-rules 2` file whose exact
+raw-byte digest matches the sign-off. It hashes the raw chain, sign-off, rules, and goals
+buffers and shows the complete role/digest vector.
+
+```text
+pif-check --control-binding-diagnostic --profile adl --store DIR --chain FILE
+          --signoff FILE --rules FILE --goals FILE
+```
+
+The rules file is identified by its exact header and raw digest only; this mode does not
+parse or apply its v2 pins and lemmas. It does not authenticate a signer, issue a
+certificate, or establish ADL eligibility. `base_trust` remains `signoff-checked`. Legacy
+mode still rejects the new `rules` and `profile` sign-off fields instead of silently
+ignoring them. Strict mode refuses allow-list bypasses, suffix-only chains, `--registry`,
+and `--withdrawn-logic` because those inputs are not bound by this diagnostic. See [the
+ADL-020.3a acceptance proposal](../../../specs/VER33c-adl-020-3a-control-binding-diagnostic.md)
+for its scope and remaining certificate requirements.
+
+### Dependency-closure test support (ADL-020.3b)
+
+The test-only `dependency_closure_fixture` module builds a real prelude/library/proof/claim
+chain for the reviewed closure-diagnostic acceptance tests. The graph traversal is also kept
+under `cfg(test)` and walks a kernel-checked goal's declaration dependencies. A following
+`cfg(test)` stage resolves reached names to unique accepted records and checks those records
+against the kernel environment. A further bounded `cfg(test)` stage checks inductive-family
+constructor/recursor metadata and declaration order. A final bounded `cfg(test)` stage builds an
+internal zero-inclusive count summary by loaded file and declaration kind. CLI/report exposure
+remains a later stage. The public `CheckError` enum includes `DependencyClosureRefused` for that
+diagnostic category, but no production closure computation or command is available. This does
+not change certificate behavior. See
+[the VER33d specification](../../../specs/VER33d-adl-020-3b-dependency-closure-diagnostic.md)
+for the diagnostic's bounded scope and limits.
+
 ## Goals and the canonical term encoding (PIF-003b)
 
 A claim file binds a claim id to a theorem (`goal "<id>" <theorem> sha256:<hex>`). The kernel

@@ -42,6 +42,45 @@ fn gen_doc_then_check_doc_exit_zero_and_print_the_report() {
 }
 
 #[test]
+fn clear_evidence_removes_only_the_fixed_manifest_path_and_missing_parents_are_a_noop() {
+    let r = Repo::with("cli-clear-evidence", SCAN);
+    let manifest = "stale manifest";
+    r.write(
+        "code/packages/rust/vos-fixture-scan/evidence/test-manifest.json",
+        manifest,
+    );
+    let cleared = run(&[
+        "clear-evidence",
+        &pkg(&r),
+        "--root",
+        &r.root.to_string_lossy(),
+    ]);
+    assert_eq!(
+        cleared.status.code(),
+        Some(0),
+        "{}{}",
+        out(&cleared),
+        err(&cleared)
+    );
+    assert!(out(&cleared).contains("cleared evidence/test-manifest.json if present"));
+    assert!(!r
+        .path("code/packages/rust/vos-fixture-scan/evidence/test-manifest.json")
+        .exists());
+
+    let evidence = r.path("code/packages/rust/vos-fixture-scan/evidence");
+    std::fs::remove_dir_all(&evidence).unwrap();
+    let missing = run(&["clear-evidence", &pkg(&r)]);
+    assert_eq!(
+        missing.status.code(),
+        Some(0),
+        "{}{}",
+        out(&missing),
+        err(&missing)
+    );
+    assert!(!evidence.exists(), "cleanup never creates an absent parent");
+}
+
+#[test]
 fn findings_exit_one_and_print_each_code() {
     let r = Repo::with("cli2", SCAN);
     run(&["gen-doc", &pkg(&r)]);

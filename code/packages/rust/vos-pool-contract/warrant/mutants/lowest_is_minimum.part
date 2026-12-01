@@ -1,0 +1,4 @@
+  model lowest(m: Pool) -> Alloc = (
+    if m.p7 then Id(7u8) else (if m.p6 then Id(6u8) else (if m.p5 then Id(5u8) else
+    (if m.p4 then Id(4u8) else (if m.p3 then Id(3u8) else (if m.p2 then Id(2u8) else
+    (if m.p1 then Id(1u8) else (if m.p0 then Id(0u8) else Empty))))))))
