@@ -343,3 +343,61 @@ field name, resolve duplicates, validate a header block, compare against a
 body, or select request/response framing. Those framing rules belong to later
 profiles. See [RFC 1945 §10.4](https://www.rfc-editor.org/rfc/rfc1945) and the
 [HWEB38 contract](../../../specs/HWEB38-http10-content-length.md).
+
+## HTTP/1.0 request head
+
+`parse_http10_request_head` composes one complete HWEB08 request line and one
+complete HWEB30 header block. The request-line CRLF is followed immediately by
+the header block. That block must end in its required blank-line CRLF, which
+must also end the input. The frozen result contains the validated request line
+and ordered headers. Duplicate names, original spelling, and raw value bytes
+remain separate. Body bytes and any other suffix are rejected.
+
+```python
+from historical_web import (
+    parse_http09_request,
+    parse_http10_request_head,
+)
+
+# HTTP/0.9 Simple-Request has no version token or headers.
+assert parse_http09_request(b"GET /\r\n") == "/"
+
+# HWEB40 explicitly parses the HTTP/1.0 Full-Request head through its blank line.
+wire = b"GET / HTTP/1.0\r\nHost:one\r\nhOST:two\r\n\r\n"
+head = parse_http10_request_head(wire)
+assert (head.request_line.method, head.request_line.target) == ("GET", "/")
+assert [(field.name, field.value) for field in head.headers] == [
+    (b"Host", b"one"),
+    (b"hOST", b"two"),
+]
+
+# The head API ends at the blank line. It does not consume a request body.
+try:
+    parse_http10_request_head(wire + b"body")
+except ValueError:
+    pass
+else:
+    raise AssertionError("expected bytes after the head to be rejected")
+
+print("request:", head.request_line.method, head.request_line.target)
+print("ordered headers:", len(head.headers))
+```
+
+Expected output:
+
+```text
+request: GET /
+ordered headers: 2
+```
+
+RFC 1945 §4.1 distinguishes the headerless HTTP/0.9 Simple-Request from the
+versioned Full-Request, which has a request line, headers, a blank line, and
+optional entity body. HWEB40 consumes only the head through the blank line.
+It does not parse body bytes, determine framing, resolve duplicate fields, or
+interpret Content-Length. Its request-line subset follows RFC 1945 §5.1 and
+its header structure follows §§4.2 and 5.2. See
+[RFC 1945 §§4.1, 4.2, 5.1, and 5.2](https://www.rfc-editor.org/rfc/rfc1945),
+the [HWEB40 contract](../../../specs/HWEB40-http10-request-head.md), and the
+[canonical vectors](../../../specs/fixtures/historical-web-http10-request-head-v1/vectors.json).
+HWEB08 supplies the request-line parser, while HWEB30 supplies the complete
+header-block parser.

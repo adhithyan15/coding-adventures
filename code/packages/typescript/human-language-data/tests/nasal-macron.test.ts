@@ -33,7 +33,13 @@ import { loadBookFonts } from "../src/loader.js";
 
 /** A macron vowel immediately followed by U+0303. The thing that did not set. */
 const LONG_NASAL = /[āīū]̃/u;
-const SHARED_INPUT = "_shared/nasal-macron.tex";
+// The driver exposes the exact shared root through TEXINPUTS; p refuses the
+// former parent-relative import. A line anchor excludes commented mentions.
+const SHARED_INPUT = /^[ \t]*\\input\{nasal-macron\.tex\}/m;
+
+function sharedInputOffset(preamble: string): number {
+  return SHARED_INPUT.exec(preamble)?.index ?? -1;
+}
 
 const SHARED_SOURCE = new URL(
   "../../../../learning/human-languages/_shared/nasal-macron.tex",
@@ -46,6 +52,14 @@ describe("the long nasal vowel", () => {
   it("finds books at all, so an empty walk cannot satisfy the gate below", () => {
     expect(books.length).toBeGreaterThan(20);
     expect(books.some((book) => book.files.length > 0)).toBe(true);
+  });
+
+  it("requires an active basename input rather than a comment or the obsolete path", () => {
+    const input = "\\input{nasal-macron.tex}";
+    expect(sharedInputOffset(input)).toBe(0);
+    expect(sharedInputOffset(`% ${input}`)).toBe(-1);
+    expect(sharedInputOffset("nasal-macron.tex")).toBe(-1);
+    expect(sharedInputOffset("\\input{../../_shared/nasal-macron.tex}")).toBe(-1);
   });
 
   it("gives EVERY track that writes one the preamble that can set it", () => {
@@ -64,7 +78,7 @@ describe("the long nasal vowel", () => {
       "bengali", "gujarati", "hindi", "marathi", "marwadi", "punjabi", "tamil", "urdu",
     ]);
     const missing = needs.filter(
-      (language) => !books.find((book) => book.language === language)!.preamble.includes(SHARED_INPUT),
+      (language) => sharedInputOffset(books.find((book) => book.language === language)!.preamble) < 0,
     );
     expect(missing, "tracks writing a long nasal vowel with no preamble to set it").toEqual([]);
   }, 60_000);
@@ -77,7 +91,7 @@ describe("the long nasal vowel", () => {
     // above hyperref keeps this green while the build breaks. The real
     // dependency is `\pdfstringdefDisableCommands`, which is hyperref's.
     for (const book of books) {
-      const shared = book.preamble.indexOf(SHARED_INPUT);
+      const shared = sharedInputOffset(book.preamble);
       if (shared === -1) continue;
       const hyperref = book.preamble.indexOf("{hyperref}");
       expect(hyperref, `${book.language} inputs the fix but never loads hyperref`).toBeGreaterThan(-1);
@@ -97,7 +111,7 @@ describe("the long nasal vowel", () => {
     // `\newunicodechar{ā}{\={a}}` before the input, and reversing those two
     // lines is enough. So the ordering is asserted rather than trusted.
     for (const book of books) {
-      const shared = book.preamble.indexOf(SHARED_INPUT);
+      const shared = sharedInputOffset(book.preamble);
       if (shared === -1) continue;
       const after = book.preamble.slice(shared);
       const clobbers = [...after.matchAll(/\\newunicodechar\{(.)\}/gu)]

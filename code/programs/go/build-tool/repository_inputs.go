@@ -173,6 +173,7 @@ var (
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
 	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
 	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
+	virtualIOPythonReplayPath       = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
@@ -755,6 +756,7 @@ const historicalWebHTTP10HeaderFieldLinePath = "code/specs/fixtures/historical-w
 const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json"
 const historicalWebHTTP10ResponseHeadPath = "code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json"
 const historicalWebHTTP10ContentLengthPath = "code/specs/fixtures/historical-web-http10-content-length-v1/vectors.json"
+const historicalWebHTTP10RequestHeadPath = "code/specs/fixtures/historical-web-http10-request-head-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -767,6 +769,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10HeaderBlockPath,
 	historicalWebHTTP10ResponseHeadPath,
 	historicalWebHTTP10ContentLengthPath,
+	historicalWebHTTP10RequestHeadPath,
 }
 
 var historicalWebGoInputPaths = []string{
@@ -901,6 +904,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  isPythonOSArchitectureFixtureInput,
 		paths:    []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath},
 	},
+	// HOS03f: standalone Python virtual-I/O reducers replay the canonical cases
+	// through their adapter; HOS03 remains a build-only prerequisite.
+	{
+		name:     "python/virtual-io-profiles",
+		language: "python",
+		inputs:   "the canonical virtual-I/O histories and Python external replay adapter",
+		matches:  isPythonVirtualIOFixtureInput,
+		paths:    []string{virtualIOFixturePath, virtualIOPythonReplayPath},
+	},
 	// HOS04a: the native Python process-table package replays the canonical
 	// process records through its fixture-side adapter.
 	{
@@ -999,7 +1011,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, and Content-Length vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, Content-Length, and request-head vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
@@ -2640,6 +2652,10 @@ func isPythonOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitecturePythonVerifyPath
 }
 
+func isPythonVirtualIOFixtureInput(changed string) bool {
+	return changed == virtualIOFixturePath || changed == virtualIOPythonReplayPath
+}
+
 func isPythonProcessTableFixtureInput(changed string) bool {
 	return changed == processTableFixturePath || changed == processTablePythonReplayPath
 }
@@ -2750,6 +2766,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "python/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
+	}
+	if packageName == "python/virtual-io-profiles" {
+		return []string{virtualIOFixturePath, virtualIOPythonReplayPath}
 	}
 	if packageName == "python/process-table" {
 		return []string{processTableFixturePath, processTablePythonReplayPath}
