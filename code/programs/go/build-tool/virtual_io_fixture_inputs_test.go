@@ -15,23 +15,30 @@ func TestGoVirtualIOFixtureRoutesOnlyItsExactNativeConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "go/os-architecture-simulator", Language: "go"},
 		{Name: "python/os-architecture-simulator", Language: "python"},
+		{Name: "python/virtual-io-profiles", Language: "python"},
 		{Name: "typescript/os-architecture-simulator", Language: "typescript"},
 		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
 		{Name: "go/adjacent", Language: "go"},
 	}
-	inputs := []string{virtualIOFixturePath, virtualIOGoReplayPath}
-	wantGo := map[string]bool{"go/os-architecture-simulator": true}
-	for _, changed := range inputs {
-		for _, language := range []string{"all", "go"} {
-			selected, err := repositoryInputConsumersForChange([]string{changed}, packages, language)
-			if err != nil || !reflect.DeepEqual(selected, wantGo) {
-				t.Errorf("%s (%s) selected %v, err %v; want %v", changed, language, selected, err, wantGo)
-			}
-		}
-		for _, language := range []string{"python", "typescript"} {
-			selected, err := repositoryInputConsumersForChange([]string{changed}, packages, language)
-			if err != nil || len(selected) != 0 {
-				t.Errorf("%s (%s) selected %v, err %v; want none", changed, language, selected, err)
+	for _, tc := range []struct {
+		path                    string
+		all, goOnly, pythonOnly map[string]bool
+	}{
+		{virtualIOFixturePath, map[string]bool{
+			"go/os-architecture-simulator": true, "python/virtual-io-profiles": true,
+		}, map[string]bool{"go/os-architecture-simulator": true},
+			map[string]bool{"python/virtual-io-profiles": true}},
+		{virtualIOGoReplayPath, map[string]bool{"go/os-architecture-simulator": true},
+			map[string]bool{"go/os-architecture-simulator": true}, nil},
+		{virtualIOPythonReplayPath, map[string]bool{"python/virtual-io-profiles": true},
+			nil, map[string]bool{"python/virtual-io-profiles": true}},
+	} {
+		for language, want := range map[string]map[string]bool{
+			"all": tc.all, "go": tc.goOnly, "python": tc.pythonOnly, "typescript": nil,
+		} {
+			selected, err := repositoryInputConsumersForChange([]string{tc.path}, packages, language)
+			if err != nil || (len(want) == 0 && len(selected) != 0) || (len(want) != 0 && !reflect.DeepEqual(selected, want)) {
+				t.Errorf("%s (%s) selected %v, err %v; want %v", tc.path, language, selected, err, want)
 			}
 		}
 	}
@@ -43,6 +50,7 @@ func TestGoVirtualIOFixtureRoutesOnlyItsExactNativeConsumer(t *testing.T) {
 		"python/os-architecture-simulator":           true,
 		"typescript/os-architecture-simulator":       true,
 		"typescript/programs/unix-history-simulator": true,
+		"python/virtual-io-profiles":                 true,
 	}
 	if err != nil || !reflect.DeepEqual(selected, wantCombined) {
 		t.Fatalf("profile plus virtual-I/O change selected %v, err %v; want %v", selected, err, wantCombined)
@@ -65,8 +73,21 @@ func TestGoVirtualIOFixtureRoutesOnlyItsExactNativeConsumer(t *testing.T) {
 			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
 		}
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{virtualIOFixturePath}, packages[1:], "all"); err == nil || len(selected) != 0 {
+	withoutGo := make([]discovery.Package, 0, len(packages)-1)
+	withoutPython := make([]discovery.Package, 0, len(packages)-1)
+	for _, pkg := range packages {
+		if pkg.Name != "go/os-architecture-simulator" {
+			withoutGo = append(withoutGo, pkg)
+		}
+		if pkg.Name != "python/virtual-io-profiles" {
+			withoutPython = append(withoutPython, pkg)
+		}
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{virtualIOGoReplayPath}, withoutGo, "all"); err == nil || len(selected) != 0 {
 		t.Fatalf("missing Go consumer did not fail closed: selected %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{virtualIOPythonReplayPath}, withoutPython, "all"); err == nil || len(selected) != 0 {
+		t.Fatalf("missing Python virtual-I/O consumer did not fail closed: selected %v, err %v", selected, err)
 	}
 	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, []string{
 		osArchitectureProfilesPath, osArchitectureGoConformancePath,
@@ -84,7 +105,12 @@ func TestGoVirtualIOFixtureRoutesOnlyItsExactNativeConsumer(t *testing.T) {
 	if got := repositoryInputsForPackage("python/os-architecture-simulator"); !reflect.DeepEqual(got, []string{
 		osArchitectureProfilesPath, osArchitecturePythonVerifyPath,
 	}) {
-		t.Fatalf("Python package inputs changed unexpectedly: %v", got)
+		t.Fatalf("Python OS-architecture package inputs changed unexpectedly: %v", got)
+	}
+	if got := repositoryInputsForPackage("python/virtual-io-profiles"); !reflect.DeepEqual(got, []string{
+		virtualIOFixturePath, virtualIOPythonReplayPath,
+	}) {
+		t.Fatalf("Python virtual-I/O package inputs = %v", got)
 	}
 	if got := repositoryInputsForPackage("typescript/os-architecture-simulator"); len(got) != 6 {
 		t.Fatalf("TypeScript package inputs changed unexpectedly: %v", got)

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "open-file-description-v1.schema.json",
+  "title": "HOS04b Open File Description Fixture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "profile", "invalidConfigs", "invalidSnapshots", "cases"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "profile": {"const": "open-file-description-v1"},
+    "invalidConfigs": {"type": "array", "items": {"$ref": "#/$defs/invalidConfig"}},
+    "invalidSnapshots": {"type": "array", "items": {"$ref": "#/$defs/invalidSnapshot"}},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "safeInteger": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "positiveSafeInteger": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxTables", "maxDescriptorsPerTable", "maxOpenDescriptions"],
+      "properties": {
+        "maxTables": {"type": "integer", "minimum": 1, "maximum": 32},
+        "maxDescriptorsPerTable": {"type": "integer", "minimum": 1, "maximum": 64},
+        "maxOpenDescriptions": {"type": "integer", "minimum": 1, "maximum": 64}
+      }
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid"],
+          "properties": {"kind": {"const": "table.create"}, "pid": {"$ref": "#/$defs/positiveSafeInteger"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "parentPid", "childPid"],
+          "properties": {
+            "kind": {"const": "table.clone"},
+            "parentPid": {"$ref": "#/$defs/positiveSafeInteger"},
+            "childPid": {"$ref": "#/$defs/positiveSafeInteger"}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "objectId"],
+          "properties": {"kind": {"const": "open"}, "pid": {"$ref": "#/$defs/positiveSafeInteger"}, "objectId": {"$ref": "#/$defs/safeInteger"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "fd", "bytes"],
+          "properties": {"kind": {"const": "advance"}, "pid": {"$ref": "#/$defs/positiveSafeInteger"}, "fd": {"$ref": "#/$defs/safeInteger"}, "bytes": {"$ref": "#/$defs/safeInteger"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "oldFd"],
+          "properties": {"kind": {"const": "dup"}, "pid": {"$ref": "#/$defs/positiveSafeInteger"}, "oldFd": {"$ref": "#/$defs/safeInteger"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "oldFd", "newFd"],
+          "properties": {"kind": {"const": "dup2"}, "pid": {"$ref": "#/$defs/positiveSafeInteger"}, "oldFd": {"$ref": "#/$defs/safeInteger"}, "newFd": {"$ref": "#/$defs/safeInteger"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "pid", "fd"],
+          "properties": {"kind": {"const": "close"}, "pid": {"$ref": "#/$defs/positiveSafeInteger"}, "fd": {"$ref": "#/$defs/safeInteger"}}
+        }
+      ]
+    },
+    "inputOperation": {"type": "object"},
+    "binding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["fd", "descriptionId"],
+      "properties": {"fd": {"$ref": "#/$defs/safeInteger"}, "descriptionId": {"$ref": "#/$defs/positiveSafeInteger"}}
+    },
+    "table": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pid", "bindings"],
+      "properties": {"pid": {"$ref": "#/$defs/positiveSafeInteger"}, "bindings": {"type": "array", "items": {"$ref": "#/$defs/binding"}}}
+    },
+    "description": {
+      "type": "object", "additionalProperties": false,
+      "required": ["descriptionId", "objectId", "offset", "refCount"],
+      "properties": {
+        "descriptionId": {"$ref": "#/$defs/positiveSafeInteger"},
+        "objectId": {"$ref": "#/$defs/safeInteger"},
+        "offset": {"$ref": "#/$defs/safeInteger"},
+        "refCount": {"$ref": "#/$defs/positiveSafeInteger"}
+      }
+    },
+    "snapshot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "config", "nextDescriptionId", "tables", "descriptions", "history"],
+      "properties": {
+        "version": {"const": 1},
+        "config": {"$ref": "#/$defs/config"},
+        "nextDescriptionId": {"$ref": "#/$defs/positiveSafeInteger"},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/table"}},
+        "descriptions": {"type": "array", "items": {"$ref": "#/$defs/description"}},
+        "history": {"type": "array", "maxItems": 10000, "items": {"$ref": "#/$defs/operation"}}
+      }
+    },
+    "expected": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["ok"], "properties": {"ok": {"type": "object"}}},
+        {"type": "object", "additionalProperties": false, "required": ["error", "unchanged"], "properties": {"error": {"type": "string", "minLength": 1}, "unchanged": {"const": true}}}
+      ]
+    },
+    "case": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "config", "operations", "expected", "finalSnapshot"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "config": {"$ref": "#/$defs/config"},
+        "operations": {"type": "array", "items": {"$ref": "#/$defs/inputOperation"}},
+        "expected": {"type": "array", "items": {"$ref": "#/$defs/expected"}},
+        "restoreAfter": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 1}},
+        "finalSnapshot": {"$ref": "#/$defs/snapshot"}
+      }
+    },
+    "invalidConfig": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "config", "error"],
+      "properties": {"id": {"type": "string"}, "config": {"type": "object"}, "error": {"const": "E_INVALID_CONFIG"}}
+    },
+    "invalidSnapshot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "snapshot", "error"],
+      "properties": {"id": {"type": "string"}, "snapshot": {"type": "object"}, "error": {"const": "E_INVALID_SNAPSHOT"}}
+    }
+  }
+}
