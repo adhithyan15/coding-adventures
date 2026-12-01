@@ -1295,8 +1295,8 @@ path. If handle release fails, preserve the primary error and record the first
 `root_handle_release_error` cleanup stage with only a trusted process-source
 error code when available. Do not add a query, wait, retry, termination call,
 or deadline. This corrects the ownership order of the existing accounting
-check; it does not identify the cause of the historical `TotalProcesses=2,
-ActiveProcesses=1` observation.
+check; it does not identify the cause of any historical refused accounting
+observation.
 
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility

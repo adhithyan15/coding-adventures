@@ -11,9 +11,9 @@ still require an observed zero active-process count before cleanup is credited.
 Handle release and pipe EOF do not prove that descendants are gone. A release
 error remains a cleanup refusal, and later accounting zero cannot revoke an
 earlier sticky refusal. Do not add another query, wait, retry, or termination
-call to make the accounting appear clean. The historical `TotalProcesses=2,
-ActiveProcesses=1` result did not identify which member was represented by the
-active count, so this ordering fix must not be described as its proven cause.
+call to make the accounting appear clean. Historical refused accounting
+observations did not identify the member represented by an active count, so
+this ordering fix must not be described as a proven cause of any such refusal.
 ---
 category: Cross-platform & Windows BUILD_windows
 ---
