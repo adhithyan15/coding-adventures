@@ -17,12 +17,16 @@ warrant d202b_participation v1
     true
 
   example right_detect_before_skip:
-    right(b"bb", b"bb")
+    right(b"bb01", b"bb01")
   example combined_left_then_right:
-    left(b"00", b"00") and right(b"00", b"00")
+    left(b"0000", b"0000") and right(b"0000", b"0000")
   example left_detect_later:
-    left(b"22", b"22")
+    left(b"2201", b"2201")
   example right_detect_after_skip:
-    right(b"11", b"11")
+    right(b"1101", b"1101")
+  example left_detect_ignore_last_byte:
+    not left(b"3000", b"3001")
+  example right_detect_ignore_last_byte:
+    not right(b"4000", b"4001")
   example replacement_without_native:
     add(255u8, 1u8) == 0u8
