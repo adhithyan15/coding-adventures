@@ -1469,6 +1469,7 @@ class WindowsJobCompletion(unittest.TestCase):
                 self.stderr = Stream()
                 self.returncode = None if unsignalled else 0
                 self.released = False
+                self.release_calls = 0
                 self.poll_errors = [poll_error] if poll_error is not None else []
                 self.poll_calls = 0
                 self.wait_calls = 0
@@ -1504,6 +1505,7 @@ class WindowsJobCompletion(unittest.TestCase):
                     self.returncode = 1
 
             def release_signalled_process_handle(self):
+                self.release_calls += 1
                 if release_error is not None:
                     raise release_error
                 self.released = True
@@ -1517,6 +1519,7 @@ class WindowsJobCompletion(unittest.TestCase):
         observed = iter(counts)
         last = counts[-1] if counts and isinstance(counts[-1], tuple) else (1, 0)
         query_calls = 0
+        job.query_release_states = []
         original_monotonic = d174.time.monotonic
         run_deadline = original_monotonic() + duration
         self.last_run_start = original_monotonic()
@@ -1535,6 +1538,7 @@ class WindowsJobCompletion(unittest.TestCase):
             if query_calls == late_after_query:
                 clock["late"] = True
             job.query_calls = query_calls
+            job.query_release_states.append(process.released)
             return result
 
         def monotonic():
@@ -1894,6 +1898,61 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertTrue(result[5])
         self.assertTrue(result[6])
         self.assertIsNone(result[3])
+
+    def test_forced_teardown_releases_cached_root_before_job_zero_checks(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 0), (1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+        )
+        self.assertTrue(result[5])
+        self.assertTrue(result[6])
+        self.assertIsNone(result[3])
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(process.release_calls, 1)
+        self.assertEqual(job.query_release_states, [False, True, True])
+
+    def test_forced_teardown_does_not_release_without_cached_exit(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            unsignalled=True,
+            kill_no_signal=True,
+            wait_error=OSError("root wait failed"),
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertIn("D210 cleanup_stage=root_wait_error", result[3] or "")
+        self.assertEqual(process.returncode, None)
+        self.assertEqual(process.release_calls, 0)
+        self.assertEqual(job.query_release_states, [False, False])
+
+    def test_forced_teardown_release_failure_stays_sticky_after_job_zero(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 0), (1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            release_error=OSError("process handle close failed"),
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertIn("D210 cleanup_stage=root_handle_release_error", result[3] or "")
+        self.assertIn("job_active_latest=0 job_active_final=0", result[3] or "")
+        self.assertEqual(process.release_calls, 1)
+        self.assertEqual(job.query_release_states, [False, False, False])
+
+    def test_forced_overflow_does_not_accept_interrupted_root_only_settling(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 1), (1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertIn("D210 cleanup_stage=completion_refusal", result[3] or "")
+        self.assertEqual(process.release_calls, 1)
+        self.assertEqual(job.query_release_states, [False, True, True])
 
     def test_overflow_cleanup_latches_first_failure_even_after_root_and_job_zero(self):
         kill_error = OSError("direct termination failed")

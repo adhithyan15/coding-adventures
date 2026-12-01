@@ -3194,6 +3194,18 @@ def _run_windows(
             except OSError as exc:
                 root_wait_status = "error"
                 mark_cleanup_uncertain("root_wait_error", exc, error_source="process")
+            # Forced teardown may keep the dead root in the Job's active count
+            # while this owner still holds its process handle. Release only
+            # after the real exit status has been cached, then require the
+            # existing Job accounting loop to observe zero.
+            if not root_handle_released and process.returncode is not None:
+                try:
+                    process.release_signalled_process_handle()
+                    root_handle_released = True
+                except OSError as exc:
+                    mark_cleanup_uncertain(
+                        "root_handle_release_error", exc, error_source="process"
+                    )
             while time.monotonic() < cleanup_deadline:
                 try:
                     active = _job_active_count(job)
