@@ -6,9 +6,9 @@ use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 const REG_RETURN: usize = 1;
 const REG_VAR_BASE: usize = 2;
-/// Highest virtual register the 4004 back end maps (R12); the right-hand
-/// operand of a binary `+` is evaluated here.  (R13-R15 are back-end scratch.)
-const REG_SCRATCH: usize = 12;
+/// Highest virtual register the 4004 back end maps (R12).  R13-R15 are
+/// back-end scratch, so a program that needs more registers is rejected.
+const REG_MAX: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuildConfig {
@@ -52,6 +52,8 @@ pub fn try_compile_nib(ast: TypedAst, _config: BuildConfig) -> Result<CompileRes
         fn_returns: HashMap::new(),
         fn_params: HashMap::new(),
         return_ty: NibType::U4,
+        temp_base: REG_VAR_BASE,
+        temp_top: REG_VAR_BASE,
         error: None,
     };
     compiler.compile_program(&ast.root);
@@ -95,6 +97,10 @@ struct Compiler {
     fn_params: HashMap<String, Vec<NibType>>,
     /// Return type of the function being compiled (context for `return`).
     return_ty: NibType,
+    /// First register available for expression temporaries in the current
+    /// statement (just above the variables), and the next one to hand out.
+    temp_base: usize,
+    temp_top: usize,
     /// First unsupported construct seen; compilation continues only so that
     /// the walk finishes, and the result is discarded.
     error: Option<CompileError>,
@@ -191,6 +197,11 @@ impl Compiler {
             return next_register;
         }
 
+        // Each statement starts with a clean pool of temporaries above the
+        // variables declared so far.
+        self.temp_base = next_register;
+        self.temp_top = next_register;
+
         match stmt.rule_name.as_str() {
             "let_stmt" => self.compile_let(stmt, locals, next_register),
             "assign_stmt" => {
@@ -199,6 +210,8 @@ impl Compiler {
                         if let Some(expr) = expression_children(stmt).first() {
                             self.emit_expr_into(expr, local.register, locals, &local.ty);
                         }
+                    } else {
+                        self.unsupported(format!("assignment to unknown variable `{name}`"));
                     }
                 }
                 next_register
@@ -243,12 +256,56 @@ impl Compiler {
                 ty: ty.clone(),
             })
             .register;
+        let next_register = next_register.max(register + 1);
+        if register > REG_MAX {
+            self.unsupported(format!("out of registers: variable needs v{register}"));
+        }
+        // The new variable's register is taken; temporaries start above it.
+        self.temp_base = next_register;
+        self.temp_top = next_register;
         if let Some(expr) = expression_children(stmt).first() {
             self.emit_expr_into(expr, register, locals, &ty);
         }
-        next_register.max(register + 1)
+        next_register
     }
 
+    /// Hand out a fresh register for an expression temporary.
+    fn alloc_temp(&mut self) -> usize {
+        let register = self.temp_top;
+        self.temp_top += 1;
+        if register > REG_MAX {
+            self.unsupported("expression too complex: out of registers".to_string());
+        }
+        register
+    }
+
+    /// Evaluate `node` and return the register holding its value.
+    ///
+    /// A variable is already in a register, so it costs nothing.  Everything
+    /// else (a literal, a call, an operator) is computed into a *fresh*
+    /// temporary.  That is what keeps `2 +% 3` from loading both literals into
+    /// the same register and computing `3 + 3`: every operand that is still
+    /// needed owns a register until the operator that consumes it has run.
+    fn eval(&mut self, node: &GrammarASTNode, locals: &Locals, ty: &NibType) -> usize {
+        if let Some(name) = leaf_name(node) {
+            if let Some(local) = locals.get(&name) {
+                return local.register;
+            }
+        }
+        let temp = self.alloc_temp();
+        self.emit_expr_into(node, temp, locals, ty);
+        temp
+    }
+
+    /// Compile `node` so that its value ends up in `dest`.
+    ///
+    /// `ty` is the type the surrounding context wants (the declared type of a
+    /// `let` / assignment target / return type); it decides the width of a
+    /// `+%` whose operands are all bare literals.
+    ///
+    /// `dest` is written only by the *last* instruction of an operator (after
+    /// both operands are in registers), so it is safe for `dest` to be a
+    /// variable the expression itself reads, as in `x = y - x`.
     fn emit_expr_into(
         &mut self,
         node: &GrammarASTNode,
@@ -257,24 +314,39 @@ impl Compiler {
         ty: &NibType,
     ) {
         let children = child_nodes(node);
-        let tokens: Vec<String> = node
+        let tokens: Vec<&str> = node
             .children
             .iter()
             .filter_map(|child| match child {
-                ASTNodeOrToken::Token(token) => Some(token.value.clone()),
+                ASTNodeOrToken::Token(token) => Some(token.value.as_str()),
                 _ => None,
             })
             .collect();
 
-        // A binary / unary operator node (`&`, `&&`, `||`, `==`, `<`, `<<`, `*`,
-        // `!`, ...) has an operator token beside its operands.  Compiling only
-        // an operand would silently drop the operator, so reject it.
+        if node.rule_name == "call_expr" {
+            self.emit_call_expr(node, dest, locals);
+            return;
+        }
+
+        // A binary operator node: operands interleaved with operator tokens.
+        if matches!(node.rule_name.as_str(), "add_expr" | "cmp_expr" | "eq_expr")
+            && children.len() >= 2
+            && !tokens.is_empty()
+        {
+            self.emit_binary(node, &children, &tokens, dest, locals, ty);
+            return;
+        }
+
+        // Any other operator (`&&`, `||`, `&`, `|`, `^`, `<<`, `*`, `!`, `~`,
+        // ...) has an operator token beside its operands.  Compiling only an
+        // operand would silently drop it, so reject it.
         if matches!(
             node.rule_name.as_str(),
             "or_expr"
                 | "and_expr"
                 | "eq_expr"
                 | "cmp_expr"
+                | "add_expr"
                 | "bitwise_expr"
                 | "unary_expr"
                 | "shift_expr"
@@ -289,82 +361,23 @@ impl Compiler {
             return;
         }
 
-        if node.rule_name == "call_expr" {
-            self.emit_call_expr(node, dest, locals);
-            return;
-        }
-
-        if node.rule_name == "add_expr" && children.len() >= 2 {
-            // Only a single `a + b` / `a +% b` is implemented.  A chain would
-            // drop every operand after the second, and `-` / `+?` would be
-            // compiled as a wrapping add.
-            if children.len() > 2 || tokens.iter().any(|op| op != "+" && op != "+%") {
-                self.unsupported(format!(
-                    "unsupported arithmetic `{}` (only a single `+` or `+%` is implemented)",
-                    tokens.join(" ")
-                ));
-                return;
-            }
-            self.emit_expr_into(children[0], dest, locals, ty);
-            let rhs_register = if let Some(value) = parse_literal(children[1]) {
-                self.emit(
-                    IrOp::AddImm,
-                    vec![
-                        IrOperand::Register(dest),
-                        IrOperand::Register(dest),
-                        IrOperand::Immediate(value),
-                    ],
-                );
-                None
-            } else {
-                let scratch = REG_SCRATCH;
-                self.emit_expr_into(children[1], scratch, locals, ty);
-                Some(scratch)
-            };
-            if let Some(rhs) = rhs_register {
-                self.emit(
-                    IrOp::Add,
-                    vec![
-                        IrOperand::Register(dest),
-                        IrOperand::Register(dest),
-                        IrOperand::Register(rhs),
-                    ],
-                );
-            }
-            // `+%` wraps at the width of its operands: `u4` at 16, `u8` and
-            // `bcd` (a byte holding two decimal digits) at 256.  Operands
-            // that name a variable know their type; two bare literals take the
-            // type the surrounding context (`let`, assignment, `return`) wants.
-            let op_ty =
-                operand_type(&children, locals, &self.fn_returns).unwrap_or_else(|| ty.clone());
-            self.emit(
-                IrOp::AndImm,
-                vec![
-                    IrOperand::Register(dest),
-                    IrOperand::Register(dest),
-                    IrOperand::Immediate(wrap_mask(&op_ty)),
-                ],
-            );
-            return;
-        }
-
         // Pass-through wrappers (`expr`, `or_expr`, ..., a parenthesised
         // `primary`): exactly one operand node and no operator token.
-        if children.len() == 1 && tokens.iter().all(|token| token == "(" || token == ")") {
+        if children.len() == 1 && tokens.iter().all(|token| *token == "(" || *token == ")") {
             self.emit_expr_into(children[0], dest, locals, ty);
             return;
         }
 
         // A leaf: a literal or a known local.
         if node.rule_name == "primary" && children.is_empty() {
-            if let Some(value) = parse_literal(node) {
+            if let Some(value) = literal_value(node) {
                 self.emit(
                     IrOp::LoadImm,
                     vec![IrOperand::Register(dest), IrOperand::Immediate(value)],
                 );
                 return;
             }
-            if let Some(name) = lookup_name(node) {
+            if let Some(name) = leaf_name(node) {
                 if let Some(local) = locals.get(&name) {
                     self.copy_register(dest, local.register);
                     return;
@@ -382,6 +395,126 @@ impl Compiler {
             "cannot compile expression node `{}`",
             node.rule_name
         ));
+    }
+
+    /// `a op b op c ...` for `+ +% -` (add_expr) and the comparisons.
+    ///
+    /// Operators associate to the left, so the chain is folded one operator at
+    /// a time into an accumulator; only the final step writes `dest`.
+    fn emit_binary(
+        &mut self,
+        node: &GrammarASTNode,
+        operands: &[&GrammarASTNode],
+        ops: &[&str],
+        dest: usize,
+        locals: &Locals,
+        ty: &NibType,
+    ) {
+        // The width of an arithmetic step: the operands' own type when a
+        // variable or call names one, otherwise the context's.  Comparisons
+        // do not use it.
+        let op_ty = operand_type(operands, locals, &self.fn_returns).unwrap_or_else(|| ty.clone());
+        let is_arith = node.rule_name == "add_expr";
+        // An operand that is itself a literal in a comparison takes its width
+        // from its sibling, not from the `bool` the result is bound to.
+        let operand_ctx = if is_arith { ty } else { &op_ty };
+
+        let mut acc = self.eval(operands[0], locals, operand_ctx);
+        for (index, op) in ops.iter().enumerate() {
+            let rhs_node = operands[index + 1];
+            let last = index + 1 == ops.len();
+            // Reuse the accumulator when it is already a temporary of ours.
+            let target = if last {
+                dest
+            } else if acc >= self.temp_base {
+                acc
+            } else {
+                self.alloc_temp()
+            };
+            match *op {
+                "+" | "+%" => {
+                    if let Some(value) = literal_value(rhs_node) {
+                        self.emit(
+                            IrOp::AddImm,
+                            vec![
+                                IrOperand::Register(target),
+                                IrOperand::Register(acc),
+                                IrOperand::Immediate(value),
+                            ],
+                        );
+                    } else {
+                        let rhs = self.eval(rhs_node, locals, operand_ctx);
+                        self.emit_regs(IrOp::Add, target, acc, rhs);
+                    }
+                    if *op == "+%" {
+                        // `+%` wraps at the operand type's width (`u4` 16,
+                        // `u8` / `bcd` 256).
+                        self.emit(
+                            IrOp::AndImm,
+                            vec![
+                                IrOperand::Register(target),
+                                IrOperand::Register(target),
+                                IrOperand::Immediate(wrap_mask(&op_ty)),
+                            ],
+                        );
+                    }
+                }
+                "-" => {
+                    let rhs = self.eval(rhs_node, locals, operand_ctx);
+                    self.emit_regs(IrOp::Sub, target, acc, rhs);
+                }
+                "==" | "!=" | "<" | ">" | "<=" | ">=" => {
+                    let rhs = self.eval(rhs_node, locals, operand_ctx);
+                    self.emit_comparison(op, target, acc, rhs);
+                }
+                other => {
+                    self.unsupported(format!(
+                        "unsupported operator `{other}` in `{}` (saturating `+?` is not implemented)",
+                        node.rule_name
+                    ));
+                    return;
+                }
+            }
+            acc = target;
+        }
+    }
+
+    /// Lower one comparison to the IR's `CMP_EQ/NE/LT/GT`, each of which
+    /// yields exactly 0 or 1.
+    ///
+    /// `<=` and `>=` are *negations* of the opposite strict comparison:
+    /// `a <= b` is `!(a > b)` and `a >= b` is `!(a < b)`.  (Swapping the
+    /// operands instead gives `b > a`, which is false when `a == b`.)  `!x` is
+    /// `x == 0`, with the zero loaded into a temporary of its own.
+    fn emit_comparison(&mut self, op: &str, dest: usize, lhs: usize, rhs: usize) {
+        match op {
+            "==" => self.emit_regs(IrOp::CmpEq, dest, lhs, rhs),
+            "!=" => self.emit_regs(IrOp::CmpNe, dest, lhs, rhs),
+            "<" => self.emit_regs(IrOp::CmpLt, dest, lhs, rhs),
+            ">" => self.emit_regs(IrOp::CmpGt, dest, lhs, rhs),
+            _ => {
+                let strict = if op == "<=" { IrOp::CmpGt } else { IrOp::CmpLt };
+                let flag = self.alloc_temp();
+                let zero = self.alloc_temp();
+                self.emit_regs(strict, flag, lhs, rhs);
+                self.emit(
+                    IrOp::LoadImm,
+                    vec![IrOperand::Register(zero), IrOperand::Immediate(0)],
+                );
+                self.emit_regs(IrOp::CmpEq, dest, flag, zero);
+            }
+        }
+    }
+
+    fn emit_regs(&mut self, opcode: IrOp, dest: usize, lhs: usize, rhs: usize) {
+        self.emit(
+            opcode,
+            vec![
+                IrOperand::Register(dest),
+                IrOperand::Register(lhs),
+                IrOperand::Register(rhs),
+            ],
+        );
     }
 
     fn emit_call_expr(&mut self, node: &GrammarASTNode, dest: usize, locals: &Locals) {
@@ -502,14 +635,61 @@ fn first_direct_name(node: &GrammarASTNode) -> Option<String> {
     })
 }
 
-fn lookup_name(node: &GrammarASTNode) -> Option<String> {
-    node.children.iter().find_map(|child| match child {
-        ASTNodeOrToken::Token(token) if token.effective_type_name() == "NAME" => {
-            Some(token.value.clone())
-        }
-        ASTNodeOrToken::Node(inner) => lookup_name(inner),
-        _ => None,
+/// The variable a node names, if the node is nothing but that name (possibly
+/// wrapped in single-child expression levels or parentheses).  A node with an
+/// operator, a call or a literal does not "name" anything.
+fn leaf_name(node: &GrammarASTNode) -> Option<String> {
+    wrapped_token(node, |kind, value| {
+        (kind == "NAME").then(|| value.to_string())
     })
+}
+
+/// The value of a literal node (`5`, `0xF`, `true`, `false`, or one wrapped in
+/// parentheses).  Only a node that *is* a literal counts: `(a +% 1)` merely
+/// contains one.
+fn literal_value(node: &GrammarASTNode) -> Option<i64> {
+    wrapped_token(node, |kind, value| match kind {
+        "INT_LIT" => value.parse().ok(),
+        "HEX_LIT" => i64::from_str_radix(value.trim_start_matches("0x"), 16).ok(),
+        _ => match value {
+            "true" => Some(1),
+            "false" => Some(0),
+            _ => None,
+        },
+    })
+}
+
+/// Look through single-child expression levels and parentheses for the one
+/// token the node consists of, and read it with `read(token_type, text)`.
+fn wrapped_token<T>(
+    node: &GrammarASTNode,
+    read: impl Fn(&str, &str) -> Option<T> + Copy,
+) -> Option<T> {
+    if node.rule_name == "call_expr" {
+        return None;
+    }
+    let nested = child_nodes(node);
+    let mut tokens = node.children.iter().filter_map(|child| match child {
+        ASTNodeOrToken::Token(token) => Some(token),
+        ASTNodeOrToken::Node(_) => None,
+    });
+    match nested.as_slice() {
+        [] => {
+            let token = tokens.next()?;
+            if tokens.next().is_some() {
+                return None;
+            }
+            read(token.effective_type_name(), &token.value)
+        }
+        [only] => {
+            if tokens.all(|token| token.value == "(" || token.value == ")") {
+                wrapped_token(only, read)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 fn extract_params(fn_decl: &GrammarASTNode) -> Vec<(String, NibType)> {
@@ -610,22 +790,6 @@ fn call_arguments(call_expr: &GrammarASTNode) -> Vec<&GrammarASTNode> {
         .unwrap_or_default()
 }
 
-fn parse_literal(node: &GrammarASTNode) -> Option<i64> {
-    if node.rule_name == "call_expr" {
-        return None;
-    }
-    node.children.iter().find_map(|child| match child {
-        ASTNodeOrToken::Token(token) if token.effective_type_name() == "INT_LIT" => {
-            token.value.parse().ok()
-        }
-        ASTNodeOrToken::Token(token) if token.effective_type_name() == "HEX_LIT" => {
-            i64::from_str_radix(token.value.trim_start_matches("0x"), 16).ok()
-        }
-        ASTNodeOrToken::Node(inner) => parse_literal(inner),
-        _ => None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -682,22 +846,51 @@ mod tests {
     }
 
     #[test]
-    fn other_operators_are_errors() {
-        // (The Rust type checker mis-types some comparison results; the
-        // checker's verdict is irrelevant here, so compile its AST regardless.)
+    fn unimplemented_operators_are_errors() {
+        // (The Rust type checker's verdict is irrelevant here, so compile its
+        // AST regardless.)
         for source in [
-            "fn main() { let a: u4 = 1; let b: u4 = 2; let r: bool = a == b; }",
-            "fn main() { let a: u4 = 1; let b: u4 = 2; let r: bool = a < b; }",
             "fn main() { let a: u4 = 1; let b: bool = true; let r: bool = !b; }",
-            "fn main() { let a: u4 = 1; let r: u4 = a - 1; }",
             "fn main() { let a: u4 = 1; let r: u4 = ~a; }",
             "fn main() { let a: u4 = 1; let r: u4 = a +? 1; }",
-            "fn main() { let a: u4 = 1; let r: u4 = a +% 1 +% 2; }",
+            "fn main() { let a: u4 = 1; let r: u4 = a * 2; }",
+            "fn main() { let a: u4 = 1; let r: u4 = a | 2; }",
+            "fn main() { let a: u4 = 1; let r: u4 = a << 1; }",
+            "fn main() { let a: bool = true; let b: bool = false; let r: bool = a || b; }",
         ] {
             let typed = check_source(source);
             let result = try_compile_nib(typed.typed_ast, release_config());
             assert!(result.is_err(), "{source} should be rejected");
         }
+    }
+
+    #[test]
+    fn nested_literals_are_not_mistaken_for_the_operand() {
+        // `(a +% 2)` contains a literal but is not one: the outer add must
+        // evaluate it, not fold in the `2`.
+        let result = compile("fn main() { let a: u4 = 1; let r: u4 = a +% (a +% 2); }").unwrap();
+        let add_imms = result
+            .program
+            .instructions
+            .iter()
+            .filter(|i| i.opcode == IrOp::AddImm)
+            .count();
+        let adds = result
+            .program
+            .instructions
+            .iter()
+            .filter(|i| i.opcode == IrOp::Add)
+            .count();
+        assert_eq!((add_imms, adds), (1, 1));
+    }
+
+    #[test]
+    fn too_many_live_registers_is_an_error() {
+        let lets: String = (0..11).map(|i| format!("let v{i}: u4 = {i}; ")).collect();
+        assert!(compile(&format!("fn main() {{ {lets} }}")).is_ok());
+        let lets: String = (0..12).map(|i| format!("let v{i}: u4 = {i}; ")).collect();
+        let error = compile(&format!("fn main() {{ {lets} }}")).unwrap_err();
+        assert!(error.message.contains("out of registers"), "{error}");
     }
 
     #[test]

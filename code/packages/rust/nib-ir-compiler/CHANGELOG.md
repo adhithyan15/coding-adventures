@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Compile comparisons (`== != < <= > >=`), `-`, chained `+` / `+%` / `-` and
+  parenthesised sub-expressions. Every operand that is still needed now owns a
+  register (`2 +% 3` no longer computes `3 + 3`); temporaries live above the
+  variables and are released per statement; running out of registers (v12) is a
+  `CompileError`. `<=` / `>=` are `!(a > b)` / `!(a < b)`. A nested expression
+  containing a literal is no longer mistaken for that literal. `true` / `false`
+  are literals. Unknown assignment targets are an error. `if`, `for`, `&`,
+  `&&`, `||`, `!`, `~`, `+?`, `*`, `|`, `^` and shifts remain `CompileError`s.
+
 - `+%` now wraps at the width of its operand type: `u4` masks with 15, `u8` and
   `bcd` with 255. It was masked with 15 for every type, so `200 +% 100` was 12
   instead of 44. The compiler tracks variable, parameter and return types itself

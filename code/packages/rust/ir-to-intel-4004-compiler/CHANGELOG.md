@@ -14,6 +14,11 @@
   and `COMMENT` now lower. Added a table-driven test that every IR op either
   lowers to a real instruction or errors.
 
+- Lower `SUB` (CLC first), `CMP_LT`, `CMP_GT`, `CMP_EQ` and `CMP_NE` to real
+  0/1 values, using the fixed sequences from the Python lane (`CMC; TCC` for
+  `<`, never `TCS`; `CMA; IAC; TCC` for `==`).
+- A virtual register above v12 is a compile error (R13-R15 are scratch).
+
 ## [0.2.0] — 2026-04-29
 
 ### Added
