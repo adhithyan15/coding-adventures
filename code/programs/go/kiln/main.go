@@ -77,6 +77,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return sandbox.RunExec(args[1:], stderr)
 	case sandbox.InitCommand:
 		return sandbox.RunInit(args[1:], stderr)
+	case sandbox.NativeSupervisorCommand:
+		return sandbox.RunNativeSupervisor(args[1:], stderr)
+	case sandbox.NativeInitCommand:
+		return sandbox.RunNativeInit(args[1:], stderr)
 	}
 	fmt.Fprintf(stderr, "kiln: unknown command %q\n", args[0])
 	return 2

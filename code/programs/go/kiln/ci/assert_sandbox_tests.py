@@ -121,6 +121,18 @@ REQUIRED = (
     # open against the real kernel (sandbox_restart_linux_amd64_test.go).  CI also
     # runs it repeatedly (-count=20, ci.yml) after this single assertion run.
     "TestSandboxStraceRestartedSpawn",
+    # KILN05 N2 Stage 3A: private supervisor lifecycle protocol and real
+    # namespace-gated terminal/cancellation integration cases.
+    "TestSandboxNativeStepRefusesBeforeInitAndReapsSupervisor",
+    "TestSandboxNativeStepCompletesThroughTerminalWait4",
+    "TestSandboxNativeStepNonzeroToolExitHasTerminalWait4",
+    "TestSandboxNativeStepCancellationWaitsForTerminalInit",
+    "TestSandboxNativeParentCancelsBeforeReadyWithoutAuthorization",
+    "TestSandboxNativeParentAcceptsCancelledTerminalBeforeAuthorization",
+    "TestSandboxNativeParentEmitsAuthorizationOnlyAfterParked",
+    "TestSandboxNativeParentCancellationWinsTerminalSuccess",
+    "TestSandboxNativeParentTreatsLostAndMalformedAckAsUnknown",
+    "TestSandboxNativeParentCloexecBoundaryPreservesCallerFD",
 )
 
 FINAL = {"pass", "fail", "skip"}

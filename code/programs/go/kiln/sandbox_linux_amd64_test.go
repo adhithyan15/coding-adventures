@@ -61,7 +61,12 @@ const probeCommand = "sandbox-probe"
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case sandbox.ExecCommand, sandbox.InitCommand:
+		case sandbox.NativeSupervisorCommand:
+			if isNativeSupervisorTestMode(os.Args) {
+				os.Exit(runNativeSupervisorTestHelper(os.Args[2:]))
+			}
+			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+		case sandbox.ExecCommand, sandbox.InitCommand, sandbox.NativeInitCommand:
 			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 		case probeCommand:
 			os.Exit(probe(os.Stdout))
