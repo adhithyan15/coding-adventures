@@ -270,7 +270,7 @@ So the bare-metal rung is almost entirely ahead of us. The page must say that pl
    - `cargo test --locked -p pif-check --test control_binding_diagnostic` gives 11 passed.
    - In `rust/logic-gates`, run `ca-assurance-report --check` with no flags. It fails closed: "9 evidence id(s) are static attestations no tool checks".
 6. **Evidence.**
-   - 56 `assurance_report.json` files and about 270 claims: 265 unlabelled, 3 `bounded`, and 1 `proved`. The proved one is `ct_eq_u64_soundness`, a narrow DRAT certificate at rung R0 with 55 assumptions.
+   - 56 `assurance_report.json` files and about 270 claims: 265 unlabelled, 3 `bounded`, and 1 `proved`. The proved one is `ct_eq_u64_soundness`, a narrow DRAT certificate at rung R0 with 53 assumptions.
    - Logic gates are tested in 18 lanes, with the Rust report at report-only.
 7. **Limitations (must be on the page).**
    - Gate proofs (G-M1, 89 goals) are not on main and use a test-fixture sign-off.
@@ -572,9 +572,9 @@ Personal and professional profile changes are owner actions. They are kept in a 
 | 2 | README L312–339 (Forme) and `FM00-forme-vision.md` (header says "Vision, not build-ready"; the status table says Implemented) | Reconcile, and use the §2.1 vocabulary |
 | 3 | `code/specs/LANG-PLATFORM-MATRIX.md` header ("ten languages", 2026-09-05) | 15 frontends, regenerated date |
 | 4 | `VER00` §1 policy written as if in force | Add "target policy; not yet enforced" |
-| 5 | `rust/ct-compare` "proved" | Always cite the rung (R0), the 55 assumptions and the trivial-miter certificate |
+| 5 | `rust/ct-compare` "proved" | Always cite the rung (R0), the 53 assumptions and the trivial-miter certificate |
 | 6 | Any "gates verified in 18 lanes" | "Tested in 18 lanes; Rust report-only"; surface `logic-gates/BUILD:94 --allow-unverified` |
-| 7 | "JS engine" anywhere public | "test262 parse-level gate (69,017/102,955)" |
+| 7 | "JS engine" anywhere public | "test262 parse-level gate (83,741/102,955)" |
 | 8 | TLS pages | Keep "not an endpoint" prominent |
 | 9 | `CLAUDE.md`'s security review | Describe it as a pre-push convention, not a CI gate (or make it one) |
 | 10 | CodeQL claims | Note that Rust is not scanned until PF-042 |
