@@ -1,0 +1,148 @@
+{
+  "commit": "43904daec380bb3229c38e5bd6ff109f51150974",
+  "commitDate": "2026-12-01",
+  "commitsOnMain": 18561,
+  "counts": {
+    "buildFiles": 6192,
+    "grammarFamilies": 63,
+    "grammarFiles": 306,
+    "languageLanes": 22,
+    "lessonShards": 2393,
+    "packages": 6019,
+    "programs": 228,
+    "requiredCapabilitiesFiles": 4029,
+    "specs": 2578,
+    "tokenFiles": 309
+  },
+  "growth": [
+    {
+      "buildFiles": 1014,
+      "commit": "a880b46064fa3562375751e298599034cd19a578",
+      "lessonShards": null,
+      "month": "2026-03",
+      "packages": 968,
+      "specs": 156
+    },
+    {
+      "buildFiles": 3577,
+      "commit": "0c5d145350f8d032ac6010c6d776d7e97a5eaed7",
+      "lessonShards": null,
+      "month": "2026-04",
+      "packages": 3508,
+      "specs": 643
+    },
+    {
+      "buildFiles": 3965,
+      "commit": "5ea9ce446e43fd817eaa4c03ffd08bcbb21869d3",
+      "lessonShards": null,
+      "month": "2026-05",
+      "packages": 3949,
+      "specs": 1024
+    },
+    {
+      "buildFiles": 4174,
+      "commit": "b3c24b32969112d278ff8f63154089de9ca11fe5",
+      "lessonShards": null,
+      "month": "2026-06",
+      "packages": 4164,
+      "specs": 1162
+    },
+    {
+      "buildFiles": 4763,
+      "commit": "5b5cb01273be03cdd018eed9786f2d62c14e1225",
+      "lessonShards": null,
+      "month": "2026-07",
+      "packages": 4734,
+      "specs": 1272
+    },
+    {
+      "buildFiles": 5148,
+      "commit": "fb02d844c14b8477335825b4e00a6658822d5eee",
+      "lessonShards": null,
+      "month": "2026-08",
+      "packages": 5013,
+      "specs": 1512
+    },
+    {
+      "buildFiles": 5300,
+      "commit": "6bcec12e1559f0944005f10570a2771e617e4d7f",
+      "lessonShards": 777,
+      "month": "2026-09",
+      "packages": 5149,
+      "specs": 1696
+    },
+    {
+      "buildFiles": 5540,
+      "commit": "284798dfe202311454ed7a7df8cecc2e82e0aac4",
+      "lessonShards": 1742,
+      "month": "2026-10",
+      "packages": 5380,
+      "specs": 1916
+    },
+    {
+      "buildFiles": 6188,
+      "commit": "db469e92a597f54db4f4d29aa5ab8a512523cad3",
+      "lessonShards": 2385,
+      "month": "2026-11",
+      "packages": 6015,
+      "specs": 2565
+    }
+  ],
+  "languageLanes": [
+    "c",
+    "cpp",
+    "csharp",
+    "dart",
+    "elixir",
+    "fsharp",
+    "go",
+    "haskell",
+    "java",
+    "kotlin",
+    "lua",
+    "mosaic",
+    "ocaml",
+    "perl",
+    "python",
+    "ruby",
+    "rust",
+    "starlark",
+    "swift",
+    "twig",
+    "typescript",
+    "wasm"
+  ],
+  "method": "Counted from `git ls-tree -r` at `commit`, never from the working tree. packages/programs are code/<kind>/<lane>/<name> directories; buildFiles are files named BUILD; specs are code/specs/*.md; grammarFamilies are directories under code/grammars; lessonShards are lessons.d/*.md except _meta.md; the Rust ladder parses each crate's Cargo.toml (a dependency with a `path` is in-repo). growth rows use the last first-parent commit of each month (UTC).",
+  "packagesPerLane": {
+    "c": 173,
+    "cpp": 156,
+    "csharp": 208,
+    "dart": 232,
+    "elixir": 289,
+    "fsharp": 207,
+    "go": 497,
+    "haskell": 215,
+    "java": 149,
+    "kotlin": 148,
+    "lua": 263,
+    "mosaic": 24,
+    "ocaml": 10,
+    "perl": 263,
+    "python": 534,
+    "ruby": 309,
+    "rust": 1572,
+    "starlark": 3,
+    "swift": 182,
+    "twig": 2,
+    "typescript": 507,
+    "wasm": 76
+  },
+  "rustDependencyLadder": {
+    "crates": 1603,
+    "unparsableManifests": 0,
+    "withRegistryRuntimeDeps": 237,
+    "withoutRegistryDepsAnyKind": 1299,
+    "withoutRegistryRuntimeDeps": 1366
+  },
+  "schemaVersion": 1
+}
