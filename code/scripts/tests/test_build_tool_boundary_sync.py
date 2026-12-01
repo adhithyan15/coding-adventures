@@ -46,6 +46,7 @@ def copy_working_set(destination: Path) -> None:
         *(path for path, _pattern in sync.DIGEST_PINS),
         *(path for path, _pattern in sync.REGISTRY_DIGEST_PINS),
         *sync.REGISTRY_BYTE_COPIES,
+        sync.LUA_REGISTRY_PROJECTION,
         *(embed.path for embed in sync.GENERATED_EMBEDS),
     ]
     paths += [
@@ -431,6 +432,14 @@ class SyncBoundaryTests(unittest.TestCase):
             self.assertNotIn(old, text, path)
         for path in sync.REGISTRY_BYTE_COPIES:
             self.assertEqual((self.root / path).read_text("utf-8"), registry_text)
+        lua = (self.root / sync.LUA_REGISTRY_PROJECTION).read_text("utf-8")
+        self.assertIn(f'digest = "{new}"', lua)
+        self.assertEqual(
+            lua,
+            sync.render_lua_registry(
+                runner.load_document(self.root / sync.REGISTRY_PATH), new
+            ),
+        )
         pinned = 0
         for path in (self.root / sync.CASES_DIR).glob("*.json"):
             found = re.findall(
@@ -539,6 +548,32 @@ class SyncBoundaryTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(str(sync.REGISTRY_BYTE_COPIES[0]), err)
 
+    def test_misplaced_lua_entry_is_flagged_and_repaired(self) -> None:
+        # The real incident: a new registry entry pasted inside its neighbour,
+        # with the digest correct.  Only the data is wrong.
+        lua = self.root / sync.LUA_REGISTRY_PROJECTION
+        good = lua.read_text("utf-8")
+        lines = good.split("\n")
+        reason = next(i for i, line in enumerate(lines) if '["reason"] = ' in line)
+        moved = lines[:reason] + lines[reason + 1 :]
+        moved.insert(len(moved) - 3, lines[reason])
+        lua.write_text("\n".join(moved), encoding="utf-8")
+        code, _out, err = self.invoke("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(str(sync.LUA_REGISTRY_PROJECTION), err)
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(lua.read_text("utf-8"), good)
+        self.assertEqual(self.invoke("--check")[0], 0)
+
+    def test_lua_rendering_refuses_unknown_value_types(self) -> None:
+        for bad in (1.5, None):
+            with self.subTest(bad), self.assertRaises(sync.SyncError):
+                sync.render_lua_registry({"x": bad}, "0" * 64)
+
+    def test_lua_strings_are_escaped(self) -> None:
+        text = sync.render_lua_registry({"k": 'a"b\\c\nd\x01'}, "0" * 64)
+        self.assertIn('["k"] = "a\\"b\\\\c\\nd\\001",', text)
+
     def test_check_names_a_stale_boundary_pin_as_boundary(self) -> None:
         go = self.root / sync.DIGEST_PINS[0][0]
         digest = runner.repository_source_input_boundary_digest(
@@ -599,6 +634,10 @@ class RealRegistryCopiesTests(unittest.TestCase):
         fixture_bytes = (REAL / sync.REGISTRY_PATH).read_bytes()
         for path in sync.REGISTRY_BYTE_COPIES:
             self.assertEqual((REAL / path).read_bytes(), fixture_bytes, path)
+        self.assertEqual(
+            (REAL / sync.LUA_REGISTRY_PROJECTION).read_text("utf-8"),
+            sync.render_lua_registry(registry, digest),
+        )
         for path, pattern in sync.REGISTRY_DIGEST_PINS:
             match = re.search(pattern, (REAL / path).read_text("utf-8"))
             self.assertIsNotNone(match, path)

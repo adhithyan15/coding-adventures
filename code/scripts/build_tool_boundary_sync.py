@@ -60,8 +60,10 @@ on purpose::
                                 HashingSpec.hs, case fixtures
     byte copies of the JSON     perl/python/ruby/typescript      REWRITE
                                 language_source_input_registry.json
+    the Lua table               source_registry_data.lua         REWRITE
+                                (rendered by render_lua_registry)
     generated data embeds       Go/Haskell/Swift/C# literals,    CHECK ONLY
-                                Elixir base64, Lua table
+                                Elixir base64
 
 A generated embed carries the registry *data* in a language-specific form.
 Rewriting the digest beside stale data would make the drift invisible, so those
@@ -245,11 +247,81 @@ class GeneratedEmbed:
     digest_pattern: str | None = None
 
 
-_NO_LUA_GENERATOR = (
-    "there is no generator script for the Lua copy; regenerate "
-    "code/programs/lua/build-tool/lib/build_tool/source_registry_data.lua by hand "
-    "(same layout, new digest and data) and run the Lua build-tool tests"
+# --------------------------------------------------------------------------
+# The Lua projection.  The Lua build tool cannot parse JSON without a
+# third-party library, so it embeds the registry as a Lua table.  Unlike the
+# generated embeds above, the rendering is fully specified here, so
+# sync-boundary owns the file and rewrites it: a registry change can never
+# leave the Lua data behind, and a hand edit (once a new entry was pasted
+# inside its neighbour) is put right on the next run.
+#
+# The layout matches the committed file byte for byte: keys sorted and written
+# as ["key"] = value, list order kept, a comma after every element and field,
+# {} for an empty list or object, two-space indentation, double-quoted strings
+# with backslash, quote and control characters escaped, integers in decimal.
+# Floats and nulls never occur in the registry and are refused, not guessed.
+# code/programs/lua/build-tool/tools/generate_source_registry_data.py calls
+# render_lua_registry too, so there is one renderer, not two.
+# --------------------------------------------------------------------------
+LUA_REGISTRY_PROJECTION = (
+    _PROGRAMS / "lua/build-tool/lib/build_tool/source_registry_data.lua"
 )
+
+_LUA_HEADER = (
+    "-- Generated from the reviewed language source-input registry.\n"
+    "-- Reviewed package-data projection; tests check the full registry and digest.\n"
+)
+
+
+def _lua_string(value: str) -> str:
+    """Return ``value`` as a double-quoted Lua string literal."""
+
+    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    out = []
+    for ch in value:
+        if ch in escapes:
+            out.append(escapes[ch])
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\{ord(ch):03d}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def _lua_value(value: object, indent: int) -> str:
+    """Render ``value`` as a Lua expression whose nested lines sit at ``indent``."""
+
+    pad = "  " * (indent + 1)
+    close = "  " * indent
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return _lua_string(value)
+    if isinstance(value, list):
+        if not value:
+            return "{}"
+        items = "".join(f"{pad}{_lua_value(item, indent + 1)},\n" for item in value)
+        return "{\n" + items + close + "}"
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        fields = "".join(
+            f"{pad}[{_lua_string(key)}] = {_lua_value(value[key], indent + 1)},\n"
+            for key in sorted(value)
+        )
+        return "{\n" + fields + close + "}"
+    raise SyncError(
+        f"registry value of type {type(value).__name__} has no defined Lua rendering"
+    )
+
+
+def render_lua_registry(registry: dict, digest: str) -> str:
+    """Return the full text of the Lua build tool's embedded registry file."""
+
+    return f'{_LUA_HEADER}return {{ digest = "{digest}", data = {_lua_value(registry, 0)} }}\n'
+
 
 GENERATED_EMBEDS: tuple[GeneratedEmbed, ...] = (
     GeneratedEmbed(
@@ -289,12 +361,6 @@ GENERATED_EMBEDS: tuple[GeneratedEmbed, ...] = (
         "python3 code/programs/elixir/build-tool/scripts/sync_source_input_registry.py",
         start="@encoded [\n",
         end="\n  ]",
-    ),
-    GeneratedEmbed(
-        _PROGRAMS / "lua/build-tool/lib/build_tool/source_registry_data.lua",
-        "digest",
-        _NO_LUA_GENERATOR,
-        digest_pattern=rf'(return \{{ digest = ")({HEX64})(")',
     ),
 )
 
@@ -790,6 +856,10 @@ def plan(
         if _read(repo_root, path) != registry_text:
             drift_registry.add(path)
         targets[path] = registry_text
+    lua_text = render_lua_registry(registry, registry_digest)
+    if _read(repo_root, LUA_REGISTRY_PROJECTION) != lua_text:
+        drift_registry.add(LUA_REGISTRY_PROJECTION)
+    targets[LUA_REGISTRY_PROJECTION] = lua_text
 
     # 6. Digest pins in case fixtures: every file that has the key, no other.
     case_names = sorted(
