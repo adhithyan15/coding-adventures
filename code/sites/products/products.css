@@ -111,3 +111,6 @@ th[scope="row"] { font-weight: 600; }
 .recent li { border-top: 1px solid var(--line); padding: 0.6rem 0; max-width: none; }
 .recent .meta { color: var(--muted); margin: 0.15rem 0; }
 .activity-group h3 { margin-top: 1rem; }
+/* Long generated lists (hundreds of lessons) are laid out lazily so the page
+ * stays fast; browsers that do not support this simply lay everything out. */
+.recent > li, .lessons > li { content-visibility: auto; contain-intrinsic-size: auto 6.5rem; }

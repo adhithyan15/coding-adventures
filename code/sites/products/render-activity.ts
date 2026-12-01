@@ -110,7 +110,7 @@ export function renderRecentLessons(limit: number | null, ctx: ActivityContext):
       <p class="meta">${html(lesson.date)}${pr}</p>${fixed}${later}</li>`;
   }).join("");
   const note = limit !== null && lessons.items.length > limit
-    ? `<p class="muted">Showing the newest ${n(limit)} of ${n(lessons.items.length)}. <a href="${BASE}/factory/lessons/#recent">All of them are on the lessons page.</a></p>`
+    ? `<p class="muted">Showing the newest ${n(limit)} of ${n(lessons.items.length)} lessons added in this window. The list is capped so the page stays fast; every lesson is a file in <code>lessons.d</code>.</p>`
     : "";
   return `${stats}<ol class="recent">${rows}</ol>${note}`;
 }

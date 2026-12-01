@@ -128,7 +128,7 @@ describe("Recently learned", () => {
   });
   it("caps the list on /factory/ and points at the full list", () => {
     const out = renderRecentLessons(1, ctx);
-    expect(out).toContain("Showing the newest 1 of 2.");
+    expect(out).toContain("Showing the newest 1 of 2 lessons added in this window.");
     expect(out).not.toContain("Write the claim");
     expect(renderRecentLessons(5, ctx)).not.toContain("Showing the newest");
   });

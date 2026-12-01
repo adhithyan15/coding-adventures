@@ -72,6 +72,10 @@
         {
           "t": "recent-lessons",
           "limit": 20
+        },
+        {
+          "t": "p",
+          "text": "[More recent lessons](/factory/lessons/#recent), and [the full set by category](/factory/lessons/#categories)."
         }
       ]
     },
