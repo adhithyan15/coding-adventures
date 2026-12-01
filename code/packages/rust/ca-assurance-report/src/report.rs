@@ -462,7 +462,10 @@ impl AssuranceReport {
                     row.insert("id".into(), JsonValue::String(lemma.id.clone()));
                     row.insert("name".into(), JsonValue::String(lemma.name.clone()));
                     row.insert("cases".into(), JsonValue::from_u64(lemma.cases));
-                    row.insert("discarded".into(), JsonValue::from_u64(lemma.discarded));
+                    row.insert(
+                        "discarded".into(),
+                        JsonValue::from_u64(lemma.discarded),
+                    );
                     row.insert("admitted".into(), JsonValue::from_u64(lemma.admitted));
                     row.insert("verdict".into(), JsonValue::String(lemma.verdict.clone()));
                     JsonValue::Object(row)
@@ -787,7 +790,10 @@ impl AssuranceReport {
                 status: prop_status,
             };
 
-            let exhaustive = if let Some(e) = c_obj.get("exhaustive").and_then(|v| v.as_object()) {
+            let exhaustive = if let Some(e) = c_obj
+                .get("exhaustive")
+                .and_then(|v| v.as_object())
+            {
                 Some(ExhaustiveEvidence {
                     cases: report_count(e.get("cases"), "exhaustive.cases")?,
                     status: e
@@ -846,16 +852,18 @@ impl AssuranceReport {
                         ));
                     }
                 };
-                let remaining_by_layer = match p_obj
-                    .get("remaining_by_layer")
-                    .and_then(|v| v.as_object())
-                {
-                    Some(m) => {
-                        let mut out = BTreeMap::new();
-                        for (k, v) in m {
-                            let n =
-                                report_count(Some(v), &format!("proof.remaining_by_layer.{k}"))?;
-                            out.insert(k.clone(), n);
+                let remaining_by_layer =
+                    match p_obj.get("remaining_by_layer").and_then(|v| v.as_object()) {
+                        Some(m) => {
+                            let mut out = BTreeMap::new();
+                            for (k, v) in m {
+                                let n = report_count(
+                                    Some(v),
+                                    &format!("proof.remaining_by_layer.{k}"),
+                                )?;
+                                out.insert(k.clone(), n);
+                            }
+                            out
                         }
                         out
                     }
@@ -924,18 +932,17 @@ impl AssuranceReport {
                                 ReportError::Validation(format!("model lemma missing '{key}'"))
                             })
                     };
-                    let count = |key: &str| {
-                        let value = row.get(key).ok_or_else(|| {
-                            ReportError::Validation(format!("model lemma missing '{key}'"))
-                        })?;
-                        report_count(Some(value), &format!("model lemma.{key}"))
-                    };
+                    let cases = required_report_count(row.get("cases"), "model_lemmas.cases")?;
+                    let discarded =
+                        required_report_count(row.get("discarded"), "model_lemmas.discarded")?;
+                    let admitted =
+                        required_report_count(row.get("admitted"), "model_lemmas.admitted")?;
                     Ok(ModelLemmaEvidence {
                         id: text("id")?,
                         name: text("name")?,
-                        cases: count("cases")?,
-                        discarded: count("discarded")?,
-                        admitted: count("admitted")?,
+                        cases,
+                        discarded,
+                        admitted,
                         verdict: text("verdict")?,
                     })
                 })
@@ -1188,6 +1195,14 @@ fn report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportErro
             ))
         })?;
     Ok(count)
+}
+
+/// Decode a required model-lemma count without the legacy zero default.
+fn required_report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportError> {
+    let value = value.ok_or_else(|| {
+        ReportError::Validation(format!("{what} is required and must be an exact count"))
+    })?;
+    report_count(Some(value), what)
 }
 
 fn strings(items: &[String]) -> JsonValue {
