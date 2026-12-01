@@ -9,8 +9,6 @@ long Build System and CI sections moved into
 `code/programs/go/build-tool/README.md`. The License section now says it is to
 be decided.
 
-### Added
-
-- `code/scripts/readme_stats.py`: `--check` fails if the README evidence table
+- Added `code/scripts/readme_stats.py`: `--check` fails if the README evidence table
   differs from `code/sites/data/portfolio-stats.json`; `--write` regenerates it.
   Wired into the `contracts` CI job with `test_readme_stats.py`.
