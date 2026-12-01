@@ -2381,6 +2381,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "perl/test-bootstrap",
+		language: "perl",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "rust/warrant-grammar",
 		language: "rust",
 		inputs:   "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
