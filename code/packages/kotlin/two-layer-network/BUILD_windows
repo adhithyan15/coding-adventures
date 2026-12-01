@@ -1,0 +1,2 @@
+REM # build-tool: deps=kotlin/test-bootstrap
+gradle --no-daemon --no-build-cache --max-workers=1 test check
