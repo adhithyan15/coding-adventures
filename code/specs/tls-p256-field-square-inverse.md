@@ -109,7 +109,8 @@ Also pin 4,096 deterministic nonzero sample values, `i=0..4095`, one value
 per index, from domain
 `coding-adventures/TLS-F04h/P256-square-invert/v1`. Derive each from
 SHA-256 of the UTF-8 domain, one zero octet, `u32_be(i)`, `u8(0)`, and
-`u32_be(k)` in that order. Accept only digest integers in `[1,p)`; retry `k`
+`u32_be(k)` in that order. Interpret the 32-byte digest as an unsigned
+big-endian integer. Accept only digest integers in `[1,p)`; retry `k`
 from `0` through `2^32-1` inclusive, and stop with an explicit exhaustion
 failure rather than wrapping. Use the same 4,096 inputs for square and
 inversion. Pin generator version, input/output counts, ordered row digests,
