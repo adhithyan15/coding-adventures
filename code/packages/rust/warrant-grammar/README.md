@@ -508,17 +508,23 @@ The work count is resource accounting only. The plan describes registrations,
 not test outcomes or proof strength.
 
 Internal negative-control detection is being upgraded under VER04h §6.1. The
-current D202b source slice carries a typed result from each actual evaluation
-through ordinary exhaustive, property, and fuzz subject controls when no
-monitor, postcondition, or WX-F driver binding is present. Property shrinking
-and fuzz minimization keep the first original failure origin; later probes
-cannot donate detection. A zero-case or zero-admission member cannot claim
-detection, while a later member may own its own real witness. Public verdicts,
-stats, and manifest fields stay unchanged. Monitor, table, driver, example, and
-other suite profiles remain open. D202a and the unchanged D171 role/driver
-fixtures were checked; the other enabled grammar fixtures and external
-generated harnesses still need final regeneration and compatibility checks
-after the shared generator freeze.
+current D202b source slice carries typed origin from each actual evaluation
+through ordinary unmonitored exhaustive, property, and fuzz subject controls,
+plus ordinary examples in packages without monitors, postconditions, or WX-F
+driver bindings. Property shrinking and fuzz minimization keep the first
+original failure origin; later probes cannot donate detection. A zero-case or
+zero-admission member cannot claim detection, while a later member may own its
+own real witness. Ordinary example negatives classify the one evaluated
+value: `Some(false)` means detected, `Some(true)` means no detection, and
+`None` is inconclusive. Public example results still project through
+`truthy()` and preserve their existing panic behavior. Public verdicts, stats,
+and manifest fields stay unchanged. Monitored examples, monitor, postcondition,
+table, role-bearing, driver, and other suite profiles remain open. Focused
+D202a/D202b fixtures, D171 role/driver parity, and WXH parity were checked;
+other enabled grammar fixtures and external generated harnesses still need
+final regeneration and compatibility checks after the shared generator freeze.
+The previously counted 21 external fuzz-negctl harnesses are a known interim
+inventory, not the final affected-output inventory.
 
 ### By-value state-role observations (VER04m E8a, D005b2)
 
