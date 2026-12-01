@@ -30,9 +30,9 @@
 //! stalled) the report says so and the verdict fails closed.
 
 use crate::policy::{Allowlist, ExecGrant, NetGrant, PathGrant, PolicyError};
-use crate::profile::ProfileError;
 #[cfg(target_os = "macos")]
 use crate::profile;
+use crate::profile::ProfileError;
 #[cfg(target_os = "macos")]
 use crate::report::LogState;
 use crate::report::{OpClass, Report, Violation};
