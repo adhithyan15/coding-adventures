@@ -98,7 +98,7 @@ only; root-relative links are written without the `/coding-adventures` prefix.
   employment, immigration and contact details.
 - A new page needs one entry in the registry (`data/pages/<name>.page`, no
   identity file) and a re-run of `sync-boundary`, as above.
-- DRAFT: `about.page` is pending owner review and must be approved before it lands.
+- `about.page` text approved by the owner (2026-12-01).
 
 ## The activity feed (PF-019)
 

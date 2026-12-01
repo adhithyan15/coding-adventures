@@ -1,8 +1,8 @@
 {
   "route": "about",
-  "title": "About the maintainer",
-  "description": "Who maintains Coding Adventures and how it grew from a way to teach computer science into an experimental lab for product lines, agentic engineering, correctness and supply-chain work.",
-  "lede": "Hello, and thanks for stopping by. This is a short note about who builds Coding Adventures and why.",
+  "title": "About Adhithya Rajasekaran",
+  "description": "Adhithya Rajasekaran, a software engineer in Seattle, on how Coding Adventures grew from a way to help high school students learn computer science into an experimental lab.",
+  "lede": "I'm Adhithya Rajasekaran, and I live in Seattle. I have been a professional software engineer for about ten years, and for eight of those years I was also a volunteer high school computer science teacher.",
   "sections": [
     {
       "id": "started",
@@ -10,11 +10,11 @@
       "blocks": [
         {
           "t": "p",
-          "text": "I started Coding Adventures as a way to teach computer science and computer architecture from first principles: begin at the transistor, build logic gates, assemble a CPU, then climb to languages and the tools that run them."
+          "text": "Coding Adventures started as a way to help my students learn computer science and computer architecture from first principles: begin at the transistor, build logic gates, assemble a CPU, then climb to languages and the tools that run them."
         },
         {
           "t": "p",
-          "text": "That idea grew out of years of volunteer computer science teaching in high school classrooms, through the TEALS program, from 2017 to 2025. Teaching shaped the habits you can still see here: small pieces that can each be explained, tests that show what a piece does, and notes written for someone who is new."
+          "text": "That teaching, through the TEALS program, shaped the habits you can still see here: small pieces that can each be explained, tests that show what a piece does, and notes written for someone who is new."
         }
       ]
     },
@@ -24,7 +24,7 @@
       "blocks": [
         {
           "t": "p",
-          "text": "Along the way the repository turned into an experimental lab. Three kinds of ideas live here now."
+          "text": "Then it slowly expanded into everything I wanted to learn, and the repository turned into an experimental lab. Three kinds of ideas live here now."
         },
         {
           "t": "ul",
