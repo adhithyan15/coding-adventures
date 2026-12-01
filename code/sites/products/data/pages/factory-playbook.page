@@ -1,0 +1,258 @@
+{
+  "route": "factory/playbook",
+  "title": "The agentic engineering playbook",
+  "description": "A platform-agnostic playbook for running many AI coding agents on one repository: specs first, sharded files, worktree isolation, small PRs, fail-closed gates, lessons, security review, auto-merge, loops, model tiers and what went wrong.",
+  "lede": "How to run many AI coding agents on one repository without losing control of quality. Written so another team can adopt it, with every claim tied to a file, a pull request or a command.",
+  "sections": [
+    {
+      "id": "idea",
+      "title": "The idea in one paragraph",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Treat AI coding agents like a large, fast, forgetful team. They do not remember yesterday, so everything they need to know has to be in the repository: the rules, the specs, the backlog and the lessons from past mistakes. They work in parallel, so anything shared has to be split so two of them never edit the same file. They make mistakes at speed, so every check has to fail loudly, and every mistake has to leave behind a rule. That is the whole playbook. The sections below are the parts, in the order we would adopt them."
+        },
+        {
+          "t": "callout",
+          "text": "Everything here is platform-agnostic. The rules live in files, `CLAUDE.md` and `AGENTS.md` (which defers to `CLAUDE.md`), not in a vendor's settings. Any agent that can read the repository can follow them. See [platform independence](/factory/#platforms)."
+        },
+        {
+          "t": "p",
+          "text": "Each claim names the file, pull request or command behind it. Where something is a convention and not an automated check, we say so. The [factory page](/factory/) has the numbers and the gates; the [lessons page](/factory/lessons/) has the mistakes."
+        }
+      ]
+    },
+    {
+      "id": "specs",
+      "title": "1. Specs first",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Write the specification, commit it, then write the code. Specs here are numbered contracts (ADJ, CLOC, LANG, KILN, VER and so on), so an agent can be pointed at one by name and a reviewer can check the code against something that was written before it. When the implementation diverges, the spec is updated in the same change and the commit message says what changed and why."
+        },
+        {
+          "t": "p",
+          "text": "Why it works with agents: a spec turns \"do the right thing\" into a checkable target, and it survives the agent's lack of memory. The cost is that a spec is work too. We accept that: the repository holds {{stat:counts.specs}} specs."
+        }
+      ]
+    },
+    {
+      "id": "sharding",
+      "title": "2. One file per entry",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Anything every branch appends to will conflict on every pair of pull requests. This repository used to keep one lessons file of about 640 KB, and every branch added to it, so every pair of concurrent pull requests collided, was resolved by \"keep both\" every time, and blocked auto-merge every time. The fix, from `lessons.d/_meta.md`, is one file per entry, with the file name as the identity and no ordinal prefix or separate id field. Two branches adding different lessons never touch the same path. Two adding the same lesson land on the same name and conflict loudly, which is what you want."
+        },
+        {
+          "t": "p",
+          "text": "The same pattern is used for changelogs (`CHANGELOG.d/`), quirks and the verification backlog. The cost is a large number of small files ({{stat:counts.lessonShards}} lessons alone), and it is mitigated by tooling: `lessons.py index` lists them, `lessons.py render` rebuilds a single-file view for bulk reading, and `lessons.py validate` is what CI runs."
+        },
+        {
+          "t": "code",
+          "text": "python3 code/scripts/lessons.py new \"The claim, as a sentence\" --category Rust\npython3 code/scripts/lessons.py validate"
+        }
+      ]
+    },
+    {
+      "id": "worktrees",
+      "title": "3. Worktree isolation, and what it costs",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Give every agent its own git worktree on its own feature branch, so a half-finished edit by one agent is never visible to another, and nobody commits to main. Remove each worktree once its pull request merges: a worktree plus its build output has been one to twenty gigabytes (`CLAUDE.md`), and unreaped ones have filled the disk."
+        },
+        {
+          "t": "p",
+          "text": "The cost is checkout time and space. A full checkout of this repository takes minutes and a lot of disk; most of the weight is learning content that most tasks never touch. What worked for us, observed rather than benchmarked: a blobless partial clone plus a sparse worktree that checks out only the directories a task needs, which takes seconds."
+        },
+        {
+          "t": "code",
+          "text": "git worktree add --no-checkout -b feat/my-task ../wt/my-task origin/main\ncd ../wt/my-task\ngit sparse-checkout set --no-cone '/*' '!/code/' '/code/packages/typescript/'\ngit checkout -q feat/my-task"
+        },
+        {
+          "t": "p",
+          "text": "Two traps are written up as lessons. [Configure sparse-checkout before anything populates the tree](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/in-a-no-checkout-worktree-configure-sparse-checkout-before-anything-that-populat.md), or a reset fills the whole disk. And [on a detached HEAD, pushing the branch name pushes a stale ref](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/in-an-agent-worktree-on-a-detached-head-git-push-origin-name.md): push `HEAD:refs/heads/<branch>` and check the pull request's head commit."
+        }
+      ]
+    },
+    {
+      "id": "slicing",
+      "title": "4. Slice pull requests to 100 to 400 lines",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Cut every large goal into backlog rows that each fit in one pull request of roughly 100 to 400 changed lines. Small pull requests are reviewable, they run through CI quickly, they conflict rarely, and they merge. The size is a rule of thumb that agents follow when they take a row, not a limit CI enforces."
+        },
+        {
+          "t": "p",
+          "text": "The counter-example is in [what went wrong](#went-wrong): one pull request that tried to carry a whole loop's work and never merged."
+        }
+      ]
+    },
+    {
+      "id": "gates",
+      "title": "5. Fail-closed gates",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "A convention is a request; a gate is a refusal. Prefer gates, and make them fail closed: when a gate cannot tell, it must fail. In this repository that means a skipped sandbox test counts as a failure (`KILN_REQUIRE_SANDBOX=1`), an empty BUILD file does not count as coverage, and a privacy wordlist that is set but unreadable is an error."
+        },
+        {
+          "t": "p",
+          "text": "Agent-written checks tend to fail open: a skip that looks like a pass, a heuristic standing in for an exact statement. Brief for exact statements and review for it. [A bare `! grep` never fails a `set -e` step](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-bare-grep-never-fails-a-set-e-bash-step.md) and [a guard test that no CI job runs](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-workflow-guard-test-that-no-ci-job-runs-guards-nothing-and.md) are two of the most common ways a gate that looks like a gate is not one. The [gates table](/factory/#gates) lists ours."
+        }
+      ]
+    },
+    {
+      "id": "lessons",
+      "title": "6. Every mistake becomes a lesson, then a rule",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "When something goes wrong, write it down in the same pull request as the fix, as one file whose title is the claim (\"A bare `! grep` never fails a `set -e` step\", not \"regex bug\"). Agents are told to read `lessons.d/_meta.md` and the categories relevant to their work before starting. The recurring ones are promoted into `CLAUDE.md`, and the ones that can be checked mechanically become gates."
+        },
+        {
+          "t": "p",
+          "text": "This is the part that compounds. The [lessons page](/factory/lessons/) shows the counts by category and 25 of the best examples."
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "title": "7. Security review before every push",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Before an agent pushes, a separate sub-agent reviews the diff as a security expert for the language in use, the findings are fixed, and only then does the push proceed (`.claude/skills/security-review/SKILL.md`). It has caught real problems before a push: [a forged marker that could turn host data into a live attribute](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-marker-that-a-later-pass-scans-for-must-be-unspellable-by.md) is one. And [a review that runs after the push is luck](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-security-review-runs-before-the-push-even-for-a-one-line.md)."
+        },
+        {
+          "t": "callout",
+          "text": "Limit, stated plainly: this is a convention in `CLAUDE.md`, not a CI gate. A change can skip it, and nothing will stop the push."
+        }
+      ]
+    },
+    {
+      "id": "babysitting",
+      "title": "8. Auto-merge and babysitting",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Once a pull request is open, a watcher (the `babysit-pr` skill, `.claude/skills/babysit-pr/SKILL.md`) follows it at its exact current head: it investigates real failures, repairs conflicts and checks that the expected head is what merged. Squash auto-merge is on for pull requests, so merging is not a human step."
+        },
+        {
+          "t": "p",
+          "text": "Two lessons shaped this. A green pull request is not a mergeable pull request, because [auto-merge ignores failing checks that are not required](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/auto-merge-merges-past-a-failing-non-required-check-disable-it-before.md) and a conflicted pull request reports no failing checks at all (see [what went wrong](#went-wrong)). And [a job cancelled at six hours with no runner](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/a-ci-job-cancelled-at-six-hours-with-no-runner-and-no.md) was queue starvation, so look at the runner before debugging code."
+        }
+      ]
+    },
+    {
+      "id": "loops",
+      "title": "9. Loop state and backlogs",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Long jobs run as loops over a backlog: take the top row, make one small pull request, watch it, merge, take the next. The backlog is a file in the repository (for example `code/specs/KILN-BACKLOG.md` and the `VER-BACKLOG.d/` shards), and a loop keeps its progress in a state file so a fresh agent can resume where the last one stopped."
+        },
+        {
+          "t": "p",
+          "text": "Limit: committed loop-state files are noisy in the history."
+        }
+      ]
+    },
+    {
+      "id": "tiers",
+      "title": "10. Coordinator and worker tiers",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "In our practice a stronger model coordinates: it plans, manages the backlog, assigns rows and reviews. Smaller, cheaper models do the bulk of the work, and a stronger advisor is consulted for the hard problems. The split is a cost and quality trade-off, and because the rules are in the repository, any tier can pick up a row without a special briefing."
+        },
+        {
+          "t": "p",
+          "text": "This is a working practice, not something the repository enforces."
+        }
+      ]
+    },
+    {
+      "id": "saturation",
+      "title": "11. Hold pull requests when CI is saturated",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "CI capacity is shared, and when it is saturated, pushing more makes it worse for everyone. The [CI chart](/factory/#growth) shows the median pull-request wall-clock reaching 120 minutes by 25 November 2026, much of it waiting for a runner. So when CI is overwhelmed, keep working locally, keep a queue of branches that are ready to push, and open pull requests when there is capacity. Local builds do not depend on remote CI."
+        },
+        {
+          "t": "p",
+          "text": "This is exactly what is happening as this page is written: work is committed locally and the pushes are held. Related lessons: [pushing while CI is in flight reddens the push gate](https://github.com/adhithyan15/coding-adventures/blob/main/lessons.d/pushing-while-ci-is-in-flight-reddens-the-ci-push-gate-with.md)."
+        }
+      ]
+    },
+    {
+      "id": "went-wrong",
+      "title": "What went wrong",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "A playbook that only lists wins is an advertisement. Two failures shaped the rules above."
+        },
+        {
+          "t": "ol",
+          "items": [
+            "The loop that stalled (#17288 to #19029). A single pull request ([#17288](https://github.com/adhithyan15/coding-adventures/pull/17288)) for the Closure compiler loop grew to 1,146 commits and 909 files, of which only about 55 were Closure work. It conflicted with main in 15 unrelated files. CI never completed green on it: 27 of 30 runs were cancelled by newer pushes, and the three that finished failed in unrelated packages. It was closed on 2026-10-20, nine days after it opened. The loop restarted from a reset backlog with one item per pull request, and [#19029](https://github.com/adhithyan15/coding-adventures/pull/19029) (bare `yield` support) merged as one small slice. Lesson: slice small, one item per pull request, and never let a branch accumulate unrelated work.",
+            "The green pull request that could not merge (#13815). One of fifteen human-language pull requests ([#13815](https://github.com/adhithyan15/coding-adventures/pull/13815)) sat open for a day with auto-merge armed and every check green. Its base had moved 106 commits, so it was conflicted, and a conflicted pull request reports no failing checks, because CI had already passed on the old head. Arming auto-merge read as completion while nothing happened, and the watcher missed it because GitHub reports mergeability lazily. The fix was a lesson ([#13929](https://github.com/adhithyan15/coding-adventures/pull/13929)) that records a detection command and two resolution rules: conflicts in generated files are regenerated, never hand-merged, and the result is re-verified after resolving."
+          ]
+        },
+        {
+          "t": "p",
+          "text": "The rest of what we got wrong is on the [lessons page](/factory/lessons/)."
+        }
+      ]
+    },
+    {
+      "id": "open-model",
+      "title": "Open-model trial",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Planned (PF-018c). Nothing has been run yet, and no result is claimed here."
+        },
+        {
+          "t": "p",
+          "text": "The plan is to run five backlog rows end to end with an open-weight model, for example DeepSeek or Qwen through a local or hosted endpoint: a spec, a documentation change and some small code changes. The model gets only what any other agent gets, the repository's own instructions. For each row we will record whether the pull request merged, how many CI attempts it took, how many times a human had to step in, and how many lessons it created. The results will be published on this page, failures included."
+        },
+        {
+          "t": "table",
+          "caption": "Open-model trial, as planned.",
+          "head": [
+            "Measure",
+            "How it is recorded",
+            "Status"
+          ],
+          "rows": [
+            [
+              "Pull request merged",
+              "yes or no, per row",
+              "Planned"
+            ],
+            [
+              "CI attempts",
+              "runs until green",
+              "Planned"
+            ],
+            [
+              "Human interventions",
+              "count, with the reason",
+              "Planned"
+            ],
+            [
+              "Lessons created",
+              "files added to `lessons.d/`",
+              "Planned"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
