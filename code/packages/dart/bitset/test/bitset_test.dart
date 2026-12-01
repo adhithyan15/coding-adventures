@@ -3,23 +3,9 @@ import 'dart:io';
 import 'package:coding_adventures_bitset/coding_adventures_bitset.dart';
 import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
-T _expectThrows<T extends Object>(void Function() fn) {
-  try {
-    fn();
-  } on T catch (err) {
-    return err;
-  } catch (err) {
-    throw BootstrapAssertionError('expected $T, got ${err.runtimeType}: $err');
-  }
-  throw BootstrapAssertionError('expected $T, but function returned normally');
-}
-
 Future<void> main(List<String> args) async {
-  final a = Bitset.fromInteger(0x0c);
-  final b = Bitset.fromInteger(0x0a);
-
   final suite = Suite()
-    ..add('construction/empty-and-sized-bitsets-have-rounded-capacity', (_) {
+    ..add('construction/empty_and_sized_bitsets_have_rounded_capacity', (_) {
       expect(Bitset().length).toBe(0);
       expect(Bitset().capacity).toBe(0);
       expect(Bitset().all).toBeTruthy();
@@ -29,11 +15,12 @@ Future<void> main(List<String> args) async {
       expect(Bitset(200).capacity).toBe(256);
       return const Pass();
     })
-    ..add('construction/negative-size-is-rejected', (_) {
+    ..add('construction/negative_size_is_rejected', (_) {
       expect(() => Bitset(-1)).toThrow(RangeError);
       return const Pass();
     })
-    ..add('construction/from-integer-accepts-int-and-bigint', (_) {
+    ..add('construction/from_integer_accepts_int_and_arbitrarily_large_bigint',
+        (_) {
       final small = Bitset.fromInteger(42);
       expect(small.length).toBe(6);
       expect(small.toInteger()).toBe(BigInt.from(42));
@@ -44,26 +31,27 @@ Future<void> main(List<String> args) async {
       expect(large.toInteger()).toBe(value);
       return const Pass();
     })
-    ..add('construction/from-integer-rejects-negative-and-unsupported', (_) {
-      _expectThrows<BitsetError>(() => Bitset.fromInteger(-1));
-      _expectThrows<BitsetError>(() => Bitset.fromInteger('1'));
+    ..add('construction/from_integer_rejects_negative_and_unsupported_values',
+        (_) {
+      expect(() => Bitset.fromInteger(-1)).toThrow(BitsetError);
+      expect(() => Bitset.fromInteger('1')).toThrow(BitsetError);
       return const Pass();
     })
-    ..add('construction/from-binary-string-preserves-leading-zeros', (_) {
+    ..add('construction/from_binary_string_preserves_leading_zeros', (_) {
       final bits = Bitset.fromBinaryString('0001');
       expect(bits.length).toBe(4);
       expect(bits.toInteger()).toBe(BigInt.one);
       expect(bits.toBinaryString()).toBe('0001');
       return const Pass();
     })
-    ..add('construction/from-binary-string-validates-input', (_) {
+    ..add('construction/from_binary_string_validates_input', (_) {
       expect(Bitset.fromBinaryString('').length).toBe(0);
       for (final invalid in ['102', 'abc', '10 01', '1.0']) {
-        _expectThrows<BitsetError>(() => Bitset.fromBinaryString(invalid));
+        expect(() => Bitset.fromBinaryString(invalid)).toThrow(BitsetError);
       }
       return const Pass();
     })
-    ..add('single-bit/set-test-clear-and-toggle', (_) {
+    ..add('single_bit/set_test_clear_and_toggle', (_) {
       final bits = Bitset(100);
       bits.set(50);
       expect(bits.test(50)).toBeTruthy();
@@ -78,7 +66,7 @@ Future<void> main(List<String> args) async {
       expect(bits.test(5)).toBeFalsy();
       return const Pass();
     })
-    ..add('single-bit/set-and-toggle-auto-grow-doubling-capacity', (_) {
+    ..add('single_bit/set_and_toggle_auto_grow_with_doubling_capacity', (_) {
       final bits = Bitset();
       bits.set(0);
       expect(bits.capacity).toBe(64);
@@ -90,14 +78,14 @@ Future<void> main(List<String> args) async {
       expect(bits.test(200)).toBeTruthy();
       return const Pass();
     })
-    ..add('single-bit/clear-and-test-beyond-length-do-not-grow', (_) {
+    ..add('single_bit/clear_and_test_beyond_length_do_not_grow', (_) {
       final bits = Bitset(10);
       bits.clear(999);
       expect(bits.test(999)).toBeFalsy();
       expect(bits.length).toBe(10);
       return const Pass();
     })
-    ..add('single-bit/negative-indices-rejected-consistently', (_) {
+    ..add('single_bit/negative_indices_are_rejected_consistently', (_) {
       final bits = Bitset();
       expect(() => bits.set(-1)).toThrow(RangeError);
       expect(() => bits.clear(-1)).toThrow(RangeError);
@@ -105,7 +93,7 @@ Future<void> main(List<String> args) async {
       expect(() => bits.toggle(-1)).toThrow(RangeError);
       return const Pass();
     })
-    ..add('single-bit/word-boundaries-remain-independent', (_) {
+    ..add('single_bit/word_boundaries_remain_independent', (_) {
       final bits = Bitset(200);
       for (final index in [0, 63, 64, 127, 128, 199]) {
         bits.set(index);
@@ -113,7 +101,9 @@ Future<void> main(List<String> args) async {
       expect(bits.setBits.toList()).toEqual([0, 63, 64, 127, 128, 199]);
       return const Pass();
     })
-    ..add('bulk/and-or-xor-not-and-not-truth-tables', (_) {
+    ..add('bulk/and_or_xor_not_and_and_not_truth_tables', (_) {
+      final a = Bitset.fromInteger(0x0c);
+      final b = Bitset.fromInteger(0x0a);
       expect(a.bitwiseAnd(b).toInteger()).toBe(BigInt.from(0x08));
       expect(a.bitwiseOr(b).toInteger()).toBe(BigInt.from(0x0e));
       expect(a.bitwiseXor(b).toInteger()).toBe(BigInt.from(0x06));
@@ -121,14 +111,17 @@ Future<void> main(List<String> args) async {
       expect(a.andNot(b).toInteger()).toBe(BigInt.from(0x04));
       return const Pass();
     })
-    ..add('bulk/operators-delegate-to-bulk-methods', (_) {
+    ..add('bulk/operators_delegate_to_bulk_methods', (_) {
+      final a = Bitset.fromInteger(0x0c);
+      final b = Bitset.fromInteger(0x0a);
       expect((a & b).toInteger()).toBe(BigInt.from(0x08));
       expect((a | b).toInteger()).toBe(BigInt.from(0x0e));
       expect((a ^ b).toInteger()).toBe(BigInt.from(0x06));
       expect((~b).toInteger()).toBe(BigInt.from(0x05));
       return const Pass();
     })
-    ..add('bulk/different-lengths-zero-extended-to-max-length', (_) {
+    ..add('bulk/different_lengths_are_zero_extended_to_the_maximum_length',
+        (_) {
       final short = Bitset.fromInteger(0x0a);
       final long = Bitset.fromInteger(0xcc);
       final union = short | long;
@@ -138,7 +131,9 @@ Future<void> main(List<String> args) async {
       expect((short & Bitset()).none).toBeTruthy();
       return const Pass();
     })
-    ..add('bulk/bulk-operations-do-not-mutate-operands', (_) {
+    ..add('bulk/bulk_operations_do_not_mutate_operands', (_) {
+      final a = Bitset.fromInteger(0x0c);
+      final b = Bitset.fromInteger(0x0a);
       final left = a.toInteger();
       final right = b.toInteger();
       a & b;
@@ -150,13 +145,13 @@ Future<void> main(List<String> args) async {
       expect(b.toInteger()).toBe(right);
       return const Pass();
     })
-    ..add('bulk/not-cleans-trailing-capacity-bits', (_) {
+    ..add('bulk/not_cleans_trailing_capacity_bits', (_) {
       final result = ~Bitset.fromBinaryString('10101');
       expect(result.toBinaryString()).toBe('01010');
       expect(result.popcount).toBe(2);
       return const Pass();
     })
-    ..add('bulk/not-clears-whole-spare-words', (_) {
+    ..add('bulk/not_clears_whole_spare_words_left_by_capacity_doubling', (_) {
       final bits = Bitset()..set(128);
       expect(bits.length).toBe(129);
       expect(bits.capacity).toBe(256);
@@ -168,7 +163,7 @@ Future<void> main(List<String> args) async {
       expect(result.setBits.last).toBe(127);
       return const Pass();
     })
-    ..add('queries/popcount-any-none-and-all', (_) {
+    ..add('queries/popcount_any_none_and_all', (_) {
       final bits = Bitset(70);
       expect(bits.popcount).toBe(0);
       expect(bits.hasAny).toBeFalsy();
@@ -183,7 +178,7 @@ Future<void> main(List<String> args) async {
       expect(bits.all).toBeFalsy();
       return const Pass();
     })
-    ..add('queries/iteration-yields-ascending-set-bit-indices', (_) {
+    ..add('queries/iteration_yields_ascending_set_bit_indices', (_) {
       final bits = Bitset.fromInteger(0xa5);
       expect(bits.setBits.toList()).toEqual([0, 2, 5, 7]);
       expect(bits.iterSetBits().toList()).toEqual([0, 2, 5, 7]);
@@ -198,7 +193,7 @@ Future<void> main(List<String> args) async {
       expect(bits.contains('5')).toBeFalsy();
       return const Pass();
     })
-    ..add('queries/large-sparse-iteration-matches-membership', (_) {
+    ..add('queries/large_sparse_iteration_matches_membership', (_) {
       final bits = Bitset(10000);
       for (var index = 0; index < bits.length; index += 3) {
         bits.set(index);
@@ -209,55 +204,56 @@ Future<void> main(List<String> args) async {
       ]);
       return const Pass();
     })
-    ..add('identity-algebra/length-participates-in-equality-and-hash', (_) {
-      final first = Bitset.fromBinaryString('101');
-      final second = Bitset.fromInteger(5);
+    ..add('identity/length_participates_in_equality_and_hash_code', (_) {
+      final a = Bitset.fromBinaryString('101');
+      final b = Bitset.fromInteger(5);
       final leadingZero = Bitset.fromBinaryString('0101');
-      expect(first == second).toBeTruthy();
-      expect(first.hashCode).toBe(second.hashCode);
-      expect(first == leadingZero).toBeFalsy();
-      expect(first == (5 as Object)).toBeFalsy();
+      expect(a == b).toBeTruthy();
+      expect(a.hashCode).toBe(b.hashCode);
+      expect(a == leadingZero).toBeFalsy();
+      expect(a == (5 as Object)).toBeFalsy();
       return const Pass();
     })
-    ..add('identity-algebra/boolean-algebra-laws-hold-across-words', (_) {
-      final left = Bitset(200);
-      final right = Bitset(200);
+    ..add('identity/boolean_algebra_laws_hold_across_multiple_words', (_) {
+      final a = Bitset(200);
+      final b = Bitset(200);
       for (var index = 0; index < 200; index += 3) {
-        left.set(index);
+        a.set(index);
       }
       for (var index = 0; index < 200; index += 5) {
-        right.set(index);
+        b.set(index);
       }
-      expect((~(left & right)) == ((~left) | (~right))).toBeTruthy();
-      expect((~(left | right)) == ((~left) & (~right))).toBeTruthy();
-      expect(((left ^ right) ^ right) == left).toBeTruthy();
-      expect((left & left) == left).toBeTruthy();
-      expect((left | left) == left).toBeTruthy();
-      expect((left ^ left).none).toBeTruthy();
-      expect(left.andNot(right) == (left & (~right))).toBeTruthy();
+      expect(~(a & b) == ((~a) | (~b))).toBeTruthy();
+      expect(~(a | b) == ((~a) & (~b))).toBeTruthy();
+      expect(((a ^ b) ^ b) == a).toBeTruthy();
+      expect((a & a) == a).toBeTruthy();
+      expect((a | a) == a).toBeTruthy();
+      expect((a ^ a).none).toBeTruthy();
+      expect(a.andNot(b) == (a & (~b))).toBeTruthy();
       return const Pass();
     })
-    ..add('identity-algebra/word-operations-match-bigint', (_) {
+    ..add('identity/word_operations_match_bigint_at_boundary_heavy_widths',
+        (_) {
       for (final width in [0, 1, 5, 63, 64, 65, 127, 128, 129, 200]) {
-        final left = Bitset(width);
-        final right = Bitset(width);
+        final a = Bitset(width);
+        final b = Bitset(width);
         for (var index = 0; index < width; index++) {
-          if (index % 3 == 0) left.set(index);
-          if (index % 5 == 0) right.set(index);
+          if (index % 3 == 0) a.set(index);
+          if (index % 5 == 0) b.set(index);
         }
-        final av = left.toInteger();
-        final bv = right.toInteger();
+        final av = a.toInteger();
+        final bv = b.toInteger();
         final mask =
             width == 0 ? BigInt.zero : (BigInt.one << width) - BigInt.one;
-        expect((left & right).toInteger()).toBe(av & bv);
-        expect((left | right).toInteger()).toBe(av | bv);
-        expect((left ^ right).toInteger()).toBe(av ^ bv);
-        expect((~left).toInteger()).toBe(mask ^ av);
-        expect(left.andNot(right).toInteger()).toBe(av & (mask ^ bv));
+        expect((a & b).toInteger()).toBe(av & bv);
+        expect((a | b).toInteger()).toBe(av | bv);
+        expect((a ^ b).toInteger()).toBe(av ^ bv);
+        expect((~a).toInteger()).toBe(mask ^ av);
+        expect(a.andNot(b).toInteger()).toBe(av & (mask ^ bv));
       }
       return const Pass();
     })
-    ..add('identity-algebra/string-and-integer-conversions-round-trip', (_) {
+    ..add('identity/string_and_integer_conversions_round_trip', (_) {
       for (final value in [0, 1, 5, 42, 255, 65535]) {
         final first = Bitset.fromInteger(value);
         final second = Bitset.fromBinaryString(first.toBinaryString());
@@ -269,7 +265,7 @@ Future<void> main(List<String> args) async {
       expect(Bitset.fromBinaryStr('101').toBinaryStr()).toBe('101');
       return const Pass();
     })
-    ..add('identity-algebra/copy-is-independent', (_) {
+    ..add('identity/copy_is_independent', (_) {
       final original = Bitset.fromInteger(42);
       final copied = original.copy();
       original.set(100);

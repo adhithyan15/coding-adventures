@@ -35,7 +35,7 @@ final roundTrip = Bitset.fromBinaryString(mask.toBinaryString());
 ## Development
 
 ```text
-dart pub get
+dart pub get --offline
 dart format --output=none --set-exit-if-changed .
 dart analyze
 dart run test/bitset_test.dart

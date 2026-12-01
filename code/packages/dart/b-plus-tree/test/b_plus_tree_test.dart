@@ -12,7 +12,7 @@ final class _Key {
 
 Future<void> main(List<String> args) async {
   final suite = Suite()
-    ..add('construction/rejects-minimum-degree-below-two', (_) {
+    ..add('construction/rejects_a_minimum_degree_below_two', (_) {
       expect(() => BPlusTree<int, String>(1)).toThrow(ArgumentError);
 
       final tree = BPlusTree<int, String>();
@@ -25,7 +25,7 @@ Future<void> main(List<String> args) async {
       expect(tree.toString()).toBe('BPlusTree(t=2, size=0, height=0)');
       return const Pass();
     })
-    ..add('insert-lookup/upserts-values-without-changing-count', (_) {
+    ..add('insert/upserts_values_without_changing_count', (_) {
       final tree = BPlusTree<int, String>(3);
       for (final key in [10, 5, 20, 1, 15, 30]) {
         tree.insert(key, 'v$key');
@@ -40,7 +40,8 @@ Future<void> main(List<String> args) async {
       expect(tree.isValid()).toBeTruthy();
       return const Pass();
     })
-    ..add('insert-lookup/contains-distinguishes-null-from-missing', (_) {
+    ..add('insert/contains_distinguishes_a_nullable_value_from_a_missing_key',
+        (_) {
       final tree = BPlusTree<int, String?>()..insert(42, null);
 
       expect(tree.contains(42)).toBeTruthy();
@@ -49,7 +50,7 @@ Future<void> main(List<String> args) async {
       expect(tree.isValid()).toBeTruthy();
       return const Pass();
     })
-    ..add('insert-lookup/accepts-custom-comparator', (_) {
+    ..add('insert/accepts_a_custom_comparator_for_non_comparable_keys', (_) {
       final tree = BPlusTree<_Key, String>(
         2,
         (left, right) => left.value.compareTo(right.value),
@@ -58,13 +59,13 @@ Future<void> main(List<String> args) async {
         ..insert(const _Key(1), 'one');
 
       expect(tree.search(const _Key(2))).toBe('two');
-      expect(
-        tree.fullScan().map((entry) => entry.$1.value).toList(),
-      ).toEqual([1, 2]);
+      expect(tree.fullScan().map((entry) => entry.$1.value).toList())
+          .toEqual([1, 2]);
       expect(tree.isValid()).toBeTruthy();
       return const Pass();
     })
-    ..add('insert-lookup/sequential-inserts-create-linked-leaves', (_) {
+    ..add('insert/sequential_inserts_create_linked_leaves_and_sorted_scans',
+        (_) {
       final tree = BPlusTree<int, String>();
       for (var key = 1; key <= 3; key++) {
         tree.insert(key, 'v$key');
@@ -78,36 +79,33 @@ Future<void> main(List<String> args) async {
 
       final expected = List<int>.generate(50, (index) => index + 1);
       expect(tree.height).toBeGreaterThanOrEqual(2);
-      expect(
-        tree.fullScan().map((entry) => entry.$1).toList(),
-      ).toEqual(expected);
+      expect(tree.fullScan().map((entry) => entry.$1).toList())
+          .toEqual(expected);
       expect(tree.entries.map((entry) => entry.$1).toList()).toEqual(expected);
       return const Pass();
     })
-    ..add('scans/range-scans-are-inclusive-and-reject-inverted-bounds', (_) {
+    ..add('range/range_scans_are_inclusive_and_reject_inverted_bounds', (_) {
       final tree = BPlusTree<int, String>();
       for (final key in [9, 3, 7, 1, 5, 2, 8, 4, 6, 10]) {
         tree.insert(key, 'v$key');
       }
 
-      expect(
-        tree.rangeScan(3, 7).map((entry) => entry.$1).toList(),
-      ).toEqual([3, 4, 5, 6, 7]);
-      expect(
-        tree.rangeQuery(3, 7).map((entry) => entry.$1).toList(),
-      ).toEqual([3, 4, 5, 6, 7]);
-      expect(tree.rangeScan(11, 20).toList()).toHaveLength(0);
+      expect(tree.rangeScan(3, 7).map((entry) => entry.$1).toList())
+          .toEqual([3, 4, 5, 6, 7]);
+      expect(tree.rangeQuery(3, 7).map((entry) => entry.$1).toList())
+          .toEqual([3, 4, 5, 6, 7]);
+      expect(tree.rangeScan(11, 20)).toHaveLength(0);
       expect(() => tree.rangeScan(7, 3)).toThrow(ArgumentError);
       return const Pass();
     })
-    ..add('scans/min-max-and-empty-edges-are-predictable', (_) {
+    ..add('range/min_max_and_empty_edges_are_predictable', (_) {
       final tree = BPlusTree<int, String>();
 
       expect(() => tree.minKey()).toThrow(StateError);
       expect(() => tree.maxKey()).toThrow(StateError);
-      expect(tree.fullScan().toList()).toHaveLength(0);
-      expect(tree.inorder().toList()).toHaveLength(0);
-      expect(tree.rangeScan(1, 10).toList()).toHaveLength(0);
+      expect(tree.fullScan()).toHaveLength(0);
+      expect(tree.inorder()).toHaveLength(0);
+      expect(tree.rangeScan(1, 10)).toHaveLength(0);
 
       tree
         ..insert(20, 'twenty')
@@ -118,7 +116,7 @@ Future<void> main(List<String> args) async {
       expect(tree.toString()).toBe('BPlusTree(t=2, size=3, height=0)');
       return const Pass();
     })
-    ..add('deletion/removes-keys-and-treats-missing-as-noop', (_) {
+    ..add('deletion/removes_keys_and_treats_missing_deletion_as_a_no_op', (_) {
       final tree = BPlusTree<int, String>();
       for (var key = 1; key <= 25; key++) {
         tree.insert(key, 'v$key');
@@ -137,20 +135,20 @@ Future<void> main(List<String> args) async {
       expect(tree.height).toBeGreaterThan(0);
       return const Pass();
     })
-    ..add('deletion/all-supported-minimum-degrees-remain-valid', (_) {
+    ..add('deletion/all_supported_minimum_degrees_remain_valid', (_) {
       for (final degree in [2, 3, 5, 8]) {
         final tree = BPlusTree<int, String>(degree);
         for (var key = 100; key >= 1; key--) {
           tree.insert(key, 'v$key');
         }
         expect(tree.isValid()).toBeTruthy();
-        expect(
-          tree.fullScan().map((entry) => entry.$1).toList(),
-        ).toEqual(List<int>.generate(100, (index) => index + 1));
+        expect(tree.fullScan().map((entry) => entry.$1).toList())
+            .toEqual(List<int>.generate(100, (index) => index + 1));
       }
       return const Pass();
     })
-    ..add('deletion/deleting-every-key-returns-to-empty-tree', (_) {
+    ..add('deletion/deleting_every_key_returns_to_the_canonical_empty_tree',
+        (_) {
       final tree = BPlusTree<int, String>(3);
       for (var key = 0; key < 80; key++) {
         tree.insert(key, 'v$key');
@@ -164,10 +162,10 @@ Future<void> main(List<String> args) async {
 
       expect(tree.isEmpty).toBeTruthy();
       expect(tree.height).toBe(0);
-      expect(tree.fullScan().toList()).toHaveLength(0);
+      expect(tree.fullScan()).toHaveLength(0);
       return const Pass();
     })
-    ..add('randomized-operations-match-sorted-reference-map', (_) {
+    ..add('randomized/randomized_operations_match_a_sorted_reference_map', (_) {
       final tree = BPlusTree<int, String?>(3);
       final reference = <int, String?>{};
       final random = Random(1234);
@@ -187,9 +185,8 @@ Future<void> main(List<String> args) async {
         final expectedKeys = reference.keys.toList()..sort();
         expect(tree.count).toBe(reference.length);
         expect(tree.isValid()).toBeTruthy();
-        expect(
-          tree.fullScan().map((entry) => entry.$1).toList(),
-        ).toEqual(expectedKeys);
+        expect(tree.fullScan().map((entry) => entry.$1).toList())
+            .toEqual(expectedKeys);
         for (final entry in reference.entries) {
           expect(tree.contains(entry.key)).toBeTruthy();
           expect(tree.search(entry.key)).toBe(entry.value);
