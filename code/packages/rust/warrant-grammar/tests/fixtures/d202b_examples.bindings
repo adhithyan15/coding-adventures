@@ -7,6 +7,6 @@ property_cases 4
 fuzz_iterations 4
 negctl_fuzz_iterations 4
 exhaustive_budget 256
-struct Outcome path=d202b_examples::MemberDetection fields=ok:bool,value:u8
+struct Outcome path=MemberDetection fields=ok:bool,value:u8
 op echo export=eval_example_echo_panics_first args=u8 ret=Outcome faults=bool-field-flip
 op same_bytes export=same_bytes args=bytes,bytes ret=bool faults=invert,ignore-last-byte

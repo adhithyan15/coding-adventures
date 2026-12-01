@@ -11,6 +11,8 @@ mod harness {
     }
     include!("generated/d202b_examples_evidence.rs");
 
+    const _: fn(u8) -> MemberDetection = eval_example_echo_panics_first;
+
     #[cfg(test)]
     pub mod example_checks {
         use super::*;
@@ -128,7 +130,12 @@ fn ordinary_examples_keep_exact_origin_without_changing_public_rows() {
     assert_eq!(tap_points.len(), 12, "{tap}");
     for (id, _) in EXPECTED_ROWS {
         assert_eq!(
-            tap_points.iter().filter(|line| line.ends_with(id)).count(),
+            tap_points
+                .iter()
+                .filter(|line| line
+                    .split_once(" - ")
+                    .is_some_and(|(_, actual)| actual == id))
+                .count(),
             1,
             "TAP includes exactly one point for {id}: {tap}"
         );
@@ -139,7 +146,11 @@ fn ordinary_examples_keep_exact_origin_without_changing_public_rows() {
         .collect();
     assert_eq!(failed_points.len(), 1, "{tap}");
     let expected_failure_id = "warrant/d202b_examples/negctl/example/same_bytes/ignore-last-byte";
-    assert!(failed_points[0].ends_with(expected_failure_id), "{tap}");
+    assert_eq!(
+        failed_points[0].split_once(" - ").map(|(_, id)| id),
+        Some(expected_failure_id),
+        "{tap}"
+    );
     assert!(
         !tap.lines().any(|line| line.starts_with("Bail out!")),
         "{tap}"
