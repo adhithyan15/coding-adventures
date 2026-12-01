@@ -1,0 +1,356 @@
+//go:build linux && amd64
+
+package source
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+)
+
+// Inventory is a descriptor-rooted snapshot of the N1-visible tree. Special
+// entries are retained separately so execution admission can refuse a selected
+// FIFO/device without changing Source.Files or package discovery.
+type Inventory struct {
+	root          *os.File
+	entries       map[string]Entry
+	files         []string
+	special       []string
+	ignorePresent bool
+	ignoreEntry   Entry
+}
+
+// Entry records the observed identity and type of one path.
+type Entry struct {
+	Path     string
+	Mode     fs.FileMode
+	Dev      uint64
+	Ino      uint64
+	Size     int64
+	MtimSec  int64
+	MtimNsec int64
+	CtimSec  int64
+	CtimNsec int64
+}
+
+// OpenInventory creates a single rooted inventory. The caller must Close it.
+func OpenInventory(dir string) (*Inventory, error) {
+	fd, err := openDirectoryPath(dir)
+	if err != nil {
+		return nil, err
+	}
+	root := os.NewFile(uintptr(fd), dir)
+	i := &Inventory{root: root, entries: map[string]Entry{}}
+	pats, err := i.readIgnore()
+	if err == nil {
+		err = i.walk(fd, "", pats)
+	}
+	if err == nil {
+		err = i.verifyIgnore()
+	}
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	sort.Strings(i.files)
+	sort.Strings(i.special)
+	return i, nil
+}
+
+// openDirectoryPath pins every component of the supplied root without
+// following a symlink at any level.
+func openDirectoryPath(dir string) (int, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return -1, err
+	}
+	clean := filepath.Clean(abs)
+	fd, err := syscall.Open(string(filepath.Separator), syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, err
+	}
+	parts := strings.Split(strings.TrimPrefix(clean, string(filepath.Separator)), string(filepath.Separator))
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		next, e := syscall.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+		syscall.Close(fd)
+		if e != nil {
+			return -1, fmt.Errorf("open root component %s: %w", part, e)
+		}
+		fd = next
+	}
+	return fd, nil
+}
+
+func (i *Inventory) Close() error { return i.root.Close() }
+
+func (i *Inventory) readIgnore() ([]string, error) {
+	fd, err := syscall.Openat(int(i.root.Fd()), IgnoreFile, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err == syscall.ENOENT {
+		i.ignorePresent = false
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", IgnoreFile, err)
+	}
+	f := os.NewFile(uintptr(fd), IgnoreFile)
+	defer f.Close()
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return nil, err
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		return nil, fmt.Errorf("%s: not a regular file", IgnoreFile)
+	}
+	i.ignorePresent = true
+	i.ignoreEntry = statEntry(IgnoreFile, st)
+	b, err := io.ReadAll(io.LimitReader(f, MaxIgnoreBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	var after syscall.Stat_t
+	if err := syscall.Fstat(fd, &after); err != nil {
+		return nil, err
+	}
+	if st.Dev != after.Dev || st.Ino != after.Ino || st.Size != after.Size || st.Mtim != after.Mtim || st.Ctim != after.Ctim {
+		return nil, fmt.Errorf("%s changed while being read", IgnoreFile)
+	}
+	if len(b) > MaxIgnoreBytes {
+		return nil, fmt.Errorf("%s exceeds the %d byte limit", IgnoreFile, MaxIgnoreBytes)
+	}
+	var pats []string
+	for n, raw := range strings.Split(string(b), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if err := ValidatePattern(line); err != nil {
+			return nil, fmt.Errorf("%s line %d: %w", IgnoreFile, n+1, err)
+		}
+		if len(pats) == MaxIgnorePatterns {
+			return nil, fmt.Errorf("%s has more than %d patterns", IgnoreFile, MaxIgnorePatterns)
+		}
+		pats = append(pats, line)
+	}
+	return pats, nil
+}
+
+func (i *Inventory) walk(parent int, prefix string, pats []string) error {
+	dup, err := syscall.Dup(parent)
+	if err != nil {
+		return err
+	}
+	d := os.NewFile(uintptr(dup), prefix)
+	names, err := d.Readdirnames(-1)
+	d.Close()
+	if err != nil {
+		return err
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		rel := name
+		if prefix != "" {
+			rel = prefix + "/" + name
+		}
+		if name == "." || name == ".." {
+			continue
+		}
+		fd, err := syscall.Openat(parent, name, 0x200000|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0) // O_PATH
+		if err != nil {
+			return fmt.Errorf("inventory %s: %w", rel, err)
+		}
+		var st syscall.Stat_t
+		err = syscall.Fstat(fd, &st)
+		syscall.Close(fd)
+		if err != nil {
+			return err
+		}
+		e := statEntry(rel, st)
+		if prefix == "" && name == IgnoreFile {
+			if !i.ignorePresent || !sameSnapshot(i.ignoreEntry, e) {
+				return fmt.Errorf("%s changed during inventory", IgnoreFile)
+			}
+		}
+		if ignored(pats, rel) {
+			continue
+		}
+		i.entries[rel] = e
+		switch st.Mode & syscall.S_IFMT {
+		case syscall.S_IFDIR:
+			if name == ".git" {
+				continue
+			}
+			dfd, err := syscall.Openat(parent, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+			if err != nil {
+				return fmt.Errorf("open directory %s: %w", rel, err)
+			}
+			var dst syscall.Stat_t
+			if err = syscall.Fstat(dfd, &dst); err == nil && (dst.Dev != st.Dev || dst.Ino != st.Ino) {
+				err = fmt.Errorf("directory %s changed during inventory", rel)
+			}
+			if err != nil {
+				syscall.Close(dfd)
+				return err
+			}
+			err = i.walk(dfd, rel, pats)
+			syscall.Close(dfd)
+			if err != nil {
+				return err
+			}
+		case syscall.S_IFREG, syscall.S_IFLNK:
+			i.files = append(i.files, rel)
+		default:
+			i.special = append(i.special, rel)
+		}
+	}
+	return nil
+}
+
+func statEntry(name string, st syscall.Stat_t) Entry {
+	return Entry{Path: name, Mode: fileMode(st.Mode), Dev: uint64(st.Dev), Ino: st.Ino, Size: st.Size, MtimSec: st.Mtim.Sec, MtimNsec: st.Mtim.Nsec, CtimSec: st.Ctim.Sec, CtimNsec: st.Ctim.Nsec}
+}
+func sameIdentity(a, b Entry) bool {
+	return a.Dev == b.Dev && a.Ino == b.Ino && a.Mode.Type() == b.Mode.Type()
+}
+
+func sameSnapshot(a, b Entry) bool {
+	return sameIdentity(a, b) && a.Size == b.Size && a.MtimSec == b.MtimSec && a.MtimNsec == b.MtimNsec && a.CtimSec == b.CtimSec && a.CtimNsec == b.CtimNsec
+}
+
+// verifyIgnore closes the gap where the control file could disappear from
+// enumeration or change after its initial read but before inventory completes.
+func (i *Inventory) verifyIgnore() error {
+	fd, err := syscall.Openat(int(i.root.Fd()), IgnoreFile, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err == syscall.ENOENT {
+		if i.ignorePresent {
+			return fmt.Errorf("%s disappeared during inventory", IgnoreFile)
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reopen %s: %w", IgnoreFile, err)
+	}
+	defer syscall.Close(fd)
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return err
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFREG || !i.ignorePresent || !sameSnapshot(i.ignoreEntry, statEntry(IgnoreFile, st)) {
+		return fmt.Errorf("%s changed during inventory", IgnoreFile)
+	}
+	return nil
+}
+
+func fileMode(mode uint32) fs.FileMode {
+	switch mode & syscall.S_IFMT {
+	case syscall.S_IFDIR:
+		return fs.ModeDir | fs.FileMode(mode&0o7777)
+	case syscall.S_IFLNK:
+		return fs.ModeSymlink | fs.FileMode(mode&0o7777)
+	case syscall.S_IFIFO:
+		return fs.ModeNamedPipe | fs.FileMode(mode&0o7777)
+	case syscall.S_IFSOCK:
+		return fs.ModeSocket | fs.FileMode(mode&0o7777)
+	case syscall.S_IFCHR:
+		return fs.ModeDevice | fs.ModeCharDevice | fs.FileMode(mode&0o7777)
+	case syscall.S_IFBLK:
+		return fs.ModeDevice | fs.FileMode(mode&0o7777)
+	default:
+		return fs.FileMode(mode & 0o7777)
+	}
+}
+
+// Files preserves the Folder Source listing/matching contract.
+func (i *Inventory) Files(root string, patterns []string) ([]string, error) {
+	return filter(i.files, root, patterns)
+}
+
+// SpecialFiles returns special entries matching the same source selectors.
+func (i *Inventory) SpecialFiles(root string, patterns []string) ([]string, error) {
+	return filter(i.special, root, patterns)
+}
+
+// Open is the Source-compatible regular-file reader used by planner tests.
+// Execution uses frozenNativeSource, which only returns bytes admitted by the
+// N2 limits before the final plan is produced.
+func (i *Inventory) Open(name string) (io.ReadCloser, error) {
+	e, ok := i.Entry(name)
+	if !ok || !e.Mode.IsRegular() {
+		return nil, fmt.Errorf("%s: not a regular inventory file", name)
+	}
+	b, err := i.FreezeRegular(name, e, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
+}
+func (i *Inventory) Revision() (string, error)              { return "", nil }
+func (i *Inventory) Changed(string) ([]string, bool, error) { return nil, false, nil }
+
+// Entry returns the frozen metadata for a path.
+func (i *Inventory) Entry(path string) (Entry, bool) {
+	e, ok := i.entries[filepath.ToSlash(path)]
+	return e, ok
+}
+
+// FreezeRegular opens a path beneath the held root without following any
+// component, verifies the inventory identity, and reads at most max bytes.
+func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byte, error) {
+	if err := checkSourcePath(path); err != nil {
+		return nil, err
+	}
+	parts := strings.Split(path, "/")
+	parent, err := syscall.Dup(int(i.root.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if parent >= 0 {
+			syscall.Close(parent)
+		}
+	}()
+	for _, part := range parts[:len(parts)-1] {
+		next, e := syscall.Openat(parent, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+		if e != nil {
+			return nil, fmt.Errorf("open input ancestor %s: %w", path, e)
+		}
+		syscall.Close(parent)
+		parent = next
+	}
+	fd, err := syscall.Openat(parent, parts[len(parts)-1], syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open input %s: %w", path, err)
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return nil, err
+	}
+	if st.Mode&syscall.S_IFMT != syscall.S_IFREG || uint64(st.Dev) != expected.Dev || st.Ino != expected.Ino || st.Size != expected.Size || st.Mtim.Sec != expected.MtimSec || st.Mtim.Nsec != expected.MtimNsec || st.Ctim.Sec != expected.CtimSec || st.Ctim.Nsec != expected.CtimNsec {
+		return nil, fmt.Errorf("input %s changed since inventory or is not regular", path)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("input %s exceeds %d bytes", path, max)
+	}
+	var after syscall.Stat_t
+	if err := syscall.Fstat(fd, &after); err != nil {
+		return nil, err
+	}
+	if st.Dev != after.Dev || st.Ino != after.Ino || st.Size != after.Size || st.Mtim.Sec != after.Mtim.Sec || st.Mtim.Nsec != after.Mtim.Nsec || st.Ctim.Sec != after.Ctim.Sec || st.Ctim.Nsec != after.Ctim.Nsec {
+		return nil, fmt.Errorf("input %s changed while being read", path)
+	}
+	return b, nil
+}

@@ -1,0 +1,289 @@
+//go:build linux && amd64
+
+package source
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestInventoryFilesMatchFolderAndKeepSpecialsSeparate(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("BUILD", "marker")
+	write("src/a.go", "package a")
+	write(".build/cache", "ignored by planner only")
+	write("pkg/nested/BUILD", "marker")
+	write("pkg/nested/file", "nested")
+	write(".git", "ordinary N1 file") // only a .git directory is special-cased by N1
+	if err := os.MkdirAll(filepath.Join(root, ".gitdir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".git", "objects"), 0o755); err == nil {
+		t.Fatal(".git regular file unexpectedly became a directory")
+	}
+	if err := os.Symlink("src/a.go", filepath.Join(root, "src/link.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "src", "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, IgnoreFile), []byte("ignored/**\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write("ignored/not-listed", "ignored")
+
+	folder := NewFolder(root)
+	gotFolder, err := folder.Files("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inventory.Close()
+	gotInventory, err := inventory.Files("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotInventory, gotFolder) {
+		t.Fatalf("inventory differs from N1 Folder.Files:\n got %q\nwant %q", gotInventory, gotFolder)
+	}
+	if !containsString(gotInventory, ".git") {
+		t.Fatalf("regular .git entry missing from N1 inventory: %q", gotInventory)
+	}
+	if containsString(gotInventory, "src/pipe") {
+		t.Fatalf("FIFO leaked into N1 files: %q", gotInventory)
+	}
+	special, err := inventory.SpecialFiles("src", []string{"**"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(special, []string{"src/pipe"}) {
+		t.Fatalf("special side list = %q", special)
+	}
+}
+
+func TestInventoryIgnoresGitDirectoryButNotGitLeaf(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".git", "hidden"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "visible"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	i, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+	got, err := i.Files("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []string{"visible"}) {
+		t.Fatalf("files = %q", got)
+	}
+}
+
+func TestFreezeRegularRefusesFIFOAndSymlinkReplacementWithoutBlocking(t *testing.T) {
+	for _, replacement := range []string{"fifo", "symlink"} {
+		t.Run(replacement, func(t *testing.T) {
+			root := t.TempDir()
+			name := filepath.Join(root, "input")
+			if err := os.WriteFile(name, []byte("stable"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			i, err := OpenInventory(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer i.Close()
+			entry, ok := i.Entry("input")
+			if !ok {
+				t.Fatal("missing inventory entry")
+			}
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			switch replacement {
+			case "fifo":
+				if err := syscall.Mkfifo(name, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				if err := os.Symlink("/etc/passwd", name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			done := make(chan error, 1)
+			go func() { _, e := i.FreezeRegular("input", entry, 1024); done <- e }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("replacement was admitted")
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("opening replacement blocked")
+			}
+		})
+	}
+}
+
+func TestFreezeRegularRefusesAncestorSymlinkSwap(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "dir", "input"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "input"), []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+	e, _ := i.Entry("dir/input")
+	if err := os.RemoveAll(filepath.Join(root, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := i.FreezeRegular("dir/input", e, 1024); err == nil {
+		t.Fatal("ancestor symlink was followed")
+	}
+}
+
+func TestInventoryRefusesFIFOKilnignoreWithoutBlocking(t *testing.T) {
+	root := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(root, IgnoreFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := OpenInventory(root); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("FIFO ignore control was accepted")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("opening FIFO .kilnignore blocked")
+	}
+}
+
+func TestInventoryRefusesSymlinkedRootAndRestoredMtimeMutation(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "root")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "input"), []byte("first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "root-link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenInventory(link); err == nil {
+		t.Fatal("symlinked inventory root was accepted")
+	}
+	i, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+	e, _ := i.Entry("input")
+	info, err := os.Stat(filepath.Join(root, "input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "input"), []byte("later"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(root, "input"), info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := i.FreezeRegular("input", e, 1024); err == nil {
+		t.Fatal("content mutation with restored mtime was accepted")
+	}
+}
+
+func TestInventoryDetectsIgnoreControlChangesAcrossTheWalk(t *testing.T) {
+	for _, scenario := range []string{"absent-to-present", "present-to-absent", "present-content-edit"} {
+		t.Run(scenario, func(t *testing.T) {
+			root := t.TempDir()
+			ignorePath := filepath.Join(root, IgnoreFile)
+			if scenario != "absent-to-present" {
+				if err := os.WriteFile(ignorePath, []byte("before/**\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dir, err := os.Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			i := &Inventory{root: dir, entries: map[string]Entry{}}
+			pats, err := i.readIgnore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "absent-to-present":
+				if err := os.WriteFile(ignorePath, []byte("new/**\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "present-to-absent":
+				if err := os.Remove(ignorePath); err != nil {
+					t.Fatal(err)
+				}
+			case "present-content-edit":
+				info, err := os.Stat(ignorePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(ignorePath, []byte("other/**\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(ignorePath, info.ModTime(), info.ModTime()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			walkErr := i.walk(int(dir.Fd()), "", pats)
+			verifyErr := i.verifyIgnore()
+			if walkErr == nil && verifyErr == nil {
+				t.Fatal("changed ignore control was accepted")
+			}
+		})
+	}
+}
+
+func containsString(items []string, want string) bool {
+	for _, item := range items {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}

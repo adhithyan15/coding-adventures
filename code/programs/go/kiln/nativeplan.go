@@ -397,6 +397,36 @@ func (p nativePlanner) resolveFiles(pkg string, patterns []string, defaults bool
 			out = append(out, rel)
 		}
 	}
+	// Special entries are not part of Source.Files and never affect overlays or
+	// nested-package discovery. Consult them only at the final input-selector
+	// boundary, after the same exclusions that define N1's returned inputs.
+	if admission, ok := p.source.(interface {
+		SpecialFiles(string, []string) ([]string, error)
+	}); ok && (defaults || len(patterns) > 0) {
+		special, err := admission.SpecialFiles(pkg, patterns)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range special {
+			rel := packageRelative(pkg, file)
+			if pkg != "." && rel == file {
+				return nil, fmt.Errorf("source returned path outside package: %q", file)
+			}
+			if strings.HasPrefix(rel, ".build/") || rel == ".build" {
+				continue
+			}
+			excluded := false
+			for dir := range nested {
+				if rel == dir || strings.HasPrefix(rel, dir+"/") {
+					excluded = true
+					break
+				}
+			}
+			if !excluded {
+				return nil, fmt.Errorf("selected input %q is a special file", rel)
+			}
+		}
+	}
 	sort.Strings(out)
 	return dedupe(out), nil
 }
