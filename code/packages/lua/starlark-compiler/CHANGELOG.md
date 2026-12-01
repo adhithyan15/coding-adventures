@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Ported test suite and coverage gate from `busted` + `dkjson` to zero-dependency `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, `StrictJson`, TAP v14).
+
 ## 0.1.0
 
 - Initial release of `coding-adventures-starlark-compiler` for Lua.
