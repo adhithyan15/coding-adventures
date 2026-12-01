@@ -143,8 +143,8 @@ bytes. Tool and runner staging is private and uncached.
 The initial execution profile is Linux/amd64 only. Planning remains available
 on other hosts, but `kiln build --check` must explicitly refuse there before
 resolving or running tools. Caller-pinned tools and the Kiln executable used
-by `sandbox.RunExec` are single-file static Linux/amd64 executables with no
-dynamic interpreter or shared-library dependency. Before sandbox execution,
+by the native supervisor are single-file static Linux/amd64 executables with
+no dynamic interpreter or shared-library dependency. Before sandbox execution,
 Kiln obtains a trusted handle to the executable image that is actually
 running, copies its bytes into an exclusively created private control-staging
 file, closes all writable handles, and verifies the staged digest against the
@@ -154,9 +154,9 @@ magic link, not an ordinary symlink-safe file path. Launch the native
 supervisor from this exact protected staged copy, and set `Config.KilnExe` to
 its canonical private path, so `CheckHost` verifies the same image that is
 running. The runner is kept outside every action-visible root and `PATH`.
-`RunExec` re-executes the running image as sandbox init, so checking only
-caller-pinned tools is insufficient. Reject unsupported runner or tool
-profiles before sandbox execution; never bind host `/lib`, `/usr`, an SDK, or a
+The native supervisor re-executes the running image as sandbox init, so
+checking only caller-pinned tools is insufficient. Reject unsupported runner
+or tool profiles before sandbox execution; never bind host `/lib`, `/usr`, an SDK, or a
 dynamic loader to rescue a dynamic binary. Integration-test Kiln/test binaries
 used on the capable runner must also be built with `CGO_ENABLED=0` for this
 same reason. There is no ambient host `PATH`, SDK, compiler, or library root:
@@ -235,7 +235,9 @@ and order remain exactly those in the N1 plan.
 
 ### Sandbox and lifecycle
 
-Each tool step runs through the existing Linux/amd64 `sandbox.RunExec` path.
+Each tool step uses an N2-only supervisor to launch the existing Linux/amd64
+sandbox init and apply its configuration, mount, privilege, and seccomp
+checks. Legacy `sandbox.RunExec` retains its traced spawn and wait sequence.
 The package-content directory itself is `Config.RepoRoot`; `exec.Cmd.Dir` is
 its absolute host path, and the sandbox cwd and action are both `.`. The
 command holds and identity-checks its directory handle, which is
