@@ -45,6 +45,7 @@ const SYSTEM_READ_SUBPATHS: &[&str] = &[
     "/usr/share",
     "/System/Library",
     "/System/Cryptexes",
+    "/System/Volumes/Preboot/Cryptexes",
     "/private/var/db/dyld",
     "/bin",
     "/usr/bin",
@@ -60,6 +61,9 @@ const SYSTEM_READ_LITERALS: &[&str] = &[
     "/dev/random",
     "/dev/dtracehelper",
     "/private/var/select/sh",
+    // Identity and TLS defaults every libc/libcurl start-up reads. No secrets.
+    "/private/etc/passwd",
+    "/private/etc/ssl/openssl.cnf",
 ];
 
 /// Metadata-only (stat) of the well-known top-level symlinks.
@@ -144,8 +148,23 @@ pub fn render(allow: &Allowlist, tag: &str) -> Result<String, ProfileError> {
         .map(|p| format!("(literal \"{p}\")"))
         .collect();
     out.push_str(&allow_line("file-read-metadata", &meta));
-    out.push_str("(allow file-write-data (literal \"/dev/null\"))\n");
+    out.push_str(
+        "(allow file-write-data (literal \"/dev/null\") (literal \"/dev/dtracehelper\"))\n",
+    );
+    // The system shell is a variant selector that execs /bin/bash; shells
+    // are always runnable (a script run by sh gains nothing by running sh).
+    out.push_str("(allow process-exec (literal \"/bin/sh\") (literal \"/bin/bash\"))\n");
     out.push_str("(allow sysctl-read)\n");
+    // dyld/libc start-up chatter, scoped to the exact service and device.
+    out.push_str(
+        "(allow ipc-posix-shm-read-data (ipc-posix-name \"apple.shm.notification_center\"))\n",
+    );
+    out.push_str("(allow file-ioctl (literal \"/dev/dtracehelper\"))\n");
+    out.push_str(
+        "(allow mach-lookup (global-name \"com.apple.system.notification_center\") \
+         (global-name \"com.apple.system.opendirectoryd.libinfo\") \
+         (global-name \"com.apple.logd\"))\n",
+    );
     // A process may signal itself (shells do); never another process.
     out.push_str("(allow signal (target self))\n");
     out.push_str("(allow process-fork)\n");
@@ -191,7 +210,9 @@ mod tests {
         // Nothing user-specific is readable by default.
         assert!(!p.contains("/Users"));
         assert!(!p.contains("network-outbound"));
-        assert!(!p.contains("process-exec"));
+        // Only the system shells are executable without a grant.
+        assert!(!p.contains("(allow process-exec)"));
+        assert!(!p.contains("/usr/bin/curl"));
     }
 
     #[test]
