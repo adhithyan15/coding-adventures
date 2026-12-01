@@ -868,8 +868,13 @@ def render_java(cases: list[dict[str, Any]], digest: str) -> str:
         _header("//", digest),
         "package com.codingadventures.vigenerecipher;",
         "",
-        "import org.junit.jupiter.api.Test;",
-        "import static org.junit.jupiter.api.Assertions.*;",
+        "import static com.codingadventures.testbootstrap.l0.Expect.expect;",
+        "",
+        "import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;",
+        "import com.codingadventures.testbootstrap.l0.Expect;",
+        "import com.codingadventures.testbootstrap.l0.L0Runner;",
+        "import com.codingadventures.testbootstrap.l0.Suite;",
+        "import com.codingadventures.testbootstrap.l0.Verdict;",
         "",
         "class GeneratedClassicalCipherFixtureTest {",
         "    private static String errorId(Exception error) {",
@@ -878,49 +883,74 @@ def render_java(cases: list[dict[str, Any]], digest: str) -> str:
         '        if (message.contains("analysis limit")) return "vigenere-analysis-limit";',
         '        return "vigenere-invalid-key";',
         "    }",
+        "",
+        "    private static IllegalArgumentException expectIllegalArgument(",
+        "            Expect.ThrowingRunnable action) {",
+        "        try {",
+        "            action.run();",
+        "        } catch (IllegalArgumentException error) {",
+        "            return error;",
+        "        } catch (Throwable other) {",
+        '            throw new BootstrapAssertionError("expected IllegalArgumentException, got " + other.getClass().getName());',
+        "        }",
+        '        throw new BootstrapAssertionError("expected IllegalArgumentException, but nothing was thrown");',
+        "    }",
+        "",
+        "    static void register(Suite suite) {",
     ]
     for case in cases:
         value = _text_expr(case, q, lambda scalar, count: f"{scalar}.repeat({count})")
         expected = case["expected"]
         op = case["operation"]
-        lines += ["", "    @Test", f"    void {_method_id(case)}() {{"]
+        lines.append(f'        suite.add("{case["id"]}", ctx -> {{')
         if op in {"vigenere-encrypt", "vigenere-decrypt"}:
             call = f"VigenereCipher.{op.removeprefix('vigenere-')}({value}, {q(case['input']['key'])})"
             if "text" in expected:
-                lines.append(f"        assertEquals({q(expected['text'])}, {call});")
+                lines.append(f"            expect({call}).toBe({q(expected['text'])});")
             else:
                 lines += [
-                    f"        Exception error = assertThrows(IllegalArgumentException.class, () -> {call});",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error));",
+                    f"            Exception error = expectIllegalArgument(() -> {call});",
+                    f"            expect(errorId(error)).toBe({q(expected['error_id'])});",
                 ]
         elif op == "vigenere-find-key-length":
             call = (
                 f"VigenereCipher.findKeyLength({value}, {case['input']['max_length']})"
             )
             if "key_length" in expected:
-                lines.append(f"        assertEquals({expected['key_length']}, {call});")
+                lines.append(
+                    f"            expect({call}).toBe({expected['key_length']});"
+                )
             else:
                 lines += [
-                    f"        Exception error = assertThrows(IllegalArgumentException.class, () -> {call});",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error));",
+                    f"            Exception error = expectIllegalArgument(() -> {call});",
+                    f"            expect(errorId(error)).toBe({q(expected['error_id'])});",
                 ]
         elif op == "vigenere-find-key":
             call = f"VigenereCipher.findKey({value}, {case['input']['key_length']})"
             if "key" in expected:
-                lines.append(f"        assertEquals({q(expected['key'])}, {call});")
+                lines.append(f"            expect({call}).toBe({q(expected['key'])});")
             else:
                 lines += [
-                    f"        Exception error = assertThrows(IllegalArgumentException.class, () -> {call});",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error));",
+                    f"            Exception error = expectIllegalArgument(() -> {call});",
+                    f"            expect(errorId(error)).toBe({q(expected['error_id'])});",
                 ]
         else:
             lines += [
-                f"        VigenereCipher.BreakResult result = VigenereCipher.breakCipher({value});",
-                f"        assertEquals({q(expected['key'])}, result.key);",
-                f"        assertEquals({q(expected['plaintext'])}, result.plaintext);",
+                f"            VigenereCipher.BreakResult result = VigenereCipher.breakCipher({value});",
+                f"            expect(result.key).toBe({q(expected['key'])});",
+                f"            expect(result.plaintext).toBe({q(expected['plaintext'])});",
             ]
-        lines.append("    }")
-    lines.append("}")
+        lines += ["            return Verdict.PASS;", "        });"]
+    lines += [
+        "    }",
+        "",
+        "    public static void main(String[] args) {",
+        "        Suite suite = new Suite();",
+        "        register(suite);",
+        "        System.exit(L0Runner.runMain(suite, args));",
+        "    }",
+        "}",
+    ]
     return _ends(lines)
 
 
