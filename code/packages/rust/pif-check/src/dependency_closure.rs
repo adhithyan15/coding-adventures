@@ -1,4 +1,4 @@
-//! Test-only graph phase for ADL-020.3b checked-goal dependency closure.
+//! Bounded dependency-closure diagnostic for an already checked goal.
 //!
 //! This phase starts only from a kernel-checked goal in the final Claim file. It follows the
 //! actual environment's type and declaration edges, resolves accepted provenance, validates
@@ -462,6 +462,15 @@ pub(crate) fn provenance_refs(
         }
     }
     Ok(refs_in_chain_order)
+}
+
+pub(crate) fn checked_goal_closure(
+    loaded: &Loaded,
+    goal: &CheckedGoal,
+    budget: &mut ClosureBudget,
+) -> Result<Vec<DeclRef>, CheckError> {
+    let (final_index, reached_names) = reachable_names(loaded, goal, budget)?;
+    provenance_refs(loaded, goal, final_index, &reached_names, budget)
 }
 
 /// Build complete zero-inclusive per-file/per-kind counts from exact closure references.
