@@ -24,6 +24,7 @@ impl IrValidator {
                 IrOp::LoadImm
                 | IrOp::AddImm
                 | IrOp::Add
+                | IrOp::AndImm
                 | IrOp::Label
                 | IrOp::Jump
                 | IrOp::BranchZ
