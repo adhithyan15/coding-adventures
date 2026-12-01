@@ -186,3 +186,56 @@ gives the same bytes. Products are read from the `.product` files at that
 commit, so the product mapping appears once this site is on main. A build with
 neither file succeeds and says so on the page. Tests use fixtures
 (`activity.test.ts`, `code/scripts/tests/test_portfolio_activity.py`).
+
+## Forme stress test (PF-021)
+
+The docs sites double as a stress test of Forme. Numbers below were measured on
+one Apple-silicon laptop with `npx tsx stress.ts` (wall-clock varies with load: a
+clean build ran between 12 and 17 s across runs; the counts do not vary), the
+Lighthouse harness (`npm run quality:products` in `code/sites/blog`, median of
+five, the same loopback server and Content-Security-Policy as the release gate)
+and the tests in this directory. Re-run `stress.ts` to refresh them.
+
+| Measure | Result |
+|---|---|
+| Clean build (`forme clean` + `forme build`), 21 product records, 15 docs pages, 44 HTML pages | 16.1 s (11.8 s in an earlier, quieter run); `verify.ts` adds 1.0 s |
+| Where the time goes | about 6 s is `git grep` for the 353 CLI spec files, the rest is the render stage; it is never cached (it declares `storage:read`) |
+| Build with nothing changed | 15.9 s: `source`, `parse`, `route` and `emit` hit the cache, `render` re-runs |
+| Incremental build after editing one docs source (`code/specs/cli-builder-v1.1-spec.md`) | 15.6 s. Forme's report: 0 cache hits in all seven stages, `render` consumed 21 and produced 45 pages. So 0 pages are reused and 45 are rebuilt; 3 files change bytes (the edited page and the two build-report files) and 42 come out byte-identical (all 45 files are rewritten on disk) |
+| Total pages | 44 HTML pages + `build-report.json`: catalog, 21 products, 2 wayback, 4 prose, 15 docs (2 indexes + 13 pages), build report |
+| Page weight | largest 76,731 B (the generated CLI Builder usage page, 353 linked spec files), median 19,235 B, 1,074,099 B in total |
+| Link checker (`link-check.ts`) | 44 pages, 1,328 internal links resolved to an emitted file and anchor, 147 links to other GitHub Pages deploys checked against the preserved/deployed route lists, 1,711 external links counted and not fetched; 0 broken. It runs in `verify.ts` after every build and in `product-build.test.ts` |
+| Two clean builds byte-identical | yes: `product-build.test.ts` builds twice and compares the sha256 of every file (docs pages and the generated pages included) |
+| Lighthouse (performance / accessibility, median of 5) | wayback 0.97 / 1.00 (was 0.95), wayback gate-level zoo 0.98 / 1.00, CLI Builder "Spec format reference" 0.98 / 1.00, Forme "Stages, the DAG and capabilities" 0.98 / 1.00; the catalog, kiln, lessons, playbook and about pages are unchanged at 0.97 to 0.99 and `/factory/` is still exactly 0.95 |
+
+Not a Lighthouse target: the generated "Used across the repository" page. Linking
+all 353 spec files puts it at 76 KB, 0.95 to 0.96 on a bare probe, which is the
+price of the requirement that every file is linked.
+
+### What the stress test found in Forme
+
+1. **A stage that reads files outside its inputs makes incremental builds publish
+   stale pages.** The render stage reads docs sources, manifests, spec JSON, prose
+   pages and the stylesheet that Forme does not know about; `Stage.externalState`
+   is source-only, and the build id ignores them. Editing a spec and running
+   `forme build` republished the old page. Worked around here with a digest of the
+   repository state in the render stage's configuration (`repo-state.ts`), which
+   makes every repository change a full rebuild; the real fix is kernel-level. See
+   `lessons.d/a-forme-stage-that-reads-files-outside-its-inputs-makes-incremental-builds.md`.
+2. **No source stage takes an explicit file list.** `forme-source-fs` walks a root
+   by extension, so docs entries that name files all over `code/` cannot be
+   pipeline inputs; `forme-parse-markdown` is therefore called directly instead of
+   being scheduled (no per-document cache, no revision ledger). A `source-list`
+   stage (explicit paths in config, `externalState` for free) would fix this and
+   gap 1 together.
+3. **Capabilities disable stage caching entirely**, so a render stage that needs
+   `storage:read` is rebuilt on every build however small the change. Forme can
+   cache the parse stages but not the page assembly, which is where the time goes.
+4. **`emit` rewrites every file** on every build (45 of 45 mtimes change, 42 with
+   identical bytes), which means a file-system watcher or rsync cannot tell which pages
+   changed without hashing them.
+5. **Lighthouse's simulated network makes bytes the lever** (see
+   `lessons.d/lighthouse-s-simulated-network-makes-document-bytes-the-performance-lever-collap.md`):
+   the wayback page needed its zoo split out and the shared stylesheet sliced.
+   Slicing the stylesheet per page here is a hand-rolled copy of what FM06's
+   per-page CSS slicer does for StyleIR; the products site does not use StyleIR yet.

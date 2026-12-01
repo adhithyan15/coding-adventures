@@ -98,6 +98,14 @@ export const productsTargets: readonly QualityTarget[] = [
     },
   },
   ...[
+    // Two documentation pages (PF-021): CLI Builder's spec format reference
+    // (Markdown sections of a spec, a table and code) and Forme's stage, DAG and
+    // capability page (three specs on one page).  Both are about 30-43 KB; the
+    // ceiling leaves headroom for the specs to grow.  The generated "Used across
+    // the repository" page (76 KB, 353 linked spec files) is not a target: its
+    // size puts it at 0.95-0.96, which is the price of linking every file.
+    { id: "products-docs-cli-builder-spec-format", path: "products/cli-builder/docs/spec-format", total: 64 * 1024, selectors: ["nav.docs-nav[aria-label]", "nav.doc-toc[aria-label]", "main#main figure.code pre", "main#main div.table-scroll table", "nav.pager a[rel=prev]", "nav.pager a[rel=next]"], text: 6_000 },
+    { id: "products-docs-forme-stages", path: "products/forme/docs/stages-dag-capabilities", total: 64 * 1024, selectors: ["nav.docs-nav[aria-label]", "nav.doc-toc[aria-label]", "main#main figure.code pre", "main#main p.doc-source a", "nav.pager a[rel=next]"], text: 6_000 },
     // The prose pages.  The playbook and about ceilings leave about 40% headroom
     // over the built sizes (~27 KB and ~13 KB).  /factory/ and /factory/lessons/
     // carry the generated feeds, so their ceilings are looser; both cap their

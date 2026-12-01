@@ -20,7 +20,7 @@ import {
 describe("products web-quality targets", () => {
   it("hold the PF00 budgets: accessibility 1.0, performance 0.95, no script bytes", () => {
     expect(productsTargets.map(target => target.id)).toEqual([
-      "products-catalog", "products-kiln", "products-wayback", "products-wayback-gate-level", "factory", "factory-lessons", "factory-playbook", "about",
+      "products-catalog", "products-kiln", "products-wayback", "products-wayback-gate-level", "products-docs-cli-builder-spec-format", "products-docs-forme-stages", "factory", "factory-lessons", "factory-playbook", "about",
     ]);
     for (const target of productsTargets) {
       expect(target.accessibilityMinimum).toBe(1);
