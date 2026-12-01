@@ -48,6 +48,19 @@ func Pack(frame []byte) ([][SlotSize]byte, error) {
 // Unpack validates fragment order and physical commit state, checks erased tail
 // padding, assembles a detached frame, and admits the complete FTLC codec.
 func Unpack(frameBytes int64, pages []nandpageprogramcuts.PageState) ([]byte, error) {
+	frame, err := UnpackFrame(frameBytes, pages)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != nil {
+		return nil, err
+	}
+	return frame, nil
+}
+
+// UnpackFrame validates the physical fragment envelope and assembles an owned
+// byte frame. The caller selects and applies the appropriate checkpoint codec.
+func UnpackFrame(frameBytes int64, pages []nandpageprogramcuts.PageState) ([]byte, error) {
 	minimum := int64(ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize)
 	maximum := int64(ftlmetadatacheckpointrecord.MaxFrameSize)
 	if frameBytes < minimum || frameBytes > maximum {
@@ -81,9 +94,6 @@ func Unpack(frameBytes int64, pages []nandpageprogramcuts.PageState) ([]byte, er
 			end = len(frame)
 		}
 		copy(frame[start:end], page.Bytes[:end-start])
-	}
-	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != nil {
-		return nil, err
 	}
 	return frame, nil
 }

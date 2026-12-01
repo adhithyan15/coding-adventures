@@ -191,7 +191,11 @@ def _lines(text: str) -> list[str]:
 
 
 def _decimal_token_equals(token: str, value: int) -> bool:
-    """Compare a decimal token to an observed count without parsing it wholesale."""
+    r"""Compare a ``\d+`` token with a non-negative observed count or position.
+
+    Convert at most one Unicode decimal digit at a time. Parsing the whole token
+    with ``int`` is subject to Python's configurable integer-string digit limit.
+    """
     expected = str(value)
     first_nonzero = 0
     while first_nonzero < len(token) and int(token[first_nonzero]) == 0:

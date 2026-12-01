@@ -300,3 +300,46 @@ instrumented 2,048-iteration campaign over the HWEB00 public exports. Its
 contract,
 explicit limits, and evidence boundary are recorded in
 [HWEB01](../../../specs/HWEB01-historical-web-assurance.md).
+
+## HTTP/1.0 Content-Length value
+
+`parse_http10_content_length` interprets one already-extracted HWEB29 field
+value as a nonnegative byte count. It accepts only exact built-in `bytes`.
+Only outer SP and HT are removed. The remaining bytes must be one or more ASCII
+digits. Leading zeroes are allowed, and the input is not modified. The teaching
+range is zero through `2**63 - 1`, inclusive. RFC 1945 allows any nonnegative
+value, so this fixed-width ceiling is a profile limit rather than a protocol
+limit.
+
+```python
+from historical_web import (
+    parse_http10_content_length,
+    parse_http10_header_field_line,
+)
+
+# HWEB29 retains the raw field value, including the surrounding SP and HT.
+field = parse_http10_header_field_line(b"Content-Length: \t00042 \t\r\n")
+length = parse_http10_content_length(field.value)
+assert field.value == b" \t00042 \t"
+assert length == 42
+
+maximum = parse_http10_content_length(b"9223372036854775807")
+assert maximum == 2**63 - 1
+print("content length:", length)
+print("teaching maximum:", maximum)
+```
+
+Expected output:
+
+```text
+content length: 42
+teaching maximum: 9223372036854775807
+```
+
+RFC 1945 §10.4 describes Content-Length as a decimal octet count and says a
+HEAD response's value is the length that would have been sent for the
+corresponding GET. HWEB38 only parses a scalar value. It does not identify the
+field name, resolve duplicates, validate a header block, compare against a
+body, or select request/response framing. Those framing rules belong to later
+profiles. See [RFC 1945 §10.4](https://www.rfc-editor.org/rfc/rfc1945) and the
+[HWEB38 contract](../../../specs/HWEB38-http10-content-length.md).
