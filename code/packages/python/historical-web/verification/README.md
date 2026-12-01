@@ -543,13 +543,16 @@ HWEB42 decodes `&#60;`, accepts `&#65 suffix` without a semicolon, leaves
 XML01 decodes decimal and hexadecimal rocket references, and rejects the
 missing-semicolon `&#65 suffix` form.
 
-The native receipt is for commit `49ca18e023068b4fbb35554678ccc17305c01fa2`.
-The package suite passed 178 tests with 99.28% overall coverage. HWEB42 had
-41/41 statement and 20/20 branch coverage. Ruff and capability checks were
-clean.
+The corrected pinned package `BUILD` passed 179 tests with 99.28% overall
+coverage. HWEB42 had 41/41 statement and 20/20 branch coverage. Ruff and
+capability checks were clean.
 
-The shared fixture replays 16 positive, 14 `ValueError`, six type-error, and
-three metadata/XML comparison rows. Other finite checks include 512
+The shared fixture SHA-256 is
+`232fe8887218208b07242816e3de46d6c13a489a04884f5496cfce59a66d7f41`. It
+replays 16 positive, 14 `ValueError`, six non-string type-error, and three
+metadata/XML comparison rows. Native tests and the source-pinned replay call
+each of the six type-error values and retain separate bytes and string-subclass
+controls. Other finite checks include 512
 position-and-delimiter cases, 128 ASCII follower cases, and a 100,000-digit
 zero/overflow input. Two generated VER05 properties ran 512 cases each, and
 two coverage-guided fuzz campaigns each ran 2,048 iterations.
@@ -562,8 +565,12 @@ HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_html2_decimal_referen
 HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_html2_decimal_references_1995.py
 ```
 
-Proof commit `68f26eb4b5541f0ea5ad6cf9f9d579b0b9af9057` pins the parser source
-SHA above. Its public API replay passed 47 focused checks. The bounded model
+The source-pinned proof SHA-256 is
+`7d01d0b46b8c2e6a27d542c110253dcdc41755dec72629b4bf49299bc690294b`. It binds
+the parser source SHA above and the fixture SHA above. Its public API replay
+passed 53 focused checks, including every shared type-error value, a bytes
+control, a string-subclass control, and the valid `&#65;` positive vector. The
+bounded model
 passed seven byte-class queries, five delimiter queries, seven assigned-
 position queries, six numeric queries, and three one-pass output-stage
 queries. The numeric miter checks every 8-bit accumulator value against every

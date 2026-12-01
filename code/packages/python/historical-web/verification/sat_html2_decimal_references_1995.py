@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -22,6 +23,10 @@ SOURCE_RELATIVE = (
     "html2_decimal_references_1995.py"
 )
 SOURCE_SHA256 = "99387b56984242fc675d7daef9508bced3dd9404b884fa0c22d482bb4e5c3f6e"
+FIXTURE = (
+    REPO / "code/specs/fixtures/historical-web-html2-decimal-references-v1/vectors.json"
+)
+FIXTURE_SHA256 = "232fe8887218208b07242816e3de46d6c13a489a04884f5496cfce59a66d7f41"
 MAX_POSITION = 255
 FOLLOWERS = frozenset(
     ord(character)
@@ -308,6 +313,10 @@ def _pin_source_and_alias() -> None:
     digest = hashlib.sha256(current).hexdigest()
     if current != committed or digest != SOURCE_SHA256:
         raise RuntimeError(f"HWEB42 semantic source pin mismatch: {digest}")
+    fixture_bytes = FIXTURE.read_bytes()
+    fixture_digest = hashlib.sha256(fixture_bytes).hexdigest()
+    if fixture_digest != FIXTURE_SHA256:
+        raise RuntimeError(f"HWEB42 fixture pin mismatch: {fixture_digest}")
     module = importlib.import_module("historical_web.html2_decimal_references_1995")
     if historical_web.decode_html2_decimal_references_1995 is not (
         module.decode_html2_decimal_references_1995
@@ -326,6 +335,7 @@ def _value_error(label: str, source: str) -> None:
 def _api_replay() -> int:
     _pin_source_and_alias()
     decode = historical_web.decode_html2_decimal_references_1995
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     checks = 0
     assigned = (9, 10, 13, 32, 65, 126, 160, 255)
     for position in assigned:
@@ -338,6 +348,7 @@ def _api_replay() -> int:
         checks += 1
 
     valid = (
+        ("&#65;", "A"),
         ("&#65", "A"),
         ("&#65;A", "AA"),
         ("&#65&", "A&"),
@@ -381,7 +392,16 @@ def _api_replay() -> int:
     class StringSubclass(str):
         pass
 
-    for wrong_type in (None, b"&#65;", StringSubclass("&#65;")):
+    for wrong_type in fixture["type_errors"]:
+        if type(wrong_type) is str:
+            raise RuntimeError("fixture type_errors contains a valid built-in str")
+        try:
+            decode(wrong_type)  # type: ignore[arg-type]
+        except TypeError:
+            checks += 1
+        else:
+            raise RuntimeError(f"accepted fixture type-error value {wrong_type!r}")
+    for wrong_type in (b"&#65;", StringSubclass("&#65;")):
         try:
             decode(wrong_type)  # type: ignore[arg-type]
         except TypeError:

@@ -95,6 +95,7 @@ def _check_fixture() -> None:
     assert len(_FIXTURE["positive"]) == 16
     assert len(_FIXTURE["negative"]) == 14
     assert len(_FIXTURE["type_errors"]) == 6
+    assert all(type(source) is not str for source in _FIXTURE["type_errors"])
     for row in _FIXTURE["positive"]:
         assert set(row) == {"id", "source", "expected"}
         assert type(row["source"]) is str and type(row["expected"]) is str
@@ -138,6 +139,13 @@ def test_shared_vectors_pin_exact_decoded_text_and_errors() -> None:
     for row in _FIXTURE["negative"]:
         with pytest.raises(ValueError):
             decode_html2_decimal_references_1995(row["source"])
+
+
+def test_every_shared_type_error_value_is_rejected() -> None:
+    _check_fixture()
+    for source in _FIXTURE["type_errors"]:
+        with pytest.raises(TypeError):
+            decode_html2_decimal_references_1995(source)  # type: ignore[arg-type]
 
 
 class _StringSubclass(str):
