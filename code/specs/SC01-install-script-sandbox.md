@@ -45,7 +45,10 @@ quiet downgrade is a hole (D18S S-P3).
 Implicit grants, always: read+write the package dir (so its `node_modules`),
 read+write a fresh private scratch dir (also `HOME` and `TMPDIR`), read of a
 minimal system-runtime set (dyld cache, `/usr/lib`, `/System/Library`,
-`/bin`, `/usr/bin`), and exec of the command's own program. `--tool-dir` adds
+`/bin`, `/usr/bin`, `/private/etc/passwd`, `/private/etc/ssl/openssl.cnf`),
+three named mach/shm services libc start-up needs, and exec of the command's
+own program and of the system shells (`/bin/sh` is a variant selector that
+execs `/bin/bash`; running a shell gains a script nothing). `--tool-dir` adds
 read+exec of a toolchain directory. `process-fork` is allowed; `process-exec`
 is the gate that decides what may run.
 
@@ -83,9 +86,14 @@ Two sources, merged:
    itself saw, and is the fallback when the log is incomplete.
 
 Operation classes: `file-read*` -> `fs.read`; `file-write*` -> `fs.write`;
-`network-outbound` -> `net.connect`; `network-bind` -> `net.listen`;
+`network-outbound` -> `net.connect` (macOS logs the destination as
+`remote:*:PORT`: the kernel records the **port, not the host**); `network-bind` -> `net.listen`;
 `process-exec*` -> `proc.exec`; any other operation (mach, sysctl, ...) ->
-`other.<operation>`. Targets are exact paths or `host:port`.
+`other` (with the raw operation). Targets are exact paths or `remote:*:PORT`.
+
+`startup_noise`: bash's start-up probe of `/dev/tty` is denied (a script must
+not read the user's terminal) but listed separately instead of failing a
+benign script. Only the shell process qualifies.
 
 Not reliable: `fs.read` denials of `file-read-metadata` also arise from
 `$PATH` lookups and symlink resolution; they are reported (class `fs.read`,
@@ -103,13 +111,15 @@ killed at timeout.
 | 3 | sandbox unavailable: **refuses to run**, never runs unsandboxed |
 | 10 | at least one violation (even if the command exited 0) |
 | 11 | timeout; the process group is killed |
+| 12 | detection incomplete: canary never seen in the log, no violation proven; fails closed |
 
 ## Report
 
 `install_sandbox_report.v1` JSON, shaped like
 `capability_runtime_evidence.v1` (`schema`, `package`, `live`, `overall`):
-`command`, `exit`, `timeout_secs`, `env`, `allowed`, `violations[]`
-(`class`, `operation`, `target`, `process`, `count`), `detection`, `overall`.
+`command`, `exit`, `env`, `allowed`, `violations[]`
+(`class`, `operation`, `target`, `process`, `count`), `startup_noise[]`,
+`detection`, `stdout_tail`, `stderr_tail`.
 
 ## Tests (live, not skippable in CI)
 
