@@ -32,7 +32,7 @@ terms do not permit redistribution; re-fetch by ID from the official release to 
 | SimpleQA | MIT | Redistributable with notice. Kept (adj45). |
 | TruthfulQA | Apache-2.0 | Redistributable with notice. Kept (adj43, adj45). |
 | NEJM articles | Copyrighted | No article text is committed; only citations and short facts (mycin-2026). |
-| PMC case reports (PMC12750962, PMC12914605: adj50, adj51) | Per-article open-access licence | **Open item:** licence could not be verified (the PMC page is behind a bot check, which we do not bypass). Text left in place pending verification; remove if not CC-BY or similar. |
+| PMC case reports (PMC12750962, PMC12914605: adj50, adj51, adj52) | Per-article open-access licence | **Removed 2026-12-01 (owner decision):** the licence could not be verified, so the case prose and ground-truth summaries (adj51 `00-ground-truth.txt`, `01-case-prose.txt`) were deleted and verbatim excerpts in `02-ingestion.json`, `04-vignette.adj` and the adj52 ingester output were redacted. Citations, our rulebooks, code and measured results remain. To reproduce, fetch each article from PMC yourself and pass its prose to `validate_ingestion.py`. |
 
 ## Enforcement
 

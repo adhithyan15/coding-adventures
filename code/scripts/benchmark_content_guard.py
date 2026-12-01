@@ -68,6 +68,8 @@ FORBIDDEN_PATH_PATTERNS = [
         r"e2-correctability/(cells|oracle)/",
         r"e2-correctability/items_e2\.json$",
         r"adj45-judges/judge_(payload|view)_medqa\.json$",
+        # PMC case reports whose licence could not be verified (owner decision 2026-12-01).
+        r"adj51/experiment2?/0[01]-(case-prose|ground-truth)\.txt$",
     )
 ]
 
@@ -81,7 +83,13 @@ SKIP_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".ico", ".woff", ".woff2", ".zip",
     ".gz", ".bin", ".wasm", ".rlib", ".parquet", ".onnx", ".safetensors",
 }
-SELF_FILES = {"benchmark_content_guard.py", "benchmark_banned_shingles.txt"}
+# The guard, its hash list and its own tests (which build hostile fixtures
+# on purpose) are exempt from scanning themselves.
+SELF_FILES = {
+    "benchmark_content_guard.py",
+    "benchmark_banned_shingles.txt",
+    "test_benchmark_content_guard.py",
+}
 
 _WORD = re.compile(r"[a-z0-9]+")
 
