@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
 import html from "../index.html?raw";
+import profilesFixture from "../../../../specs/fixtures/os-architecture-v1/profiles.json";
 
 async function mountWorkbench() {
   vi.resetModules();
@@ -113,6 +114,48 @@ it("advances live OS and RV32I state independently from the Unix session", async
   expect(text("#cpu-count")).toBe("0");
 });
 
+it("plays both canonical HOS03 profiles to their budgeted end and treats fixture outputs as assertions", async () => {
+  await mountWorkbench();
+
+  const selector = document.querySelector<HTMLSelectElement>("#profile-kind")!;
+  for (const fixtureCase of profilesFixture.cases) {
+    selector.value = fixtureCase.profile === "synthetic-protected-message-scheduler-v1" ? "scheduler" : "batch";
+    selector.dispatchEvent(new Event("change"));
+    click("#profile-load-fixture");
+
+    expect(text("#profile-tick")).toBe("0");
+    expect(text("#profile-pending")).toBe(String(fixtureCase.stimuli.length));
+    click("#profile-step");
+    expect(text("#profile-tick")).toBe("1");
+    expect(text("#profile-pending")).toBe(String(fixtureCase.stimuli.length - 1));
+
+    click("#profile-run");
+    expect(text("#profile-tick")).toBe(String(fixtureCase.expectedTick));
+    expect(JSON.parse(text("#profile-state")!)).toEqual(fixtureCase.expectedState);
+    const actualEvents = Array.from(document.querySelectorAll<HTMLElement>("#profile-events li"), item => JSON.parse(item.dataset.event!));
+    expect(actualEvents).toEqual(fixtureCase.expectedEffects);
+    expect(document.querySelector<HTMLButtonElement>("#profile-step")!.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>("#profile-run")!.disabled).toBe(true);
+
+    selector.value = selector.value === "batch" ? "scheduler" : "batch";
+    selector.dispatchEvent(new Event("change"));
+    expect(text("#profile-tick")).toBe("0");
+    expect(text("#profile-pending")).toBe("0");
+    expect(document.querySelector<HTMLButtonElement>("#profile-step")!.disabled).toBe(false);
+    click("#profile-step");
+    expect(text("#profile-tick")).toBe("1");
+
+    click("#profile-reset");
+    expect(text("#profile-tick")).toBe("0");
+    expect(text("#profile-pending")).toBe("0");
+    expect(document.querySelector<HTMLButtonElement>("#profile-step")!.disabled).toBe(false);
+    click("#profile-step");
+    expect(text("#profile-tick")).toBe("1");
+    expect(text("#cpu-count")).toBe("0");
+    expect(text("#trace")).toBe("");
+  }
+});
+
 it("runs the optional staged Core from live cycle snapshots without coupling the existing modes", async () => {
   await mountWorkbench();
 
@@ -182,4 +225,64 @@ it("runs the optional staged Core from live cycle snapshots without coupling the
   expect(text("#core-cycle")).toBe(String(completedCycles));
   expect(text("#core-retirements")).toBe(completedRetirements);
   expect(text("#cpu-count")).toBe("1");
+});
+
+
+it("runs both D07 register-only topologies from live Core snapshots", async () => {
+  await mountWorkbench();
+
+  const mode = document.querySelector<HTMLSelectElement>("#cpu-execution-mode")!;
+  mode.value = "staged-core";
+  mode.dispatchEvent(new Event("change"));
+  const layout = document.querySelector<HTMLSelectElement>("#core-layout")!;
+  const cases = [
+    {
+      layout: "d07-four-stage",
+      cycles: 6,
+      retirementCycles: [4, 5, 6],
+      stages: ["IF", "ID", "EX", "WB"],
+      absent: "MEM",
+    },
+    {
+      layout: "d07-five-stage",
+      cycles: 7,
+      retirementCycles: [5, 6, 7],
+      stages: ["IF", "ID", "EX", "MEM", "WB"],
+      absent: "IFBUF",
+    },
+  ];
+
+  for (const testCase of cases) {
+    layout.value = testCase.layout;
+    layout.dispatchEvent(new Event("change"));
+    expect(text("#core-cycle")).toBe("0");
+    expect(text("#core-description")).toContain("D07 register-only program");
+
+    click("#core-step");
+    expect(text("#core-cycle")).toBe("1");
+    expect(text("#core-stages")).toContain("0x0000");
+    for (const stage of testCase.stages) expect(text("#core-stages")).toContain(stage);
+    expect(text("#core-stages")).not.toContain(testCase.absent);
+
+    click("#core-run");
+    expect(text("#core-status")).toBe("Halted");
+    expect(text("#core-cycle")).toBe(String(testCase.cycles));
+    expect(text("#core-stall-count")).toBe("0");
+    expect(text("#core-flush-count")).toBe("0");
+    const retirements = text("#core-retirements")!;
+    expect(retirements).toContain(`Cycle ${testCase.retirementCycles[0]} · 0x0000`);
+    expect(retirements).toContain(`Cycle ${testCase.retirementCycles[1]} · 0x0004`);
+    expect(retirements).toContain(`Cycle ${testCase.retirementCycles[2]} · 0x0008`);
+    expect(text("#core-registers")).toContain("x0 · 00000000");
+    expect(text("#core-registers")).toContain("x1 · 00000007");
+    expect(text("#core-registers")).toContain("x2 · 0000000b");
+    expect(text("#core-memory")).toContain("No data-memory marker");
+
+    click("#core-reset");
+    expect(text("#core-cycle")).toBe("0");
+    expect(text("#core-status")).toBe("Ready");
+    click("#core-run");
+    expect(text("#core-cycle")).toBe(String(testCase.cycles));
+    expect(text("#core-retirements")).toBe(retirements);
+  }
 });
