@@ -1,19 +1,13 @@
-use lean_kernel::pif::{read, GateInputs};
 use lean_kernel::{
     Binder, BinderInfo, ConstructorDecl, Declaration, Environment, Expr, InductiveDecl,
     InductiveTypeDecl, KernelError, Level, Name, ReducibilityHints,
 };
 
-const PRELUDE: &[u8] = include_bytes!("../../../../specs/data/pif/prelude.pif");
+mod common;
+use common::std_env;
 
 fn n(s: &str) -> Name {
     Name::from_dotted(s)
-}
-
-fn prelude() -> Environment {
-    read(Environment::new(), PRELUDE, &GateInputs::default())
-        .expect("the checked-in PIF prelude")
-        .env
 }
 
 fn repeat(st: &mut lean_kernel::ExprStore, head: Expr, base: Expr, count: usize) -> Expr {
@@ -118,8 +112,8 @@ fn add_indexed_unary_inductive(env: &mut Environment) {
 }
 
 #[test]
-fn pif_prelude_nat_succ_chain_infers_with_default_limits() {
-    let mut env = prelude();
+fn kernel_local_nat_succ_chain_infers_with_default_limits() {
+    let mut env = std_env();
     let nat = env.store.constant(&n("Nat"), &[]);
     let zero = env.store.constant(&n("Nat.zero"), &[]);
     let succ = env.store.constant(&n("Nat.succ"), &[]);
@@ -129,7 +123,7 @@ fn pif_prelude_nat_succ_chain_infers_with_default_limits() {
 
 #[test]
 fn generic_unary_constructor_chain_infers_without_a_name_special_case() {
-    let mut env = prelude();
+    let mut env = std_env();
     add_generic_unary_inductive(&mut env);
     let carrier = env.store.constant(&n("Chain"), &[]);
     let zero = env.store.constant(&n("Chain.zero"), &[]);
@@ -140,7 +134,7 @@ fn generic_unary_constructor_chain_infers_without_a_name_special_case() {
 
 #[test]
 fn cached_prefixes_are_incremental_and_nonmatching_application_bases_are_inferred() {
-    let mut env = prelude();
+    let mut env = std_env();
     add_generic_unary_inductive(&mut env);
     add_chain_identity(&mut env);
     let carrier = env.store.constant(&n("Chain"), &[]);
@@ -180,7 +174,7 @@ fn cached_prefixes_are_incremental_and_nonmatching_application_bases_are_inferre
 
 #[test]
 fn scheduled_chain_checks_each_argument_and_rejects_bad_levels() {
-    let mut env = prelude();
+    let mut env = std_env();
     let before = env.len();
     let bool_false = env.store.constant(&n("Bool.false"), &[]);
     let succ = env.store.constant(&n("Nat.succ"), &[]);
@@ -211,7 +205,7 @@ fn scheduled_chain_checks_each_argument_and_rejects_bad_levels() {
 
 #[test]
 fn indexed_constructor_chain_checks_dependent_result_at_each_layer() {
-    let mut env = prelude();
+    let mut env = std_env();
     add_indexed_unary_inductive(&mut env);
     let nat = env.store.constant(&n("Nat"), &[]);
     let zero = env.store.constant(&n("Nat.zero"), &[]);
@@ -238,7 +232,7 @@ fn indexed_constructor_chain_checks_dependent_result_at_each_layer() {
 
 #[test]
 fn scheduled_chain_still_obeys_structural_and_work_limits() {
-    let mut env = prelude();
+    let mut env = std_env();
     let zero = env.store.constant(&n("Nat.zero"), &[]);
     let succ = env.store.constant(&n("Nat.succ"), &[]);
     let term = repeat(&mut env.store, succ, zero, 20);
