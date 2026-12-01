@@ -1,0 +1,20 @@
+name: coding_adventures_lisp_compiler
+version: 0.1.0
+description: Lisp S-expression to bytecode compiler. Dart lane of lisp-compiler.
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/lisp-compiler
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_lisp_parser:
+    path: ../lisp-parser
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
