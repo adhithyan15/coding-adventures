@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `tests/control_flow.rs` (`&` and `if`/else over all 256 u4 pairs per operator, `for` including empty/reversed ranges, nested loops, early return, JCN page-range error) and AND_IMM mask tests; `tests/failclosed.rs` now covers the still-unimplemented constructs.
+
 - Added `tests/expressions.rs`: comparisons over all 256 u4 pairs, `-`, chained `+`, nested parentheses and `2 +% 3 == 5`, compiled from Nib and run on the 4004 simulator.
 
 - Added `tests/wrapping_add.rs`: Nib `+%` source compiled and run on the 4004 simulator (it did not compile at all before: `AND_IMM` was rejected).

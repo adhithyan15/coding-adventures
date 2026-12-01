@@ -26,11 +26,12 @@ pub fn release_config() -> BuildConfig {
 
 /// A Nib construct this (minimal) compiler cannot compile correctly.
 ///
-/// This compiler handles straight-line code over `u4`, `u8` and `bcd`: `let`, assignment, `return`,
-/// calls, literals, names and `+` / `+%`.  It used to *skip* everything else
-/// (`if`, `for`, `&`, comparisons, `-`, ...) and carry on, so a program using
-/// them compiled to code that quietly did something else.  Anything it does
-/// not handle is now reported here instead.
+/// This compiler handles `let`, assignment, `return`, `if` / `else`, `for`,
+/// calls, literals, names and the operators `+ +% - == != < <= > >= & &&` over
+/// `u4`, `u8` and `bcd`.  It used to *skip* whatever it did not understand and
+/// carry on, so a program using it compiled to code that quietly did something
+/// else.  Anything it does not handle (`while`, `|`, `^`, `!`, `~`, `+?`, `*`,
+/// shifts, static / const reads) is reported here instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompileError {
     pub message: String,
@@ -54,6 +55,7 @@ pub fn try_compile_nib(ast: TypedAst, _config: BuildConfig) -> Result<CompileRes
         return_ty: NibType::U4,
         temp_base: REG_VAR_BASE,
         temp_top: REG_VAR_BASE,
+        label_count: 0,
         error: None,
     };
     compiler.compile_program(&ast.root);
@@ -101,6 +103,8 @@ struct Compiler {
     /// statement (just above the variables), and the next one to hand out.
     temp_base: usize,
     temp_top: usize,
+    /// Numbers the labels of `if` / `for`, unique across the whole program.
+    label_count: usize,
     /// First unsupported construct seen; compilation continues only so that
     /// the walk finishes, and the result is discarded.
     error: Option<CompileError>,
@@ -221,6 +225,9 @@ impl Compiler {
                     let ty = self.return_ty.clone();
                     self.emit_expr_into(expr, REG_RETURN, locals, &ty);
                 }
+                // A `return` leaves the function here, even from inside an
+                // `if` or `for`.
+                self.emit(IrOp::Ret, vec![]);
                 next_register
             }
             "expr_stmt" => {
@@ -229,15 +236,187 @@ impl Compiler {
                 }
                 next_register
             }
-            // Fail closed: `if`, `for` and anything else this compiler does not
+            "if_stmt" => self.compile_if(stmt, locals, next_register),
+            "for_stmt" => self.compile_for(stmt, locals, next_register),
+            // Fail closed: `while` and anything else this compiler does not
             // implement must not be skipped.
             other => {
                 self.unsupported(format!(
-                    "unsupported statement `{other}` (the Rust Nib compiler only handles let, assignment, return and expression statements)"
+                    "unsupported statement `{other}` (the Rust Nib compiler handles let, assignment, return, if, for and expression statements)"
                 ));
                 next_register
             }
         }
+    }
+
+    /// Compile a nested block in its own scope.
+    ///
+    /// Variables declared inside are dropped on exit and their registers are
+    /// free again, so two sibling blocks (or a loop and what follows it) share
+    /// registers instead of exhausting the 4004's thirteen.
+    fn compile_scoped_block(
+        &mut self,
+        block: &GrammarASTNode,
+        locals: &Locals,
+        next_register: usize,
+    ) {
+        let mut inner = locals.clone();
+        self.compile_block(block, &mut inner, next_register);
+    }
+
+    /// `if cond { then } [else { otherwise }]`
+    ///
+    /// ```text
+    ///       <cond> -> c
+    ///       BRANCH_Z c, if_K_else      ; condition false: skip the then-block
+    ///       <then>
+    ///       JUMP     if_K_end          ; (only when there is an else-block)
+    ///   if_K_else:
+    ///       <otherwise>
+    ///   if_K_end:
+    /// ```
+    fn compile_if(
+        &mut self,
+        stmt: &GrammarASTNode,
+        locals: &mut Locals,
+        next_register: usize,
+    ) -> usize {
+        let blocks: Vec<&GrammarASTNode> = child_nodes(stmt)
+            .into_iter()
+            .filter(|child| child.rule_name == "block")
+            .collect();
+        let Some(cond) = expression_children(stmt).first().copied() else {
+            self.unsupported("`if` without a condition".to_string());
+            return next_register;
+        };
+        let Some(then_block) = blocks.first() else {
+            self.unsupported("`if` without a block".to_string());
+            return next_register;
+        };
+
+        let id = self.label_count;
+        self.label_count += 1;
+        let else_label = format!("if_{id}_else");
+        let end_label = format!("if_{id}_end");
+
+        let cond_register = self.eval(cond, locals, &NibType::Bool);
+        let skip_then = if blocks.len() > 1 {
+            &else_label
+        } else {
+            &end_label
+        };
+        self.emit(
+            IrOp::BranchZ,
+            vec![
+                IrOperand::Register(cond_register),
+                IrOperand::Label(skip_then.clone()),
+            ],
+        );
+        self.compile_scoped_block(then_block, locals, next_register);
+        if let Some(else_block) = blocks.get(1) {
+            self.emit(IrOp::Jump, vec![IrOperand::Label(end_label.clone())]);
+            self.emit_label(&else_label);
+            self.compile_scoped_block(else_block, locals, next_register);
+        }
+        self.emit_label(&end_label);
+        next_register
+    }
+
+    /// `for i: T in lo..hi { body }`, with `i` taking `lo, lo+1, ..., hi-1`.
+    ///
+    /// ```text
+    ///       <lo> -> vI                 ; loop variable
+    ///       <hi> -> vE                 ; end bound, evaluated ONCE
+    ///   loop_K_start:
+    ///       CMP_LT   t, vI, vE
+    ///       BRANCH_Z t, loop_K_end     ; i >= hi: done (also if lo >= hi)
+    ///       <body>
+    ///       ADD_IMM  vI, vI, 1
+    ///       JUMP     loop_K_start
+    ///   loop_K_end:
+    /// ```
+    ///
+    /// The test is a 0/1 from `CMP_LT`; it was once a value that was never 0,
+    /// so the loop never ended.
+    fn compile_for(
+        &mut self,
+        stmt: &GrammarASTNode,
+        locals: &mut Locals,
+        next_register: usize,
+    ) -> usize {
+        let (Some(name), Some(block)) = (
+            first_direct_name(stmt),
+            child_nodes(stmt)
+                .into_iter()
+                .find(|child| child.rule_name == "block"),
+        ) else {
+            self.unsupported("malformed `for` statement".to_string());
+            return next_register;
+        };
+        let bounds = expression_children(stmt);
+        let [lo, hi] = bounds.as_slice() else {
+            self.unsupported("`for` needs a start and an end bound".to_string());
+            return next_register;
+        };
+        let ty = declared_type(stmt).unwrap_or(NibType::U4);
+        // A literal end bound that does not fit the loop variable would make the
+        // variable wrap before reaching it.
+        if let Some(end) = literal_value(hi) {
+            if end > wrap_mask(&ty) {
+                self.unsupported(format!("`for` bound {end} does not fit the loop type"));
+            }
+        }
+
+        let loop_reg = next_register;
+        let end_reg = next_register + 1;
+        let body_base = next_register + 2;
+        if end_reg > REG_MAX {
+            self.unsupported("out of registers: no room for a `for` loop".to_string());
+        }
+        // Temporaries stay above the two loop registers.
+        self.temp_base = body_base;
+        self.temp_top = body_base;
+        self.emit_expr_into(lo, loop_reg, locals, &ty);
+        self.emit_expr_into(hi, end_reg, locals, &ty);
+
+        let id = self.label_count;
+        self.label_count += 1;
+        let start_label = format!("loop_{id}_start");
+        let end_label = format!("loop_{id}_end");
+
+        self.emit_label(&start_label);
+        self.temp_top = body_base;
+        let flag = self.alloc_temp();
+        self.emit_regs(IrOp::CmpLt, flag, loop_reg, end_reg);
+        self.emit(
+            IrOp::BranchZ,
+            vec![
+                IrOperand::Register(flag),
+                IrOperand::Label(end_label.clone()),
+            ],
+        );
+
+        let mut inner = locals.clone();
+        inner.insert(
+            name,
+            Local {
+                register: loop_reg,
+                ty,
+            },
+        );
+        self.compile_block(block, &mut inner, body_base);
+
+        self.emit(
+            IrOp::AddImm,
+            vec![
+                IrOperand::Register(loop_reg),
+                IrOperand::Register(loop_reg),
+                IrOperand::Immediate(1),
+            ],
+        );
+        self.emit(IrOp::Jump, vec![IrOperand::Label(start_label)]);
+        self.emit_label(&end_label);
+        next_register
     }
 
     fn compile_let(
@@ -329,8 +508,10 @@ impl Compiler {
         }
 
         // A binary operator node: operands interleaved with operator tokens.
-        if matches!(node.rule_name.as_str(), "add_expr" | "cmp_expr" | "eq_expr")
-            && children.len() >= 2
+        if matches!(
+            node.rule_name.as_str(),
+            "add_expr" | "cmp_expr" | "eq_expr" | "bitwise_expr" | "and_expr"
+        ) && children.len() >= 2
             && !tokens.is_empty()
         {
             self.emit_binary(node, &children, &tokens, dest, locals, ty);
@@ -397,7 +578,7 @@ impl Compiler {
         ));
     }
 
-    /// `a op b op c ...` for `+ +% -` (add_expr) and the comparisons.
+    /// `a op b op c ...` for `+ +% -` (add_expr), the comparisons, `&` and `&&`.
     ///
     /// Operators associate to the left, so the chain is folded one operator at
     /// a time into an accumulator; only the final step writes `dest`.
@@ -462,6 +643,13 @@ impl Compiler {
                 "-" => {
                     let rhs = self.eval(rhs_node, locals, operand_ctx);
                     self.emit_regs(IrOp::Sub, target, acc, rhs);
+                }
+                // Bitwise AND on a nibble, and `&&` on the 0/1 booleans the
+                // comparisons produce.  (Not short-circuiting: both sides are
+                // pure expressions.)
+                "&" | "&&" => {
+                    let rhs = self.eval(rhs_node, locals, operand_ctx);
+                    self.emit_regs(IrOp::And, target, acc, rhs);
                 }
                 "==" | "!=" | "<" | ">" | "<=" | ">=" => {
                     let rhs = self.eval(rhs_node, locals, operand_ctx);
@@ -826,23 +1014,50 @@ mod tests {
     }
 
     #[test]
-    fn if_statements_are_an_error_not_dropped() {
-        let error = compile("fn main() { let x: u4 = 1; if x == 1 { x = 2; } }").unwrap_err();
-        assert!(error.message.contains("if_stmt"), "{error}");
-    }
-
-    #[test]
-    fn for_loops_are_an_error_not_dropped() {
+    fn while_loops_are_an_error_not_dropped() {
         let error =
-            compile("fn main() { let n: u4 = 0; for i: u4 in 0..3 { n = n +% 1; } }").unwrap_err();
-        assert!(error.message.contains("for_stmt"), "{error}");
+            compile("fn main() { let x: u4 = 1; while x < 3 { x = x +% 1; } }").unwrap_err();
+        assert!(error.message.contains("while_stmt"), "{error}");
+    }
+
+    fn ops(source: &str) -> Vec<IrOp> {
+        compile(source)
+            .unwrap()
+            .program
+            .instructions
+            .iter()
+            .map(|instruction| instruction.opcode)
+            .collect()
     }
 
     #[test]
-    fn bitwise_and_is_an_error_not_dropped() {
-        let error = compile("fn main() { let a: u4 = 12; let b: u4 = 10; let r: u4 = a & b; }")
-            .unwrap_err();
-        assert!(error.message.contains('&'), "{error}");
+    fn if_lowers_to_a_branch_over_the_then_block() {
+        let plain = ops("fn main() { let x: u4 = 1; if x == 1 { x = 2; } }");
+        assert!(plain.contains(&IrOp::CmpEq) && plain.contains(&IrOp::BranchZ));
+        assert!(!plain.contains(&IrOp::Jump), "no else: no jump over it");
+        let with_else = ops("fn main() { let x: u4 = 1; if x == 1 { x = 2; } else { x = 3; } }");
+        assert!(with_else.contains(&IrOp::Jump));
+    }
+
+    #[test]
+    fn for_lowers_to_a_counted_loop_with_a_zero_one_test() {
+        let looped = ops("fn main() { let n: u4 = 0; for i: u4 in 0..3 { n = n +% 1; } }");
+        let at = |op| looped.iter().position(|o| *o == op).unwrap();
+        assert!(at(IrOp::CmpLt) < at(IrOp::BranchZ));
+        assert!(looped.contains(&IrOp::Jump), "loops back");
+    }
+
+    #[test]
+    fn a_for_bound_that_does_not_fit_the_loop_type_is_an_error() {
+        let error = compile("fn main() { for i: u4 in 0..16 { } }").unwrap_err();
+        assert!(error.message.contains("does not fit"), "{error}");
+        assert!(compile("fn main() { for i: u8 in 0..16 { } }").is_ok());
+    }
+
+    #[test]
+    fn bitwise_and_lowers_to_and() {
+        let anded = ops("fn main() { let a: u4 = 12; let b: u4 = 10; let r: u4 = a & b; }");
+        assert!(anded.contains(&IrOp::And));
     }
 
     #[test]
@@ -855,6 +1070,7 @@ mod tests {
             "fn main() { let a: u4 = 1; let r: u4 = a +? 1; }",
             "fn main() { let a: u4 = 1; let r: u4 = a * 2; }",
             "fn main() { let a: u4 = 1; let r: u4 = a | 2; }",
+            "fn main() { let a: u4 = 1; let r: u4 = a ^ 2; }",
             "fn main() { let a: u4 = 1; let r: u4 = a << 1; }",
             "fn main() { let a: bool = true; let b: bool = false; let r: bool = a || b; }",
         ] {
@@ -906,7 +1122,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "unsupported statement")]
     fn compile_nib_panics_instead_of_dropping() {
-        let typed = check_source("fn main() { let x: u4 = 1; if x == 1 { x = 2; } }");
+        let typed = check_source("fn main() { let x: u4 = 1; while x < 3 { x = x +% 1; } }");
         let _ = compile_nib(typed.typed_ast, release_config());
     }
 

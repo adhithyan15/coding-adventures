@@ -19,6 +19,10 @@
   `<`, never `TCS`; `CMA; IAC; TCC` for `==`).
 - A virtual register above v12 is a compile error (R13-R15 are scratch).
 
+- Lower `AND` (and `AND_IMM` with any mask) to a branch-free bit-serial
+  RAL/TCC/ADD sequence: the 4004 has no `AND` instruction. Lower `BRANCH_Z` /
+  `BRANCH_NZ` to `LD; JCN`. They used to be validated and then emitted as comments.
+
 ## [0.2.0] — 2026-04-29
 
 ### Added

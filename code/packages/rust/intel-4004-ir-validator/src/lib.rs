@@ -26,6 +26,7 @@ impl IrValidator {
                 | IrOp::Add
                 | IrOp::AndImm
                 | IrOp::Sub
+                | IrOp::And
                 | IrOp::CmpEq
                 | IrOp::CmpNe
                 | IrOp::CmpLt

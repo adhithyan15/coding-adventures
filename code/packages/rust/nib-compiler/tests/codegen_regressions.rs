@@ -94,3 +94,26 @@ fn add_imm_ignores_carry_left_by_an_earlier_overflow() {
     ]);
     assert_eq!(regs[6], 5);
 }
+
+#[test]
+fn and_imm_with_any_mask_is_a_real_bitwise_and() {
+    // All 256 (value, mask) pairs.  The expected value is `value & mask`.
+    for value in 0..16i64 {
+        for mask in 0..16i64 {
+            let regs = run(vec![
+                load(2, value, 0),
+                instruction(
+                    IrOp::AndImm,
+                    vec![
+                        IrOperand::Register(3),
+                        IrOperand::Register(2),
+                        IrOperand::Immediate(mask),
+                    ],
+                    1,
+                ),
+            ]);
+            assert_eq!(regs[3] as i64, value & mask, "{value} & {mask}");
+            assert_eq!(regs[2] as i64, value, "source must survive");
+        }
+    }
+}
