@@ -174,6 +174,8 @@ var (
 	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
 	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
 	virtualIOPythonReplayPath       = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
+	openFileDescriptionFixturePath      = "code/specs/fixtures/open-file-description-v1/descriptors.json"
+	openFileDescriptionPythonReplayPath = "code/specs/fixtures/open-file-description-v1/test-adapters/python/replay.py"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
@@ -785,6 +787,8 @@ var historicalWebGoInputPaths = []string{
 	historicalWebHTML2DocumentShellPath,
 }
 
+var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
+
 var repositoryInputConsumers = []repositoryInputConsumer{
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -912,6 +916,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the canonical virtual-I/O histories and Python external replay adapter",
 		matches:  isPythonVirtualIOFixtureInput,
 		paths:    []string{virtualIOFixturePath, virtualIOPythonReplayPath},
+	},
+	// HOS04b: the native Python OFD package replays canonical descriptors
+	// through its fixture-side adapter.
+	{
+		name:     "python/open-file-description",
+		language: "python",
+		inputs:   "the canonical open-file-description histories and Python replay adapter",
+		matches:  isPythonOpenFileDescriptionFixtureInput,
+		paths:    openFileDescriptionPythonPaths,
 	},
 	// HOS04a: the native Python process-table package replays the canonical
 	// process records through its fixture-side adapter.
@@ -2656,6 +2669,10 @@ func isPythonVirtualIOFixtureInput(changed string) bool {
 	return changed == virtualIOFixturePath || changed == virtualIOPythonReplayPath
 }
 
+func isPythonOpenFileDescriptionFixtureInput(changed string) bool {
+	return changed == openFileDescriptionFixturePath || changed == openFileDescriptionPythonReplayPath
+}
+
 func isPythonProcessTableFixtureInput(changed string) bool {
 	return changed == processTableFixturePath || changed == processTablePythonReplayPath
 }
@@ -2769,6 +2786,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "python/virtual-io-profiles" {
 		return []string{virtualIOFixturePath, virtualIOPythonReplayPath}
+	}
+	if packageName == "python/open-file-description" {
+		return append([]string(nil), openFileDescriptionPythonPaths...)
 	}
 	if packageName == "python/process-table" {
 		return []string{processTableFixturePath, processTablePythonReplayPath}
