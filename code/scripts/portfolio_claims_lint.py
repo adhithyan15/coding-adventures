@@ -31,6 +31,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -158,7 +159,7 @@ def lint_product(
     name: str,
     product: object,
     files: set[str],
-    stats_keys: set[str],
+    stats_keys: set[str] | Callable[[], set[str]],
     dirs: set[str] | None = None,
 ) -> list[Finding]:
     """Lint one parsed product.  ``name`` is only used to label findings."""
@@ -284,9 +285,17 @@ def lint_product(
         bad("PC-02", "timeline must be a list of {pr: positive int, date: YYYY-MM-DD, note}")
 
     # --- {{stat:key}} tokens ----------------------------------------------
-    for text in _strings(product):
-        for key in STAT_RE.findall(text):
-            if key not in stats_keys:
+    tokens = [k for text in _strings(product) for k in STAT_RE.findall(text)]
+    if tokens:
+        # The stats file is loaded only now, when a token needs it, so a product
+        # with no tokens never depends on portfolio-stats.json existing.
+        try:
+            known = stats_keys() if callable(stats_keys) else stats_keys
+        except (OSError, ValueError) as exc:
+            bad("PC-11", f"{{{{stat:...}}}} tokens need portfolio-stats.json but it cannot be loaded: {exc}")
+            known = None
+        for key in tokens:
+            if known is not None and key not in known:
                 bad("PC-08", f"{{{{stat:{key}}}}} is not a key of portfolio-stats.json")
     return out
 
@@ -300,7 +309,7 @@ def _check_path(label: str, path: str, files: set[str], dirs: set[str], bad) -> 
 
 
 def lint_file(
-    path: Path, files: set[str], stats_keys: set[str], dirs: set[str] | None = None
+    path: Path, files: set[str], stats_keys: set[str] | Callable[[], set[str]], dirs: set[str] | None = None
 ) -> list[Finding]:
     """Read, parse and lint one ``.product`` file."""
     name = str(path)
@@ -338,12 +347,14 @@ def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
     if not targets:  # nothing to check: do not demand a stats file yet
         print("portfolio_claims_lint: ok (no product files)")
         return 0
-    try:
-        stats_path = Path(args.stats) if args.stats else repo / STATS_REL
-        keys = load_stats_keys(stats_path)
-    except (OSError, ValueError) as exc:
-        print(f"portfolio_claims_lint: {exc}", file=sys.stderr)
-        return 2
+    stats_path = Path(args.stats) if args.stats else repo / STATS_REL
+    cache: list[set[str]] = []
+
+    def keys() -> set[str]:
+        if not cache:
+            cache.append(load_stats_keys(stats_path))
+        return cache[0]
+
     dirs = directories_of(files)
     findings = [f for t in targets for f in lint_file(t, files, keys, dirs)]
     for f in findings:

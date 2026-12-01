@@ -235,10 +235,30 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("PC-06", err)
 
-    def test_missing_stats_is_usage_error(self):
+    def test_token_with_missing_stats_fails_closed(self):
         code, _, err = self.run_main(["--stats", str(self.repo / "nope.json")])
-        self.assertEqual(code, 2)
-        self.assertIn("portfolio_claims_lint", err)
+        self.assertEqual(code, 1)
+        self.assertIn("PC-11", err)
+
+    def test_token_with_invalid_stats_json_fails_closed(self):
+        bad = self.repo / "bad.json"
+        bad.write_text("{ nope")
+        code, _, err = self.run_main(["--stats", str(bad)])
+        self.assertEqual((code, "PC-11" in err), (1, True))
+
+    def test_no_tokens_and_no_stats_file_passes(self):
+        product = json.loads((FIXTURES / "valid.product").read_text())
+        product["pitch"] = "No tokens here."
+        path = self.repo / "code/sites/valid.product"
+        path.write_text(json.dumps(product))
+        (self.repo / pcl.STATS_REL).unlink()
+        code, out, _ = self.run_main([str(path)])
+        self.assertEqual((code, "ok (1 product" in out), (0, True))
+
+    def test_stats_loaded_once_for_many_products(self):
+        with mock.patch.object(pcl, "load_stats_keys", return_value=STATS) as load:
+            self.run_main([str(self.repo / "code/sites/valid.product")] * 2)
+        self.assertEqual(load.call_count, 1)
 
     def test_not_a_git_repo_is_usage_error(self):
         with tempfile.TemporaryDirectory() as d, mock.patch("sys.stderr", new=StringIO()):

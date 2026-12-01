@@ -63,7 +63,7 @@ These mirror PF00 section 2.1 and 2.2. Changing a set is a spec change: edit PF0
 
 ## 4. Lint rules
 
-`portfolio_claims_lint.py` reports each finding as `file: [rule] message` and exits 1 if there is any (2 on a usage error such as a missing stats file).
+`portfolio_claims_lint.py` reports each finding as `file: [rule] message` and exits 1 if there is any (2 on a usage error such as git being unavailable).
 
 | Rule | Refuses |
 |---|---|
@@ -78,6 +78,7 @@ These mirror PF00 section 2.1 and 2.2. Changing a set is a spec change: edit PF0
 | PC-08 | A `{{stat:key}}` token whose dotted key is not a scalar in `code/sites/data/portfolio-stats.json`. |
 | PC-09 | An absolute, traversing or backslash path. |
 | PC-10 | A path absent from the repository at HEAD. |
+| PC-11 | A `{{stat:key}}` token when `portfolio-stats.json` is missing or invalid. The file is read only when some product has a token, so token-free products never depend on it. |
 
 Not yet enforced (PF00 section 5.4 lists them; each needs data that does not exist yet): `Kernel-checked` requiring the claim chain to be on `main` (PC-07 checks only the extension), `Live` requiring a preserved or deployed URL, and README or landing-page numbers equalling the stats file.
 
