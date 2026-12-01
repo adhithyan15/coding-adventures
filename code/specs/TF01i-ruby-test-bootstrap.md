@@ -36,9 +36,9 @@ MUST remain **100% backward compatible**.
 
 ## 2. Package Architecture
 
-Package root: `code/packages/ruby/test_bootstrap`  
-Gem name: `coding_adventures_test_bootstrap`  
-Entry point: `require "coding_adventures_test_bootstrap"`  
+Package root: `code/packages/ruby/test_bootstrap`<br>
+Gem name: `coding_adventures_test_bootstrap`<br>
+Entry point: `require "coding_adventures_test_bootstrap"`<br>
 Namespace: `CodingAdventures::TestBootstrap`
 
 ```text
