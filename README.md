@@ -5,6 +5,12 @@ independently validated building blocks, from logic gates to compilers, build
 systems and browsers, across 18 host languages. It is learning-first at the
 root: every layer is meant to be inspectable, testable and teachable.
 
+It is a place to experiment with ideas, small and big, and a bit of a wayback
+machine: it brings old technology back to life to understand and appreciate the
+ingenuity of the people who built it and the constraints they worked within. It
+covers everything from silicon to distributed systems, and every piece is a
+reusable package, so you can pick up just the part you need.
+
 [**Products**](https://adhithyan15.github.io/coding-adventures/products/) ·
 [**How it's built**](https://adhithyan15.github.io/coding-adventures/factory/) ·
 [**Blog**](https://adhithyan15.github.io/coding-adventures/blog/) ·
@@ -80,6 +86,19 @@ not an endpoint; nothing here is published to a package registry; the 18 host
 languages are tested ports and mirrors, not 18 independently proved
 implementations. See the [language-platform execution matrix](./code/specs/LANG-PLATFORM-MATRIX.md)
 for which routes work today.
+
+## Wayback machine
+
+Old machines and software rebuilt from their specifications, to see how they
+worked and what their builders had to work around. A few to try:
+
+- **Early computers in the browser:** [ENIAC](https://adhithyan15.github.io/coding-adventures/eniac/), the [Busicom 141-PF calculator on the Intel 4004](https://adhithyan15.github.io/coding-adventures/busicom/), and the [ARM1](https://adhithyan15.github.io/coding-adventures/arm1-web/).
+- **A gate-level CPU zoo:** simulators built from logic gates, from EDSAC and the IBM 704 through the CDC 6600, 6502 and 8086 to modern Arm cores (`code/packages/rust/*-gatelevel`).
+- **Historical software:** VisiCalc, the Macsyma computer-algebra system, a Unix history simulator, and MYCIN rebuilt on a modern rule engine.
+- **Historical languages:** ALGOL 60, COBOL-60, FLOW-MATIC, Dartmouth BASIC and McCarthy's 1960 Lisp, each compiled onto the shared language platform.
+- **The early web:** CERN-era HTTP/0.9 and HTML 1992 profiles, and Venture, a browser engine climbing from the Mosaic era one conformant step at a time.
+
+The [Wayback machine collection](https://adhithyan15.github.io/coding-adventures/products/wayback/) lists every reconstruction with its status.
 
 ## The big picture
 
