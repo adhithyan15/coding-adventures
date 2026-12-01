@@ -216,9 +216,7 @@ its Pages workflow builds on pull requests and publishes after merge to `main`.
 
 ## License
 
-License: to be decided — see repository settings.
-
-## Copyright
-
-Everything in this repository is copyrighted to Adhithya Rajasekaran.
-Individual packages may be licensed separately.
+Code is [MIT](LICENSE). Books, lessons, blog posts and site prose are
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Third-party
+data keeps its upstream licence. [LICENSING.md](LICENSING.md) says which
+licence covers what. Copyright © 2026 Adhithya Rajasekaran.
