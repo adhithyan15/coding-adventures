@@ -313,9 +313,11 @@ candidate's origin MUST be captured before optional shrink/probe callbacks.
 A minimization-only callback cannot create or replace the original member's
 semantic witness; preserve the existing public fallback, calls, counters,
 first-crash selection, and seed triage. For a needy WX-F driver fault, the
-existing requirement of at least two drives of the target operation MUST be
-established in the same qualifying case and member as the detected semantic
-refutation; a suite-level maximum across a member search cannot be donated.
+same qualifying case and member as the detected semantic refutation MUST
+contain one drive of the target operation whose existing driven-element count
+is at least two. This is a count of elements/bytes in the drive input, not a
+requirement for two native invocations. A suite-level maximum across a member
+search cannot be donated.
 
 The D202a producer regression must run the actual unfiltered generated
 `run_main` entrypoint and writer against the exact compiled subject bytes in a
