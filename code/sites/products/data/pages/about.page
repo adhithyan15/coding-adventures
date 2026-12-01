@@ -24,7 +24,11 @@
       "blocks": [
         {
           "t": "p",
-          "text": "Then it slowly expanded into everything I wanted to learn, and the repository turned into an experimental lab. Three kinds of ideas live here now."
+          "text": "Then it slowly expanded into everything I wanted to learn. Today it is a place to experiment with ideas, small and big. It is also a bit of a wayback machine: it brings old technology back to life, to understand and appreciate the ingenuity of the people who built it and the constraints they had to work within."
+        },
+        {
+          "t": "p",
+          "text": "It has grown into a comprehensive repository that covers everything from silicon to distributed systems. Each piece is built as a reusable package, so anyone who wants just one part can pick it up and use it on its own. Three kinds of ideas live here now."
         },
         {
           "t": "ul",
