@@ -6,7 +6,7 @@
  * resolution strategy (forward vs. stall).
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { DataHazardDetector } from "../src/dataHazard.js";
 import { HazardAction, PipelineSlot } from "../src/types.js";
 

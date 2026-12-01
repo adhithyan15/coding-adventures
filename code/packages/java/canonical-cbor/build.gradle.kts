@@ -21,13 +21,21 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.canonicalcbor.PortableConformanceTest")
+    outputs.upToDateWhen { false }
+    finalizedBy(tasks.jacocoTestReport)
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
     finalizedBy(tasks.jacocoTestReport)
 }
 
@@ -35,8 +43,11 @@ jacoco {
     toolVersion = "0.8.12"
 }
 
+jacoco.applyTo(runTests.get())
+
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     reports {
         xml.required.set(true)
         html.required.set(true)
@@ -45,6 +56,7 @@ tasks.jacocoTestReport {
 
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     violationRules {
         rule {
             limit {

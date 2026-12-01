@@ -319,8 +319,8 @@ class TestExactAssembly:
         assert "JCN 0x4, done" in asm
         assert "JUN loop_top" in asm
 
-    def test_syscall_program_does_not_crash(self) -> None:
-        """A program using SYSCALL should not raise during codegen."""
+    def test_syscall_program_is_a_compile_error(self) -> None:
+        """SYSCALL has no 4004 lowering, so it must fail instead of vanishing."""
         g = IDGenerator()
         prog = IrProgram(entry_label="_start")
         prog.add_instruction(IrInstruction(IrOp.LABEL, [IrLabel("_start")], id=-1))
@@ -328,9 +328,8 @@ class TestExactAssembly:
             IrInstruction(IrOp.SYSCALL, [IrImmediate(1)], id=g.next())
         )
         prog.add_instruction(IrInstruction(IrOp.HALT, [], id=g.next()))
-        backend = Intel4004Backend()
-        asm = backend.compile(prog)
-        assert "syscall" in asm.lower() or "WRITE" in asm
+        with pytest.raises(IrValidationError):
+            Intel4004Backend().compile(prog)
 
     def test_subroutine_call_and_return(self) -> None:
         """A program with CALL+RET should produce JMS and BBL 0."""
