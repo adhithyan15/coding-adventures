@@ -1,5 +1,6 @@
 # build-tool: deps=rust/tls-limb-arithmetic rust/sha256
 # needs-toolchain: python
+set -e
 python3 ../../../specs/data/tls-p256-field-add-sub/oracle.py --check
 python3 ../../../specs/data/tls-p256-field-mul/oracle.py --check
 cargo test --locked -p tls-p256-field -- --nocapture
