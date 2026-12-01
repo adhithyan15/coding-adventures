@@ -244,18 +244,73 @@ fn the_cap_constant_is_the_documented_64_mib() {
 }
 
 // ---------------------------------------------------------------------------
-// WD-HARN1: the supervisor is bounded, never joins, and no lock can poison it
+// WD-HARN1/D184: the supervisor is bounded, and only a retired healthy worker
+// is joined before normal Windows process termination.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_observer_supervisor_waits_with_a_timeout_and_never_joins_a_worker() {
+fn the_observer_supervisor_waits_with_a_timeout_and_joins_only_retired_workers() {
     let text = generate(&doc(ROWS, CLAIM), &[&format!("{DECOMPRESS}missing-error")]).unwrap();
     // Every wait is bounded: a deadline, `wait_timeout`, and a distinct verdict.
     assert!(text.contains("const OBS_CALL_TIMEOUT_MS: u64 = 120_000;"));
     assert!(text.contains(".wait_timeout(g, left)"));
-    // No unbounded condvar wait and no join of a worker anywhere in the observer.
-    assert!(!text.contains("slot.ready.wait("), "an unbounded condvar wait");
-    assert!(!text.contains(".join()"), "a thread join");
+    // There is no unbounded condition-variable wait.
+    assert!(
+        !text.contains("slot.ready.wait("),
+        "an unbounded condvar wait"
+    );
+    // D184's Windows-only healthy-worker path may join, but only after the
+    // owned OS handle signals termination. This includes TLS destructor
+    // completion; JoinHandle::is_finished is not sufficient for that proof.
+    let retirement_start = text
+        .find("#[cfg(windows)]\nfn obs_retire_healthy_worker()")
+        .expect("Windows retirement function");
+    let retirement_end = text[retirement_start..]
+        .find("#[cfg(not(windows))]\nfn obs_retire_healthy_worker()")
+        .map(|offset| retirement_start + offset)
+        .expect("non-Windows retirement stub follows");
+    let retirement = &text[retirement_start..retirement_end];
+    let started = retirement
+        .find("let started = Instant::now();")
+        .expect("single cleanup clock starts first");
+    let extract = retirement
+        .find("let worker = OBS_WORKER.try_with")
+        .expect("owned worker is extracted");
+    let stop = retirement
+        .find("worker.stop.store(true, std::sync::atomic::Ordering::Release)")
+        .expect("healthy worker receives stop request");
+    let remaining_ms = retirement
+        .find("let milliseconds = remaining.as_millis() as u32;")
+        .expect("remaining finite deadline bounds OS wait");
+    let os_wait = retirement
+        .find("WaitForSingleObject(worker.thread.as_raw_handle(), milliseconds)")
+        .expect("finite wait on the owned OS thread handle");
+    let accepted_signal = retirement
+        .find("if status != 0 || started.elapsed() >= budget")
+        .expect("wait failure or expired deadline takes fatal path");
+    let join = retirement
+        .find("thread.join()")
+        .expect("healthy thread join");
+    let sender_drop = retirement
+        .find("drop(ManuallyDrop::into_inner(jobs))")
+        .expect("sender is released only after join");
+    assert!(started < extract && extract < stop);
+    assert!(stop < remaining_ms && remaining_ms < os_wait);
+    assert!(os_wait < accepted_signal && accepted_signal < join);
+    assert!(join < sender_drop);
+    assert!(retirement.contains("let budget = Duration::from_secs(5);"));
+    assert!(retirement.contains("if status != 0 || started.elapsed() >= budget"));
+    assert!(
+        !retirement.contains("is_finished"),
+        "a Rust liveness hint cannot prove OS/TLS teardown"
+    );
+    assert_eq!(
+        text.matches(".join()").count(),
+        1,
+        "only healthy retirement may join"
+    );
+    assert!(!text[..retirement_start].contains(".join()"));
+    assert!(!text[retirement_end..].contains(".join()"));
     // A timeout is fatal and distinguishable: a TAP bail-out line, stderr, a
     // distinct status; never a failed instance (a negative control would count
     // it as a caught fault).
