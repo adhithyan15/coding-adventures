@@ -75,6 +75,12 @@ type BuildPlan struct {
 	// can be executed independently by parallel CI runners.
 	Shards []ShardEntry `json:"shards,omitempty"`
 
+	// PRShardingSelected says the adaptive incremental PR policy selected a
+	// Linux-only split. PRShards is deliberately separate from Shards, whose
+	// entries cover the union of platforms for forced full builds.
+	PRShardingSelected bool         `json:"pr_sharding_selected,omitempty"`
+	PRShards           []ShardEntry `json:"pr_shards,omitempty"`
+
 	// CIJobs maps each gate id in the CI gate registry to whether this change
 	// requires that job. Absent when no registry was consulted. See
 	// code/specs/ci-gate-registry.md and internal/cigates.

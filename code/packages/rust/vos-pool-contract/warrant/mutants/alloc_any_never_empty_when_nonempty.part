@@ -1,0 +1,1 @@
+  model alloc_with_oracle(m: Pool, choice: U8) -> (Alloc, Pool) = (Empty, m)

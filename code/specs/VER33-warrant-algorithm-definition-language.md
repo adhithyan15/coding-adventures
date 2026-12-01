@@ -625,18 +625,17 @@ added (VER32 3.7: a file's bytes depend on everything before it). So the ADL pre
 | L4 `adl.list` | `List` helpers (`get?`, `append`, `length`, folds) and their specification lemmas | models using lists |
 | L5 `adl.fixed` (K1) | native fixed-width words (no `Init`), `Vec`, bytes | K1 models |
 
-**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned
-initial prefix is the ordered set of physical files
-`[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
-`adl-int-additive.pif` that imports those four exact files, then one
-`adl-int-multiplicative.pif` that imports those five exact files. The former contains the signed
-natural difference, negation, addition and subtraction; the latter contains natural and signed
-multiplication. Once integrated, preserve each exact predecessor file byte-for-byte. This
-specifies two planned append-only files, not one permanent file per helper; the files, generated
-outputs, role pins and
-signatures are not supplied by this specification change. The earlier `.4a` implementation and
-its files are not on current `main`, and no unsigned proof file is a base prerequisite for these
-definitions.
+**Finite arithmetic prefix plan.** After its predecessor files are integrated, the planned initial
+physical prefix is `[prelude.pif, adl-core.pif, adl-nat.pif, adl-int.pif]`. Append one
+`adl-int-additive.pif` importing those four exact files, then one
+`adl-int-multiplicative.pif` importing those five exact files. The former contains signed natural
+difference, negation, addition and subtraction; the latter contains natural and signed
+multiplication. Preserve each exact predecessor file byte-for-byte. This specifies two append-only
+files, not one permanent file per helper; generated outputs, role pins and signatures are not
+supplied by this specification change. The earlier `.4a` implementation and its files are not on
+current `main`, and no unsigned proof file is a base prerequisite. Publication timing and the
+complete-prefix delivery path are governed by [VER33s](VER33s-adl-complete-prefix-delivery.md);
+that path changes no math, ABI, proof or authority requirement.
 
 **Reviewed helper member contracts.** The following exact ABIs and immediate equations are the
 reviewed member specifications used by the finite B8 inventory below. They do not by themselves
@@ -1746,6 +1745,12 @@ names; ADL-009 and ADL-050/051 list WX-R1 and WX-D2; every A3-source row lists K
 ADL-010, ADL-012 to ADL-015 cite VER34's CVM-020 to CVM-023, **CVM-170a/170b** (not "CVM-170") and CVM-173; the
 WIR-to-SMT encoder and the claim-to-VC generator are their own rows (ADL-012a/b, ADL-013), split
 from VER34.
+
+The word **complete** in the ADL-004a → ADL-003a edge means the candidate evidence bundle in
+[VER33v](VER33v-adl-helper-completion-and-k0-prerequisites.md), not merely that helper source
+files exist or that a subset passed. The crosswalk keeps private candidate preparation distinct
+from public source publication and governed release admission; it does not assert that the
+completion evidence is currently present.
 
 ---
 

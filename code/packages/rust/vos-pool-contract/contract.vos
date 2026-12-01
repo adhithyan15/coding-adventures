@@ -1,0 +1,18 @@
+vos-contract 1
+name vos-pool-contract
+iface pool
+tier any
+tier canonical
+tier policy
+tier safety
+config B 8
+ceiling alloc depth 2
+ceiling alloc heap 0
+ceiling alloc steps 160
+ceiling free depth 2
+ceiling free heap 0
+ceiling free steps 160
+ceiling init depth 2
+ceiling init heap 0
+ceiling init steps 80
+end
