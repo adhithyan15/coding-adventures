@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- Add the bounded HTML 2.0 decimal-reference text decoder with RFC 1866
+  document-position and semicolon rules.
+
 ## 0.11.0
 
 - Add an HTTP/1.0 request-head profile composed from the bounded request-line

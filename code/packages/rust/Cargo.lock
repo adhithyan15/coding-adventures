@@ -6112,6 +6112,10 @@ name = "daw-envelope-lfo"
 version = "0.1.0"
 
 [[package]]
+name = "daw-mixer"
+version = "0.1.0"
+
+[[package]]
 name = "daw-time-fx"
 version = "0.1.0"
 
@@ -8454,6 +8458,10 @@ dependencies = [
 
 [[package]]
 name = "indian-percussion"
+version = "0.1.0"
+
+[[package]]
+name = "indian-wind-bowed-reed"
 version = "0.1.0"
 
 [[package]]
@@ -12802,6 +12810,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-nes-apu-mappers"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "pcm-audio",
+ "sim-nes-ppu",
+]
+
+[[package]]
 name = "sim-nes-ppu"
 version = "0.1.0"
 dependencies = [
@@ -16410,6 +16431,15 @@ dependencies = [
  "lexer",
  "parser",
  "vos-sched-contract",
+]
+
+[[package]]
+name = "vos-pool-any"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "vos-pool-contract",
 ]
 
 [[package]]
