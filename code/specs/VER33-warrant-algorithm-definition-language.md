@@ -1109,6 +1109,18 @@ transformation, and nothing a detector decides can remove one.
 - **(G4)** Every constant named `…beq` has type `T → T → Bool`, and its `beq_spec` is proved.
 - **(G5)** Every `contract` goal is a biconditional `P ↔ f xs = err E` over a single call of `f`.
 
+**Where helper proofs live.** The ADL prelude layer owns each helper's exact expected
+specification statement. Its proof may be a kernel-checked theorem in that layer or a checked
+E7 proof-side theorem imported after the same exact signed base (VER32 §3.7 E7). A
+proof-side theorem discharges that statement against the unchanged base; it creates no new
+signed meaning file, allow-list entry, or signature. Moving a proof does not change the
+statement the gate requires.
+
+For `Adl.Nat.beq`, the three proof-side preparation lemmas about Bool constructor
+discrimination, successor congruence, and self-comparison do not prove
+`Adl.Nat.beq_spec`. G4 still requires the universal reflection statement for every `…beq`;
+ADL-004a and G-M1 remain open until the complete mandatory specification is proved and gated.
+
 The gate derives each generated statement from the signed claim and model by a fixed syntactic
 transformation. **No rule exempts a goal because the gate failed to recognise something.**
 
