@@ -97,5 +97,157 @@
   "usedBy": [
     "forme"
   ],
-  "posts": []
+  "posts": [],
+  "docs": [
+    {
+      "slug": "why-a-json-shaped-cli",
+      "title": "Why a JSON-shaped CLI",
+      "description": "The overview and motivation from the CLI Builder specification: a command line described once as a directed graph and a state machine.",
+      "source": "code/specs/cli-builder-spec.md",
+      "sections": [
+        "## 1. Overview and Motivation"
+      ]
+    },
+    {
+      "slug": "getting-started",
+      "title": "Getting started",
+      "description": "One section per language lane, taken from each lane's README: write a spec, parse argv, handle errors.",
+      "source": [
+        {
+          "path": "code/packages/typescript/cli-builder/README.md",
+          "heading": "TypeScript",
+          "sections": [
+            "## Quick Start"
+          ]
+        },
+        {
+          "path": "code/packages/python/cli-builder/README.md",
+          "heading": "Python",
+          "sections": [
+            "## Usage"
+          ]
+        },
+        {
+          "path": "code/packages/go/cli-builder/README.md",
+          "heading": "Go",
+          "sections": [
+            "## Usage"
+          ]
+        },
+        {
+          "path": "code/packages/rust/cli-builder/README.md",
+          "heading": "Rust",
+          "sections": [
+            "## Quick Start"
+          ]
+        },
+        {
+          "path": "code/packages/elixir/cli_builder/README.md",
+          "heading": "Elixir",
+          "sections": [
+            "## Quick start"
+          ]
+        },
+        {
+          "path": "code/packages/ruby/cli_builder/README.md",
+          "heading": "Ruby",
+          "sections": [
+            "## Quick Start"
+          ]
+        },
+        {
+          "path": "code/packages/lua/cli_builder/README.md",
+          "heading": "Lua",
+          "sections": [
+            "## Usage"
+          ]
+        },
+        {
+          "path": "code/packages/perl/cli-builder/README.md",
+          "heading": "Perl",
+          "sections": [
+            "## Usage"
+          ]
+        },
+        {
+          "path": "code/packages/swift/cli-builder/README.md",
+          "heading": "Swift",
+          "sections": [
+            "## Usage"
+          ]
+        },
+        {
+          "path": "code/packages/csharp/cli-builder/README.md",
+          "heading": "C#",
+          "sections": [
+            "## Example"
+          ]
+        },
+        {
+          "path": "code/packages/fsharp/cli-builder/README.md",
+          "heading": "F#",
+          "sections": [
+            "## Example"
+          ]
+        },
+        {
+          "path": "code/packages/dart/cli-builder/README.md",
+          "heading": "Dart"
+        },
+        {
+          "path": "code/packages/java/cli-builder/README.md",
+          "heading": "Java"
+        },
+        {
+          "path": "code/packages/kotlin/cli-builder/README.md",
+          "heading": "Kotlin"
+        },
+        {
+          "path": "code/packages/haskell/cli-builder/README.md",
+          "heading": "Haskell"
+        }
+      ]
+    },
+    {
+      "slug": "spec-format",
+      "title": "Spec format reference (v1)",
+      "description": "The JSON spec format: top-level fields, flags, arguments, commands, mutually exclusive groups and the type system.",
+      "source": "code/specs/cli-builder-spec.md",
+      "sections": [
+        "## 2. Specification Format",
+        "## 3. Type System"
+      ]
+    },
+    {
+      "slug": "whats-new-in-v1-1",
+      "title": "What changed in v1.1",
+      "description": "Four backwards-compatible additions: enum optional values, flag presence detection, int64 integers and the count type.",
+      "source": "code/specs/cli-builder-v1.1-spec.md",
+      "sections": [
+        "## 1. Overview",
+        "## 2. Feature 1: Enum Optional Values (default_when_present)",
+        "## 3. Feature 2: Flag Presence Detection (explicit_flags)",
+        "## 4. Feature 3: int64 Default for Integers",
+        "## 5. Feature 4: Count Type"
+      ]
+    },
+    {
+      "slug": "help-errors-did-you-mean",
+      "title": "Help, errors and \"did you mean\"",
+      "description": "How parse errors are structured, how a near-miss flag becomes a suggestion, and how help text is generated.",
+      "source": "code/specs/cli-builder-spec.md",
+      "sections": [
+        "## 8. Error Handling",
+        "## 9. Help Message Generation"
+      ]
+    },
+    {
+      "slug": "used-across-the-repository",
+      "title": "Used across the repository",
+      "description": "Every program and package that depends on CLI Builder, and every CLI spec file, computed from the repository when the site is built.",
+      "source": {
+        "generated": "cli-builder-usage"
+      }
+    }
+  ]
 }
