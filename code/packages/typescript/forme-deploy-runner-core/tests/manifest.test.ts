@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   canonicalDeployManifest,
   contentDigestToStoreKey,
@@ -11,7 +11,7 @@ import {
 const digest = (value: string): string =>
   createHash("sha256").update(value).digest("base64");
 
-function manifest(files: Record<string, Record<string, unknown>>): unknown {
+function manifest(files: Record<string, Record<string, unknown>>): Record<string, unknown> {
   return {
     version: 1,
     baseUrl: "https://example.test",
@@ -93,7 +93,7 @@ describe("parseDeployManifest", () => {
       .toThrow(/manifest text.*limit/);
   });
 
-  it.each([
+  const rejectCases: ReadonlyArray<readonly [string, unknown, RegExp]> = [
     ["map key mismatch", manifest({ "a.txt": entry("b.txt") }), /must equal/],
     ["wrong file count", { ...manifest({ "a.txt": entry("a.txt") }), fileCount: 2 }, /fileCount/],
     ["wrong byte total", { ...manifest({ "a.txt": entry("a.txt") }), totalSizeBytes: 99 }, /totalSizeBytes/],
@@ -128,19 +128,24 @@ describe("parseDeployManifest", () => {
     ["total-size limit", { version: 1, fileCount: 0, totalSizeBytes: DEPLOY_LIMITS.maxTotalSizeBytes + 1, files: {} }, /totalSizeBytes.*limit/],
     ["per-file limit", { version: 1, fileCount: 1, totalSizeBytes: DEPLOY_LIMITS.maxFileSizeBytes + 1, files: { "huge.bin": { ...entry("huge.bin"), sizeBytes: DEPLOY_LIMITS.maxFileSizeBytes + 1 } } }, /sizeBytes.*limit/],
     ["digest size disagreement", { version: 1, fileCount: 2, totalSizeBytes: 3, files: { "a.txt": { ...entry("a.txt", "x"), sha256: digest("same") }, "b.txt": { ...entry("b.txt", "yy"), sha256: digest("same") } } }, /same SHA-256.*sizeBytes/],
-  ])("rejects %s", (_name, value, pattern) => {
-    expect(() => parseDeployManifest(value)).toThrow(pattern as RegExp);
-  });
+  ];
+  for (const [name, value, pattern] of rejectCases) {
+    it(`rejects ${name}`, () => {
+      expect(() => parseDeployManifest(value)).toThrow(pattern);
+    });
+  }
 });
 
 describe("validateOutputPath", () => {
-  it.each([
+  for (const value of [
     "index.html",
     "assets/app-123.css",
     ".well-known/security.txt",
-  ])("accepts %s", value => expect(validateOutputPath(value)).toBe(value));
+  ]) {
+    it(`accepts ${value}`, () => expect(validateOutputPath(value)).toBe(value));
+  }
 
-  it.each([
+  for (const value of [
     "",
     "/etc/passwd",
     "\\\\server\\share",
@@ -154,16 +159,18 @@ describe("validateOutputPath", () => {
     "CON",
     "dir/LPT1.txt",
     "__proto__/x",
-  ])("rejects unsafe portable path %j", value => {
-    expect(() => validateOutputPath(value)).toThrow();
-  });
+  ]) {
+    it(`rejects unsafe portable path ${JSON.stringify(value)}`, () => {
+      expect(() => validateOutputPath(value)).toThrow();
+    });
+  }
 });
 
 describe("contentDigestToStoreKey", () => {
   it("maps canonical base64 digests to one path-safe base64url segment", () => {
     const digestWithSeparators = Buffer.alloc(32, 255).toString("base64");
     const key = contentDigestToStoreKey(digestWithSeparators);
-    expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(/^[A-Za-z0-9_-]{43}$/.test(key)).toBe(true);
     expect(key).not.toContain("/");
     expect(key).not.toContain("+");
     expect(key).not.toContain("=");
