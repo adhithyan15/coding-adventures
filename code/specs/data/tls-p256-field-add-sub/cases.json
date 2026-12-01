@@ -1,0 +1,306 @@
+{
+  "schema": "tls-p256-field-add-sub-v1",
+  "contract": "code/specs/tls-p256-field-add-sub.md",
+  "provenance": {
+    "parameter_source": "NIST SP 800-186 section 3.2.1.3",
+    "published_add_sub_known_answer_vectors": false,
+    "generated_values_are_standardized_vectors": false
+  },
+  "modulus_hex": "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+  "encoding": "exactly 32 octets, represented as lowercase hexadecimal without a 0x prefix",
+  "arithmetic": {
+    "operations": [
+      "add",
+      "sub"
+    ],
+    "families": {
+      "E": [
+        "0",
+        "1",
+        "2",
+        "p-2",
+        "p-1"
+      ],
+      "L": [
+        "0",
+        "1",
+        "2^64-1",
+        "2^64",
+        "2^128-1",
+        "2^128",
+        "2^192-1",
+        "2^192",
+        "2^224-1",
+        "2^224",
+        "p-2",
+        "p-1"
+      ]
+    },
+    "family_order": [
+      "E",
+      "L"
+    ],
+    "pair_order": "row-major: left operand outermost, right operand innermost; E precedes L",
+    "overlap": {
+      "shared_values": [
+        "0",
+        "1",
+        "p-2",
+        "p-1"
+      ],
+      "ordered_pairs_per_operation": 16,
+      "family_memberships_per_operation": 169,
+      "distinct_pairs_per_operation": 153
+    },
+    "coverage_tags": {
+      "add-p-minus-one-plus-one": [
+        "p-1",
+        "1"
+      ],
+      "add-one-plus-p-minus-one": [
+        "1",
+        "p-1"
+      ],
+      "add-p-minus-one-plus-p-minus-one": [
+        "p-1",
+        "p-1"
+      ],
+      "sub-zero-minus-one": [
+        "0",
+        "1"
+      ],
+      "sub-one-minus-two": [
+        "1",
+        "2"
+      ],
+      "sub-p-minus-one-minus-zero": [
+        "p-1",
+        "0"
+      ],
+      "add-carry-limb-k1": [
+        "2^64-1",
+        "1"
+      ],
+      "add-carry-limb-k2": [
+        "2^128-1",
+        "1"
+      ],
+      "add-carry-limb-k3": [
+        "2^192-1",
+        "1"
+      ],
+      "sub-borrow-limb-k1": [
+        "2^64",
+        "1"
+      ],
+      "sub-borrow-limb-k2": [
+        "2^128",
+        "1"
+      ],
+      "sub-borrow-limb-k3": [
+        "2^192",
+        "1"
+      ]
+    },
+    "samples": {
+      "generator": "sha256-counter-v1",
+      "domain_utf8": "coding-adventures/TLS-F04a/P256-add-sub/v1",
+      "sample_indices": "i=0..4095 inclusive; for each i, j=0 then j=1",
+      "pair_count": 4096,
+      "derivation": "SHA256(domain_utf8 || 00 || u32_be(i) || u8(j) || u32_be(k)); interpret digest big-endian and accept iff digest < p; retry k from 0 through 2^32-1",
+      "pair_order": "i ascending, then j ascending; left operand is j=0 and right operand is j=1",
+      "seed_or_nonce": "none; domain and counters fully specify the stream"
+    }
+  },
+  "codec_cases": [
+    {
+      "id": "decode-zero",
+      "kind": "decode",
+      "input_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "0"
+    },
+    {
+      "id": "decode-one",
+      "kind": "decode",
+      "input_hex": "0000000000000000000000000000000000000000000000000000000000000001",
+      "expected": "1"
+    },
+    {
+      "id": "decode-p-minus-one",
+      "kind": "decode",
+      "input_hex": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+      "expected": "p-1"
+    },
+    {
+      "id": "decode-p",
+      "kind": "decode-reject",
+      "input_hex": "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+      "error": "noncanonical_field_integer"
+    },
+    {
+      "id": "decode-p-plus-one",
+      "kind": "decode-reject",
+      "input_hex": "ffffffff00000001000000000000000000000001000000000000000000000000",
+      "error": "noncanonical_field_integer"
+    },
+    {
+      "id": "decode-maximum",
+      "kind": "decode-reject",
+      "input_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "error": "noncanonical_field_integer"
+    },
+    {
+      "id": "decode-length-zero",
+      "kind": "decode-reject",
+      "input_hex": "",
+      "error": "wrong_length"
+    },
+    {
+      "id": "decode-length-31",
+      "kind": "decode-reject",
+      "input_hex": "00000000000000000000000000000000000000000000000000000000000000",
+      "error": "wrong_length"
+    },
+    {
+      "id": "decode-length-33",
+      "kind": "decode-reject",
+      "input_hex": "000000000000000000000000000000000000000000000000000000000000000000",
+      "error": "wrong_length"
+    },
+    {
+      "id": "encode-zero",
+      "kind": "encode",
+      "value": "0",
+      "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "encode-one",
+      "kind": "encode",
+      "value": "1",
+      "expected_hex": "0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "id": "encode-p-minus-one",
+      "kind": "encode",
+      "value": "p-1",
+      "expected_hex": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe"
+    }
+  ],
+  "receipts": {
+    "receipt_format": "SHA-256 over ordered ASCII rows, each terminated by LF; rows and field order are documented by oracle.py",
+    "arithmetic": {
+      "add": {
+        "family_memberships": 169,
+        "coverage_tags": {
+          "add-p-minus-one-plus-one": 1,
+          "add-one-plus-p-minus-one": 1,
+          "add-p-minus-one-plus-p-minus-one": 1,
+          "add-carry-limb-k1": 1,
+          "add-carry-limb-k2": 1,
+          "add-carry-limb-k3": 1
+        },
+        "distinct_boundary_pairs": {
+          "count": 153,
+          "sha256": "9686431ba7049647823b9fcb71c611bab43f2e7a5e48290a69d6fdefba1e69ce"
+        },
+        "boundary_outputs": {
+          "count": 153,
+          "sha256": "81de3bd452e99c09d2090b4e6f3ee6c5e5e8a93cc3cbdaf0598f28a053ed8a64"
+        },
+        "sample_pairs": {
+          "count": 4096,
+          "sha256": "7bb1e17c383a849afdf8047740942c83f991aa79e389bb396a87b4ad50f5967b"
+        },
+        "sample_outputs": {
+          "count": 4096,
+          "sha256": "94b5c54d59a0c55c9f42d2839f612bcd1abd27618bc343232ada702d06ae97d7"
+        }
+      },
+      "sub": {
+        "family_memberships": 169,
+        "coverage_tags": {
+          "sub-zero-minus-one": 1,
+          "sub-one-minus-two": 1,
+          "sub-p-minus-one-minus-zero": 1,
+          "sub-borrow-limb-k1": 1,
+          "sub-borrow-limb-k2": 1,
+          "sub-borrow-limb-k3": 1
+        },
+        "distinct_boundary_pairs": {
+          "count": 153,
+          "sha256": "9686431ba7049647823b9fcb71c611bab43f2e7a5e48290a69d6fdefba1e69ce"
+        },
+        "boundary_outputs": {
+          "count": 153,
+          "sha256": "05cbc5974c7f1f1c74f14897dbe16e461e40593b83a816fda5626ca599b5e44d"
+        },
+        "sample_pairs": {
+          "count": 4096,
+          "sha256": "7bb1e17c383a849afdf8047740942c83f991aa79e389bb396a87b4ad50f5967b"
+        },
+        "sample_outputs": {
+          "count": 4096,
+          "sha256": "ed5a9174e5ec2db11ab36303632b2e0ee4de95a36773aef1940074831c67ba42"
+        }
+      }
+    },
+    "codec": {
+      "inputs": {
+        "count": 12,
+        "sha256": "2193ee039c8bc8135a3041bfd26b1b58d3a537bbd65f65239cfa7e8530b36375"
+      },
+      "outputs": {
+        "count": 12,
+        "sha256": "14322a02dd5ac0310024c0c2014b99e29bf68aa0fe2bec95a2c21c880e8eeebd"
+      }
+    },
+    "mutation_controls": {
+      "oracle": 8,
+      "candidate_output": 0
+    }
+  },
+  "mutation_controls": {
+    "oracle": [
+      "wrong-endian-conversion",
+      "dropped-leading-zero-octet",
+      "decode-accepts-p-or-larger",
+      "decode-rejects-p-minus-one",
+      "discarded-top-carry",
+      "greater-than-instead-of-greater-or-equal",
+      "missing-subtraction-correction",
+      "reversed-borrow-no-borrow"
+    ],
+    "candidate_output": [],
+    "arithmetic_anchors": [
+      {
+        "id": "discarded-top-carry",
+        "operation": "add",
+        "a": "p-1",
+        "b": "p-1",
+        "expected": "p-2"
+      },
+      {
+        "id": "greater-than-instead-of-greater-or-equal",
+        "operation": "add",
+        "a": "p-1",
+        "b": "1",
+        "expected": "0"
+      },
+      {
+        "id": "missing-subtraction-correction",
+        "operation": "sub",
+        "a": "0",
+        "b": "1",
+        "expected": "p-1"
+      },
+      {
+        "id": "reversed-borrow-no-borrow",
+        "operation": "sub",
+        "a": "p-1",
+        "b": "0",
+        "expected": "p-1"
+      }
+    ],
+    "note": "This child validates the oracle only. Candidate output mutations are not applicable and are never reported as oracle controls."
+  }
+}

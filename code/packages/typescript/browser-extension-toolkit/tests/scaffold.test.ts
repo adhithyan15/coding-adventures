@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -7,7 +7,7 @@ import {
   jsonSafeString,
   generateFiles,
   scaffold,
-} from "../src/scaffold/scaffold";
+} from "../src/scaffold/scaffold.js";
 
 /**
  * Scaffold Generator Tests
@@ -342,6 +342,3 @@ describe("scaffold", () => {
     expect(fs.existsSync(result)).toBe(true);
   });
 });
-
-// Need to import beforeEach for the scaffold describe block
-import { beforeEach } from "vitest";

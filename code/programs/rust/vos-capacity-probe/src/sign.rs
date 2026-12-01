@@ -347,13 +347,16 @@ fn verify_evidence(
         let first = found
             .row_diffs
             .first()
+            .or(found.boundary_ceiling.as_ref())
             .or(found.decision_diffs.first())
             .map_or("", String::as_str);
         return refuse(format!(
-            "--verify-file does not reproduce the recording: {} row difference(s) and {} decision \
-             difference(s); first: {first} (run `decision-diff` for the full list)",
+            "--verify-file does not reproduce the recording: {} row difference(s), {} decision \
+             difference(s), and {} boundary-ceiling finding(s); first: {first} (run \
+             `decision-diff` for the full list)",
             found.row_diffs.len(),
-            found.decision_diffs.len()
+            found.decision_diffs.len(),
+            usize::from(found.boundary_ceiling.is_some())
         ));
     }
     // The verify's own run, from its own recording block and its own revision.
