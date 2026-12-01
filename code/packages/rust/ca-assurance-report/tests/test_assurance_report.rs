@@ -968,7 +968,7 @@ fn typed_report_counts_preserve_oversized_u64_for_rejection() {
 
     let error = AssuranceReport::from_json_str(&serialized).unwrap_err();
     assert!(
-        error.to_string().contains("model lemma cases"),
+        error.to_string().contains("model_lemmas.cases"),
         "MAX_COUNT + 1 must remain visible to the strict reader: {error}"
     );
 
