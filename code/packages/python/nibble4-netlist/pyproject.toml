@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "coding-adventures-nibble4-netlist"
-version = "0.1.0"
+version = "0.2.0"
 description = "Structural HNL netlist builders for the Nibble-4 CPU blocks, checked against the gate-level 4004"
 requires-python = ">=3.12"
 license = "MIT"

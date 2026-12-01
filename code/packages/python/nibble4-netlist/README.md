@@ -15,6 +15,8 @@ logic gates -> adders -> ALU -> [ these builders ] -> flat netlist -> HnlSimulat
 |---|---|---|---|
 | 4-bit ALU (ADD, SUB, IAC, CMA, TCS) | `build_alu_netlist` | `GateALU` | 55 |
 | Accumulator + carry | `build_acc_carry_netlist` | `Accumulator`, `CarryFlag` | 10 (5 DFF_R) |
+| Register file R0-R15 (single + pair write) | `build_regfile_netlist` | `RegisterFile` | 271 (64 DFF_R) |
+| Program counter (W=8 TT, W=12) | `build_pc_netlist` | `ProgramCounter` | 4W-1: 31 (W=8), 47 (W=12) |
 
 Block functions such as `alu(builder, ...)` append into an existing
 `NetlistBuilder`, so the top-level CPU (PF-046d) composes them into one flat
