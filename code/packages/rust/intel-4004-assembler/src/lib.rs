@@ -129,7 +129,36 @@ fn pass2(
     Ok(output)
 }
 
+/// One-byte accumulator-group instructions (opcode 0xF_), which take no operand.
+///
+/// `CLC` is the one the Nib back end needs: the 4004's `ADD` and `SUB` both
+/// fold the carry flag into their result, so the compiler clears carry first.
+/// The rest of the group is included so back ends can use `CMC`/`TCC`/`RAL`/...
+/// without another assembler change.
+fn accumulator_opcode(mnemonic: &str) -> Option<u8> {
+    Some(match mnemonic {
+        "CLB" => 0xF0,
+        "CLC" => 0xF1,
+        "IAC" => 0xF2,
+        "CMC" => 0xF3,
+        "CMA" => 0xF4,
+        "RAL" => 0xF5,
+        "RAR" => 0xF6,
+        "TCC" => 0xF7,
+        "DAC" => 0xF8,
+        "TCS" => 0xF9,
+        "STC" => 0xFA,
+        "DAA" => 0xFB,
+        "KBP" => 0xFC,
+        "DCL" => 0xFD,
+        _ => return None,
+    })
+}
+
 fn instruction_size(mnemonic: &str) -> Result<usize, AssemblerError> {
+    if accumulator_opcode(mnemonic).is_some() {
+        return Ok(1);
+    }
     match mnemonic {
         "NOP" | "HLT" | "WRM" | "LDM" | "BBL" | "INC" | "ADD" | "SUB" | "LD" | "XCH" | "SRC"
         | "FIN" | "JIN" => Ok(1),
@@ -144,6 +173,9 @@ fn encode_instruction(
     symbols: &HashMap<String, usize>,
     pc: usize,
 ) -> Result<Vec<u8>, AssemblerError> {
+    if let Some(opcode) = accumulator_opcode(mnemonic) {
+        return Ok(vec![opcode]);
+    }
     match mnemonic {
         "NOP" => Ok(vec![0x00]),
         "HLT" => Ok(vec![0x01]),
@@ -286,5 +318,19 @@ mod tests {
     fn assembles_simple_program() {
         let binary = assemble("ORG 0x000\nLDM 5\nXCH R2\nHLT\n").unwrap();
         assert_eq!(binary, vec![0xD5, 0xB2, 0x01]);
+    }
+
+    #[test]
+    fn assembles_accumulator_group() {
+        let binary = assemble(
+            "ORG 0x000\nCLB\nCLC\nIAC\nCMC\nCMA\nRAL\nRAR\nTCC\nDAC\nTCS\nSTC\nDAA\nKBP\nDCL\n",
+        )
+        .unwrap();
+        assert_eq!(
+            binary,
+            vec![
+                0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD
+            ]
+        );
     }
 }

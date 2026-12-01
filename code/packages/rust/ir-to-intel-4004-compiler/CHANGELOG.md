@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `ADD` and `ADD_IMM` now emit `CLC` first. The 4004 adds the carry flag into `ADD`, so a carry left by an earlier overflow corrupted later, unrelated additions. (The other Nib to 4004 lowering bugs fixed in the Python, TypeScript and Go lanes do not apply here: this lane does not lower `SUB`, comparisons or `AND` yet.)
+
 ## [0.2.0] — 2026-04-29
 
 ### Added
