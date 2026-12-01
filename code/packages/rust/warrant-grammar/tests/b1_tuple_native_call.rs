@@ -83,7 +83,12 @@ fn native_scenario_child() {
                 || harness::build_suite(Fault::None),
             );
             assert_eq!(run.outcomes.len(), 1);
-            assert!(run.outcomes[0].passed());
+            assert!(
+                run.outcomes[0].passed(),
+                "summary: {:#?}\noutcome: {:#?}",
+                run.summary,
+                run.outcomes[0]
+            );
             assert_eq!(
                 harness::b1_tuple_subject::RAW_CALLS.load(std::sync::atomic::Ordering::Relaxed),
                 1,
