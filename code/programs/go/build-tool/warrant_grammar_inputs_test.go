@@ -21,6 +21,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		{Name: "java/test-bootstrap", Language: "java"},
 		{Name: "lua/test_bootstrap", Language: "lua"},
 		{Name: "kotlin/test-bootstrap", Language: "kotlin"},
+		{Name: "csharp/test-bootstrap", Language: "csharp"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 	}
 	for _, input := range []string{
@@ -72,7 +73,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		}
 	}
 	got, err := repositoryInputConsumersForChange([]string{"code/scripts/tfv.py"}, packages, "all")
-	want := map[string]bool{"rust/warrant-grammar": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "rust/ca-assurance-report": true}
+	want := map[string]bool{"rust/warrant-grammar": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "rust/ca-assurance-report": true}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("shared TFV must select every consumer: %v, %v", got, err)
 	}
@@ -88,6 +89,7 @@ func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 		{Name: "java/test-bootstrap", Language: "java"},
 		{Name: "lua/test_bootstrap", Language: "lua"},
 		{Name: "kotlin/test-bootstrap", Language: "kotlin"},
+		{Name: "csharp/test-bootstrap", Language: "csharp"},
 		{Name: "python/warrant-corpus", Language: "python"},
 		{Name: "python/ct-compare", Language: "python"},
 		{Name: "typescript/warrant-corpus", Language: "typescript"},
@@ -152,7 +154,7 @@ func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 		}
 	}
 	got, err := repositoryInputConsumersForChange([]string{"code/scripts/tfv.py"}, packages, "all")
-	want := map[string]bool{"rust/warrant-grammar": true, "rust/ca-assurance-report": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true}
+	want := map[string]bool{"rust/warrant-grammar": true, "rust/ca-assurance-report": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("shared TFV: got %v, err %v", got, err)
 	}
