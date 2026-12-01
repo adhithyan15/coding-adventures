@@ -99,3 +99,20 @@ only; root-relative links are written without the `/coding-adventures` prefix.
 - A new page needs one entry in the registry (`data/pages/<name>.page`, no
   identity file) and a re-run of `sync-boundary`, as above.
 - DRAFT: `about.page` is pending owner review and must be approved before it lands.
+
+## The activity feed (PF-019)
+
+`/factory/` ("Now building", "Recently learned"), `/factory/lessons/` and each
+product page's "Recent activity" read two optional, gitignored files from
+`code/sites/data`:
+
+```bash
+python3 -I code/scripts/portfolio_activity.py --as-of origin/main   # portfolio-activity.json
+# open-prs.json is written by deploy-products.yml from `gh pr list --state open`
+```
+
+The feed is a pure function of the repository at `--as-of`, so the same commit
+gives the same bytes. Products are read from the `.product` files at that
+commit, so the product mapping appears once this site is on main. A build with
+neither file succeeds and says so on the page. Tests use fixtures
+(`activity.test.ts`, `code/scripts/tests/test_portfolio_activity.py`).

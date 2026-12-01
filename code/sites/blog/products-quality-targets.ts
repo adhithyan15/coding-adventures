@@ -61,10 +61,13 @@ export const productsTargets: readonly QualityTarget[] = [
     },
   },
   ...[
-    // The prose pages.  Ceilings leave about 40% headroom over the built
-    // sizes (factory ~43 KB, lessons ~30 KB, playbook ~27 KB, about ~13 KB).
-    { id: "factory", path: "factory", total: 72 * 1024, selectors: ["main#main section#workflow ol.steps", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
-    { id: "factory-lessons", path: "factory/lessons", total: 56 * 1024, selectors: ["main#main section#categories table", "main#main ol.lessons li.lesson"], text: 4_000 },
+    // The prose pages.  The playbook and about ceilings leave about 40% headroom
+    // over the built sizes (~27 KB and ~13 KB).  /factory/ (~78 KB) and
+    // /factory/lessons/ (~235 KB) carry the generated "Now building" and
+    // "Recently learned" feeds, which grow with activity (the lessons page
+    // lists every lesson added in 14 days), so their ceilings are looser.
+    { id: "factory", path: "factory", total: 128 * 1024, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
+    { id: "factory-lessons", path: "factory/lessons", total: 400 * 1024, selectors: ["main#main section#recent ol.recent", "main#main section#categories table", "main#main ol.lessons li.lesson"], text: 4_000 },
     { id: "factory-playbook", path: "factory/playbook", total: 48 * 1024, selectors: ["main#main section#went-wrong ol", "main#main pre"], text: 4_000 },
     { id: "about", path: "about", total: 24 * 1024, selectors: ["main#main section#next ul"], text: 1_000 },
   ].map((page): QualityTarget => ({
