@@ -774,6 +774,10 @@ the kernel, not only by review.
 
 ### 5.4 Expressions
 
+The additive checked-Algorithm-AST handoff for the PIF-017 consumer is specified
+in [VER33w](VER33w-adl003a-checked-algorithm-source-view.md). It supplies
+source-bound checker facts; it does not change the expression mappings below.
+
 | Warrant | Kernel (⟦·⟧) |
 |---|---|
 | variable, parameter | de Bruijn variable |
@@ -1108,6 +1112,33 @@ transformation, and nothing a detector decides can remove one.
   to `Pif.Result a b`, the kernel has proved one input returning `ok` and one returning `err`.
 - **(G4)** Every constant named `…beq` has type `T → T → Bool`, and its `beq_spec` is proved.
 - **(G5)** Every `contract` goal is a biconditional `P ↔ f xs = err E` over a single call of `f`.
+
+**Where helper proofs live.** The ADL prelude layer owns each helper's exact expected
+specification statement. Its proof may be a kernel-checked theorem in that layer or a checked
+E7 proof-side theorem imported after the same exact signed base (VER32 §3.7 E7). A
+proof-side theorem discharges that statement against the unchanged base; it creates no new
+signed meaning file, allow-list entry, or signature. Moving a proof does not change the
+statement the gate requires.
+
+For `Adl.Nat.beq`, the three proof-side preparation lemmas about Bool constructor
+discrimination, successor congruence, and self-comparison do not prove
+`Adl.Nat.beq_spec`. G4 still requires the universal reflection statement for every `…beq`;
+ADL-004a and G-M1 remain open until the complete mandatory specification is proved and gated.
+
+For `Adl.Nat.beq_spec`, the expected statement is
+`∀ a b : Nat, And (Eq Bool (Adl.Nat.beq a b) Bool.true → Eq Nat a b)
+(Eq Nat a b → Eq Bool (Adl.Nat.beq a b) Bool.true)`. This uses `And` because the
+native PIF prelude has no `Iff`. The E7 route may prove its two directions in
+proof-side declarations, then pair them with `And.intro`. The public theorem
+and goal binding are named `Adl.Nat.beq_spec`; its Claim declaration spells the
+canonical type directly with `Nat`, `Bool`, `Eq`, `And`, `Bool.true`, and
+`Adl.Nat.beq` from the signed base. Its binding CTE must be this formula's CTE,
+not a definitionally equal alias, a proof-defined proposition name, or a
+beta-redex such as applying a proof-defined `Q`. The paired proof theorem uses
+the same explicit proposition arguments and the two checked direction proofs.
+The Claim imports the same complete base and proof-side suffix, and its goal
+record targets the local `Adl.Nat.beq_spec` theorem. It must not import the
+theorem it declares as its goal target.
 
 The gate derives each generated statement from the signed claim and model by a fixed syntactic
 transformation. **No rule exempts a goal because the gate failed to recognise something.**
@@ -1745,6 +1776,12 @@ names; ADL-009 and ADL-050/051 list WX-R1 and WX-D2; every A3-source row lists K
 ADL-010, ADL-012 to ADL-015 cite VER34's CVM-020 to CVM-023, **CVM-170a/170b** (not "CVM-170") and CVM-173; the
 WIR-to-SMT encoder and the claim-to-VC generator are their own rows (ADL-012a/b, ADL-013), split
 from VER34.
+
+The word **complete** in the ADL-004a → ADL-003a edge means the candidate evidence bundle in
+[VER33v](VER33v-adl-helper-completion-and-k0-prerequisites.md), not merely that helper source
+files exist or that a subset passed. The crosswalk keeps private candidate preparation distinct
+from public source publication and governed release admission; it does not assert that the
+completion evidence is currently present.
 
 ---
 
