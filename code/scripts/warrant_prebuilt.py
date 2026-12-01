@@ -2762,6 +2762,13 @@ def _run_windows(
     overflow = False
     timed_out = False
     cleanup_complete = True
+    cleanup_stage: str | None = None
+    cleanup_winerror: int | None = None
+    job_termination_status = "not_attempted"
+    root_wait_status = "unknown"
+    root_exit_observed: int | None = None
+    latest_active_count: int | None = None
+    final_active_count: int | None = None
     completion_refused = False
     failure: str | None = None
     stdout_stream = None
@@ -2800,22 +2807,69 @@ def _run_windows(
             f"latest successful total={last_total} active={last_active}"
         )
 
+    def mark_cleanup_uncertain(stage: str, exc: BaseException | None = None) -> None:
+        nonlocal cleanup_complete, cleanup_stage, cleanup_winerror
+        cleanup_complete = False
+        if cleanup_stage is not None:
+            return
+        cleanup_stage = stage
+        candidate = getattr(exc, "winerror", None) if exc is not None else None
+        if (
+            isinstance(candidate, int)
+            and not isinstance(candidate, bool)
+            and 0 <= candidate <= 0xFFFFFFFF
+        ):
+            cleanup_winerror = candidate
+
+    def observed_active_count(value: int) -> None:
+        nonlocal latest_active_count
+        latest_active_count = value
+
+    def cleanup_diagnostic() -> str:
+        stage = cleanup_stage or "other_existing_uncertainty"
+        root_exit = (
+            root_exit_observed if root_exit_observed is not None else "unknown"
+        )
+        latest_active = (
+            latest_active_count if latest_active_count is not None else "unknown"
+        )
+        final_active = (
+            final_active_count if final_active_count is not None else "unknown"
+        )
+        detail = (
+            f"D210 cleanup_stage={stage}"
+            f" job_termination={job_termination_status}"
+            f" root_wait={root_wait_status} root_exit={root_exit}"
+            f" job_active_latest={latest_active} job_active_final={final_active}"
+        )
+        if cleanup_winerror is not None:
+            detail += f" winerror={cleanup_winerror}"
+        return detail
+
     def poll_process() -> int | None:
-        nonlocal completion_refused, cleanup_complete
+        nonlocal completion_refused, root_wait_status, root_exit_observed
         try:
-            return process.poll()
-        except BaseException:
+            result = process.poll()
+            if result is not None:
+                root_wait_status = "signalled"
+                if 0 <= result <= 0xFFFFFFFF:
+                    root_exit_observed = result
+            return result
+        except BaseException as exc:
             completion_refused = True
-            cleanup_complete = False
+            root_wait_status = "error"
+            stage = "root_poll_error" if isinstance(exc, Exception) else "supervision_exception"
+            mark_cleanup_uncertain(stage, exc)
             raise
 
-    def read_supervised_stream(stream) -> tuple[bytes, bool]:
-        nonlocal completion_refused, cleanup_complete
+    def read_supervised_stream(stream, stage: str) -> tuple[bytes, bool]:
+        nonlocal completion_refused
         try:
             return read_available(stream)
-        except BaseException:
+        except BaseException as exc:
             completion_refused = True
-            cleanup_complete = False
+            failure_stage = stage if isinstance(exc, Exception) else "supervision_exception"
+            mark_cleanup_uncertain(failure_stage, exc)
             raise
 
     def read_available(stream) -> tuple[bytes, bool]:
@@ -2869,7 +2923,7 @@ def _run_windows(
                     or (completion.mode == "normal" and not normal_eof_completed)
                 ):
                     completion_refused = True
-                    cleanup_complete = False
+                    mark_cleanup_uncertain("completion_refusal")
                     failure = (
                         "Windows process supervision deadline expired before completion; "
                         + accounting_context()
@@ -2881,24 +2935,30 @@ def _run_windows(
             if process_code is not None and completion.initial is None:
                 try:
                     total, active = _job_process_counts(job)
-                except BaseException:
+                    observed_active_count(active)
+                except BaseException as exc:
                     completion_refused = True
-                    cleanup_complete = False
+                    stage = (
+                        "job_count_query_error"
+                        if isinstance(exc, OSError)
+                        else "supervision_exception"
+                    )
+                    mark_cleanup_uncertain(stage, exc)
                     raise
                 try:
                     completion.observe_initial(total, active)
                 except GateError:
                     completion_refused = True
-                    cleanup_complete = False
+                    mark_cleanup_uncertain("completion_refusal")
                     if total > 1 and 0 < active <= total:
                         diagnostic_requested = True
                         if cleanup_deadline is None:
                             cleanup_deadline = time.monotonic() + 5.0
                         refusal_diagnostic(cleanup_deadline)
                     raise
-                except BaseException:
+                except BaseException as exc:
                     completion_refused = True
-                    cleanup_complete = False
+                    mark_cleanup_uncertain("supervision_exception", exc)
                     raise
                 code = process_code
             if completion.mode == "root-only-lag" and stdout_eof and stderr_eof:
@@ -2906,23 +2966,46 @@ def _run_windows(
                     try:
                         process.release_signalled_process_handle()
                         completion.release_root()
-                    except BaseException:
+                    except GateError as exc:
                         completion_refused = True
-                        cleanup_complete = False
+                        mark_cleanup_uncertain("completion_refusal", exc)
+                        raise
+                    except OSError as exc:
+                        completion_refused = True
+                        mark_cleanup_uncertain("root_handle_release_error", exc)
+                        raise
+                    except BaseException as exc:
+                        completion_refused = True
+                        mark_cleanup_uncertain("supervision_exception", exc)
                         raise
                     root_handle_released = True
                 try:
                     total, active = _job_process_counts(job)
-                    settled = completion.observe_after_release(total, active)
-                except BaseException:
+                    observed_active_count(active)
+                except BaseException as exc:
                     completion_refused = True
-                    cleanup_complete = False
+                    stage = (
+                        "job_count_query_error"
+                        if isinstance(exc, OSError)
+                        else "supervision_exception"
+                    )
+                    mark_cleanup_uncertain(stage, exc)
+                    raise
+                try:
+                    settled = completion.observe_after_release(total, active)
+                except GateError as exc:
+                    completion_refused = True
+                    mark_cleanup_uncertain("completion_refusal", exc)
+                    raise
+                except BaseException as exc:
+                    completion_refused = True
+                    mark_cleanup_uncertain("supervision_exception", exc)
                     raise
                 if settled:
                     if time.monotonic() >= deadline:
                         timed_out = True
                         completion_refused = True
-                        cleanup_complete = False
+                        mark_cleanup_uncertain("completion_refusal")
                         failure = (
                             "Windows process completion arrived at or after the deadline; "
                             + accounting_context()
@@ -2934,7 +3017,7 @@ def _run_windows(
                 if time.monotonic() >= deadline:
                     timed_out = True
                     completion_refused = True
-                    cleanup_complete = False
+                    mark_cleanup_uncertain("completion_refusal")
                     failure = (
                         "Windows process completion arrived at or after the deadline; "
                         + accounting_context()
@@ -2944,7 +3027,7 @@ def _run_windows(
                 break
             progressed = False
             if not stdout_eof:
-                block, eof = read_supervised_stream(stdout_stream)
+                block, eof = read_supervised_stream(stdout_stream, "stdout_read_error")
                 stdout_eof = eof
                 if block:
                     progressed = True
@@ -2960,7 +3043,7 @@ def _run_windows(
                             failure = f"Cargo output admission refused: {exc}"
                             break
             if not stderr_eof:
-                block, eof = read_supervised_stream(stderr_stream)
+                block, eof = read_supervised_stream(stderr_stream, "stderr_read_error")
                 stderr_eof = eof
                 if block:
                     progressed = True
@@ -2984,48 +3067,66 @@ def _run_windows(
             except OSError:
                 # Keep direct-root termination as a fallback, but require a
                 # zero active Job count before claiming the tree is quiescent.
-                pass
+                job_termination_status = "fallback"
+            else:
+                job_termination_status = "succeeded"
             if poll_process() is None:
                 try:
                     process.kill()
-                except OSError:
-                    cleanup_complete = False
+                except OSError as exc:
+                    mark_cleanup_uncertain("root_kill_error", exc)
         if cleanup_deadline is not None:
             try:
                 process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
+                root_wait_status = "signalled" if process.returncode is not None else "unknown"
+                if process.returncode is not None and 0 <= process.returncode <= 0xFFFFFFFF:
+                    root_exit_observed = process.returncode
             except subprocess.TimeoutExpired:
-                cleanup_complete = False
+                root_wait_status = "timeout"
+                mark_cleanup_uncertain("root_wait_timeout")
                 if poll_process() is None:
                     try:
                         process.kill()
-                    except OSError:
-                        cleanup_complete = False
+                    except OSError as exc:
+                        mark_cleanup_uncertain("root_kill_error", exc)
                     try:
                         process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
                     except subprocess.TimeoutExpired:
-                        cleanup_complete = False
-            except OSError:
-                cleanup_complete = False
+                        root_wait_status = "timeout"
+                        mark_cleanup_uncertain("root_wait_timeout")
+                    except OSError as exc:
+                        root_wait_status = "error"
+                        mark_cleanup_uncertain("root_wait_error", exc)
+                    else:
+                        root_wait_status = "signalled" if process.returncode is not None else "unknown"
+                        if process.returncode is not None and 0 <= process.returncode <= 0xFFFFFFFF:
+                            root_exit_observed = process.returncode
+            except OSError as exc:
+                root_wait_status = "error"
+                mark_cleanup_uncertain("root_wait_error", exc)
             while time.monotonic() < cleanup_deadline:
                 try:
                     active = _job_active_count(job)
-                except OSError:
-                    cleanup_complete = False
+                    observed_active_count(active)
+                except OSError as exc:
+                    mark_cleanup_uncertain("job_count_query_error", exc)
                     break
                 if active == 0:
                     break
                 time.sleep(min(0.025, max(0.0, cleanup_deadline - time.monotonic())))
             try:
-                if _job_active_count(job) != 0:
-                    cleanup_complete = False
-            except OSError:
-                cleanup_complete = False
+                final_active_count = _job_active_count(job)
+                observed_active_count(final_active_count)
+                if final_active_count != 0:
+                    mark_cleanup_uncertain("final_job_active")
+            except OSError as exc:
+                mark_cleanup_uncertain("job_count_query_error", exc)
         code = process.returncode if process.returncode is not None else -1
     except BaseException as exc:  # noqa: BLE001 - an interrupt must still terminate the Job tree.
         failure = f"Windows process supervision failed: {exc}"
         completion_refused = completion_refused or process is not None
         if process is not None:
-            cleanup_complete = False
+            mark_cleanup_uncertain("supervision_exception", exc)
             failure += f"; {accounting_context()}"
         if diagnostic_requested and diagnostic is not None:
             failure += f"; {diagnostic}"
@@ -3034,43 +3135,59 @@ def _run_windows(
         try:
             job.terminate()
         except OSError:
-            pass
+            job_termination_status = "fallback"
+        else:
+            job_termination_status = "succeeded"
         if process is not None:
             try:
                 root_running = poll_process() is None
-            except BaseException:  # noqa: BLE001 - cleanup must survive another signal.
+            except BaseException as exc:  # noqa: BLE001 - cleanup must survive another signal.
                 root_running = True
-                cleanup_complete = False
+                root_wait_status = "error"
+                stage = "root_poll_error" if isinstance(exc, Exception) else "supervision_exception"
+                mark_cleanup_uncertain(stage, exc)
             if root_running:
                 try:
                     process.kill()
-                except BaseException:  # noqa: BLE001 - keep bounded teardown progressing.
-                    cleanup_complete = False
+                except BaseException as kill_exc:  # noqa: BLE001 - keep teardown progressing.
+                    stage = "root_kill_error" if isinstance(kill_exc, Exception) else "supervision_exception"
+                    mark_cleanup_uncertain(stage, kill_exc)
             try:
                 process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
-                cleanup_complete = False
-            except BaseException:  # noqa: BLE001 - keep bounded teardown progressing.
-                cleanup_complete = False
+                root_wait_status = "timeout"
+                mark_cleanup_uncertain("root_wait_timeout")
+            except BaseException as wait_exc:  # noqa: BLE001 - keep teardown progressing.
+                root_wait_status = "error"
+                stage = "root_wait_error" if isinstance(wait_exc, Exception) else "supervision_exception"
+                mark_cleanup_uncertain(stage, wait_exc)
+            else:
+                root_wait_status = "signalled" if process.returncode is not None else "unknown"
+                if process.returncode is not None and 0 <= process.returncode <= 0xFFFFFFFF:
+                    root_exit_observed = process.returncode
         while time.monotonic() < cleanup_deadline:
             try:
-                if _job_active_count(job) == 0:
+                active = _job_active_count(job)
+                observed_active_count(active)
+                if active == 0:
                     break
-            except OSError:
-                cleanup_complete = False
+            except OSError as exc:
+                mark_cleanup_uncertain("job_count_query_error", exc)
                 break
             time.sleep(min(0.025, max(0.0, cleanup_deadline - time.monotonic())))
         try:
-            if _job_active_count(job) != 0:
-                cleanup_complete = False
-        except OSError:
-            cleanup_complete = False
+            final_active_count = _job_active_count(job)
+            observed_active_count(final_active_count)
+            if final_active_count != 0:
+                mark_cleanup_uncertain("final_job_active")
+        except OSError as exc:
+            mark_cleanup_uncertain("job_count_query_error", exc)
     finally:
         if process is not None:
             try:
                 process.close()
             except OSError as exc:
-                cleanup_complete = False
+                mark_cleanup_uncertain("process_or_pipe_close_error", exc)
                 suffix = f"Windows process handle/pipe close failed: {exc}; {accounting_context()}"
                 failure = f"{failure}; {suffix}" if failure is not None else suffix
         else:
@@ -3079,7 +3196,7 @@ def _run_windows(
                     try:
                         stream.close()
                     except OSError as exc:
-                        cleanup_complete = False
+                        mark_cleanup_uncertain("process_or_pipe_close_error", exc)
                         failure = (
                             f"{failure}; Windows stream close failed: {exc}"
                             if failure is not None
@@ -3088,7 +3205,7 @@ def _run_windows(
         try:
             job.close()
         except OSError as exc:
-            cleanup_complete = False
+            mark_cleanup_uncertain("job_handle_close_error", exc)
             suffix = f"Windows Job handle close failed: {exc}; {accounting_context()}"
             failure = f"{failure}; {suffix}" if failure is not None else suffix
     if completion_refused or (
@@ -3097,9 +3214,14 @@ def _run_windows(
         # Cleanup can prove that the tree is now empty, but it cannot revoke a
         # completion-boundary refusal, an uncertain accounting transition, or
         # an interrupted sole-root settling sequence.
-        cleanup_complete = False
+        mark_cleanup_uncertain("completion_refusal")
+    if not cleanup_complete and cleanup_stage is None:
+        mark_cleanup_uncertain("other_existing_uncertainty")
     if time.monotonic() > deadline:
         timed_out = True
+    if overflow and not cleanup_complete:
+        detail = cleanup_diagnostic()
+        failure = f"{failure}; {detail}" if failure is not None else detail
     return (
         code,
         b"".join(stdout_chunks),

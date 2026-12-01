@@ -1409,7 +1409,14 @@ class WindowsJobCompletion(unittest.TestCase):
         late_offset=0,
         duration=2,
         clock_holder=None,
+        stream_bytes=b"",
+        max_bytes=d174.MAX_JSON_BYTES,
+        kill_error=None,
+        wait_error=None,
+        terminate_error=None,
     ):
+        stream_pending = [len(stream_bytes)]
+
         class Stream:
             closed = False
 
@@ -1424,8 +1431,8 @@ class WindowsJobCompletion(unittest.TestCase):
                 def __call__(self, _handle, _buffer, _size, _read, available, _total):
                     if stream_error is not None:
                         raise stream_error
-                    available._obj.value = 0
-                    return pipe_stuck
+                    available._obj.value = stream_pending[0]
+                    return stream_pending[0] > 0 or pipe_stuck
 
             def __init__(self):
                 self.PeekNamedPipe = self.Peek()
@@ -1440,6 +1447,8 @@ class WindowsJobCompletion(unittest.TestCase):
 
             def terminate(self):
                 self.terminated = True
+                if terminate_error is not None:
+                    raise terminate_error
 
             def close(self):
                 self.closed = True
@@ -1463,9 +1472,17 @@ class WindowsJobCompletion(unittest.TestCase):
                 return self.returncode
 
             def wait(self, timeout=None):
+                if wait_error is not None:
+                    raise wait_error
+                if self.returncode is None and kill_error is not None:
+                    # Model a root that signals after the direct termination
+                    # call failed, before the existing wait returns.
+                    self.returncode = 1
                 return self.returncode
 
             def kill(self):
+                if kill_error is not None:
+                    raise kill_error
                 self.returncode = 1
 
             def release_signalled_process_handle(self):
@@ -1514,6 +1531,11 @@ class WindowsJobCompletion(unittest.TestCase):
             if callback_error is not None:
                 raise callback_error
 
+        def read_stream(_fd, count):
+            available = min(count, stream_pending[0])
+            stream_pending[0] = 0
+            return stream_bytes[:available]
+
         with (
             mock.patch.object(d174.os, "name", "nt"),
             mock.patch.object(d174.time, "monotonic", side_effect=monotonic),
@@ -1527,12 +1549,14 @@ class WindowsJobCompletion(unittest.TestCase):
             mock.patch.object(d174.ctypes, "get_last_error", return_value=109, create=True),
             mock.patch.object(d174, "_windows_guard", return_value=job),
             mock.patch.object(d174, "_job_process_counts", side_effect=query),
+            mock.patch.object(d174.os, "read", side_effect=read_stream),
         ):
             result = d174._run_windows(
                 [sys.executable],
                 cwd=cwd,
                 env={},
                 deadline=run_deadline,
+                max_bytes=max_bytes,
                 on_stdout=on_stdout if callback_error is not None else None,
             )
         return result, job, process
@@ -1738,7 +1762,13 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertEqual(call_order[-1], ("close", 1222))
         kernel.CloseHandle.assert_called_once_with(1222)
 
-        for saved_error, expected in ((-1, "4294967295"), (True, "unavailable"), (1 << 32, "unavailable")):
+        for saved_error, expected in (
+            (-1, "4294967295"),
+            (-(1 << 31), "2147483648"),
+            (-(1 << 31) - 1, "unavailable"),
+            (True, "unavailable"),
+            (1 << 32, "unavailable"),
+        ):
             with self.subTest(saved_error=saved_error):
                 with mock.patch.object(
                     d174.ctypes, "get_last_error", return_value=saved_error, create=True
@@ -1821,6 +1851,71 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertNotIn("state", [call[0] for call in calls])
         kernel.WaitForSingleObject.assert_not_called()
         kernel.CloseHandle.assert_called_once_with(1222)
+
+    def test_overflow_with_verified_cleanup_keeps_existing_success_result(self):
+        result, _job, _process = self.run_windows_with_counts(
+            [(1, 0)], stream_bytes=b"x" * 129, max_bytes=128
+        )
+        self.assertTrue(result[5])
+        self.assertTrue(result[6])
+        self.assertIsNone(result[3])
+
+    def test_overflow_cleanup_latches_first_failure_even_after_root_and_job_zero(self):
+        kill_error = OSError("direct termination failed")
+        kill_error.winerror = 5
+        result, _job, process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            unsignalled=True,
+            kill_error=kill_error,
+            terminate_error=OSError("job termination failed"),
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertEqual(process.returncode, 1)
+        self.assertIn("D210 cleanup_stage=root_kill_error", result[3] or "")
+        self.assertIn("job_termination=fallback", result[3] or "")
+        self.assertIn("winerror=5", result[3] or "")
+        self.assertIn("root_wait=signalled root_exit=1", result[3] or "")
+        self.assertIn("job_active_latest=0 job_active_final=0", result[3] or "")
+        self.assertNotIn("direct termination failed", result[3] or "")
+
+    def test_overflow_interrupted_root_only_settling_is_sticky(self):
+        result, _job, _process = self.run_windows_with_counts(
+            [(1, 1), (1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertIn("D210 cleanup_stage=completion_refusal", result[3] or "")
+        self.assertIn("job_active_latest=0 job_active_final=0", result[3] or "")
+
+    def test_overflow_cleanup_reports_query_error_and_unknown_final_count(self):
+        result, _job, _process = self.run_windows_with_counts(
+            [(1, 0), OSError("private query detail"), OSError("private query detail")],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertIn("D210 cleanup_stage=job_count_query_error", result[3] or "")
+        self.assertIn("job_active_latest=0 job_active_final=unknown", result[3] or "")
+        self.assertNotIn("private query detail", result[3] or "")
+
+    def test_overflow_cleanup_reports_final_nonzero_without_requerying(self):
+        result, _job, _process = self.run_windows_with_counts(
+            [(1, 0), (1, 1), (1, 1)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            late_after_query=2,
+            late_offset=10,
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertIn("D210 cleanup_stage=final_job_active", result[3] or "")
+        self.assertIn("job_active_latest=1 job_active_final=1", result[3] or "")
 
     def test_member_snapshot_is_fixed_cap_and_reports_truncation(self):
         class ProcessIds(ctypes.Structure):
