@@ -249,6 +249,47 @@ and before an optional entity body, with each field using its own field-line
 grammar. HWEB30 parses only that block and its final empty line. See the
 [HWEB30 contract](../../../specs/HWEB30-http10-header-block.md).
 
+`parse_http10_response_head` composes an HWEB23 status line and an HWEB30
+header block into a frozen `Http10ResponseHead(status_line, headers)`. Its
+headers are the ordered tuple of HWEB29 field records. The input must include
+the status-line CRLF and the header block's required final empty CRLF at EOF.
+No body bytes are accepted or returned. Errors expose no partial result.
+
+```python
+from historical_web import (
+    Http10HeaderFieldLine,
+    Http10ResponseHead,
+    Http10StatusLine,
+    decode_http09_response,
+    parse_http10_response_head,
+)
+
+wire = (
+    b"HTTP/1.0 200 OK\r\n"
+    b"X-Trace: first\r\n"
+    b"X-Trace:second: detail\r\n"
+    b"\r\n"
+)
+head = parse_http10_response_head(wire)
+assert head == Http10ResponseHead(
+    Http10StatusLine(200, b"OK"),
+    (
+        Http10HeaderFieldLine(b"X-Trace", b" first"),
+        Http10HeaderFieldLine(b"X-Trace", b"second: detail"),
+    ),
+)
+
+# Profile choice changes how these same ASCII bytes are treated.
+assert decode_http09_response(wire) == wire.decode("ascii")
+```
+
+The head ends at the empty line. Even though RFC 1945 Full-Response can have
+an entity body after it, HWEB31 rejects any bytes after the head. The caller
+chooses the response profile explicitly. HWEB31 does not guess whether bytes
+are a Simple-Response body or a Full-Response head, interpret status meaning,
+combine duplicate headers, or determine body framing. Its composition follows
+[RFC 1945 §§4.1, 6, and 6.1](https://www.rfc-editor.org/rfc/rfc1945).
+
 Run `sh BUILD` to check the reference on Unix, or run `BUILD_windows` commands
 in `cmd.exe` on Windows. Future ports can replay the same
 [language-neutral vectors](../../../specs/fixtures/historical-web-v1/vectors.json).
@@ -259,3 +300,104 @@ instrumented 2,048-iteration campaign over the HWEB00 public exports. Its
 contract,
 explicit limits, and evidence boundary are recorded in
 [HWEB01](../../../specs/HWEB01-historical-web-assurance.md).
+
+## HTTP/1.0 Content-Length value
+
+`parse_http10_content_length` interprets one already-extracted HWEB29 field
+value as a nonnegative byte count. It accepts only exact built-in `bytes`.
+Only outer SP and HT are removed. The remaining bytes must be one or more ASCII
+digits. Leading zeroes are allowed, and the input is not modified. The teaching
+range is zero through `2**63 - 1`, inclusive. RFC 1945 allows any nonnegative
+value, so this fixed-width ceiling is a profile limit rather than a protocol
+limit.
+
+```python
+from historical_web import (
+    parse_http10_content_length,
+    parse_http10_header_field_line,
+)
+
+# HWEB29 retains the raw field value, including the surrounding SP and HT.
+field = parse_http10_header_field_line(b"Content-Length: \t00042 \t\r\n")
+length = parse_http10_content_length(field.value)
+assert field.value == b" \t00042 \t"
+assert length == 42
+
+maximum = parse_http10_content_length(b"9223372036854775807")
+assert maximum == 2**63 - 1
+print("content length:", length)
+print("teaching maximum:", maximum)
+```
+
+Expected output:
+
+```text
+content length: 42
+teaching maximum: 9223372036854775807
+```
+
+RFC 1945 §10.4 describes Content-Length as a decimal octet count and says a
+HEAD response's value is the length that would have been sent for the
+corresponding GET. HWEB38 only parses a scalar value. It does not identify the
+field name, resolve duplicates, validate a header block, compare against a
+body, or select request/response framing. Those framing rules belong to later
+profiles. See [RFC 1945 §10.4](https://www.rfc-editor.org/rfc/rfc1945) and the
+[HWEB38 contract](../../../specs/HWEB38-http10-content-length.md).
+
+## HTTP/1.0 request head
+
+`parse_http10_request_head` composes one complete HWEB08 request line and one
+complete HWEB30 header block. The request-line CRLF is followed immediately by
+the header block. That block must end in its required blank-line CRLF, which
+must also end the input. The frozen result contains the validated request line
+and ordered headers. Duplicate names, original spelling, and raw value bytes
+remain separate. Body bytes and any other suffix are rejected.
+
+```python
+from historical_web import (
+    parse_http09_request,
+    parse_http10_request_head,
+)
+
+# HTTP/0.9 Simple-Request has no version token or headers.
+assert parse_http09_request(b"GET /\r\n") == "/"
+
+# HWEB40 explicitly parses the HTTP/1.0 Full-Request head through its blank line.
+wire = b"GET / HTTP/1.0\r\nHost:one\r\nhOST:two\r\n\r\n"
+head = parse_http10_request_head(wire)
+assert (head.request_line.method, head.request_line.target) == ("GET", "/")
+assert [(field.name, field.value) for field in head.headers] == [
+    (b"Host", b"one"),
+    (b"hOST", b"two"),
+]
+
+# The head API ends at the blank line. It does not consume a request body.
+try:
+    parse_http10_request_head(wire + b"body")
+except ValueError:
+    pass
+else:
+    raise AssertionError("expected bytes after the head to be rejected")
+
+print("request:", head.request_line.method, head.request_line.target)
+print("ordered headers:", len(head.headers))
+```
+
+Expected output:
+
+```text
+request: GET /
+ordered headers: 2
+```
+
+RFC 1945 §4.1 distinguishes the headerless HTTP/0.9 Simple-Request from the
+versioned Full-Request, which has a request line, headers, a blank line, and
+optional entity body. HWEB40 consumes only the head through the blank line.
+It does not parse body bytes, determine framing, resolve duplicate fields, or
+interpret Content-Length. Its request-line subset follows RFC 1945 §5.1 and
+its header structure follows §§4.2 and 5.2. See
+[RFC 1945 §§4.1, 4.2, 5.1, and 5.2](https://www.rfc-editor.org/rfc/rfc1945),
+the [HWEB40 contract](../../../specs/HWEB40-http10-request-head.md), and the
+[canonical vectors](../../../specs/fixtures/historical-web-http10-request-head-v1/vectors.json).
+HWEB08 supplies the request-line parser, while HWEB30 supplies the complete
+header-block parser.

@@ -110,6 +110,12 @@ optional `shards` field:
 `package_names` are the assigned packages plus their prerequisites. The build
 job executes `package_names`.
 
+An incremental Linux pull-request pilot may also carry a separate optional
+`pr_shards` array. These entries partition only the Linux affected set; they do
+not replace `shards`, which remains the shared platform union used by forced
+full builds. The field is emitted only when the explicit PR-adaptive planning
+flag is enabled and a beneficial partition can be proven.
+
 ## CLI
 
 Emit a sharded plan and GitHub Actions matrix data:
@@ -159,6 +165,112 @@ strategy:
 
 Each sharded job downloads the same `build-plan.json` and passes
 `-shard-index ${{ matrix.shard_index }}`.
+
+### Adaptive Linux pull-request pilot
+
+The detect job opts into this policy only for `pull_request` events. It runs
+once after all platform overrides have been computed and before the plan is
+written. Other events, forced builds, CI-gate fallback-to-force plans, and
+plans with a null or empty Linux affected set keep their existing routing.
+macOS and Windows legs also keep their existing unsharded affected-package
+plans; at most three extra Linux rows are added, so the matrix has at most five
+rows while those legs remain enabled.
+
+The pilot uses the existing measured-weight platform sharder with the Linux
+platform state only. It considers at most two shards first, then three, and
+emits `pr_shards` only if all of these hold:
+
+1. The Linux affected set has at least 64 packages and its one-worker weighted
+   closure estimate is at least 1,800 seconds.
+2. Every package weight is resolvable by the existing duration-file fallback
+   ladder, and the candidate has non-empty Linux work on every emitted shard.
+3. The largest candidate shard estimates strictly below 80% of the one-shard
+   baseline.
+4. The sum of the candidate shards' weighted serial seconds is at most 130%
+   of the one-shard baseline. The package-occurrence ratio is also capped at
+   130% as a secondary guard against excessive duplication of cheap packages.
+
+Any unknown input, invalid partition, or candidate that misses a threshold
+keeps the existing single Linux job. The matrix is built from the persisted
+`pr_shards`, with contiguous unique indexes and non-empty assigned and closure
+sets checked before it is emitted. A worker row carries `pr_shard: true` and
+its index; it does not set the full-build `sharded` marker, so the main-build
+OCaml/toolchain setup rules remain unchanged. The unsharded Windows PR row
+remains on `windows-2025` with `sharded: false`, `pr_shard: false`, and
+`shard_index: -1`. Repository metadata validation pins these matrix fields
+together with the runner and must reject a missing or changed `pr_shard` value;
+adding this field must not relax its other runner, setup-action, or SDK
+assertions. The worker must load the plan in
+strict PR-shard mode, require its assigned index, and fail on missing or
+malformed plan data instead of falling back to discovery or silently running
+no packages. Each worker uses the normal incremental build options
+(`-plan-file`, `-shard-index`, `-clippy`, `-validate-build-files`, and
+`-language all`), with no force flag. Global validation still runs per worker
+in this pilot. The stable CI gate requires the aggregate `build` matrix to
+succeed whenever the persisted plan selects PR sharding.
+
+This pilot changes only Linux package-build execution. Separate acceptance
+suites and native OS jobs keep their existing conditions and platform
+coverage; repeated global validation, and splitting macOS or Windows PR builds,
+are separate work.
+
+### Reviewed workflow-contract consumers
+
+The adaptive planner changes the `Plan build matrix` run block in
+`.github/workflows/ci.yml`. OCAML03 deliberately pins that exact block with
+`GENERIC_MATRIX_PLAN_RUN_SHA256`, in addition to checking the OCaml routing
+fragments. A planner expansion must continue to fail closed until a reviewer
+has checked the complete new block and approved its exact digest. Keep the
+`NEEDS_OCAML` input, language list, OCaml eligibility, and the separate setup,
+bootstrap, and serialization assertions intact; do not remove or broaden the
+digest check to make an unrelated workflow edit pass.
+
+The OCaml serialization regression fixture must inject its `-jobs 1`
+counterexample at the current incremental build command site. The workflow now
+stores its optional arguments in Bash arrays, so mutation anchors must track
+that active command shape and the injected variable must be part of the
+validator's input. A stale assignment-string anchor is a fixture failure, not
+a reason to drop the negative case.
+
+The final CI gate receives the detector's `pr_sharded` selection as
+`PR_SHARDED`. The gate requires the aggregate build result to be `success` when
+the value is `true`; `false` leaves the existing ordinary build-result rules in
+force. The actual-shell test harness must seed `PR_SHARDED=false` for ordinary
+cases and exercise the selected case with both successful and unsuccessful
+aggregate results. This is a test environment default only: do not add a
+production shell default that can conceal a missing detector output.
+
+When changing this workflow block, validate the OCaml lock contract first,
+then run the remaining static metadata-job workflow consumers that appear
+after it in `.github/workflows/ci.yml`, including CI-gate registry and verdict
+contracts and the platform acceptance wiring checks. The workflow is a shared
+contract input, so passing only the first validator does not establish that its
+other exact job, command, or action consumers still agree.
+
+### Integration with later CI gates
+
+When merging this pilot with newer CI workflow changes, keep the adaptive PR
+shard detector output, strict plan validation, Linux worker rows, and selected
+`build` success requirement alongside the newer selected-consumer result
+requirement. The full-tree metadata `contracts` job and the conditional
+`consumer-validation` job are separate contracts; preserve both jobs, their
+selection conditions, setup, inputs, and failure behavior. The actual roll-up
+must check the superseded-head result first, then fail closed when either the
+PR-shard build or a selected consumer job is unsuccessful.
+
+The roll-up test fixture keeps the existing selected-shard result cases and
+ordinary neural-gate cases, and adds consumer-selection/result cases in a
+separate test. Ordinary fixtures explicitly set `PR_SHARDED=false`; shard
+fixtures default consumer selections to false and the consumer result to
+`skipped`. These are harness defaults only. Do not add a production default
+that could hide missing detector output, and do not broaden or weaken the
+selected-result predicates.
+
+The workflow contract has two independent OCaml pins: the reviewed
+`Plan build matrix` digest and the bootstrap-probe digest. Keep both, preserve
+the serial-plan negative mutation at its current command site, and run the
+matrix, bootstrap, consumer-split, selected-output, S0 worker/matrix, and
+actual-shell roll-up contracts after a workflow merge.
 
 ### Cross-OS daily full build
 

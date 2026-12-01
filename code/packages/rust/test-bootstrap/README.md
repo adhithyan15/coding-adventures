@@ -48,6 +48,18 @@ files above the existing 8 MiB limit, or nesting deeper than 32 directories.
 These limits are applied while collecting files, before the frame is
 allocated, so consumers can hash and inspect one bounded snapshot.
 
+## Evidence manifest paths
+
+`manifest::write` checks every existing parent before creating the missing
+directories one at a time, rejects symlinks and Windows reparse points in the
+parent chain or final entry, and keeps its same-directory atomic rename.
+`manifest::validate_regular_file` applies the same static checks before a
+consumer reads a manifest. `manifest::remove_if_present` removes only a
+regular final file, never creates parents, and treats a missing parent or file
+as success. These checks catch links already present during validation; they
+do not claim to prevent another process from swapping a directory between
+validation and use.
+
 ## Usage
 
 A test binary is a plain `main` with Cargo's libtest turned off:

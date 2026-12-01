@@ -1,0 +1,1 @@
+  model valid_alloc(m: Pool, o: Alloc) -> Bool = match o with Empty -> not nonempty(m) | Id(id) -> true

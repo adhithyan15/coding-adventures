@@ -58,6 +58,18 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
 		t.Fatalf("Go-only HTML 2.0 paragraphs selection = %v, err %v", selected, err)
 	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true, "python/historical-web": true}) {
+		t.Fatalf("HTML 2.0 document-shell selection = %v, err %v; want Go and Python", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTML 2.0 document-shell selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages[:1], "all"); err == nil {
+		t.Fatal("missing Python document-shell consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DocumentShellPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go document-shell consumer must fail closed")
+	}
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Go HWEB-06 consumer must fail closed")
 	}
@@ -76,8 +88,59 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ListsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("missing Go HWEB-27 consumer must fail closed")
 	}
-	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
-		t.Fatalf("HTTP/1.0 fixture selection = %v, err %v; want Python only", selected, err)
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 request-line fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 request-line selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10RequestLinePath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 request-line consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 status-line fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 status-line selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10StatusLinePath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 status-line consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderFieldLinePath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 header-field fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderFieldLinePath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 header-field selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderFieldLinePath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 header-field consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderBlockPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 header-block fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderBlockPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 header-block selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10HeaderBlockPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 header-block consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 response-head fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 response-head selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ResponseHeadPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 response-head consumer must fail closed")
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ContentLengthPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true}) {
+		t.Fatalf("HTTP/1.0 Content-Length fixture selection = %v, err %v; want Python and Go", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ContentLengthPath}, packages, "go"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"go/historical-web": true}) {
+		t.Fatalf("Go-only HTTP/1.0 Content-Length selection = %v, err %v", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTTP10ContentLengthPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Go HTTP/1.0 Content-Length consumer must fail closed")
 	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
 		t.Fatalf("Python-only vector selection = %v, err %v", selected, err)
@@ -125,7 +188,41 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		`code\specs\fixtures\historical-web-html2-lists-v1\vectors.json`,
 		"code/specs/fixtures/historical-web-html2-paragraphs-v1/README.md",
 		"code/specs/fixtures/historical-web-html2-paragraphs-v2/vectors.json",
-		historicalWebHTTP10RequestLinePath,
+		historicalWebHTTP10RequestLinePath + ".bak",
+		"code/specs/fixtures/historical-web-http10-request-line-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-request-line-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-request-line-v1\vectors.json`,
+		historicalWebHTTP10StatusLinePath + ".bak",
+		"code/specs/fixtures/historical-web-http10-status-line-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-status-line-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-status-line-v1\vectors.json`,
+		historicalWebHTTP10HeaderFieldLinePath + ".bak",
+		"code/specs/fixtures/historical-web-http10-header-field-line-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-header-field-line-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-header-field-line-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-header-field-line-v1\vectors.json`,
+		historicalWebHTTP10HeaderBlockPath + ".bak",
+		"code/specs/fixtures/historical-web-http10-header-block-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-header-block-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-header-block-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-header-block-v1\vectors.json`,
+		historicalWebHTTP10ResponseHeadPath + ".bak",
+		"code/specs/fixtures/historical-web-http10-response-head-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-response-head-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-response-head-v1\vectors.json`,
+		historicalWebHTTP10ContentLengthPath + ".bak",
+		"code/specs/fixtures/historical-web-http10-content-length-v1/README.md",
+		"code/specs/fixtures/historical-web-http10-content-length-v2/vectors.json",
+		"code/specs/fixtures/historical-web-http10-content-length-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-http10-content-length-v1\vectors.json`,
+		historicalWebHTML2DocumentShellPath + ".bak",
+		"code/specs/fixtures/historical-web-html2-document-shell-v1/README.md",
+		"code/specs/fixtures/historical-web-html2-document-shell-v2/vectors.json",
+		"code/specs/fixtures/historical-web-html2-document-shell-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-html2-document-shell-v1\vectors.json`,
 		`code\specs\fixtures\historical-web-html2-paragraphs-v1\vectors.json`,
 	} {
 		if isHistoricalWebGoInput(changed) {
@@ -154,14 +251,14 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	}
 
 	inputs := repositoryInputsForPackage("go/historical-web")
-	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTML2ListsPath}
+	wantGoInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTML2ListsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebHTTP10HeaderFieldLinePath, historicalWebHTTP10HeaderBlockPath, historicalWebHTTP10ResponseHeadPath, historicalWebHTTP10ContentLengthPath, historicalWebHTML2DocumentShellPath}
 	if !reflect.DeepEqual(inputs, wantGoInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", inputs, wantGoInputs)
 	}
-	mutableInputs := repositoryInputsForPackage("go/historical-web")
-	mutableInputs[0] = "mutated"
+	mutableGoInputs := repositoryInputsForPackage("go/historical-web")
+	mutableGoInputs[0] = "mutated"
 	if got := repositoryInputsForPackage("go/historical-web"); !reflect.DeepEqual(got, wantGoInputs) {
-		t.Fatalf("mutating returned fallback inputs changed the registered paths: %v", got)
+		t.Fatalf("mutating returned Go fallback inputs changed the registered paths: %v", got)
 	}
 	rustInputs := repositoryInputsForPackage("rust/historical-web")
 	if !reflect.DeepEqual(rustInputs, []string{historicalWebVectorsPath}) {
@@ -236,6 +333,55 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if err := os.WriteFile(lists, []byte("initial HTML 2.0 lists\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	documentShell := filepath.Join(root, filepath.FromSlash(historicalWebHTML2DocumentShellPath))
+	if err := os.MkdirAll(filepath.Dir(documentShell), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(documentShell, []byte("initial document shell\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	requestLine := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10RequestLinePath))
+	if err := os.MkdirAll(filepath.Dir(requestLine), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(requestLine, []byte("initial request line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	statusLineVector := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10StatusLinePath))
+	if err := os.MkdirAll(filepath.Dir(statusLineVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statusLineVector, []byte("initial status line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	headerFieldLineVector := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10HeaderFieldLinePath))
+	if err := os.MkdirAll(filepath.Dir(headerFieldLineVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(headerFieldLineVector, []byte("initial header field line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	headerBlockVector := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10HeaderBlockPath))
+	if err := os.MkdirAll(filepath.Dir(headerBlockVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(headerBlockVector, []byte("initial header block\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	responseHeadVector := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10ResponseHeadPath))
+	if err := os.MkdirAll(filepath.Dir(responseHeadVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(responseHeadVector, []byte("initial response head\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	contentLengthVector := filepath.Join(root, filepath.FromSlash(historicalWebHTTP10ContentLengthPath))
+	if err := os.MkdirAll(filepath.Dir(contentLengthVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(contentLengthVector, []byte("initial Content-Length value\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pkg := discovery.Package{Name: "go/historical-web", Language: "go", Path: packageRoot}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 	if err != nil {
@@ -282,6 +428,104 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 	if beforeLists == afterLists {
 		t.Fatal("editing HWEB-27 vectors.json did not change the Go package hash")
 	}
+	beforeDocumentShell, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(documentShell, []byte("changed document shell\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterDocumentShell, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeDocumentShell == afterDocumentShell {
+		t.Fatal("editing HWEB-28 vectors.json did not change the Go package hash")
+	}
+	beforeRequestLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(requestLine, []byte("changed request line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterRequestLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeRequestLine == afterRequestLine {
+		t.Fatal("editing HWEB-08 vectors.json did not change the Go package hash")
+	}
+	beforeStatusLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statusLineVector, []byte("changed status line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterStatusLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeStatusLine == afterStatusLine {
+		t.Fatal("editing HWEB23 vectors.json did not change the Go package hash")
+	}
+	beforeHeaderFieldLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(headerFieldLineVector, []byte("changed header field line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterHeaderFieldLine, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeHeaderFieldLine == afterHeaderFieldLine {
+		t.Fatal("editing HWEB29 vectors.json did not change the Go package hash")
+	}
+	beforeHeaderBlock, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(headerBlockVector, []byte("changed header block\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterHeaderBlock, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeHeaderBlock == afterHeaderBlock {
+		t.Fatal("editing HWEB30 vectors.json did not change the Go package hash")
+	}
+	beforeResponseHead, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(responseHeadVector, []byte("changed response head\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterResponseHead, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeResponseHead == afterResponseHead {
+		t.Fatal("editing HWEB31 vectors.json did not change the Go package hash")
+	}
+	beforeContentLength, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(contentLengthVector, []byte("changed Content-Length value\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterContentLength, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeContentLength == afterContentLength {
+		t.Fatal("editing HWEB38 vectors.json did not change the Go package hash")
+	}
 
 	// Build a single synthetic checkout root in t.TempDir() so every package
 	// path shares the same drive and root as repoRoot on Windows CI (where the
@@ -292,6 +536,11 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		packages[i].Path = filepath.Join(kilnRoot, "code", "packages", filepath.FromSlash(packages[i].Name))
 		if err := os.MkdirAll(packages[i].Path, 0o755); err != nil {
 			t.Fatal(err)
+		}
+		if packages[i].Name == "go/historical-web" {
+			if err := os.WriteFile(filepath.Join(packages[i].Path, "BUILD_windows"), []byte("echo windows build\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	twigVMRoot := filepath.Join(kilnRoot, "code", "packages", "rust", "twig-vm")
@@ -313,12 +562,15 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		}
 		wantNodeInputs := []string{historicalWebVectorsPath}
 		if node.Name == "go/historical-web" {
-			wantNodeInputs = []string{historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
+			wantNodeInputs = []string{historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10ContentLengthPath, historicalWebHTTP10HeaderBlockPath, historicalWebHTTP10HeaderFieldLinePath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10ResponseHeadPath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
 		}
 		if !reflect.DeepEqual(node.RepoInputs, wantNodeInputs) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
 			t.Fatalf("Kiln inputs for %s = %v, globs = %v, unknown = %v; want %v", node.Name, node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantNodeInputs)
 		}
 		if node.Name == "go/historical-web" {
+			if node.BuildFiles["windows"] == nil || *node.BuildFiles["windows"] != "BUILD_windows" {
+				t.Fatalf("Go historical-web Windows build file = %v; want BUILD_windows", node.BuildFiles["windows"])
+			}
 			foundGo = true
 		} else if node.Name == "rust/historical-web" {
 			foundRust = true
