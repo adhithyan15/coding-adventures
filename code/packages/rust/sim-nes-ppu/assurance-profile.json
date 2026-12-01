@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "sim-nes-ppu",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are NES PPU register bytes, OAM entries, VRAM/CHR indices, and PixelContainer RGBA8 buffers"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure hardware simulation: package implements Ricoh 2C02 NES PPU cycle timing, rendering, and MOS 6502 MMIO/DMA bridging only, no cipher, hash or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: PPU stepping is capped by MAX_STEP_DOTS = 1_000_000, MAX_STEP_CPU_CYCLES = 333_333, and MAX_BRIDGE_INSTRUCTIONS = 100_000; blits are bounded by 256x240 = 61_440 pixels"
+    }
+  }
+}

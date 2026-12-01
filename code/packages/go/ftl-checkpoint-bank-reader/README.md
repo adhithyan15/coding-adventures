@@ -10,3 +10,7 @@ candidate. It never examines the other bank or writes media.
 same physical read order and checkpoint checks while exposing checked
 predecessor generation and leading-block erase evidence from version-two
 authority pages.
+
+`ReadVersionedFrame` returns the detached raw FTLC bytes bound by a versioned
+authority. Its caller-supplied length declaration receives an owned copy of
+the first fragment payload, and the caller selects the frame codec.

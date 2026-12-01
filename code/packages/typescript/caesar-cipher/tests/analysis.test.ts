@@ -4,7 +4,7 @@
  * These tests verify the brute-force and frequency analysis functions.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   bruteForce,
   frequencyAnalysis,
@@ -23,7 +23,7 @@ describe("ENGLISH_FREQUENCIES", () => {
   it("has all lowercase letters a-z", () => {
     for (let i = 0; i < 26; i++) {
       const letter = String.fromCharCode(97 + i);
-      expect(ENGLISH_FREQUENCIES).toHaveProperty(letter);
+      expect(Object.prototype.hasOwnProperty.call(ENGLISH_FREQUENCIES, letter)).toBe(true);
     }
   });
 
@@ -182,8 +182,8 @@ describe("frequencyAnalysis", () => {
 
   it("returns a result object with shift and plaintext", () => {
     const result = frequencyAnalysis("KHOOR ZRUOG");
-    expect(result).toHaveProperty("shift");
-    expect(result).toHaveProperty("plaintext");
+    expect("shift" in result).toBe(true);
+    expect("plaintext" in result).toBe(true);
     expect(typeof result.shift).toBe("number");
     expect(typeof result.plaintext).toBe("string");
   });
@@ -198,14 +198,14 @@ describe("frequencyAnalysis", () => {
 
   it("handles empty string gracefully", () => {
     const result = frequencyAnalysis("");
-    expect(result).toHaveProperty("shift");
-    expect(result).toHaveProperty("plaintext");
+    expect("shift" in result).toBe(true);
+    expect("plaintext" in result).toBe(true);
     expect(result.plaintext).toBe("");
   });
 
   it("handles non-alphabetic input gracefully", () => {
     const result = frequencyAnalysis("123 456 !@#");
-    expect(result).toHaveProperty("shift");
+    expect("shift" in result).toBe(true);
     // With no letters, the plaintext should just be the input unchanged
     // (all characters pass through decryption).
     expect(result.plaintext).toBe("123 456 !@#");

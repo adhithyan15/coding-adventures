@@ -6,6 +6,9 @@ import test_c_bounded_json_windows_ci as bounded
 
 
 class NativeCWindowsCITests(unittest.TestCase):
+    # The borrowed plan() method calls self.run_matrix(). Alias that helper too
+    # so it binds to this test case without inheriting the base suite's tests.
+    run_matrix = bounded.BoundedJsonWindowsCITests.run_matrix
     plan = bounded.BoundedJsonWindowsCITests.plan
 
     def test_native_package_and_platform_dependency_closure_keep_windows(self):

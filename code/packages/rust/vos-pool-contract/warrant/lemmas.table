@@ -1,0 +1,20 @@
+vos-lemmas 2
+contract-part bc75042bf609203aa041a963242a1751850a87417a154dbed403dd8fe7af5d00
+lemmas-part 6a3a3ac4c1076951fc05101633f41179413eb46784b4f16d10fbb9b9a888413f
+config B 8
+variant Alloc = Empty | Id(U8)
+variant Free = Freed | Unchanged | OutOfRange
+lemma closure_at_m product 65536 admitted 65536 mutant inv mutant-part f88613e8a1a0aa96734bc649c713ab881e32f06f8cc8d53a3699df80bb6d07d9 failed 256
+lemma alloc_any_is_safe product 65536 admitted 65536 mutant alloc_with_oracle mutant-part 61c2d02e01a150c2810ba1c5337648e23d54bf1ea229e5b09b7c7fe22f5ae34a failed 65280
+lemma alloc_any_never_empty_when_nonempty product 65536 admitted 65536 mutant alloc_with_oracle mutant-part 61c2d02e01a150c2810ba1c5337648e23d54bf1ea229e5b09b7c7fe22f5ae34a failed 65280
+lemma free_invalid_is_out_of_range_noop product 65536 admitted 65536 mutant abs_free mutant-part 313bb2d09f95329626f2cb33b59e282cb9db8bb52ca082282c19a1ad1bd6156a failed 63488
+lemma free_allocated_becomes_free product 65536 admitted 65536 mutant abs_free mutant-part addc0141c527cf229e7820b3e26f4983abcb883b9dfedd95e6224840c34a50ce failed 1024
+lemma free_idempotent product 65536 admitted 65536 mutant abs_free mutant-part 4208f9cad921971d6380e2852909d589aaa73445719c8ef9ce1c5eb11178e05e failed 1024
+lemma policy_implies_safety product 131072 admitted 131072 mutant policy_alloc mutant-part 0939ebe006aecc61f009066c7bef198ed5b74e3a89052f398e1517cd9be6ad3a failed 129792
+lemma lowest_is_minimum product 65536 admitted 65536 mutant lowest mutant-part 4263f61c63f8b2cc2c8dcba6d8ed0a9b14592fe258f014503aa47379e6fa4b66 failed 769
+lemma put_changes_only_the_named_bit product 131072 admitted 131072 mutant set_at mutant-part 7dfbb0381cddbd5daefa79aef123b752588d8d7e667f73ee196c2817214b66d2 failed 130544
+lemma alloc_rejects_id_255 product 256 admitted 256 mutant valid_alloc mutant-part 0c1a7f2c0ab6fb656f32716873d8002df9032deae12a52e0f31e3766988a9457 failed 256
+lemma config_b_is_id_range product 256 admitted 256 mutant pre_free mutant-part 2cc3d235fb01fab1dd26de79ca2ee7f4bea9c4a619737c0db3999ebe87187840 failed 1
+config-mutant B 7 kills config_b_is_id_range
+config-mutant B 9 kills config_b_is_id_range
+end
