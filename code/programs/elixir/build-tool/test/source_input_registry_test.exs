@@ -5,7 +5,7 @@ defmodule BuildTool.SourceInputRegistryTest do
 
   @fixture_dir Path.expand("../../../../specs/fixtures/build-tool-v1", __DIR__)
   @checked_registry Path.join(@fixture_dir, "language-source-input-registry.json")
-  @registry_digest "1b8848869cc3b92e0359e94bc2ae9cc1e93a66812ced29142ee6f7b22b50c973"
+  @registry_digest "beede4c68d07249fde455326cff980128fefcdabe0e91f87f29e5c7b79a2ff90"
 
   test "the production projection is the complete checked registry" do
     checked_bytes = File.read!(@checked_registry)

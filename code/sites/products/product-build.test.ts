@@ -23,7 +23,7 @@ describe("reproducible build", () => {
       .map(name => JSON.parse(readFileSync(resolve(here, "data/pages", name), "utf8")).route as string);
     expect(Object.keys(first).sort()).toEqual(
       [
-        "products/index.html", "products/build-report.json", "products/build-report/index.html",
+        "products/index.html", "products/build-report.json", "products/build-report/index.html", "products/wayback/index.html",
         ...slugs.map(slug => `products/${slug}/index.html`),
         ...pageRoutes.map(route => `${route}/index.html`),
       ].sort(),

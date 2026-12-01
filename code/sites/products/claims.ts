@@ -27,6 +27,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { ProductModel } from "./model.ts";
+import { waybackEntries, waybackStrings, type WaybackCollection } from "./wayback-model.ts";
 
 /** Public URL prefix of the GitHub Pages project site. */
 export const SITE_PREFIX = "/coding-adventures";
@@ -104,6 +105,41 @@ export function lintProduct(model: ProductModel, options: ClaimsOptions): string
   }
 
   problems.push(...lintText(collectStrings(model), at, options.wordlist ?? []));
+  return problems;
+}
+
+/**
+ * The claims lint for the wayback collection: the same fail-closed rules as a
+ * product page, applied to every card.
+ *
+ *   1. every source path, spec path and year source exists at HEAD (the
+ *      path-existence rule of the portfolio claims lint);
+ *   2. `Live` is only claimed when the demo link is on a deployed route;
+ *   3. a demo on a route that is not deployed yet is allowed below Live (the
+ *      card says so in its note), but it must still be a site route;
+ *   4. product links name a product page that exists (`knownProducts`);
+ *   5. no absolute home path, email address or private-wordlist word.
+ */
+export function lintWayback(collection: WaybackCollection, knownProducts: ReadonlySet<string>, options: ClaimsOptions): string[] {
+  const exists = options.exists ?? (absolute => existsAtHead(options.repoRoot, absolute));
+  const problems: string[] = [];
+  for (const entry of waybackEntries(collection)) {
+    const at = `wayback:${entry.id}`;
+    const paths = new Set([...entry.sources, ...(entry.spec === null ? [] : [entry.spec]), ...(entry.yearSource === null ? [] : [entry.yearSource])]);
+    for (const path of paths) {
+      if (!exists(resolve(options.repoRoot, path))) problems.push(`${at}: path does not exist at HEAD: ${path}`);
+    }
+    if (entry.status === "Live") {
+      const route = entry.demo === null ? null : entry.demo.href;
+      if (route === null || !DEPLOYED_ROUTES.includes(route)) {
+        problems.push(`${at}: status Live needs a demo on a deployed route, got ${route ?? "none"}`);
+      }
+    }
+    if (entry.product !== null && !knownProducts.has(entry.product)) {
+      problems.push(`${at}: product ${entry.product} has no product page`);
+    }
+  }
+  problems.push(...lintText(waybackStrings(collection), "wayback.collection", options.wordlist ?? []));
   return problems;
 }
 

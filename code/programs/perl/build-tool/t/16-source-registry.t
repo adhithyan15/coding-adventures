@@ -32,7 +32,7 @@ my $registry = decode_json($canonical_bytes);
 subtest 'packaged registry is a complete and pinned projection' => sub {
     is($h->registry_bytes(), $canonical_bytes, 'runtime package data equals the neutral registry byte for byte');
     is(decode_json($h->registry_bytes()), $registry, 'all roles and owners are present');
-    is($h->registry_digest(), '1b8848869cc3b92e0359e94bc2ae9cc1e93a66812ced29142ee6f7b22b50c973',
+    is($h->registry_digest(), 'beede4c68d07249fde455326cff980128fefcdabe0e91f87f29e5c7b79a2ff90',
         'domain-separated canonical registry identity');
 };
 

@@ -14,7 +14,9 @@
  *   6. the claims lint passes for every product (paths exist, `Live` is
  *      backed by a deployed route, privacy deny-list is clean);
  *   7. every prose page (`data/pages/*.page`) has its route, and its text
- *      passes the same privacy deny-list.
+ *      passes the same privacy deny-list;
+ *   8. the wayback collection (`data/wayback.collection`) has its route, and
+ *      every card passes the claims lint (paths exist, `Live` is backed).
  */
 
 import { createHash } from "node:crypto";
@@ -22,10 +24,11 @@ import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PIPELINE_STAGES, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, type PublishedBuildReport } from "./build-report.ts";
-import { lintProduct, lintText, loadWordlist } from "./claims.ts";
+import { lintProduct, lintText, lintWayback, loadWordlist } from "./claims.ts";
 import { pageStrings, parsePageModel } from "./page-model.ts";
 import { activityStrings, loadActivity } from "./activity.ts";
 import { parseProductModel } from "./model.ts";
+import { WAYBACK_ROUTE, parseWaybackCollection, waybackEntries } from "./wayback-model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "dist");
@@ -45,8 +48,11 @@ if (pageDataFiles.length === 0) throw new Error("Products site has no prose page
 const pages = await Promise.all(pageDataFiles.map(async name =>
   parsePageModel(JSON.parse(await readFile(resolve(here, "data/pages", name), "utf8")), name)));
 
+const wayback = parseWaybackCollection(JSON.parse(await readFile(resolve(here, "data/wayback.collection"), "utf8")));
+
 const pageRoutes = [
   "/products/index.html",
+  `/${WAYBACK_ROUTE}/index.html`,
   ...slugs.map(slug => `/products/${slug}/index.html`),
   ...pages.map(page => `/${page.route}/index.html`),
 ].sort();
@@ -98,6 +104,7 @@ for (const name of dataFiles) {
   const model = parseProductModel(JSON.parse(await readFile(resolve(here, "data", name), "utf8")), name);
   problems.push(...lintProduct(model, { repoRoot, wordlist }));
 }
+problems.push(...lintWayback(wayback, new Set(slugs), { repoRoot, wordlist }));
 for (const [index, page] of pages.entries()) {
   problems.push(...lintText(pageStrings(page), pageDataFiles[index]!, wordlist));
 }
@@ -108,7 +115,7 @@ problems.push(...lintText(activityStrings(loadActivity(resolve(repoRoot, "code/s
 if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
 
 await rm(reportPath);
-console.log(`products verification: catalog + ${slugs.length} product pages + ${pages.length} prose pages (${pages.map(page => page.route).join(", ")}) + build report (${slugs.join(", ")})`);
+console.log(`products verification: catalog + ${slugs.length} product pages + ${pages.length} prose pages (${pages.map(page => page.route).join(", ")}) + wayback collection (${waybackEntries(wayback).length} entries) + build report (${slugs.join(", ")})`);
 
 interface BuildReport {
   readonly schemaVersion: number;

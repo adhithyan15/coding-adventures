@@ -42,7 +42,7 @@ ${page.css}
   <div class="shell">
   ${page.body}
   </div>
-  <footer class="site-footer"><div class="shell"><p>Built with <a href="${FORME_LINK}">Forme</a>, the repository's own static-site pipeline. <a href="${BASE}/products/build-report/">Build report</a>. <a href="${BASE}/factory/">How it's built</a>. <a href="${BASE}/about/">About</a>.</p></div></footer>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="${FORME_LINK}">Forme</a>, the repository's own static-site pipeline. <a href="${BASE}/products/build-report/">Build report</a>. <a href="${BASE}/products/wayback/">Wayback machine</a>. <a href="${BASE}/factory/">How it's built</a>. <a href="${BASE}/about/">About</a>.</p></div></footer>
 </body>
 </html>
 `;

@@ -39,6 +39,8 @@ import { defineStage } from "@coding-adventures/forme-stage";
 import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
 import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
 import { parsePageModel, type PageModel } from "./page-model.ts";
+import { WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
+import { renderWayback } from "./render-wayback.ts";
 import { pageDescription, plain, renderPage } from "./render-pages.ts";
 import { readLessons, repoLessonIo } from "./lessons.ts";
 import { loadStats } from "./stats.ts";
@@ -52,6 +54,8 @@ interface RenderProductsConfig {
   readonly cssPath: string;
   /** Directory of `*.page` prose pages. */
   readonly pagesDir: string;
+  /** The wayback collection (`data/wayback.collection`), rendered at /products/wayback/. */
+  readonly waybackPath: string;
   /** Directory holding portfolio-stats.json and ci-time-series.json. */
   readonly statsDir: string;
   /** Repository root, where `git ls-files lessons.d` is asked. */
@@ -68,10 +72,11 @@ const renderProducts = defineStage({
   capabilities: ["storage:read"],
   configSchema: {
     type: "object",
-    required: ["cssPath", "pagesDir", "statsDir", "repoRoot"],
+    required: ["cssPath", "pagesDir", "waybackPath", "statsDir", "repoRoot"],
     properties: {
       cssPath: { type: "string" },
       pagesDir: { type: "string" },
+      waybackPath: { type: "string" },
       statsDir: { type: "string" },
       repoRoot: { type: "string" },
     },
@@ -97,6 +102,17 @@ const renderProducts = defineStage({
 
     if (models.some(model => model.slug === REPORT_SLUG)) {
       throw new Error(`site-products-render: "${REPORT_SLUG}" is reserved for the build report`);
+    }
+    if (models.some(model => model.slug === WAYBACK_SLUG)) {
+      throw new Error(`site-products-render: "${WAYBACK_SLUG}" is reserved for the wayback collection page`);
+    }
+    // The wayback collection links some entries to product pages: every such
+    // slug must be a real page, so the link can never dangle.
+    const wayback = await loadWayback(config.waybackPath);
+    for (const entry of waybackEntries(wayback)) {
+      if (entry.product !== null && !models.some(model => model.slug === entry.product)) {
+        throw new Error(`site-products-render: wayback entry ${entry.id} links product ${entry.product}, which has no page`);
+      }
     }
     // The prose pages.  They read generated inputs (stats JSON, the lessons
     // that git tracks), so the build is a pure function of the repository.
@@ -132,6 +148,18 @@ const renderProducts = defineStage({
         provenance: createOutputProvenance([node]),
       } satisfies RenderedPage as never;
     }
+
+    const waybackHtml = renderWayback(wayback, css);
+    published.push(describeOutput("/products/wayback/index.html", waybackHtml));
+    yield {
+      route: "/products/wayback/index.html",
+      html: waybackHtml,
+      usedStyle: [],
+      usedIslands: [],
+      usedAssets: [],
+      meta: meta(wayback.title, wayback.description, `${SITE_ORIGIN}${BASE}/${wayback.route}/`),
+      provenance: createOutputProvenance(nodes),
+    } satisfies RenderedPage as never;
 
     // The prose pages (inputs were loaded above).
     for (const page of await loadPages(config.pagesDir)) {
@@ -201,6 +229,11 @@ export async function loadPages(dir: string): Promise<PageModel[]> {
   return pages;
 }
 
+/** Read and validate the wayback collection. */
+export async function loadWayback(path: string): Promise<WaybackCollection> {
+  return parseWaybackCollection(JSON.parse(await readFile(resolve(path), "utf8")), path);
+}
+
 export function renderCatalog(models: readonly ProductModel[], css: string): string {
   const have = new Set(models.map(model => model.slug));
   const sections = LINES.map(line => {
@@ -215,6 +248,7 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
   const main = `<main id="main">
     <header class="page-head"><h1>Products</h1>
     <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet. To see how the factory itself works, read <a href="${BASE}/factory/">How it's built</a>, or <a href="${BASE}/about/">About</a> for who maintains it.</p></header>
+    <p class="callout wayback-link"><a href="${BASE}/products/wayback/"><strong>Wayback machine collection</strong></a>: old technology brought back to life, from ENIAC and EDSAC to gate-level CPUs, historical languages and the early web.</p>
     ${sections}
   </main>`;
   return document({

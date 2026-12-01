@@ -1,0 +1,1317 @@
+{
+  "route": "products/wayback",
+  "title": "Wayback machine collection",
+  "description": "Old technology brought back to life: early computers, gate-level CPUs, historical languages, software and the early web, rebuilt in Coding Adventures, each with its status, source and spec.",
+  "lede": "Coding Adventures is a bit of a wayback machine: it brings old technology back to life, to understand and appreciate the ingenuity of the people who built it and the constraints they had to work within.",
+  "intro": [
+    "This page is the collection in one place. Every card says what was rebuilt, the constraint or the ingenuity it shows, how far along it is, and where the source and the spec are. Years appear only where a file in the repository states them; where none does, the year is left out.",
+    "Status uses the same words as the product pages. Live means a page you can open now. Ready means the code has tests and a spec. Prototype means tests exist but the work covers only a slice. Research is an open question, and Spec is a plan with no code behind it yet. Each simulator will later get its own landing page; until then, a card links straight to its source."
+  ],
+  "sections": [
+    {
+      "id": "early-computers",
+      "title": "Early computers",
+      "intro": "Machines from the first decades of electronic computing, rebuilt so you can open them in a browser and watch them work. ENIAC, the Busicom calculator and the ARM1 are live labs.",
+      "groups": [
+        {
+          "title": null,
+          "entries": [
+            {
+              "id": "eniac",
+              "name": "ENIAC",
+              "year": "1945",
+              "yearSource": "code/programs/typescript/eniac-visualizer/README.md",
+              "what": "Ten vacuum tubes in a ring make one decimal digit, and chained rings make an accumulator; the visualizer sets that decimal pulse counting beside binary gate logic.",
+              "status": "Live",
+              "sources": [
+                "code/programs/typescript/eniac-visualizer",
+                "code/packages/typescript/eniac"
+              ],
+              "spec": null,
+              "demo": {
+                "href": "/eniac/",
+                "label": "Open the ENIAC visualizer"
+              },
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "edsac",
+              "name": "EDSAC",
+              "year": "1949",
+              "yearSource": "code/specs/07ab-edsac-simulator.md",
+              "what": "The 1949 order code on a 1024-location store with a 71-bit accumulator, paper-tape input and a teleprinter, rebuilt from the University of Cambridge's surviving documentation; the gate-level partner is in the zoo below.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/edsac-simulator",
+                "code/packages/rust/edsac-gatelevel"
+              ],
+              "spec": "code/specs/07ab-edsac-simulator.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "busicom",
+              "name": "Busicom 141-PF on the Intel 4004",
+              "year": "1971",
+              "yearSource": "code/specs/busicom-calculator.md",
+              "what": "A printing calculator driven by the first microprocessor, drillable through five layers down to CMOS transistors; the 4004's DAA and KBP instructions exist because of this machine, and it all runs in the browser.",
+              "status": "Live",
+              "sources": [
+                "code/programs/typescript/busicom-calculator",
+                "code/packages/typescript/intel4004-gatelevel"
+              ],
+              "spec": "code/specs/busicom-calculator.md",
+              "demo": {
+                "href": "/busicom/",
+                "label": "Open the Busicom calculator"
+              },
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "arm1",
+              "name": "ARM1",
+              "year": "1985",
+              "yearSource": "code/specs/07e-arm1-simulator.md",
+              "what": "Step through programs on the first ARM chip at six levels of abstraction; its 25,000 transistors worked on the first silicon, powered on 26 April 1985.",
+              "status": "Live",
+              "sources": [
+                "code/programs/typescript/arm1-web",
+                "code/packages/typescript/arm1-simulator",
+                "code/packages/typescript/arm1-gatelevel"
+              ],
+              "spec": "code/specs/07e-arm1-simulator.md",
+              "demo": {
+                "href": "/arm1-web/",
+                "label": "Open the ARM1 simulator"
+              },
+              "product": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gate-level-cpu-zoo",
+      "title": "Gate-level CPU zoo",
+      "intro": "Every gate-level CPU package in the repository. Each one keeps every persistent bit in a simulated flip-flop and routes the arithmetic through the repository's own logic gates, so you can follow an instruction down to the gates. Packages are listed once per processor, with every language that has one.",
+      "groups": [
+        {
+          "title": "1940s and 1950s",
+          "entries": [
+            {
+              "id": "gl-manchester-baby",
+              "name": "Manchester Baby (SSEM)",
+              "year": "1948",
+              "yearSource": "code/specs/07l-manchester-baby-simulator.md",
+              "what": "The first stored program ran here in 1948: a 32-word store, a 32-bit accumulator, a five-bit control counter and a halt latch, all 1,062 state bits held in simulated D flip-flops.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/manchester-baby-gatelevel"
+              ],
+              "spec": "code/specs/07l2-manchester-baby-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-edsac",
+              "name": "EDSAC",
+              "year": "1949",
+              "yearSource": "code/specs/07ab-edsac-simulator.md",
+              "what": "The complete order code on CMOS gates and ripple-carry full adders, with 18,095 flip-flops including 512 even and 512 odd storage cells and a 71-bit accumulator.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/edsac-gatelevel"
+              ],
+              "spec": "code/specs/07ab2-edsac-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-ias",
+              "name": "IAS machine",
+              "year": "1951",
+              "yearSource": "code/specs/07ac-ias-simulator.md",
+              "what": "All 22 order classes on 164,060 flip-flops. It is deliberately an architecture-level topology, not an invented reconstruction of the undocumented vacuum-tube placement.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/ias-gatelevel"
+              ],
+              "spec": "code/specs/07ac2-ias-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-ibm704",
+              "name": "IBM 704",
+              "year": "1954",
+              "yearSource": "code/specs/07h-ibm704-simulator.md",
+              "what": "The 42-instruction surface on 1,179,786 flip-flops: 32K words of 36-bit core, a 38-bit sign-magnitude accumulator, the MQ register and three index registers, selected by one-hot gate decoders. Year shown is the announcement.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/ibm704-gatelevel"
+              ],
+              "spec": "code/specs/07h2-ibm704-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            }
+          ]
+        },
+        {
+          "title": "1960s and 1970s",
+          "entries": [
+            {
+              "id": "gl-ge225",
+              "name": "GE-225",
+              "year": null,
+              "yearSource": null,
+              "what": "Storage, decoder and binary core, plus DFF-backed decimal mode and a real-time clock, checked in lockstep against the functional simulator.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/ge225-gatelevel"
+              ],
+              "spec": "code/specs/07g-ge225-simulator.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-cdc6600",
+              "name": "CDC 6600",
+              "year": "1964",
+              "yearSource": "code/specs/07t-cdc6600-simulator.md",
+              "what": "22 short and 14 long instructions over 60-bit X registers and 18-bit A and B registers, executed parcel by parcel with one-hot opcode selection.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cdc6600-gatelevel"
+              ],
+              "spec": "code/specs/07t2-cdc6600-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-ibm-system360",
+              "name": "IBM System/360",
+              "year": null,
+              "yearSource": null,
+              "what": "1 MiB of storage and 20 registers in 8,389,403 flip-flops, with a single 256-line opcode decoder, shift-and-add multiply and restoring divide in gates.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/ibm-system360-gatelevel"
+              ],
+              "spec": "code/specs/07ad2-ibm-system360-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-pdp8",
+              "name": "DEC PDP-8/E",
+              "year": "1970",
+              "yearSource": "code/specs/07aa-pdp8-simulator.md",
+              "what": "4K words of core, AC, PC, MQ and link in 49,205 flip-flops, with TAD, ISZ and auto-index running through ripple-carry networks.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/pdp8-gatelevel"
+              ],
+              "spec": "code/specs/07aa2-pdp8-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-pdp11",
+              "name": "DEC PDP-11",
+              "year": "1970",
+              "yearSource": "code/specs/07o-pdp11-simulator.md",
+              "what": "The full functional surface on 524,433 master-slave flip-flops, with instruction recognition by gate comparators and effective-address side effects through gate vectors.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/pdp11-gatelevel"
+              ],
+              "spec": "code/specs/07o2-pdp11-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-ibm-system370",
+              "name": "IBM System/370",
+              "year": null,
+              "yearSource": null,
+              "what": "Reuses one embedded System/360 gate engine as the sole owner of all state, and adds the System/370 MVCL, CLCL, CLM, STCM and ICM orders.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/ibm-system370-gatelevel"
+              ],
+              "spec": "code/specs/07as2-ibm-system370-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-intel4004",
+              "name": "Intel 4004",
+              "year": "1971",
+              "yearSource": "code/specs/07d-intel4004-simulator.md",
+              "what": "The 4-bit CPU where every ADD flows from flip-flop registers through gate-built full adders and a ripple-carry ALU back into the accumulator.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/intel4004-gatelevel",
+                "code/packages/python/intel4004-gatelevel",
+                "code/packages/go/intel4004-gatelevel",
+                "code/packages/typescript/intel4004-gatelevel",
+                "code/packages/ruby/intel4004_gatelevel",
+                "code/packages/elixir/intel4004_gatelevel",
+                "code/packages/perl/intel4004-gatelevel",
+                "code/packages/lua/intel4004_gatelevel"
+              ],
+              "spec": "code/specs/07d2-intel4004-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-intel8008",
+              "name": "Intel 8008",
+              "year": "1972",
+              "yearSource": "code/packages/rust/intel8008-gatelevel/README.md",
+              "what": "Decode, arithmetic, parity, rotates and program-counter updates through gates, with 16 KiB of unified memory in 131,072 flip-flops.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/intel8008-gatelevel",
+                "code/packages/python/intel8008-gatelevel",
+                "code/packages/go/intel8008-gatelevel",
+                "code/packages/typescript/intel8008-gatelevel",
+                "code/packages/perl/intel8008-gatelevel"
+              ],
+              "spec": "code/specs/07f2-intel8008-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-motorola6800",
+              "name": "Motorola MC6800",
+              "year": "1974",
+              "yearSource": "code/specs/07ae-motorola-6800-simulator.md",
+              "what": "All 198 documented opcode encodings through fixed-width decode, ripple-adder and flag networks; a gate transition must match the oracle's full state before any flip-flop is clocked.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/motorola6800-gatelevel"
+              ],
+              "spec": "code/specs/07ae2-motorola6800-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-intel8080",
+              "name": "Intel 8080A",
+              "year": "1974",
+              "yearSource": "code/packages/rust/intel8080-gatelevel/README.md",
+              "what": "An ALU of gate chains and a combinational decoder tree, with every register, flag, control latch and I/O port bit stored in a D flip-flop.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/intel8080-gatelevel",
+                "code/packages/python/intel8080-gatelevel"
+              ],
+              "spec": "code/specs/07i2-intel8080-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-mos6502",
+              "name": "MOS 6502",
+              "year": "1975",
+              "yearSource": "code/packages/rust/mos6502-gatelevel/README.md",
+              "what": "All 151 official opcodes and 13 addressing modes on 528,184 flip-flops, including NMOS decimal-mode ADC and SBC and the JMP-indirect page-wrap quirk.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/mos6502-gatelevel",
+                "code/packages/python/mos6502-gatelevel"
+              ],
+              "spec": "code/specs/07j2-mos6502-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-intel8085",
+              "name": "Intel 8085A",
+              "year": "1976",
+              "yearSource": "code/specs/07af-intel-8085-simulator.md",
+              "what": "Composes the finished 8080 gate datapath with a separate flip-flop control plane for RIM and SIM, serial I/O and interrupt priority: 528,531 flip-flops.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/intel8085-gatelevel"
+              ],
+              "spec": "code/specs/07af2-intel8085-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-z80",
+              "name": "Zilog Z80",
+              "year": "1976",
+              "yearSource": "code/packages/rust/z80-gatelevel/README.md",
+              "what": "Arithmetic, flags, shifts, bit operations and decimal adjust through gate primitives, with every persistent bit in a D flip-flop.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/z80-gatelevel",
+                "code/packages/python/z80-gatelevel"
+              ],
+              "spec": "code/specs/07k2-z80-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-vax11-780",
+              "name": "DEC VAX-11/780",
+              "year": "1977",
+              "yearSource": "code/specs/07ag-vax11-780-simulator.md",
+              "what": "A bounded integer ISA on an independent Boolean engine. It is explicitly an ISA-level topology, not a reconstruction of DEC's boards or microcode.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/vax11-780-gatelevel"
+              ],
+              "spec": "code/specs/07ag2-vax11-780-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-motorola6809",
+              "name": "Motorola MC6809",
+              "year": "1978",
+              "yearSource": "code/specs/07ah-motorola-6809-simulator.md",
+              "what": "Every documented base, page-2 and page-3 opcode and all 217 legal indexed postbytes on 524,434 flip-flops, with gated partial-product multiplication.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/motorola6809-gatelevel"
+              ],
+              "spec": "code/specs/07ah2-motorola6809-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-intel8086",
+              "name": "Intel 8086",
+              "year": "1978",
+              "yearSource": "code/specs/07m-intel-8086-simulator.md",
+              "what": "The complete specified instruction surface on 8,392,922 flip-flops (1 MiB of memory), with BCD, multiply and divide through fixed gate networks.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/intel8086-gatelevel",
+                "code/packages/python/intel8086-gatelevel"
+              ],
+              "spec": "code/specs/07m2-intel8086-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-motorola68k",
+              "name": "Motorola 68000",
+              "year": "1979",
+              "yearSource": "code/packages/rust/motorola68k-gatelevel/README.md",
+              "what": "134,218,289 flip-flops and a 32-stage ripple-carry adder, with no integer primitives anywhere in the data path.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/motorola68k-gatelevel",
+                "code/packages/python/motorola68k-gatelevel"
+              ],
+              "spec": "code/specs/07n2-motorola68k-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-cdp1802",
+              "name": "RCA CDP1802",
+              "year": null,
+              "yearSource": null,
+              "what": "Exactly 524,667 flip-flops: 524,288 memory bits, a 256-bit register matrix, and the selector, flag and interrupt state.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cdp1802-gatelevel"
+              ],
+              "spec": "code/specs/07bc2-rca-cdp1802-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            }
+          ]
+        },
+        {
+          "title": "1980s",
+          "entries": [
+            {
+              "id": "gl-intel8051",
+              "name": "Intel 8051",
+              "year": "1980",
+              "yearSource": "code/packages/rust/intel8051-gatelevel/README.md",
+              "what": "Intel's first MCS-51 microcontroller, with every persistent bit flip-flop-backed and every arithmetic path through gates and ripple-carry adders.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/intel8051-gatelevel",
+                "code/packages/python/intel8051-gatelevel"
+              ],
+              "spec": "code/specs/07p2-intel8051-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-arm1",
+              "name": "ARM1",
+              "year": "1985",
+              "yearSource": "code/specs/07e-arm1-simulator.md",
+              "what": "Condition evaluation, the barrel shifter and the 32-bit ALU in gates, with 536,871,777 flip-flops covering 64 MiB of memory and all 27 banked registers.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/arm1-gatelevel",
+                "code/packages/python/arm1-gatelevel",
+                "code/packages/go/arm1-gatelevel",
+                "code/packages/typescript/arm1-gatelevel",
+                "code/packages/ruby/arm1_gatelevel",
+                "code/packages/elixir/arm1_gatelevel",
+                "code/packages/perl/arm1-gatelevel",
+                "code/packages/lua/arm1_gatelevel"
+              ],
+              "spec": "code/specs/07e2-arm1-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-mips-r2000",
+              "name": "MIPS R2000",
+              "year": "1985",
+              "yearSource": "code/packages/rust/mips-r2000-gatelevel/README.md",
+              "what": "525,409 flip-flops and no native integer arithmetic in the data path, checked against a 218-vector full-state corpus.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/mips-r2000-gatelevel",
+                "code/packages/python/mips-r2000-gatelevel"
+              ],
+              "spec": "code/specs/07q2-mips-r2000-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-sparc-v8",
+              "name": "SPARC V8",
+              "year": "1987",
+              "yearSource": "code/packages/rust/sparc-v8-gatelevel/README.md",
+              "what": "An instruction-boundary model whose state lives in flip-flops, with arithmetic, shifts, multiply, divide and decode in gate networks.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/sparc-v8-gatelevel"
+              ],
+              "spec": "code/specs/07r2-sparc-v8-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            }
+          ]
+        },
+        {
+          "title": "1990s and later",
+          "entries": [
+            {
+              "id": "gl-alpha-axp",
+              "name": "DEC Alpha AXP 21064",
+              "year": "1992",
+              "yearSource": "code/specs/07s-alpha-axp-simulator.md",
+              "what": "The complete integer surface on 526,465 flip-flops, with byte manipulation, scaled addressing and multiplication in gate networks.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/alpha-axp-gatelevel",
+                "code/packages/python/alpha-axp-gatelevel"
+              ],
+              "spec": "code/specs/07s2-alpha-axp-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-powerpc601",
+              "name": "PowerPC 601",
+              "year": "1992",
+              "yearSource": "code/specs/07u-powerpc601-simulator.md",
+              "what": "525,473 flip-flops, with 32-round multiplication and fixed-round division built from gate networks.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/powerpc601-gatelevel",
+                "code/packages/python/powerpc601-gatelevel"
+              ],
+              "spec": "code/specs/07u2-powerpc601-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-pa-risc11",
+              "name": "HP PA-RISC 1.1",
+              "year": null,
+              "yearSource": null,
+              "what": "An ISA-level topology for the bounded problem-state integer core on 525,436 flip-flops. It is explicitly not an HP silicon netlist.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/pa-risc11-gatelevel"
+              ],
+              "spec": "code/specs/07au2-pa-risc-1.1-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-arm7tdmi",
+              "name": "ARM7TDMI",
+              "year": null,
+              "yearSource": null,
+              "what": "The bounded ARMv4T ARM and Thumb integer boundary on exactly 525,522 flip-flops.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/arm7tdmi-gatelevel"
+              ],
+              "spec": "code/specs/07ax2-arm7tdmi-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-x86-64",
+              "name": "x86-64 (AMD64)",
+              "year": "2003",
+              "yearSource": "code/specs/07w-x86-64-simulator.md",
+              "what": "An integer machine on 525,382 flip-flops, with arithmetic flags, barrel shifts and rotates through gates and ripple-carry adders.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/x86-64-gatelevel"
+              ],
+              "spec": "code/specs/07w2-x86-64-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-armv7a",
+              "name": "ARMv7-A with Thumb-2",
+              "year": "2004",
+              "yearSource": "code/specs/07x-armv7a-thumb2-simulator.md",
+              "what": "Mixed-width Thumb-2 decode on 524,833 flip-flops, including all 32 CPSR bits.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/armv7a-gatelevel"
+              ],
+              "spec": "code/specs/07x2-armv7a-thumb2-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-opensparc-t1",
+              "name": "OpenSPARC T1",
+              "year": null,
+              "yearSource": null,
+              "what": "One scalar integer strand on 534,813 flip-flops with register-window mapping in gates; behaviour from the public manuals, structure from the released Verilog.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/opensparc-t1-gatelevel"
+              ],
+              "spec": "code/specs/07aj2-opensparc-t1-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-armv7",
+              "name": "ARMv7",
+              "year": null,
+              "yearSource": null,
+              "what": "The educational ARMv7 machine on 524,805 flip-flops: 64 KiB of memory, R0 to R15, NZCV and a halt bit.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/armv7-gatelevel"
+              ],
+              "spec": "code/specs/07b2-armv7-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-openrisc1000",
+              "name": "OpenRISC 1000",
+              "year": null,
+              "yearSource": null,
+              "what": "The ORBIS32 integer boundary with decode, ALU, multiply, divide, MAC, SPR access and atomics derived from gates. It is explicitly not a cycle-accurate mor1kx pipeline.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/openrisc1000-gatelevel"
+              ],
+              "spec": "code/specs/07ai2-openrisc1000-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-cortex-m0",
+              "name": "ARM Cortex-M0",
+              "year": null,
+              "yearSource": null,
+              "what": "The Armv6-M Thumb boundary on 524,898 flip-flops, with a gate transition engine independent of the functional simulator.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cortex-m0-gatelevel"
+              ],
+              "spec": "code/specs/07ak2-cortex-m0-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-cortex-m23",
+              "name": "ARM Cortex-M23",
+              "year": null,
+              "yearSource": null,
+              "what": "The Armv8-M Baseline Thumb boundary on 524,898 flip-flops.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cortex-m23-gatelevel"
+              ],
+              "spec": "code/specs/07ao2-cortex-m23-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-cortex-m3",
+              "name": "ARM Cortex-M3",
+              "year": null,
+              "yearSource": null,
+              "what": "The Armv7-M Thumb boundary on 524,952 flip-flops, with staged shifters and dividers in gates.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cortex-m3-gatelevel"
+              ],
+              "spec": "code/specs/07al2-cortex-m3-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-cortex-m4",
+              "name": "ARM Cortex-M4",
+              "year": null,
+              "yearSource": null,
+              "what": "Adds DSP, saturating and parallel arithmetic and optional FPv4-SP binary32 arithmetic in gates, with no host floating point, over the Cortex-M3 engine.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cortex-m4-gatelevel"
+              ],
+              "spec": "code/specs/07am2-cortex-m4-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-cortex-m7",
+              "name": "ARM Cortex-M7",
+              "year": null,
+              "yearSource": null,
+              "what": "Adds four APSR.GE bits and a compiled DSP backend (QADD and QSUB saturation, SADD8 and UADD8 lanes) over the Cortex-M3 engine, 524,956 flip-flops in all.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cortex-m7-gatelevel"
+              ],
+              "spec": "code/specs/07an2-cortex-m7-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-riscv",
+              "name": "RISC-V RV32I",
+              "year": null,
+              "yearSource": null,
+              "what": "RV32I plus CSRs and MRET on 525,505 flip-flops, with traps and returns resolved in gates.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/riscv-gatelevel"
+              ],
+              "spec": "code/specs/07a2-riscv-rv32i-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-riscv-rv64i",
+              "name": "RISC-V RV64I and M",
+              "year": null,
+              "yearSource": null,
+              "what": "RV64I with the M extension on 526,401 flip-flops, with fixed-width multiply and restoring divide in gates.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/riscv-rv64i-gatelevel"
+              ],
+              "spec": "code/specs/07y2-riscv-rv64i-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-aarch64",
+              "name": "AArch64",
+              "year": "2011",
+              "yearSource": "code/specs/07v-aarch64-simulator.md",
+              "what": "526,469 flip-flops, with width-local carry and overflow wires for both 32-bit and 64-bit operands and a restoring divide.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/aarch64-gatelevel",
+                "code/packages/python/aarch64-gatelevel"
+              ],
+              "spec": "code/specs/07v2-aarch64-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "gl-apple-m1",
+              "name": "Apple M1",
+              "year": "2020",
+              "yearSource": "code/specs/07z-apple-m1-simulator.md",
+              "what": "530,565 flip-flops: the AArch64 integer core plus 4,096 vector and floating-point bits and NEON integer lane arithmetic.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/apple-m1-gatelevel"
+              ],
+              "spec": "code/specs/07z2-apple-m1-gatelevel.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "historical-languages",
+      "title": "Historical languages on the shared platform",
+      "intro": "Old programming languages and computer algebra systems, each as a lexer and a parser driven by a grammar file, a runtime or a compiler, all reusing the same interpreter IR, symbolic VM and array runtime.",
+      "groups": [
+        {
+          "title": null,
+          "entries": [
+            {
+              "id": "flow-matic",
+              "name": "FLOW-MATIC",
+              "year": "1955–1959",
+              "yearSource": "code/packages/rust/flow-matic-parser/README.md",
+              "what": "Grace Hopper's B-0, the English-like business language that preceded COBOL, rebuilt as a grammar-driven lexer, parser and compiler to the shared interpreter IR.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/flow-matic-lexer",
+                "code/packages/rust/flow-matic-parser",
+                "code/packages/rust/flow-matic-iir-compiler"
+              ],
+              "spec": "code/specs/PL06-flow-matic.md",
+              "demo": null,
+              "product": "lang-platform",
+              "note": null
+            },
+            {
+              "id": "algol-60",
+              "name": "ALGOL 60",
+              "year": "1960",
+              "yearSource": "code/packages/rust/algol-parser/README.md",
+              "what": "The language whose report introduced BNF, the first formal grammar notation, so its parser is driven by a grammar file; it is the largest source of programs in the cross-backend test matrix.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/algol-lexer",
+                "code/packages/rust/algol-parser",
+                "code/packages/rust/algol-iir-compiler"
+              ],
+              "spec": "code/specs/PL03-algol60-wasm-compiler.md",
+              "demo": null,
+              "product": "lang-platform",
+              "note": null
+            },
+            {
+              "id": "cobol-60",
+              "name": "COBOL-60",
+              "year": "1960",
+              "yearSource": "code/specs/PL07-cobol-60.md",
+              "what": "The first COBOL, whose lexer undoes the 80-column punched-card format and reads PICTURE strings, with a runtime and a compiler to the shared interpreter IR.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/cobol-lexer",
+                "code/packages/rust/cobol-parser",
+                "code/packages/rust/cobol-runtime",
+                "code/packages/rust/cobol-iir-compiler"
+              ],
+              "spec": "code/specs/PL07-cobol-60.md",
+              "demo": null,
+              "product": "lang-platform",
+              "note": null
+            },
+            {
+              "id": "mccarthy-lisp",
+              "name": "McCarthy's 1960 Lisp",
+              "year": "1960",
+              "yearSource": "code/packages/rust/mccarthy-lisp-parser/README.md",
+              "what": "Lisp as first written down, aimed at every backend in the chain including the IBM 704, the vacuum-tube mainframe it was originally written for.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/mccarthy-lisp-lexer",
+                "code/packages/rust/mccarthy-lisp-parser",
+                "code/packages/rust/mccarthy-lisp-iir-compiler",
+                "code/packages/rust/mccarthy-lisp-vm"
+              ],
+              "spec": "code/specs/MCCARTHY-LISP-PLAN.md",
+              "demo": null,
+              "product": "lang-platform",
+              "note": null
+            },
+            {
+              "id": "dartmouth-basic",
+              "name": "Dartmouth BASIC",
+              "year": "1964",
+              "yearSource": "code/packages/rust/dartmouth-basic-parser/README.md",
+              "what": "BASIC compiled for the GE-225 and run on its simulator, recreating how Dartmouth students used it from Teletype terminals.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/dartmouth-basic-lexer",
+                "code/packages/rust/dartmouth-basic-parser",
+                "code/packages/rust/dartmouth-basic-iir-compiler",
+                "code/packages/rust/dartmouth-basic-ge225-compiler"
+              ],
+              "spec": "code/specs/PL01-dartmouth-basic.md",
+              "demo": null,
+              "product": "lang-platform",
+              "note": null
+            },
+            {
+              "id": "apl",
+              "name": "APL",
+              "year": "1966",
+              "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "what": "The array-programming root, with its special glyph character set, evaluated over the shared array runtime.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/apl-lexer",
+                "code/packages/rust/apl-parser",
+                "code/packages/rust/apl-runtime"
+              ],
+              "spec": "code/specs/MA05-apl-language.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "reduce",
+              "name": "Reduce",
+              "year": "1968",
+              "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "what": "One of the oldest computer algebra systems, Lisp-based with an algebraic mode, running on the shared symbolic VM.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/reduce-lexer",
+                "code/packages/rust/reduce-parser",
+                "code/packages/rust/reduce-runtime"
+              ],
+              "spec": "code/specs/MA08-reduce-language.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "maple",
+              "name": "Maple",
+              "year": "1980–82",
+              "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "what": "A subset of Maple lowered into the same symbolic rewrite engine that Macsyma and Wolfram drive, unchanged.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/maple-lexer",
+                "code/packages/rust/maple-parser",
+                "code/packages/rust/maple-runtime"
+              ],
+              "spec": "code/specs/MA09-maple-language.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "derive",
+              "name": "Derive",
+              "year": "1988",
+              "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "what": "The algebra system that fit on tiny machines and shipped on TI graphing calculators, rebuilt on the shared symbolic VM.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/derive-lexer",
+                "code/packages/rust/derive-parser",
+                "code/packages/rust/derive-runtime"
+              ],
+              "spec": "code/specs/MA07-derive-language.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "wolfram",
+              "name": "Wolfram Language",
+              "year": "1988",
+              "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "what": "Everything is an expression: term rewriting and pattern matching on the shared symbolic VM.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/wolfram-lexer",
+                "code/packages/rust/wolfram-parser",
+                "code/packages/rust/wolfram-runtime"
+              ],
+              "spec": "code/specs/MA04-wolfram-language.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "j",
+              "name": "J",
+              "year": "1990",
+              "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "what": "ASCII APL with tacit, point-free programming, evaluated over the shared array runtime.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/j-lexer",
+                "code/packages/rust/j-parser",
+                "code/packages/rust/j-runtime"
+              ],
+              "spec": "code/specs/MA06-j-language.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "s-language",
+              "name": "S (Bell Labs)",
+              "year": null,
+              "yearSource": null,
+              "what": "The statistical language that R grew from: a lexer, parser, tree-walking runtime and REPL able to evaluate real S sessions.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/s-lexer",
+                "code/packages/rust/s-parser",
+                "code/packages/rust/s-runtime"
+              ],
+              "spec": "code/specs/S00-s-language.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "historical-software",
+      "title": "Historical software",
+      "intro": "Programs and operating systems from the same decades. Macsyma, VisiCalc and the Unix history simulator have live pages that deploy with open pull requests.",
+      "groups": [
+        {
+          "title": null,
+          "entries": [
+            {
+              "id": "visicalc",
+              "name": "VisiCalc",
+              "year": null,
+              "yearSource": null,
+              "what": "A VisiCalc-style spreadsheet that runs in the browser; its spec makes it the capstone proving the Mosaic component system can generate an application's whole view layer.",
+              "status": "Ready",
+              "sources": [
+                "code/programs/typescript/visicalc-html",
+                "code/packages/rust/spreadsheet-core",
+                "code/packages/rust/visicalc-mosaic-app"
+              ],
+              "spec": "code/specs/UI26-visicalc.md",
+              "demo": {
+                "href": "/visicalc/",
+                "label": "Open VisiCalc"
+              },
+              "product": null,
+              "note": "The live page deploys with a pull request that is still open; the link works once that merges."
+            },
+            {
+              "id": "macsyma",
+              "name": "Macsyma",
+              "year": "1968–82",
+              "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "what": "The first great computer algebra system; the browser REPL bundles a pure TypeScript symbolic runtime with no server, Python or WASM behind it.",
+              "status": "Ready",
+              "sources": [
+                "code/programs/typescript/macsyma-browser-repl",
+                "code/packages/typescript/macsyma-runtime",
+                "code/packages/rust/macsyma-runtime"
+              ],
+              "spec": "code/specs/HML00-historical-math-languages-roadmap.md",
+              "demo": {
+                "href": "/macsyma/",
+                "label": "Open the Macsyma REPL"
+              },
+              "product": null,
+              "note": "The live page deploys with a pull request that is still open; the link works once that merges."
+            },
+            {
+              "id": "unix-history",
+              "name": "Unix First Edition",
+              "year": "1971",
+              "yearSource": "code/specs/HOS00-historical-os-simulator.md",
+              "what": "A file read through directory entry, inode, descriptor, offset and end-of-file, plus a bounded RV32I machine; an original teaching model, not a PDP-11 emulation.",
+              "status": "Ready",
+              "sources": [
+                "code/programs/typescript/unix-history-simulator",
+                "code/packages/typescript/unix-history-simulator",
+                "code/packages/rust/unix-history-simulator"
+              ],
+              "spec": "code/specs/HOS00-historical-os-simulator.md",
+              "demo": {
+                "href": "/unix-history/",
+                "label": "Open the Unix history simulator"
+              },
+              "product": null,
+              "note": "The live page deploys with a pull request that is still open; the link works once that merges."
+            },
+            {
+              "id": "hos00",
+              "name": "Historical operating systems (HOS00)",
+              "year": null,
+              "yearSource": null,
+              "what": "The programme behind the Unix simulator: original, inspectable models of historical operating systems, one small runnable scenario per architectural change, replayed from one shared fixture by adapters in a dozen-plus languages.",
+              "status": "Prototype",
+              "sources": [
+                "code/specs/HOS-BACKLOG.md",
+                "code/specs/fixtures/historical-unix-v1",
+                "code/packages/rust/unix-history-simulator"
+              ],
+              "spec": "code/specs/HOS00-historical-os-simulator.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "mycin-2026",
+              "name": "MYCIN, rebuilt as MYCIN-2026",
+              "year": "1976",
+              "yearSource": "code/specs/data/mycin-2026/MYCIN-1976-PARITY.md",
+              "what": "The 1976 antibiotic consultation rebuilt on a byte-provenance substrate: a rulebook derived once, grounded byte by byte in its sources, then reused on cases with no model call at answer time.",
+              "status": "Research",
+              "sources": [
+                "code/specs/data/mycin-2026",
+                "code/specs/ADJ44-mycin-2026-meningitis.md",
+                "code/specs/ADJ48-mycin-2026-in-adj-lang.md"
+              ],
+              "spec": "code/specs/data/mycin-2026/SPEC.md",
+              "demo": null,
+              "product": "adjudication",
+              "note": null
+            },
+            {
+              "id": "hamurabi",
+              "name": "Hamurabi",
+              "year": "1968",
+              "yearSource": "code/specs/GAME01-hamurabi-mainframe-sim.md",
+              "what": "The mainframe resource-allocation game, from the 1964 Sumerian Game to the PDP-8 FOCAL version whose ruler's name was shortened to fit an 8-character symbol limit, as a deterministic simulation core.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/hamurabi",
+                "code/programs/rust/play-hamurabi"
+              ],
+              "spec": "code/specs/GAME01-hamurabi-mainframe-sim.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "lunar-lander",
+              "name": "Lunar Lander",
+              "year": "1969",
+              "yearSource": "code/specs/GAME02-lunar-lander-fixed-point-sim.md",
+              "what": "A high-school student's PDP-8 landing game after Apollo 11, rebuilt in fixed-point arithmetic so every platform computes the same flight.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/lunar-lander",
+                "code/programs/rust/play-lunar-lander"
+              ],
+              "spec": "code/specs/GAME02-lunar-lander-fixed-point-sim.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "pong",
+              "name": "Pong",
+              "year": "1972",
+              "yearSource": "code/packages/rust/game-pong/README.md",
+              "what": "The arcade classic as a deterministic state machine with swept collision physics on an integer-nanosecond fixed-timestep clock.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/game-pong",
+                "code/packages/rust/game-clock",
+                "code/programs/rust/play-arcade"
+              ],
+              "spec": "code/specs/GAME00-historical-game-engine-roadmap.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "breakout",
+              "name": "Breakout",
+              "year": "1976",
+              "yearSource": "code/packages/rust/game-breakout/README.md",
+              "what": "The Atari arcade game with the same fixed-timestep clock and swept collision physics as Pong, rendered through the paint pipeline.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/game-breakout",
+                "code/packages/rust/game-clock",
+                "code/programs/rust/play-arcade"
+              ],
+              "spec": "code/specs/GAME00-historical-game-engine-roadmap.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "game00",
+              "name": "Historical game engine roadmap (GAME00)",
+              "year": null,
+              "yearSource": null,
+              "what": "The catalog of target systems, from 1950s mainframe simulations through arcade, tile-map and 3D engines to flight simulation, with the backlog that tracks which are built.",
+              "status": "Spec",
+              "sources": [
+                "code/specs/GAME-BACKLOG.md"
+              ],
+              "spec": "code/specs/GAME00-historical-game-engine-roadmap.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "early-web",
+      "title": "The early web",
+      "intro": "The web as it was first written down, in small executable profiles with shared test vectors, and a browser engine climbing from Mosaic onwards.",
+      "groups": [
+        {
+          "title": null,
+          "entries": [
+            {
+              "id": "http-0-9",
+              "name": "CERN HTTP/0.9",
+              "year": "1991",
+              "yearSource": "code/specs/HWEB00-historical-web.md",
+              "what": "The one-line protocol: an ASCII GET and a document address, answered by a byte stream that ends when the server closes the connection.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/historical-web",
+                "code/packages/typescript/historical-web"
+              ],
+              "spec": "code/specs/HWEB00-historical-web.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "html-1992",
+              "name": "HTML tags, W3C snapshot",
+              "year": "1992",
+              "yearSource": "code/specs/HWEB00-historical-web.md",
+              "what": "The tag vocabulary documented in the 3 November 1992 W3C archive, parsed from caller-owned strings with no sockets or file access.",
+              "status": "Ready",
+              "sources": [
+                "code/packages/rust/historical-web",
+                "code/packages/typescript/historical-web"
+              ],
+              "spec": "code/specs/HWEB00-historical-web.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "http-1-0",
+              "name": "HTTP/1.0",
+              "year": null,
+              "yearSource": null,
+              "what": "Request lines, header blocks, status lines and content length, each as a small profile with its own shared test vectors.",
+              "status": "Prototype",
+              "sources": [
+                "code/packages/rust/historical-web",
+                "code/specs/fixtures/historical-web-http10-request-line-v1",
+                "code/specs/fixtures/historical-web-http10-header-block-v1",
+                "code/specs/fixtures/historical-web-http10-response-head-v1"
+              ],
+              "spec": "code/specs/HWEB08-http10-request-line.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "html-2-0",
+              "name": "HTML 2.0 (RFC 1866)",
+              "year": "1995",
+              "yearSource": "code/specs/HWEB00-historical-web.md",
+              "what": "The first IETF HTML specification, so far the paragraph and heading slice, lists, document shell and decimal character references, each with shared vectors.",
+              "status": "Prototype",
+              "sources": [
+                "code/packages/rust/historical-web",
+                "code/specs/fixtures/historical-web-html2-paragraphs-v1",
+                "code/specs/fixtures/historical-web-html2-lists-v1",
+                "code/specs/fixtures/historical-web-html2-document-shell-v1"
+              ],
+              "spec": "code/specs/HWEB06-html2-paragraph-slice.md",
+              "demo": null,
+              "product": null,
+              "note": null
+            },
+            {
+              "id": "venture",
+              "name": "Venture, a Mosaic-era browser",
+              "year": "1993",
+              "yearSource": "code/specs/BR01-venture-browser.md",
+              "what": "A browser that starts at NCSA Mosaic 1.0 and climbs the web's history one conformant era at a time, built from small crates instead of an embedded engine.",
+              "status": "Prototype",
+              "sources": [
+                "code/programs/mosaic/venture-browser",
+                "code/packages/rust/venture-browser-core",
+                "code/packages/rust/html-parser",
+                "code/packages/rust/http1-client"
+              ],
+              "spec": "code/specs/BR01-venture-browser.md",
+              "demo": null,
+              "product": "venture",
+              "note": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

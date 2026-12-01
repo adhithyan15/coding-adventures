@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "1b8848869cc3b92e0359e94bc2ae9cc1e93a66812ced29142ee6f7b22b50c973", data = {
+return { digest = "beede4c68d07249fde455326cff980128fefcdabe0e91f87f29e5c7b79a2ff90", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1710,9 +1710,10 @@ return { digest = "1b8848869cc3b92e0359e94bc2ae9cc1e93a66812ced29142ee6f7b22b50c
             "data/twig.product",
             "data/venture.product",
             "data/warrant.product",
+"data/wayback.collection",
             "products.css",
           },
-          ["reason"] = "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, the prose pages under data/pages (read by the render stage, so with no identity files), and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files (a prose page, its one file) here and re-running sync-boundary.",
+          ["reason"] = "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, the prose pages under data/pages and the wayback collection data/wayback.collection (both read by the render stage, so with no identity files), and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files (a prose page or the wayback collection, its one file) here and re-running sync-boundary.",
         },
           ["reason"] = "The landing Forme pipeline consumes exactly the reviewed landing document, persisted identities, checked image, and root stylesheet.",
         },

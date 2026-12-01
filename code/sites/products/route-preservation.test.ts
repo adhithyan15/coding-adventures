@@ -16,6 +16,7 @@ const goodPlan = {
     "products/kiln/index.html": { action: "update" },
     "factory/index.html": { action: "create" },
     "factory/lessons/index.html": { action: "create" },
+    "products/wayback/index.html": { action: "create" },
     "about/index.html": { action: "create" },
   },
   summary: { created: 1, updated: 1, skipped: 0, deleted: 0, failed: 0 },

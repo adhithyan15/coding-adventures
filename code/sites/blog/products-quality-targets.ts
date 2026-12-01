@@ -6,7 +6,8 @@
  * strict Content-Security-Policy on the loopback server, the same no-script
  * fallback inspection.  Only the mount and the targets differ.  The products
  * site must already be built (`cd ../products && npm run build:clean`).
- * Targets cover the catalog, a product page, and the four prose pages
+ * Targets cover the catalog, a product page, the wayback collection
+ * (/products/wayback/, ~95 KB with 75 entry cards) and the four prose pages
  * (/factory/, /factory/lessons/, /factory/playbook/, /about/).
  *
  * Budgets, set from the built pages (catalog ~20 KB, product page ~14-18 KB):
@@ -57,6 +58,25 @@ export const productsTargets: readonly QualityTarget[] = [
       minimumTextCharacters: 1_500,
       minimumLinks: 10,
       minimumListItems: 10,
+      maximumScripts: 0,
+    },
+  },
+  {
+    // The wayback collection: 75 entry cards in five sections.  The ceiling
+    // leaves about 100% headroom over the built size (~95 KB) because every new
+    // simulator adds a card; the cards use content-visibility so the long list
+    // stays cheap to render.
+    id: "products-wayback",
+    route: `${PRODUCTS_ROUTE_PREFIX}wayback/`,
+    document: `${PRODUCTS_DIST_DIR}/products/wayback/index.html`,
+    performanceMinimum: 0.95,
+    accessibilityMinimum: 1,
+    resources: { total: 192 * 1024, script: 0 },
+    fallback: {
+      requiredSelectors: ["header.site-header nav[aria-label]", "main#main", "footer.site-footer a[href]", "main#main section#gate-level-cpu-zoo ul.cards", "main#main section#early-computers li.card a.button", "main#main details.sources"],
+      minimumTextCharacters: 8_000,
+      minimumLinks: 100,
+      minimumListItems: 100,
       maximumScripts: 0,
     },
   },

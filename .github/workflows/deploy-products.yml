@@ -165,6 +165,7 @@ jobs:
           for slug in build-tool kiln lattice; do
             test -s "code/sites/products/dist/products/${slug}/index.html"
           done
+          test -s code/sites/products/dist/products/wayback/index.html
           for page in factory factory/lessons factory/playbook about; do
             test -s "code/sites/products/dist/${page}/index.html"
           done
@@ -288,6 +289,7 @@ jobs:
         run: |
           curl --fail --location --retry 6 --retry-delay 10 --max-time 20 https://adhithyan15.github.io/coding-adventures/products/ -o /tmp/forme-products.html
           grep -q '<title>Products · Coding Adventures</title>' /tmp/forme-products.html
+          curl --fail --location --retry 6 --retry-delay 10 --max-time 20 https://adhithyan15.github.io/coding-adventures/products/wayback/ -o /dev/null
           for page in factory factory/lessons factory/playbook about; do
             curl --fail --location --retry 6 --retry-delay 10 --max-time 20 "https://adhithyan15.github.io/coding-adventures/${page}/" -o /dev/null
           done

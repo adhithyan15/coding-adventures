@@ -114,3 +114,17 @@ th[scope="row"] { font-weight: 600; }
 /* Long generated lists (hundreds of lessons) are laid out lazily so the page
  * stays fast; browsers that do not support this simply lay everything out. */
 .recent > li, .lessons > li { content-visibility: auto; contain-intrinsic-size: auto 6.5rem; }
+/* The wayback collection page: cards reuse .cards/.card; these are the extras. */
+.wayback .card h3, .wayback .card h4 { font-size: 1.125rem; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.wayback .card .meta { color: var(--muted); margin: 0; }
+.wayback .card .badges { margin: 0.5rem 0; }
+.wayback .links, .wayback .paths { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.wayback .links li, .wayback .paths li { max-width: none; margin-bottom: 0.25rem; }
+.wayback .sources { margin-top: 0.5rem; }
+.wayback .sources > p { margin: 0; }
+.wayback .sources summary { cursor: pointer; font-weight: 600; }
+.wayback .sources summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.wayback .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+.wayback .card { content-visibility: auto; contain-intrinsic-size: auto 14rem; min-width: 0; }
+.wayback h3 + .cards { margin-top: 0.5rem; }
+.wayback-link { margin: 0 0 1.5rem; }

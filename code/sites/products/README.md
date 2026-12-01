@@ -79,6 +79,18 @@ that entry into the per-language build-tool projections, and re-run
 `jsonschema==4.26.0`). Without it the build tool refuses to hash this package
 (`HASH_PACKAGE_FAILED`), and `products.test.ts` fails with these instructions.
 
+## Wayback machine collection: /products/wayback/
+
+`data/wayback.collection` (JSON, validated by `wayback-model.ts`, rendered by
+`render-wayback.ts`) is the front door for the repository's "old technology
+brought back to life" work: five sections of entry cards. An entry names the
+original year only when `yearSource` points at a file that states it, says
+what was rebuilt and the constraint it shows, carries a PF00 status, source
+paths that must exist at HEAD (`lintWayback` in `claims.ts`, run by `verify.ts`),
+and an optional spec, demo link and product page. The gate-level zoo test
+fails if a tracked `*-gatelevel` package is missing from the page. Adding an
+entry means adding a card to the JSON; the file is one registry input.
+
 ## Prose pages: /factory/, /factory/lessons/, /factory/playbook/, /about/
 
 These are documents, not product records, so they live in `data/pages/*.page`
