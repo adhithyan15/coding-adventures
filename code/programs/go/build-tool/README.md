@@ -2,6 +2,12 @@
 
 The **primary build tool** for the coding-adventures monorepo. Compiled to a native binary for fast, dependency-free CI execution.
 
+Repository-input fixture relations use the exact package identities emitted by
+discovery. Names preserve the package directory basename: for example,
+`code/packages/ruby/unix_history_simulator` is registered as
+`ruby/unix_history_simulator`. The same identity is used for fixture selection
+and for the package's fallback cache inputs.
+
 Changes to the shared native Perl Windows helper or the Rust `perl-bridge`
 manifest, build script and source directory also select Conduit, IRC Server
 Native and Conduit Hello for all/Perl builds. These external inputs must still
@@ -155,6 +161,12 @@ sentinel digest or printing an uncontrolled stack trace. Executor regressions
 exercise hostile FIFO manifests on POSIX hosts; Windows builds use a
 build-tagged helper and explicitly skip only that unavailable POSIX primitive.
 
+When change detection provides a known affected set, cache hashing starts from
+only those selected execution packages and includes their complete transitive
+provider closure, including providers in other languages. This limits source
+reads without changing the package list reported to the executor. A missing
+affected set and forced builds keep hashing the full execution set.
+
 ## Process-free graph and diff selection
 
 `internal/graphdiff` is the typed, host-authority-free core for graph planning
@@ -245,6 +257,9 @@ This produces a single static binary with no runtime dependencies.
 
 # Custom cache file location
 ./build-tool -cache-file /tmp/my-cache.json
+
+# Print captured output after the report when this exact package builds
+./build-tool -show-success-output go/programs/build-tool
 ```
 
 On Windows, use the compiled `.exe`:
@@ -271,12 +286,15 @@ On Windows, use the compiled `.exe`:
 | `-shard-count` | 0 | Split an emitted plan (`-emit-plan`) into this many prerequisite-closed CI shards |
 | `-shard-weights` | (none) | Measured per-package seconds (`ci-package-durations-v1`); selects locality-aware sharding v2 (see below) |
 | `-shard-index` | -1 | With `-plan-file`, run only that shard |
+| `-adaptive-pr-sharding` | false | With `-emit-plan`, opt into evidence-bounded incremental Linux PR shards |
+| `-pr-shard-worker` | false | Require the persisted PR shard plan and `-shard-index`; no discovery fallback |
 | `-prune-leaf-targets` | false | Delete a leaf package's own Cargo `target/` once it has built (CI disk budget) |
 | `-emit-kiln-graph` | (none) | Write the `kiln-legacy-graph/1` export (KILN03 section 2) to this path and exit: every package, all three OSes, implies `-force` and `-language all`. Go-only; the other ports do not implement it |
 | `-emit-kiln-steps` | (none) | Only with `-emit-kiln-graph`: also write the `kiln-legacy-steps/1` export (per package, the lines `executor.EffectiveStepLines` returns for this OS) from the same discovery pass; KILN04 section 4.8 |
 | `-exec-wrapper` | (none) | JSON array of strings: a prefix for every BUILD step, run as `wrapper... sh -c <line>`. The wrapper (not the BUILD) gets `KILN_ACTION`, `KILN_STEP`, `KILN_STEP_COUNT`. Incompatible with `-clippy` and `-prune-leaf-targets` |
 | `-command-timeout` | `90m` | Kill any single BUILD command that runs longer than this (Go duration such as `45m`; `0` disables; negative is an error). See [Command timeout](#command-timeout) |
 | `-emit-results` | (none) | After the run, write the `kiln-legacy-results/1` record (status and step counts per package) to this path |
+| `-show-success-output` | (none) | Print captured stdout and stderr for one exact package after the report, only when it built successfully |
 
 ### Command timeout
 
@@ -323,6 +341,14 @@ The CLI fails closed: it exits non-zero if no packages are found, if a
 selector relation names a package discovery did not find, if a package path
 cannot be made repo-relative, or if the output path is a symlink. The file is
 written atomically (temp file, fsync, rename).
+
+The package-root BUILD-front lookup is indexed once per validated snapshot
+instead of rescanning and sorting all fronts for each orphan root. On a
+Linux/amd64 repository checkout, a same-worktree Go 1.26.1
+control-to-candidate pair measured graph-plus-steps export at 32.873s to
+30.386s and the three-shard all-language plan at 33.516s to 29.001s. All three
+export files were byte-identical. These are local metadata-export phase times;
+they exclude a cold compiler build and do not predict hosted CI wall time.
 
 ### Kiln tracing hooks
 
@@ -374,6 +400,12 @@ the file has not seen yet costs its toolchain's median, so a new package
 never needs a refresh to be scheduled sensibly. See
 `internal/plan/shard_weights.go` for the algorithm and
 `code/specs/build-plan-sharding.md` for the contract.
+
+For pull requests only, detect may opt into the Linux adaptive pilot. It keeps
+small or unmeasured plans on the existing one-runner path and adds at most three
+Linux workers only when the weighted estimate proves at least a 20% longest-shard
+reduction without more than 30% duplicate serial work. The Mac and Windows PR
+legs remain unsharded and continue to cover their own platform selections.
 
 For strict Starlark packages with declared sources, diff selection recognizes
 only the exact recursive build fronts `BUILD`, `BUILD_windows`, `BUILD_mac`,
@@ -877,8 +909,15 @@ wg.Wait()
 ## Running tests
 
 ```bash
-go test ./... -v
+go test -timeout=15m -count=1 ./... -v
 ```
+
+`-count=1` keeps repository integration tests fresh when they read files
+outside this Go module's root. It disables successful test-result reuse while
+leaving Go's compiler cache available. The local timing observations and their
+environment limitation are recorded in
+[`KILN-S21-go-test-cache-boundary.md`](../../../specs/KILN-S21-go-test-cache-boundary.md);
+they are not a cross-platform performance claim.
 
 ## How it fits in the stack
 

@@ -34,6 +34,7 @@ on:
       - "code/scripts/tests/test_check_book_tree_hygiene.py"
       - "code/scripts/tests/test-check-book-compile-guards.sh"
       - "code/scripts/tests/test-check-book-compile-bash-compat.sh"
+      - "code/scripts/tests/verify-book-tex-read-policy.py"
       - "code/scripts/tests/test_scan_latex_log_warnings.py"
       - ".github/workflows/human-languages-books.yml"
   pull_request:
@@ -292,6 +293,7 @@ jobs:
             code/scripts/tests/test_check_book_tree_hygiene.py \
             code/scripts/tests/test-check-book-compile-guards.sh \
             code/scripts/tests/test-check-book-compile-bash-compat.sh \
+            code/scripts/tests/verify-book-tex-read-policy.py \
             code/scripts/tests/test_scan_latex_log_warnings.py \
             .github/workflows/human-languages-books.yml
           diff_status=$?
@@ -631,7 +633,7 @@ jobs:
           setup_started_at=$(date +%s)
           APT_DEB_CACHE="$HOME/.cache/tex-debs" \
             bash code/scripts/ci/apt-install.sh --no-install-recommends \
-            fontconfig latexmk lmodern texlive-fonts-recommended \
+            fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \
             librsvg2-bin texlive-lang-arabic texlive-xetex
 
           # An image that deletes archives after install leaves nothing to keep,
@@ -662,7 +664,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          for executable in xelatex latexmk kpsewhich fc-match rsvg-convert; do
+          for executable in xelatex latexmk kpsewhich fc-match rsvg-convert pdftotext; do
             command -v "$executable"
           done
 
@@ -706,6 +708,11 @@ jobs:
         run: |
           set -euo pipefail
           bash code/scripts/tests/test-check-book-compile-guards.sh
+
+      # A readable sentinel must reach the permissive control PDF and be refused
+      # by the real driver. An exit status alone cannot prove openin policy.
+      - name: Verify native TeX read policy and layout
+        run: python3 code/scripts/tests/verify-book-tex-read-policy.py
 
       # Re-run the book-tree hygiene lint immediately before the compile, as well
       # as at the top of the job.

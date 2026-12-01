@@ -28,6 +28,27 @@ func Pack(frame []byte) ([][SlotSize]byte, error) {
 	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != nil {
 		return nil, err
 	}
+	return packValidatedFrame(frame)
+}
+
+// PackFrame fragments an already-selected checkpoint frame without interpreting
+// its codec. It accepts the same bounded widths as UnpackFrame and returns
+// detached payload-plus-marker pages.
+func PackFrame(frame []byte) ([][SlotSize]byte, error) {
+	if err := validateFrameWidth(int64(len(frame))); err != nil {
+		return nil, err
+	}
+	return packValidatedFrame(frame)
+}
+
+func validateFrameWidth(width int64) error {
+	if width < int64(ftlmetadatacheckpointrecord.HeaderSize+ftlmetadatacheckpointrecord.ChecksumSize) || width > int64(ftlmetadatacheckpointrecord.MaxFrameSize) {
+		return ErrFrameWidth
+	}
+	return nil
+}
+
+func packValidatedFrame(frame []byte) ([][SlotSize]byte, error) {
 	count := (len(frame) + PayloadSize - 1) / PayloadSize
 	pages := make([][SlotSize]byte, count)
 	for i := range pages {
@@ -48,10 +69,21 @@ func Pack(frame []byte) ([][SlotSize]byte, error) {
 // Unpack validates fragment order and physical commit state, checks erased tail
 // padding, assembles a detached frame, and admits the complete FTLC codec.
 func Unpack(frameBytes int64, pages []nandpageprogramcuts.PageState) ([]byte, error) {
-	minimum := int64(ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize)
-	maximum := int64(ftlmetadatacheckpointrecord.MaxFrameSize)
-	if frameBytes < minimum || frameBytes > maximum {
-		return nil, ErrFrameWidth
+	frame, err := UnpackFrame(frameBytes, pages)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != nil {
+		return nil, err
+	}
+	return frame, nil
+}
+
+// UnpackFrame validates the physical fragment envelope and assembles an owned
+// byte frame. The caller selects and applies the appropriate checkpoint codec.
+func UnpackFrame(frameBytes int64, pages []nandpageprogramcuts.PageState) ([]byte, error) {
+	if err := validateFrameWidth(frameBytes); err != nil {
+		return nil, err
 	}
 	count := int((frameBytes + PayloadSize - 1) / PayloadSize)
 	if len(pages) != count {
@@ -81,9 +113,6 @@ func Unpack(frameBytes int64, pages []nandpageprogramcuts.PageState) ([]byte, er
 			end = len(frame)
 		}
 		copy(frame[start:end], page.Bytes[:end-start])
-	}
-	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != nil {
-		return nil, err
 	}
 	return frame, nil
 }
