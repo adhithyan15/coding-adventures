@@ -67,6 +67,7 @@
 //!   structure eta) are implemented in slice 3b.
 
 use crate::checker::{KResult, TypeChecker};
+use crate::env::DeclKind;
 use crate::error::KernelError;
 use crate::expr::{Binder, Expr, ExprKind, FVarId};
 use crate::level::Level;
@@ -78,7 +79,7 @@ impl TypeChecker<'_> {
         if let Some(&t) = self.infer_cache.get(&e) {
             return Ok(t);
         }
-        let t = self.guarded(&[e], |tc| tc.infer_core(e))?;
+        let t = self.guarded(&[e], |tc| tc.infer_core_or_unary_constructor_chain(e))?;
         let t = self.bounded(t)?;
         self.infer_cache.insert(e, t);
         Ok(t)
@@ -148,6 +149,72 @@ impl TypeChecker<'_> {
                 "projections need structures (slice 3b)",
             )),
         }
+    }
+
+    fn infer_core_or_unary_constructor_chain(&mut self, e: Expr) -> KResult<Expr> {
+        let (head, first_argument) = match self.store.kind(e) {
+            ExprKind::App(head, argument) => (*head, *argument),
+            _ => return self.infer_core(e),
+        };
+        let ExprKind::Const(name, _) = self.store.kind(head) else {
+            return self.infer_core(e);
+        };
+        let is_unary_constructor = matches!(
+            self.decls.get(name).map(|decl| &decl.kind),
+            Some(DeclKind::Constructor(info)) if info.num_params == 0 && info.num_fields == 1
+        );
+        if !is_unary_constructor {
+            return self.infer_core(e);
+        }
+
+        // Validate the ordinary function side before looking at its argument. The
+        // metadata only selects a safe iterative schedule; it supplies no type premise.
+        let head_type = self.infer(head)?;
+        self.ensure_pi(head_type)?;
+
+        let mut applications = vec![e];
+        let mut argument = first_argument;
+        let argument_type = loop {
+            // Match infer()'s cache-first behavior. A hit terminates descent without
+            // charging or rechecking the already accepted suffix.
+            if let Some(&cached_type) = self.infer_cache.get(&argument) {
+                break cached_type;
+            }
+            match self.store.kind(argument).clone() {
+                ExprKind::App(inner_head, inner_argument) if inner_head == head => {
+                    // The root App was charged by guarded(); every scheduled inner App
+                    // gets the same work and structural checks before it is pushed.
+                    self.tick()?;
+                    self.bounded(argument)?;
+                    applications.push(argument);
+                    argument = inner_argument;
+                }
+                _ => break self.infer(argument)?,
+            }
+        };
+
+        let mut result_type = argument_type;
+        for application in applications.iter().rev() {
+            let ExprKind::App(_, actual_argument) = self.store.kind(*application).clone() else {
+                unreachable!("the schedule contains only application nodes")
+            };
+            let pi = self.ensure_pi(head_type)?;
+            let ExprKind::Pi(_, domain, body) = self.store.kind(pi).clone() else {
+                return Err(KernelError::NotAPi(pi));
+            };
+            if !self.is_def_eq(result_type, domain)? {
+                return Err(KernelError::TypeMismatch {
+                    expected: domain,
+                    found: result_type,
+                });
+            }
+            let next = self.store.instantiate1(body, actual_argument);
+            result_type = self.bounded(next)?;
+            // Only completed applications are cached. A later failing outer App does
+            // not invalidate the inner application that was independently checked.
+            self.infer_cache.insert(*application, result_type);
+        }
+        Ok(result_type)
     }
 
     fn infer_const(&mut self, n: &Name, ls: &[Level]) -> KResult<Expr> {
