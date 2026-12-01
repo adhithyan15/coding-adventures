@@ -1,4 +1,6 @@
-# PF-008: portfolio privacy lint
+### Added
+
+- **PF-008: portfolio privacy lint.**
 
 Adds `code/scripts/portfolio_privacy_lint.py`, which scans files and
 directories of published content and refuses absolute home paths (macOS,
