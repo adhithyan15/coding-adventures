@@ -47,6 +47,16 @@ dev = [
     "coding-adventures-hdl-ir",
 ]
 
+[tool.uv.sources]
+# Every coding-adventures dependency is a local package in this repository.
+coding-adventures-gate-netlist-format = { path = "../gate-netlist-format", editable = true }
+coding-adventures-intel4004-gatelevel = { path = "../intel4004-gatelevel", editable = true }
+coding-adventures-hardware-vm = { path = "../hardware-vm", editable = true }
+coding-adventures-logic-gates = { path = "../logic-gates", editable = true }
+coding-adventures-arithmetic = { path = "../arithmetic", editable = true }
+coding-adventures-clock = { path = "../clock", editable = true }
+coding-adventures-hdl-ir = { path = "../hdl-ir", editable = true }
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/nibble4_netlist"]
 
