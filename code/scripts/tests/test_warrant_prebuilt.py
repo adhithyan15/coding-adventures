@@ -1412,8 +1412,11 @@ class WindowsJobCompletion(unittest.TestCase):
         stream_bytes=b"",
         max_bytes=d174.MAX_JSON_BYTES,
         kill_error=None,
+        kill_no_signal=False,
         wait_error=None,
+        wait_errors=None,
         terminate_error=None,
+        terminate_errors=None,
     ):
         stream_pending = [len(stream_bytes)]
 
@@ -1444,10 +1447,16 @@ class WindowsJobCompletion(unittest.TestCase):
             def __init__(self):
                 self.closed = False
                 self.terminated = False
+                self.terminate_calls = 0
 
             def terminate(self):
+                self.terminate_calls += 1
                 self.terminated = True
-                if terminate_error is not None:
+                if terminate_errors:
+                    error = terminate_errors.pop(0)
+                    if error is not None:
+                        raise error
+                elif terminate_error is not None:
                     raise terminate_error
 
             def close(self):
@@ -1462,6 +1471,7 @@ class WindowsJobCompletion(unittest.TestCase):
                 self.released = False
                 self.poll_errors = [poll_error] if poll_error is not None else []
                 self.poll_calls = 0
+                self.wait_calls = 0
 
             def poll(self):
                 self.poll_calls += 1
@@ -1472,9 +1482,16 @@ class WindowsJobCompletion(unittest.TestCase):
                 return self.returncode
 
             def wait(self, timeout=None):
+                self.wait_calls += 1
+                if wait_errors:
+                    error = wait_errors.pop(0)
+                    if error is not None:
+                        raise error
                 if wait_error is not None:
                     raise wait_error
-                if self.returncode is None and kill_error is not None:
+                if self.returncode is None and (
+                    kill_error is not None or self.wait_calls > 1
+                ):
                     # Model a root that signals after the direct termination
                     # call failed, before the existing wait returns.
                     self.returncode = 1
@@ -1483,7 +1500,8 @@ class WindowsJobCompletion(unittest.TestCase):
             def kill(self):
                 if kill_error is not None:
                     raise kill_error
-                self.returncode = 1
+                if not kill_no_signal:
+                    self.returncode = 1
 
             def release_signalled_process_handle(self):
                 if release_error is not None:
@@ -1516,6 +1534,7 @@ class WindowsJobCompletion(unittest.TestCase):
                 raise result
             if query_calls == late_after_query:
                 clock["late"] = True
+            job.query_calls = query_calls
             return result
 
         def monotonic():
@@ -1619,6 +1638,22 @@ class WindowsJobCompletion(unittest.TestCase):
             job, root_pid=99, deadline=d174.time.monotonic() + 10
         )
         return report, calls, kernel
+
+    def native_job_count_error(self, error_code):
+        kernel = type(
+            "Kernel",
+            (),
+            {"QueryInformationJobObject": mock.Mock(return_value=0)},
+        )()
+        job = type("Job", (), {"_handle": 7, "_kernel32": kernel})()
+        with (
+            mock.patch.object(
+                d174.ctypes, "get_last_error", return_value=error_code, create=True
+            ),
+            self.assertRaises(d174._WindowsApiError) as caught,
+        ):
+            d174._job_process_counts(job)
+        return caught.exception
 
     def test_initial_quiescent_snapshot_allows_prior_completed_children(self):
         completion = d174._WindowsJobCompletion()
@@ -1904,6 +1939,25 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertIn("job_active_latest=0 job_active_final=unknown", result[3] or "")
         self.assertNotIn("private query detail", result[3] or "")
 
+    def test_d210_only_reports_source_tagged_win32_error_codes(self):
+        for error, expected in (
+            (self.native_job_count_error(5), "5"),
+            (self.native_job_count_error(-1), "4294967295"),
+            (OSError(5, "ordinary errno is not a Win32 tag"), None),
+        ):
+            with self.subTest(error=error):
+                result, _job, _process = self.run_windows_with_counts(
+                    [(1, 0), error, (1, 0)],
+                    stream_bytes=b"x" * 129,
+                    max_bytes=128,
+                )
+                self.assertTrue(result[5])
+                self.assertFalse(result[6])
+                if expected is None:
+                    self.assertNotIn("winerror=", result[3] or "")
+                else:
+                    self.assertIn(f"winerror={expected}", result[3] or "")
+
     def test_overflow_cleanup_reports_final_nonzero_without_requerying(self):
         result, _job, _process = self.run_windows_with_counts(
             [(1, 0), (1, 1), (1, 1)],
@@ -1916,6 +1970,49 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertFalse(result[6])
         self.assertIn("D210 cleanup_stage=final_job_active", result[3] or "")
         self.assertIn("job_active_latest=1 job_active_final=1", result[3] or "")
+
+    def test_second_wait_oserror_uses_original_outer_cleanup_path(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 0), (1, 0), (1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            unsignalled=True,
+            kill_no_signal=True,
+            wait_errors=[
+                d174.subprocess.TimeoutExpired(sys.executable, 1),
+                OSError("second wait failed"),
+            ],
+            terminate_errors=[OSError("first Job termination fallback"), None],
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertTrue((result[3] or "").startswith("Windows process supervision failed: second wait failed"))
+        self.assertIn("D210 cleanup_stage=root_wait_timeout", result[3] or "")
+        self.assertIn("job_termination=succeeded_and_fallback", result[3] or "")
+        self.assertEqual(job.terminate_calls, 2)
+        self.assertEqual(process.wait_calls, 3)
+        self.assertEqual(job.query_calls, 2)
+
+    def test_supervision_exception_accessor_cannot_interrupt_cleanup(self):
+        class ForeignError(RuntimeError):
+            @property
+            def winerror(self):
+                raise AssertionError("diagnostic must not inspect this property")
+
+        result, job, _process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            unsignalled=True,
+            terminate_errors=[ForeignError("foreign supervision failure"), None],
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertTrue((result[3] or "").startswith("Windows process supervision failed: foreign supervision failure"))
+        self.assertIn("D210 cleanup_stage=supervision_exception", result[3] or "")
+        self.assertIn("job_termination=succeeded_and_fallback", result[3] or "")
+        self.assertNotIn("winerror=", result[3] or "")
+        self.assertEqual(job.terminate_calls, 2)
 
     def test_member_snapshot_is_fixed_cap_and_reports_truncation(self):
         class ProcessIds(ctypes.Structure):

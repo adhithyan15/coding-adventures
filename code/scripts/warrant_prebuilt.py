@@ -2404,6 +2404,41 @@ def _windows_guard():
     return _WindowsKillJob()
 
 
+def _normalize_win32_dword(value: object) -> int | None:
+    if (
+        type(value) is int
+        and -(1 << 31) <= value <= 0xFFFFFFFF
+    ):
+        return value & 0xFFFFFFFF
+    return None
+
+
+class _WindowsApiError(OSError):
+    """An error whose DWORD was captured immediately from a named Win32 call."""
+
+    def __init__(self, code: object, message: str) -> None:
+        super().__init__(code, message)
+        self.win32_error_code = _normalize_win32_dword(code)
+
+
+def _known_win32_error_code(
+    error: BaseException | None, *, source: str | None
+) -> int | None:
+    """Return only an already-captured error from a known native source."""
+    try:
+        if isinstance(error, _WindowsApiError):
+            return error.win32_error_code
+        module = sys.modules.get("adj_stdlib_provenance")
+        lifecycle_error = vars(module).get("_LifecycleError") if module else None
+        if isinstance(lifecycle_error, type) and isinstance(error, lifecycle_error):
+            return _normalize_win32_dword(error.failure.error_code)
+        if source in {"process", "job"} and type(error) is OSError:
+            return _normalize_win32_dword(error.winerror)
+    except BaseException:  # noqa: BLE001 - diagnostics must never disturb teardown.
+        return None
+    return None
+
+
 def _job_process_counts(job: Any) -> tuple[int, int]:
     class BasicAccounting(ctypes.Structure):
         _fields_ = [
@@ -2424,7 +2459,8 @@ def _job_process_counts(job: Any) -> tuple[int, int]:
     if not kernel.QueryInformationJobObject(
         job._handle, 1, ctypes.byref(record), ctypes.sizeof(record), None
     ):
-        raise OSError(ctypes.get_last_error(), "QueryInformationJobObject failed")
+        error = ctypes.get_last_error()
+        raise _WindowsApiError(error, "QueryInformationJobObject failed")
     return int(record.total_processes), int(record.active_processes)
 
 
@@ -2764,7 +2800,8 @@ def _run_windows(
     cleanup_complete = True
     cleanup_stage: str | None = None
     cleanup_winerror: int | None = None
-    job_termination_status = "not_attempted"
+    job_termination_succeeded = False
+    job_termination_fallback = False
     root_wait_status = "unknown"
     root_exit_observed: int | None = None
     latest_active_count: int | None = None
@@ -2807,23 +2844,38 @@ def _run_windows(
             f"latest successful total={last_total} active={last_active}"
         )
 
-    def mark_cleanup_uncertain(stage: str, exc: BaseException | None = None) -> None:
+    def mark_cleanup_uncertain(
+        stage: str,
+        exc: BaseException | None = None,
+        *,
+        error_source: str | None = None,
+    ) -> None:
         nonlocal cleanup_complete, cleanup_stage, cleanup_winerror
         cleanup_complete = False
         if cleanup_stage is not None:
             return
         cleanup_stage = stage
-        candidate = getattr(exc, "winerror", None) if exc is not None else None
-        if (
-            isinstance(candidate, int)
-            and not isinstance(candidate, bool)
-            and 0 <= candidate <= 0xFFFFFFFF
-        ):
-            cleanup_winerror = candidate
+        cleanup_winerror = _known_win32_error_code(exc, source=error_source)
 
     def observed_active_count(value: int) -> None:
         nonlocal latest_active_count
         latest_active_count = value
+
+    def note_job_termination(success: bool) -> None:
+        nonlocal job_termination_succeeded, job_termination_fallback
+        if success:
+            job_termination_succeeded = True
+        else:
+            job_termination_fallback = True
+
+    def job_termination_status() -> str:
+        if job_termination_succeeded and job_termination_fallback:
+            return "succeeded_and_fallback"
+        if job_termination_succeeded:
+            return "succeeded"
+        if job_termination_fallback:
+            return "fallback"
+        return "not_attempted"
 
     def cleanup_diagnostic() -> str:
         stage = cleanup_stage or "other_existing_uncertainty"
@@ -2838,7 +2890,7 @@ def _run_windows(
         )
         detail = (
             f"D210 cleanup_stage={stage}"
-            f" job_termination={job_termination_status}"
+            f" job_termination={job_termination_status()}"
             f" root_wait={root_wait_status} root_exit={root_exit}"
             f" job_active_latest={latest_active} job_active_final={final_active}"
         )
@@ -2859,7 +2911,7 @@ def _run_windows(
             completion_refused = True
             root_wait_status = "error"
             stage = "root_poll_error" if isinstance(exc, Exception) else "supervision_exception"
-            mark_cleanup_uncertain(stage, exc)
+            mark_cleanup_uncertain(stage, exc, error_source="process")
             raise
 
     def read_supervised_stream(stream, stage: str) -> tuple[bytes, bool]:
@@ -2869,7 +2921,7 @@ def _run_windows(
         except BaseException as exc:
             completion_refused = True
             failure_stage = stage if isinstance(exc, Exception) else "supervision_exception"
-            mark_cleanup_uncertain(failure_stage, exc)
+            mark_cleanup_uncertain(failure_stage, exc, error_source="process")
             raise
 
     def read_available(stream) -> tuple[bytes, bool]:
@@ -2892,7 +2944,7 @@ def _run_windows(
             error = ctypes.get_last_error()
             if error == 109:  # ERROR_BROKEN_PIPE: no process owns the write end.
                 return b"", True
-            raise OSError(error, "PeekNamedPipe failed")
+            raise _WindowsApiError(error, "PeekNamedPipe failed")
         if available.value == 0:
             return b"", False
         return os.read(stream.fileno(), min(int(available.value), 64 * 1024)), False
@@ -2972,7 +3024,9 @@ def _run_windows(
                         raise
                     except OSError as exc:
                         completion_refused = True
-                        mark_cleanup_uncertain("root_handle_release_error", exc)
+                        mark_cleanup_uncertain(
+                            "root_handle_release_error", exc, error_source="process"
+                        )
                         raise
                     except BaseException as exc:
                         completion_refused = True
@@ -3067,14 +3121,19 @@ def _run_windows(
             except OSError:
                 # Keep direct-root termination as a fallback, but require a
                 # zero active Job count before claiming the tree is quiescent.
-                job_termination_status = "fallback"
+                note_job_termination(False)
+            except BaseException:
+                note_job_termination(False)
+                raise
             else:
-                job_termination_status = "succeeded"
+                note_job_termination(True)
             if poll_process() is None:
                 try:
                     process.kill()
                 except OSError as exc:
-                    mark_cleanup_uncertain("root_kill_error", exc)
+                    mark_cleanup_uncertain(
+                        "root_kill_error", exc, error_source="process"
+                    )
         if cleanup_deadline is not None:
             try:
                 process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
@@ -3088,7 +3147,9 @@ def _run_windows(
                     try:
                         process.kill()
                     except OSError as exc:
-                        mark_cleanup_uncertain("root_kill_error", exc)
+                        mark_cleanup_uncertain(
+                            "root_kill_error", exc, error_source="process"
+                        )
                     try:
                         process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
                     except subprocess.TimeoutExpired:
@@ -3096,14 +3157,17 @@ def _run_windows(
                         mark_cleanup_uncertain("root_wait_timeout")
                     except OSError as exc:
                         root_wait_status = "error"
-                        mark_cleanup_uncertain("root_wait_error", exc)
+                        mark_cleanup_uncertain(
+                            "root_wait_error", exc, error_source="process"
+                        )
+                        raise
                     else:
                         root_wait_status = "signalled" if process.returncode is not None else "unknown"
                         if process.returncode is not None and 0 <= process.returncode <= 0xFFFFFFFF:
                             root_exit_observed = process.returncode
             except OSError as exc:
                 root_wait_status = "error"
-                mark_cleanup_uncertain("root_wait_error", exc)
+                mark_cleanup_uncertain("root_wait_error", exc, error_source="process")
             while time.monotonic() < cleanup_deadline:
                 try:
                     active = _job_active_count(job)
@@ -3135,9 +3199,9 @@ def _run_windows(
         try:
             job.terminate()
         except OSError:
-            job_termination_status = "fallback"
+            note_job_termination(False)
         else:
-            job_termination_status = "succeeded"
+            note_job_termination(True)
         if process is not None:
             try:
                 root_running = poll_process() is None
@@ -3151,7 +3215,7 @@ def _run_windows(
                     process.kill()
                 except BaseException as kill_exc:  # noqa: BLE001 - keep teardown progressing.
                     stage = "root_kill_error" if isinstance(kill_exc, Exception) else "supervision_exception"
-                    mark_cleanup_uncertain(stage, kill_exc)
+                    mark_cleanup_uncertain(stage, kill_exc, error_source="process")
             try:
                 process.wait(timeout=max(0.0, cleanup_deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
@@ -3160,7 +3224,7 @@ def _run_windows(
             except BaseException as wait_exc:  # noqa: BLE001 - keep teardown progressing.
                 root_wait_status = "error"
                 stage = "root_wait_error" if isinstance(wait_exc, Exception) else "supervision_exception"
-                mark_cleanup_uncertain(stage, wait_exc)
+                mark_cleanup_uncertain(stage, wait_exc, error_source="process")
             else:
                 root_wait_status = "signalled" if process.returncode is not None else "unknown"
                 if process.returncode is not None and 0 <= process.returncode <= 0xFFFFFFFF:
@@ -3187,7 +3251,9 @@ def _run_windows(
             try:
                 process.close()
             except OSError as exc:
-                mark_cleanup_uncertain("process_or_pipe_close_error", exc)
+                mark_cleanup_uncertain(
+                    "process_or_pipe_close_error", exc, error_source="process"
+                )
                 suffix = f"Windows process handle/pipe close failed: {exc}; {accounting_context()}"
                 failure = f"{failure}; {suffix}" if failure is not None else suffix
         else:
@@ -3196,7 +3262,9 @@ def _run_windows(
                     try:
                         stream.close()
                     except OSError as exc:
-                        mark_cleanup_uncertain("process_or_pipe_close_error", exc)
+                        mark_cleanup_uncertain(
+                            "process_or_pipe_close_error", exc, error_source="process"
+                        )
                         failure = (
                             f"{failure}; Windows stream close failed: {exc}"
                             if failure is not None
@@ -3205,7 +3273,7 @@ def _run_windows(
         try:
             job.close()
         except OSError as exc:
-            mark_cleanup_uncertain("job_handle_close_error", exc)
+            mark_cleanup_uncertain("job_handle_close_error", exc, error_source="job")
             suffix = f"Windows Job handle close failed: {exc}; {accounting_context()}"
             failure = f"{failure}; {suffix}" if failure is not None else suffix
     if completion_refused or (
