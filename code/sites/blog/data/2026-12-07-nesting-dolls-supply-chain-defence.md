@@ -60,18 +60,18 @@ Our own tooling is part of the supply chain. #2246 (2026-05-06) wrote Read/Write
 
 The long-term direction is to keep replacing dependencies until the smallest components need nothing outside themselves, not even the standard library, so they can run on bare metal. VOS00 (#19485, 2026-11-16) is the umbrella spec for that: replaceable components behind explicit contracts, booted on an emulator we own.
 
-We measured where we stand on 2026-11-30, and re-ran the count against `origin/main` at `43904daec3` for this post. The method: list every `Cargo.toml` under `code/packages/rust`, parse it, and count packages whose `dependencies`, `dev-dependencies` or `build-dependencies` (including target-specific tables) contain anything that is not a `path` dependency. A dependency written as `workspace = true` counts as non-path, which is the conservative choice. For `#![no_std]` we ran `git grep -l '^#!\[no_std\]' origin/main -- 'code/packages/rust/*/src/*.rs'`.
+We measured where we stand on 2026-11-30, and re-ran the count against `origin/main` at `43904daec3` for this post. The method: list every `Cargo.toml` under `code/packages/rust`, parse it, and count packages whose `dependencies`, `dev-dependencies` or `build-dependencies` (including target-specific tables) contain anything that is not a `path` dependency. A dependency written as `workspace = true` counts as non-path, which is the conservative choice. For `no_std` we ran `git grep -l -E '^#!\[(cfg_attr\([^)]*\), *)?no_std' origin/main -- 'code/packages/rust/*/src/lib.rs'`, which also catches the conditional `cfg_attr(..., no_std)` form.
 
 | Measure (Rust packages under `code/packages/rust`) | Count |
 |---|---|
 | Rust packages | 1,571 |
 | Declaring no non-path dependency | 1,277 (81%) |
 | Declaring at least one non-path dependency (dev and build included) | 294 |
-| Declaring `#![no_std]` at the top of a source file | 26 (the `board-vm-*` firmware family, `os-kernel`, `tls13-server-name` and the `vos-*` scheduler and contract crates) |
+| Declaring `no_std` (plain or conditional) in `lib.rs` | 34 |
 
-Our own first measurement, a day earlier, counted 1,298 and 273 for the two dependency rows and a single `no_std` crate. The dependency rows differ because that count did not treat `workspace = true` entries as non-path, and the `no_std` figure was simply too low: it missed the whole firmware family. We would rather publish the corrected numbers than the tidier ones.
+Our own first measurement, a day earlier, counted 1,298 and 273 for the two dependency rows and a single `no_std` crate. The dependency rows differ because that count did not treat `workspace = true` entries as non-path, and the `no_std` figure was simply too low: it missed the firmware family and the conditional form. We would rather publish the corrected numbers than the tidier ones.
 
-So the first half of the ladder is mostly built: four packages in five need only other packages in this repo. The rungs after that are the thin part: 26 of 1,571 packages are explicitly freestanding, and none of them has yet been proven on bare metal. That rung is mostly ahead of us.
+So the first half of the ladder is mostly built: four packages in five need only other packages in this repo. The rungs after that are the thin part: 34 of 1,571 packages declare `no_std`, and we do not yet claim bare-metal proof for any of them. That rung is mostly ahead of us.
 
 ## Honest gaps
 
