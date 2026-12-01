@@ -1578,7 +1578,9 @@ members = [
   "pif-grammar",
   "daw-envelope-lfo",
     "indian-percussion",
+    "indian-wind-bowed-reed",
   "synth-physical-granular",
   "synth-subtractive",
   "sim-nes-ppu",
+  "sim-nes-apu-mappers",
 ]

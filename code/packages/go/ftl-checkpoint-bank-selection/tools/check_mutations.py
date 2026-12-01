@@ -15,10 +15,17 @@ GO = os.environ.get("GO", "go")
 CASES = [
     (
         "older-generation",
-        "TestCleanOlderGenerationControl",
+        "TestCleanSummaryChoosesHigherGenerationControl",
         "higher unsigned generation must be selected",
-        "newerIndex = 0",
-        "newerIndex = 1",
+        "if b.Generation > a.Generation {",
+        "if b.Generation < a.Generation {",
+    ),
+    (
+        "mixed-sequence-regression",
+        "TestCleanSummaryRejectsMixedSequenceRegressionControl",
+        "newer summary must not regress mixed sequence",
+        "if newer.MixedSequence < older.MixedSequence {",
+        "if newer.MixedSequence > older.MixedSequence {",
     ),
     (
         "bank-read-error",

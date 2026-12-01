@@ -33,6 +33,10 @@ use coding_adventures_sha256::sha256_hex;
 use pif_writer::{BinderInfo, Expr, Hint, Level, Name, Writer};
 
 mod int_arithmetic;
+mod proof_helpers;
+pub use proof_helpers::{generate_proof_helpers, ProofLayerError, MAX_PROOF_IMPORTS};
+mod nat_reflection;
+pub use nat_reflection::generate_nat_beq_reflection_helpers;
 
 /// The reader permits at most 64 imports in one PIF file (VER32 §3.7).
 pub const MAX_LAYER_IMPORTS: usize = 64;
