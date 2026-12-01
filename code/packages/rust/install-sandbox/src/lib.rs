@@ -5,9 +5,11 @@
 //!
 //! * [`policy`]: allowlist (capability manifest -> resolved grants), portable.
 //! * [`profile`]: allowlist -> Seatbelt profile text, portable and pure.
-//!
-//! The runner (spawn, timeout, environment scrub, log parsing) lives in
-//! the platform seam added alongside the CLI.
+//! * [`report`]: the `install_sandbox_report.v1` JSON and the verdict.
+//! * [`runner`]: spawn, timeout, environment scrub, denial log parsing; the
+//!   platform seam (macOS today).
 
 pub mod policy;
 pub mod profile;
+pub mod report;
+pub mod runner;
