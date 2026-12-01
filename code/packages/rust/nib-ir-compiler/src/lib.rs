@@ -21,23 +21,66 @@ pub fn release_config() -> BuildConfig {
     BuildConfig { optimize: true }
 }
 
-pub fn compile_nib(ast: TypedAst, _config: BuildConfig) -> CompileResult {
+/// A Nib construct this (minimal) compiler cannot compile correctly.
+///
+/// This compiler handles straight-line `u4` code: `let`, assignment, `return`,
+/// calls, literals, names and `+` / `+%`.  It used to *skip* everything else
+/// (`if`, `for`, `&`, comparisons, `-`, ...) and carry on, so a program using
+/// them compiled to code that quietly did something else.  Anything it does
+/// not handle is now reported here instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompileError {
+    pub message: String,
+}
+
+impl std::fmt::Display for CompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "nib-ir-compiler: {}", self.message)
+    }
+}
+
+impl std::error::Error for CompileError {}
+
+/// Compile a typed Nib AST, reporting unsupported constructs as an error.
+pub fn try_compile_nib(ast: TypedAst, _config: BuildConfig) -> Result<CompileResult, CompileError> {
     let mut compiler = Compiler {
         program: IrProgram::new("_start"),
         ids: IdGenerator::new(),
+        error: None,
     };
     compiler.compile_program(&ast.root);
-    CompileResult {
-        program: compiler.program,
+    match compiler.error {
+        Some(error) => Err(error),
+        None => Ok(CompileResult {
+            program: compiler.program,
+        }),
+    }
+}
+
+/// Like [`try_compile_nib`] but panics on an unsupported construct (it never
+/// silently drops it).  Prefer `try_compile_nib` in new code.
+pub fn compile_nib(ast: TypedAst, config: BuildConfig) -> CompileResult {
+    match try_compile_nib(ast, config) {
+        Ok(result) => result,
+        Err(error) => panic!("{error}"),
     }
 }
 
 struct Compiler {
     program: IrProgram,
     ids: IdGenerator,
+    /// First unsupported construct seen; compilation continues only so that
+    /// the walk finishes, and the result is discarded.
+    error: Option<CompileError>,
 }
 
 impl Compiler {
+    fn unsupported(&mut self, message: String) {
+        if self.error.is_none() {
+            self.error = Some(CompileError { message });
+        }
+    }
+
     fn compile_program(&mut self, root: &GrammarASTNode) {
         self.emit_label("_start");
         if function_nodes(root)
@@ -124,7 +167,14 @@ impl Compiler {
                 }
                 next_register
             }
-            _ => next_register,
+            // Fail closed: `if`, `for` and anything else this compiler does not
+            // implement must not be skipped.
+            other => {
+                self.unsupported(format!(
+                    "unsupported statement `{other}` (the Rust Nib compiler only handles let, assignment, return and expression statements)"
+                ));
+                next_register
+            }
         }
     }
 
@@ -149,8 +199,35 @@ impl Compiler {
         locals: &HashMap<String, usize>,
     ) {
         let children = child_nodes(node);
-        if children.len() == 1 && node.rule_name != "add_expr" && node.rule_name != "call_expr" {
-            self.emit_expr_into(children[0], dest, locals);
+        let tokens: Vec<String> = node
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                ASTNodeOrToken::Token(token) => Some(token.value.clone()),
+                _ => None,
+            })
+            .collect();
+
+        // A binary / unary operator node (`&`, `&&`, `||`, `==`, `<`, `<<`, `*`,
+        // `!`, ...) has an operator token beside its operands.  Compiling only
+        // an operand would silently drop the operator, so reject it.
+        if matches!(
+            node.rule_name.as_str(),
+            "or_expr"
+                | "and_expr"
+                | "eq_expr"
+                | "cmp_expr"
+                | "bitwise_expr"
+                | "unary_expr"
+                | "shift_expr"
+                | "mul_expr"
+        ) && !tokens.is_empty()
+        {
+            self.unsupported(format!(
+                "unsupported operator `{}` in `{}`",
+                tokens.join(" "),
+                node.rule_name
+            ));
             return;
         }
 
@@ -160,6 +237,16 @@ impl Compiler {
         }
 
         if node.rule_name == "add_expr" && children.len() >= 2 {
+            // Only a single `a + b` / `a +% b` is implemented.  A chain would
+            // drop every operand after the second, and `-` / `+?` would be
+            // compiled as a wrapping add.
+            if children.len() > 2 || tokens.iter().any(|op| op != "+" && op != "+%") {
+                self.unsupported(format!(
+                    "unsupported arithmetic `{}` (only a single `+` or `+%` is implemented)",
+                    tokens.join(" ")
+                ));
+                return;
+            }
             self.emit_expr_into(children[0], dest, locals);
             let rhs_register = if let Some(value) = parse_literal(children[1]) {
                 self.emit(
@@ -197,24 +284,40 @@ impl Compiler {
             return;
         }
 
-        if let Some(value) = parse_literal(node) {
-            self.emit(
-                IrOp::LoadImm,
-                vec![IrOperand::Register(dest), IrOperand::Immediate(value)],
-            );
+        // Pass-through wrappers (`expr`, `or_expr`, ..., a parenthesised
+        // `primary`): exactly one operand node and no operator token.
+        if children.len() == 1 && tokens.iter().all(|token| token == "(" || token == ")") {
+            self.emit_expr_into(children[0], dest, locals);
             return;
         }
 
-        if let Some(name) = lookup_name(node) {
-            if let Some(&source) = locals.get(&name) {
-                self.copy_register(dest, source);
+        // A leaf: a literal or a known local.
+        if node.rule_name == "primary" && children.is_empty() {
+            if let Some(value) = parse_literal(node) {
+                self.emit(
+                    IrOp::LoadImm,
+                    vec![IrOperand::Register(dest), IrOperand::Immediate(value)],
+                );
+                return;
+            }
+            if let Some(name) = lookup_name(node) {
+                if let Some(&source) = locals.get(&name) {
+                    self.copy_register(dest, source);
+                    return;
+                }
+                self.unsupported(format!(
+                    "cannot resolve name `{name}` (static / const reads are not implemented)"
+                ));
                 return;
             }
         }
 
-        if let Some(child) = children.first() {
-            self.emit_expr_into(child, dest, locals);
-        }
+        // Fail closed: anything else used to be walked "best effort", which
+        // dropped whatever it did not understand.
+        self.unsupported(format!(
+            "cannot compile expression node `{}`",
+            node.rule_name
+        ));
     }
 
     fn emit_call_expr(
@@ -224,6 +327,7 @@ impl Compiler {
         locals: &HashMap<String, usize>,
     ) {
         let Some(function_name) = first_direct_name(node) else {
+            self.unsupported("call without a function name".to_string());
             return;
         };
         for (index, arg) in call_arguments(node).iter().enumerate() {
@@ -408,5 +512,67 @@ mod tests {
             .instructions
             .iter()
             .any(|instruction| instruction.opcode == IrOp::Ret));
+    }
+
+    fn compile(source: &str) -> Result<CompileResult, CompileError> {
+        let typed = check_source(source);
+        assert!(typed.ok, "type check failed: {:?}", typed.errors);
+        try_compile_nib(typed.typed_ast, release_config())
+    }
+
+    #[test]
+    fn if_statements_are_an_error_not_dropped() {
+        let error = compile("fn main() { let x: u4 = 1; if x == 1 { x = 2; } }").unwrap_err();
+        assert!(error.message.contains("if_stmt"), "{error}");
+    }
+
+    #[test]
+    fn for_loops_are_an_error_not_dropped() {
+        let error =
+            compile("fn main() { let n: u4 = 0; for i: u4 in 0..3 { n = n +% 1; } }").unwrap_err();
+        assert!(error.message.contains("for_stmt"), "{error}");
+    }
+
+    #[test]
+    fn bitwise_and_is_an_error_not_dropped() {
+        let error = compile("fn main() { let a: u4 = 12; let b: u4 = 10; let r: u4 = a & b; }")
+            .unwrap_err();
+        assert!(error.message.contains('&'), "{error}");
+    }
+
+    #[test]
+    fn other_operators_are_errors() {
+        // (The Rust type checker mis-types some comparison results; the
+        // checker's verdict is irrelevant here, so compile its AST regardless.)
+        for source in [
+            "fn main() { let a: u4 = 1; let b: u4 = 2; let r: bool = a == b; }",
+            "fn main() { let a: u4 = 1; let b: u4 = 2; let r: bool = a < b; }",
+            "fn main() { let a: u4 = 1; let b: bool = true; let r: bool = !b; }",
+            "fn main() { let a: u4 = 1; let r: u4 = a - 1; }",
+            "fn main() { let a: u4 = 1; let r: u4 = ~a; }",
+            "fn main() { let a: u4 = 1; let r: u4 = a +? 1; }",
+            "fn main() { let a: u4 = 1; let r: u4 = a +% 1 +% 2; }",
+        ] {
+            let typed = check_source(source);
+            let result = try_compile_nib(typed.typed_ast, release_config());
+            assert!(result.is_err(), "{source} should be rejected");
+        }
+    }
+
+    #[test]
+    fn supported_subset_still_compiles() {
+        for source in [
+            "fn main() { let a: u4 = 2 +% 3; }",
+            "fn f(x: u4) -> u4 { return x +% 1; } fn main() { let a: u4 = f(2); }",
+        ] {
+            assert!(compile(source).is_ok(), "{source} should compile");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "unsupported statement")]
+    fn compile_nib_panics_instead_of_dropping() {
+        let typed = check_source("fn main() { let x: u4 = 1; if x == 1 { x = 2; } }");
+        let _ = compile_nib(typed.typed_ast, release_config());
     }
 }
