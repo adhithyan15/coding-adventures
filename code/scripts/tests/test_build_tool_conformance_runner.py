@@ -660,7 +660,7 @@ class CorpusTests(unittest.TestCase):
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "48a83920de70dd095dee776d450cca72c11a930c9390706d671fd3580c8dc041",
+            "4476282fad7193c060dc6dc9ddf6fa8a8aee573116e4cd16ee3e7eb7a04ba441",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -1517,9 +1517,15 @@ class CorpusTests(unittest.TestCase):
                 "data/.2026-05-08-capability-typed-stages.md.id.json",
                 "data/.2026-05-12-why-forme.md.id.json",
                 "data/.2026-05-15-hello-forme.md.id.json",
+                "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json",
+                "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json",
+                "data/.2026-12-03-swapping-the-engine-kiln.md.id.json",
                 "data/2026-05-08-capability-typed-stages.md",
                 "data/2026-05-12-why-forme.md",
                 "data/2026-05-15-hello-forme.md",
+                "data/2026-12-01-why-we-wrote-our-own-build-tool.md",
+                "data/2026-12-02-ways-our-build-tool-failed-us.md",
+                "data/2026-12-03-swapping-the-engine-kiln.md",
                 "data/assets/.forme-pipeline.svg.id.json",
                 "data/assets/.pipeline-steps.js.id.json",
                 "data/assets/forme-pipeline.svg",

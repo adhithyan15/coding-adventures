@@ -996,7 +996,7 @@ enum LanguageSourceInputRegistryProjection {
                 {
                   "id": "typescript-blog-authored-inputs",
                   "package_root": "code/sites/blog",
-                  "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
+                  "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json", "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json", "data/.2026-12-03-swapping-the-engine-kiln.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/2026-12-01-why-we-wrote-our-own-build-tool.md", "data/2026-12-02-ways-our-build-tool-failed-us.md", "data/2026-12-03-swapping-the-engine-kiln.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
                   "reason": "The blog Forme pipeline consumes exactly the three reviewed posts, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; TypeScript code remains suffix-selected.",
                   "owner": "build-tool-site-authored-resource-source-input-extension"
                 },

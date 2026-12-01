@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "4b695e89c165297a539091b9e74b60a3be0fd6b056c13fb36d66cdc696e7a1d2", data = {
+return { digest = "a5291adc1f3ded890be4ced59a8e49a77b4bdefc5076f63cfd3416e4856e4685", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1639,9 +1639,15 @@ return { digest = "4b695e89c165297a539091b9e74b60a3be0fd6b056c13fb36d66cdc696e7a
             "data/.2026-05-08-capability-typed-stages.md.id.json",
             "data/.2026-05-12-why-forme.md.id.json",
             "data/.2026-05-15-hello-forme.md.id.json",
+            "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json",
+            "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json",
+            "data/.2026-12-03-swapping-the-engine-kiln.md.id.json",
             "data/2026-05-08-capability-typed-stages.md",
             "data/2026-05-12-why-forme.md",
             "data/2026-05-15-hello-forme.md",
+            "data/2026-12-01-why-we-wrote-our-own-build-tool.md",
+            "data/2026-12-02-ways-our-build-tool-failed-us.md",
+            "data/2026-12-03-swapping-the-engine-kiln.md",
             "data/assets/.forme-pipeline.svg.id.json",
             "data/assets/.pipeline-steps.js.id.json",
             "data/assets/forme-pipeline.svg",

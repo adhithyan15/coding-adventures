@@ -114,7 +114,7 @@ async function expectInteractivityOutput(report: BuildReport): Promise<void> {
 function expectTerminalOutput(report: BuildReport): void {
   const terminal = report.outputs.terminal;
   expect(terminal).toBeDefined();
-  expect(terminal?.manifest.routes).toHaveLength(3);
+  expect(terminal?.manifest.routes).toHaveLength(6);
   expect(terminal?.files.map(file => file.path)).toEqual([
     "terminal/blog/2026-05-08-capability-typed-stages.html.ansi",
     "terminal/blog/2026-05-08-capability-typed-stages.html.degradations.json",
@@ -122,6 +122,12 @@ function expectTerminalOutput(report: BuildReport): void {
     "terminal/blog/2026-05-12-why-forme.html.degradations.json",
     "terminal/blog/2026-05-15-hello-forme.html.ansi",
     "terminal/blog/2026-05-15-hello-forme.html.degradations.json",
+    "terminal/blog/2026-12-01-why-we-wrote-our-own-build-tool.html.ansi",
+    "terminal/blog/2026-12-01-why-we-wrote-our-own-build-tool.html.degradations.json",
+    "terminal/blog/2026-12-02-ways-our-build-tool-failed-us.html.ansi",
+    "terminal/blog/2026-12-02-ways-our-build-tool-failed-us.html.degradations.json",
+    "terminal/blog/2026-12-03-swapping-the-engine-kiln.html.ansi",
+    "terminal/blog/2026-12-03-swapping-the-engine-kiln.html.degradations.json",
   ]);
   expect(terminal?.files.every(file => file.sha256 !== null)).toBe(true);
 }
