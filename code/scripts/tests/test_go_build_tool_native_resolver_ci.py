@@ -153,6 +153,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
             env[name] = "success"
         env.update(
             EVENT_NAME="push",
+            PR_SHARDED="false",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
             ADJ_CONSUMER_REQUIRED="false",
@@ -215,6 +216,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                 env[name] = "success"
             env.update(
                 EVENT_NAME="pull_request",
+                PR_SHARDED="false",
                 REPOSITORY="example/repo",
                 PR_NUMBER="123",
                 EVENT_HEAD_SHA="a" * 40,
