@@ -127,18 +127,13 @@ EXPECTED_RUN_SHA256 = {
     "locked.run": "68cdbecd8ce825ae00f1f1516f3ab73bd06198ac9e3f1c238f06518a00353929",
 }
 GENERIC_BOOTSTRAP_RUN_SHA256 = (
-    "da5d03fbce1c2766acb87fc9c381292704bf18b7b8b4a5bbf164c2e3922dbe56"
+    "592a8dfd36c7464f64e485308c00c58eed94b9a48db01d40072522553995f817"
 )
 GENERIC_MATRIX_PLAN_RUN_SHA256 = (
-    # NN51 adds only native C++ dense training's dependency-aware Windows lane.
-    # The daily cross-OS full build adds only the CROSS_OS_FULL branch that
-    # appends macOS/Windows shard entries to a forced full build, plus a comment
-    # on needs_macos. The build-windows-recipes gate (BUILD-002) adds only the
-    # RUN_WINDOWS_RECIPES environment flag and one `or flag(...)` term to
-    # needs_windows(), so a pull request that changes a BUILD_windows recipe
-    # gets a Windows leg. OCaml predicates/bootstrap/mutation rejection remain
-    # unchanged and pinned.
-    "3f1380940a30c5b97c3418a9034373eb53cf25a3ad1c49e508e50dae88141bd6"
+    # S0 adds an explicitly selected adaptive Linux PR-shard matrix. The full
+    # Plan build matrix block was reviewed with OCaml routing and full-build
+    # behavior preserved; keep its exact reviewed identity pinned.
+    "3e6a2e79ae3585e0a06aa629a1b551330b0b2f82e6ae3f05d30e1036d960cfa7"
 )
 # The build job's checkout: shallow (depth 1, the build runs from the detect
 # job's build-plan.json and only the plan-less fallback deepens history), and
@@ -1223,6 +1218,10 @@ def _extract_workflow_job(workflow_text: str, job_name: str) -> Mapping[str, obj
 GENERIC_CI_LOCK_TEST_COMMAND = (
     "python3 -m unittest discover -s code/scripts/tests -p 'test_ocaml_toolchain_lock.py'"
 )
+GENERIC_CI_WINDOWS_PROBE_TEST_COMMAND = (
+    "python3 -m unittest discover -s code/scripts/tests -p "
+    "'test_ocaml_windows_bootstrap_probe.py'"
+)
 GENERIC_CI_LOCK_TEST_STEP = "Verify repo-wide metadata contracts"
 
 
@@ -1231,8 +1230,9 @@ def _require_generic_ci_runs_lock_tests(workflow_text: str) -> None:
 
     build-ocaml.yml no longer runs when ci.yml changes, so the only check of
     ci.yml's OCaml bootstrap on such a change is this test, run by ci.yml's own
-    ``contracts`` job. A ci.yml edit that dropped the line, or gated the job or
-    step behind a condition, would otherwise pass unchecked. Text-level on
+    ``contracts`` job. The workflow-extracted Windows probe regression is also
+    scheduled there. A ci.yml edit that dropped either line, or gated the job
+    or step behind a condition, would otherwise pass unchecked. Text-level on
     purpose: the contracts job uses YAML the restricted parser does not accept.
     """
 
@@ -1288,10 +1288,17 @@ def _require_generic_ci_runs_lock_tests(workflow_text: str) -> None:
             raise ContractError(
                 f"generic CI {GENERIC_CI_LOCK_TEST_STEP!r} step must not set {key[:-1]}"
             )
-    if not any(line.strip() == GENERIC_CI_LOCK_TEST_COMMAND for line in step):
-        raise ContractError(
-            "generic CI contracts step must run test_ocaml_toolchain_lock.py"
-        )
+    for command, test_name in (
+        (GENERIC_CI_LOCK_TEST_COMMAND, "test_ocaml_toolchain_lock.py"),
+        (
+            GENERIC_CI_WINDOWS_PROBE_TEST_COMMAND,
+            "test_ocaml_windows_bootstrap_probe.py",
+        ),
+    ):
+        if not any(line.strip() == command for line in step):
+            raise ContractError(
+                f"generic CI contracts step must run {test_name}"
+            )
 
 
 def validate_generic_ci_workflow_text(
@@ -1413,6 +1420,14 @@ def validate_generic_ci_workflow_text(
     )
     required_bootstrap_fragments = (
         "set -euo pipefail",
+        "opam exec -- bash -s <<'OCAML_MINGW_PROBE'",
+        "command -v x86_64-w64-mingw32-gcc",
+        "command -v x86_64-w64-mingw32-ar",
+        "cmd.exe /c where x86_64-w64-mingw32-gcc",
+        'test "$(x86_64-w64-mingw32-gcc -dumpmachine)" = "x86_64-w64-mingw32"',
+        "trap 'rm -rf -- \"$tmpdir\"' EXIT",
+        "x86_64-w64-mingw32-gcc -c \"$tmpdir/probe.c\" -o \"$tmpdir/probe.o\"",
+        "x86_64-w64-mingw32-ar rcs \"$tmpdir/libprobe.a\" \"$tmpdir/probe.o\"",
         f'test "$(opam --version)" = "{manifest["direct_versions"]["opam"]}"',
         f'test "$(opam exec -- ocamlc -version | tr -d \'\\r\')" = "{manifest["direct_versions"]["ocaml"]}"',
         "opam repository list --all --short --color=never",

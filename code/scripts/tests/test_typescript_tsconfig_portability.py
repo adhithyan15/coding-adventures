@@ -11,7 +11,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import typescript_tsconfig_portability as portability  # noqa: E402
+import typescript_tsconfig_portability as portability
 
 
 def write_json(path: Path, value: object) -> None:
@@ -474,16 +474,18 @@ console.log(prose, nested);
         # -3 shared_projects: wave, analog-waveform, and discrete-waveform
         # migrated from tsconfig.base.json to standalone configs (PHY-W8-E).
         # +1: os-architecture-simulator is a standalone noEmit semantic package.
+        # +1: rank-statistics is the deterministic MB02 TypeScript foundation.
+        # Its shared compiler configuration adds one inherited rootDir and outDir.
         # +1: riscv-core-adapter is a bounded shared-config RV32I package.
         # +1: historical-web is the HWEB04 TypeScript profile package with
         # standalone TypeScript configuration and a pinned package lockfile.
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx (PAR-W15-C DAW01-DAW06 standalone
         # packages with pinned lockfiles and isolated dist output).
-        self.assertEqual(summary.total_projects, 530)
-        self.assertEqual(summary.shared_projects, 306)
-        self.assertEqual(summary.inherited_root_dir, 137)
-        self.assertEqual(summary.inherited_out_dir, 140)
+        self.assertEqual(summary.total_projects, 531)
+        self.assertEqual(summary.shared_projects, 307)
+        self.assertEqual(summary.inherited_root_dir, 138)
+        self.assertEqual(summary.inherited_out_dir, 141)
         adapter_config_path = (
             REPO_ROOT / "code/packages/typescript/riscv-core-adapter/tsconfig.json"
         )
@@ -691,12 +693,13 @@ console.log(prose, nested);
         # +1: unix-history-simulator locks its standalone compiler and test graph.
         # +1: the browser program locks its standalone compiler and test graph.
         # +1: os-architecture-simulator locks its standalone TypeScript compiler.
+        # +1: rank-statistics locks its standalone compiler and test graph.
         # +1: historical-web locks its standalone compiler and local test harness.
         # +1: riscv-core-adapter locks its shared compiler and test toolchain.
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx lock their standalone compilers
         # and test-bootstrap graphs (PAR-W15-C).
-        self.assertEqual(summary.locked_compilers, 543)
+        self.assertEqual(summary.locked_compilers, 544)
 
 
 if __name__ == "__main__":

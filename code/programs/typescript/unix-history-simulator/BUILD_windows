@@ -6,6 +6,7 @@ pushd ..\..\..\packages\typescript\sat-solver && npm ci --quiet && popd
 pushd ..\..\..\packages\typescript\sat-solver && npm run build && popd
 pushd ..\..\..\packages\typescript\unix-history-simulator && npm ci --quiet && popd
 pushd ..\..\..\packages\typescript\transistors && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\test-bootstrap && npm ci --quiet && npm run build && popd
 pushd ..\..\..\packages\typescript\clock && npm ci --quiet && popd
 pushd ..\..\..\packages\typescript\cpu-pipeline && npm ci --quiet && popd
 pushd ..\..\..\packages\typescript\directed-graph && npm ci --quiet && popd

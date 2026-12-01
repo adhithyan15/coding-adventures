@@ -1,0 +1,175 @@
+pif 1
+logic 1
+profile native "adl-int-multiplicative\u{20}0.1"
+features
+import sha256:f8df112e5288c86e813d3794b65d3d50554304379071471c2ad7e87c406264c2
+import sha256:e8188bf0336ab191f1f6cdbe670aa471be55630760fd13d6625a928613b295dd
+import sha256:f7cdf84c6aade7723e66d017d7ed32efb7fd0481619b02d8a030aad8f8be8520
+import sha256:683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac
+import sha256:2c49e1c1387167ade71a6ec9a6cc86db38e42124f7ffb0d46da6ef2be52b36ee
+nstr 1 0 "Nat"
+econst 1 1 []
+nstr 2 1 "zero"
+econst 2 2 []
+nstr 3 0 "Pif"
+nstr 4 3 "Nat"
+nstr 5 4 "add"
+econst 3 5 []
+lsucc 1 0
+nstr 6 1 "rec"
+econst 4 6 [1]
+nstr 7 0 "right_index"
+elam 5 default 7 1 1
+evar 6 0
+evar 7 3
+eapp 8 3 6
+eapp 9 8 7
+nstr 8 0 "right_ih"
+elam 10 default 8 1 9
+nstr 9 0 "right_predecessor"
+elam 11 default 9 1 10
+eapp 12 4 5
+eapp 13 12 2
+eapp 14 13 11
+eapp 15 14 6
+nstr 10 0 "right"
+elam 16 default 10 1 15
+nstr 11 0 "left"
+elam 17 default 11 1 16
+epi 18 default 10 1 1
+epi 19 default 11 1 18
+nstr 12 0 "Adl"
+nstr 13 12 "Nat"
+nstr 14 13 "mul"
+def 14 [] 19 17 @regular 1
+nstr 15 1 "succ"
+econst 20 15 []
+econst 21 14 []
+nstr 16 0 "Eq"
+nstr 17 16 "refl"
+econst 22 17 [1]
+eapp 23 21 6
+eapp 24 23 2
+econst 25 16 [1]
+eapp 26 25 1
+eapp 27 26 24
+eapp 28 27 2
+epi 29 default 11 1 28
+eapp 30 22 1
+eapp 31 30 2
+elam 32 default 11 1 31
+nstr 18 13 "mul_zero"
+theorem 18 [] 29 32
+evar 33 1
+eapp 34 20 6
+eapp 35 21 33
+eapp 36 35 34
+eapp 37 35 6
+eapp 38 3 37
+eapp 39 38 33
+eapp 40 26 36
+eapp 41 40 39
+epi 42 default 9 1 41
+epi 43 default 11 1 42
+eapp 44 30 39
+elam 45 default 9 1 44
+elam 46 default 11 1 45
+nstr 19 13 "mul_succ"
+theorem 19 [] 43 46
+nstr 20 0 "Int"
+econst 47 20 []
+nstr 21 20 "ofNat"
+econst 48 21 []
+nstr 22 12 "Int"
+nstr 23 22 "neg"
+econst 49 23 []
+nstr 24 20 "rec"
+econst 50 24 [1]
+nstr 25 0 "right_integer"
+elam 51 default 25 47 47
+eapp 52 48 37
+nstr 26 0 "right_positive"
+elam 53 default 26 1 52
+eapp 54 48 36
+eapp 55 49 54
+nstr 27 0 "right_negative"
+elam 56 default 27 1 55
+eapp 57 50 51
+eapp 58 57 53
+eapp 59 58 56
+nstr 28 0 "left_positive"
+elam 60 default 28 1 59
+eapp 61 20 33
+eapp 62 21 61
+eapp 63 62 6
+eapp 64 48 63
+eapp 65 49 64
+elam 66 default 26 1 65
+eapp 67 62 34
+eapp 68 48 67
+elam 69 default 27 1 68
+eapp 70 57 66
+eapp 71 70 69
+nstr 29 0 "left_negative"
+elam 72 default 29 1 71
+epi 73 default 10 47 47
+nstr 30 0 "left_integer"
+elam 74 default 30 47 73
+eapp 75 50 74
+eapp 76 75 60
+eapp 77 76 72
+epi 78 default 11 47 73
+nstr 31 22 "mul"
+def 31 [] 78 77 @regular 1
+nstr 32 20 "negSucc"
+econst 79 32 []
+econst 80 31 []
+eapp 81 48 33
+eapp 82 48 6
+eapp 83 80 81
+eapp 84 83 82
+eapp 85 25 47
+eapp 86 85 84
+eapp 87 86 52
+epi 88 default 10 1 87
+epi 89 default 11 1 88
+eapp 90 22 47
+eapp 91 90 52
+elam 92 default 10 1 91
+elam 93 default 11 1 92
+nstr 33 22 "mul_ofNat_ofNat"
+theorem 33 [] 89 93
+eapp 94 79 6
+eapp 95 83 94
+eapp 96 85 95
+eapp 97 96 55
+epi 98 default 10 1 97
+epi 99 default 11 1 98
+eapp 100 90 55
+elam 101 default 10 1 100
+elam 102 default 11 1 101
+nstr 34 22 "mul_ofNat_negSucc"
+theorem 34 [] 99 102
+eapp 103 79 33
+eapp 104 80 103
+eapp 105 104 82
+eapp 106 85 105
+eapp 107 106 65
+epi 108 default 10 1 107
+epi 109 default 11 1 108
+eapp 110 90 65
+elam 111 default 10 1 110
+elam 112 default 11 1 111
+nstr 35 22 "mul_negSucc_ofNat"
+theorem 35 [] 109 112
+eapp 113 104 94
+eapp 114 85 113
+eapp 115 114 68
+epi 116 default 10 1 115
+epi 117 default 11 1 116
+eapp 118 90 68
+elam 119 default 10 1 118
+elam 120 default 11 1 119
+nstr 36 22 "mul_negSucc_negSucc"
+theorem 36 [] 117 120
+end 165

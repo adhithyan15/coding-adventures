@@ -13,6 +13,7 @@ set -e
 (cd ../../../packages/typescript/forme-capability && npm ci --quiet)
 (cd ../../../packages/typescript/forme-stage && npm ci --quiet)
 (cd ../../../packages/typescript/forme-pipeline-config && npm ci --quiet)
+(cd ../../../packages/typescript/test-bootstrap && npm ci --quiet && npm run build)
 (cd ../../../packages/typescript/blake2b && npm ci --quiet)
 (cd ../../../packages/typescript/sha512 && npm ci --quiet)
 (cd ../../../packages/typescript/ed25519 && npm ci --quiet)
