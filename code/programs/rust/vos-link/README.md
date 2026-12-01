@@ -78,6 +78,8 @@ drive or UNC root can proceed to the independent exact pinned-runtime check;
 unpinned paths remain refused. This addresses the reported cross-drive path
 comparison error, without resolving the separate Windows Job-accounting refusal.
 
+D201 adds bounded refusal-only Job diagnostics without changing acceptance. D205–D207 keep exact-mode process tests scoped to supported native hosts, make pure manifest tests independent of mutable BUILD output, and add bounded reporting for the first refused Windows PATH entry. These changes have local Python coverage, including runs with a symlinked `TMPDIR`; native Windows validation remains pending, and the original refused PATH entry is still unknown.
+
 ## Bounds against ceilings, contract-crate closure and the publish sweep (VOS-039b-2b, VOS-D112)
 
 `check-component` also runs **CC09** on every implementation: the `bound` rows of the generated document
