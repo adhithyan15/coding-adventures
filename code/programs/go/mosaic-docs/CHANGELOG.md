@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed -- Gallery drift check runs on pull requests
+
+`deploy-mosaic-docs.yml` now also triggers on `pull_request` for the same
+paths. PRs run the build, the fail-closed golden-snapshot/nine-pane tests and
+the site assertions with `contents: read` only; publishing moved to a separate
+`deploy` job that runs only on push to main or manual dispatch.
+
 ### Added -- "One component, nine hosts" gallery (PF-038)
 
 A `gallery.html` page, linked from the index, showing the Mosaic source of

@@ -32,19 +32,41 @@ on:
       - "code/packages/rust/mosstyle-compiler/**"
       - "code/programs/go/mosaic-docs/**"
       - ".github/workflows/deploy-mosaic-docs.yml"
+  # Emitter drift must fail the PR that causes it, not the first push to main
+  # after merge: the gallery's golden snapshots and nine-pane check run here
+  # too. PR runs only build and test; they never deploy (see the deploy job).
+  pull_request:
+    branches: [main]
+    paths:
+      - "code/packages/mosaic/**"
+      - "code/packages/rust/mosaic-compile/**"
+      - "code/packages/rust/mosaic-emit-compose/**"
+      - "code/packages/rust/mosaic-emit-flutter/**"
+      - "code/packages/rust/mosaic-emit-html/**"
+      - "code/packages/rust/mosaic-emit-qt/**"
+      - "code/packages/rust/mosaic-emit-react/**"
+      - "code/packages/rust/mosaic-emit-swiftui/**"
+      - "code/packages/rust/mosaic-emit-webcomponent/**"
+      - "code/packages/rust/mosaic-emit-xaml/**"
+      - "code/packages/rust/mosmodel-compiler/**"
+      - "code/packages/rust/moslayout-compiler/**"
+      - "code/packages/rust/mosstyle-compiler/**"
+      - "code/programs/go/mosaic-docs/**"
+      - ".github/workflows/deploy-mosaic-docs.yml"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: gh-pages-deployment
-  cancel-in-progress: false
-  queue: max
+  # Keep PR validations independent; main deployments are serialized by the
+  # deploy job's own gh-pages-deployment group.
+  group: deploy-mosaic-docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-deploy:
-    name: Generate the component site and publish it
+  validate:
+    name: Test the generator and build the component site
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -112,6 +134,35 @@ jobs:
           test -s public-mosaic/index.html
           test "$(grep -c 'id="host-' public-mosaic/gallery.html)" -eq 9
           echo "pages: $(find public-mosaic -name '*.html' | wc -l)"
+
+      - name: Stage the site for deployment
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mosaic-docs-site
+          path: public-mosaic
+          if-no-files-found: error
+          retention-days: 1
+
+  # Deploy only from a push to main (or a manual dispatch), with the only
+  # write permission in this workflow. Pull requests stop after validate.
+  deploy:
+    name: Publish the component site
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages-deployment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Restore the validated site
+        uses: actions/download-artifact@v8
+        with:
+          name: mosaic-docs-site
+          path: public-mosaic
 
       # keep_files: true matches every other deploy workflow here: nineteen of
       # them publish into the SAME gh-pages branch under different
