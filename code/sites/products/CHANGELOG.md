@@ -4,6 +4,14 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `package-lock.json` regenerated with npm 11.13.0, the version CI installs. The
+  npm 10 lockfile lacked esbuild's platform package entries, so CI's `npm ci`
+  refused it and the site failed on Linux and Windows without any output.
+- `BUILD` and `BUILD_windows` run `npm ci --no-audit --no-fund` instead of
+  `npm ci --silent`, so an install failure prints its reason.
+
 ### Added
 
 - Initial Forme site (PF00 PF-010): `.product` model and strict validator, claims
