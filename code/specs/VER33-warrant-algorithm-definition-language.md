@@ -774,6 +774,10 @@ the kernel, not only by review.
 
 ### 5.4 Expressions
 
+The additive checked-Algorithm-AST handoff for the PIF-017 consumer is specified
+in [VER33w](VER33w-adl003a-checked-algorithm-source-view.md). It supplies
+source-bound checker facts; it does not change the expression mappings below.
+
 | Warrant | Kernel (⟦·⟧) |
 |---|---|
 | variable, parameter | de Bruijn variable |
