@@ -1,0 +1,67 @@
+{
+  "route": "about",
+  "title": "About the maintainer",
+  "description": "Who maintains Coding Adventures and how it grew from a way to teach computer science into an experimental lab for product lines, agentic engineering, correctness and supply-chain work.",
+  "lede": "Hello, and thanks for stopping by. This is a short note about who builds Coding Adventures and why.",
+  "sections": [
+    {
+      "id": "started",
+      "title": "How it started",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "I started Coding Adventures as a way to teach computer science and computer architecture from first principles: begin at the transistor, build logic gates, assemble a CPU, then climb to languages and the tools that run them."
+        },
+        {
+          "t": "p",
+          "text": "That idea grew out of years of volunteer computer science teaching in high school classrooms, through the TEALS program, from 2017 to 2025. Teaching shaped the habits you can still see here: small pieces that can each be explained, tests that show what a piece does, and notes written for someone who is new."
+        }
+      ]
+    },
+    {
+      "id": "became",
+      "title": "What it became",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Along the way the repository turned into an experimental lab. Three kinds of ideas live here now."
+        },
+        {
+          "t": "ul",
+          "items": [
+            "Product lines built from small, reusable parts, from logic gates up to compilers, databases and interfaces.",
+            "Agentic engineering: a working practice for running many AI coding agents on one repository while keeping quality, and a record of what went wrong along the way.",
+            "Correctness and supply-chain work: ways to check what we build, and to defend it."
+          ]
+        },
+        {
+          "t": "p",
+          "text": "Not everything is finished. Each page says plainly what works, what has evidence behind it and what is still missing."
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "title": "Where to go next",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "There are three ways in, and the playbook for anyone who wants to borrow the working practice."
+        },
+        {
+          "t": "ul",
+          "items": [
+            "[Products](/products/): a catalog grouped by product line, one page each.",
+            "[How it's built](/factory/): the factory, the gates, the build story and the honest limits.",
+            "[Learn](/#paths): the original curriculum and the live labs.",
+            "[The agentic engineering playbook](/factory/playbook/): written so another team can adopt it."
+          ]
+        },
+        {
+          "t": "p",
+          "text": "The source, the issues and the conversation are on GitHub: [github.com/adhithyan15](https://github.com/adhithyan15)."
+        }
+      ]
+    }
+  ]
+}
