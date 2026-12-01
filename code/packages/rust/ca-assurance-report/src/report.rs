@@ -462,10 +462,7 @@ impl AssuranceReport {
                     row.insert("id".into(), JsonValue::String(lemma.id.clone()));
                     row.insert("name".into(), JsonValue::String(lemma.name.clone()));
                     row.insert("cases".into(), JsonValue::from_u64(lemma.cases));
-                    row.insert(
-                        "discarded".into(),
-                        JsonValue::from_u64(lemma.discarded),
-                    );
+                    row.insert("discarded".into(), JsonValue::from_u64(lemma.discarded));
                     row.insert("admitted".into(), JsonValue::from_u64(lemma.admitted));
                     row.insert("verdict".into(), JsonValue::String(lemma.verdict.clone()));
                     JsonValue::Object(row)
@@ -790,10 +787,7 @@ impl AssuranceReport {
                 status: prop_status,
             };
 
-            let exhaustive = if let Some(e) = c_obj
-                .get("exhaustive")
-                .and_then(|v| v.as_object())
-            {
+            let exhaustive = if let Some(e) = c_obj.get("exhaustive").and_then(|v| v.as_object()) {
                 Some(ExhaustiveEvidence {
                     cases: report_count(e.get("cases"), "exhaustive.cases")?,
                     status: e
@@ -852,18 +846,16 @@ impl AssuranceReport {
                         ));
                     }
                 };
-                let remaining_by_layer =
-                    match p_obj.get("remaining_by_layer").and_then(|v| v.as_object()) {
-                        Some(m) => {
-                            let mut out = BTreeMap::new();
-                            for (k, v) in m {
-                                let n = report_count(
-                                    Some(v),
-                                    &format!("proof.remaining_by_layer.{k}"),
-                                )?;
-                                out.insert(k.clone(), n);
-                            }
-                            out
+                let remaining_by_layer = match p_obj
+                    .get("remaining_by_layer")
+                    .and_then(|v| v.as_object())
+                {
+                    Some(m) => {
+                        let mut out = BTreeMap::new();
+                        for (k, v) in m {
+                            let n =
+                                report_count(Some(v), &format!("proof.remaining_by_layer.{k}"))?;
+                            out.insert(k.clone(), n);
                         }
                         out
                     }
