@@ -398,15 +398,11 @@ fn the_generator_refuses_what_it_cannot_translate_or_adapt_in_a_v1_document() {
 fn a_claim_whose_only_operation_call_is_inside_a_built_in_still_names_its_operation() {
     let b = bindings(&[("f", &["popcount-off"])]);
     let src = "warrant t v1\n  op f(a: I8) -> Nat\n  claim c:\n    forall a: I8. popcount(bit_not(a)) == f(bit_not(a))\n  claim d:\n    forall a: I8. 8 == popcount(a) + 0\n".to_string();
-    // Claim `d` has no operation at all and must be refused; `c` is fine.
+    // Claim `d` is a closed model lemma and is emitted separately; `c` remains a subject suite.
     let only_c = "warrant t v1\n  op f(a: I8) -> Nat\n  claim c:\n    forall a: I8. popcount(bit_not(a)) == f(bit_not(a))\n";
     assert!(generate(only_c, &b, REFERENCE, BTreeMap::new()).is_ok());
-    assert_eq!(
-        generate(&src, &b, REFERENCE, BTreeMap::new())
-            .unwrap_err()
-            .0,
-        DiagnosticCode::W0701
-    );
+    let text = generate(&src, &b, REFERENCE, BTreeMap::new()).unwrap();
+    assert!(text.contains("warrant/t/lemma/d"));
     // popcount(op(a)) == 3: the operation is only inside the call's arguments.
     let nested = "warrant t v1\n  op g(a: I8) -> I8\n  claim c:\n    forall a: I8. popcount(g(a)) == popcount(a)\n";
     let b = bindings(&[("g", &["narrow-width"])]);
@@ -445,7 +441,7 @@ fn v1_scalar_adapters_name_the_faults_the_binding_lists() {
 }
 
 #[test]
-fn the_operation_search_looks_inside_arguments_only_when_the_shallow_search_fails() {
+fn the_operation_search_uses_applied_calls_across_the_full_expression_tree() {
     use coding_adventures_warrant_grammar::codegen::find_operation_in_expr;
     use coding_adventures_warrant_grammar::parser::Declaration;
     use std::collections::HashSet;
@@ -496,7 +492,7 @@ fn the_operation_search_looks_inside_arguments_only_when_the_shallow_search_fail
     );
     assert_eq!(find("1 == 2"), None);
     assert_eq!(find("popcount(1) == 2"), None);
-    assert_eq!(find("[f(1)] == [1]"), None, "lists are not searched");
+    assert_eq!(find("[f(1)] == [1]").as_deref(), Some("f"));
 }
 
 #[test]
@@ -532,7 +528,9 @@ fn count_binders_sees_through_every_expression_shape_and_the_budget_overflow_is_
         tys_of(&g("f(a, n) == [shl(a, n)]").unwrap()),
         "Ty::Fx(F::U8), Ty::NatCount"
     );
-    assert!(g("f(a, n) == [shl(a, n)]").unwrap().contains("V::List(vec!["));
+    assert!(g("f(a, n) == [shl(a, n)]")
+        .unwrap()
+        .contains("V::List(vec!["));
     // A nested quantifier is still refused.
     let body = "f(a, n) == (forall m: Nat. shl(a, m) == a)";
     assert_eq!(g(body).unwrap_err().0, DiagnosticCode::W0701, "{body}");

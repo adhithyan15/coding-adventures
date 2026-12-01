@@ -1,0 +1,96 @@
+  -- The state has the free bitmap and the raw full-byte oracle as its last numeric field.
+  record Impl(mask: U8, lastchoice: U8)
+  record AbsW(w: U8)
+  record CfgB(v: U8)
+
+  model dec(x: AbsW) -> Pool = (
+    Pool(not (bit_and(x.w, 1u8) == 0u8), not (bit_and(x.w, 2u8) == 0u8),
+         not (bit_and(x.w, 4u8) == 0u8), not (bit_and(x.w, 8u8) == 0u8),
+         not (bit_and(x.w, 16u8) == 0u8), not (bit_and(x.w, 32u8) == 0u8),
+         not (bit_and(x.w, 64u8) == 0u8), not (bit_and(x.w, 128u8) == 0u8)))
+
+  op init() -> Impl
+  op alloc_out(s: Impl) -> Alloc
+  op alloc_img(s: Impl) -> Impl
+  op free_out(s: Impl, id: U8) -> Free
+  op free_img(s: Impl, id: U8) -> Impl
+  op alpha_w(s: Impl) -> AbsW
+  op cfg_b() -> CfgB
+
+  model b2m(b: Bool, k: Nat) -> U8 = if b then shl(1u8, k) else 0u8
+  model build(m: Pool) -> Impl = (
+    Impl(bit_or(bit_or(bit_or(bit_or(bit_or(bit_or(bit_or(
+      b2m(m.p0, 0), b2m(m.p1, 1)), b2m(m.p2, 2)), b2m(m.p3, 3)),
+      b2m(m.p4, 4)), b2m(m.p5, 5)), b2m(m.p6, 6)), b2m(m.p7, 7)), 0u8))
+  model inv_impl(s: Impl) -> Bool = true
+
+  example b_is_eight:
+    cfg_b() == CfgB(8u8)
+  example init_is_full_with_zero_oracle:
+    init() == Impl(255u8, 0u8)
+  example oracle_choice_is_used:
+    alloc_out(Impl(137u8, 7u8)) == Id(7u8)
+  example unavailable_choice_falls_back_to_lowest:
+    alloc_out(Impl(137u8, 6u8)) == Id(0u8)
+  example invalid_choice_falls_back_to_lowest:
+    alloc_out(Impl(137u8, 255u8)) == Id(0u8)
+  example empty_mask_returns_empty:
+    alloc_out(Impl(0u8, 255u8)) == Empty
+  example alloc_image_preserves_raw_oracle:
+    alloc_img(Impl(137u8, 7u8)) == Impl(9u8, 7u8)
+  example free_image_preserves_raw_oracle:
+    free_img(Impl(254u8, 255u8), 0u8) == Impl(255u8, 255u8)
+
+  labels alloc_out:
+    s public
+  labels alloc_img:
+    s public
+  labels free_out:
+    s public
+    id public
+  labels free_img:
+    s public
+    id public
+  labels alpha_w:
+    s public
+
+  input alloc_out.s:
+    hostile
+    ensures no_panic, terminates
+  input alloc_img.s:
+    hostile
+    ensures no_panic, terminates
+  input free_out.s:
+    hostile
+    ensures no_panic, terminates
+  input free_out.id:
+    hostile
+    ensures no_panic, terminates
+  input free_img.s:
+    hostile
+    ensures no_panic, terminates
+  input free_img.id:
+    hostile
+    ensures no_panic, terminates
+  input alpha_w.s:
+    hostile
+    ensures no_panic, terminates
+
+  bound init:
+    steps <= 80
+    heap <= 0
+  bound alloc_out:
+    steps <= 160
+    heap <= 0
+  bound alloc_img:
+    steps <= 160
+    heap <= 0
+  bound free_out:
+    steps <= 160
+    heap <= 0
+  bound free_img:
+    steps <= 160
+    heap <= 0
+  bound alpha_w:
+    steps <= 160
+    heap <= 0
