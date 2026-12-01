@@ -92,16 +92,8 @@ func TestNativeHomeTrustUsesCandidateAndChecksEveryAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", "")
-	fallback, err := nativeUserHome()
-	if err != nil || !filepath.IsAbs(fallback) {
-		t.Fatalf("account-home fallback=%q err=%v", fallback, err)
-	}
-	fallbackFD, _, err := openTrustedNativeHome(fallback)
-	if err != nil {
-		t.Fatalf("account-home fallback failed full-chain validation: %v", err)
-	}
-	if err := syscall.Close(fallbackFD); err != nil {
-		t.Fatal(err)
+	if _, err := nativeUserHome(); err == nil {
+		t.Fatal("missing HOME candidate fell back to account lookup")
 	}
 
 	writable := filepath.Join(parent, "writable-ancestor")
@@ -211,6 +203,19 @@ func TestNativeELFProfileRejectsMalformedAndDynamicFixtures(t *testing.T) {
 	binary.LittleEndian.PutUint16(sectionless[58:60], 0xffff)
 	if err := checkNativeStaticELF(sectionless); err != nil {
 		t.Fatalf("optional section metadata affected admission: %v", err)
+	}
+	lowAlignment := append([]byte(nil), base...)
+	binary.LittleEndian.PutUint64(lowAlignment[112:120], 1)
+	if err := checkNativeStaticELF(lowAlignment); err != nil {
+		t.Fatalf("page-congruent PT_LOAD with low p_align was rejected: %v", err)
+	}
+	lowAlignmentMismatch := append([]byte(nil), base...)
+	binary.LittleEndian.PutUint64(lowAlignmentMismatch[72:80], 1)
+	binary.LittleEndian.PutUint64(lowAlignmentMismatch[96:104], uint64(len(base)-1))
+	binary.LittleEndian.PutUint64(lowAlignmentMismatch[104:112], uint64(len(base)-1))
+	binary.LittleEndian.PutUint64(lowAlignmentMismatch[112:120], 1)
+	if err := checkNativeStaticELF(lowAlignmentMismatch); err == nil || !strings.Contains(err.Error(), "page-congruent") {
+		t.Fatalf("low-alignment page mismatch error=%v", err)
 	}
 	// These logical ranges are disjoint, but their 4 KiB mappings overlap;
 	// the second, non-executable map could replace the entry page.
@@ -383,6 +388,12 @@ func TestNativePathPreflightErrorsFailClosed(t *testing.T) {
 	}
 	if err := checkNativeStageLocation("/private\nbase", "/workspace"); err == nil {
 		t.Fatal("control path accepted")
+	}
+	if err := checkNativeStageLocation("/private/stage", "/workspace,colon:repo"); err != nil {
+		t.Fatalf("clean checkout containing config separators was rejected: %v", err)
+	}
+	if err := checkNativeStageLocation("/private/stage:local", "/workspace"); err == nil {
+		t.Fatal("configuration separator in staging path was accepted")
 	}
 }
 

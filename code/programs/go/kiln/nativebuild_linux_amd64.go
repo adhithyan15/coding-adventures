@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -124,20 +123,14 @@ func (l *nativeLayout) CloseDescriptors() error {
 func (l *nativeLayout) dir(name string) *os.File { return l.dirs[name] }
 
 func nativeUserHome() (string, error) {
-	if home, ok := os.LookupEnv("HOME"); ok && home != "" {
-		if !filepath.IsAbs(home) {
-			return "", errors.New("HOME candidate is not absolute")
-		}
-		return home, nil
+	home, ok := os.LookupEnv("HOME")
+	if !ok || home == "" {
+		return "", errors.New("HOME candidate is unavailable")
 	}
-	u, err := user.Current()
-	if err != nil {
-		return "", fmt.Errorf("resolve current user home: %w", err)
+	if !filepath.IsAbs(home) {
+		return "", errors.New("HOME candidate is not absolute")
 	}
-	if !filepath.IsAbs(u.HomeDir) {
-		return "", errors.New("current user home is not absolute")
-	}
-	return u.HomeDir, nil
+	return home, nil
 }
 
 type nativeDirTrust uint8
@@ -660,7 +653,7 @@ func verifyNativeOwnerDir(fd int, policy nativeDirTrust) error {
 func verifyPrivateDirectory(fd int) error { return verifyNativeOwnerDir(fd, nativeDirPrivate) }
 
 func checkNativeStageLocation(stage, checkout string) error {
-	if err := validateNativeAbsolutePath(stage); err != nil {
+	if err := validateNativeConfigAbsolutePath(stage); err != nil {
 		return fmt.Errorf("private staging path: %w", err)
 	}
 	if err := validateNativeAbsolutePath(checkout); err != nil {
@@ -690,9 +683,19 @@ func validateNativeAbsolutePath(name string) error {
 		return errors.New("path must be absolute and clean")
 	}
 	for _, r := range name {
-		if unicode.IsControl(r) || r == ':' || r == ',' {
-			return errors.New("path contains a control character or config separator")
+		if unicode.IsControl(r) {
+			return errors.New("path contains a control character")
 		}
+	}
+	return nil
+}
+
+func validateNativeConfigAbsolutePath(name string) error {
+	if err := validateNativeAbsolutePath(name); err != nil {
+		return err
+	}
+	if strings.ContainsAny(name, ":,") {
+		return errors.New("path contains a configuration separator")
 	}
 	return nil
 }
@@ -1060,6 +1063,9 @@ func checkNativeStaticELF(data []byte) error {
 			}
 			if pOffset > fileSize || fileBytes > fileSize-pOffset {
 				return errors.New("PT_LOAD file range is outside staged bytes")
+			}
+			if fileBytes != 0 && pOffset&(nativeELFPageSize-1) != vaddr&(nativeELFPageSize-1) {
+				return errors.New("PT_LOAD file offset and virtual address are not page-congruent")
 			}
 			if vaddr > ^uint64(0)-memoryBytes {
 				return errors.New("PT_LOAD virtual range overflows")
