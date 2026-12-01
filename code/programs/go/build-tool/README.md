@@ -286,6 +286,8 @@ On Windows, use the compiled `.exe`:
 | `-shard-count` | 0 | Split an emitted plan (`-emit-plan`) into this many prerequisite-closed CI shards |
 | `-shard-weights` | (none) | Measured per-package seconds (`ci-package-durations-v1`); selects locality-aware sharding v2 (see below) |
 | `-shard-index` | -1 | With `-plan-file`, run only that shard |
+| `-adaptive-pr-sharding` | false | With `-emit-plan`, opt into evidence-bounded incremental Linux PR shards |
+| `-pr-shard-worker` | false | Require the persisted PR shard plan and `-shard-index`; no discovery fallback |
 | `-prune-leaf-targets` | false | Delete a leaf package's own Cargo `target/` once it has built (CI disk budget) |
 | `-emit-kiln-graph` | (none) | Write the `kiln-legacy-graph/1` export (KILN03 section 2) to this path and exit: every package, all three OSes, implies `-force` and `-language all`. Go-only; the other ports do not implement it |
 | `-emit-kiln-steps` | (none) | Only with `-emit-kiln-graph`: also write the `kiln-legacy-steps/1` export (per package, the lines `executor.EffectiveStepLines` returns for this OS) from the same discovery pass; KILN04 section 4.8 |
@@ -398,6 +400,12 @@ the file has not seen yet costs its toolchain's median, so a new package
 never needs a refresh to be scheduled sensibly. See
 `internal/plan/shard_weights.go` for the algorithm and
 `code/specs/build-plan-sharding.md` for the contract.
+
+For pull requests only, detect may opt into the Linux adaptive pilot. It keeps
+small or unmeasured plans on the existing one-runner path and adds at most three
+Linux workers only when the weighted estimate proves at least a 20% longest-shard
+reduction without more than 30% duplicate serial work. The Mac and Windows PR
+legs remain unsharded and continue to cover their own platform selections.
 
 For strict Starlark packages with declared sources, diff selection recognizes
 only the exact recursive build fronts `BUILD`, `BUILD_windows`, `BUILD_mac`,

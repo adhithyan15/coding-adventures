@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- **VOS-D173:** The Windows CC08 junction test uses a fixed `cmd.exe` tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
 - **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
-
+- **VOS-D165:** `gen-build` passes the exact positive claim/example TAP id to `warrant_negctl.py`; `check-component` requires it in both canonical BUILD variants and tests reject passing, missing, duplicate, TODO/SKIP, prefix-sibling, and wrong-module targets while preserving generic mode.
+- **VOS-D173:** The Windows CC08 junction test uses a fixed cmd.exe tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
 - Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
 - **VOS-D165:** `gen-build` now passes the exact positive claim/example TAP id (from the parsed Warrant module and sabotage plan) to `warrant_negctl.py`; `check-component` requires this in both canonical BUILD variants.
 - **VOS-D165:** `check-component` tests pin exact TAP descriptions and reject a passing, missing, duplicate, TODO/SKIP, prefix-sibling, or wrong-module target while preserving the generic checker mode.

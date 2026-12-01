@@ -4734,6 +4734,9 @@ fn generate_evidence_harness_with_tables_checked(
                     op.span,
                 ));
             }
+            if D021_FAULTS.contains(&f.as_str()) && shape != Shape::Composite {
+                return Err(unsupported(format!("fault `{f}` of operation `{}` needs a composite-adapter operation", op.name), op.span));
+            }
         }
         let empty = BTreeSet::new();
         let err_case = binding

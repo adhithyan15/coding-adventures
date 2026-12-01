@@ -53,6 +53,10 @@ pub mod lctx;
 pub mod level;
 pub mod name;
 pub mod pif;
+#[cfg(feature = "pif-test-observer")]
+pub mod pif_observer;
+#[cfg(not(feature = "pif-test-observer"))]
+mod pif_observer;
 pub mod whnf;
 
 pub use checker::{KResult, Limits, TypeChecker};

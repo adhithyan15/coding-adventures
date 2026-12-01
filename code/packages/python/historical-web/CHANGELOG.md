@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+- Add an HTTP/1.0 request-head profile composed from the bounded request-line
+  and ordered header-block APIs, ending exactly at the required blank line.
+
+## 0.10.0
+
+- Add the HTTP/1.0 Content-Length scalar parser with outer SP/HT trimming
+  and a documented signed 64-bit teaching limit.
+
 ## 0.9.0
 
 - Add the HTTP/1.0 response-head profile composed from the strict status-line

@@ -191,11 +191,16 @@ def _lines(text: str) -> list[str]:
 
 
 def _decimal_token_equals(token: str, value: int) -> bool:
-    """Compare a decimal token to an observed count without parsing it wholesale."""
+    r"""Compare a ``\d+`` token with a non-negative observed count or position.
+
+    Convert at most one Unicode decimal digit at a time. Parsing the whole token
+    with ``int`` is subject to Python's configurable integer-string digit limit.
+    """
     expected = str(value)
     first_nonzero = 0
     while first_nonzero < len(token) and int(token[first_nonzero]) == 0:
         first_nonzero += 1
+
     if first_nonzero == len(token):
         return value == 0
     significant = len(token) - first_nonzero
@@ -208,7 +213,7 @@ def _decimal_token_equals(token: str, value: int) -> bool:
 
 
 def _decimal_token_for_message(token: str) -> str:
-    """Render a numeric token without echoing an arbitrarily large attacker token."""
+    """Render a numeric token canonically without echoing a giant attacker token."""
     if len(token) > 64:
         return f"<{len(token)}-digit decimal>"
     canonical = "".join(str(int(digit)) for digit in token).lstrip("0")

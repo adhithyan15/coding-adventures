@@ -1,0 +1,16 @@
+[package]
+name = "vos-pool-contract"
+version = "0.1.0"
+edition = "2021"
+description = "Fixed-id pool interface contract of the verified-OS program (VOS-C01c, VOS11)"
+
+[lib]
+name = "vos_pool_contract"
+path = "src/lib.rs"
+
+[dependencies]
+# SH12: class K contract crates have no runtime dependency.
+
+[[test]]
+name = "trait_usable"
+path = "tests/trait_usable.rs"
