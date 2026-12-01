@@ -1,7 +1,11 @@
-# Include panic normalization in the B1 raw heap budget
+# Superseded proposal: increase the B1 raw panic budget
 
-Raise the `raw` heap bound in the D005b1 tuple fixture from 128 to 192 bytes.
-The observer measures through panic capture and conversion into `Err(PANIC)`;
-macOS ARM64 CI measured 144 bytes on that path. The revised bound keeps 48
-bytes of headroom while retaining the heap observer, normalized-panic result
-assertion, and existing heap-bound negative controls.
+An earlier proposal raised the `raw` heap bound in the D005b1 tuple fixture
+from 128 to 192 bytes after macOS ARM64 CI measured 144 bytes in the filtered
+panic scenario. That measurement does not include conversion into
+`Err(PANIC)`: the observed `raw` call unwinds out of `obs_scope` before
+`contained` constructs the Warrant error value. D212 (`00044`) supersedes this
+proposal with a fixture-only panic-hook parity control while retaining the
+original 128-byte bound. The Linux control confirms deliberate hook allocations
+are counted; a native macOS rerun is still needed to determine whether the
+default panic hook explains the reported excess.
