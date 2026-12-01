@@ -48,5 +48,5 @@ Run `npm test` to test the browser controls in a DOM environment.
 to GitHub Pages under `unix-history/` on every push to `main` that touches the
 app, its package chain or the `code/specs/fixtures` it inlines. Pull requests
 build and test only. `vite.config.ts` sets `base: "./"` so every asset URL is
-relative, and `npm run check:dist` (`scripts/check-dist-relocatable.mjs`) fails
-if the built `dist/` contains a root-absolute or missing asset URL.
+relative, and CI runs `code/scripts/verify_relocatable_bundle.py` on the built `dist/`, which
+fails on root-absolute or missing asset URLs.

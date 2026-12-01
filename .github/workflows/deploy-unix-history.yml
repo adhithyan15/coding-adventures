@@ -11,7 +11,7 @@
 # runs only for pushes to main / manual dispatch.
 #
 # vite.config.ts uses base "./", so every asset URL is relative and the build
-# is relocatable; scripts/check-dist-relocatable.mjs proves it on the BUILT
+# is relocatable; code/scripts/verify_relocatable_bundle.py proves it on the BUILT
 # output before anything is published. The app also inlines JSON fixtures from
 # code/specs/fixtures/ at build time, so those are in the path filter.
 
@@ -126,9 +126,10 @@ jobs:
         working-directory: code/programs/typescript/unix-history-simulator
         run: npm test
 
+      # Serves dist/ from a nested subdirectory and fetches everything
+      # index.html references; fails on root-absolute asset URLs (#13832).
       - name: Check the build is relocatable
-        working-directory: code/programs/typescript/unix-history-simulator
-        run: npm run check:dist
+        run: python3 code/scripts/verify_relocatable_bundle.py code/programs/typescript/unix-history-simulator/dist
 
       - name: Upload site
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
