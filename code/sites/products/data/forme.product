@@ -1,0 +1,115 @@
+{
+  "slug": "forme",
+  "name": "Forme",
+  "line": "Developer Infrastructure",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/sites/blog/release-benchmark.ts",
+      "note": "the 1,000-page gate: a clean build parses all 1,000 pages, then after a one-page edit the incremental parser reuses 999 entries (FM-B069)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/sites/blog/release-web-quality.ts",
+      "note": "Lighthouse 13.5.0 with five samples per route (LIGHTHOUSE_SAMPLE_COUNT): median performance at least 0.95, accessibility exactly 1.00 on every sample, a no-JS fallback pass, and a Content-Security-Policy that allows only same-origin scripts and no objects (FM-B070, #16667, #19154)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/sites/products/verify.ts",
+      "note": "this site's own post-build gate: sha256 of every file against the build report, no script tags, claims lint (see How it works)"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/typescript/forme-render-terminal",
+      "note": "the same content renders to HTML and to terminal output; a LaTeX style backend also exists (forme-style-to-latex)"
+    }
+  ],
+  "pitch": "Author content once and publish it to the web, a terminal or LaTeX through one typed, capability-aware pipeline. It builds the page you are reading.",
+  "why": "Blogs, docs sites, books and landing pages are usually separate tools, yet each does the same six things: read a source, parse it, collect, transform, render, emit. FM00 (#1153, 2026-04-23) argues they are configurations of one typed DAG of stages. The forcing function was the repository's own blog and landing page. This products site is the latest tenant: its 7-stage config, byte-reproducible output and claims lint are all code in code/sites/products.",
+  "how": [
+    "A site is a configuration of typed stages (source, parse, route, render, load assets, emit, deploy). The router is the sole owner of URL policy, and exact affected-stage scheduling (#13827) re-runs only the stages a change touches.",
+    "Pages are no-JS by default: an interactivity IR adds a script only to the route that declares one. This products site ships zero script tags, and verify.ts fails the build if any appear.",
+    "Plugins are sandboxed (Seatbelt, Linux and Windows sandbox packages, #3344), and deploys are a stage with an atomic filesystem adapter (#15797).",
+    "The release gates are fail-closed. The blog and landing page must pass the 1,000-page incremental benchmark and a Lighthouse median-of-five budget before a release verdict. The products site sets reproducibleBuild: true, so two clean builds are byte-identical.",
+    "Run npm run build:clean in code/sites/products to build this site and read the build report that verify.ts checks. The report is deleted after verification, so there is no published copy yet."
+  ],
+  "demo": {
+    "kind": "page",
+    "href": "/coding-adventures/blog/",
+    "label": "Read the blog, built with Forme"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/sites/products && npm run build:clean",
+      "expected": "Bootstraps the file: dependencies, then prints 'forme build: coding-adventures-products success (7 stages; outputs: site; ...)' and a 'products verification: catalog + N product pages' line. Takes about 1.5 minutes on macOS."
+    },
+    {
+      "cmd": "cd code/sites/blog && npm run bootstrap && npm run benchmark:release",
+      "expected": "Writes dist/.forme-release-benchmark.json: pageCount 1000; the clean build parsedPages 1000; after editing page 500 the incremental build reusedParsedPages 999 and parsedPages 1. On the machine used, the incremental wall time (47 s) was longer than the clean one (31 s); the gate therefore checks work done rather than elapsed time. The whole command took about 4 minutes."
+    },
+    {
+      "cmd": "cd code/sites/blog && npm run quality:release",
+      "expected": "Not run for this page: it needs a pinned Chrome for Testing build and a Lighthouse install that CI provisions. The README of code/sites/blog describes the gate; CI runs it as a required lane."
+    }
+  ],
+  "limitations": [
+    "There is no npm release and no npx install story yet: Forme is used from this repository through file: dependencies and the bootstrap script.",
+    "The shipped blog and landing-page configs still set reproducibleBuild: false; only this products site pins its build time.",
+    "The Lighthouse and benchmark gates run on the blog and landing page, not on this site. This site's own gate is verify.ts, which checks structure, hashes and claims but not performance scores.",
+    "The build report is deleted after verification, so no 'Built with Forme, build report' link exists yet; the footer links to Forme only."
+  ],
+  "timeline": [
+    {
+      "pr": 1153,
+      "date": "2026-04-23",
+      "note": "FM00 vision: blogs, docs and books as configurations of one typed stage DAG."
+    },
+    {
+      "pr": 3344,
+      "date": "2026-05-16",
+      "note": "FM02 plugin host: manifest, subprocess sandbox and wire protocol."
+    },
+    {
+      "pr": 13827,
+      "date": "2026-09-01",
+      "note": "Schedule exactly the affected stages."
+    },
+    {
+      "pr": 15797,
+      "date": "2026-09-20",
+      "note": "Atomic filesystem deploy adapter."
+    },
+    {
+      "pr": 16667,
+      "date": "2026-10-04",
+      "note": "Gate release-scale builds."
+    },
+    {
+      "pr": 19154,
+      "date": "2026-11-11",
+      "note": "Gate the median of five Lighthouse samples and print every sample on failure."
+    }
+  ],
+  "paths": [
+    "code/packages/typescript/forme-cli",
+    "code/packages/typescript/forme-orchestrator",
+    "code/packages/typescript/forme-plugin-host",
+    "code/packages/typescript/forme-render-static",
+    "code/packages/typescript/forme-render-terminal",
+    "code/packages/typescript/forme-style-to-latex",
+    "code/sites/blog",
+    "code/sites/landing-page",
+    "code/sites/products/forme.config.ts",
+    "code/sites/products/verify.ts",
+    "code/specs/FM00-forme-vision.md",
+    "code/specs/FM00-forme-completion-roadmap.md",
+    "code/specs/FM01-forme-kernel.md",
+    "code/specs/FM03-forme-orchestrator.md"
+  ],
+  "builtFrom": [
+    "cli-builder"
+  ],
+  "usedBy": [],
+  "posts": []
+}
