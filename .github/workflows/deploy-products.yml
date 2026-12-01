@@ -48,6 +48,8 @@ on:
       - "code/packages/typescript/directed-graph/**"
       - "code/packages/typescript/state-machine/**"
       - "code/packages/typescript/blake2b/**"
+      - "code/sites/blog/*quality*.ts"
+      - "code/sites/blog/package.json"
       - ".github/workflows/deploy-products.yml"
   push:
     branches: [main]
@@ -83,6 +85,8 @@ on:
       - "code/packages/typescript/directed-graph/**"
       - "code/packages/typescript/state-machine/**"
       - "code/packages/typescript/blake2b/**"
+      - "code/sites/blog/*quality*.ts"
+      - "code/sites/blog/package.json"
       - ".github/workflows/deploy-products.yml"
   workflow_dispatch:
 
@@ -128,6 +132,47 @@ jobs:
           done
           ! grep -R "forme-asset:" code/sites/products/dist/products
           ! grep -R "<script" code/sites/products/dist/products
+
+      - name: Install reviewed Chrome for Testing
+        id: chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          chrome-version: 154.0.8037.92
+          install-dependencies: true
+
+      - name: Install the reviewed Chrome SUID sandbox
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          FORME_CHROME_SANDBOX_SHA256: 24beb85e4149c65db5bf40fa307721143d0883ab8952e60dde1158606f644dee
+        run: |
+          sandbox_source="$(dirname "$CHROME_PATH")/chrome_sandbox"
+          sandbox_target=/usr/local/sbin/forme-chrome-sandbox
+          test -f "$sandbox_source"
+          test ! -L "$sandbox_source"
+          test "$(stat -c '%F %h' "$sandbox_source")" = "regular file 1"
+          test "$(sha256sum "$sandbox_source" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+          sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"
+          sudo chmod 4755 "$sandbox_target"
+          test "$(stat -c '%F %h %U:%G %a' "$sandbox_target")" = \
+            "regular file 1 root:root 4755"
+          test "$(sha256sum "$sandbox_target" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+
+      - name: Bootstrap the web-quality harness (blog package)
+        working-directory: code/sites/blog
+        run: npm run bootstrap
+
+      # PF00 5.4 gate 1: the blog's FM-B070 harness (median of five Lighthouse
+      # samples, accessibility 1.00, performance >= 0.95, byte ceilings, no-JS
+      # fallback, strict CSP) pointed at the built catalog and a product page.
+      - name: Enforce products browser and static-fallback budgets
+        working-directory: code/sites/blog
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
+          FORME_EXPECTED_CHROME_VERSION: 154.0.8037.92
+        run: npm run quality:products
 
       - name: Prove write-free target plan
         working-directory: code/sites/products
