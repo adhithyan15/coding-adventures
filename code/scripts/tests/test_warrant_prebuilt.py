@@ -1413,6 +1413,7 @@ class WindowsJobCompletion(unittest.TestCase):
         max_bytes=d174.MAX_JSON_BYTES,
         kill_error=None,
         kill_no_signal=False,
+        wait_signal_on_first=False,
         wait_error=None,
         wait_errors=None,
         terminate_error=None,
@@ -1473,6 +1474,7 @@ class WindowsJobCompletion(unittest.TestCase):
                 self.poll_errors = [poll_error] if poll_error is not None else []
                 self.poll_calls = 0
                 self.wait_calls = 0
+                self.kill_calls = 0
 
             def poll(self):
                 self.poll_calls += 1
@@ -1490,6 +1492,8 @@ class WindowsJobCompletion(unittest.TestCase):
                         raise error
                 if wait_error is not None:
                     raise wait_error
+                if self.returncode is None and wait_signal_on_first and self.wait_calls == 1:
+                    self.returncode = 1
                 if self.returncode is None and (
                     kill_error is not None or self.wait_calls > 1
                 ):
@@ -1499,6 +1503,7 @@ class WindowsJobCompletion(unittest.TestCase):
                 return self.returncode
 
             def kill(self):
+                self.kill_calls += 1
                 if kill_error is not None:
                     raise kill_error
                 if not kill_no_signal:
@@ -1899,6 +1904,53 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertTrue(result[6])
         self.assertIsNone(result[3])
 
+    def test_successful_job_termination_skips_redundant_root_kill(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            unsignalled=True,
+            wait_signal_on_first=True,
+            kill_error=PermissionError("direct root kill must not run"),
+        )
+        self.assertTrue(result[5])
+        self.assertTrue(result[6])
+        self.assertIsNone(result[3])
+        self.assertEqual(job.terminate_calls, 1)
+        self.assertEqual(process.kill_calls, 0)
+        self.assertEqual(process.wait_calls, 1)
+        self.assertEqual(process.returncode, 1)
+
+    def test_successful_job_termination_timeout_stays_sticky_after_late_zero(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 0), (1, 0)],
+            stream_bytes=b"x" * 129,
+            max_bytes=128,
+            unsignalled=True,
+            wait_error=d174.subprocess.TimeoutExpired(sys.executable, 1),
+        )
+        self.assertTrue(result[5])
+        self.assertFalse(result[6])
+        self.assertIn("D210 cleanup_stage=root_wait_timeout", result[3] or "")
+        self.assertIn("job_active_latest=0 job_active_final=0", result[3] or "")
+        self.assertEqual(job.terminate_calls, 1)
+        self.assertEqual(process.returncode, 1)
+        self.assertEqual(process.kill_calls, 1)  # Existing post-timeout cleanup only.
+
+    def test_exception_teardown_skips_root_kill_after_job_termination(self):
+        result, job, process = self.run_windows_with_counts(
+            [(1, 0)],
+            stream_error=OSError("bounded pipe read failed"),
+            unsignalled=True,
+            wait_signal_on_first=True,
+            kill_error=PermissionError("direct root kill must not run"),
+        )
+        self.assertFalse(result[6])
+        self.assertIn("bounded pipe read failed", result[3] or "")
+        self.assertEqual(job.terminate_calls, 1)
+        self.assertEqual(process.kill_calls, 0)
+        self.assertEqual(process.returncode, 1)
+
     def test_forced_teardown_releases_cached_root_before_job_zero_checks(self):
         result, job, process = self.run_windows_with_counts(
             [(1, 0), (1, 0), (1, 0)],
@@ -2028,6 +2080,7 @@ class WindowsJobCompletion(unittest.TestCase):
             max_bytes=128,
             unsignalled=True,
             kill_error=permission_error,
+            terminate_error=OSError("Job termination failed"),
         )
         self.assertIn("winerror=5", result[3] or "")
 

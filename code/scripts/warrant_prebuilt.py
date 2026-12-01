@@ -3142,6 +3142,7 @@ def _run_windows(
                 time.sleep(min(0.025, max(0.0, deadline - time.monotonic())))
         if poll_process() is None or timed_out or overflow or failure is not None:
             cleanup_deadline = time.monotonic() + 5.0
+            job_termination_succeeded_this_attempt = False
             try:
                 job.terminate()
             except OSError:
@@ -3153,7 +3154,13 @@ def _run_windows(
                 raise
             else:
                 note_job_termination(True)
-            if poll_process() is None:
+                job_termination_succeeded_this_attempt = True
+            root_pending = poll_process() is None
+            # A successful Job termination already targets the root. Keep the
+            # explicit poll and bounded wait, but do not race it with a second
+            # direct-root termination call. The fallback is for a failed Job
+            # termination attempt only.
+            if not job_termination_succeeded_this_attempt and root_pending:
                 try:
                     process.kill()
                 except OSError as exc:
@@ -3235,11 +3242,13 @@ def _run_windows(
         if cleanup_deadline is None:
             cleanup_deadline = time.monotonic() + 5.0
         try:
+            job_termination_succeeded_this_attempt = False
             job.terminate()
         except OSError:
             note_job_termination(False)
         else:
             note_job_termination(True)
+            job_termination_succeeded_this_attempt = True
         if process is not None:
             try:
                 root_running = poll_process() is None
@@ -3248,7 +3257,7 @@ def _run_windows(
                 root_wait_status = "error"
                 stage = "root_poll_error" if isinstance(exc, Exception) else "supervision_exception"
                 mark_cleanup_uncertain(stage, exc)
-            if root_running:
+            if root_running and not job_termination_succeeded_this_attempt:
                 try:
                     process.kill()
                 except BaseException as kill_exc:  # noqa: BLE001 - keep teardown progressing.
