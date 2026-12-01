@@ -188,7 +188,14 @@ fn expression<'a>(
 fn emit(source: &[u8], lane: Lane) -> Result<String, Box<dyn Error>> {
     let doc = SourceDocument::admit(source, SourceLimits::default())?;
     let layout = capture_layout(&doc, LayoutLimits::default())?;
-    let file = parse_document(&layout, &doc, ParserLimits::default())?;
+    // Binary chains are assembled iteratively by the parser. Bound the node
+    // budget as well as parse nesting before the checker walks their AST.
+    let limits = ParserLimits {
+        max_nodes: 256,
+        max_depth: 32,
+        ..ParserLimits::default()
+    };
+    let file = parse_document(&layout, &doc, limits)?;
     check_warrant(&file)?;
     let [Declaration::Model(model)] = file.declarations.as_slice() else {
         return Err("expected exactly one model declaration".into());
@@ -272,6 +279,19 @@ mod tests {
         assert!(emit(or.as_bytes(), Lane::Go)
             .unwrap()
             .contains("return firstVote || secondVote"));
+    }
+
+    #[test]
+    fn refuses_deep_flat_binary_chains_before_checking() {
+        let body = format!(
+            "first_vote{} and second_vote",
+            " and first_vote".repeat(300)
+        );
+        let error = emit(model(&body).as_bytes(), Lane::Rust).unwrap_err();
+        assert!(
+            error.to_string().contains("ast node quota exceeded"),
+            "{error}"
+        );
     }
 
     #[test]

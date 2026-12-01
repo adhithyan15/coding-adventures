@@ -1,6 +1,5 @@
-"""Regenerate or verify and execute all six native-source showcase lanes."""
+"""Verify and execute all six native-source showcase lanes."""
 
-import argparse
 import itertools
 import json
 import subprocess
@@ -112,11 +111,7 @@ def execute(lane: str, basename: str, directory: Path) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="refresh the six source snapshots")
-    args = parser.parse_args()
     binary = compile_emitter()
-    refresh: dict[Path, bytes] = {}
     with tempfile.TemporaryDirectory(prefix="warrant-source-showcase-") as tmp:
         directory = Path(tmp)
         for lane, basename in LANES.items():
@@ -126,18 +121,13 @@ def main() -> None:
             snapshot = HERE / "generated" / basename
             if snapshot.parent.is_symlink() or snapshot.is_symlink():
                 raise SystemExit(f"{lane}: refusing a linked source snapshot")
-            if args.write:
-                refresh[snapshot] = emitted
-            elif snapshot.read_bytes() != emitted:
-                raise SystemExit(f"{lane}: stale generated source. Run verify.py --write.")
+            if snapshot.read_bytes() != emitted:
+                raise SystemExit(f"{lane}: stale snapshot. Regenerate with emit_bool_model.")
             (directory / basename).write_bytes(emitted)
             actual = execute(lane, basename, directory)
             if actual != EXPECTED:
                 raise SystemExit(f"{lane}: got {actual!r}, expected {EXPECTED}")
             print(f"{lane}: 8/8 Boolean combinations ({actual})", flush=True)
-    for snapshot, content in refresh.items():
-        snapshot.parent.mkdir(exist_ok=True)
-        snapshot.write_bytes(content)
 
 
 if __name__ == "__main__":

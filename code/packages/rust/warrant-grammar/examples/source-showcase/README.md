@@ -37,7 +37,8 @@ cargo run --quiet --locked --manifest-path code/packages/rust/Cargo.toml \
 ```
 
 The source SHA-256 appears in every emitted file. When intentionally editing
-the fixture, run the same verification command with `--write` to refresh the
-snapshots. See the [subset contract](CONTRACT.md) for accepted expressions and
+the fixture, emit each lane to stdout and update the corresponding snapshots
+with those bytes. The verifier only reads the repository and writes its
+compilation inputs to a temporary directory. See the [subset contract](CONTRACT.md) for accepted expressions and
 explicit refusals. These results are exhaustive tests of one Boolean fixture.
 General language coverage and reverse proof links remain separate work.

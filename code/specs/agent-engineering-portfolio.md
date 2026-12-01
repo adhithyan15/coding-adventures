@@ -27,7 +27,7 @@ composition is [Trestle](../programs/mosaic/task-app/), which ships with a
 |---|---|---|
 | Warrant | [Generate and run six native functions](../packages/rust/warrant-grammar/examples/source-showcase/). | All eight Boolean inputs ran in each language for one fixture. |
 | Adj-Lang | [Run a rulebook and replay its evidence](../packages/rust/adj-lang-cli/). | Re-execution and source quotation verification have separate verdicts. The fixture below replays two steps and has no pinned quote snapshots. |
-| Venture | [Download the v0.9.1 prerelease](https://github.com/adhithyan15/coding-adventures/releases/tag/venture-v0.9.1) or follow the [generated-shell acceptance path](../programs/mosaic/venture-browser/#build-every-backend). | The prerelease supplies checksums, generated projects, and Linux, macOS, and Windows native payloads. Check the package contract for each host’s coverage. |
+| Venture | [Download the v0.9.1 prerelease](https://github.com/adhithyan15/coding-adventures/releases/tag/venture-v0.9.1) or follow the [generated-shell acceptance path](../programs/mosaic/venture-browser/#build-every-backend). | The prerelease supplies checksums, generated projects, and Linux, macOS, and Windows native libraries. Build a generated host project for a desktop app. |
 | Trestle | [Download a released artifact](https://github.com/adhithyan15/coding-adventures/releases/tag/task-app-v0.5.12). | The release manifest distinguishes downloadable and CI-only targets. |
 | Kiln | [Inspect the sandbox and trace contracts](../programs/go/kiln/). | Linux execution evidence and an active migration backlog. |
 
@@ -99,8 +99,8 @@ A path-based pass over the full public-main history reachable from
 [`2a44571f62`](https://github.com/adhithyan15/coding-adventures/commit/2a44571f62)
 counted 18,550 commits, including merges, with commits in every month from the
 March start through the November snapshot. The same tree contains 2,385
-individual lesson files. Package counts measure tracked directories, including
-ports and mirrors.
+individual lesson files, 6,016 tracked package directories, and 228 tracked
+program directories. Directory counts include independent ports and mirrors.
 
 The categories below are overlapping path histories. Counts are non-merge
 commits touching the listed paths. They measure activity in the named areas
