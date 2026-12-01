@@ -3,6 +3,11 @@
 All notable changes to this package are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+- Migrated test suite from JUnit 5 to `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`) emitting TAP v14 while preserving the 95% JaCoCo instruction and branch coverage gates.
+
 ## [0.1.0] — 2026-11-15
 
 ### Added
