@@ -5,9 +5,9 @@ use std::path::Path;
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::checker::check_warrant;
-use coding_adventures_warrant_grammar::evidence::{compile_rust_evidence_harness, EvidenceOptions};
-use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
-use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
+use coding_adventures_warrant_grammar::evidence::{EvidenceOptions, compile_rust_evidence_harness};
+use coding_adventures_warrant_grammar::layout::{LayoutLimits, capture_layout};
+use coding_adventures_warrant_grammar::parser::{ParserLimits, parse_document};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
 const SPEC: &str = include_str!("fixtures/d202b_participation.warrant");
