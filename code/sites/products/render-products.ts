@@ -42,6 +42,8 @@ import { parsePageModel, type PageModel } from "./page-model.ts";
 import { pageDescription, plain, renderPage } from "./render-pages.ts";
 import { readLessons, repoLessonIo } from "./lessons.ts";
 import { loadStats } from "./stats.ts";
+import { NO_ACTIVITY, loadActivity, type ActivityContext } from "./activity.ts";
+import { renderRecentActivity } from "./render-activity.ts";
 import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 
 export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
@@ -96,6 +98,13 @@ const renderProducts = defineStage({
     if (models.some(model => model.slug === REPORT_SLUG)) {
       throw new Error(`site-products-render: "${REPORT_SLUG}" is reserved for the build report`);
     }
+    // The prose pages.  They read generated inputs (stats JSON, the lessons
+    // that git tracks), so the build is a pure function of the repository.
+    const { stats, ci } = loadStats(config.statsDir);
+    const lessons = readLessons(repoLessonIo(resolve(config.repoRoot)));
+    // Optional feed files (PF-019): absent in a plain checkout, written by the
+    // deploy workflow.  A build without them is complete, just without a feed.
+    const activity = loadActivity(config.statsDir);
     const published: ReturnType<typeof describeOutput>[] = [];
     const catalogHtml = renderCatalog(models, css);
     published.push(describeOutput("/products/index.html", catalogHtml));
@@ -111,7 +120,7 @@ const renderProducts = defineStage({
 
     for (const [index, node] of nodes.entries()) {
       const model = models[index]!;
-      const pageHtml = renderProductPage(model, models, css);
+      const pageHtml = renderProductPage(model, models, css, activity);
       published.push(describeOutput(node.route!, pageHtml));
       yield {
         route: node.route!,
@@ -124,12 +133,9 @@ const renderProducts = defineStage({
       } satisfies RenderedPage as never;
     }
 
-    // The prose pages.  They read generated inputs (stats JSON, the lessons
-    // that git tracks), so the build is a pure function of the repository.
-    const { stats, ci } = loadStats(config.statsDir);
-    const lessons = readLessons(repoLessonIo(resolve(config.repoRoot)));
+    // The prose pages (inputs were loaded above).
     for (const page of await loadPages(config.pagesDir)) {
-      const pageHtml = renderPage(page, { css, stats, ci, lessons, activity: { data: null } });
+      const pageHtml = renderPage(page, { css, stats, ci, lessons, activity });
       published.push(describeOutput(`/${page.route}/index.html`, pageHtml));
       yield {
         route: `/${page.route}/index.html`,
@@ -248,7 +254,7 @@ function card(model: ProductModel): string {
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></li>`;
 }
 
-export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string): string {
+export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY): string {
   const known = new Set(all.map(item => item.slug));
   const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
@@ -268,6 +274,8 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     sections.push(section("timeline", "Timeline", `<ol class="timeline">${model.timeline.map(t =>
       `<li><time datetime="${attr(t.date)}">${html(t.date)}</time> <a href="${REPO_URL}/pull/${t.pr}">#${t.pr}</a> ${html(t.note)}</li>`).join("")}</ol>`));
   }
+  const recent = renderRecentActivity(model.slug, activity);
+  if (recent !== null) sections.push(section("recent", "Recent activity", recent));
   sections.push(section("source", "Source paths", `<ul class="paths">${model.paths.map(p => `<li>${sourceLink(p)}</li>`).join("")}</ul>`));
   sections.push(section("posts", "Related posts", model.posts.length === 0
     ? `<p class="empty">No related posts yet.</p>`

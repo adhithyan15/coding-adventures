@@ -23,7 +23,8 @@ import { BASE, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.
 import { INLINE, type Block, type ChartId, type PageModel, type Section } from "./page-model.ts";
 import { categoryCounts, type Lesson } from "./lessons.ts";
 import type { PortfolioStats, CiSeries } from "./stats.ts";
-import { renderNowBuilding, renderRecentLessons, type ActivityContext } from "./render-activity.ts";
+import { renderNowBuilding, renderRecentLessons } from "./render-activity.ts";
+import type { ActivityContext } from "./activity.ts";
 
 export interface PageContext {
   readonly css: string;

@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { PIPELINE_STAGES, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, type PublishedBuildReport } from "./build-report.ts";
 import { lintProduct, lintText, loadWordlist } from "./claims.ts";
 import { pageStrings, parsePageModel } from "./page-model.ts";
+import { activityStrings, loadActivity } from "./activity.ts";
 import { parseProductModel } from "./model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -100,6 +101,10 @@ for (const name of dataFiles) {
 for (const [index, page] of pages.entries()) {
   problems.push(...lintText(pageStrings(page), pageDataFiles[index]!, wordlist));
 }
+// PF-019: the optional activity feed and open-PR snapshot are public the moment
+// they render, so their strings face the same deny-list.  loadActivity also
+// validates their shape and refuses anything malformed.
+problems.push(...lintText(activityStrings(loadActivity(resolve(repoRoot, "code/sites/data"))), "activity feed", wordlist));
 if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
 
 await rm(reportPath);

@@ -7,6 +7,7 @@ import { categoryCounts, parseLesson, readLessons, repoLessonIo, UNCATEGORISED, 
 import { parsePageModel, pageStrings, type PageModel } from "./page-model.ts";
 import { inline, plain, renderPage, statValue, type PageContext } from "./render-pages.ts";
 import { checkStats, loadStats } from "./stats.ts";
+import { NO_ACTIVITY } from "./activity.ts";
 
 const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
 const pagesDir = new URL("./data/pages/", import.meta.url);
@@ -15,7 +16,7 @@ const raws = await Promise.all(names.map(async name => JSON.parse(await readFile
 const pages = raws.map((raw, i) => parsePageModel(raw, names[i]));
 const { stats, ci } = loadStats(resolve(repoRoot, "code/sites/data"));
 const lessons = readLessons(repoLessonIo(repoRoot));
-const ctx: PageContext = { css: "", stats, ci, lessons, activity: { data: null } };
+const ctx: PageContext = { css: "", stats, ci, lessons, activity: NO_ACTIVITY };
 const tracked = new Set(execFileSync("git", ["ls-tree", "-r", "-t", "--name-only", "HEAD"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 30 }).split("\n"));
 const page = (route: string) => pages.find(p => p.route === route)!;
 
@@ -138,6 +139,14 @@ describe("rendered pages", () => {
   it("refuses a curated lesson that git does not track", () => {
     const bad = parsePageModel({ route: "x", title: "T", description: "D", lede: "L", sections: [{ id: "a", title: "A", blocks: [{ t: "lessons-top", items: [{ file: "no-such-lesson", takeaway: "t", pr: null }] }] }] });
     expect(() => renderPage(bad, ctx)).toThrow(/not a tracked lesson/);
+  });
+  it("carries the Now building and Recently learned sections, with an honest note when the feed is absent", () => {
+    const out = render("factory");
+    expect(out).toContain('id="now-building-title"');
+    expect(out).toContain('id="recently-learned-title"');
+    expect(out).toContain("Every mistake an agent makes becomes a lesson file in the same change that fixes it; agents read the lessons before starting work.");
+    expect(out).toContain("this build does not have one");
+    expect(render("factory/lessons")).toContain('id="recent-title"');
   });
   it("labels the open-model trial as Planned", () => {
     expect(render("factory/playbook")).toMatch(/Open-model trial[\s\S]*Planned \(PF-018c\)/);

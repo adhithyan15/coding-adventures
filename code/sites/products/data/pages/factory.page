@@ -49,6 +49,33 @@
       ]
     },
     {
+      "id": "now-building",
+      "title": "Now building",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "What the factory is working on right now. This section is generated from the last 14 days of history on main, the product files and the backlog files, and it is refreshed by a daily deploy. Nothing in it is written by hand."
+        },
+        {
+          "t": "now-building"
+        }
+      ]
+    },
+    {
+      "id": "recently-learned",
+      "title": "Recently learned",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "Every mistake an agent makes becomes a lesson file in the same change that fixes it; agents read the lessons before starting work."
+        },
+        {
+          "t": "recent-lessons",
+          "limit": 20
+        }
+      ]
+    },
+    {
       "id": "gates",
       "title": "The gates",
       "blocks": [

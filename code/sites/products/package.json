@@ -13,7 +13,7 @@
     "build:clean": "npm run bootstrap && npm run clean && npm run build",
     "clean": "forme clean",
     "dev": "forme watch",
-    "test": "vitest run products.test.ts pages.test.ts product-build.test.ts route-preservation.test.ts",
+    "test": "vitest run products.test.ts pages.test.ts activity.test.ts product-build.test.ts route-preservation.test.ts",
     "deploy:check-plan": "tsx route-preservation.ts dry-run"
   },
   "author": "Adhithya Rajasekaran",

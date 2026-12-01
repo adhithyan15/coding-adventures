@@ -19,6 +19,20 @@
       ]
     },
     {
+      "id": "recent",
+      "title": "Recently learned",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "The lessons added to the repository in the last 14 days, newest first, each with what else changed in the pull request that introduced it. \"Applied later\" appears only when a later commit cites the lesson, and today that is rare, so most lessons show nothing there. This list is generated from git history and refreshed by a daily deploy."
+        },
+        {
+          "t": "recent-lessons",
+          "limit": null
+        }
+      ]
+    },
+    {
       "id": "categories",
       "title": "Lessons by category",
       "blocks": [
