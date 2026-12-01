@@ -84,6 +84,7 @@ members = [
     "lean-kernel",
     "pif-writer",
     "pif-prelude",
+    "adl-prelude",
     "pif-check",
     "bitset",
     "cfb",

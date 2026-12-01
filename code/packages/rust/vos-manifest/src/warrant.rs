@@ -523,6 +523,27 @@ pub fn claim_calls(
     })
 }
 
+/// For each example of a parsed document, which of `ops` its body calls.
+///
+/// This is the example counterpart to [`claim_calls`], used when a targeted
+/// sabotage entry names an example rather than an exhaustive claim.
+pub fn example_calls(
+    text: &str,
+    ops: &[String],
+) -> Result<Vec<(String, Vec<String>)>, WarrantFailure> {
+    with_parsed(text, |file, _tokens, _norm| {
+        let mut out = Vec::new();
+        for d in &file.declarations {
+            if let Declaration::Example(e) = d {
+                let mut found = Vec::new();
+                calls_in(&e.body, ops, &mut found);
+                out.push((e.name.to_string(), found));
+            }
+        }
+        Ok(out)
+    })
+}
+
 /// Collect the members of `ops` called inside `e`.
 fn calls_in(e: &Expression<'_>, ops: &[String], out: &mut Vec<String>) {
     match e {

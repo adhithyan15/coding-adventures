@@ -4,6 +4,10 @@ All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Added (VOS-D021a)
+
+- `warrant::example_calls(text, ops)` walks parsed example expressions and returns their direct bound-operation calls, allowing targeted sabotage plans to bind an example to the exact operation it exercises.
+
 ### Added (VOS-D165)
 
 - `warrant::document_module(text)` returns the module name from the parsed Warrant header, so generators can build exact positive TAP ids from document metadata instead of inferring a module name from a crate or path.
