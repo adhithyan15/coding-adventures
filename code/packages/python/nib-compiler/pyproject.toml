@@ -33,6 +33,10 @@ coding-adventures-ir-to-intel-4004-compiler = { path = "../ir-to-intel-4004-comp
 coding-adventures-intel-4004-assembler = { path = "../intel-4004-assembler", editable = true }
 coding-adventures-intel-4004-packager = { path = "../intel-4004-packager", editable = true }
 coding-adventures-intel4004-simulator = { path = "../intel4004-simulator", editable = true }
+coding-adventures-intel4004-gatelevel = { path = "../intel4004-gatelevel", editable = true }
+coding-adventures-logic-gates = { path = "../logic-gates", editable = true }
+coding-adventures-arithmetic = { path = "../arithmetic", editable = true }
+coding-adventures-clock = { path = "../clock", editable = true }
 
 [project.optional-dependencies]
 dev = [
