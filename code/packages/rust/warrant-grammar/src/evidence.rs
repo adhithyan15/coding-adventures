@@ -6016,11 +6016,23 @@ fn generate_evidence_harness_with_tables_checked(
                 );
             }
             if claim_kind == ClaimKind::Subject {
-                let _ = write!(
-                    body,
-                    "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n\
-                     pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n"
-                );
+                if typed_exhaustive {
+                    let reset = if comp { "    take_unreach();\n" } else { "" };
+                    let finish = if comp { "    s.unreachable = take_unreach();\n" } else { "" };
+                    let _ = write!(
+                        body,
+                        "fn prop_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(fault);\n    (v, s)\n}}\n\n\
+                         fn fuz_{n}_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault, iterations);\n{finish}    (v, s, detection)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(fault, iterations);\n    (v, s)\n}}\n\n"
+                    );
+                } else {
+                    let _ = write!(
+                        body,
+                        "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n"
+                    );
+                }
             }
         } else {
             let holds_fn = if obs {
@@ -6058,11 +6070,21 @@ fn generate_evidence_harness_with_tables_checked(
             };
             body.push_str(&exhaustive_fn);
             if claim_kind == ClaimKind::Subject {
-                let _ = write!(
-                    body,
-                    "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n\
-                     pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations)\n}}\n\n"
-                );
+                if typed_exhaustive {
+                    let _ = write!(
+                        body,
+                        "fn prop_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault)\n}}\n\n\
+                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(fault);\n    (v, s)\n}}\n\n\
+                         fn fuz_{n}_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n    fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault, iterations)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(fault, iterations);\n    (v, s)\n}}\n\n"
+                    );
+                } else {
+                    let _ = write!(
+                        body,
+                        "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations)\n}}\n\n"
+                    );
+                }
             }
         }
         claims.push(Cl {
@@ -6990,19 +7012,25 @@ fn generate_evidence_harness_with_tables_checked(
                     "fn neg_exh_{n}(fault: Fault) -> MemberDetection {{\n    exh_{n}_member(fault).2\n}}\n\n",
                     n = c.ident
                 );
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_prop_{n}(fault: Fault) -> MemberDetection {{\n    prop_{n}_member(fault).2\n}}\n\n\
+                     fn neg_fuz_{n}(fault: Fault) -> MemberDetection {{\n    fuz_{n}_member(fault, NEGCTL_FUZZ_ITERATIONS).2\n}}\n\n",
+                    n = c.ident
+                );
             } else {
                 let _ = write!(
                     neg_wrappers,
                     "fn neg_exh_{n}(fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&exh_{n}(fault).0)\n}}\n\n",
                     n = c.ident
                 );
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_prop_{n}(fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&prop_{n}(fault).0)\n}}\n\n\
+                     fn neg_fuz_{n}(fault: Fault) -> MemberDetection {{\n    legacy_member_detection_fuzz(&fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS))\n}}\n\n",
+                    n = c.ident
+                );
             }
-            let _ = write!(
-                neg_wrappers,
-                "fn neg_prop_{n}(fault: Fault) -> Verdict {{\n    prop_{n}(fault).0\n}}\n\n\
-                 fn neg_fuz_{n}(fault: Fault) -> (Verdict, Stats) {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS)\n}}\n\n",
-                n = c.ident
-            );
         } else {
             let _ = write!(
                 neg_wrappers,
@@ -7042,16 +7070,16 @@ fn generate_evidence_harness_with_tables_checked(
                 continue;
             }
             let run_result_type = if kind == "fuzz" {
-                "(Verdict, Stats)"
-            } else if kind == "exhaustive" && has_typed_exhaustive {
+                if has_typed_exhaustive { "MemberDetection" } else { "(Verdict, Stats)" }
+            } else if has_typed_exhaustive && ["exhaustive", "property"].contains(&kind) {
                 "MemberDetection"
             } else {
                 "Verdict"
             };
-            let detected_fn = if kind == "fuzz" {
-                "is_detected_fuzz"
-            } else if kind == "exhaustive" && has_typed_exhaustive {
+            let detected_fn = if has_typed_exhaustive && ["exhaustive", "property", "fuzz"].contains(&kind) {
                 "is_detected_member"
+            } else if kind == "fuzz" {
+                "is_detected_fuzz"
             } else {
                 "is_detected"
             };

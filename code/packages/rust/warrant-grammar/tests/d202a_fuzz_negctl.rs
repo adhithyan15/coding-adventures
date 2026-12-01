@@ -185,6 +185,47 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "{no_admission}"
     );
 
+    // Ordinary property now uses the same per-evaluation typed origin. Its
+    // zero-admission member cannot claim a caught fault, while the later
+    // admitted member can. Keep the unfiltered property rows above distinct
+    // from this faulted negctl observation.
+    let property_scoped = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/property/echo/bool-field-flip",
+    );
+    assert!(property_scoped.contains("\"verdict\": \"pass\""), "{property_scoped}");
+    assert!(
+        property_scoped.contains("\"caught_by\": \"echo_is_identity\""),
+        "{property_scoped}"
+    );
+
+    let property_no_witness = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/property/never/bool-field-flip",
+    );
+    assert!(
+        property_no_witness.contains("\"verdict\": \"fail\""),
+        "{property_no_witness}"
+    );
+    assert!(
+        property_no_witness.contains("\"caught_by\": \"\""),
+        "{property_no_witness}"
+    );
+
+    let property_zero = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/property/zero_echo",
+    );
+    assert!(
+        property_zero.contains("\"verdict\": \"fail\""),
+        "{property_zero}"
+    );
+    assert_eq!(number(property_zero, "cases"), 0, "{property_zero}");
+    assert_eq!(number(property_zero, "discarded"), 2, "{property_zero}");
+
     // D202b's first typed-origin slice applies to the ordinary exhaustive
     // subject profile. The earlier zero-case member is inconclusive, so the
     // same operation/fault continues to the later member that actually sees
