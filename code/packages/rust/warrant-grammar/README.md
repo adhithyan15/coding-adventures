@@ -508,12 +508,17 @@ The work count is resource accounting only. The plan describes registrations,
 not test outcomes or proof strength.
 
 Internal negative-control detection is being upgraded under VER04h §6.1. The
-current D202b source slice carries the actual Boolean result from one admitted
-case through ordinary exhaustive subject controls when no monitor, postcondition
-or WX-F driver binding is present. A zero-case member cannot claim detection;
-the public verdict, stats and manifest fields stay unchanged. Other suite kinds
-and monitored/driver profiles remain open, and external generated harnesses need
-one coordinated regeneration after the shared generator freeze.
+current D202b source slice carries a typed result from each actual evaluation
+through ordinary exhaustive, property, and fuzz subject controls when no
+monitor, postcondition, or WX-F driver binding is present. Property shrinking
+and fuzz minimization keep the first original failure origin; later probes
+cannot donate detection. A zero-case or zero-admission member cannot claim
+detection, while a later member may own its own real witness. Public verdicts,
+stats, and manifest fields stay unchanged. Monitor, table, driver, example, and
+other suite profiles remain open. D202a and the unchanged D171 role/driver
+fixtures were checked; the other enabled grammar fixtures and external
+generated harnesses still need final regeneration and compatibility checks
+after the shared generator freeze.
 
 ### By-value state-role observations (VER04m E8a, D005b2)
 
