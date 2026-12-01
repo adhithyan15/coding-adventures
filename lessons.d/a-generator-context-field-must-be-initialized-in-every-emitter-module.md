@@ -13,4 +13,9 @@ context type, including child modules and test support. Initialize optional
 fields explicitly in inactive paths so the compiler confirms each emitter's
 feature boundary.
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
+The evidence generator's `Cx` also has struct literals in the `inout` child
+module. The first library check found both literals only after the main emitter
+had been updated. Initializing the new tracking field to `None` at those two
+inactive sites restored the build. When adding a context field, search all
+modules for struct literals and run the owning package's library check before
+continuing.
