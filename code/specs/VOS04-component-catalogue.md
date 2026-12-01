@@ -1298,6 +1298,23 @@ or deadline. This corrects the ownership order of the existing accounting
 check; it does not identify the cause of any historical refused accounting
 observation.
 
+**Do not repeat root termination after Job termination succeeds (VOS-D213).**
+In the existing bounded forced-teardown path, retain the explicit root-process
+poll after the current `TerminateJobObject` attempt. If that Job termination
+succeeds, do not issue the fallback direct-root `TerminateProcess` operation,
+even when the poll still reports the root pending; proceed through the existing
+bounded root wait and require the existing Job accounting checks to establish
+quiescence. If the current Job termination attempt fails, preserve the existing
+fallback behavior and issue direct root termination only when the retained poll
+reports the root pending. Apply the same current-attempt distinction in the
+existing exception teardown. Preserve all deadlines, waits, refusal and sticky
+uncertainty rules, cleanup bounds, and the real-zero requirement; do not add a
+query, poll, retry, wait, or termination operation. A successful Job termination
+does not itself prove the root or Job is quiescent, and a later zero count does
+not clear an earlier uncertainty. This is a bounded lifecycle correction, not
+a finding about the underlying Windows error or the separate Cargo probe
+refusal from run `46558392216`.
+
 A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
 runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
 only; it is not VOS target evidence or Windows runtime validation. The generic
