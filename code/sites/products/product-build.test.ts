@@ -14,12 +14,12 @@ describe("reproducible build", () => {
   it("produces byte-identical output from two clean builds", async () => {
     const first = await cleanBuild();
     const second = await cleanBuild();
-    expect(Object.keys(first).sort()).toEqual([
-      "products/build-tool/index.html",
-      "products/index.html",
-      "products/kiln/index.html",
-      "products/lattice/index.html",
-    ]);
+    const slugs = (await readdir(resolve(here, "data")))
+      .filter(name => name.endsWith(".product"))
+      .map(name => name.replace(/\.product$/, ""));
+    expect(Object.keys(first).sort()).toEqual(
+      ["products/index.html", ...slugs.map(slug => `products/${slug}/index.html`)].sort(),
+    );
     expect(second).toEqual(first);
   }, 60_000);
 });

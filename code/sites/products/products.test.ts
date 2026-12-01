@@ -14,8 +14,9 @@ const kiln = models.find(model => model.slug === "kiln")!;
 const raw = (slug: string) => structuredClone(raws[files.indexOf(`${slug}.product`)]);
 
 describe("product model", () => {
-  it("accepts the three seed products", () => {
-    expect(models.map(model => model.slug)).toEqual(["build-tool", "kiln", "lattice"]);
+  it("accepts every product file, seeds included, with the slug equal to the file stem", () => {
+    expect(models.map(model => model.slug)).toEqual(files.map(name => name.replace(/\.product$/, "")));
+    expect(models.map(model => model.slug)).toEqual(expect.arrayContaining(["build-tool", "kiln", "lattice"]));
   });
 
   it("rejects words outside the closed vocabulary", () => {
@@ -102,8 +103,9 @@ describe("renderer", () => {
     for (const line of LINES) expect(page).toContain(`id="line-${lineId(line.name)}"`);
     expect(page.match(/class="card"/g)).toHaveLength(models.length);
     expect(page).toContain('href="/coding-adventures/products/kiln/"');
-    expect(page).toContain("Product pages in progress: warrant");
     expect(page).not.toContain("No product page yet");
-    expect(page).not.toContain("Product pages in progress: build-tool");
+    // A product that has a page must never be listed as still in progress.
+    const pending = [...page.matchAll(/Product pages in progress: ([^<]*)\./g)].flatMap(m => m[1].split(", "));
+    for (const model of models) expect(pending).not.toContain(model.slug);
   });
 });

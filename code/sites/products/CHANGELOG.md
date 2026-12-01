@@ -14,6 +14,8 @@ All notable changes to the products site are recorded here.
 - `deploy.github-pages.json` target config; deployed by
   `.github/workflows/deploy-products.yml`.
 
+- Pages for `nib`, `nibble-4`, `board-vm`, `adjudication`, `chief-of-staff` and `database`; tests and BUILD checks now follow `data/*.product` rather than a fixed list of three.
+
 ### Notes
 
 - `build-tool` is `Ready`, not the `Live` that PF00 §2.2 lists: it runs all of
