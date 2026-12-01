@@ -13,7 +13,7 @@
  *   7. End-to-end assembly matching the Python ARM simulator test suite
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Assembler, assemble } from "../src/assembler.js";
 import { encodeMovImm, encodeAdd, encodeSub, encodeHlt, instructionsToBytes } from "../src/encoder.js";
 

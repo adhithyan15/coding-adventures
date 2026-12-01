@@ -38,7 +38,7 @@ most-general scheduler) is the safety tier's witness.
 
 | Path | What |
 |---|---|
-| `src/lib.rs` | `trait Sched`, `Upd`, `Pick`: declarations only, `no_std`, no dependency |
+| `src/lib.rs` | `trait Sched`, `Upd`, `Pick`: declarations only, `no_std`, no dependency, with the SH9 arithmetic lint denied |
 | `warrant/contract.part` | the contract block (models only): M, abstract operations, `inv`, tier relations, `pre_` models |
 | `warrant/lemmas.part` | the ten model-level lemmas (nine of VOS10 section 9.2 and `config_n_is_the_id_range`): **not embedded** in any document, evaluated by `vos-link check-contract` (VOS02 R1.4, VOS04 5.6) |
 | `warrant/mutants/<lemma>.part` | one `model` per lemma: the deliberately wrong version of a contract model that the lemma must catch (replaced by span) |

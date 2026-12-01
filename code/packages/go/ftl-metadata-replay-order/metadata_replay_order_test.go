@@ -1,6 +1,8 @@
 package ftlmetadatareplayorder
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -672,4 +674,285 @@ func FuzzNextSequenceAndAdmission(f *testing.F) {
 			}
 		}
 	})
+}
+
+const (
+	pinnedFTLMPublish   = "46544c4d0101000001000000000000000000000000000000000000000000000000000000000000000000000000000000ea9f4434"
+	pinnedFTLENinePage  = "46544c450101090008070605040302010300000000000000070605040302010081010000000000000000000000000000f9c9db33"
+	pinnedFTLRMinimum   = "46544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515"
+	pinnedFTLRMaximum   = "46544c5201017f80ffffffffffffffffffffffffffffffffffffffffffff1f00010000000000000000000000000000800024147c"
+	pinnedFTLRUnaligned = "46544c520101050908070605040302018877665544332211070605040302010081010000000000000000000000000000a7fb1ec0"
+)
+
+func TestAdmitValidatedFramePinnedFamiliesAndTypedParity(t *testing.T) {
+	ftlm := pinnedFrame(t, pinnedFTLMPublish)
+	ftle := pinnedFrame(t, pinnedFTLENinePage)
+	ftlr := pinnedFrame(t, pinnedFTLRMinimum)
+	ftlrUnaligned := pinnedFrame(t, pinnedFTLRUnaligned)
+	for name, frame := range map[string][canonicalFrameSize]byte{"FTLM": ftlm, "FTLE": ftle, "FTLR": ftlr, "FTLR unaligned": ftlrUnaligned} {
+		if got := binary.LittleEndian.Uint64(frame[8:16]); got == 0 {
+			t.Fatalf("pinned %s has zero sequence", name)
+		}
+		if got := bitwiseFrameCRC(frame[:48]); got != binary.LittleEndian.Uint32(frame[48:52]) {
+			t.Fatalf("pinned %s CRC=%08x want %08x", name, binary.LittleEndian.Uint32(frame[48:52]), got)
+		}
+	}
+
+	cursor, outcome, err := AdmitValidatedFrame(Cursor{}, ftlr)
+	if err != nil || outcome.Kind != Accepted || cursor.sequence != 1 || cursor.frame != ftlr {
+		t.Fatalf("empty + FTLR rank one = %#v,%v,%v", cursor, outcome, err)
+	}
+	if next, duplicate, err := AdmitValidatedFrame(cursor, ftlr); err != nil || duplicate.Kind != Duplicate || next != cursor {
+		t.Fatalf("exact FTLR retry = %#v,%v,%v", next, duplicate, err)
+	}
+	if next, conflict, err := AdmitValidatedFrame(cursor, ftlm); err != ErrConflict || conflict != (Outcome{}) || next != cursor {
+		t.Fatalf("same-rank FTLM/FTLR conflict = %#v,%v,%v", next, conflict, err)
+	}
+
+	ftleSequence := binary.LittleEndian.Uint64(ftle[8:16])
+	restored, err := RestoreValidatedFrame(ftle)
+	if err != nil || restored.sequence != ftleSequence || restored.frame != ftle {
+		t.Fatalf("restore FTLE = %#v,%v", restored, err)
+	}
+	if next, conflict, err := AdmitValidatedFrame(restored, ftlrUnaligned); err != ErrConflict || conflict != (Outcome{}) || next != restored {
+		t.Fatalf("same-rank FTLE/FTLR conflict = %#v,%v,%v", next, conflict, err)
+	}
+	if next, older, err := AdmitValidatedFrame(restored, ftlr); err != ErrOlder || older != (Outcome{}) || next != restored {
+		t.Fatalf("older FTLR = %#v,%v,%v", next, older, err)
+	}
+	gapFrame := ftlrAtSequence(ftlr, ftleSequence+2, 0)
+	if next, gap, err := AdmitValidatedFrame(restored, gapFrame); err != ErrGap || gap != (Outcome{}) || next != restored {
+		t.Fatalf("FTLR gap = %#v,%v,%v", next, gap, err)
+	}
+
+	mappingObservation := publish(1, 0, 0)
+	mappingFrame, mappingSequence, err := canonicalFrame(mappingObservation)
+	if err != nil || mappingSequence != 1 || mappingFrame != ftlm {
+		t.Fatalf("FTLM typed fixture mismatch: seq=%d err=%v", mappingSequence, err)
+	}
+	typedMapping, typedOutcome, typedErr := Admit(Cursor{}, mappingObservation)
+	validatedMapping, validatedOutcome, validatedErr := AdmitValidatedFrame(Cursor{}, ftlm)
+	if typedMapping != validatedMapping || typedOutcome != validatedOutcome || typedErr != validatedErr {
+		t.Fatalf("FTLM typed/validated parity: %#v,%#v,%v versus %#v,%#v,%v", typedMapping, typedOutcome, typedErr, validatedMapping, validatedOutcome, validatedErr)
+	}
+	typedMappingRestore, typedMappingRestoreErr := RestoreCheckpoint(mappingObservation)
+	validatedMappingRestore, validatedMappingRestoreErr := RestoreValidatedFrame(ftlm)
+	if typedMappingRestore != validatedMappingRestore || typedMappingRestoreErr != validatedMappingRestoreErr {
+		t.Fatalf("FTLM typed/validated restore mismatch: %#v,%v versus %#v,%v", typedMappingRestore, typedMappingRestoreErr, validatedMappingRestore, validatedMappingRestoreErr)
+	}
+	decodedIntent, err := ftleraseintentrecord.Decode(ftle[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	intentObservation := ftlmetadatarecordslot.Observation{State: ftlmappingrecordpage.Committed, Family: ftlmetadatarecordslot.EraseIntent, EraseIntent: decodedIntent}
+	typedIntent, typedOutcome, typedErr := Admit(Cursor{}, intentObservation)
+	validatedIntent, validatedOutcome, validatedErr := AdmitValidatedFrame(Cursor{}, ftle)
+	if typedIntent != validatedIntent || typedOutcome != validatedOutcome || typedErr != validatedErr {
+		t.Fatalf("FTLE typed/validated parity: %#v,%#v,%v versus %#v,%#v,%v", typedIntent, typedOutcome, typedErr, validatedIntent, validatedOutcome, validatedErr)
+	}
+	typedRestore, typedRestoreErr := RestoreCheckpoint(intentObservation)
+	validatedRestore, validatedRestoreErr := RestoreValidatedFrame(ftle)
+	if typedRestore != validatedRestore || typedRestoreErr != validatedRestoreErr {
+		t.Fatalf("FTLE typed/validated restore mismatch: %#v,%v versus %#v,%v", typedRestore, typedRestoreErr, validatedRestore, validatedRestoreErr)
+	}
+}
+
+func TestValidatedFrameZeroRankPrecedenceAndValueOwnership(t *testing.T) {
+	ftlr := pinnedFrame(t, pinnedFTLRMinimum)
+	cursor, outcome, err := AdmitValidatedFrame(Cursor{}, ftlr)
+	if err != nil || outcome.Kind != Accepted {
+		t.Fatalf("initial validated frame = %#v,%v", outcome, err)
+	}
+	originalCursor := cursor
+	zeroRank := ftlr
+	binary.LittleEndian.PutUint64(zeroRank[8:16], 0)
+	if next, refused, err := AdmitValidatedFrame(cursor, zeroRank); err != ErrShape || refused != (Outcome{}) || next != cursor {
+		t.Fatalf("zero-rank admission precedence = %#v,%v,%v", next, refused, err)
+	}
+	if restored, err := RestoreValidatedFrame(zeroRank); err != ErrShape || restored != (Cursor{}) {
+		t.Fatalf("zero-rank restore = %#v,%v", restored, err)
+	}
+	ftlr[40] ^= 0xff
+	if cursor != originalCursor {
+		t.Fatal("mutating caller frame changed admitted cursor")
+	}
+	if next, duplicate, err := AdmitValidatedFrame(cursor, originalCursor.frame); err != nil || duplicate.Kind != Duplicate || next != cursor {
+		t.Fatalf("original exact frame retry = %#v,%v,%v", next, duplicate, err)
+	}
+}
+
+func TestValidatedFrameGapControl(t *testing.T) {
+	base := pinnedFrame(t, pinnedFTLRMinimum)
+	cursor, err := RestoreValidatedFrame(ftlrAtSequence(base, 1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next, outcome, err := AdmitValidatedFrame(cursor, ftlrAtSequence(base, 3, 0)); err != ErrGap || outcome != (Outcome{}) || next != cursor {
+		t.Fatalf("validated sequence gap: cursor=%#v outcome=%#v err=%v", next, outcome, err)
+	}
+}
+
+func TestValidatedFrameSameRankControl(t *testing.T) {
+	base := pinnedFrame(t, pinnedFTLRMinimum)
+	cursor, outcome, err := AdmitValidatedFrame(Cursor{}, base)
+	if err != nil || outcome.Kind != Accepted {
+		t.Fatalf("validated initial frame: outcome=%#v err=%v", outcome, err)
+	}
+	conflict := ftlrAtSequence(base, 1, 1)
+	if next, outcome, err := AdmitValidatedFrame(cursor, conflict); err != ErrConflict || outcome != (Outcome{}) || next != cursor {
+		t.Fatalf("FTLM/FTLE/FTLR same-rank conflict: cursor=%#v outcome=%#v err=%v", next, outcome, err)
+	}
+}
+
+func TestRestoreValidatedFrameMaximumSequence(t *testing.T) {
+	maximum := pinnedFrame(t, pinnedFTLRMaximum)
+	cursor, err := RestoreValidatedFrame(maximum)
+	if err != nil || cursor.sequence != ^uint64(0) || cursor.frame != maximum {
+		t.Fatalf("restore maximum frame: cursor=%#v err=%v", cursor, err)
+	}
+	if next, err := cursor.NextSequence(); next != 0 || err != ErrSequenceExhausted {
+		t.Fatalf("maximum next sequence=%d err=%v", next, err)
+	}
+	if next, outcome, err := AdmitValidatedFrame(cursor, maximum); err != nil || outcome.Kind != Duplicate || next != cursor {
+		t.Fatalf("maximum exact retry: cursor=%#v outcome=%#v err=%v", next, outcome, err)
+	}
+	conflict := maximum
+	conflict[5] ^= 1
+	binary.LittleEndian.PutUint32(conflict[48:52], bitwiseFrameCRC(conflict[:48]))
+	if next, outcome, err := AdmitValidatedFrame(cursor, conflict); err != ErrConflict || outcome != (Outcome{}) || next != cursor {
+		t.Fatalf("maximum same-rank conflict: cursor=%#v outcome=%#v err=%v", next, outcome, err)
+	}
+}
+
+func TestValidatedFrameMatchesIndependentBoundedModel(t *testing.T) {
+	base := pinnedFrame(t, pinnedFTLRMinimum)
+	checked := 0
+	for priorRank := uint64(0); priorRank <= 12; priorRank++ {
+		var before Cursor
+		modelBefore := frameCursorModel{}
+		if priorRank != 0 {
+			prior := ftlrAtSequence(base, priorRank, 0)
+			var err error
+			before, err = RestoreValidatedFrame(prior)
+			if err != nil {
+				t.Fatalf("restore rank=%d: %v", priorRank, err)
+			}
+			modelBefore = frameCursorModel{sequence: priorRank, frame: prior, hasLast: true}
+		}
+		for inputRank := uint64(0); inputRank <= 15; inputRank++ {
+			for bank := uint8(0); bank <= 1; bank++ {
+				incoming := ftlrAtSequence(base, inputRank, bank)
+				wantCursor, wantOutcome, wantErr := modelFrameAdmit(modelBefore, inputRank, incoming)
+				gotCursor, gotOutcome, gotErr := AdmitValidatedFrame(before, incoming)
+				if gotCursor != cursorFromFrameModel(wantCursor) || gotOutcome != wantOutcome || gotErr != wantErr {
+					t.Fatalf("prior=%d input=%d bank=%d got=%#v,%#v,%v want=%#v,%#v,%v", priorRank, inputRank, bank, gotCursor, gotOutcome, gotErr, wantCursor, wantOutcome, wantErr)
+				}
+				checked++
+			}
+		}
+	}
+	if checked != 13*16*2 {
+		t.Fatalf("checked %d bounded frame transitions", checked)
+	}
+}
+
+func FuzzAdmitValidatedFrame(f *testing.F) {
+	f.Add(uint64(0), uint64(1), uint8(0))
+	f.Add(uint64(1), uint64(1), uint8(1))
+	f.Add(uint64(9), uint64(10), uint8(0))
+	f.Add(uint64(9), uint64(11), uint8(1))
+	f.Add(^uint64(0), ^uint64(0), uint8(0))
+	f.Add(uint64(0), uint64(0), uint8(0))
+	base := pinnedFrame(f, pinnedFTLRMinimum)
+	f.Fuzz(func(t *testing.T, priorRank, inputRank uint64, choice uint8) {
+		var before Cursor
+		modelBefore := frameCursorModel{}
+		if priorRank != 0 {
+			prior := ftlrAtSequence(base, priorRank, choice&1)
+			var err error
+			before, err = RestoreValidatedFrame(prior)
+			if err != nil {
+				t.Fatalf("restore nonzero prior rank: %v", err)
+			}
+			modelBefore = frameCursorModel{sequence: priorRank, frame: prior, hasLast: true}
+		}
+		bank := choice & 1
+		incoming := ftlrAtSequence(base, inputRank, bank)
+		wantCursor, wantOutcome, wantErr := modelFrameAdmit(modelBefore, inputRank, incoming)
+		gotCursor, gotOutcome, gotErr := AdmitValidatedFrame(before, incoming)
+		if gotCursor != cursorFromFrameModel(wantCursor) || gotOutcome != wantOutcome || gotErr != wantErr {
+			t.Fatalf("prior=%d incoming=%d bank=%d got=%#v,%#v,%v model=%#v,%#v,%v", priorRank, inputRank, bank, gotCursor, gotOutcome, gotErr, wantCursor, wantOutcome, wantErr)
+		}
+	})
+}
+
+type frameCursorModel struct {
+	sequence uint64
+	frame    [canonicalFrameSize]byte
+	hasLast  bool
+}
+
+func modelFrameAdmit(before frameCursorModel, sequence uint64, frame [canonicalFrameSize]byte) (frameCursorModel, Outcome, error) {
+	if sequence == 0 {
+		return before, Outcome{}, ErrShape
+	}
+	if !before.hasLast {
+		if sequence != 1 {
+			return before, Outcome{}, ErrGap
+		}
+		return frameCursorModel{sequence: sequence, frame: frame, hasLast: true}, Outcome{Kind: Accepted}, nil
+	}
+	switch {
+	case sequence == before.sequence:
+		if frame == before.frame {
+			return before, Outcome{Kind: Duplicate}, nil
+		}
+		return before, Outcome{}, ErrConflict
+	case sequence < before.sequence:
+		return before, Outcome{}, ErrOlder
+	case before.sequence < ^uint64(0) && sequence-before.sequence == 1:
+		return frameCursorModel{sequence: sequence, frame: frame, hasLast: true}, Outcome{Kind: Accepted}, nil
+	default:
+		return before, Outcome{}, ErrGap
+	}
+}
+
+func cursorFromFrameModel(model frameCursorModel) Cursor {
+	return Cursor{sequence: model.sequence, frame: model.frame, hasLast: model.hasLast}
+}
+
+func pinnedFrame(t testing.TB, encoded string) [canonicalFrameSize]byte {
+	t.Helper()
+	decoded, err := hex.DecodeString(encoded)
+	if err != nil || len(decoded) != canonicalFrameSize {
+		t.Fatalf("invalid pinned frame width=%d err=%v", len(decoded), err)
+	}
+	var frame [canonicalFrameSize]byte
+	copy(frame[:], decoded)
+	return frame
+}
+
+func ftlrAtSequence(base [canonicalFrameSize]byte, sequence uint64, bank uint8) [canonicalFrameSize]byte {
+	frame := base
+	frame[5] = bank
+	binary.LittleEndian.PutUint64(frame[8:16], sequence)
+	binary.LittleEndian.PutUint32(frame[48:52], bitwiseFrameCRC(frame[:48]))
+	return frame
+}
+
+// bitwiseFrameCRC independently reseals test FTLR frames after changing their
+// bank or rank. It uses the reflected Castagnoli polynomial directly.
+func bitwiseFrameCRC(data []byte) uint32 {
+	crc := ^uint32(0)
+	for _, value := range data {
+		crc ^= uint32(value)
+		for bit := 0; bit < 8; bit++ {
+			if crc&1 != 0 {
+				crc = (crc >> 1) ^ 0x82f63b78
+			} else {
+				crc >>= 1
+			}
+		}
+	}
+	return ^crc
 }

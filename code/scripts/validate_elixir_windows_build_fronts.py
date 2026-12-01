@@ -292,7 +292,7 @@ def _workflow_report(root: Path, contract: dict[str, Any]) -> dict[str, Any]:
     runner = workflow["pr_windows_runner"]
     matrix_entry = (
         f'{{"os": "{runner}", "label": "{runner}", '
-        '"sharded": False, "shard_index": -1}'
+        '"sharded": False, "pr_shard": False, "shard_index": -1}'
     )
     if matrix_entry not in text:
         raise AuditError("pull-request Windows runner differs from the contract")

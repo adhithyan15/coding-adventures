@@ -8,7 +8,7 @@ mod common;
 
 use common::Sandbox;
 
-use coding_adventures_ca_assurance_report::evidence::{label_rank, MEMORY_SAFETY_CWES};
+use coding_adventures_ca_assurance_report::evidence::{label_rank, MAX_COUNT, MEMORY_SAFETY_CWES};
 use coding_adventures_ca_assurance_report::{
     derive_claims, generate_ct_compare_report, verify_evidence, AssuranceReport, Evidence,
     EvidenceCheckError as E, WeaknessRegistry, WeaknessStatus,
@@ -688,6 +688,70 @@ fn n3_hostile_counts_fail_closed() {
     }
     let e = derive_claims(&ev).unwrap_err();
     assert!(e.to_string().contains("overflow"), "{e}");
+}
+
+#[test]
+fn derived_suite_totals_are_capped_at_the_exact_json_integer_limit() {
+    for kind in ["property", "exhaustive", "fuzz"] {
+        for exceed_limit in [false, true] {
+            let sb = Sandbox::new("exact-count-total");
+            let mut ev = Evidence::load(&sb.pkg).unwrap();
+            let mut duplicate = ev
+                .tests
+                .iter()
+                .find(|entry| entry.kind == kind && entry.op == "select_bytes")
+                .unwrap_or_else(|| panic!("missing {kind} select_bytes row"))
+                .clone();
+            duplicate.id = format!("warrant/test/select-bytes-{kind}-boundary-duplicate");
+
+            let mut original = false;
+            for entry in ev
+                .tests
+                .iter_mut()
+                .filter(|entry| entry.kind == kind && entry.op == "select_bytes")
+            {
+                match kind {
+                    "property" | "exhaustive" => entry.cases = 0,
+                    "fuzz" => entry.iterations = 0,
+                    _ => unreachable!(),
+                }
+                if !original {
+                    match kind {
+                        "property" | "exhaustive" => {
+                            entry.cases = if exceed_limit {
+                                MAX_COUNT
+                            } else {
+                                MAX_COUNT - 1
+                            };
+                        }
+                        "fuzz" => {
+                            entry.iterations = if exceed_limit {
+                                MAX_COUNT
+                            } else {
+                                MAX_COUNT - 1
+                            };
+                        }
+                        _ => unreachable!(),
+                    }
+                    original = true;
+                }
+            }
+            match kind {
+                "property" | "exhaustive" => duplicate.cases = 1,
+                "fuzz" => duplicate.iterations = 1,
+                _ => unreachable!(),
+            }
+            ev.tests.push(duplicate);
+
+            let derived = derive_claims(&ev);
+            if exceed_limit {
+                let error = derived.expect_err("MAX_COUNT + 1 must be refused");
+                assert!(error.to_string().contains("exact count limit"), "{error}");
+            } else {
+                assert!(derived.is_ok(), "MAX_COUNT must remain representable");
+            }
+        }
+    }
 }
 
 // ---- B4: proof certificates bound to obligations ----------------------------------
