@@ -115,6 +115,7 @@ describe("package data", () => {
     expect(bad(d => { d.packages[1].lanes[0].floor.F4 = [3, 0]; })).toThrow(/bad F4 cell/);
     expect(bad(d => { d.packages[1].lanes[0].floor.F4 = [0, 99]; })).toThrow(/bad F4 cell/);
     expect(() => parsePackages(null)).toThrow(/schemaVersion/);
+    expect(bad(d => { d.directories = 7; })).toThrow(/7 package directories but 6 lane rows/);
   });
 
   it("loads the file from the data directory", () => {
@@ -186,15 +187,15 @@ describe("package pages", () => {
 
   it("states what the repository computes: check states, the rung, and what is pending", () => {
     const out = page(ALPHA);
-    expect(out).toContain('<td class="st-met">met</td>');
-    expect(out).toContain('<td class="st-no">not met</td>');
-    expect(out).toContain('<td class="st-nc">not yet</td>');
+    expect(out).toContain('<td class="ok">met</td>');
+    expect(out).toContain('<td class="no">not met</td>');
+    expect(out).toContain('<td class="nc">not yet</td>');
     expect(out).toContain("bounded(8)");
     expect(out).toContain("report-only");
     expect(out).toContain("A checked certificate for every input up to size 8");
     expect(out).toContain("(a lane: every claim of the parent report is at most tested)");
     expect(out).toContain("no rung. the report lists this lane as");
-    expect(out).toContain("F1 (tests pass), F2 (coverage at the repository bar), F3 (lint), F11 (version), F12 (supply chain) are not computed yet in any lane");
+    expect(out).toContain("F1 to F3, F11 and F12 are not computed yet in any lane");
     expect(out).toContain("no swift implementation; no kotlin implementation");
     expect(out).toContain("and 2 more rows in the backlog files");
     expect(out).toContain('href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/VER-BACKLOG.md#L12"');
@@ -207,7 +208,8 @@ describe("package pages", () => {
     expect(out).toContain("<strong>Not published yet.</strong>");
     expect(out).not.toContain("pip install coding-adventures-alpha");
     expect(out).toContain("Use from source");
-    expect(out).toContain("<code>code/packages/rust/alpha</code>");
+    expect(out).toContain("<code>rust/alpha</code>");
+    expect(out).toContain("paths under code/packages/");
     expect(out).toContain("a dependency cycle was cut");
     expect(page(BETA)).toContain("self-contained");
     expect(out).toContain("in-repo but no directory in this lane: ghost");
@@ -256,9 +258,9 @@ describe("package pages", () => {
     const out = page(BETA);
     expect(out).toContain("Not documented yet. The README has no opening paragraph.");
     expect(out).toContain("<li>A first paragraph in the README</li>");
-    expect(out).toContain("The README has no <code>## Install</code> section: not documented yet.");
-    expect(out).toContain("The README has no <code>## Usage</code> section: not documented yet.");
-    expect(out).toContain("The README has no <code>## Limitations</code> section: not documented yet.");
+    expect(out).toContain("No <code>## Install</code> section in the README: not documented yet.");
+    expect(out).toContain("No <code>## Usage</code> section in the README: not documented yet.");
+    expect(out).toContain("No <code>## Limitations</code> section in the README: not documented yet.");
     expect(out).toContain("Floor checks not met");
   });
 
@@ -277,18 +279,39 @@ describe("package pages", () => {
     expect(html).not.toContain("Shortened");
   });
 
+  it("never emits the literal Forme asset placeholder that a README may quote", () => {
+    const quoting = { ...ALPHA, usage: { md: "Write `forme-asset:abc` in the source.\n\n```\nforme-asset:x\n```", truncated: false } };
+    const out = renderPackagePage(quoting, idx, css, bySlug).html;
+    expect(out).not.toContain("forme-asset:");
+    expect(out).toContain("forme-asset&#58;abc");
+  });
+
+  it("shares one floor-check row between lanes with the same results", () => {
+    const twin = { ...ALPHA, lanes: [ALPHA.lanes[0]!, { ...ALPHA.lanes[0]!, lane: "dart" }, { ...ALPHA.lanes[1]!, lane: "swift" }] };
+    const out = renderPackagePage(twin, idx, css, bySlug).html;
+    expect(out).toContain('<tr><th scope="row">python, dart</th>');
+    expect(out).toContain('<tr><th scope="row">swift</th>');
+  });
+
+  it("shares one use-from-source row between lanes with the same dependencies and shape", () => {
+    const twin = { ...ALPHA, lanes: [ALPHA.lanes[0]!, { ...ALPHA.lanes[0]!, lane: "dart" }, { ...ALPHA.lanes[0]!, lane: "swift" }] };
+    const out = renderPackagePage(twin, idx, css, bySlug).html;
+    expect(out).toContain("<code>python/alpha</code>, <code>dart/alpha</code>, <code>swift/alpha</code>");
+    expect(out.match(/<th scope="row"><code>/g)).toHaveLength(1);
+  });
+
   it("lists lanes, docs, specs, built from, used by and products", () => {
     const withBeta = indexPackages(DATA, MODELS, null);
     const out = renderPackagePage(ALPHA, withBeta, css, bySlug).html;
-    expect(out).toContain("4 lane directories: python, rust, ruby (alpha_x), go");
+    expect(out).toContain("4 lane directories");
     expect(out).toContain('<a href="/coding-adventures/products/packages/beta/">beta</a>');
     expect(out).toContain('href="/coding-adventures/products/tool/">The tool</a>');
     expect(out).toContain("The guide");
     expect(out).toContain("<code>10-alpha.md</code>");
-    expect(out).toContain("No in-repo package.");
-    expect(renderPackagePage(GAMMA, withBeta, css, bySlug).html).toContain("No product page names this package yet.");
-    expect(out).toContain("0.1.0");
-    expect(out).toContain("not read");
+    expect(out).toContain("<strong>Used by:</strong> no in-repo package.");
+    expect(renderPackagePage(GAMMA, withBeta, css, bySlug).html).toContain("<strong>Products:</strong> no product page names this package yet.");
+    // python and go share no row (their F5 and F9 differ); python, ruby-less lanes with equal results do.
+    expect(out.match(/<tr><th scope="row">/g)!.length).toBeLessThan(ALPHA.lanes.length + 5);
   });
 
   it("is deterministic and carries a canonical URL, a title and the as-of commit", () => {

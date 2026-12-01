@@ -447,6 +447,34 @@ class ReadmeText(Fixture):
         self.assertEqual(self.by_slug["beta-thing"]["readmeSections"]["python/Beta_Thing"], ["install"])
 
 
+class Privacy(Fixture):
+    def test_scrub_removes_emails_and_home_prefixes_and_counts_them(self) -> None:
+        before = pp.REDACTIONS[0]
+        text = pp.scrub("mail a.b+c@example.co.uk, cd ~/src, open /home/x and C:\\Users\\me and /Users/q")
+        self.assertEqual(text, "mail [email removed], cd [home]/src, open [home]/x and [home]/me and [home]/q")
+        self.assertEqual(pp.REDACTIONS[0] - before, 5)
+
+    def test_no_published_string_carries_an_email_or_home_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            run(repo, "init", "-q", "-b", "main")
+            files = dict(fixture_files())
+            files["code/packages/rust/leaky/Cargo.toml"] = '[package]\nname = "leaky"\n'
+            files["code/packages/rust/leaky/README.md"] = "# leaky\n\nWrite to me@example.com from ~/src please.\n\n## Usage\n\n```\ncat /home/me/file\n```\n"
+            files["code/packages/rust/leaky/docs/a.md"] = "# Mail me@example.com\n\nUnder ~/src.\n"
+            files["code/specs/VER-BACKLOG.md"] = BACKLOG + "| VP-9 | open | `leaky` row for me@example.com |\n"
+            commit_all(repo, files)
+            text = pp.generate(repo, "HEAD")
+        data = json.loads(text)
+        leaky = next(p for p in data["packages"] if p["slug"] == "leaky")
+        self.assertEqual(leaky["what"], "Write to [email removed] from [home]/src please.")
+        self.assertIn("cat [home]/me/file", leaky["usage"]["md"])
+        self.assertEqual(leaky["docs"][0]["title"], "Mail [email removed]")
+        self.assertIn("[email removed]", leaky["backlog"][0]["text"])
+        self.assertNotIn("me@example.com", text)
+        self.assertEqual(data["redactions"], 6)
+
+
 class Floor(Fixture):
     def test_tests_present_by_path_and_inline_rust(self) -> None:
         self.assertEqual(self.cell("alpha", "rust", "tests")[0], "met")

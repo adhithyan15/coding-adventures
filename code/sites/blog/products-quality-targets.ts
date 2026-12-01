@@ -97,6 +97,30 @@ export const productsTargets: readonly QualityTarget[] = [
       maximumScripts: 0,
     },
   },
+  // The package pages (PF-020b): the index, a package with an assurance report (a
+  // rung, 18 lanes, a security review), a wide package without one (15 lanes and
+  // the "not on the ladder yet" text) and a small one.  The page weight budget is a
+  // median of 30 KB; the largest of these is the report-carrying page.
+  ...[
+    { id: "products-packages-index", path: "products/packages", total: 40 * 1024, selectors: ["main#main section#ledger table", "nav.toc[aria-label] a", "main#main section#lines ul.plain"], text: 3_000 },
+    { id: "products-package-ct-compare", path: "products/packages/ct-compare", total: 64 * 1024, selectors: ["main#main section[aria-labelledby=lanes] table", "main#main section[aria-labelledby=ladder] ul", "main#main section[aria-labelledby=pending] ul"], text: 3_000 },
+    { id: "products-package-cli-builder", path: "products/packages/cli-builder", total: 48 * 1024, selectors: ["main#main section[aria-labelledby=use] table", "main#main section[aria-labelledby=lanes] table", "main#main section[aria-labelledby=pending] ul"], text: 3_000 },
+    { id: "products-package-logic-gates", path: "products/packages/logic-gates", total: 48 * 1024, selectors: ["main#main section[aria-labelledby=use] table", "main#main section[aria-labelledby=lanes] table"], text: 2_000 },
+  ].map((page): QualityTarget => ({
+    id: page.id,
+    route: `${PRODUCTS_ROUTE_PREFIX}${page.path.slice("products/".length)}/`,
+    document: `${PRODUCTS_DIST_DIR}/${page.path}/index.html`,
+    performanceMinimum: 0.97,
+    accessibilityMinimum: 1,
+    resources: { total: page.total, script: 0 },
+    fallback: {
+      requiredSelectors: ["header.site-header nav[aria-label]", "main#main", "footer.site-footer a[href]", ...page.selectors],
+      minimumTextCharacters: page.text,
+      minimumLinks: 8,
+      minimumListItems: 4,
+      maximumScripts: 0,
+    },
+  })),
   ...[
     // Two documentation pages (PF-021): CLI Builder's spec format reference
     // (Markdown sections of a spec, a table and code) and Forme's stage, DAG and

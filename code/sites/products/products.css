@@ -176,7 +176,7 @@ thead th { background: var(--card); }
 .specs a { margin-right: 0.5rem; }
 /* Package pages (PF-020b): check states, short link lists and the letter lists.
  * State is always spelled out in the cell; the colour only reinforces it. */
-.st-met { color: var(--live); font-weight: 700; } .st-no { color: var(--accent); font-weight: 700; } .st-nc { color: var(--muted); }
+td.ok { color: var(--live); font-weight: 700; } td.no { color: var(--accent); font-weight: 700; } td.nc { color: var(--muted); }
 .pkgs { list-style: none; display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; padding: 0; margin: 0.5rem 0; }
 .pkgs li { max-width: none; }
 .names-list { list-style: none; padding: 0; columns: 16rem; column-gap: 1.5rem; }

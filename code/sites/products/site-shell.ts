@@ -104,7 +104,12 @@ export function minifyCss(css: string): string {
     .trim();
 }
 
-export function document(page: { title: string; description: string; canonical: string; css: string; body: string }): string {
+/**
+ * `social: false` leaves out the Open Graph tags.  The 2,000 generated package pages use it:
+ * the tags repeat the title, description and URL (about 450 bytes a page), and Forme's
+ * emitter caps a site's page content at 32 MiB.
+ */
+export function document(page: { title: string; description: string; canonical: string; css: string; body: string; social?: boolean }): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -113,11 +118,11 @@ export function document(page: { title: string; description: string; canonical: 
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="${attr(page.description)}">
   <link rel="canonical" href="${attr(page.canonical)}">
-  <meta property="og:type" content="website">
+${page.social === false ? "" : `  <meta property="og:type" content="website">
   <meta property="og:title" content="${attr(page.title)}">
   <meta property="og:description" content="${attr(page.description)}">
   <meta property="og:url" content="${attr(page.canonical)}">
-  <meta name="generator" content="Forme">
+`}  <meta name="generator" content="Forme">
   <title>${html(page.title)}</title>
   <style>
 ${minifyCss(sliceCss(page.css.replace(/\/\*[\s\S]*?\*\//g, ""), usedClasses(page.body)))}

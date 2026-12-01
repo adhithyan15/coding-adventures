@@ -25,15 +25,15 @@ export const NOT_YET = 2;
 export type CheckState = typeof MET | typeof NOT_MET | typeof NOT_YET;
 
 /** The checks computed from files, in table order, with their VER31 section 5 names. */
-export const STATIC_CHECKS: readonly { readonly id: string; readonly name: string }[] = [
-  { id: "tests", name: "Tests present" },
-  { id: "F4", name: "A recorded security review that still matches the code" },
-  { id: "F5", name: "Fuzz and property evidence" },
-  { id: "F6", name: "Recorded benchmarks" },
-  { id: "F7", name: "README and CHANGELOG" },
-  { id: "F8", name: "Zero third-party runtime dependencies" },
-  { id: "F9", name: "Licence: manifest says MIT and the package has a LICENSE file" },
-  { id: "F10", name: "Assurance report, checked and fresh" },
+export const STATIC_CHECKS: readonly { readonly id: string; readonly name: string; readonly short: string }[] = [
+  { id: "tests", name: "Tests present", short: "Tests" },
+  { id: "F4", name: "A recorded security review that still matches the code", short: "F4 review" },
+  { id: "F5", name: "Fuzz and property evidence", short: "F5 fuzz" },
+  { id: "F6", name: "Recorded benchmarks", short: "F6 bench" },
+  { id: "F7", name: "README and CHANGELOG", short: "F7 docs" },
+  { id: "F8", name: "Zero third-party runtime dependencies", short: "F8 deps" },
+  { id: "F9", name: "Licence: manifest says MIT and the package has a LICENSE file", short: "F9 licence" },
+  { id: "F10", name: "Assurance report, checked and fresh", short: "F10 report" },
 ];
 /** The checks no job records yet; every lane shows them as not computed yet. */
 export const PENDING_CHECKS: readonly { readonly id: string; readonly name: string }[] = [
@@ -158,6 +158,9 @@ export function parsePackages(raw: unknown): PackagesData {
       }
     }
   }
+  // Every package directory maps to exactly one page (PF-020b "done when").
+  const mapped = data.packages.reduce((total, pkg) => total + pkg.lanes.length, 0);
+  if (data.directories !== mapped) fail(`${data.directories} package directories but ${mapped} lane rows on pages`);
   return data;
 }
 

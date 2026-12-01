@@ -211,6 +211,22 @@ class Repo:
 # README text
 # ---------------------------------------------------------------------------
 
+#: What the products site's claims lint refuses in published text (claims.ts: EMAIL and HOME_PATH).
+#: README text is copied verbatim into public pages, so the generator removes these rather than
+#: letting the site's build fail on an example address; the count is recorded in the data.
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+HOME_PATH = re.compile(r"/Users/|/home/|[A-Za-z]:\\Users\\|~/")
+REDACTIONS = [0]
+
+
+def scrub(text: str) -> str:
+    """Replace e-mail addresses and home-directory prefixes with fixed placeholders."""
+    text, emails = EMAIL.subn("[email removed]", text)
+    text, homes = HOME_PATH.subn("[home]/", text)
+    REDACTIONS[0] += emails + homes
+    return text
+
+
 FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 INSTALL_TITLES = {"install", "installation"}
@@ -314,7 +330,7 @@ def cap_section(lines: list[str]) -> tuple[str, bool]:
 
 def read_readme(text: str) -> dict[str, object]:
     """The page-relevant parts of one README: ``what`` and the three sections."""
-    preamble, sections = split_sections(text)
+    preamble, sections = split_sections(scrub(text))
     what_lines = sections.get("what it is")
     what = first_paragraph(what_lines) if what_lines is not None else ""
     if not what:
@@ -333,7 +349,7 @@ def read_readme(text: str) -> dict[str, object]:
 def doc_summary(text: str, path: str) -> dict[str, str]:
     """Title (first level-1 heading, else the file name) and a one-paragraph summary of a ``docs/*.md``."""
     title = ""
-    lines = text.splitlines()
+    lines = scrub(text).splitlines()
     for line in lines:
         match = HEADING.match(line)
         if match is not None and len(match.group(1)) == 1:
@@ -998,8 +1014,8 @@ def parse_backlog_rows(text: str, path: str) -> list[dict[str, str]]:
         if re.search(r"\b(done|merged|closed|complete|completed|fixed)\b", head):
             continue
         body = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", " | ".join(cells))
-        rows.append({"id": re.sub(r"[`*]", "", cells[0])[:40], "file": path, "line": str(number),
-                     "text": cap(re.sub(r"[`*]", "", body), MAX_BACKLOG_TEXT), "raw": line})
+        rows.append({"id": scrub(re.sub(r"[`*]", "", cells[0])[:40]), "file": path, "line": str(number),
+                     "text": scrub(cap(re.sub(r"[`*]", "", body), MAX_BACKLOG_TEXT)), "raw": line})
     return rows
 
 
@@ -1022,6 +1038,7 @@ def spec_stem(name: str) -> str:
 
 
 def build(repo: Repo) -> dict[str, object]:
+    REDACTIONS[0] = 0
     repo.load(PACKAGES_DIR, SPECS_DIR, "code/scripts/release_gate.py", "code/assumptions")
     dirs = package_dirs(repo)
     ladder = Ladder(repo)
@@ -1141,6 +1158,7 @@ def build(repo: Repo) -> dict[str, object]:
         "floorNotComputed": list(FLOOR_NOT_COMPUTED),
         "rootLicence": any(re.fullmatch(r"(LICENSE|LICENCE|COPYING)(\.[A-Za-z]+)?", n) for n in root),
         "directories": len(dirs),
+        "redactions": REDACTIONS[0],
         "packages": packages,
     }
 

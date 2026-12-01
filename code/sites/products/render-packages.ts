@@ -48,6 +48,15 @@ export interface PackagePage {
 export const packageHref = (slug: string): string => `${BASE}/${PACKAGES_ROUTE}/${slug}/`;
 const letterHref = (letter: string): string => `${BASE}/${LETTERS_ROUTE}/${letter}/`;
 
+/**
+ * Forme's emitter refuses any page containing the literal text `forme-asset:` (its
+ * placeholder for an asset reference), and the README of a Forme package quotes it.
+ * The colon becomes a character reference, which renders the same.
+ */
+export function neutralise(page: string): string {
+  return page.replaceAll("forme-asset:", "forme-asset&#58;");
+}
+
 /** Which letter page lists a package: its first character, or `0-9`. */
 export function letterOf(slug: string): string {
   return /^[a-z]/.test(slug) ? slug[0]! : "0-9";
@@ -66,7 +75,7 @@ export function packageRoutes(index: PackagesIndex): string[] {
 const n = (value: number): string => value.toLocaleString("en-US");
 const plural = (count: number, one: string, many = `${one}s`): string => `${n(count)} ${count === 1 ? one : many}`;
 const STATE_TEXT = ["met", "not met", "not yet"] as const;
-const STATE_CLASS = ["st-met", "st-no", "st-nc"] as const;
+const STATE_CLASS = ["ok", "no", "nc"] as const;
 
 // ─── Markdown from a package's README ───────────────────────────────────
 
@@ -110,6 +119,7 @@ export function registryCommand(lane: Lane): string | null {
   }
 }
 
+/** Links to package pages that exist; the site's link checker refuses relative links, so these are root-relative. */
 function depLinks(slugs: readonly string[], index: PackagesIndex, limit: number): string {
   if (slugs.length === 0) return "";
   const shown = slugs.slice(0, limit).map(slug => index.bySlug.has(slug) ? `<a href="${packageHref(slug)}">${html(slug)}</a>` : html(slug));
@@ -130,50 +140,57 @@ function shape(lane: Lane, index: PackagesIndex): string {
 function installSection(pkg: PackageEntry, index: PackagesIndex): string {
   const published = pkg.lanes.filter(lane => lane.registry !== undefined);
   const registry = published.length === 0
-    ? `<p><strong>Not published yet.</strong> No lane of this package is recorded as published to a registry, so the page shows no registry command. A command appears here only when a CI job records that the version is on the registry.</p>`
+    ? `<p><strong>Not published yet.</strong> No lane is recorded as published to a registry, so there is no registry command.</p>`
     : `<ul>${published.map(lane => {
       const command = registryCommand(lane);
       const link = `<a href="${attr(lane.registry!.url)}">${html(lane.lane)} registry page</a>`;
       const provenance = lane.registry!.provenance === undefined ? "" : ` <a href="${attr(lane.registry!.provenance)}">provenance</a>`;
       return `<li>${link}${provenance}${command === null ? "" : `<pre tabindex="0"><code>${html(command)}</code></pre>`}</li>`;
     }).join("")}</ul>`;
-  const blockers = `<p class="muted">Publishing is blocked until the floor checks below are met; F9 needs a licence the repository has not chosen.</p>`;
-  const rows = pkg.lanes.map(lane => {
+  const blockers = published.length === 0 ? `<p class="muted">Publishing waits on the floor checks below.</p>` : "";
+  // Lanes with the same dependency order and shape share one row, so a package with fifteen
+  // identical lanes does not repeat the same list fifteen times.
+  const groups = new Map<string, { paths: string[]; order: string; shape: string }>();
+  for (const lane of pkg.lanes) {
     const deps = lane.fromSource ?? [];
-    const source = `<code>code/packages/${html(lane.lane)}/${html(lane.dir)}</code>`;
     const order = deps.length === 0
       ? "none"
       : `${depLinks(deps.map(dep => dep.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")), index, 12)}${lane.cycle === true ? " (a dependency cycle was cut)" : ""}`;
-    return `<tr><th scope="row">${html(laneLabel(lane, pkg.slug))}</th><td>${source}</td><td>${order}</td><td>${shape(lane, index)}</td></tr>`;
-  }).join("");
-  const table = `<div class="table-wrap" role="region" aria-label="Use from source, per lane" tabindex="0"><table><caption>Use from source: the in-repo path and its local dependencies, leaf to root, read from each lane's manifest.</caption>
-      <thead><tr><th scope="col">Lane</th><th scope="col">Path</th><th scope="col">Local dependencies, leaf to root</th><th scope="col">Dependency shape</th></tr></thead>
+    const shapeHtml = shape(lane, index);
+    const key = `${order}\u0000${shapeHtml}`;
+    const group = groups.get(key) ?? { paths: [], order, shape: shapeHtml };
+    group.paths.push(`<code>${html(lane.lane)}/${html(lane.dir)}</code>`);
+    groups.set(key, group);
+  }
+  const rows = [...groups.values()].map(group => `<tr><th scope="row">${group.paths.join(", ")}</th><td>${group.order}</td><td>${group.shape}</td></tr>`).join("");
+  const table = `<div class="table-wrap" role="region" aria-label="Use from source, per lane" tabindex="0"><table><caption>Use from source: paths under code/packages/, local dependencies leaf to root</caption>
+      <thead><tr><th scope="col">Path</th><th scope="col">Local dependencies, leaf to root</th><th scope="col">Dependency shape</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
   const readmeInstall = pkg.install === undefined
-    ? `<p class="empty">The README has no <code>## Install</code> section: not documented yet.</p>`
+    ? `<p class="empty">No <code>## Install</code> section in the README: not documented yet.</p>`
     : `<h4>From the README</h4>${renderSection(pkg.install, readmePath(pkg)!)}`;
   return `<h3>Install</h3>${registry}${blockers}<h3>Use from source</h3>${table}${readmeInstall}`;
 }
 
 // ─── the lane and floor-check table ─────────────────────────────────────
 
-function floorTable(pkg: PackageEntry, index: PackagesIndex): string {
-  const head = STATIC_CHECKS.map(check => `<th scope="col"><abbr title="${attr(check.name)}">${html(check.id)}</abbr></th>`).join("");
-  const rows = pkg.lanes.map(lane => {
-    const cells = STATIC_CHECKS.map(check => {
-      const cell = lane.floor[check.id];
-      const state = cell === undefined ? NOT_YET : cell[0];
-      return `<td class="${STATE_CLASS[state]}">${STATE_TEXT[state]}</td>`;
-    }).join("");
-    return `<tr><th scope="row">${html(laneLabel(lane, pkg.slug))}</th><td>${html(lane.version ?? "not read")}</td>${cells}</tr>`;
-  }).join("");
-  const legend = STATIC_CHECKS.map(check => `<li><strong>${html(check.id === "tests" ? "tests" : check.id)}</strong> ${html(check.name)}</li>`).join("");
-  const pending = PENDING_CHECKS.map(check => `${check.id} (${check.name.toLowerCase()})`).join(", ");
-  return `<p>Each cell is <strong>met</strong>, <strong>not met</strong> or <strong>not yet</strong> (not computed yet), computed from the files in that lane's directory. ${html(pending)} are not computed yet in any lane: no CI job records them.</p>
+function floorTable(pkg: PackageEntry): string {
+  const head = STATIC_CHECKS.map(check => `<th scope="col">${html(check.short)}</th>`).join("");
+  // Lanes with the same result on every check share one row (a package with fifteen similar
+  // lanes would otherwise print fifteen identical rows).
+  const groups = new Map<string, { lanes: string[]; cells: string }>();
+  for (const lane of pkg.lanes) {
+    const states = STATIC_CHECKS.map(check => lane.floor[check.id]?.[0] ?? NOT_YET);
+    const key = states.join("");
+    const group = groups.get(key) ?? { lanes: [], cells: states.map(state => `<td class="${STATE_CLASS[state]}">${STATE_TEXT[state]}</td>`).join("") };
+    group.lanes.push(laneLabel(lane, pkg.slug));
+    groups.set(key, group);
+  }
+  const rows = [...groups.values()].map(group => `<tr><th scope="row">${html(group.lanes.join(", "))}</th>${group.cells}</tr>`).join("");
+  return `<p>Each cell is <strong>met</strong>, <strong>not met</strong> or <strong>not yet</strong> (not computed yet), computed from that lane's files; lanes with the same results share a row. The checks are explained on the <a href="${BASE}/${PACKAGES_ROUTE}/#ledger">packages page</a>. F1 to F3, F11 and F12 are not computed yet in any lane: no CI job records them.</p>
     <div class="table-wrap" role="region" aria-label="Floor checks per lane" tabindex="0"><table><caption>VER31 floor checks per lane</caption>
-      <thead><tr><th scope="col">Lane</th><th scope="col">Version</th>${head}</tr></thead>
-      <tbody>${rows}</tbody></table></div>
-    <details class="data"><summary>What each column checks</summary><ul>${legend}</ul></details>`;
+      <thead><tr><th scope="col">Lanes</th>${head}</tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
 }
 
 // ─── the claim ladder ───────────────────────────────────────────────────
@@ -193,7 +210,7 @@ function rungMeaning(tier: string): string {
 function ladderSection(pkg: PackageEntry): string {
   const rows = pkg.lanes.filter(lane => lane.rung !== undefined);
   if (rows.length === 0) {
-    return `<p><strong>Not on the ladder yet.</strong> No lane of this package has an <code>assurance_report.json</code>, so the repository computes no rung for it and this page implies none.</p>`;
+    return `<p><strong>Not on the ladder yet.</strong> No lane has an <code>assurance_report.json</code>, so no rung is computed or implied.</p>`;
   }
   const own = packageRung(pkg);
   const items = rows.map(lane => {
@@ -222,7 +239,7 @@ function pendingSection(pkg: PackageEntry, index: PackagesIndex): string {
   parts.push(unmet.length === 0
     ? `<p>No floor check is <strong>not met</strong> in any lane (some may be not computed yet).</p>`
     : `<h3>Floor checks not met</h3><ul>${unmet.map(item =>
-      `<li><strong>${html(item.check)}</strong> ${html(names.get(item.check) ?? "")}: ${html(item.detail)}. <span class="muted">${html(item.lanes.join(", "))}</span></li>`).join("")}</ul>`);
+      `<li><strong>${html(item.check)}</strong> ${html(names.get(item.check) ?? "")}: ${html(item.detail)}. <span class="muted">${item.lanes.length === pkg.lanes.length && pkg.lanes.length > 2 ? `all ${pkg.lanes.length} lanes` : html(item.lanes.join(", "))}</span></li>`).join("")}</ul>`);
   const docs = missingSections(pkg);
   const sectionNames: Record<string, string> = { install: "Install", usage: "Usage", limitations: "Limitations" };
   if (docs.length > 0 || pkg.what === "") {
@@ -243,17 +260,17 @@ function pendingSection(pkg: PackageEntry, index: PackagesIndex): string {
 
 function productLinks(slug: string, index: PackagesIndex, models: ReadonlyMap<string, ProductModel>): string {
   const products = index.products.get(slug) ?? [];
-  if (products.length === 0) return `<p class="empty">No product page names this package yet.</p>`;
-  return `<ul class="plain">${products.map(product => `<li><a href="${BASE}/products/${attr(product)}/">${html(models.get(product)?.name ?? product)}</a></li>`).join("")}</ul>`;
+  if (products.length === 0) return `<p><strong>Products:</strong> no product page names this package yet.</p>`;
+  return `<p><strong>Products:</strong></p><ul class="pkgs">${products.map(product => `<li><a href="${BASE}/products/${attr(product)}/">${html(models.get(product)?.name ?? product)}</a></li>`).join("")}</ul>`;
 }
 
 function section(id: string, title: string, body: string): string {
-  return `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${html(title)}</h2>${body}</section>`;
+  return `<section aria-labelledby="${id}"><h2 id="${id}">${html(title)}</h2>${body}</section>`;
 }
 
-function legoLinks(slugs: readonly string[], index: PackagesIndex, empty: string): string {
-  if (slugs.length === 0) return `<p class="empty">${html(empty)}</p>`;
-  return `<ul class="pkgs">${slugs.map(slug => `<li><a href="${packageHref(slug)}">${html(slug)}</a></li>`).join("")}</ul>`;
+function legoLinks(label: string, slugs: readonly string[]): string {
+  if (slugs.length === 0) return `<p><strong>${label}:</strong> no in-repo package.</p>`;
+  return `<p><strong>${label}:</strong></p><ul class="pkgs">${slugs.map(slug => `<li><a href="${packageHref(slug)}">${html(slug)}</a></li>`).join("")}</ul>`;
 }
 
 export function renderPackagePage(pkg: PackageEntry, index: PackagesIndex, css: string, models: ReadonlyMap<string, ProductModel>): PackagePage {
@@ -268,17 +285,17 @@ export function renderPackagePage(pkg: PackageEntry, index: PackagesIndex, css: 
   const whatFrom = readmePath(pkg);
   sections.push(section("what", "What it is", pkg.what === ""
     ? `<p class="empty">Not documented yet. The README has no opening paragraph.</p>`
-    : `<p>${html(pkg.what)}</p><p class="muted">From the <a href="${REPO_URL}/blob/main/${attr(whatFrom!)}">README of the ${html(pkg.whatFrom!.split("/")[0]!)} lane</a>, which stands for the package. ${plural(pkg.lanes.length, "lane directory", "lane directories")}: ${html(pkg.lanes.map(lane => laneLabel(lane, pkg.slug)).join(", "))}.</p>`));
+    : `<p>${html(pkg.what)}</p><p class="muted">From the <a href="${REPO_URL}/blob/main/${attr(whatFrom!)}">${html(pkg.whatFrom!.split("/")[0]!)} README</a>.</p>`));
   sections.push(section("use", "Use it", installSection(pkg, index)
     + `<h3>Usage</h3>${pkg.usage === undefined
-      ? `<p class="empty">The README has no <code>## Usage</code> section: not documented yet.</p>`
+      ? `<p class="empty">No <code>## Usage</code> section in the README: not documented yet.</p>`
       : renderSection(pkg.usage, whatFrom!)}`));
-  sections.push(section("lanes", "Lanes and floor checks", floorTable(pkg, index)));
+  sections.push(section("lanes", "Lanes and floor checks", floorTable(pkg)));
   sections.push(section("ladder", "Claim ladder", ladderSection(pkg)));
   sections.push(section("pending", "What is pending", pendingSection(pkg, index)));
   const docParts: string[] = [];
   docParts.push(`<h3>Limitations</h3>${pkg.limitations === undefined
-    ? `<p class="empty">The README has no <code>## Limitations</code> section: not documented yet.</p>`
+    ? `<p class="empty">No <code>## Limitations</code> section in the README: not documented yet.</p>`
     : renderSection(pkg.limitations, whatFrom!)}`);
   if (pkg.docs.length > 0) {
     docParts.push(`<h3>docs/</h3><ul class="plain">${pkg.docs.map(doc =>
@@ -288,10 +305,9 @@ export function renderPackagePage(pkg: PackageEntry, index: PackagesIndex, css: 
     docParts.push(`<h3>Specs</h3><ul class="plain">${pkg.specs.map(spec => `<li><a href="${REPO_URL}/blob/main/${attr(spec)}"><code>${html(spec.replace(/^code\/specs\//, ""))}</code></a></li>`).join("")}</ul>`);
   }
   sections.push(section("docs", "Limitations, docs and specs", docParts.join("")));
-  sections.push(section("lego", "Built from and used by", `<div class="two-col">
-    <div><h3>Built from</h3>${legoLinks(index.builtFrom.get(pkg.slug) ?? [], index, "No in-repo package.")}</div>
-    <div><h3>Used by</h3>${legoLinks(index.usedBy.get(pkg.slug) ?? [], index, "No in-repo package.")}</div></div>
-    <h3>Products</h3>${productLinks(pkg.slug, index, models)}`));
+  const builtFrom = index.builtFrom.get(pkg.slug) ?? [];
+  const usedBy = index.usedBy.get(pkg.slug) ?? [];
+  sections.push(section("lego", "Built from and used by", `${legoLinks("Built from", builtFrom)}${legoLinks("Used by", usedBy)}${productLinks(pkg.slug, index, models)}`));
 
   const body = `<main id="main">
     <article>
@@ -299,13 +315,13 @@ export function renderPackagePage(pkg: PackageEntry, index: PackagesIndex, css: 
     <h1>${html(pkg.slug)}</h1>
     <ul class="badges" aria-label="Rung and pending items">${rungBadge}<li class="badge evidence-badge">${plural(pkg.lanes.length, "lane directory", "lane directories")}</li><li class="badge evidence-badge">${plural(pending, "pending item")}</li></ul></header>
     ${sections.join("\n    ")}
-    <p class="asof">Generated from the repository at <code>${html(index.data.commit.slice(0, 11))}</code>, ${html(index.data.commitDate)}. Nothing on this page is written by hand; it changes when the package's README, manifests or evidence change.</p>
+    <p class="asof">Generated from the repository at <code>${html(index.data.commit.slice(0, 11))}</code>, ${html(index.data.commitDate)}; nothing here is written by hand.</p>
     </article>
   </main>`;
   const description = (pkg.what === "" ? `Package ${pkg.slug}: ${plural(pkg.lanes.length, "lane directory", "lane directories")} in the Coding Adventures repository.` : pkg.what).slice(0, 300);
   return {
     route: `/${PACKAGES_ROUTE}/${pkg.slug}/index.html`,
-    html: document({ title: `${pkg.slug} · Coding Adventures packages`, description, canonical: `${SITE_ORIGIN}${packageHref(pkg.slug)}`, css, body }),
+    html: neutralise(document({ title: `${pkg.slug} · Coding Adventures packages`, description, canonical: `${SITE_ORIGIN}${packageHref(pkg.slug)}`, css, body, social: false })),
     title: `${pkg.slug} package`,
     description,
     canonicalUrl: `${SITE_ORIGIN}${packageHref(pkg.slug)}`,
@@ -406,7 +422,7 @@ export function renderLetterPage(letter: string, index: PackagesIndex, models: R
   const description = `Packages starting with ${letter}: ${items.length} names, each with a generated page.`;
   return {
     route: `/${LETTERS_ROUTE}/${letter}/index.html`,
-    html: document({ title: `Packages: ${letter} · Coding Adventures products`, description, canonical: `${SITE_ORIGIN}${letterHref(letter)}`, css, body }),
+    html: document({ title: `Packages: ${letter} · Coding Adventures products`, description, canonical: `${SITE_ORIGIN}${letterHref(letter)}`, css, body, social: false }),
     title: `Packages: ${letter}`,
     description,
     canonicalUrl: `${SITE_ORIGIN}${letterHref(letter)}`,
