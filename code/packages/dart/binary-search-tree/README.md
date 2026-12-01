@@ -66,4 +66,4 @@ types, inconsistent comparators, unbounded histories, stack exhaustion, or
 concurrent mutation of objects referenced by keys. The comparator contract
 requires a stable total order and immutable ordering fields.
 
-Run `dart test` from this directory.
+Run `dart run test/binary_search_tree_test.dart` from this directory.
