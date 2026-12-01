@@ -248,7 +248,7 @@ below it is a sibling and not a tier. That argument is now the general rule.
 
 | Interface | M; ops | Tiers | Implementations | Profiles | Rung | X1 | X3 / risk |
 |---|---|---|---|---|---|---|---|
-| `pool` (ids: frames, blocks, ASIDs, slots) | free set of B ids; `init alloc free(id)` | safety (alloc returns a free id; no double alloc), policy (lowest first, deterministic for noninterference), canonical | `pool-bitmap`, `pool-freelist` (representation mode), `any` | G, V; F for buffers | L2, L8 | B = 8, 65,536 | R0 bitmap (the cheapest second interface); freelist R2 |
+| `pool` (ids: frames, blocks, ASIDs, slots) | free set of B ids; `init alloc free(id)` | safety (alloc returns a free id; no double alloc), policy (lowest first, deterministic for noninterference), canonical | `pool-bitmap`, `any`; `pool-freelist` (representation mode, [no row]) | G, V; F for buffers | L2, L8 | B = 8; any-tier free obligations: 64 × 262,144 cases (binder arithmetic; C01a measures) | R0 bitmap (the cheapest second interface); freelist R2, unscheduled |
 | `untyped` (watermark retype) | (watermark, size); `retype(n,size) reset` | safety (disjoint, in bounds) | `untyped-bump`, `any` | G | L12 | 3-bit | R0 |
 | `region` (variable-size) | disjoint intervals; `alloc(size,align) free(base)` | safety, policy (first-fit or buddy) | `region-buddy`, `region-firstfit`, `any` | G only | L8 | 8 granules, at most 2 live | R2 or R3; **not in the pool until redesigned** (rule 12); prefer fixed pools |
 | `prot` (PMP, MPU or static stage-2 plan) | static per-domain regions plus the loaded domain; `init(cfg) load(d)` returns a config image; `check(d,addr,len,access)` | safety (grants are a subset of d's regions, never the kernel or another domain; **image agreement**: the config image `load(d)` returns grants exactly what `check(d,..)` allows), policy (exact) | `prot-pmp-napot`, `prot-pmp-tor`, later `prot-stage2-static`, `prot-none`, `any` | H S F; V via stage-2 | L12 | R = 2, 8 granules, config quantified, 262,144 (65 percent of budget) | REF over a **shared** PMP-match model, 2S; R1. The match model must be the same Warrant text the emulator's PMP claims use (VOS-021), and it is **differentially tested against `riscv-simulator`'s independent PMP** (VOS-D074) |
@@ -472,6 +472,9 @@ document checks; VOS-D071 owns instance pins and the profile join, VOS-027 owns
 the monitor, and VOS-035 / VOS22 own the recorded image build. SH17, SH18 and
 SH19 remain required for the present contract and implementation checks.
 
+VOS11’s `pool` illustrates the distinction: B = 8 is its fixed shape, `init()`
+starts with all eight ids free, and no second-width claim is made.
+
 **Rule 9: degenerate implementations** (kind `production`) instead of optional
 slots (decision 1.2). `vos-budget-none`, `vos-psched-single` and `vos-hm-halt`
 are ordinary implementations with their own evidence, **and a distinct, weaker
@@ -578,8 +581,9 @@ judgement.
 6. *Effects.* None. Zeroing a recycled frame is a command the spine returns to
    the HAL.
 7. *Time.* None, so rule 7 does not apply.
-8. *Configuration.* B is `init(cfg)`'s argument and a binder, so the evidence
-   covers every B of the reduced shape.
+8. *Configuration.* B = 8 is the fixed contract shape; `init()` accepts no
+   configuration argument and starts with all eight ids free. This makes no
+   second-width claim.
 9. *Degenerate.* A profile with no dynamic allocation has no `pool` slot at all
    (H and S are static); it does not get `pool-none`, because nothing in its
    spine calls the interface. A degenerate implementation exists only where the
