@@ -533,8 +533,8 @@ the request line and the final blank-line CRLF to end the entire input.
 
 The parser source SHA-256 is
 `99387b56984242fc675d7daef9508bced3dd9404b884fa0c22d482bb4e5c3f6e`. An
-independent exact-source comparison checked 26,537 wire strings in normal and
-optimized Python modes, with 9,595 accepted. It also exercised a 250,000-digit
+independent exact-source comparison checked 26,579 wire strings in normal and
+optimized Python modes, with 9,611 accepted. It also exercised a 250,000-digit
 leading-zero/overflow case and 50,000 repeated references.
 
 A paired behavior check against XML01 confirmed the grammar distinction:
@@ -589,12 +589,17 @@ source-pinned HWEB42 proof passed in normal and optimized modes. The coordinator
 also repeated the pinned package `BUILD` and source-pinned proof checks for
 HWEB40 and HWEB28.
 
-The authoritative HWEB42 route at
-`965b46640957b26edf720c787fcffac2083d03d8` was validated by the full Go
-overlay and vet using the exact replacements with absolute keys in the HWEB29
-full checkout. An isolated fixture-only selector probe used a scratch diff
-containing only the HWEB42 vector and selected exactly `python/historical-web`
-overall and in Linux, Darwin, and Windows overrides.
+The HWEB42 fixture route was added at delivery-branch commit
+`fbafa954be31a5b48f65ca6760e20bf722f1d833`. In a private fresh-main projection
+rehearsal using the exact H42 tree, the pinned Go build-tool test suite passed
+all 16 packages, `go vet ./...` passed, and the build-tool and test binary
+cross-compiled for Windows amd64. Eleven one-fixture plans selected the
+expected packages on top, Linux, Darwin, and Windows: HWEB06 paragraphs chose
+Go, Python, and Rust; the eight earlier Go/Python profiles chose both; HWEB40
+request-head and HWEB42 decimal references chose Python only. The HWEB42 plan
+changed only its canonical vectors and selected `python/historical-web` on all
+four targets. The rehearsal used the H42 tree over the then-projected H41
+parent; the final H42 tree is identical.
 The contract is
 [HWEB42](../../../../specs/HWEB42-html2-decimal-references-1995.md) and the
 canonical vectors are
