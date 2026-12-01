@@ -44,6 +44,37 @@ committed `adl-int-multiplicative.pif` fixture is the exact API output, and
 that order. Tests validate the output against the reader and kernel; the layer
 does not claim multiplication laws or a trust pin.
 
+## In-memory Nat proof helpers
+
+`generate_proof_helpers` accepts an ordered slice of exact preceding PIF bytes and returns a
+proof-side PIF file in memory. For the initial Nat meaning base, pass the prelude, core, and Nat
+files in that order. The output imports all three and contains exactly these theorem declarations:
+
+- `AdlProof.false_ne_true`
+- `AdlProof.succ_congr`
+- `AdlProof.nat_beq_self`
+
+The producer enforces the reader's 64-import ceiling and rejects an empty base, an over-limit
+prefix, or the first empty prefix member. This is unsigned proof preparation. It emits no Claim,
+goal record, committed PIF fixture, CLI route, allow-list entry, signature, or certificate; the
+three helpers do not establish `Adl.Nat.beq_spec` or complete ADL-004a/G-M1. Tests generate the
+file from the existing three candidate inputs, pin its SHA-256, then read it and independently
+check theorem types and empty assumption footprints.
+
+## In-memory Nat reflection directions
+
+`generate_nat_beq_reflection_helpers` accepts the exact ordered prefix, including the shared
+proof-helper file, and emits only `AdlProof.Nat.beq_sound` and
+`AdlProof.Nat.beq_complete` as unsigned `ProofSide` theorems. The producer retains the shared
+64-import and nonempty-prefix bounds and has no committed fixture or CLI route. Its tests build
+the four-input prefix in memory from the existing prelude, core, Nat, and generated helper bytes;
+they pin the output SHA-256 and independently check both full universal theorem types.
+
+This direction file does not pair the proofs into `Adl.Nat.beq_spec` or create a Claim. The
+short local chain checks the derivations only; an E7 Claim consumer must regenerate against its
+complete exact signed base, including the reviewed model and optional axioms file. This does not
+establish G4, ADL-004a completion, source equivalence, a signature, or authorization.
+
 Run the package tests from `code/packages/rust` with:
 
 ```sh

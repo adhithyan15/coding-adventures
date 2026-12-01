@@ -475,3 +475,132 @@ maximum, and rejected the maximum plus one.
 See the [HWEB38 contract](../../../../specs/HWEB38-http10-content-length.md)
 for its ASCII decimal grammar, SP/HT-only outer trimming, and signed 64-bit
 teaching bound.
+
+## HWEB40 HTTP/1.0 request head
+
+The native receipt is for rebased commit `c07cd52d56`. The parser source
+SHA-256 is `fcf4c405fb6f6ef63e384a18976e2f8410198e46677bb62378bee655367df7e6`.
+Pinned offline CPython 3.13.17 `BUILD` passed 169 tests with 99.23% package
+coverage. HWEB40 had 28/28 statement and 10/10 branch coverage.
+
+Run the package suite with pinned CPython 3.13.17 and repository uv 0.13.7
+in offline mode from this package directory:
+
+```sh
+UV_PYTHON=/path/to/cpython-3.13.17/bin/python3.13 UV_OFFLINE=1 bash -e BUILD
+```
+
+The shared vectors contain eight positive, 25 negative, and six type-error
+cases. The suite also checks a 7,168-case finite composition matrix, two
+512-case generated properties, and two 2,048-iteration coverage-guided fuzz
+runs. Stress cases include a 100,000-byte target and 10,000 header fields.
+Independent exact-wire comparison checked 58,284 inputs, with 630 accepted,
+in normal and optimized CPython modes. Separate long-input checks exercised a
+50,000-byte target and 20,000 fields.
+
+The source-pinned proof passed in normal and optimized CPython modes. Run from
+the package directory with the pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 verification/sat_http10_request_head.py
+HWEB_GO=/path/to/pinned/go/bin/go /path/to/cpython-3.13.17/bin/python3.13 -O verification/sat_http10_request_head.py
+```
+
+The runner pins HWEB40 source SHA-256
+`fcf4c405fb6f6ef63e384a18976e2f8410198e46677bb62378bee655367df7e6` and its
+component parsers. The exact public API and constructor replay passed 300
+checks. The reused HWEB31 structure model passed 12 fixed traces and nine
+symbolic queries. Its abstract STATUS atom represents an already-validated
+HWEB08 request line. The structural queries check bounded composition with
+already-validated atomic components. Source-linked public API probes separately
+exercise exact byte inputs, constructors, and component boundaries.
+
+An isolated wheel imported the installed module, preserved two repeated raw
+header values containing HT and a high octet, and rejected the HWEB00 simple
+request line and a suffix after the final blank line.
+
+The full HWEB29 baseline and the HWEB40 overlay each passed all 16 Go
+build-tool packages. Vet passed on the overlay. Fixture-only routing at
+`7d123b69` changed only the canonical HWEB40 request-head vector and selected
+exactly `python/historical-web` overall and in Linux, Darwin, and Windows
+overrides. See
+[HWEB40](../../../../specs/HWEB40-http10-request-head.md) and the
+[canonical request-head vectors](../../../../specs/fixtures/historical-web-http10-request-head-v1/vectors.json)
+for the exact composition boundary. The parser requires the first CRLF to end
+the request line and the final blank-line CRLF to end the entire input.
+
+## HWEB42 HTML 2.0 decimal references
+
+The parser source SHA-256 is
+`99387b56984242fc675d7daef9508bced3dd9404b884fa0c22d482bb4e5c3f6e`. An
+independent exact-source comparison checked 26,579 wire strings in normal and
+optimized Python modes, with 9,611 accepted. It also exercised a 250,000-digit
+leading-zero/overflow case and 50,000 repeated references.
+
+A paired behavior check against XML01 confirmed the grammar distinction:
+HWEB42 decodes `&#60;`, accepts `&#65 suffix` without a semicolon, leaves
+`&#x1F680;` literal, and rejects `&#128640;` as outside its document set.
+XML01 decodes decimal and hexadecimal rocket references, and rejects the
+missing-semicolon `&#65 suffix` form.
+
+The corrected pinned package `BUILD` passed 179 tests with 99.28% overall
+coverage. HWEB42 had 41/41 statement and 20/20 branch coverage. Ruff and
+capability checks were clean.
+
+The shared fixture SHA-256 is
+`232fe8887218208b07242816e3de46d6c13a489a04884f5496cfce59a66d7f41`. It
+replays 16 positive, 14 `ValueError`, six non-string type-error, and three
+metadata/XML comparison rows. Native tests and the source-pinned replay call
+each of the six type-error values and retain separate bytes and string-subclass
+controls. Other finite checks include 512
+position-and-delimiter cases, 128 ASCII follower cases, and a 100,000-digit
+zero/overflow input. Two generated VER05 properties ran 512 cases each, and
+two coverage-guided fuzz campaigns each ran 2,048 iterations.
+
+The source-pinned proof passed in normal and optimized Python modes. Run from
+the package directory with pinned Go and Python executables:
+
+```sh
+HWEB_GO=/path/to/pinned/go/bin/go python3 verification/sat_html2_decimal_references_1995.py
+HWEB_GO=/path/to/pinned/go/bin/go python3 -O verification/sat_html2_decimal_references_1995.py
+```
+
+The source-pinned proof SHA-256 is
+`7d01d0b46b8c2e6a27d542c110253dcdc41755dec72629b4bf49299bc690294b`. It binds
+the parser source SHA above and the fixture SHA above. Its public API replay
+passed 53 focused checks, including every shared type-error value, a bytes
+control, a string-subclass control, and the valid `&#65;` positive vector. The
+bounded model
+passed seven byte-class queries, five delimiter queries, seven assigned-
+position queries, six numeric queries, and three one-pass output-stage
+queries. The numeric miter checks every 8-bit accumulator value against every
+4-bit decimal digit using exact bounded arithmetic across all 2,560 pairs. The
+one-pass model is an abstract output-stage trace that checks emitted output is
+not scanned again. These source-linked finite checks address the selected
+character classes, numeric step, and no-rescan behavior.
+
+An isolated installed wheel decoded optional-semicolon, one-pass, literal named
+and hexadecimal, and CRLF examples. It rejected unused positions, overflow, and
+ambiguous missing-semicolon forms. The check also confirmed HWEB06 continues
+to preserve its existing literal numeric-reference text behavior.
+
+After the HWEB42 rebase, the pinned HWEB42 package `BUILD` passed again. The
+source-pinned HWEB42 proof passed in normal and optimized modes. The coordinator
+also repeated the pinned package `BUILD` and source-pinned proof checks for
+HWEB40 and HWEB28.
+
+The HWEB42 fixture route was added at delivery-branch commit
+`fbafa954be31a5b48f65ca6760e20bf722f1d833`. In a private fresh-main projection
+rehearsal using the exact H42 tree, the pinned Go build-tool test suite passed
+all 16 packages, `go vet ./...` passed, and the build-tool and test binary
+cross-compiled for Windows amd64. Eleven one-fixture plans selected the
+expected packages on top, Linux, Darwin, and Windows: HWEB06 paragraphs chose
+Go, Python, and Rust; the eight earlier Go/Python profiles chose both; HWEB40
+request-head and HWEB42 decimal references chose Python only. The HWEB42 plan
+changed only its canonical vectors and selected `python/historical-web` on all
+four targets. The rehearsal used the H42 tree over the then-projected H41
+parent; the final H42 tree is identical.
+The contract is
+[HWEB42](../../../../specs/HWEB42-html2-decimal-references-1995.md) and the
+canonical vectors are
+[historical-web-html2-decimal-references-v1](../../../../specs/fixtures/historical-web-html2-decimal-references-v1/vectors.json).
