@@ -74,3 +74,25 @@ The checked lifecycle is covered by seven focused suites and a reproducible
 256-case Python one-step full-state corpus. All 106 Rust test functions pass;
 strict Rustfmt, Clippy, and rustdoc are green. Package line coverage is 91.46%
 (1,125/1,230).
+
+## D05 Core pipeline integration evidence
+
+The test-only integration adapter under `tests/support` connects the
+reusable Rust `core::Core` to the canonical
+`go-riscv-d05-v1/input.json` program. It validates that fixture's
+`addi`/`sw`/`lw`/`beq`/exact ECALL subset, records actual Core snapshots and
+bypasses, and compares final registers and RAM with the separate checked
+`Rv32ISimulator` engine. Core and pipeline crates are test-only dependencies;
+the library exposes no arbitrary-program pipeline runner.
+
+This is evidence for that subset and fixture only. It does not claim full
+RV32I pipeline support, Go cycle parity, fetch-fault checking,
+code-modification safety, MMIO, or OS boot. In the default Core path, stores
+are committed in MEM.
+
+An additional opt-in Core mode, `enable_precise_memory_accesses()`, checks
+word `lw`/`sw` addresses before MEM, defers valid stores to WB, emits one
+receipt per WB commit, and forwards a pending older same-address store to a
+younger load. The older `enable_precise_load_faults()` mode and default Core
+semantics remain unchanged. This bounded mode is not a general fault or trap
+implementation and adds no D-MEM latency.

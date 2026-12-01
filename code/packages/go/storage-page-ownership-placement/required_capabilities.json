@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-page-ownership-placement",
+  "capabilities": [],
+  "justification": "The package maps validated relative page ranges using pure integer arithmetic and performs no device or filesystem operations."
+}

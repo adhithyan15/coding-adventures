@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -142,6 +143,213 @@ class StrictJsonTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, "SCHEMA_REFERENCE_FORBIDDEN")
             retrieve.assert_not_called()
 
+    def setUp(self) -> None:
+        runner._check_schema_metadata.cache_clear()
+
+    def test_schema_metadata_cache_rechecks_each_independent_instance(self) -> None:
+        import jsonschema
+
+        schema = {"type": "string"}
+        original_check = jsonschema.Draft202012Validator.check_schema
+        original_iter = jsonschema.Draft202012Validator.iter_errors
+        document_validations = []
+
+        def count_document_validation(validator: Any, instance: Any):
+            if validator.schema == schema:
+                document_validations.append(instance)
+            return original_iter(validator, instance)
+
+        with (
+            mock.patch.object(
+                jsonschema.Draft202012Validator,
+                "check_schema",
+                side_effect=original_check,
+            ) as check_schema,
+            mock.patch.object(
+                jsonschema.Draft202012Validator,
+                "iter_errors",
+                autospec=True,
+                side_effect=count_document_validation,
+            ) as iter_errors,
+        ):
+            self.assertEqual(runner._schema_errors("valid", schema), [])
+            self.assertEqual(len(runner._schema_errors(42, {"type": "string"})), 1)
+
+        check_schema.assert_called_once()
+        self.assertEqual(len(document_validations), 2)
+        self.assertGreaterEqual(iter_errors.call_count, 2)
+        self.assertEqual(runner._check_schema_metadata.cache_info().hits, 1)
+
+    def test_mutating_warmed_nested_refs_is_checked_before_cache_lookup(self) -> None:
+        schema = {"properties": {"nested": {"$ref": "#/$defs/value"}}}
+        schema["$defs"] = {"value": {"type": "string"}}
+        self.assertEqual(runner._schema_errors({"nested": "ok"}, schema), [])
+
+        schema["properties"]["nested"]["$ref"] = "https://example.invalid/schema"
+        with self.assertRaises(runner.ConformanceError) as raised:
+            runner._schema_errors({"nested": "ok"}, schema)
+        self.assertEqual(raised.exception.code, "SCHEMA_REFERENCE_FORBIDDEN")
+
+    def test_mutating_warmed_nested_dynamic_ref_is_checked_before_cache_lookup(self) -> None:
+        schema = {
+            "$dynamicAnchor": "node",
+            "properties": {"nested": {"$dynamicRef": "#node"}},
+        }
+        self.assertEqual(runner._schema_errors({"nested": {"nested": {}}}, schema), [])
+
+        schema["properties"]["nested"]["$dynamicRef"] = (
+            "https://example.invalid/schema"
+        )
+        with self.assertRaises(runner.ConformanceError) as raised:
+            runner._schema_errors({"nested": "ok"}, schema)
+        self.assertEqual(raised.exception.code, "SCHEMA_REFERENCE_FORBIDDEN")
+
+    def test_failed_metadata_check_is_not_cached(self) -> None:
+        import jsonschema
+
+        schema = {"type": 7}
+        original_check = jsonschema.Draft202012Validator.check_schema
+        with mock.patch.object(
+            jsonschema.Draft202012Validator,
+            "check_schema",
+            side_effect=original_check,
+        ) as check_schema:
+            for _ in range(2):
+                with self.assertRaises(runner.ConformanceError) as raised:
+                    runner._schema_errors("value", schema)
+                self.assertEqual(raised.exception.code, "SCHEMA_VALIDATION_FAILED")
+        self.assertEqual(check_schema.call_count, 2)
+        self.assertEqual(runner._check_schema_metadata.cache_info().currsize, 0)
+
+    def test_metadata_diagnostics_keep_schema_keyword_order(self) -> None:
+        schema = {"enum": ["text"], "type": "string"}
+        errors = runner._schema_errors(3, schema)
+        self.assertIn("is not one of", errors[0])
+
+        reverse_schema = {"type": "string", "enum": ["text"]}
+        reverse_errors = runner._schema_errors(3, reverse_schema)
+        self.assertIn("is not of type 'string'", reverse_errors[0])
+
+    def test_finite_float_schema_is_snapshot_eligible(self) -> None:
+        schema = {"minimum": 1.5}
+        detached, snapshot = runner._schema_snapshot(schema)
+        self.assertEqual(detached, schema)
+        self.assertIsNot(detached, schema)
+        self.assertEqual(snapshot, b'{"minimum":1.5}')
+
+    def test_string_subclass_with_coercible_metaclass_is_not_snapshotted(self) -> None:
+        class CoercibleMeta(type):
+            def __eq__(cls, other: object) -> bool:
+                return other is int
+
+        class CoercibleString(str, metaclass=CoercibleMeta):
+            pass
+
+        self.assertIsNone(
+            runner._schema_snapshot({"description": CoercibleString("text")})
+        )
+
+    def test_exotic_schema_values_keep_uncached_legacy_validation(self) -> None:
+        import jsonschema
+
+        class DictSubclass(dict):
+            pass
+
+        cases = (
+            (
+                "tuple",
+                {"type": ("string", "integer")},
+                1,
+                "SCHEMA_VALIDATION_FAILED",
+            ),
+            (
+                "non-string key",
+                {"properties": {1: {"type": "string"}}},
+                1,
+                None,
+            ),
+            ("dict subclass", DictSubclass({"type": "string"}), "ok", None),
+            ("non-finite float", {"minimum": float("nan")}, 1, None),
+            ("unpaired surrogate", {"description": "\ud800"}, 1, None),
+            ("huge integer", {"const": 10**5000}, 10**5000, None),
+        )
+        original_check = jsonschema.Draft202012Validator.check_schema
+        with (
+            mock.patch.object(
+                jsonschema.Draft202012Validator,
+                "check_schema",
+                side_effect=original_check,
+            ) as check_schema,
+            mock.patch.object(runner, "_check_schema_metadata") as cached_check,
+        ):
+            for label, schema, instance, expected_error in cases:
+                with self.subTest(label=label):
+                    if expected_error is None:
+                        self.assertEqual(runner._schema_errors(instance, schema), [])
+                    else:
+                        with self.assertRaises(runner.ConformanceError) as raised:
+                            runner._schema_errors(instance, schema)
+                        self.assertEqual(raised.exception.code, expected_error)
+        self.assertEqual(check_schema.call_count, len(cases))
+        cached_check.assert_not_called()
+
+    def test_oversized_schema_bypasses_cache_but_validates(self) -> None:
+        import jsonschema
+
+        schema = {"description": "x" * runner.MAX_SCHEMA_CACHE_KEY_BYTES}
+        original_check = jsonschema.Draft202012Validator.check_schema
+        with mock.patch.object(
+            jsonschema.Draft202012Validator,
+            "check_schema",
+            side_effect=original_check,
+        ) as check_schema:
+            self.assertEqual(runner._schema_errors({}, schema), [])
+        check_schema.assert_called_once()
+        self.assertEqual(runner._check_schema_metadata.cache_info().currsize, 0)
+
+    def test_success_cache_is_bounded_and_evicts_oldest_schema(self) -> None:
+        cache_size = runner._check_schema_metadata.cache_parameters()["maxsize"]
+        assert isinstance(cache_size, int)
+        self.assertEqual(cache_size, 16)
+        for index in range(cache_size + 1):
+            self.assertEqual(
+                runner._schema_errors(index, {"const": index}),
+                [],
+            )
+        self.assertEqual(runner._schema_errors(0, {"const": 0}), [])
+        info = runner._check_schema_metadata.cache_info()
+        self.assertEqual(info.currsize, cache_size)
+        self.assertEqual(info.misses, cache_size + 2)
+
+    def test_validator_is_fresh_for_each_schema_error_call(self) -> None:
+        import jsonschema
+
+        original_iter = jsonschema.Draft202012Validator.iter_errors
+        seen_schemas: list[Any] = []
+        seen_validators: list[Any] = []
+
+        def capture_validator_schema(validator: Any, instance: Any):
+            if validator.schema == {"type": "string"}:
+                seen_schemas.append(validator.schema)
+                seen_validators.append(validator)
+            return original_iter(validator, instance)
+
+        with mock.patch.object(
+            jsonschema.Draft202012Validator,
+            "iter_errors",
+            autospec=True,
+            side_effect=capture_validator_schema,
+        ):
+            caller_schema = {"type": "string"}
+            runner._schema_errors("one", caller_schema)
+            runner._schema_errors("two", caller_schema)
+
+        self.assertEqual(len(seen_schemas), 2)
+        self.assertIsNot(seen_schemas[0], caller_schema)
+        self.assertIsNot(seen_schemas[1], caller_schema)
+        self.assertIsNot(seen_schemas[0], seen_schemas[1])
+        self.assertIsNot(seen_validators[0], seen_validators[1])
+
 
 class CorpusTests(unittest.TestCase):
     def test_checked_in_corpus_and_manifest_validate(self) -> None:
@@ -159,8 +367,8 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(summary["conformance_status"], "not-run")
         self.assertEqual(summary["source_input_language_count"], 23)
         self.assertEqual(len(summary["source_input_registry_sha256"]), 64)
-        self.assertEqual(summary["repository_source_boundary_count"], 30)
-        self.assertEqual(summary["repository_source_input_count"], 45)
+        self.assertEqual(summary["repository_source_boundary_count"], 46)
+        self.assertEqual(summary["repository_source_input_count"], 61)
         self.assertEqual(len(summary["repository_source_boundary_sha256"]), 64)
         self.assertEqual(
             summary["domains"],
@@ -444,15 +652,15 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(
             summary,
             {
-                "boundary_count": 30,
-                "input_count": 45,
-                "scope_count": 526,
-                "authorization_count": 547,
+                "boundary_count": 46,
+                "input_count": 61,
+                "scope_count": 546,
+                "authorization_count": 567,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "f8c6f1af1010ed1cd435cd9dea6708d49fe013c0e67c099e2df1e7c724297694",
+            "48a83920de70dd095dee776d450cca72c11a930c9390706d671fd3580c8dc041",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]

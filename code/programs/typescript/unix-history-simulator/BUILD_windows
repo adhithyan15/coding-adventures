@@ -5,6 +5,29 @@ pushd ..\..\..\packages\typescript\fuzz && npm ci --quiet && popd
 pushd ..\..\..\packages\typescript\sat-solver && npm ci --quiet && popd
 pushd ..\..\..\packages\typescript\sat-solver && npm run build && popd
 pushd ..\..\..\packages\typescript\unix-history-simulator && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\transistors && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\test-bootstrap && npm ci --quiet && npm run build && popd
+pushd ..\..\..\packages\typescript\clock && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\cpu-pipeline && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\directed-graph && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\hazard-detection && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\logic-gates && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\arithmetic && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\state-machine && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\branch-predictor && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\cache && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\cpu-simulator && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\riscv-simulator && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\os-architecture-simulator && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\core && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\riscv-core-adapter && npm ci --quiet && popd
+pushd ..\..\..\packages\typescript\cpu-simulator && npm run build && popd
+pushd ..\..\..\packages\typescript\riscv-simulator && npm run build && popd
+pushd ..\..\..\packages\typescript\os-architecture-simulator && npm run build && popd
+pushd ..\..\..\packages\typescript\cpu-pipeline && npm run build && npm test && popd
+pushd ..\..\..\packages\typescript\core && npm run build && npm test && popd
+pushd ..\..\..\packages\typescript\riscv-core-adapter && npm run build && npm run test:coverage && popd
+pushd ..\..\..\packages\typescript\riscv-core-adapter && npx vitest run --root ..\..\..\specs\fixtures\go-riscv-d05-v1\test-adapters\typescript --config ..\..\..\..\..\packages\typescript\riscv-core-adapter\vitest.config.ts adapter.test.ts && popd
 npm ci --quiet
 npm run build
 npm test

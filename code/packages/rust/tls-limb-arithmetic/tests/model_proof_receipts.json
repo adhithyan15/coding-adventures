@@ -1,0 +1,14 @@
+{
+  "schema": "tls-fixed-width-limb-model-proof-v1",
+  "scope": "finite model-only bit-vector equations; no Rust source link",
+  "receipts": [
+    {"operation":"add","width":4,"input_bits":9,"domain":"2^9","solver":"UNSAT","drat_check":"accepted","cnf_vars":74,"cnf_clauses":196,"cnf_sha256":"c135b35423da41faf62e8b251b33994c834692e29ebd0686ec56783e63de114d","drat_sha256":"617a8f30d91794fb9f4965f36a80ec85347f7c37496774699bcd7f81cca51faf"},
+    {"operation":"sub","width":4,"input_bits":9,"domain":"2^9","solver":"UNSAT","drat_check":"accepted","cnf_vars":104,"cnf_clauses":286,"cnf_sha256":"e84c2ed2f6d3ae5c91897ca6766fd86a9e565e6f32b4ce6e60cea6a4ec5db0b3","drat_sha256":"68563eb0c82eeaf66f508faa7522e9c1c439fa25fa34381e9a25614bd17b7fbc"},
+    {"operation":"add","width":8,"input_bits":17,"domain":"2^17","solver":"UNSAT","drat_check":"accepted","cnf_vars":154,"cnf_clauses":412,"cnf_sha256":"1100c39991dbba5d4c216d74eb648819e156479d8f7b8b4268d669adbdd749c8","drat_sha256":"3bf9eb0a7a29dfaf1e4d3f89ad1c87a4152234416aa02b485aa7d1b1c5238f0f"},
+    {"operation":"sub","width":8,"input_bits":17,"domain":"2^17","solver":"UNSAT","drat_check":"accepted","cnf_vars":204,"cnf_clauses":562,"cnf_sha256":"938b9d63135ea0d953f2d8a68ba2348eb568c9b1a8daee3562b0864bb99c09c0","drat_sha256":"4546aafa9cac5dd3e96cdfeb7325715ff32967d6f217a5f57ce755d7157c08c1"},
+    {"operation":"add","width":32,"input_bits":65,"domain":"2^65","solver":"UNSAT","drat_check":"accepted","cnf_vars":634,"cnf_clauses":1708,"cnf_sha256":"21f66d94bb46dafba2221726b28a397ccd23bbc1cd995b47bb2b22833a534f69","drat_sha256":"67a1b221f25dcd01377b3681737eed435de9185393420e0b23cbbc7585c23f88"},
+    {"operation":"sub","width":32,"input_bits":65,"domain":"2^65","solver":"UNSAT","drat_check":"accepted","cnf_vars":804,"cnf_clauses":2218,"cnf_sha256":"2d124bd982db8b94245a3823e24173b2409beda4708fea07d1a9844fe1cb81b3","drat_sha256":"9b3a85a6c358d3aa81ca8eef829942435324deb10329b65c75a966f226a510a6"},
+    {"operation":"add","width":64,"input_bits":129,"domain":"2^129","solver":"UNSAT","drat_check":"accepted","cnf_vars":1274,"cnf_clauses":3436,"cnf_sha256":"0ae6a3d195ae21d165888e267a55d10eb0130ae2071f84680099d418211647bb","drat_sha256":"85bb52499be110473eedc53bb80210656569205d45d0ba8b501bfa91d7eee7f4"},
+    {"operation":"sub","width":64,"input_bits":129,"domain":"2^129","solver":"UNSAT","drat_check":"accepted","cnf_vars":1604,"cnf_clauses":4426,"cnf_sha256":"bda84a050aa8438eb2ce8a0f9ed78dd028a62d68d1933e6305c0e8a9ec33e294","drat_sha256":"92e738be0d644f0f7542e78ae59e1b9bc1ef7846ff8a6ca9ab1c89f33e073679"}
+  ]
+}

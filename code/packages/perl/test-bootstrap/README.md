@@ -82,7 +82,12 @@ print "$_\n" for @{ $verdict->{lines} };   # not ok 1 - my/target [fuzz-crash:3a
 * **Coverage** is what the target reports through the handle (`$h->edge($id)`). The debugger
   hooks (`Devel::*`, `$^P`, `DB::DB`) are deliberately not used: 10x to 50x slower, one global
   slot shared with the coverage gate, and a target can silently drop them (spec section 4.2).
-* **Isolation** is one `Safe::call` per execution under a one-shot `Time::HiRes::alarm`.
+* **Isolation** is one `Safe::call` per execution under a one-shot alarm. The executor uses
+  `Time::HiRes::alarm` where implemented and otherwise rounds up to `CORE::alarm`'s whole
+  seconds. On Win32 the core alarm can set a timer but always returns zero, so the executor
+  cannot recover or restore a caller's remaining interval there. Tests skip only the
+  caller-deadline assertions that require this query; engine timeout and tamper checks still
+  use the available alarm path.
   Perl delivers signals between ops, so a **single long op (a huge `x`, a pathological regex)
   is not interruptible**, and a target that catches the alarm's exception in an unbounded loop
   cannot be stopped in-process; the CI job timeout is the backstop (an out-of-process runner is

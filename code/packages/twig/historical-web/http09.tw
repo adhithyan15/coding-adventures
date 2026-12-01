@@ -1,0 +1,134 @@
+; HWEB24: bounded HTTP/0.9 byte operations.
+;
+; Public inputs are proper lists of integer octets. Every operation returns
+; [0] on a profile failure or [1, ...payload] on success. The scanner and
+; reversing helpers consume two cells per recursive call, keeping the 262-byte
+; request bound within TwigVM's dispatch-depth limit.
+
+(define (http09-failure)
+  (cons 0 nil))
+
+(define (http09-success payload)
+  (cons 1 payload))
+
+; Walk at most cap bytes, validate their inclusive range, and return
+; [1, count, reversed-bytes]. The two-cell step limits recursion depth.
+(define (http09-scan-bytes xs count cap low high reversed)
+  (if (null? xs)
+      (cons 1 (cons count reversed))
+      (if (>= count cap)
+          (http09-failure)
+          (let ((first (car xs))
+                (tail (cdr xs)))
+            (if (or (< first low) (> first high))
+                (http09-failure)
+                (if (null? tail)
+                    (cons 1 (cons (+ count 1) (cons first reversed)))
+                    (if (>= (+ count 1) cap)
+                        (http09-failure)
+                        (let ((second (car tail)))
+                          (if (or (< second low) (> second high))
+                              (http09-failure)
+                              (http09-scan-bytes
+                                (cdr tail)
+                                (+ count 2)
+                                cap
+                                low
+                                high
+                                (cons second (cons first reversed))))))))))))
+
+; Reverse a bounded list in pairwise recursive steps.
+(define (http09-reverse-two xs reversed)
+  (if (null? xs)
+      reversed
+      (let ((tail (cdr xs)))
+        (if (null? tail)
+            (cons (car xs) reversed)
+            (http09-reverse-two
+              (cdr tail)
+              (cons (car tail) (cons (car xs) reversed)))))))
+
+; The reversed remainder after the line terminator must be address reversed,
+; then SP, T, E, G. Accumulates the address in forward order.
+(define (http09-is-get-tail xs)
+  (if (null? xs)
+      #f
+      (if (= (car xs) 84)
+          (let ((tail (cdr xs)))
+            (if (null? tail)
+                #f
+                (if (= (car tail) 69)
+                    (let ((last (cdr tail)))
+                      (if (null? last)
+                          #f
+                          (and (= (car last) 71)
+                               (null? (cdr last)))))
+                    #f)))
+          #f)))
+
+(define (http09-parse-address-reversed xs count address)
+  (if (null? xs)
+      (http09-failure)
+      (let ((byte (car xs))
+            (tail (cdr xs)))
+        (if (= byte 32)
+            (if (and (> count 0) (http09-is-get-tail tail))
+                (http09-success address)
+                (http09-failure))
+            (if (>= count 256)
+                (http09-failure)
+                (if (and (>= byte 33) (<= byte 126))
+                    (if (null? tail)
+                        (http09-failure)
+                        (let ((second (car tail))
+                              (after-second (cdr tail)))
+                          (if (= second 32)
+                              (http09-parse-address-reversed
+                                tail (+ count 1) (cons byte address))
+                              (if (or (>= (+ count 1) 256)
+                                      (< second 33)
+                                      (> second 126))
+                                  (http09-failure)
+                                  (http09-parse-address-reversed
+                                    after-second
+                                    (+ count 2)
+                                    (cons second (cons byte address)))))))
+                    (http09-failure)))))))
+
+(define (http09-parse-reversed-wire reversed)
+  (if (null? reversed)
+      (http09-failure)
+      (if (= (car reversed) 10)
+          (let ((tail (cdr reversed)))
+            (if (null? tail)
+                (http09-failure)
+                (if (= (car tail) 13)
+                    (http09-parse-address-reversed (cdr tail) 0 nil)
+                    (http09-parse-address-reversed tail 0 nil))))
+          (http09-failure))))
+
+(define (http09-encode-request address)
+  (let ((scanned (http09-scan-bytes address 0 256 33 126 nil)))
+    (if (= (car scanned) 0)
+        (http09-failure)
+        (let ((count (car (cdr scanned)))
+              (reversed-address (cdr (cdr scanned))))
+          (if (= count 0)
+              (http09-failure)
+              (let ((address-and-terminator
+                      (http09-reverse-two reversed-address
+                        (cons 13 (cons 10 nil)))))
+                (http09-success
+                  (cons 71 (cons 69 (cons 84 (cons 32 address-and-terminator)))))))))))
+
+(define (http09-parse-request wire)
+  (let ((scanned (http09-scan-bytes wire 0 262 0 127 nil)))
+    (if (= (car scanned) 0)
+        (http09-failure)
+        (http09-parse-reversed-wire (cdr (cdr scanned))))))
+
+(define (http09-decode-response body)
+  (let ((scanned (http09-scan-bytes body 0 256 0 127 nil)))
+    (if (= (car scanned) 0)
+        (http09-failure)
+        (http09-success body))))

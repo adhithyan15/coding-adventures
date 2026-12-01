@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-page-reuse-plan",
+  "capabilities": [],
+  "justification": "The planner reads through the caller-provided block-device interface and constructs detached WAL records without performing writes, filesystem access, or network access."
+}

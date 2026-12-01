@@ -155,10 +155,13 @@ Every execution:
 
 1. makes a **fresh `Handle`** (§5.2);
 2. installs `local $SIG{ALRM}` (the *budget handler*) and arms a one-shot
-   `Time::HiRes::alarm($timeout_ms / 1000)`; any alarm the caller already had pending is
-   remembered and **restored with its remaining time** after the run (so a test's own
-   `alarm` wrapper survives, and an outer deadline that is nearer than ours bounds this
-   execution instead);
+   `Time::HiRes::alarm($timeout_ms / 1000)` when available, otherwise the rounded-up
+   whole-second `CORE::alarm` fallback. A caller's pending alarm is remembered and
+   re-armed with its remaining time when the selected timer API reports that value. On
+   Win32, `CORE::alarm` can arm/cancel a timer but returns zero instead of the previous
+   remaining interval; there the engine cannot restore a caller timer or use it as an
+   earlier deadline. The engine still applies its own rounded-up alarm bound and elapsed
+   time checks;
 3. runs `target($data, $handle)` through **`Safe::call`**, wrapped in a named closure that
    installs a `local $SIG{__DIE__}` frame recorder (§5.6). `Safe::call` localises `$@`, `$_`
    and the `__DIE__`/`__WARN__` handlers, classifies by `eval` and never by `$@`, and turns
@@ -421,7 +424,8 @@ copy): all 820 rows must match.
   executions is not clean; the retained-bytes cap, the input cap, the campaign-wide minimisation
   budget and the aggregate `mutate_sequence` cap (a breach zeroes the allowance) are exact; a 1 MiB
   flip with a 1,000-digit count is cheap and builds no bignum from bytes; an outer `alarm` survives
-  an execution; no engine source uses `->can` or `->isa`; the new subs are sealed.
+  an execution where the selected alarm API reports the remaining interval (Win32's
+  integer alarm does not); no engine source uses `->can` or `->isa`; the new subs are sealed.
 * **Bounded tests:** every test runs a target that terminates by construction or is stopped by the
   engine's own budgets (small `timeout_ms`, small `step_budget`), and runs under the `bounded_by`
   alarm of the test helper as a second net; no test contains a target that can only be stopped from

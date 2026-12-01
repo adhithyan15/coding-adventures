@@ -1,0 +1,48 @@
+{
+  "vectors": [
+    {
+      "name": "bank-a-zero-leading-erases",
+      "bank": 0,
+      "generation_hex": "0000000000000002",
+      "mixed_sequence_hex": "0000000000000000",
+      "checkpoint_length_hex": "00000010",
+      "checkpoint_checksum_hex": "00000000",
+      "predecessor_generation_hex": "0000000000000001",
+      "predecessor_lead_erases_hex": "0000000000000000",
+      "frame_hex": "46544341020000000200000000000000000000000000000010000000000000000100000000000000000000000000000074733819"
+    },
+    {
+      "name": "bank-b-portable-erase-ceiling",
+      "bank": 1,
+      "generation_hex": "0000000000000009",
+      "mixed_sequence_hex": "ffffffffffffffff",
+      "checkpoint_length_hex": "000004c4",
+      "checkpoint_checksum_hex": "89abcdef",
+      "predecessor_generation_hex": "0000000000000008",
+      "predecessor_lead_erases_hex": "001fffffffffffff",
+      "frame_hex": "46544341020100000900000000000000ffffffffffffffffc4040000efcdab890800000000000000ffffffffffff1f00f8fd3455"
+    },
+    {
+      "name": "bank-a-max-adjacent-generation",
+      "bank": 0,
+      "generation_hex": "ffffffffffffffff",
+      "mixed_sequence_hex": "ffffffffffffffff",
+      "checkpoint_length_hex": "000004c4",
+      "checkpoint_checksum_hex": "10203040",
+      "predecessor_generation_hex": "fffffffffffffffe",
+      "predecessor_lead_erases_hex": "0000000000000000",
+      "frame_hex": "4654434102000000ffffffffffffffffffffffffffffffffc404000040302010feffffffffffffff00000000000000006fcec0b9"
+    },
+    {
+      "name": "bank-b-max-adjacent-generation",
+      "bank": 1,
+      "generation_hex": "ffffffffffffffff",
+      "mixed_sequence_hex": "0123456789abcdef",
+      "checkpoint_length_hex": "00000010",
+      "checkpoint_checksum_hex": "55667788",
+      "predecessor_generation_hex": "fffffffffffffffe",
+      "predecessor_lead_erases_hex": "001fffffffffffff",
+      "frame_hex": "4654434102010000ffffffffffffffffefcdab89674523011000000088776655feffffffffffffffffffffffffff1f006f2eebe4"
+    }
+  ]
+}

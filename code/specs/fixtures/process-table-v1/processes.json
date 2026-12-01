@@ -1,0 +1,1536 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "kind": "new-public-reconstruction",
+    "note": "New v1 histories derived from the published HOS04a contract in this repository. The unavailable historical fixture bytes were not recovered or reused."
+  },
+  "cases": [
+    {
+      "id": "identity-state-exit-reset",
+      "config": {
+        "capacity": 4,
+        "pidLimit": 8
+      },
+      "operations": [
+        {
+          "kind": "create",
+          "parentPid": null
+        },
+        {
+          "kind": "setState",
+          "pid": 1,
+          "state": "ready"
+        },
+        {
+          "kind": "create",
+          "parentPid": 1
+        },
+        {
+          "kind": "setState",
+          "pid": 2,
+          "state": "blocked"
+        },
+        {
+          "kind": "exit",
+          "pid": 1,
+          "result": {
+            "status": 0
+          }
+        },
+        {
+          "kind": "exit",
+          "pid": 2,
+          "result": {
+            "message": "done"
+          }
+        },
+        {
+          "kind": "reset"
+        },
+        {
+          "kind": "create",
+          "parentPid": null
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 1,
+            "parentPid": null,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.state-set",
+            "pid": 1,
+            "from": "created",
+            "to": "ready"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 2,
+            "parentPid": 1,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 3,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              },
+              {
+                "pid": 2,
+                "parentPid": 1,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.state-set",
+            "pid": 2,
+            "from": "created",
+            "to": "blocked"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 3,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              },
+              {
+                "pid": 2,
+                "parentPid": 1,
+                "state": "blocked",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.exited",
+            "pid": 1,
+            "result": {
+              "status": 0
+            }
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 3,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "exited",
+                "exitResult": {
+                  "status": 0
+                }
+              },
+              {
+                "pid": 2,
+                "parentPid": 1,
+                "state": "blocked",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.exited",
+            "pid": 2,
+            "result": {
+              "message": "done"
+            }
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 3,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "exited",
+                "exitResult": {
+                  "status": 0
+                }
+              },
+              {
+                "pid": 2,
+                "parentPid": 1,
+                "state": "exited",
+                "exitResult": {
+                  "message": "done"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process-table.reset",
+            "recordsDiscarded": 2
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 1,
+            "parentPid": null,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1,
+        4,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "capacity-exhaustion",
+      "config": {
+        "capacity": 1,
+        "pidLimit": 5
+      },
+      "operations": [
+        {
+          "kind": "create",
+          "parentPid": null
+        },
+        {
+          "kind": "create",
+          "parentPid": null
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 1,
+            "parentPid": null,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 5
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_CAPACITY_EXHAUSTED",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 5
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1
+      ]
+    },
+    {
+      "id": "pid-limit-exhaustion",
+      "config": {
+        "capacity": 3,
+        "pidLimit": 1
+      },
+      "operations": [
+        {
+          "kind": "create",
+          "parentPid": null
+        },
+        {
+          "kind": "create",
+          "parentPid": null
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 1,
+            "parentPid": null,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 3,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_PID_EXHAUSTED",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 3,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1
+      ]
+    },
+    {
+      "id": "request-precedence-and-pid-domains",
+      "config": {
+        "capacity": 1,
+        "pidLimit": 1
+      },
+      "operations": [
+        {
+          "kind": "create",
+          "parentPid": null
+        },
+        {
+          "kind": "create",
+          "parentPid": 99
+        },
+        {
+          "kind": "setState",
+          "pid": 100,
+          "state": "blocked"
+        },
+        {
+          "kind": "exit",
+          "pid": 100,
+          "result": null
+        },
+        {
+          "kind": "setState",
+          "pid": 0,
+          "state": "ready"
+        },
+        {
+          "kind": "exit",
+          "pid": 9007199254740992,
+          "result": null
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 1,
+            "parentPid": null,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_PARENT_UNKNOWN",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_PID_UNKNOWN",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_PID_UNKNOWN",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1
+      ]
+    },
+    {
+      "id": "exited-record-is-retained-and-terminal",
+      "config": {
+        "capacity": 2,
+        "pidLimit": 5
+      },
+      "operations": [
+        {
+          "kind": "create",
+          "parentPid": null
+        },
+        {
+          "kind": "setState",
+          "pid": 1,
+          "state": "blocked"
+        },
+        {
+          "kind": "exit",
+          "pid": 1,
+          "result": null
+        },
+        {
+          "kind": "setState",
+          "pid": 1,
+          "state": "ready"
+        },
+        {
+          "kind": "exit",
+          "pid": 1,
+          "result": null
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 1,
+            "parentPid": null,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 5
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.state-set",
+            "pid": 1,
+            "from": "created",
+            "to": "blocked"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 5
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "blocked",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.exited",
+            "pid": 1,
+            "result": null
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 5
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "exited",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_PROCESS_EXITED",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 5
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "exited",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_PROCESS_EXITED",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 2,
+              "pidLimit": 5
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "exited",
+                "exitResult": null
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        3
+      ]
+    },
+    {
+      "id": "malformed-requests-are-atomic",
+      "config": {
+        "capacity": 4,
+        "pidLimit": 8
+      },
+      "operations": [
+        {},
+        {
+          "kind": "create"
+        },
+        {
+          "kind": "create",
+          "parentPid": true
+        },
+        {
+          "kind": "create",
+          "parentPid": 1.5
+        },
+        {
+          "kind": "create",
+          "parentPid": -1
+        },
+        {
+          "kind": "create",
+          "parentPid": 9007199254740992
+        },
+        {
+          "kind": "create",
+          "parentPid": null,
+          "unexpected": 1
+        },
+        {
+          "kind": "setState",
+          "pid": true,
+          "state": "ready"
+        },
+        {
+          "kind": "setState",
+          "pid": 1,
+          "state": "unknown"
+        },
+        {
+          "kind": "exit",
+          "pid": 1
+        },
+        {
+          "kind": "reset",
+          "unexpected": false
+        },
+        {
+          "kind": "not-an-operation"
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_INVALID_REQUEST",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 1,
+            "records": []
+          }
+        }
+      ],
+      "restoreAfter": []
+    },
+    {
+      "id": "simultaneous-limit-precedence",
+      "config": {
+        "capacity": 1,
+        "pidLimit": 1
+      },
+      "operations": [
+        {
+          "kind": "create",
+          "parentPid": null
+        },
+        {
+          "kind": "create",
+          "parentPid": null
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": {
+            "kind": "process.created",
+            "pid": 1,
+            "parentPid": null,
+            "state": "created"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": null,
+          "error": "E_PID_EXHAUSTED",
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 1,
+              "pidLimit": 1
+            },
+            "nextPid": null,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "created",
+                "exitResult": null
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": []
+    }
+  ],
+  "invalidConfigs": [
+    {
+      "id": "config-missing-capacity",
+      "config": {
+        "pidLimit": 4
+      },
+      "error": "E_INVALID_CAPACITY"
+    },
+    {
+      "id": "config-capacity-zero",
+      "config": {
+        "capacity": 0,
+        "pidLimit": 4
+      },
+      "error": "E_INVALID_CAPACITY"
+    },
+    {
+      "id": "config-capacity-boolean",
+      "config": {
+        "capacity": true,
+        "pidLimit": 4
+      },
+      "error": "E_INVALID_CAPACITY"
+    },
+    {
+      "id": "config-capacity-fraction",
+      "config": {
+        "capacity": 1.5,
+        "pidLimit": 4
+      },
+      "error": "E_INVALID_CAPACITY"
+    },
+    {
+      "id": "config-capacity-over-limit",
+      "config": {
+        "capacity": 10001,
+        "pidLimit": 4
+      },
+      "error": "E_INVALID_CAPACITY"
+    },
+    {
+      "id": "config-missing-pid-limit",
+      "config": {
+        "capacity": 4
+      },
+      "error": "E_INVALID_PID_LIMIT"
+    },
+    {
+      "id": "config-pid-limit-zero",
+      "config": {
+        "capacity": 4,
+        "pidLimit": 0
+      },
+      "error": "E_INVALID_PID_LIMIT"
+    },
+    {
+      "id": "config-pid-limit-boolean",
+      "config": {
+        "capacity": 4,
+        "pidLimit": false
+      },
+      "error": "E_INVALID_PID_LIMIT"
+    },
+    {
+      "id": "config-pid-limit-fraction",
+      "config": {
+        "capacity": 4,
+        "pidLimit": 2.5
+      },
+      "error": "E_INVALID_PID_LIMIT"
+    },
+    {
+      "id": "config-pid-limit-unsafe",
+      "config": {
+        "capacity": 4,
+        "pidLimit": 9007199254740992
+      },
+      "error": "E_INVALID_PID_LIMIT"
+    },
+    {
+      "id": "config-capacity-error-precedes-pid",
+      "config": {
+        "capacity": 0,
+        "pidLimit": 0
+      },
+      "error": "E_INVALID_CAPACITY"
+    }
+  ],
+  "invalidSnapshots": [
+    {
+      "id": "snapshot-version",
+      "snapshot": {
+        "version": 2,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-capacity-zero",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 0,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-pid-gap",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 2,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-record-order",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          },
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-parent-not-previous",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": 2,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-live-exit-result",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": {
+              "status": 1
+            }
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-next-pid-gap",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 4,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-premature-exhaustion",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": null,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-extra-key",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ],
+        "extra": true
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-records-over-pid-limit",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 1
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-records-over-capacity",
+      "snapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 1,
+          "pidLimit": 8
+        },
+        "nextPid": 3,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "created",
+            "exitResult": null
+          },
+          {
+            "pid": 2,
+            "parentPid": 1,
+            "state": "ready",
+            "exitResult": null
+          }
+        ]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "snapshot-not-object",
+      "snapshot": [],
+      "error": "E_INVALID_SNAPSHOT"
+    }
+  ],
+  "snapshotSeeds": [
+    {
+      "id": "integral-snapshot-number-spellings",
+      "snapshot": {
+        "version": 1.0,
+        "config": {
+          "capacity": 4.0,
+          "pidLimit": 8e0
+        },
+        "nextPid": 2.0,
+        "records": [
+          {
+            "pid": 1e0,
+            "parentPid": null,
+            "state": "blocked",
+            "exitResult": null
+          }
+        ]
+      },
+      "canonicalSnapshot": {
+        "version": 1,
+        "config": {
+          "capacity": 4,
+          "pidLimit": 8
+        },
+        "nextPid": 2,
+        "records": [
+          {
+            "pid": 1,
+            "parentPid": null,
+            "state": "blocked",
+            "exitResult": null
+          }
+        ]
+      },
+      "operations": [
+        {
+          "kind": "setState",
+          "pid": 1,
+          "state": "ready"
+        },
+        {
+          "kind": "setState",
+          "pid": 1,
+          "state": "running"
+        }
+      ],
+      "expectedSteps": [
+        {
+          "effect": {
+            "kind": "process.state-set",
+            "pid": 1,
+            "from": "blocked",
+            "to": "ready"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "ready",
+                "exitResult": null
+              }
+            ]
+          }
+        },
+        {
+          "effect": {
+            "kind": "process.state-set",
+            "pid": 1,
+            "from": "ready",
+            "to": "running"
+          },
+          "error": null,
+          "snapshot": {
+            "version": 1,
+            "config": {
+              "capacity": 4,
+              "pidLimit": 8
+            },
+            "nextPid": 2,
+            "records": [
+              {
+                "pid": 1,
+                "parentPid": null,
+                "state": "running",
+                "exitResult": null
+              }
+            ]
+          }
+        }
+      ],
+      "restoreAfter": [
+        1
+      ]
+    }
+  ],
+  "candidateLimitCases": [
+    {
+      "id": "candidate-snapshot-node-bound-is-atomic",
+      "operation": {
+        "kind": "create",
+        "parentPid": 1
+      },
+      "error": "E_LIMIT_EXCEEDED",
+      "snapshotUnchanged": true,
+      "snapshotRecipe": {
+        "kind": "exit-result-null-array",
+        "count": 99987,
+        "version": 1,
+        "config": {
+          "capacity": 2,
+          "pidLimit": 8
+        },
+        "nextPid": 2,
+        "record": {
+          "pid": 1,
+          "parentPid": null,
+          "state": "exited"
+        }
+      },
+      "initialNodeCount": 99999,
+      "candidateNodeCount": 100004
+    }
+  ]
+}

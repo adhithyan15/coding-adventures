@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Clarify that the per-value aggregate text cap is implementation-specific;
+  HOS03 defines per-string/key and whole-envelope structural limits.
+
+- Enforce JSON node and depth bounds over the complete machine snapshot envelope
+  before accepting constructor state, queued input, transitions, or restored
+  snapshots.
+- Validate and retain a bounded profile ID so every emitted snapshot remains
+  restorable even if a caller later mutates the profile object.
+- Add a resumable RV32I board adapter with detached per-instruction snapshots;
+  retain the existing bounded whole-run helper and fixture output.
 - Expose one-transition stepping and support bounded recursive finite JSON data
   in stimuli, state, and effects. Shared fixture conformance runs from the build
   driver outside the pure package boundary.

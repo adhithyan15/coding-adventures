@@ -167,36 +167,84 @@ fn honest_subject_passes_every_obligation() {
     let previous = std::panic::take_hook();
     let _ = &previous;
     for (name, f, lo, hi) in [
-        ("shape", harness::obl_digest_chunks_shape as fn(harness::Fault) -> _, 0u64, 0u64),
+        (
+            "shape",
+            harness::obl_digest_chunks_shape as fn(harness::Fault) -> _,
+            0u64,
+            0u64,
+        ),
         ("empty", harness::obl_digest_chunks_empty, 1, 1),
-        ("empty-element", harness::obl_digest_chunks_empty_element, 14, 14),
-        ("deterministic", harness::obl_digest_chunks_deterministic, 32, 32),
+        (
+            "empty-element",
+            harness::obl_digest_chunks_empty_element,
+            14,
+            14,
+        ),
+        (
+            "deterministic",
+            harness::obl_digest_chunks_deterministic,
+            32,
+            32,
+        ),
         (
             "finish-observational",
             harness::obl_digest_chunks_finish_observational,
-            16, 16,
+            16,
+            16,
         ),
         ("steps-cap", harness::obl_digest_chunks_steps_cap, 2, 2),
-        ("scan2/shape", harness::obl_scan2_shape as fn(harness::Fault) -> _, 0u64, 0u64),
+        (
+            "scan2/shape",
+            harness::obl_scan2_shape as fn(harness::Fault) -> _,
+            0u64,
+            0u64,
+        ),
         ("scan2/empty", harness::obl_scan2_empty, 1, 1),
-        ("scan2/empty-element", harness::obl_scan2_empty_element, 14, 14),
+        (
+            "scan2/empty-element",
+            harness::obl_scan2_empty_element,
+            14,
+            14,
+        ),
         // scan2's constructor takes the first element, so empty sequences
         // are skipped: fewer cases, but never zero (the completed guard).
-        ("scan2/deterministic", harness::obl_scan2_deterministic, 2, 32),
+        (
+            "scan2/deterministic",
+            harness::obl_scan2_deterministic,
+            2,
+            32,
+        ),
         (
             "scan2/finish-observational",
             harness::obl_scan2_finish_observational,
-            1, 16,
+            1,
+            16,
         ),
         ("scan2/steps-cap", harness::obl_scan2_steps_cap, 2, 2),
-        ("try_hash/shape", harness::obl_try_hash_shape as fn(harness::Fault) -> _, 0u64, 0u64),
+        (
+            "try_hash/shape",
+            harness::obl_try_hash_shape as fn(harness::Fault) -> _,
+            0u64,
+            0u64,
+        ),
         ("try_hash/empty", harness::obl_try_hash_empty, 1, 1),
-        ("try_hash/empty-element", harness::obl_try_hash_empty_element, 14, 14),
-        ("try_hash/deterministic", harness::obl_try_hash_deterministic, 32, 32),
+        (
+            "try_hash/empty-element",
+            harness::obl_try_hash_empty_element,
+            14,
+            14,
+        ),
+        (
+            "try_hash/deterministic",
+            harness::obl_try_hash_deterministic,
+            32,
+            32,
+        ),
         (
             "try_hash/finish-observational",
             harness::obl_try_hash_finish_observational,
-            16, 16,
+            16,
+            16,
         ),
         ("try_hash/steps-cap", harness::obl_try_hash_steps_cap, 2, 2),
     ] {
@@ -295,14 +343,13 @@ fn element_drives_call_in_order_with_exact_bytes() {
     // 2 one-element + 4 two-element + 8 three-element drives.
     let news = log.iter().filter(|e| e.as_str() == "new").count();
     let finishes = log.iter().filter(|e| e.as_str() == "finish").count();
-    let updates: Vec<_> = log
-        .iter()
-        .filter(|e| e.starts_with("update("))
-        .collect();
+    let updates: Vec<_> = log.iter().filter(|e| e.starts_with("update(")).collect();
     assert_eq!((news, finishes), (14, 14));
     assert_eq!(updates.len(), 2 + 8 + 24);
     // Every update carries exactly the chunk bytes the drive lists.
-    assert!(updates.iter().all(|u| *u == "update()" || *u == "update(00)"));
+    assert!(updates
+        .iter()
+        .all(|u| *u == "update()" || *u == "update(00)"));
 }
 
 #[test]
@@ -333,10 +380,7 @@ fn the_full_generated_suite_passes_and_manifest_names_drivers() {
         "reset-per-step",
         "drop-last-output",
     ];
-    let not_ok: Vec<_> = tap
-        .lines()
-        .filter(|l| l.starts_with("not ok"))
-        .collect();
+    let not_ok: Vec<_> = tap.lines().filter(|l| l.starts_with("not ok")).collect();
     assert!(!not_ok.is_empty(), "expected driver-fault negctl entries");
     for l in &not_ok {
         assert!(l.contains("/negctl/"), "non-negctl failure: {l}");
@@ -347,9 +391,7 @@ fn the_full_generated_suite_passes_and_manifest_names_drivers() {
     }
     let negctl_driver_total = outcomes
         .iter()
-        .filter(|o| {
-            o.id.contains("/negctl/") && DRIVER_FAULTS.iter().any(|f| o.id.contains(f))
-        })
+        .filter(|o| o.id.contains("/negctl/") && DRIVER_FAULTS.iter().any(|f| o.id.contains(f)))
         .count();
     assert_eq!(
         not_ok.len(),
@@ -363,7 +405,10 @@ fn the_full_generated_suite_passes_and_manifest_names_drivers() {
     assert_eq!(driver.len(), 18, "six obligations run per op");
     assert!(driver.iter().all(|o| o.passed()));
 
-    let out = std::env::temp_dir().join(format!("wxf_manifest_{}.json", std::process::id()));
+    let out = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
+        .join(format!("wxf_manifest_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
     harness::write_manifest_for(&outcomes);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
