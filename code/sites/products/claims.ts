@@ -23,8 +23,9 @@
  * inputs backlog item.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import type { ProductModel } from "./model.ts";
 
 /** Public URL prefix of the GitHub Pages project site. */
@@ -69,13 +70,17 @@ export interface ClaimsOptions {
   readonly repoRoot: string;
   /** Private deny-list words (already lower-cased). */
   readonly wordlist?: readonly string[];
-  /** Existence probe, injectable for tests. */
+  /**
+   * Existence probe, injectable for tests.  The default asks git whether the
+   * path exists at HEAD, so the answer is the same in a sparse checkout and a
+   * full one (a filesystem probe gives false failures in a sparse worktree).
+   */
   readonly exists?: (absolute: string) => boolean;
 }
 
 /** Return every violation found; an empty array means the page may publish. */
 export function lintProduct(model: ProductModel, options: ClaimsOptions): string[] {
-  const exists = options.exists ?? existsSync;
+  const exists = options.exists ?? (absolute => existsAtHead(options.repoRoot, absolute));
   const problems: string[] = [];
   const at = `${model.slug}`;
 
@@ -107,6 +112,37 @@ export function lintProduct(model: ProductModel, options: ClaimsOptions): string
     }
   }
   return problems;
+}
+
+/**
+ * Does `absolute` (inside `repoRoot`) exist at git HEAD, as a file or a
+ * directory?  Uses `git ls-tree` (one listing per run), which never touches the working tree.
+ *
+ * TODO(PF-002): this module duplicates `code/scripts/portfolio_claims_lint.py`
+ * (PR #20596).  Once that script is on main, verify.ts and the vitest should
+ * invoke it and this file should be deleted, leaving one source of truth.
+ */
+export function existsAtHead(repoRoot: string, absolute: string): boolean {
+  const rel = relative(repoRoot, absolute).split("\\").join("/");
+  if (rel === "" || rel.startsWith("..")) return false;
+  return headTree(repoRoot).has(rel);
+}
+
+const headTrees = new Map<string, Set<string>>();
+
+/** Every file and directory path in HEAD's tree, listed once per repo root. */
+function headTree(repoRoot: string): Set<string> {
+  let tree = headTrees.get(repoRoot);
+  if (tree === undefined) {
+    const listing = execFileSync("git", ["ls-tree", "-r", "-t", "--name-only", "-z", "HEAD"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 1 << 30,
+    });
+    tree = new Set(listing.split("\0").filter(name => name !== ""));
+    headTrees.set(repoRoot, tree);
+  }
+  return tree;
 }
 
 /**

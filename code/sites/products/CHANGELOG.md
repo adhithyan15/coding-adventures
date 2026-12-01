@@ -19,6 +19,7 @@ All notable changes to the products site are recorded here.
 ### Changed
 
 - Forme page: the "Cross-backend" evidence row is re-badged "Tested" (the badge means the language execution matrix, not output formats) and points at the terminal renderer's tests.
+- Claims lint path check now asks git (`git ls-tree` at HEAD) instead of the filesystem, so sparse and full checkouts agree; a TODO points at the canonical `code/scripts/portfolio_claims_lint.py` (PR #20596) that should replace `claims.ts` once on main.
 
 ### Notes
 

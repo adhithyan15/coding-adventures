@@ -1,7 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { lintProduct, loadWordlist } from "./claims.ts";
+import { existsAtHead, lintProduct, loadWordlist } from "./claims.ts";
 import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
 
@@ -107,5 +107,16 @@ describe("renderer", () => {
     // A product that has a page must never be listed as still in progress.
     const pending = [...page.matchAll(/Product pages in progress: ([^<]*)\./g)].flatMap(m => m[1].split(", "));
     for (const model of models) expect(pending).not.toContain(model.slug);
+  });
+});
+
+describe("existsAtHead", () => {
+  it("answers from git HEAD for files and directories, not the filesystem", () => {
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "code/sites/products/claims.ts"))).toBe(true);
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "code/sites/products"))).toBe(true);
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "code/sites/products/no-such-file.ts"))).toBe(false);
+  });
+  it("refuses paths outside the repository", () => {
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "..", "elsewhere"))).toBe(false);
   });
 });
