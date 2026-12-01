@@ -30,3 +30,16 @@
 
 - `evidence.ts` and tests that pin the strip values to the JSON and the seven
   product-line anchors to the products site.
+
+### Build and deploy wiring
+
+- `code/sites/data/portfolio-stats.json` is read from outside the package
+  root, so it is now a declared repository input of `unknown/landing-page` in
+  the build tool's `repositoryInputConsumers` table, and `code/sites/data/**`
+  is in the `paths` filters of `deploy-root.yml`. A stats refresh alone
+  schedules and redeploys the page.
+
+### Notes
+
+- The Mosaic gallery, VisiCalc and Macsyma demo cards link routes that are
+  not live yet; they become live with the next deploys of their own PRs.

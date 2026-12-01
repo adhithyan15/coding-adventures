@@ -216,6 +216,11 @@ var (
 		"code/specs/data/toolchain-pins.json",
 		".github/workflows/ci.yml",
 	}
+	// landingPortfolioStatsPaths is the generated statistics file the landing
+	// page's Forme render stage reads at build time (PF-012). It lives in
+	// code/sites/data/, outside the site's package root, so without a row a
+	// stats refresh would rebuild nothing and the deployed page would go stale.
+	landingPortfolioStatsPaths = []string{"code/sites/data/portfolio-stats.json"}
 	// goFuzzReferenceVectorPaths is the Go fuzz engine's generated oracle table
 	// (820 vectors from scripts/fuzz_conformance.py). java/test-bootstrap's
 	// ReferenceVectorsTest parses this Go source file directly, so an edit to it
@@ -2084,6 +2089,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    kilnToolchainPinPaths,
 	},
 	{
+		name:     "unknown/landing-page",
+		language: "unknown",
+		inputs:   "the generated portfolio-stats.json its evidence strip is rendered from",
+		matches:  isLandingPortfolioStats,
+		paths:    landingPortfolioStatsPaths,
+	},
+	{
 		name:     "python/test-bootstrap",
 		language: "python",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
@@ -3604,6 +3616,12 @@ func isKilnToolchainPinInput(changed string) bool {
 		return true
 	}
 	return false
+}
+
+// isLandingPortfolioStats reports whether a changed path is the statistics
+// file the landing page renders its evidence strip from.
+func isLandingPortfolioStats(changed string) bool {
+	return changed == "code/sites/data/portfolio-stats.json"
 }
 
 // isRngCorpus reports whether a changed path is in the shared rng corpus,
