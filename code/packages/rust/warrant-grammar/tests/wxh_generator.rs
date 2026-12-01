@@ -45,7 +45,8 @@ fn generate(src: &str, lines: &[&str]) -> Result<String, (DiagnosticCode, String
     generate_evidence_harness(&file, &b.manifest, &options).map_err(|e| (e.code, format!("{e}")))
 }
 
-const DECOMPRESS: &str = "op decompress export=decompress errors=subject::E/Limit=LIMIT,Bad=BAD faults=";
+const DECOMPRESS: &str =
+    "op decompress export=decompress errors=subject::E/Limit=LIMIT,Bad=BAD faults=";
 
 /// A v1 document with `decompress(d: Bytes, m: U32) -> Result<Bytes, Err>` and a
 /// `bound` block made of `rows`.
@@ -67,7 +68,9 @@ fn an_output_or_heap_row_in_a_v1_document_enables_the_observer() {
     for rows in [ROWS, "    output <= to_int(m)\n", "    heap <= 4096\n"] {
         let text = generate(&doc(rows, CLAIM), &[&format!("{DECOMPRESS}missing-error")]).unwrap();
         assert!(text.contains("#[global_allocator]"), "{rows}");
-        assert!(text.contains(&format!("pub const OBSERVER_CAP_BYTES: u64 = {OBSERVER_CAP_BYTES};")));
+        assert!(text.contains(&format!(
+            "pub const OBSERVER_CAP_BYTES: u64 = {OBSERVER_CAP_BYTES};"
+        )));
         assert!(text.contains("fn op_decompress_raw("));
         assert!(text.contains("obs_observe(\"decompress\""));
         // VOS-D063: the window opens around the export call and nowhere else.
@@ -99,7 +102,11 @@ fn the_heap_row_is_a_function_of_the_arguments_and_the_output_row_a_claim() {
     }
     assert!(text.contains("\"decompress/output-bound\""));
     // Only an `output` row makes a claim: a heap row alone does not.
-    let heap_only = generate(&doc("    heap <= 4096\n", CLAIM), &[&format!("{DECOMPRESS}missing-error")]).unwrap();
+    let heap_only = generate(
+        &doc("    heap <= 4096\n", CLAIM),
+        &[&format!("{DECOMPRESS}missing-error")],
+    )
+    .unwrap();
     assert!(!heap_only.contains("/output-bound"));
     assert!(!heap_only.contains("op_decompress_output"));
 }
@@ -108,7 +115,11 @@ fn the_heap_row_is_a_function_of_the_arguments_and_the_output_row_a_claim() {
 fn a_document_without_bounds_is_not_touched() {
     let src = "warrant t v1\n  error Err = LIMIT | BAD\n  op decompress(d: Bytes, m: U32) -> Result<Bytes, Err>\n  labels decompress:\n    d public\n    m public\n  claim c:\n    forall m: U32. decompress(b\"\", m) == Err(Err.BAD)\n";
     let text = generate(src, &[&format!("{DECOMPRESS}missing-error")]).unwrap();
-    assert!(!text.contains("global_allocator") && !text.contains("obs_observe") && !text.contains("obs_scope"));
+    assert!(
+        !text.contains("global_allocator")
+            && !text.contains("obs_observe")
+            && !text.contains("obs_scope")
+    );
     assert!(!text.contains("//@"), "no marker line may reach the output");
 }
 
@@ -131,13 +142,23 @@ fn faults(list: &str) -> Result<String, (DiagnosticCode, String)> {
 
 #[test]
 fn the_four_limit_faults_are_accepted_on_a_composite_operation_with_a_limit() {
-    let text = faults("ignore-limit,off-by-one-limit,limit-after-alloc,truncate-silently,missing-error")
-        .unwrap();
+    let text =
+        faults("ignore-limit,off-by-one-limit,limit-after-alloc,truncate-silently,missing-error")
+            .unwrap();
     for (variant, needle) in [
         ("IgnoreLimit", "Fault::IgnoreLimit => u32::MAX"),
-        ("OffByOneLimit", "Fault::OffByOneLimit => p1.saturating_add(1)"),
-        ("LimitAfterAlloc", "Fault::LimitAfterAlloc).then(|| obs_scope(|| vec![0u8; p1 as usize]))"),
-        ("TruncateSilently", "fault_truncate_silently(v, args[0].bytes(), args[1].int())"),
+        (
+            "OffByOneLimit",
+            "Fault::OffByOneLimit => p1.saturating_add(1)",
+        ),
+        (
+            "LimitAfterAlloc",
+            "Fault::LimitAfterAlloc).then(|| obs_scope(|| vec![0u8; p1 as usize]))",
+        ),
+        (
+            "TruncateSilently",
+            "fault_truncate_silently(v, args[0].bytes(), args[1].int())",
+        ),
     ] {
         assert!(text.contains(variant), "{variant}");
         assert!(text.contains(needle), "{needle}");
@@ -152,10 +173,18 @@ fn no_limit_fault_without_exactly_one_unsigned_numeric_parameter_in_the_output_r
     // ... or only a byte string.
     let bytes_only = doc("    output <= len(d)\n", CLAIM);
     for src in [none, bytes_only] {
-        for f in ["ignore-limit", "off-by-one-limit", "limit-after-alloc", "truncate-silently"] {
+        for f in [
+            "ignore-limit",
+            "off-by-one-limit",
+            "limit-after-alloc",
+            "truncate-silently",
+        ] {
             let (code, msg) = generate(&src, &[&format!("{DECOMPRESS}{f}")]).unwrap_err();
             assert_eq!(code, DiagnosticCode::W0701, "{f}: {msg}");
-            assert!(msg.contains("does not apply") || msg.contains("limit"), "{f}: {msg}");
+            assert!(
+                msg.contains("does not apply") || msg.contains("limit"),
+                "{f}: {msg}"
+            );
         }
     }
     // Two unsigned numeric parameters: which one is the limit is ambiguous.
@@ -231,7 +260,11 @@ fn an_oversized_binder_domain_of_the_output_bound_claim_is_w0706() {
     let src = "warrant t v1\n  error Err = LIMIT | BAD\n  op big(a: List<List<Bytes>>, b: List<List<Bytes>>, m: U32) -> Result<Bytes, Err>\n  labels big:\n    a public\n    b public\n    m public\n  bound big:\n    output <= to_int(m)\n  claim c:\n    forall m: U32. big([], [], m) == Err(Err.BAD)\n";
     // (list literals are not translatable, so build the claim differently)
     let src = src.replace("big([], [], m) == Err(Err.BAD)", "m == m");
-    let (code, msg) = generate(&src, &["op big export=big errors=subject::E/Limit=LIMIT,Bad=BAD faults=missing-error"]).unwrap_err();
+    let (code, msg) = generate(
+        &src,
+        &["op big export=big errors=subject::E/Limit=LIMIT,Bad=BAD faults=missing-error"],
+    )
+    .unwrap_err();
     assert!(
         matches!(code, DiagnosticCode::W0706 | DiagnosticCode::W0701),
         "{code:?}: {msg}"
@@ -322,7 +355,9 @@ fn the_observer_supervisor_waits_with_a_timeout_and_joins_only_retired_workers()
     assert!(text.contains("Bail out! observer-timeout:"));
     assert!(text.contains("const OBS_TIMEOUT_EXIT: i32 = 70;"));
     assert!(text.contains("std::process::exit(OBS_TIMEOUT_EXIT)"));
-    assert!(text.contains("Verdict::Fail { message, .. } if message.contains(\"observer-timeout\") => false"));
+    assert!(text.contains(
+        "Verdict::Fail { message, .. } if message.contains(\"observer-timeout\") => false"
+    ));
     // The bound can be raised, never lowered, from the environment.
     assert!(text.contains("WARRANT_OBS_TIMEOUT_SECS"));
     assert!(text.contains("base.max(raise)"));
@@ -338,7 +373,10 @@ fn every_lock_of_the_harness_recovers_from_poisoning() {
     ] {
         assert!(text.contains("fn lock_or_recover<T>("));
         assert!(text.contains("unwrap_or_else(|e| e.into_inner())"));
-        assert!(!text.contains(".lock().unwrap()"), "a lock that a poisoning can cascade through");
+        assert!(
+            !text.contains(".lock().unwrap()"),
+            "a lock that a poisoning can cascade through"
+        );
         assert!(!text.contains(".lock().expect("));
     }
 }
