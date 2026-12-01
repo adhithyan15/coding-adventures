@@ -3441,6 +3441,116 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
+//@if d202_exh
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+type EvaluatedCase = fn(&[V], Fault) -> CaseEvaluation;
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_member(
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: EvaluatedCase,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection) {
+    let mut stats = Stats::default();
+    if !within_budget(tys) {
+        return (
+            Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
+    }
+    let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
+    let mut idx = vec![0usize; domains.len()];
+    loop {
+        let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
+        if admit(&env) {
+            stats.cases += 1;
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
+            }
+        } else {
+            stats.discarded += 1;
+        }
+        let mut pos = idx.len();
+        loop {
+            if pos == 0 {
+                if stats.cases == 0 {
+                    return (
+                        Verdict::fail("property-exhausted", "refinement admitted no case"),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
+            }
+            pos -= 1;
+            idx[pos] += 1;
+            if idx[pos] < domains[pos].len() {
+                break;
+            }
+            idx[pos] = 0;
+        }
+    }
+}
+//@endif
+
 /// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
 pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
     let mut stats = Stats::default();

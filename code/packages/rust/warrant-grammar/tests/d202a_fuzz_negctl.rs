@@ -173,6 +173,49 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         "{no_admission}"
     );
 
+    // D202b's first typed-origin slice applies to the ordinary exhaustive
+    // subject profile. The earlier zero-case member is inconclusive, so the
+    // same operation/fault continues to the later member that actually sees
+    // a Bool(false). The no-witness control has no later detector to borrow.
+    let zero_exhaustive = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/exhaustive/zero_echo",
+    );
+    assert!(zero_exhaustive.contains("\"failure_id\": \"property-exhausted\""), "{zero_exhaustive}");
+    assert_eq!(number(zero_exhaustive, "cases"), 0, "{zero_exhaustive}");
+    assert_eq!(number(zero_exhaustive, "discarded"), 2, "{zero_exhaustive}");
+
+    let later_exhaustive = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/exhaustive/echo_is_identity",
+    );
+    assert!(later_exhaustive.contains("\"failure_id\": \"property-counterexample\""), "{later_exhaustive}");
+    assert_eq!(number(later_exhaustive, "cases"), 1, "{later_exhaustive}");
+
+    let exhaustive_scoped = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/exhaustive/echo/bool-field-flip",
+    );
+    assert!(exhaustive_scoped.contains("\"verdict\": \"pass\""), "{exhaustive_scoped}");
+    assert!(
+        exhaustive_scoped.contains("\"caught_by\": \"echo_is_identity\""),
+        "zero_echo has no admitted witness; later echo_is_identity owns the detection: {exhaustive_scoped}"
+    );
+
+    let exhaustive_no_witness = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/exhaustive/never/bool-field-flip",
+    );
+    assert!(exhaustive_no_witness.contains("\"verdict\": \"fail\""), "{exhaustive_no_witness}");
+    assert!(
+        exhaustive_no_witness.contains("\"caught_by\": \"\""),
+        "the empty-admission member must not claim detection: {exhaustive_no_witness}"
+    );
+
     for claim in ["zero_bytes", "zero_only"] {
         let zero_row =
             object_with_string(&tests, "id", &format!("warrant/d202a_fuzz/fuzz/{claim}"));

@@ -5638,6 +5638,9 @@ fn generate_evidence_harness_with_tables_checked(
         ident: String,
         op: String,
         kind: ClaimKind,
+        /// D202b's first typed-origin slice is limited to ordinary subject
+        /// claims on exhaustive execution; other runner profiles stay legacy.
+        typed_exhaustive: bool,
         /// Every operation the body calls: negctl membership.
         ops: Vec<String>,
     }
@@ -5727,6 +5730,15 @@ fn generate_evidence_harness_with_tables_checked(
             Job::Real(c) => c.kind,
             _ => ClaimKind::Subject,
         };
+        let typed_exhaustive = matches!(job, Job::Real(_))
+            && claim_kind == ClaimKind::Subject
+            && !obs
+            && !mixed_monitors
+            && !has_post
+            && cbody.is_some();
+        if typed_exhaustive {
+            features.insert("d202_exh");
+        }
         if claims.iter().any(|c| c.ident == ident) {
             return Err(unsupported(
                 format!("generated claim name `{ident}` is already taken"),
@@ -5874,6 +5886,20 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             ""
         };
+        let typed_exh_case = if typed_exhaustive {
+            let classify = "        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,\n        Ok(V::Bool(false)) => CaseEvaluation::Refuted,\n        Ok(_) => CaseEvaluation::Unavailable,\n";
+            if comp {
+                format!(
+                    "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds})) {{\n{classify}        Err(p) if p.is::<Unreachable>() => {{ count_unreach(); CaseEvaluation::Skipped }},\n        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
+                )
+            } else {
+                format!(
+                    "#[allow(unused_variables)]\nfn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n{binds}    match {holds} {{\n        V::Bool(true) => CaseEvaluation::Satisfied,\n        V::Bool(false) => CaseEvaluation::Refuted,\n        _ => CaseEvaluation::Unavailable,\n    }}\n}}\n\n"
+                )
+            }
+        } else {
+            String::new()
+        };
         let monitored = if has_post {
             "    s.monitored = take_post_calls();\n"
         } else {
@@ -5903,10 +5929,25 @@ fn generate_evidence_harness_with_tables_checked(
                     "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
                 );
             }
-            let _ = write!(
-                body,
-                "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}{lemma_zero_guard}    (v, s)\n}}\n\n"
-            );
+            body.push_str(&typed_exh_case);
+            if typed_exhaustive {
+                let reset = if comp { "    take_unreach();\n" } else { "" };
+                let finish = if comp {
+                    "    s.unreachable = take_unreach();\n"
+                } else {
+                    ""
+                };
+                let _ = write!(
+                    body,
+                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_member(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(fault);\n    (v, s)\n}}\n\n"
+                );
+            } else {
+                let _ = write!(
+                    body,
+                    "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}{lemma_zero_guard}    (v, s)\n}}\n\n"
+                );
+            }
             if claim_kind == ClaimKind::Subject {
                 let _ = write!(
                     body,
@@ -5922,7 +5963,12 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 format!("    {holds}.truthy()")
             };
-            let exhaustive_fn = if claim_kind == ClaimKind::Lemma {
+            let exhaustive_fn = if typed_exhaustive {
+                format!(
+                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_member(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n    (v, s, detection)\n}}\n\n\
+                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(fault);\n    (v, s)\n}}\n\n"
+                )
+            } else if claim_kind == ClaimKind::Lemma {
                 format!(
                     "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n{lemma_zero_guard}    (v, s)\n}}\n\n"
                 )
@@ -5933,7 +5979,7 @@ fn generate_evidence_harness_with_tables_checked(
             };
             let _ = write!(
                 body,
-                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n{exhaustive_fn}",
+                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n{typed_exh_case}{exhaustive_fn}",
                 n = n,
                 binds = binds,
                 holds_fn = holds_fn,
@@ -5952,6 +5998,7 @@ fn generate_evidence_harness_with_tables_checked(
             ident,
             op,
             kind: claim_kind,
+            typed_exhaustive,
             ops: called_ops,
         });
     }
@@ -6863,13 +6910,35 @@ fn generate_evidence_harness_with_tables_checked(
         if c.kind == ClaimKind::Lemma {
             continue;
         }
-        let _ = write!(
-            neg_wrappers,
-            "fn neg_exh_{n}(fault: Fault) -> Verdict {{\n    exh_{n}(fault).0\n}}\n\n\
-             fn neg_prop_{n}(fault: Fault) -> Verdict {{\n    prop_{n}(fault).0\n}}\n\n\
-             fn neg_fuz_{n}(fault: Fault) -> (Verdict, Stats) {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS)\n}}\n\n",
-            n = c.ident
-        );
+        if claims.iter().any(|candidate| candidate.typed_exhaustive) {
+            if c.typed_exhaustive {
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_exh_{n}(fault: Fault) -> MemberDetection {{\n    exh_{n}_member(fault).2\n}}\n\n",
+                    n = c.ident
+                );
+            } else {
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_exh_{n}(fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&exh_{n}(fault).0)\n}}\n\n",
+                    n = c.ident
+                );
+            }
+            let _ = write!(
+                neg_wrappers,
+                "fn neg_prop_{n}(fault: Fault) -> Verdict {{\n    prop_{n}(fault).0\n}}\n\n\
+                 fn neg_fuz_{n}(fault: Fault) -> (Verdict, Stats) {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS)\n}}\n\n",
+                n = c.ident
+            );
+        } else {
+            let _ = write!(
+                neg_wrappers,
+                "fn neg_exh_{n}(fault: Fault) -> Verdict {{\n    exh_{n}(fault).0\n}}\n\n\
+                 fn neg_prop_{n}(fault: Fault) -> Verdict {{\n    prop_{n}(fault).0\n}}\n\n\
+                 fn neg_fuz_{n}(fault: Fault) -> (Verdict, Stats) {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS)\n}}\n\n",
+                n = c.ident
+            );
+        }
     }
     for op in shapes.keys() {
         for kind in ["example", "exhaustive", "property", "fuzz", "table"] {
@@ -6901,11 +6970,15 @@ fn generate_evidence_harness_with_tables_checked(
             }
             let run_result_type = if kind == "fuzz" {
                 "(Verdict, Stats)"
+            } else if kind == "exhaustive" && claims.iter().any(|c| c.typed_exhaustive) {
+                "MemberDetection"
             } else {
                 "Verdict"
             };
             let detected_fn = if kind == "fuzz" {
                 "is_detected_fuzz"
+            } else if kind == "exhaustive" && claims.iter().any(|c| c.typed_exhaustive) {
+                "is_detected_member"
             } else {
                 "is_detected"
             };
