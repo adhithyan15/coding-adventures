@@ -1,0 +1,63 @@
+//! `+%` must wrap at the width of its *operand type*.
+//!
+//! The Rust Nib IR compiler used to mask every wrapping add with 15, which is
+//! right for `u4` and wrong for `u8` (and `bcd`): `200 +% 100` came out as
+//! `300 & 15 = 12` instead of `300 & 255 = 44`.  WebAssembly is the one
+//! back end in this lane whose registers are wide enough to hold a `u8`, so the
+//! width tests run there; the 4004 tests live in `nib-compiler`.
+//!
+//! Expected values are worked out by hand from the Nib spec (NIB00: "`+%`: add,
+//! then mask to type width"), not read back from the compiler.
+
+use nib_wasm_compiler::compile_source;
+use wasm_runtime::WasmRuntime;
+
+fn run(source: &str, entry: &str) -> i64 {
+    let result = compile_source(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    WasmRuntime::new()
+        .load_and_run(&result.binary, entry, &[])
+        .expect("runtime should execute compiled Nib")[0]
+}
+
+#[test]
+fn u8_wrapping_add_wraps_at_256() {
+    // 200 + 100 = 300; 300 mod 256 = 44.
+    let source = "fn f() -> u8 { let a: u8 = 200; return a +% 100; }";
+    assert_eq!(run(source, "f"), 44);
+}
+
+#[test]
+fn u8_wrapping_add_of_two_literals_uses_the_context_type() {
+    // Neither operand names a variable; the `u8` return type is the context.
+    assert_eq!(run("fn f() -> u8 { return 150 +% 150; }", "f"), 44);
+}
+
+#[test]
+fn u8_wrapping_add_below_the_limit_is_exact() {
+    // 15 + 1 = 16 must NOT wrap for a u8 (it did when masked with 15).
+    assert_eq!(
+        run("fn f() -> u8 { let a: u8 = 15; return a +% 1; }", "f"),
+        16
+    );
+}
+
+#[test]
+fn u4_wrapping_add_still_wraps_at_16() {
+    assert_eq!(
+        run("fn f() -> u4 { let a: u4 = 15; return a +% 1; }", "f"),
+        0
+    );
+    assert_eq!(
+        run("fn f() -> u4 { let a: u4 = 9; return a +% 9; }", "f"),
+        2
+    );
+}
+
+#[test]
+fn bcd_wrapping_add_wraps_at_its_byte_width() {
+    // bcd is stored as a byte (two decimal digits), so it wraps at 256, not 16.
+    assert_eq!(
+        run("fn f() -> bcd { let a: bcd = 9; return a +% 9; }", "f"),
+        18
+    );
+}

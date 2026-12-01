@@ -1,11 +1,14 @@
 use std::collections::HashMap;
 
 use compiler_ir::{IdGenerator, IrInstruction, IrOp, IrOperand, IrProgram};
-use nib_type_checker::TypedAst;
+use nib_type_checker::{NibType, TypedAst};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 const REG_RETURN: usize = 1;
 const REG_VAR_BASE: usize = 2;
+/// Highest virtual register the 4004 back end maps (R12); the right-hand
+/// operand of a binary `+` is evaluated here.  (R13-R15 are back-end scratch.)
+const REG_SCRATCH: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuildConfig {
@@ -23,7 +26,7 @@ pub fn release_config() -> BuildConfig {
 
 /// A Nib construct this (minimal) compiler cannot compile correctly.
 ///
-/// This compiler handles straight-line `u4` code: `let`, assignment, `return`,
+/// This compiler handles straight-line code over `u4`, `u8` and `bcd`: `let`, assignment, `return`,
 /// calls, literals, names and `+` / `+%`.  It used to *skip* everything else
 /// (`if`, `for`, `&`, comparisons, `-`, ...) and carry on, so a program using
 /// them compiled to code that quietly did something else.  Anything it does
@@ -46,6 +49,9 @@ pub fn try_compile_nib(ast: TypedAst, _config: BuildConfig) -> Result<CompileRes
     let mut compiler = Compiler {
         program: IrProgram::new("_start"),
         ids: IdGenerator::new(),
+        fn_returns: HashMap::new(),
+        fn_params: HashMap::new(),
+        return_ty: NibType::U4,
         error: None,
     };
     compiler.compile_program(&ast.root);
@@ -66,9 +72,29 @@ pub fn compile_nib(ast: TypedAst, config: BuildConfig) -> CompileResult {
     }
 }
 
+/// A local variable: the virtual register it lives in and its declared type.
+///
+/// The type matters for `+%`, which wraps at the width of its operands.  We
+/// track it ourselves instead of reading `TypedAst::types`, because that map
+/// is keyed by node *address* and is silently invalidated whenever the AST is
+/// cloned (which `nib-compiler` and `nib-wasm-compiler` both do).
+#[derive(Debug, Clone)]
+struct Local {
+    register: usize,
+    ty: NibType,
+}
+
+type Locals = HashMap<String, Local>;
+
 struct Compiler {
     program: IrProgram,
     ids: IdGenerator,
+    /// Declared return type of every function (types calls and `return`).
+    fn_returns: HashMap<String, NibType>,
+    /// Declared parameter types of every function (context for call arguments).
+    fn_params: HashMap<String, Vec<NibType>>,
+    /// Return type of the function being compiled (context for `return`).
+    return_ty: NibType,
     /// First unsupported construct seen; compilation continues only so that
     /// the walk finishes, and the result is discarded.
     error: Option<CompileError>,
@@ -82,6 +108,17 @@ impl Compiler {
     }
 
     fn compile_program(&mut self, root: &GrammarASTNode) {
+        for function in function_nodes(root) {
+            if let Some(name) = first_name(function) {
+                let ret = declared_type(function).unwrap_or(NibType::Void);
+                let params = extract_params(function)
+                    .into_iter()
+                    .map(|(_, ty)| ty)
+                    .collect();
+                self.fn_params.insert(name.clone(), params);
+                self.fn_returns.insert(name, ret);
+            }
+        }
         self.emit_label("_start");
         if function_nodes(root)
             .iter()
@@ -108,12 +145,23 @@ impl Compiler {
         };
 
         self.emit_label(&format!("_fn_{function_name}"));
-        let mut locals = HashMap::new();
+        let mut locals = Locals::new();
         let mut next_register = REG_VAR_BASE;
-        for name in extract_params(node) {
-            locals.insert(name, next_register);
+        for (name, ty) in extract_params(node) {
+            locals.insert(
+                name,
+                Local {
+                    register: next_register,
+                    ty,
+                },
+            );
             next_register += 1;
         }
+        self.return_ty = self
+            .fn_returns
+            .get(&function_name)
+            .cloned()
+            .unwrap_or(NibType::U4);
         self.compile_block(block, &mut locals, next_register);
         self.emit(IrOp::Ret, vec![]);
     }
@@ -121,7 +169,7 @@ impl Compiler {
     fn compile_block(
         &mut self,
         block: &GrammarASTNode,
-        locals: &mut HashMap<String, usize>,
+        locals: &mut Locals,
         mut next_register: usize,
     ) -> usize {
         for stmt in child_nodes(block) {
@@ -133,7 +181,7 @@ impl Compiler {
     fn compile_stmt(
         &mut self,
         stmt: &GrammarASTNode,
-        locals: &mut HashMap<String, usize>,
+        locals: &mut Locals,
         next_register: usize,
     ) -> usize {
         if stmt.rule_name == "stmt" {
@@ -147,9 +195,9 @@ impl Compiler {
             "let_stmt" => self.compile_let(stmt, locals, next_register),
             "assign_stmt" => {
                 if let Some(name) = first_name(stmt) {
-                    if let Some(&register) = locals.get(&name) {
+                    if let Some(local) = locals.get(&name).cloned() {
                         if let Some(expr) = expression_children(stmt).first() {
-                            self.emit_expr_into(expr, register, locals);
+                            self.emit_expr_into(expr, local.register, locals, &local.ty);
                         }
                     }
                 }
@@ -157,13 +205,14 @@ impl Compiler {
             }
             "return_stmt" => {
                 if let Some(expr) = expression_children(stmt).first() {
-                    self.emit_expr_into(expr, REG_RETURN, locals);
+                    let ty = self.return_ty.clone();
+                    self.emit_expr_into(expr, REG_RETURN, locals, &ty);
                 }
                 next_register
             }
             "expr_stmt" => {
                 if let Some(expr) = expression_children(stmt).first() {
-                    self.emit_expr_into(expr, REG_RETURN, locals);
+                    self.emit_expr_into(expr, REG_RETURN, locals, &NibType::U4);
                 }
                 next_register
             }
@@ -181,13 +230,21 @@ impl Compiler {
     fn compile_let(
         &mut self,
         stmt: &GrammarASTNode,
-        locals: &mut HashMap<String, usize>,
+        locals: &mut Locals,
         next_register: usize,
     ) -> usize {
         let name = first_name(stmt).unwrap_or_else(|| format!("tmp{next_register}"));
-        let register = *locals.entry(name).or_insert(next_register);
+        let ty = declared_type(stmt).unwrap_or(NibType::U4);
+        let register = locals
+            .entry(name)
+            .and_modify(|local| local.ty = ty.clone())
+            .or_insert(Local {
+                register: next_register,
+                ty: ty.clone(),
+            })
+            .register;
         if let Some(expr) = expression_children(stmt).first() {
-            self.emit_expr_into(expr, register, locals);
+            self.emit_expr_into(expr, register, locals, &ty);
         }
         next_register.max(register + 1)
     }
@@ -196,7 +253,8 @@ impl Compiler {
         &mut self,
         node: &GrammarASTNode,
         dest: usize,
-        locals: &HashMap<String, usize>,
+        locals: &Locals,
+        ty: &NibType,
     ) {
         let children = child_nodes(node);
         let tokens: Vec<String> = node
@@ -247,7 +305,7 @@ impl Compiler {
                 ));
                 return;
             }
-            self.emit_expr_into(children[0], dest, locals);
+            self.emit_expr_into(children[0], dest, locals, ty);
             let rhs_register = if let Some(value) = parse_literal(children[1]) {
                 self.emit(
                     IrOp::AddImm,
@@ -259,8 +317,8 @@ impl Compiler {
                 );
                 None
             } else {
-                let scratch = REG_VAR_BASE + 32;
-                self.emit_expr_into(children[1], scratch, locals);
+                let scratch = REG_SCRATCH;
+                self.emit_expr_into(children[1], scratch, locals, ty);
                 Some(scratch)
             };
             if let Some(rhs) = rhs_register {
@@ -273,12 +331,18 @@ impl Compiler {
                     ],
                 );
             }
+            // `+%` wraps at the width of its operands: `u4` at 16, `u8` and
+            // `bcd` (a byte holding two decimal digits) at 256.  Operands
+            // that name a variable know their type; two bare literals take the
+            // type the surrounding context (`let`, assignment, `return`) wants.
+            let op_ty =
+                operand_type(&children, locals, &self.fn_returns).unwrap_or_else(|| ty.clone());
             self.emit(
                 IrOp::AndImm,
                 vec![
                     IrOperand::Register(dest),
                     IrOperand::Register(dest),
-                    IrOperand::Immediate(15),
+                    IrOperand::Immediate(wrap_mask(&op_ty)),
                 ],
             );
             return;
@@ -287,7 +351,7 @@ impl Compiler {
         // Pass-through wrappers (`expr`, `or_expr`, ..., a parenthesised
         // `primary`): exactly one operand node and no operator token.
         if children.len() == 1 && tokens.iter().all(|token| token == "(" || token == ")") {
-            self.emit_expr_into(children[0], dest, locals);
+            self.emit_expr_into(children[0], dest, locals, ty);
             return;
         }
 
@@ -301,8 +365,8 @@ impl Compiler {
                 return;
             }
             if let Some(name) = lookup_name(node) {
-                if let Some(&source) = locals.get(&name) {
-                    self.copy_register(dest, source);
+                if let Some(local) = locals.get(&name) {
+                    self.copy_register(dest, local.register);
                     return;
                 }
                 self.unsupported(format!(
@@ -320,18 +384,19 @@ impl Compiler {
         ));
     }
 
-    fn emit_call_expr(
-        &mut self,
-        node: &GrammarASTNode,
-        dest: usize,
-        locals: &HashMap<String, usize>,
-    ) {
+    fn emit_call_expr(&mut self, node: &GrammarASTNode, dest: usize, locals: &Locals) {
         let Some(function_name) = first_direct_name(node) else {
             self.unsupported("call without a function name".to_string());
             return;
         };
+        let param_types = self
+            .fn_params
+            .get(&function_name)
+            .cloned()
+            .unwrap_or_default();
         for (index, arg) in call_arguments(node).iter().enumerate() {
-            self.emit_expr_into(arg, REG_VAR_BASE + index, locals);
+            let arg_ty = param_types.get(index).cloned().unwrap_or(NibType::U4);
+            self.emit_expr_into(arg, REG_VAR_BASE + index, locals, &arg_ty);
         }
         self.emit(
             IrOp::Call,
@@ -447,7 +512,7 @@ fn lookup_name(node: &GrammarASTNode) -> Option<String> {
     })
 }
 
-fn extract_params(fn_decl: &GrammarASTNode) -> Vec<String> {
+fn extract_params(fn_decl: &GrammarASTNode) -> Vec<(String, NibType)> {
     child_nodes(fn_decl)
         .into_iter()
         .find(|node| node.rule_name == "param_list")
@@ -455,10 +520,86 @@ fn extract_params(fn_decl: &GrammarASTNode) -> Vec<String> {
             child_nodes(param_list)
                 .into_iter()
                 .filter(|node| node.rule_name == "param")
-                .filter_map(first_name)
+                .filter_map(|param| {
+                    Some((
+                        first_name(param)?,
+                        declared_type(param).unwrap_or(NibType::U4),
+                    ))
+                })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The type named by a node's direct `type` child (`u4`, `u8`, `bcd`, `bool`).
+///
+/// For a `let`, `param` or `for` that is the declared type of the binding; for
+/// a `fn_decl` it is the return type (parameter types sit one level down, in
+/// `param` nodes, so they are not mistaken for it).
+fn declared_type(node: &GrammarASTNode) -> Option<NibType> {
+    let type_node = child_nodes(node)
+        .into_iter()
+        .find(|child| child.rule_name == "type")?;
+    match first_token_value(type_node)?.as_str() {
+        "u4" => Some(NibType::U4),
+        "u8" => Some(NibType::U8),
+        "bcd" => Some(NibType::Bcd),
+        "bool" => Some(NibType::Bool),
+        _ => None,
+    }
+}
+
+fn first_token_value(node: &GrammarASTNode) -> Option<String> {
+    node.children.iter().find_map(|child| match child {
+        ASTNodeOrToken::Token(token) => Some(token.value.clone()),
+        ASTNodeOrToken::Node(inner) => first_token_value(inner),
+    })
+}
+
+/// The mask `+%` applies: all ones in the type's width.
+///
+/// `u4` is one nibble (15).  `u8` is two nibbles (255).  `bcd` is stored as a
+/// byte holding two decimal digits, so it also wraps at 255.  (A `bool` never
+/// reaches `+%`; the type checker rejects it, and 15 is the safe narrow
+/// default.)
+fn wrap_mask(ty: &NibType) -> i64 {
+    match ty {
+        NibType::U8 | NibType::Bcd => 255,
+        NibType::U4 | NibType::Bool | NibType::Void => 15,
+    }
+}
+
+/// The type of the first operand (searching depth-first) whose type is known
+/// without context: a variable, or a call to a function with a return type.
+/// Bare literals have no intrinsic width and yield `None`.
+fn operand_type(
+    operands: &[&GrammarASTNode],
+    locals: &Locals,
+    fn_returns: &HashMap<String, NibType>,
+) -> Option<NibType> {
+    operands
+        .iter()
+        .find_map(|operand| node_type(operand, locals, fn_returns))
+}
+
+fn node_type(
+    node: &GrammarASTNode,
+    locals: &Locals,
+    fn_returns: &HashMap<String, NibType>,
+) -> Option<NibType> {
+    if node.rule_name == "call_expr" {
+        return fn_returns.get(&first_direct_name(node)?).cloned();
+    }
+    let nested = child_nodes(node);
+    if nested.is_empty() {
+        return node.children.iter().find_map(|child| match child {
+            ASTNodeOrToken::Token(token) if token.effective_type_name() == "NAME" => {
+                locals.get(&token.value).map(|local| local.ty.clone())
+            }
+            _ => None,
+        });
+    }
+    operand_type(&nested, locals, fn_returns)
 }
 
 fn call_arguments(call_expr: &GrammarASTNode) -> Vec<&GrammarASTNode> {
@@ -574,5 +715,52 @@ mod tests {
     fn compile_nib_panics_instead_of_dropping() {
         let typed = check_source("fn main() { let x: u4 = 1; if x == 1 { x = 2; } }");
         let _ = compile_nib(typed.typed_ast, release_config());
+    }
+
+    /// The `AND_IMM` mask the first wrapping add in `main` was lowered with.
+    fn wrap_mask_of(source: &str) -> i64 {
+        let result = compile(source).unwrap();
+        result
+            .program
+            .instructions
+            .iter()
+            .find(|instruction| instruction.opcode == IrOp::AndImm)
+            .and_then(|instruction| match instruction.operands[2] {
+                IrOperand::Immediate(mask) => Some(mask),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no AND_IMM for {source}"))
+    }
+
+    #[test]
+    fn wrapping_add_masks_at_the_operand_width() {
+        assert_eq!(
+            wrap_mask_of("fn main() { let a: u4 = 1; let r: u4 = a +% 1; }"),
+            15
+        );
+        assert_eq!(
+            wrap_mask_of("fn main() { let a: u8 = 1; let r: u8 = a +% 1; }"),
+            255
+        );
+        assert_eq!(
+            wrap_mask_of("fn main() { let a: bcd = 1; let r: bcd = a +% 1; }"),
+            255
+        );
+    }
+
+    #[test]
+    fn wrapping_add_of_literals_takes_the_context_type() {
+        assert_eq!(wrap_mask_of("fn main() { let r: u8 = 200 +% 100; }"), 255);
+        assert_eq!(wrap_mask_of("fn main() { let r: u4 = 2 +% 3; }"), 15);
+        assert_eq!(wrap_mask_of("fn f() -> u8 { return 200 +% 100; }"), 255);
+    }
+
+    #[test]
+    fn wrapping_add_uses_parameter_and_call_types() {
+        assert_eq!(wrap_mask_of("fn f(x: u8) -> u8 { return x +% 1; }"), 255);
+        assert_eq!(
+            wrap_mask_of("fn g() -> u8 { return 1; } fn main() { let r: u8 = g() +% 1; }"),
+            255
+        );
     }
 }

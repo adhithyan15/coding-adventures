@@ -24,14 +24,14 @@ impl IrToIntel4004Compiler {
 
         let mut lines = vec!["    ORG 0x000".to_string()];
         for instruction in &program.instructions {
-            lines.extend(emit_instruction(instruction));
+            lines.extend(emit_instruction(instruction).map_err(|error| vec![error])?);
         }
         Ok(lines.join("\n") + "\n")
     }
 }
 
-fn emit_instruction(instruction: &IrInstruction) -> Vec<String> {
-    match instruction.opcode {
+fn emit_instruction(instruction: &IrInstruction) -> Result<Vec<String>, ValidationDiagnostic> {
+    Ok(match instruction.opcode {
         IrOp::Label => match &instruction.operands[0] {
             IrOperand::Label(label) => vec![format!("{label}:")],
             _ => vec!["    ; invalid label".to_string()],
@@ -78,6 +78,28 @@ fn emit_instruction(instruction: &IrInstruction) -> Vec<String> {
                 format!("    XCH R{dest}"),
             ]
         }
+        IrOp::AndImm => {
+            let dest = register_index(&instruction.operands[0]).unwrap_or(2);
+            let src = register_index(&instruction.operands[1]).unwrap_or(dest);
+            let mask = immediate_value(&instruction.operands[2]).unwrap_or(0);
+            // Every 4004 register is one nibble, so only the low four mask bits
+            // can ever select anything.  The masks Nib emits for `+%` are 15
+            // (u4) and 255 (u8/bcd); both have all four low bits set, so the
+            // value is already inside the mask and the lowering is empty.  Any
+            // other mask needs a real bit-wise AND, which is not implemented here
+            // yet: reject it rather than skip the masking.
+            if mask & 0xF != 0xF {
+                return Err(ValidationDiagnostic {
+                    rule: "unsupported-opcode".to_string(),
+                    message: format!("AND_IMM with mask {mask} is not implemented on Intel 4004"),
+                });
+            }
+            if dest == src {
+                vec![format!("    ; AND_IMM {mask} on a 4-bit register: no-op")]
+            } else {
+                vec![format!("    LD R{src}"), format!("    XCH R{dest}")]
+            }
+        }
         IrOp::Jump => match &instruction.operands[0] {
             IrOperand::Label(label) => vec![format!("    JUN {label}")],
             _ => vec!["    ; invalid jump".to_string()],
@@ -88,8 +110,22 @@ fn emit_instruction(instruction: &IrInstruction) -> Vec<String> {
         },
         IrOp::Ret => vec!["    BBL 0".to_string()],
         IrOp::Halt => vec!["    HLT".to_string()],
-        _ => vec![format!("    ; unsupported opcode {:?}", instruction.opcode)],
-    }
+        IrOp::Nop => vec!["    NOP".to_string()],
+        IrOp::Comment => match instruction.operands.first() {
+            Some(IrOperand::Label(text)) => vec![format!("    ; {text}")],
+            _ => vec!["    ;".to_string()],
+        },
+        // Fail closed.  An earlier version answered "I cannot lower this" with
+        // an assembly *comment*; the assembler accepts comments, so the program
+        // assembled, ran, and quietly computed the wrong thing.  Every op either
+        // lowers to real instructions or is an error.
+        other => {
+            return Err(ValidationDiagnostic {
+                rule: "unsupported-opcode".to_string(),
+                message: format!("opcode {other:?} has no Intel 4004 lowering"),
+            })
+        }
+    })
 }
 
 fn register_index(operand: &IrOperand) -> Option<usize> {
@@ -137,6 +173,47 @@ mod tests {
     }
 
     #[test]
+    fn and_imm_with_a_full_nibble_mask_is_a_no_op_or_a_copy() {
+        for mask in [15, 255] {
+            let in_place = compile_lines(vec![IrInstruction::new(
+                IrOp::AndImm,
+                vec![
+                    IrOperand::Register(4),
+                    IrOperand::Register(4),
+                    IrOperand::Immediate(mask),
+                ],
+                0,
+            )]);
+            assert_eq!(in_place.len(), 2, "ORG + comment only: {in_place:?}");
+            let copy = compile_lines(vec![IrInstruction::new(
+                IrOp::AndImm,
+                vec![
+                    IrOperand::Register(4),
+                    IrOperand::Register(5),
+                    IrOperand::Immediate(mask),
+                ],
+                0,
+            )]);
+            assert_eq!(&copy[1..], ["LD R5", "XCH R4"]);
+        }
+    }
+
+    #[test]
+    fn and_imm_with_a_narrower_mask_is_an_error_not_a_skipped_mask() {
+        let mut program = IrProgram::new("_start");
+        program.add_instruction(IrInstruction::new(
+            IrOp::AndImm,
+            vec![
+                IrOperand::Register(4),
+                IrOperand::Register(4),
+                IrOperand::Immediate(3),
+            ],
+            0,
+        ));
+        assert!(IrToIntel4004Compiler::default().compile(&program).is_err());
+    }
+
+    #[test]
     fn add_clears_carry_first() {
         let lines = compile_lines(vec![IrInstruction::new(
             IrOp::Add,
@@ -164,5 +241,48 @@ mod tests {
         let clc = lines.iter().position(|l| l == "CLC").expect("CLC emitted");
         let add = lines.iter().position(|l| l.starts_with("ADD")).unwrap();
         assert!(clc < add);
+    }
+
+    /// Every IR opcode either lowers to at least one real instruction or is a
+    /// compile error; none may turn into a comment (a comment cannot be right).
+    ///
+    /// The `match` forces whoever adds an `IrOp` to say how it is exercised.
+    #[test]
+    fn every_ir_op_lowers_or_errors() {
+        use IrOp::*;
+        let all = [
+            LoadImm, LoadAddr, LoadByte, StoreByte, LoadWord, StoreWord, Add, AddImm, Sub, Mul,
+            Div, And, AndImm, Or, OrImm, Xor, XorImm, Not, CmpEq, CmpNe, CmpLt, CmpGt, Label, Jump,
+            BranchZ, BranchNz, Call, Ret, Syscall, Halt, Nop, Comment,
+        ];
+        let r = |n| IrOperand::Register(n);
+        let imm = IrOperand::Immediate(1);
+        let lbl = || IrOperand::Label("L".to_string());
+        for op in all {
+            let operands = match op {
+                LoadImm | LoadAddr | LoadByte | StoreByte | LoadWord | StoreWord | Not => {
+                    vec![r(2), imm.clone()]
+                }
+                Add | Sub | Mul | Div | And | Or | Xor | CmpEq | CmpNe | CmpLt | CmpGt => {
+                    vec![r(2), r(3), r(4)]
+                }
+                AddImm | AndImm | OrImm | XorImm => vec![r(2), r(3), imm.clone()],
+                Label | Jump | Call => vec![lbl()],
+                BranchZ | BranchNz => vec![r(2), lbl()],
+                Syscall => vec![imm.clone()],
+                Ret | Halt | Nop | Comment => vec![],
+            };
+            let mut program = IrProgram::new("_start");
+            program.add_instruction(IrInstruction::new(op, operands, 0));
+            if let Ok(text) = IrToIntel4004Compiler::default().compile(&program) {
+                let real = text.lines().map(str::trim).any(|line| {
+                    !line.is_empty() && !line.starts_with(';') && !line.starts_with("ORG")
+                });
+                assert!(
+                    real || matches!(op, Comment),
+                    "{op:?} compiled to no instruction:\n{text}"
+                );
+            }
+        }
     }
 }
