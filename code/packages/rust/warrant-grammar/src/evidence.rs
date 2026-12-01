@@ -876,7 +876,7 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                             );
                             if let Some(example_name) = &cx.example_call_tracking {
                                 format!(
-                                    "V::__warrant_d202_example_after_adapter_{example_name}(\"{n}\", __warrant_d202_example_target_op, &__warrant_d202_example_completed, {call})"
+                                    "V::__warrant_d202_example_after_adapter_{example_name}(\"{n}\", __warrant_d202_example_target_op, __warrant_d202_example_completed, {call})"
                                 )
                             } else {
                                 call
@@ -7042,7 +7042,7 @@ fn generate_evidence_harness_with_tables_checked(
         if ex.typed_origin {
             let _ = write!(
                 neg_wrappers,
-                "fn neg_ex_{n}(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {{\n    let completed = ::std::cell::Cell::new(false);\n    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_{n}(fault, ::std::option::Option::Some(target_op), &completed))) {{\n        Ok(value) if completed.get() => V::__warrant_d202_example_classify(value),\n        Ok(_) | Err(_) => ::std::option::Option::None,\n    }}\n}}\n\n",
+                "fn neg_ex_{n}(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {{\n    let completed = ::std::cell::Cell::new(false);\n    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_{n}(fault, ::std::option::Option::Some(target_op), &completed))) {{\n        Ok(value) => match V::__warrant_d202_example_classify(value) {{\n            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),\n            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),\n            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,\n        }},\n        Err(_) => ::std::option::Option::None,\n    }}\n}}\n\n",
                 n = ex.name
             );
         } else {
