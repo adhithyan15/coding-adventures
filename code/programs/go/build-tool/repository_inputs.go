@@ -123,6 +123,8 @@ var (
 		"code/scripts/tfv.py",
 	}
 	ctCompareCorpusPaths              = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
+	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
+	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
 	historicalUnixFixturePath         = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath          = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath     = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -173,6 +175,7 @@ var (
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
 	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
 	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
+	virtualIOPythonReplayPath       = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
@@ -771,6 +774,11 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10RequestHeadPath,
 }
 
+var historicalWebRustInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+}
+
 var historicalWebGoInputPaths = []string{
 	historicalWebVectorsPath,
 	historicalWebHTML2ParagraphsPath,
@@ -785,6 +793,14 @@ var historicalWebGoInputPaths = []string{
 }
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// BVM09: the protocol integration test reads the canonical vectors, and the
+	// package BUILD checks the independent standard-library reference oracle.
+	{
+		name: "rust/board-vm-protocol", language: "rust",
+		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
+		matches: isBoardVMProtocolCorpusInput,
+		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
 	// Kiln export, and the legacy package cache key.
@@ -903,6 +919,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  isPythonOSArchitectureFixtureInput,
 		paths:    []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath},
 	},
+	// HOS03f: standalone Python virtual-I/O reducers replay the canonical cases
+	// through their adapter; HOS03 remains a build-only prerequisite.
+	{
+		name:     "python/virtual-io-profiles",
+		language: "python",
+		inputs:   "the canonical virtual-I/O histories and Python external replay adapter",
+		matches:  isPythonVirtualIOFixtureInput,
+		paths:    []string{virtualIOFixturePath, virtualIOPythonReplayPath},
+	},
 	// HOS04a: the native Python process-table package replays the canonical
 	// process records through its fixture-side adapter.
 	{
@@ -1015,9 +1040,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/historical-web",
 		language: "rust",
-		inputs:   "the shared HWEB-00 historical web vectors",
-		matches:  isHistoricalWebVectors,
-		paths:    []string{historicalWebVectorsPath},
+		inputs:   "the shared HWEB-00 and HWEB-06 historical web vectors",
+		matches:  isHistoricalWebRustInput,
+		paths:    historicalWebRustInputPaths,
 	},
 	{
 		name:     "rust/historical-web-twig",
@@ -2349,6 +2374,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "dart/test-bootstrap",
+		language: "dart",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "rust/warrant-grammar",
 		language: "rust",
 		inputs:   "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
@@ -2585,6 +2617,10 @@ func isHistoricalWebVectors(changed string) bool {
 	return changed == historicalWebVectorsPath
 }
 
+func isHistoricalWebRustInput(changed string) bool {
+	return slices.Contains(historicalWebRustInputPaths, changed)
+}
+
 func isHistoricalWebTwigHTTP09Input(changed string) bool {
 	return changed == historicalWebTwigHTTP09SourcePath || changed == historicalWebVectorsPath
 }
@@ -2642,6 +2678,10 @@ func isPythonOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitecturePythonVerifyPath
 }
 
+func isPythonVirtualIOFixtureInput(changed string) bool {
+	return changed == virtualIOFixturePath || changed == virtualIOPythonReplayPath
+}
+
 func isPythonProcessTableFixtureInput(changed string) bool {
 	return changed == processTableFixturePath || changed == processTablePythonReplayPath
 }
@@ -2658,6 +2698,10 @@ func isPythonSleeperWakeupFixtureInput(changed string) bool {
 
 func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
+}
+
+func isBoardVMProtocolCorpusInput(changed string) bool {
+	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -2753,6 +2797,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "python/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
 	}
+	if packageName == "python/virtual-io-profiles" {
+		return []string{virtualIOFixturePath, virtualIOPythonReplayPath}
+	}
 	if packageName == "python/process-table" {
 		return []string{processTableFixturePath, processTablePythonReplayPath}
 	}
@@ -2831,6 +2878,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/board-vm-protocol":
+		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
@@ -2844,7 +2893,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "go/historical-web":
 		return append([]string(nil), historicalWebGoInputPaths...)
 	case "rust/historical-web":
-		return []string{historicalWebVectorsPath}
+		return append([]string(nil), historicalWebRustInputPaths...)
 	case "rust/historical-web-twig":
 		return []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath}
 	case "typescript/historical-web":

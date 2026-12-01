@@ -17,6 +17,45 @@ var (
 	ErrMixedSequenceRegression = errors.New("checkpoint bank selection: newer bank regresses mixed sequence")
 )
 
+// Summary contains the geometry and ordering fields shared by admitted banks.
+type Summary struct {
+	LogicalPages  int64
+	PhysicalPages int64
+	Generation    uint64
+	MixedSequence uint64
+}
+
+// Choose orders two already-admitted bank summaries without media access.
+// Refusals return the zero bank and preserve the selector's established error
+// identity and precedence.
+func Choose(a Summary, hasA bool, b Summary, hasB bool) (ftlmetadatacheckpointlayout.Bank, error) {
+	if !hasA && !hasB {
+		return 0, ErrNoAuthority
+	}
+	if hasA && !hasB {
+		return ftlmetadatacheckpointlayout.BankA, nil
+	}
+	if !hasA && hasB {
+		return ftlmetadatacheckpointlayout.BankB, nil
+	}
+	if a.LogicalPages != b.LogicalPages || a.PhysicalPages != b.PhysicalPages {
+		return 0, ErrGeometryMismatch
+	}
+	if a.Generation == b.Generation {
+		return 0, ErrAmbiguousGeneration
+	}
+	newer, older := a, b
+	newerBank := ftlmetadatacheckpointlayout.BankA
+	if b.Generation > a.Generation {
+		newer, older = b, a
+		newerBank = ftlmetadatacheckpointlayout.BankB
+	}
+	if newer.MixedSequence < older.MixedSequence {
+		return 0, ErrMixedSequenceRegression
+	}
+	return newerBank, nil
+}
+
 // Select reads bank A then bank B and returns the sole candidate or the
 // candidate with the greater unsigned bank generation.
 func Select(layout ftlmetadatacheckpointlayout.Layout, read ftlcheckpointbankreader.ReadPage) (ftlcheckpointbankreader.Candidate, error) {
@@ -29,11 +68,11 @@ func Select(layout ftlmetadatacheckpointlayout.Layout, read ftlcheckpointbankrea
 	if err != nil {
 		return zero, err
 	}
-	index, err := selectCandidateIndex(a, hasA, b, hasB)
+	bank, err := selectCandidateBank(a, hasA, b, hasB)
 	if err != nil {
 		return zero, err
 	}
-	if index == 0 {
+	if bank == ftlmetadatacheckpointlayout.BankA {
 		return a, nil
 	}
 	return b, nil
@@ -109,11 +148,11 @@ func SelectVersioned(layout ftlmetadatacheckpointlayout.Layout, read ftlcheckpoi
 		return b.candidate, nil
 	}
 
-	index, err := selectCandidateIndex(a.candidate.Candidate, a.found, b.candidate.Candidate, b.found)
+	bank, err := selectCandidateBank(a.candidate.Candidate, a.found, b.candidate.Candidate, b.found)
 	if err != nil {
 		return zero, err
 	}
-	if index == 0 {
+	if bank == ftlmetadatacheckpointlayout.BankA {
 		return a.candidate, nil
 	}
 	return b.candidate, nil
@@ -151,30 +190,11 @@ func hasPredecessor(candidate ftlcheckpointbankreader.VersionedCandidate) bool {
 	return generation != 0 && candidate.PredecessorGeneration != 0 && candidate.PredecessorGeneration == generation-1
 }
 
-func selectCandidateIndex(a ftlcheckpointbankreader.Candidate, hasA bool, b ftlcheckpointbankreader.Candidate, hasB bool) (int, error) {
-	if !hasA && !hasB {
-		return 0, ErrNoAuthority
-	}
-	if hasA && !hasB {
-		return 0, nil
-	}
-	if !hasA && hasB {
-		return 1, nil
-	}
-	if a.Checkpoint.LogicalPages != b.Checkpoint.LogicalPages || a.Checkpoint.PhysicalPages != b.Checkpoint.PhysicalPages {
-		return 0, ErrGeometryMismatch
-	}
-	if a.Authority.Generation == b.Authority.Generation {
-		return 0, ErrAmbiguousGeneration
-	}
-	newer, older := b, a
-	newerIndex := 1
-	if a.Authority.Generation > b.Authority.Generation {
-		newer, older = a, b
-		newerIndex = 0
-	}
-	if newer.Authority.MixedSequence < older.Authority.MixedSequence {
-		return 0, ErrMixedSequenceRegression
-	}
-	return newerIndex, nil
+func selectCandidateBank(a ftlcheckpointbankreader.Candidate, hasA bool, b ftlcheckpointbankreader.Candidate, hasB bool) (ftlmetadatacheckpointlayout.Bank, error) {
+	return Choose(
+		Summary{LogicalPages: a.Checkpoint.LogicalPages, PhysicalPages: a.Checkpoint.PhysicalPages, Generation: a.Authority.Generation, MixedSequence: a.Authority.MixedSequence},
+		hasA,
+		Summary{LogicalPages: b.Checkpoint.LogicalPages, PhysicalPages: b.Checkpoint.PhysicalPages, Generation: b.Authority.Generation, MixedSequence: b.Authority.MixedSequence},
+		hasB,
+	)
 }
