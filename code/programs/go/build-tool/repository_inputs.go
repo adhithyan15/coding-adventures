@@ -176,6 +176,8 @@ var (
 	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
 	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
 	virtualIOPythonReplayPath       = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
+	openFileDescriptionFixturePath      = "code/specs/fixtures/open-file-description-v1/descriptors.json"
+	openFileDescriptionPythonReplayPath = "code/specs/fixtures/open-file-description-v1/test-adapters/python/replay.py"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
@@ -759,6 +761,7 @@ const historicalWebHTTP10HeaderBlockPath = "code/specs/fixtures/historical-web-h
 const historicalWebHTTP10ResponseHeadPath = "code/specs/fixtures/historical-web-http10-response-head-v1/vectors.json"
 const historicalWebHTTP10ContentLengthPath = "code/specs/fixtures/historical-web-http10-content-length-v1/vectors.json"
 const historicalWebHTTP10RequestHeadPath = "code/specs/fixtures/historical-web-http10-request-head-v1/vectors.json"
+const historicalWebHTML2DecimalReferencesPath = "code/specs/fixtures/historical-web-html2-decimal-references-v1/vectors.json"
 
 var historicalWebPythonInputPaths = []string{
 	historicalWebVectorsPath,
@@ -767,6 +770,7 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10StatusLinePath,
 	historicalWebHTML2ListsPath,
 	historicalWebHTML2DocumentShellPath,
+	historicalWebHTML2DecimalReferencesPath,
 	historicalWebHTTP10HeaderFieldLinePath,
 	historicalWebHTTP10HeaderBlockPath,
 	historicalWebHTTP10ResponseHeadPath,
@@ -792,7 +796,16 @@ var historicalWebGoInputPaths = []string{
 	historicalWebHTML2DocumentShellPath,
 }
 
+var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
+
 var repositoryInputConsumers = []repositoryInputConsumer{
+	{
+		name:     "go/programs/microbenchmark-experiments",
+		language: "go",
+		inputs:   "the predeclared traversal and growth experiment plans",
+		matches:  isMicrobenchmarkExperimentPlan,
+		paths:    microbenchmarkExperimentPlanPaths,
+	},
 	// BVM09: the protocol integration test reads the canonical vectors, and the
 	// package BUILD checks the independent standard-library reference oracle.
 	{
@@ -928,6 +941,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  isPythonVirtualIOFixtureInput,
 		paths:    []string{virtualIOFixturePath, virtualIOPythonReplayPath},
 	},
+	// HOS04b: the native Python OFD package replays canonical descriptors
+	// through its fixture-side adapter.
+	{
+		name:     "python/open-file-description",
+		language: "python",
+		inputs:   "the canonical open-file-description histories and Python replay adapter",
+		matches:  isPythonOpenFileDescriptionFixtureInput,
+		paths:    openFileDescriptionPythonPaths,
+	},
 	// HOS04a: the native Python process-table package replays the canonical
 	// process records through its fixture-side adapter.
 	{
@@ -1026,7 +1048,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/historical-web",
 		language: "python",
-		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, and document-shell vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, Content-Length, and request-head vectors",
+		inputs:   "the shared HWEB-00, HTML 2.0 paragraph, list, document-shell, and decimal-reference vectors, plus HTTP/1.0 request-line, status-line, header-field, header-block, response-head, Content-Length, and request-head vectors",
 		matches:  isHistoricalWebPythonInput,
 		paths:    historicalWebPythonInputPaths,
 	},
@@ -1346,6 +1368,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
+	vosImplementationRow("vos-pool-any"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
@@ -2381,6 +2404,20 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "java/test-bootstrap",
+		language: "java",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "kotlin/test-bootstrap",
+		language: "kotlin",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "rust/warrant-grammar",
 		language: "rust",
 		inputs:   "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
@@ -2509,6 +2546,20 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 // directory paths, and noncanonical spellings must not select these tests.
 func isMicrobenchmarkPairsFixture(changed string) bool {
 	return changed == microbenchmarkPairsFixturePath
+}
+
+var microbenchmarkExperimentPlanPaths = []string{
+	"code/benchmarks/microbenchmarks/learning-plan.json",
+	"code/benchmarks/microbenchmarks/smoke-plan.json",
+}
+
+func isMicrobenchmarkExperimentPlan(changed string) bool {
+	for _, input := range microbenchmarkExperimentPlanPaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 func historicalUnixFixtureRow(language string) repositoryInputConsumer {
@@ -2682,6 +2733,10 @@ func isPythonVirtualIOFixtureInput(changed string) bool {
 	return changed == virtualIOFixturePath || changed == virtualIOPythonReplayPath
 }
 
+func isPythonOpenFileDescriptionFixtureInput(changed string) bool {
+	return changed == openFileDescriptionFixturePath || changed == openFileDescriptionPythonReplayPath
+}
+
 func isPythonProcessTableFixtureInput(changed string) bool {
 	return changed == processTableFixturePath || changed == processTablePythonReplayPath
 }
@@ -2771,6 +2826,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "go/programs/microbenchmark-experiments" {
+		return microbenchmarkExperimentPlanPaths
+	}
 	if packageName == "rust/adl-prelude" {
 		return append([]string(nil), adlPreludePifPaths...)
 	}
@@ -2799,6 +2857,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "python/virtual-io-profiles" {
 		return []string{virtualIOFixturePath, virtualIOPythonReplayPath}
+	}
+	if packageName == "python/open-file-description" {
+		return append([]string(nil), openFileDescriptionPythonPaths...)
 	}
 	if packageName == "python/process-table" {
 		return []string{processTableFixturePath, processTablePythonReplayPath}
