@@ -42,3 +42,43 @@ An explainer is ready to feature once the linked demo works on a stated
 configuration, the public evidence supports its claims, and known gaps are
 visible on the page. Existing deployments and curriculum routes keep
 their identities.
+
+## Inventory and first pages
+
+The [tracked inventory](INVENTORY.md) enumerates program roots, programming
+grammar families, implementation ecosystems, curriculum tracks, Pages
+destinations, and release workflow entry points. All 21 declared Pages URLs
+returned HTTP 200 during this inventory pass. To refresh at a selected
+revision:
+
+```sh
+python3 code/scripts/project_inventory.py <commit> > code/specs/project-explainers/INVENTORY.md
+```
+
+Run the same command with `--include-packages` to inventory each tracked
+package directory. Keep that expanded output separate from the portfolio
+navigation. Start with a project. Link to the constituent packages from its
+explainer.
+
+- [Adj-Lang](adj-lang.md) has a runnable example, syntax notes, and an
+  explicit distinction between reasoning replay and quote verification.
+- [Venture Browser](venture.md) has a composition map, release instructions,
+  and a specific host and artifact gap to close.
+
+## Page queue
+
+| Project | Existing entry point and evidence | Missing piece for the explainer |
+|---|---|---|
+| Lattice | [Live reference and playground](https://adhithyan15.github.io/coding-adventures/lattice/) | Use as the page model. Record which runtime and feature subset the playground exercises. |
+| Warrant | [Source and assurance report](../../packages/rust/ct-compare/ASSURANCE.md) | Link the runnable source-generation example when its portfolio PR ships. Keep tested output distinct from reverse proof links. |
+| Adj-Lang | [First page](adj-lang.md) | Add a redistributable pinned-source fixture that verifies both reasoning and quoted bytes. |
+| Venture | [First page](venture.md) and [published prerelease](https://github.com/adhithyan15/coding-adventures/releases/tag/venture-v0.9.1) | Package one launchable shell with a checked capture. |
+| CLI Builder | [JSON contract and implementation](../../programs/go/benchmark-tool/benchmark-tool.json) | Show one command shape and its generated help or error in two independent implementations. |
+| Grammar tools | [Shared JSON grammar](../../grammars/json/) | Show one token and grammar change, generated artifacts, and successful parsing in two hosts. |
+| Nib and Twig | [Nib browser lab](https://adhithyan15.github.io/coding-adventures/nib-web/) and [execution matrix](../LANG-PLATFORM-MATRIX.md) | Create one page per language. Pair an example with the exact interpreter, compiler, or backend cell that ran it. |
+| Forme | [Live pipeline explainer](https://adhithyan15.github.io/coding-adventures/blog/2026-05-15-hello-forme.html) | Add a project entry focused on reproducible output, deployment ownership, and the difference between parser reuse and elapsed time. |
+| Kiln | [Linux sandbox and recorder](../../programs/go/kiln/) | Add the supported-runner storyboard for a permitted read, an inaccessible host file, and a recorded checkout read. Track novel enforcement separately. |
+| Trestle | [Public release](https://github.com/adhithyan15/coding-adventures/releases/tag/task-app-v0.5.12) | Walk one task through web and one native host. Separate downloadable, generated, and CI-only targets. |
+| Engram and Journal | [Engram](https://adhithyan15.github.io/coding-adventures/engram/) and [Journal](https://adhithyan15.github.io/coding-adventures/journal/) | Verify a single create, persist, and reopen workflow on each supported live route. |
+| Historical machines and circuits | [Computing-stack guide](../../learning/computer-architecture/computing-stack.md) | Group by layer, then give each live lab one repeatable trace or exercise. |
+| Human-language curriculum | [Published book catalog](https://adhithyan15.github.io/coding-adventures/human-languages/books/) | Keep the existing educational URLs and connect each active track to its available book and practice entry points. |
