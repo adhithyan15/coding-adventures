@@ -1876,13 +1876,16 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     (verdict, stats)
 }
 
-fn property_member(
+fn property_member<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     property_core(tag, tys, admit, evaluate, fault)
 }
 
@@ -2015,14 +2018,17 @@ pub fn fuzz_claim(
     (verdict, stats)
 }
 
-fn fuzz_claim_member(
+fn fuzz_claim_member<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
@@ -2359,16 +2365,43 @@ fn claim_zero_echo_admit(env: &[V]) -> bool {
     true && V::Bool(V::Bool(b_value.clone() == V::Bool(true)).truthy() && V::Bool(b_value.clone() == V::Bool(false)).truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_zero_echo_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_zero_echo(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_zero_echo(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_value = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_echo(&[], &[b_value.clone()], fault) == model_echo_model(b_value.clone())))) {
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_zero_echo("echo", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_echo(&[], &[b_value.clone()], fault)) == model_echo_model(b_value.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
         Ok(_) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_zero_echo_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_zero_echo(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -2376,39 +2409,39 @@ fn claim_zero_echo_holds(env: &[V], fault: Fault) -> bool {
     claim_zero_echo_exh_case(env, fault).positive()
 }
 
-fn exh_zero_echo_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn exh_zero_echo_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, claim_zero_echo_exh_case, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_echo(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn exh_zero_echo(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_zero_echo_member(fault);
+    let (v, s, _) = exh_zero_echo_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_zero_echo_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn prop_zero_echo_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = property_member("claim/d202a_fuzz/zero_echo", CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, claim_zero_echo_exh_case, fault);
+    let (v, mut s, detection) = property_member("claim/d202a_fuzz/zero_echo", CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_echo(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn prop_zero_echo(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_zero_echo_member(fault);
+    let (v, s, _) = prop_zero_echo_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_zero_echo_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+fn fuz_zero_echo_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/zero_echo", CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, claim_zero_echo_exh_case, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/zero_echo", CLAIM_ZERO_ECHO_TYS, claim_zero_echo_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_echo(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn fuz_zero_echo(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_zero_echo_member(fault, iterations);
+    let (v, s, _) = fuz_zero_echo_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2424,16 +2457,43 @@ fn claim_echo_is_identity_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_echo_is_identity_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_echo_is_identity(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_echo_is_identity(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_value = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_echo(&[], &[b_value.clone()], fault) == model_echo_model(b_value.clone())))) {
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_echo_is_identity("echo", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_echo(&[], &[b_value.clone()], fault)) == model_echo_model(b_value.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
         Ok(_) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_echo_is_identity_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_echo_is_identity(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -2441,39 +2501,39 @@ fn claim_echo_is_identity_holds(env: &[V], fault: Fault) -> bool {
     claim_echo_is_identity_exh_case(env, fault).positive()
 }
 
-fn exh_echo_is_identity_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn exh_echo_is_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = exhaustive_core(CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, claim_echo_is_identity_exh_case, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_echo_is_identity(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn exh_echo_is_identity(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_echo_is_identity_member(fault);
+    let (v, s, _) = exh_echo_is_identity_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_echo_is_identity_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn prop_echo_is_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = property_member("claim/d202a_fuzz/echo_is_identity", CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, claim_echo_is_identity_exh_case, fault);
+    let (v, mut s, detection) = property_member("claim/d202a_fuzz/echo_is_identity", CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_echo_is_identity(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn prop_echo_is_identity(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_echo_is_identity_member(fault);
+    let (v, s, _) = prop_echo_is_identity_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_echo_is_identity_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+fn fuz_echo_is_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/echo_is_identity", CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, claim_echo_is_identity_exh_case, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/echo_is_identity", CLAIM_ECHO_IS_IDENTITY_TYS, claim_echo_is_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_echo_is_identity(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn fuz_echo_is_identity(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_echo_is_identity_member(fault, iterations);
+    let (v, s, _) = fuz_echo_is_identity_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2490,17 +2550,44 @@ fn claim_zero_bytes_admit(env: &[V]) -> bool {
     true && V::Bool(V::Bool(b_a.clone() == b_b.clone()).truthy() && V::Bool(b_a.clone() != b_b.clone()).truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_zero_bytes_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_zero_bytes(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_zero_bytes(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault) == model_same_bytes_model(b_a.clone(), b_b.clone())))) {
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_zero_bytes("same_bytes", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault)) == model_same_bytes_model(b_a.clone(), b_b.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
         Ok(_) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_zero_bytes_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_zero_bytes(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -2508,39 +2595,39 @@ fn claim_zero_bytes_holds(env: &[V], fault: Fault) -> bool {
     claim_zero_bytes_exh_case(env, fault).positive()
 }
 
-fn exh_zero_bytes_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn exh_zero_bytes_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, claim_zero_bytes_exh_case, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_bytes(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn exh_zero_bytes(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_zero_bytes_member(fault);
+    let (v, s, _) = exh_zero_bytes_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_zero_bytes_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn prop_zero_bytes_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = property_member("claim/d202a_fuzz/zero_bytes", CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, claim_zero_bytes_exh_case, fault);
+    let (v, mut s, detection) = property_member("claim/d202a_fuzz/zero_bytes", CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_bytes(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn prop_zero_bytes(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_zero_bytes_member(fault);
+    let (v, s, _) = prop_zero_bytes_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_zero_bytes_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+fn fuz_zero_bytes_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/zero_bytes", CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, claim_zero_bytes_exh_case, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/zero_bytes", CLAIM_ZERO_BYTES_TYS, claim_zero_bytes_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_bytes(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn fuz_zero_bytes(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_zero_bytes_member(fault, iterations);
+    let (v, s, _) = fuz_zero_bytes_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2557,17 +2644,44 @@ fn claim_same_bytes_agrees_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_same_bytes_agrees_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_same_bytes_agrees(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_same_bytes_agrees(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault) == model_same_bytes_model(b_a.clone(), b_b.clone())))) {
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_same_bytes_agrees("same_bytes", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_same_bytes(&[], &[b_a.clone(), b_b.clone()], fault)) == model_same_bytes_model(b_a.clone(), b_b.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
         Ok(_) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_same_bytes_agrees_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_same_bytes_agrees(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -2575,39 +2689,39 @@ fn claim_same_bytes_agrees_holds(env: &[V], fault: Fault) -> bool {
     claim_same_bytes_agrees_exh_case(env, fault).positive()
 }
 
-fn exh_same_bytes_agrees_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn exh_same_bytes_agrees_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = exhaustive_core(CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, claim_same_bytes_agrees_exh_case, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, |env, case_fault| V::__warrant_d202_claim_eval_same_bytes_agrees(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn exh_same_bytes_agrees(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_same_bytes_agrees_member(fault);
+    let (v, s, _) = exh_same_bytes_agrees_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_same_bytes_agrees_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn prop_same_bytes_agrees_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = property_member("claim/d202a_fuzz/same_bytes_agrees", CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, claim_same_bytes_agrees_exh_case, fault);
+    let (v, mut s, detection) = property_member("claim/d202a_fuzz/same_bytes_agrees", CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, |env, case_fault| V::__warrant_d202_claim_eval_same_bytes_agrees(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn prop_same_bytes_agrees(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_same_bytes_agrees_member(fault);
+    let (v, s, _) = prop_same_bytes_agrees_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_same_bytes_agrees_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+fn fuz_same_bytes_agrees_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/same_bytes_agrees", CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, claim_same_bytes_agrees_exh_case, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/same_bytes_agrees", CLAIM_SAME_BYTES_AGREES_TYS, claim_same_bytes_agrees_admit, |env, case_fault| V::__warrant_d202_claim_eval_same_bytes_agrees(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn fuz_same_bytes_agrees(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_same_bytes_agrees_member(fault, iterations);
+    let (v, s, _) = fuz_same_bytes_agrees_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2623,16 +2737,43 @@ fn claim_zero_only_admit(env: &[V]) -> bool {
     true && V::Bool(V::Bool(b_value.clone() == V::Bool(true)).truthy() && V::Bool(b_value.clone() == V::Bool(false)).truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_zero_only_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_zero_only(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_zero_only(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_value = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_never(&[], &[b_value.clone()], fault) == model_never_model(b_value.clone())))) {
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_zero_only("never", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_never(&[], &[b_value.clone()], fault)) == model_never_model(b_value.clone())))) {
         Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
         Ok(V::Bool(false)) => CaseEvaluation::Refuted,
         Ok(_) => CaseEvaluation::Unavailable,
         Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
+}
+
+fn claim_zero_only_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_zero_only(env, fault, ::std::option::Option::None)
 }
 
 #[allow(unused_variables)]
@@ -2640,39 +2781,39 @@ fn claim_zero_only_holds(env: &[V], fault: Fault) -> bool {
     claim_zero_only_exh_case(env, fault).positive()
 }
 
-fn exh_zero_only_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn exh_zero_only_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, claim_zero_only_exh_case, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_only(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn exh_zero_only(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = exh_zero_only_member(fault);
+    let (v, s, _) = exh_zero_only_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn prop_zero_only_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {
+fn prop_zero_only_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = property_member("claim/d202a_fuzz/zero_only", CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, claim_zero_only_exh_case, fault);
+    let (v, mut s, detection) = property_member("claim/d202a_fuzz/zero_only", CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_only(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn prop_zero_only(fault: Fault) -> (Verdict, Stats) {
-    let (v, s, _) = prop_zero_only_member(fault);
+    let (v, s, _) = prop_zero_only_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-fn fuz_zero_only_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+fn fuz_zero_only_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/zero_only", CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, claim_zero_only_exh_case, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/d202a_fuzz/zero_only", CLAIM_ZERO_ONLY_TYS, claim_zero_only_admit, |env, case_fault| V::__warrant_d202_claim_eval_zero_only(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
     (v, s, detection)
 }
 
 pub fn fuz_zero_only(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    let (v, s, _) = fuz_zero_only_member(fault, iterations);
+    let (v, s, _) = fuz_zero_only_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2721,64 +2862,64 @@ const HARNESS_OPS: &[&str] = &["echo", "never", "same_bytes"];
 
 const HARNESS_BOOL_FIELD_FLIP_OPS: &[&str] = &["echo", "never"];
 
-fn neg_exh_zero_echo(fault: Fault) -> MemberDetection {
-    exh_zero_echo_member(fault).2
+fn neg_exh_zero_echo(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_zero_echo_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_zero_echo(fault: Fault) -> MemberDetection {
-    prop_zero_echo_member(fault).2
+fn neg_prop_zero_echo(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_zero_echo_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_zero_echo(fault: Fault) -> MemberDetection {
-    fuz_zero_echo_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_zero_echo(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_zero_echo_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_echo_is_identity(fault: Fault) -> MemberDetection {
-    exh_echo_is_identity_member(fault).2
+fn neg_exh_echo_is_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_echo_is_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_echo_is_identity(fault: Fault) -> MemberDetection {
-    prop_echo_is_identity_member(fault).2
+fn neg_prop_echo_is_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_echo_is_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_echo_is_identity(fault: Fault) -> MemberDetection {
-    fuz_echo_is_identity_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_echo_is_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_echo_is_identity_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_zero_bytes(fault: Fault) -> MemberDetection {
-    exh_zero_bytes_member(fault).2
+fn neg_exh_zero_bytes(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_zero_bytes_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_zero_bytes(fault: Fault) -> MemberDetection {
-    prop_zero_bytes_member(fault).2
+fn neg_prop_zero_bytes(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_zero_bytes_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_zero_bytes(fault: Fault) -> MemberDetection {
-    fuz_zero_bytes_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_zero_bytes(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_zero_bytes_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_same_bytes_agrees(fault: Fault) -> MemberDetection {
-    exh_same_bytes_agrees_member(fault).2
+fn neg_exh_same_bytes_agrees(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_same_bytes_agrees_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_same_bytes_agrees(fault: Fault) -> MemberDetection {
-    prop_same_bytes_agrees_member(fault).2
+fn neg_prop_same_bytes_agrees(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_same_bytes_agrees_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_same_bytes_agrees(fault: Fault) -> MemberDetection {
-    fuz_same_bytes_agrees_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_same_bytes_agrees(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_same_bytes_agrees_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_zero_only(fault: Fault) -> MemberDetection {
-    exh_zero_only_member(fault).2
+fn neg_exh_zero_only(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_zero_only_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_zero_only(fault: Fault) -> MemberDetection {
-    prop_zero_only_member(fault).2
+fn neg_prop_zero_only(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_zero_only_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_zero_only(fault: Fault) -> MemberDetection {
-    fuz_zero_only_member(fault, NEGCTL_FUZZ_ITERATIONS).2
+fn neg_fuz_zero_only(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_zero_only_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2844,63 +2985,63 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/echo/bool-field-flip", "negctl", "echo", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_echo", neg_exh_zero_echo), ("echo_is_identity", neg_exh_echo_is_identity)];
-        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_echo", neg_exh_zero_echo), ("echo_is_identity", neg_exh_echo_is_identity)];
+        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f("echo", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/d202a_fuzz/negctl/property/echo/bool-field-flip", "negctl", "echo", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_echo", neg_prop_zero_echo), ("echo_is_identity", neg_prop_echo_is_identity)];
-        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_echo", neg_prop_zero_echo), ("echo_is_identity", neg_prop_echo_is_identity)];
+        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f("echo", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/d202a_fuzz/negctl/fuzz/echo/bool-field-flip", "negctl", "echo", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_echo", neg_fuz_zero_echo), ("echo_is_identity", neg_fuz_echo_is_identity)];
-        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_echo", neg_fuz_zero_echo), ("echo_is_identity", neg_fuz_echo_is_identity)];
+        let caught: Vec<&str> = attacking("echo", || runs.iter().find(|(_, f)| is_detected_member(&f("echo", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/never/bool-field-flip", "negctl", "never", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 1] = [("zero_only", neg_exh_zero_only)];
-        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("zero_only", neg_exh_zero_only)];
+        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected_member(&f("never", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/d202a_fuzz/negctl/property/never/bool-field-flip", "negctl", "never", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 1] = [("zero_only", neg_prop_zero_only)];
-        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("zero_only", neg_prop_zero_only)];
+        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected_member(&f("never", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/d202a_fuzz/negctl/fuzz/never/bool-field-flip", "negctl", "never", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 1] = [("zero_only", neg_fuz_zero_only)];
-        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected_member(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("zero_only", neg_fuz_zero_only)];
+        let caught: Vec<&str> = attacking("never", || runs.iter().find(|(_, f)| is_detected_member(&f("never", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/same_bytes/invert", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("same_bytes", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/d202a_fuzz/negctl/exhaustive/same_bytes/ignore-last-byte", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_bytes", neg_exh_zero_bytes), ("same_bytes_agrees", neg_exh_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("same_bytes", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "property".into(), ..Meta::new("warrant/d202a_fuzz/negctl/property/same_bytes/invert", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_prop_zero_bytes), ("same_bytes_agrees", neg_prop_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_bytes", neg_prop_zero_bytes), ("same_bytes_agrees", neg_prop_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("same_bytes", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "property".into(), ..Meta::new("warrant/d202a_fuzz/negctl/property/same_bytes/ignore-last-byte", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_prop_zero_bytes), ("same_bytes_agrees", neg_prop_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_bytes", neg_prop_zero_bytes), ("same_bytes_agrees", neg_prop_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("same_bytes", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     reg(&mut suite, Meta { fault: "invert".into(), target: "fuzz".into(), ..Meta::new("warrant/d202a_fuzz/negctl/fuzz/same_bytes/invert", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_fuz_zero_bytes), ("same_bytes_agrees", neg_fuz_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::Invert))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_bytes", neg_fuz_zero_bytes), ("same_bytes_agrees", neg_fuz_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("same_bytes", Fault::Invert))).map(|(n, _)| *n).collect();
         negctl_result(caught, "invert")
     });
     reg(&mut suite, Meta { fault: "ignore-last-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/d202a_fuzz/negctl/fuzz/same_bytes/ignore-last-byte", "negctl", "same_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> MemberDetection); 2] = [("zero_bytes", neg_fuz_zero_bytes), ("same_bytes_agrees", neg_fuz_same_bytes_agrees)];
-        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f(Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("zero_bytes", neg_fuz_zero_bytes), ("same_bytes_agrees", neg_fuz_same_bytes_agrees)];
+        let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected_member(&f("same_bytes", Fault::IgnoreLastByte))).map(|(n, _)| *n).collect();
         negctl_result(caught, "ignore-last-byte")
     });
     suite
