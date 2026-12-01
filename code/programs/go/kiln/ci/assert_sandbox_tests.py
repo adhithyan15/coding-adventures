@@ -127,6 +127,8 @@ REQUIRED = (
     "TestSandboxNativeStepCompletesThroughTerminalWait4",
     "TestSandboxNativeStepNonzeroToolExitHasTerminalWait4",
     "TestSandboxNativeStepCancellationWaitsForTerminalInit",
+    "TestSandboxNativeStepCancelsRealPID1BeforeReady",
+    "TestSandboxNativeParentDeathLeavesSupervisorAsSoleWaiter",
     "TestSandboxNativeParentCancelsBeforeReadyWithoutAuthorization",
     "TestSandboxNativeParentAcceptsCancelledTerminalBeforeAuthorization",
     "TestSandboxNativeParentEmitsAuthorizationOnlyAfterParked",

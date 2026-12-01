@@ -76,14 +76,9 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 	cmd.Env = []string{}
 	cmd.Stderr = io.Discard
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	fromParent, err := cmd.StdinPipe()
+	fromParent, toParent, err := openNativeSupervisorPipes(cmd)
 	if err != nil {
-		return result, fmt.Errorf("open supervisor control input: %w", err)
-	}
-	toParent, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = fromParent.Close()
-		return result, fmt.Errorf("open supervisor control output: %w", err)
+		return result, err
 	}
 	if err := cmd.Start(); err != nil {
 		_ = fromParent.Close()
@@ -104,12 +99,8 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 			result.Cancelled = true
 			cancelSignal = nil
 			if !cancelSent {
-				if err := writeNativeControl(fromParent, nativeCancelByte); err != nil {
-					retainNativeProtocolError(&protocolErr, err)
-					_ = fromParent.Close() // EOF is also cancellation to S.
-				} else {
-					cancelSent = true
-				}
+				sendNativeCancellation(fromParent)
+				cancelSent = true
 			}
 		case frame, ok := <-frames:
 			if !ok {
@@ -150,12 +141,8 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 				readySeen = true
 				if ctx.Err() != nil && !cancelSent {
 					result.Cancelled = true
-					if err := writeNativeControl(fromParent, nativeCancelByte); err != nil {
-						retainNativeProtocolError(&protocolErr, err)
-						_ = fromParent.Close()
-					} else {
-						cancelSent = true
-					}
+					sendNativeCancellation(fromParent)
+					cancelSent = true
 				}
 			case nativeFrameInitParked:
 				if !readySeen || parkedSeen || authorized {
@@ -174,12 +161,8 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 				if ctx.Err() != nil || cancelSent {
 					result.Cancelled = true
 					if !cancelSent {
-						if err := writeNativeControl(fromParent, nativeCancelByte); err != nil {
-							retainNativeProtocolError(&protocolErr, err)
-							_ = fromParent.Close()
-						} else {
-							cancelSent = true
-						}
+						sendNativeCancellation(fromParent)
+						cancelSent = true
 					}
 					continue
 				}
@@ -189,12 +172,8 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 				case <-ctx.Done():
 					result.Cancelled = true
 					cancelSignal = nil
-					if err := writeNativeControl(fromParent, nativeCancelByte); err != nil {
-						retainNativeProtocolError(&protocolErr, err)
-						_ = fromParent.Close()
-					} else {
-						cancelSent = true
-					}
+					sendNativeCancellation(fromParent)
+					cancelSent = true
 				default:
 					if err := writeNativeControl(fromParent, nativeAuthorizeByte); err != nil {
 						retainNativeProtocolError(&protocolErr, err)
@@ -285,6 +264,30 @@ func validateNativeStepRequest(req NativeStepRequest) error {
 	return checkArgv(req.Argv)
 }
 
+func openNativeSupervisorPipes(cmd *exec.Cmd) (io.WriteCloser, io.ReadCloser, error) {
+	fromParent, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("open supervisor control input: %w", err)
+	}
+	toParent, err := cmd.StdoutPipe()
+	if err != nil {
+		closeNativeSupervisorInput(cmd, fromParent)
+		return nil, nil, fmt.Errorf("open supervisor control output: %w", err)
+	}
+	return fromParent, toParent, nil
+}
+
+func closeNativeSupervisorInput(cmd *exec.Cmd, fromParent io.Closer) {
+	_ = fromParent.Close()
+	// StdinPipe also installed its child-side reader in Cmd.Stdin and
+	// childIOFiles. Cmd will never start on this path, so release that end
+	// explicitly instead of leaving it for the garbage collector.
+	if childRead, ok := cmd.Stdin.(io.Closer); ok {
+		_ = childRead.Close()
+	}
+	cmd.Stdin = nil
+}
+
 func readNativeSupervisorFrames(r io.Reader, out chan<- nativeSupervisorFrame, done chan<- struct{}) {
 	defer close(done)
 	defer close(out)
@@ -362,6 +365,15 @@ func requestNativeCancellation(w io.WriteCloser) error {
 		return errors.Join(err, closeErr)
 	}
 	return nil
+}
+
+// A failed CANCEL write can simply mean S closed its control reader after
+// authorization. Keep the cancellation latched and let the sequenced ack plus
+// Wait establish quiescence; a real ack or wait failure remains unknown.
+func sendNativeCancellation(w io.WriteCloser) {
+	if err := writeNativeControl(w, nativeCancelByte); err != nil {
+		_ = w.Close()
+	}
 }
 
 func retainNativeProtocolError(dst *error, err error) {
@@ -616,6 +628,10 @@ func announceNativeInitParked(ack io.Writer, child *nativeInitChild) (uint8, boo
 }
 
 func releaseNativeInitGate(child *nativeInitChild) (bool, uint8, error) {
+	return releaseNativeInitGateWithCloser(child, syscall.Close)
+}
+
+func releaseNativeInitGateWithCloser(child *nativeInitChild, closeFD func(int) error) (bool, uint8, error) {
 	if err := writeNativeFD(child.gateWrite, []byte{nativeGateRelease}); err != nil {
 		_, waitErr := killAndWaitNativeInit(child)
 		if waitErr != nil {
@@ -623,11 +639,17 @@ func releaseNativeInitGate(child *nativeInitChild) (bool, uint8, error) {
 		}
 		return false, uint8(ExitFailure), nil
 	}
-	if err := syscall.Close(child.gateWrite); err != nil {
+	gateFD := child.gateWrite
+	child.gateWrite = -1 // close errors have ambiguous fd state; never retry close.
+	if err := closeFD(gateFD); err != nil {
 		_, waitErr := killAndWaitNativeInit(child)
-		return false, uint8(ExitFailure), errors.Join(err, waitErr)
+		if waitErr != nil {
+			return false, 0, errors.Join(err, waitErr)
+		}
+		// Exact Wait4 proves teardown despite the local close failure. The
+		// caller can publish a failed terminal frame, not an unknown result.
+		return false, uint8(ExitFailure), nil
 	}
-	child.gateWrite = -1
 	return true, 0, nil
 }
 

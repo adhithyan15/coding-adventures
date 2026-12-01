@@ -5,6 +5,9 @@ package sandbox
 import (
 	"bytes"
 	"errors"
+	"io"
+	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -232,6 +235,75 @@ func TestNativeClosedGateReportsFailureOnlyAfterExactWait(t *testing.T) {
 	}
 	if released || status != uint8(ExitFailure) {
 		t.Fatalf("closed gate result released=%t status=%d", released, status)
+	}
+}
+
+func TestNativeGateCloseErrorStillReportsFailureAfterWaitAndNeverReclosesFD(t *testing.T) {
+	var gate [2]int
+	openNativeTestPipe(t, &gate)
+	defer closeNativeTestPipe(&gate)
+	child := startNativeWaitTestChild(t, "/bin/sleep", "60")
+	child.gateWrite = gate[1]
+	gate[1] = -1
+	var replacement int = -1
+	closeWithError := func(fd int) error {
+		if err := syscall.Close(fd); err != nil {
+			return err
+		}
+		var err error
+		replacement, err = syscall.Open("/dev/null", syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			return err
+		}
+		return syscall.EBADF
+	}
+	released, status, err := releaseNativeInitGateWithCloser(child, closeWithError)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if released || status != uint8(ExitFailure) || child.gateWrite != -1 {
+		t.Fatalf("gate close-error result released=%t status=%d gateFD=%d", released, status, child.gateWrite)
+	}
+	if replacement < 0 {
+		t.Fatal("close hook did not install replacement descriptor")
+	}
+	defer syscall.Close(replacement)
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(replacement), syscall.F_GETFD, 0); errno != 0 {
+		t.Fatalf("replacement descriptor was closed during cleanup: %v", errno)
+	}
+	child.close()
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(replacement), syscall.F_GETFD, 0); errno != 0 {
+		t.Fatalf("child.close retried gate close and closed reused descriptor: %v", errno)
+	}
+}
+
+func TestNativeSupervisorPipeSetupClosesBothStdinPipeEndsOnStdoutFailure(t *testing.T) {
+	cmd := exec.Command("/bin/true")
+	cmd.Stdout = io.Discard // force Cmd.StdoutPipe to fail after StdinPipe succeeds.
+	fromParent, toParent, err := openNativeSupervisorPipes(cmd)
+	if err == nil || fromParent != nil || toParent != nil {
+		t.Fatalf("pipe setup = (%v, %v, %v), want both ends nil and error", fromParent, toParent, err)
+	}
+	if cmd.Stdin != nil {
+		t.Fatalf("failed setup retained child stdin reader: %#v", cmd.Stdin)
+	}
+
+	// Directly retain both descriptor numbers and exercise the same cleanup
+	// helper used by the failure path, proving neither pipe end remains open.
+	other := exec.Command("/bin/true")
+	parent, err := other.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentFile := parent.(*os.File)
+	parentFD := int(parentFile.Fd())
+	childFile := other.Stdin.(*os.File)
+	childFD := int(childFile.Fd())
+	closeNativeSupervisorInput(other, parentFile)
+	for name, fd := range map[string]int{"parent writer": parentFD, "Cmd child reader": childFD} {
+		if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0); errno != syscall.EBADF {
+			t.Errorf("%s fd=%d remains open: errno=%v", name, fd, errno)
+		}
 	}
 }
 
