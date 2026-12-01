@@ -2,15 +2,17 @@
 # Deploy Coding Adventures Products to GitHub Pages
 # ================================================================
 #
-# Builds the products site (code/sites/products) and deploys dist/products/
-# to the gh-pages branch under products/, preserving every sibling
-# directory (blog/, lattice/, ...). Pull requests build and dry-run only;
+# Builds the products site (code/sites/products) and deploys dist/products/,
+# dist/factory/ and dist/about/ to the gh-pages branch under products/,
+# factory/ and about/, preserving every sibling directory (blog/, lattice/, ...). Pull requests build and dry-run only;
 # pushes to main deploy. The deploy job joins the shared
 # gh-pages-deployment concurrency group so it never races another site.
 #
 # Live URLs:
 #   https://adhithyan15.github.io/coding-adventures/products/
 #   https://adhithyan15.github.io/coding-adventures/products/<slug>/
+#   https://adhithyan15.github.io/coding-adventures/factory/  (and /factory/lessons/, /factory/playbook/)
+#   https://adhithyan15.github.io/coding-adventures/about/
 
 name: Deploy Coding Adventures Products
 
@@ -48,6 +50,7 @@ on:
       - "code/packages/typescript/directed-graph/**"
       - "code/packages/typescript/state-machine/**"
       - "code/packages/typescript/blake2b/**"
+      - "code/sites/data/**"
       - "code/sites/blog/*quality*.ts"
       - "code/sites/blog/package.json"
       - ".github/workflows/deploy-products.yml"
@@ -85,6 +88,7 @@ on:
       - "code/packages/typescript/directed-graph/**"
       - "code/packages/typescript/state-machine/**"
       - "code/packages/typescript/blake2b/**"
+      - "code/sites/data/**"
       - "code/sites/blog/*quality*.ts"
       - "code/sites/blog/package.json"
       - ".github/workflows/deploy-products.yml"
@@ -130,8 +134,11 @@ jobs:
           for slug in build-tool kiln lattice; do
             test -s "code/sites/products/dist/products/${slug}/index.html"
           done
-          ! grep -R "forme-asset:" code/sites/products/dist/products
-          ! grep -R "<script" code/sites/products/dist/products
+          for page in factory factory/lessons factory/playbook about; do
+            test -s "code/sites/products/dist/${page}/index.html"
+          done
+          if grep -R "forme-asset:" code/sites/products/dist; then exit 1; fi
+          if grep -R "<script" code/sites/products/dist; then exit 1; fi
 
       - name: Install reviewed Chrome for Testing
         id: chrome
@@ -182,8 +189,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npm run --silent deploy:dry-run > "$RUNNER_TEMP/products-deploy-plan.json"
-          # PF-011: the plan may only touch products/ (no updates or deletes
-          # of any preserved sibling route).
+          # PF-011: the plan may only touch products/, factory/ and about/ (no
+          # updates or deletes of any preserved sibling route).
           npm run --silent deploy:check-plan -- "$RUNNER_TEMP/products-deploy-plan.json"
 
       - name: Prove filesystem rollback contract
@@ -250,6 +257,9 @@ jobs:
         run: |
           curl --fail --location --retry 6 --retry-delay 10 --max-time 20 https://adhithyan15.github.io/coding-adventures/products/ -o /tmp/forme-products.html
           grep -q '<title>Products · Coding Adventures</title>' /tmp/forme-products.html
+          for page in factory factory/lessons factory/playbook about; do
+            curl --fail --location --retry 6 --retry-delay 10 --max-time 20 "https://adhithyan15.github.io/coding-adventures/${page}/" -o /dev/null
+          done
 
       # PF-011: every route that existed before the products site must still
       # answer after this deploy.  The URL list is the fixed, reviewed
