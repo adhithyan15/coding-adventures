@@ -15,6 +15,8 @@ set -e
 # `cd ../../../packages/typescript/conduit` is a transient cd that doesn't
 # persist into the next line.
 
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/conduit && npm ci --quiet
 npm ci --quiet
 npx vitest run

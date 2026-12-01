@@ -1,5 +1,7 @@
 # ADJ95 — defensibility pilot: can Haiku reach Opus-level defensibility with spider + CAS?
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Refined design (closed-book dropped — proven noise-dominated in ADJ92/94). 10 fresh, stratified,
 text-only exact-match `cais/hle` items (Math×2, Physics×2, CS, Chemistry, Engineering, Biology,
 Humanities, Other), open-book, N=1. **Primary metric = defensibility** (blind Opus judge, 0–5,
@@ -27,7 +29,7 @@ The Opus CAS is built once and shared by `fw-opus` and `fw-haiku/opus-CAS`.
 | fw-opus | 3.5 | 2 | 1 + 1 partial | 10 |
 
 **Accuracy re-scored deterministically** (`rescore_deterministic.json`) — the LLM judge was unreliable
-on hard items: it marked `640` *correct* against gold `432` (divisors), substring-matched "SF9" that
+on hard items: it marked `640` *correct* against gold [gold removed] (divisors), substring-matched "SF9" that
 appeared only as a *rejected* option (LoRaWAN), etc. The corrected accuracy is **flat and low,
 ~1–2/10 across all arms** — HLE is brutal and **the framework does NOT reliably lift accuracy on this
 set**; the original "fw-haiku/opus-CAS = plain-Opus at 3/10" was largely grader noise (plain-Opus is
