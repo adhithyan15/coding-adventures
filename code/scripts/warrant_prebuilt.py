@@ -2965,6 +2965,15 @@ def _run_windows(
                         cleanup_complete = False
             except OSError:
                 cleanup_complete = False
+            # After forced teardown, Windows may keep the dead root in the
+            # Job's active count while this owner still holds its handle.
+            # Release it only after its actual exit status has been cached.
+            if not root_handle_released and process.returncode is not None:
+                try:
+                    process.release_signalled_process_handle()
+                    root_handle_released = True
+                except OSError:
+                    cleanup_complete = False
             while time.monotonic() < cleanup_deadline:
                 try:
                     active = _job_active_count(job)
