@@ -2353,12 +2353,129 @@ pub struct ClaimCase<'a> {
     pub op_name: String,
 }
 
-/// Extracts and validates all universal `claim` declarations from a Warrant file.
-pub fn extract_claim_cases<'a>(
-    file: &'a WarrantFile<'a>,
-) -> Result<Vec<ClaimCase<'a>>, CodegenError> {
-    let mut claims = Vec::new();
+/// Whether a checked Warrant claim exercises a bound subject operation or is
+/// evaluated only against pure Warrant models.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClaimKind {
+    Subject,
+    Lemma,
+}
 
+/// A claim with its source-derived classification and complete applied-op set.
+/// The checked-document entry points call [`classify_claims`] only after the
+/// checker has typechecked every claim; the translation-only API still applies
+/// the no-operation emitter guard to lemmas.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassifiedClaim<'a> {
+    pub id: &'a str,
+    pub kind: ClaimKind,
+    pub binders: Vec<crate::parser::Parameter<'a>>,
+    pub body: &'a Expression<'a>,
+    /// The legacy display attribution, present only for subject claims.
+    pub primary_op: Option<String>,
+    /// Every distinct operation called by the expression, in source traversal
+    /// order. Conditional branches contribute to this set even when a runtime
+    /// input can skip them; it is not an expected call count.
+    pub operations: Vec<String>,
+    pub span: (usize, usize),
+}
+
+/// Finds every syntactically applied, unqualified operation name in an AST.
+/// Bare identifiers do not count as calls, and every child expression is
+/// visited (including list elements, match arms, and nested call arguments).
+/// This is used for source-derived subject/control membership; it deliberately
+/// does not try to resolve arbitrary qualified names.
+pub fn find_applied_operations_in_expr<'a>(
+    expr: &'a Expression<'a>,
+    op_names: &HashSet<&str>,
+) -> Vec<&'a str> {
+    find_applied_operations_with_lists(expr, op_names, true)
+}
+
+fn find_applied_operations_with_lists<'a>(
+    expr: &'a Expression<'a>,
+    op_names: &HashSet<&str>,
+    lists: bool,
+) -> Vec<&'a str> {
+    fn visit<'a>(
+        expr: &'a Expression<'a>,
+        op_names: &HashSet<&str>,
+        lists: bool,
+        found: &mut Vec<&'a str>,
+    ) {
+        match expr {
+            Expression::Reference { name, args, .. } => {
+                if args.is_some() && name.segments.len() == 1 {
+                    let candidate = name.segments[0];
+                    if op_names.contains(candidate) && !found.contains(&candidate) {
+                        found.push(candidate);
+                    }
+                }
+                if let Some(args) = args {
+                    for arg in args {
+                        visit(arg, op_names, lists, found);
+                    }
+                }
+            }
+            Expression::Quantified { binders, body, .. } => {
+                for binder in binders {
+                    if let Some(refinement) = &binder.refinement {
+                        visit(refinement, op_names, lists, found);
+                    }
+                }
+                visit(body, op_names, lists, found);
+            }
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                visit(condition, op_names, lists, found);
+                visit(then_branch, op_names, lists, found);
+                visit(else_branch, op_names, lists, found);
+            }
+            Expression::Match { target, arms, .. } => {
+                visit(target, op_names, lists, found);
+                for arm in arms {
+                    visit(&arm.body, op_names, lists, found);
+                }
+            }
+            Expression::Binary { left, right, .. } => {
+                visit(left, op_names, lists, found);
+                visit(right, op_names, lists, found);
+            }
+            Expression::Unary { operand, .. } => visit(operand, op_names, lists, found),
+            Expression::List { elements, .. } if lists => {
+                for element in elements {
+                    visit(element, op_names, lists, found);
+                }
+            }
+            Expression::List { .. } => {}
+            Expression::Tuple { elements, .. } => {
+                for element in elements {
+                    visit(element, op_names, lists, found);
+                }
+            }
+            Expression::Grouped { inner, .. } => visit(inner, op_names, lists, found),
+            Expression::Project { base, .. } => visit(base, op_names, lists, found),
+            Expression::Literal { .. } => {}
+        }
+    }
+
+    let mut found = Vec::new();
+    visit(expr, op_names, lists, &mut found);
+    found
+}
+
+/// Classifies claim declarations from applied calls in the parsed Warrant AST.
+/// A model lemma is a closed Boolean expression or a nonempty universal claim
+/// with no applied operation calls. Typechecking is owned by `check_warrant`;
+/// code generation additionally emits lemma expressions with operations
+/// disabled so a translation-only caller cannot smuggle one into the lane.
+pub fn classify_claims<'a>(
+    file: &'a WarrantFile<'a>,
+) -> Result<Vec<ClassifiedClaim<'a>>, CodegenError> {
     let op_names: HashSet<&str> = file
         .declarations
         .iter()
@@ -2367,152 +2484,251 @@ pub fn extract_claim_cases<'a>(
             _ => None,
         })
         .collect();
-
+    let mut claims = Vec::new();
     for decl in &file.declarations {
-        if let crate::parser::Declaration::Claim(c) = decl {
-            match &c.body {
-                Expression::Quantified {
-                    is_forall,
-                    binders,
-                    body,
+        let crate::parser::Declaration::Claim(claim) = decl else {
+            continue;
+        };
+        let operations = find_applied_operations_in_expr(&claim.body, &op_names)
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let (binders, body, span, is_forall) = match &claim.body {
+            Expression::Quantified {
+                is_forall,
+                binders,
+                body,
+                span,
+            } => (binders.clone(), body.as_ref(), *span, *is_forall),
+            body => (Vec::new(), body, claim.span, false),
+        };
+        if !operations.is_empty() {
+            if !is_forall {
+                return Err(CodegenError {
+                    code: DiagnosticCode::W0701,
+                    kind: CodegenErrorKind::UnsupportedTarget(format!(
+                        "Claim {} that calls a subject operation must be universally quantified (forall)",
+                        claim.name
+                    )),
                     span,
-                } => {
-                    if !is_forall {
-                        return Err(CodegenError {
-                            code: DiagnosticCode::W0701,
-                            kind: CodegenErrorKind::UnsupportedTarget(format!(
-                                "Claim {} must be universally quantified (forall)",
-                                c.name
-                            )),
-                            span: *span,
-                        });
-                    }
-                    if binders.is_empty() {
-                        return Err(CodegenError {
-                            code: DiagnosticCode::W0701,
-                            kind: CodegenErrorKind::UnsupportedTarget(format!(
-                                "Claim {} must have at least one quantified binder",
-                                c.name
-                            )),
-                            span: *span,
-                        });
-                    }
-
-                    let op_name =
-                        find_operation_for_version(body.as_ref(), &op_names, file.version)
-                            .ok_or_else(|| CodegenError {
-                                code: DiagnosticCode::W0702,
-                                kind: CodegenErrorKind::NonGroundTerm(format!(
-                                    "Claim {} does not invoke a recognized subject operation",
-                                    c.name
-                                )),
-                                span: *span,
-                            })?;
-
-                    claims.push(ClaimCase {
-                        id: c.name,
-                        is_forall: *is_forall,
-                        binders: binders.clone(),
-                        body: body.as_ref(),
-                        op_name: op_name.to_string(),
-                    });
-                }
-                _ => {
-                    return Err(CodegenError {
-                        code: DiagnosticCode::W0702,
-                        kind: CodegenErrorKind::NonGroundTerm(format!(
-                            "Claim {} must have a quantified body",
-                            c.name
-                        )),
-                        span: c.span,
-                    });
-                }
+                });
             }
+            if binders.is_empty() {
+                return Err(CodegenError {
+                    code: DiagnosticCode::W0701,
+                    kind: CodegenErrorKind::UnsupportedTarget(format!(
+                        "Claim {} must have at least one quantified binder",
+                        claim.name
+                    )),
+                    span,
+                });
+            }
+            let old_primary = find_operation_in_expr(body, &op_names).map(str::to_string);
+            let primary_op = old_primary
+                .filter(|primary| operations.contains(primary))
+                .or_else(|| operations.first().cloned());
+            let primary_op = primary_op.ok_or_else(|| CodegenError {
+                code: DiagnosticCode::W0702,
+                kind: CodegenErrorKind::NonGroundTerm(format!(
+                    "Claim {} does not invoke a recognized subject operation",
+                    claim.name
+                )),
+                span,
+            })?;
+            claims.push(ClassifiedClaim {
+                id: claim.name,
+                kind: ClaimKind::Subject,
+                binders,
+                body,
+                primary_op: Some(primary_op),
+                operations,
+                span,
+            });
+            continue;
         }
+
+        if matches!(
+            &claim.body,
+            Expression::Quantified {
+                is_forall: false,
+                ..
+            }
+        ) {
+            return Err(CodegenError {
+                code: DiagnosticCode::W0701,
+                kind: CodegenErrorKind::UnsupportedTarget(format!(
+                    "Claim {} must be universally quantified (forall)",
+                    claim.name
+                )),
+                span,
+            });
+        }
+        if matches!(&claim.body, Expression::Quantified { .. }) && binders.is_empty() {
+            return Err(CodegenError {
+                code: DiagnosticCode::W0701,
+                kind: CodegenErrorKind::UnsupportedTarget(format!(
+                    "Claim {} must have at least one quantified binder",
+                    claim.name
+                )),
+                span,
+            });
+        }
+        claims.push(ClassifiedClaim {
+            id: claim.name,
+            kind: ClaimKind::Lemma,
+            binders,
+            body,
+            primary_op: None,
+            operations,
+            span,
+        });
     }
     Ok(claims)
 }
 
-/// The subject operation an expression calls, if any: the search every
-/// version used before WX-D, and still the v0 search (and the one the evidence
-/// generator uses until it translates list literals, VER04k section 8.1, S2a).
-///
-/// ```text
-///   1. shallow     operators, conditionals, matches, tuples
-///   2. arguments   only if 1 found nothing: inside the arguments of
-///                  non-operation calls, so `popcount(op(a)) == 3` names `op`
-/// ```
+/// Extracts only universal subject claims for legacy callers. A no-operation
+/// claim is deliberately an error here rather than silently disappearing;
+/// consumers that support V9 must use [`classify_claims`].
+pub fn extract_claim_cases<'a>(
+    file: &'a WarrantFile<'a>,
+) -> Result<Vec<ClaimCase<'a>>, CodegenError> {
+    classify_claims(file)?
+        .into_iter()
+        .map(|claim| {
+            let ClaimKind::Subject = claim.kind else {
+                return Err(CodegenError {
+                    code: DiagnosticCode::W0702,
+                    kind: CodegenErrorKind::NonGroundTerm(format!(
+                        "Claim {} does not invoke a recognized subject operation",
+                        claim.id
+                    )),
+                    span: claim.span,
+                });
+            };
+            Ok(ClaimCase {
+                id: claim.id,
+                is_forall: true,
+                binders: claim.binders,
+                body: claim.body,
+                op_name: claim.primary_op.ok_or_else(|| CodegenError {
+                    code: DiagnosticCode::W0702,
+                    kind: CodegenErrorKind::NonGroundTerm(format!(
+                        "Claim {} does not invoke a recognized subject operation",
+                        claim.id
+                    )),
+                    span: claim.span,
+                })?,
+            })
+        })
+        .collect()
+}
+
+/// The canonical primary operation attribution. Preserve the historical
+/// shallow-first choice when it names a real applied call; otherwise choose
+/// the first call from the complete source traversal. Bare identifiers never
+/// become call membership by themselves.
 pub fn find_operation_in_expr<'a>(
     expr: &'a Expression<'a>,
     op_names: &HashSet<&str>,
 ) -> Option<&'a str> {
-    find_operation_with(expr, op_names, false)
+    let applied = find_applied_operations_in_expr(expr, op_names);
+    legacy_primary_candidate(expr, op_names, false)
+        .filter(|name| applied.contains(name))
+        .or_else(|| applied.into_iter().next())
 }
 
-/// [`find_operation_in_expr`] for a document of version `version`.
-///
-/// In a v1 document (VER04k section 9.1, S0 E13) step 2 also descends into
-/// the elements of a list literal, exactly as it descends into call
-/// arguments, so `to_bytes([f(a)]) == b` and `[f(a)] == [b]` name `f` instead
-/// of "calls no operation".  The shallow step is unchanged and still runs
-/// first, and the first match wins.  A v0 document gets the v0 search.
+/// Version-compatible spelling of [`find_operation_in_expr`]. V1 descends
+/// into list literals; V0 preserves its historical list-opaque behavior.
 pub fn find_operation_for_version<'a>(
     expr: &'a Expression<'a>,
     op_names: &HashSet<&str>,
     version: Version,
 ) -> Option<&'a str> {
-    find_operation_with(expr, op_names, version == Version::V1)
+    let lists = version == Version::V1;
+    let applied = find_applied_operations_with_lists(expr, op_names, lists);
+    legacy_primary_candidate(expr, op_names, lists)
+        .filter(|name| applied.contains(name))
+        .or_else(|| applied.into_iter().next())
 }
 
-/// Step 1, then step 2; `lists` makes step 2 enter list literals.
-fn find_operation_with<'a>(
+/// The old shallow-first traversal remains only as a candidate selector for
+/// stable display/manifest attribution. Its bare-name matches are accepted
+/// only when the complete applied-call walker confirms the same operation.
+fn legacy_primary_candidate<'a>(
     expr: &'a Expression<'a>,
     op_names: &HashSet<&str>,
     lists: bool,
 ) -> Option<&'a str> {
-    find_operation_shallow(expr, op_names).or_else(|| find_operation_in_args(expr, op_names, lists))
-}
-
-fn find_operation_in_args<'a>(
-    expr: &'a Expression<'a>,
-    op_names: &HashSet<&str>,
-    lists: bool,
-) -> Option<&'a str> {
-    match expr {
-        Expression::Reference {
-            args: Some(args), ..
-        } => args
-            .iter()
-            .find_map(|a| find_operation_with(a, op_names, lists)),
-        // v1 (S0 E13): a list literal's elements are searched like arguments.
-        Expression::List { elements, .. } if lists => elements
-            .iter()
-            .find_map(|e| find_operation_with(e, op_names, lists)),
-        Expression::Binary { left, right, .. } => find_operation_in_args(left, op_names, lists)
-            .or_else(|| find_operation_in_args(right, op_names, lists)),
-        Expression::Unary { operand, .. } => find_operation_in_args(operand, op_names, lists),
-        Expression::Grouped { inner, .. } => find_operation_in_args(inner, op_names, lists),
-        Expression::Project { base, .. } => find_operation_in_args(base, op_names, lists),
-        Expression::Tuple { elements, .. } => elements
-            .iter()
-            .find_map(|e| find_operation_in_args(e, op_names, lists)),
-        Expression::Conditional {
-            condition,
-            then_branch,
-            else_branch,
-            ..
-        } => find_operation_in_args(condition, op_names, lists)
-            .or_else(|| find_operation_in_args(then_branch, op_names, lists))
-            .or_else(|| find_operation_in_args(else_branch, op_names, lists)),
-        _ => None,
+    fn shallow<'a>(expr: &'a Expression<'a>, names: &HashSet<&str>) -> Option<&'a str> {
+        match expr {
+            Expression::Reference { name, .. } => name
+                .segments
+                .first()
+                .copied()
+                .filter(|first| names.contains(first)),
+            Expression::Binary { left, right, .. } => {
+                shallow(left, names).or_else(|| shallow(right, names))
+            }
+            Expression::Unary { operand, .. } => shallow(operand, names),
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => shallow(condition, names)
+                .or_else(|| shallow(then_branch, names))
+                .or_else(|| shallow(else_branch, names)),
+            Expression::Grouped { inner, .. } => shallow(inner, names),
+            Expression::Project { base, .. } => shallow(base, names),
+            Expression::Tuple { elements, .. } => elements.iter().find_map(|e| shallow(e, names)),
+            Expression::Match { target, arms, .. } => shallow(target, names)
+                .or_else(|| arms.iter().find_map(|arm| shallow(&arm.body, names))),
+            _ => None,
+        }
     }
+    fn in_args<'a>(
+        expr: &'a Expression<'a>,
+        names: &HashSet<&str>,
+        lists: bool,
+    ) -> Option<&'a str> {
+        match expr {
+            Expression::Reference {
+                args: Some(args), ..
+            } => args.iter().find_map(|arg| legacy_with(arg, names, lists)),
+            Expression::List { elements, .. } if lists => elements
+                .iter()
+                .find_map(|element| legacy_with(element, names, lists)),
+            Expression::Binary { left, right, .. } => {
+                in_args(left, names, lists).or_else(|| in_args(right, names, lists))
+            }
+            Expression::Unary { operand, .. } => in_args(operand, names, lists),
+            Expression::Grouped { inner, .. } => in_args(inner, names, lists),
+            Expression::Project { base, .. } => in_args(base, names, lists),
+            Expression::Tuple { elements, .. } => elements
+                .iter()
+                .find_map(|element| in_args(element, names, lists)),
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => in_args(condition, names, lists)
+                .or_else(|| in_args(then_branch, names, lists))
+                .or_else(|| in_args(else_branch, names, lists)),
+            _ => None,
+        }
+    }
+    fn legacy_with<'a>(
+        expr: &'a Expression<'a>,
+        names: &HashSet<&str>,
+        lists: bool,
+    ) -> Option<&'a str> {
+        shallow(expr, names).or_else(|| in_args(expr, names, lists))
+    }
+    legacy_with(expr, op_names, lists)
 }
 
-/// Every operation [`find_operation_in_expr`] could name, in encounter order:
-/// the shallow matches first (shallow-traversal order), then the in-args
-/// matches, deduplicated. `out[0]` is always what `find_operation_in_expr`
-/// returns, so negctl membership can widen to every called operation while
-/// display, manifest and ground-eval attribution keep the first.
+/// Every applied operation call in source traversal order, deduplicated.
 ///
 /// A relational claim (`digest_chunks([m]) == sum1(m)`) must serve as a
 /// negative control for EVERY operation it calls: under `attacking(op)` the
@@ -2523,127 +2739,7 @@ pub fn find_all_operations_in_expr<'a>(
     expr: &'a Expression<'a>,
     op_names: &HashSet<&str>,
 ) -> Vec<&'a str> {
-    fn push<'a>(out: &mut Vec<&'a str>, name: &'a str) {
-        if !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    fn shallow<'a>(expr: &'a Expression<'a>, op_names: &HashSet<&str>, out: &mut Vec<&'a str>) {
-        match expr {
-            Expression::Reference { name, .. } => {
-                if let Some(first) = name.segments.first() {
-                    if op_names.contains(first) {
-                        push(out, first);
-                    }
-                }
-            }
-            Expression::Binary { left, right, .. } => {
-                shallow(left, op_names, out);
-                shallow(right, op_names, out);
-            }
-            Expression::Unary { operand, .. } => shallow(operand, op_names, out),
-            Expression::Conditional {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                shallow(condition, op_names, out);
-                shallow(then_branch, op_names, out);
-                shallow(else_branch, op_names, out);
-            }
-            Expression::Grouped { inner, .. } => shallow(inner, op_names, out),
-            Expression::Project { base, .. } => shallow(base, op_names, out),
-            Expression::Tuple { elements, .. } => {
-                for e in elements {
-                    shallow(e, op_names, out);
-                }
-            }
-            Expression::Match { target, arms, .. } => {
-                shallow(target, op_names, out);
-                for arm in arms {
-                    shallow(&arm.body, op_names, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    fn in_args<'a>(expr: &'a Expression<'a>, op_names: &HashSet<&str>, out: &mut Vec<&'a str>) {
-        match expr {
-            Expression::Reference { args: Some(args), .. } => {
-                for a in args {
-                    shallow(a, op_names, out);
-                    in_args(a, op_names, out);
-                }
-            }
-            Expression::Binary { left, right, .. } => {
-                in_args(left, op_names, out);
-                in_args(right, op_names, out);
-            }
-            Expression::Unary { operand, .. } => in_args(operand, op_names, out),
-            Expression::Grouped { inner, .. } => in_args(inner, op_names, out),
-            Expression::Project { base, .. } => in_args(base, op_names, out),
-            Expression::Tuple { elements, .. } => {
-                for e in elements {
-                    in_args(e, op_names, out);
-                }
-            }
-            Expression::Conditional {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                in_args(condition, op_names, out);
-                in_args(then_branch, op_names, out);
-                in_args(else_branch, op_names, out);
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    shallow(expr, op_names, &mut out);
-    in_args(expr, op_names, &mut out);
-    out
-}
-
-fn find_operation_shallow<'a>(
-    expr: &'a Expression<'a>,
-    op_names: &HashSet<&str>,
-) -> Option<&'a str> {
-    match expr {
-        Expression::Reference { name, .. } => {
-            if let Some(first) = name.segments.first() {
-                if op_names.contains(first) {
-                    return Some(first);
-                }
-            }
-            None
-        }
-        Expression::Binary { left, right, .. } => find_operation_shallow(left, op_names)
-            .or_else(|| find_operation_shallow(right, op_names)),
-        Expression::Unary { operand, .. } => find_operation_shallow(operand, op_names),
-        Expression::Conditional {
-            condition,
-            then_branch,
-            else_branch,
-            ..
-        } => find_operation_shallow(condition, op_names)
-            .or_else(|| find_operation_shallow(then_branch, op_names))
-            .or_else(|| find_operation_shallow(else_branch, op_names)),
-        Expression::Grouped { inner, .. } => find_operation_shallow(inner, op_names),
-        Expression::Project { base, .. } => find_operation_shallow(base, op_names),
-        Expression::Tuple { elements, .. } => elements
-            .iter()
-            .find_map(|e| find_operation_shallow(e, op_names)),
-        Expression::Match { target, arms, .. } => {
-            find_operation_shallow(target, op_names).or_else(|| {
-                arms.iter()
-                    .find_map(|arm| find_operation_shallow(&arm.body, op_names))
-            })
-        }
-        _ => None,
-    }
+    find_applied_operations_in_expr(expr, op_names)
 }
 
 fn is_bytes_type(param_type: &crate::parser::TypeExpr) -> bool {
@@ -3198,7 +3294,11 @@ pub fn compile_rust_l0_harness(
     // default export while dropping its record (or a both-Some manifest
     // would emit the export and ignore the record).
     for op_name in ["eq", "eq_fixed", "select_bytes", "eq_u64"] {
-        if manifest.bindings.get(op_name).is_some_and(|b| b.driver.is_some()) {
+        if manifest
+            .bindings
+            .get(op_name)
+            .is_some_and(|b| b.driver.is_some())
+        {
             return Err(CodegenError {
                 code: DiagnosticCode::W0704,
                 kind: CodegenErrorKind::UnsupportedTarget(format!(

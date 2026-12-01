@@ -88,6 +88,18 @@ pub struct ClaimEvidence {
     pub evidence: Vec<String>,
 }
 
+/// Evidence for a pure Warrant model lemma. These rows are visible diagnostics
+/// and never enter subject claims, operation counts, or assurance rungs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelLemmaEvidence {
+    pub id: String,
+    pub name: String,
+    pub cases: u64,
+    pub discarded: u64,
+    pub admitted: u64,
+    pub verdict: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RungsSummary {
     pub e0: String,
@@ -146,6 +158,9 @@ pub struct AssuranceReport {
     pub capabilities: CapabilitiesSummary,
     pub weaknesses: Vec<WeaknessRow>,
     pub claims: Vec<ClaimEvidence>,
+    /// Model-only Warrant claims, serialized only when nonempty for legacy
+    /// report stability.
+    pub model_lemmas: Vec<ModelLemmaEvidence>,
     pub rungs: RungsSummary,
     /// One rung per language lane the consumer registry lists (VER04i 8.3).
     /// Isolated from every Rust-only field of the report, and never part of
@@ -180,12 +195,24 @@ impl AssuranceReport {
         map.insert("version".into(), JsonValue::String(self.version.clone()));
         map.insert("commit".into(), JsonValue::String(self.commit.clone()));
         map.insert("profile".into(), JsonValue::String(self.profile.clone()));
-        map.insert("profile_sha256".into(), JsonValue::String(self.profile_sha256.clone()));
+        map.insert(
+            "profile_sha256".into(),
+            JsonValue::String(self.profile_sha256.clone()),
+        );
 
         let mut cat = BTreeMap::new();
-        cat.insert("schema".into(), JsonValue::String(self.catalogue.schema.clone()));
-        cat.insert("path".into(), JsonValue::String(self.catalogue.path.clone()));
-        cat.insert("sha256".into(), JsonValue::String(self.catalogue.sha256.clone()));
+        cat.insert(
+            "schema".into(),
+            JsonValue::String(self.catalogue.schema.clone()),
+        );
+        cat.insert(
+            "path".into(),
+            JsonValue::String(self.catalogue.path.clone()),
+        );
+        cat.insert(
+            "sha256".into(),
+            JsonValue::String(self.catalogue.sha256.clone()),
+        );
         cat.insert(
             "evidence_kinds_sha256".into(),
             JsonValue::String(self.catalogue.evidence_kinds_sha256.clone()),
@@ -231,11 +258,7 @@ impl AssuranceReport {
         map.insert("capabilities".into(), JsonValue::Object(cap_map));
 
         // Weaknesses
-        let weak_arr = self
-            .weaknesses
-            .iter()
-            .map(|w| w.to_json_value())
-            .collect();
+        let weak_arr = self.weaknesses.iter().map(|w| w.to_json_value()).collect();
         map.insert("weaknesses".into(), JsonValue::Array(weak_arr));
 
         // Claims
@@ -262,12 +285,20 @@ impl AssuranceReport {
             }
             c_map.insert(
                 "evidence".into(),
-                JsonValue::Array(c.evidence.iter().map(|e| JsonValue::String(e.clone())).collect()),
+                JsonValue::Array(
+                    c.evidence
+                        .iter()
+                        .map(|e| JsonValue::String(e.clone()))
+                        .collect(),
+                ),
             );
 
             if let Some(fuzz) = &c.fuzz {
                 let mut f_map = BTreeMap::new();
-                f_map.insert("iterations".into(), JsonValue::from_u64(fuzz.iterations));
+                f_map.insert(
+                    "iterations".into(),
+                    JsonValue::from_u64(fuzz.iterations),
+                );
                 f_map.insert("status".into(), JsonValue::String(fuzz.status.clone()));
                 c_map.insert("fuzz".into(), JsonValue::Object(f_map));
             } else {
@@ -316,6 +347,24 @@ impl AssuranceReport {
         }
         map.insert("claims".into(), JsonValue::Array(claims_arr));
 
+        if !self.model_lemmas.is_empty() {
+            let rows = self
+                .model_lemmas
+                .iter()
+                .map(|lemma| {
+                    let mut row = BTreeMap::new();
+                    row.insert("id".into(), JsonValue::String(lemma.id.clone()));
+                    row.insert("name".into(), JsonValue::String(lemma.name.clone()));
+                    row.insert("cases".into(), JsonValue::from_u64(lemma.cases));
+                    row.insert("discarded".into(), JsonValue::from_u64(lemma.discarded));
+                    row.insert("admitted".into(), JsonValue::from_u64(lemma.admitted));
+                    row.insert("verdict".into(), JsonValue::String(lemma.verdict.clone()));
+                    JsonValue::Object(row)
+                })
+                .collect();
+            map.insert("model_lemmas".into(), JsonValue::Array(rows));
+        }
+
         // Rungs
         let mut r_map = BTreeMap::new();
         r_map.insert("E0".into(), JsonValue::String(self.rungs.e0.clone()));
@@ -327,7 +376,10 @@ impl AssuranceReport {
         map.insert("rungs".into(), JsonValue::Object(r_map));
 
         // Lane rungs (WD-004b2): one per registered language lane.
-        map.insert("lanes".into(), crate::lane_report::lanes_to_json(&self.lanes));
+        map.insert(
+            "lanes".into(),
+            crate::lane_report::lanes_to_json(&self.lanes),
+        );
 
         // Public symbols without claims
         let sym_arr = self
@@ -402,7 +454,11 @@ impl AssuranceReport {
         let profile: String = obj
             .get("profile")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| ReportError::Validation("missing 'profile' (the audit profile the report was generated under)".into()))?
+            .ok_or_else(|| {
+                ReportError::Validation(
+                    "missing 'profile' (the audit profile the report was generated under)".into(),
+                )
+            })?
             .to_string();
         let profile_sha256: String = obj
             .get("profile_sha256")
@@ -421,10 +477,18 @@ impl AssuranceReport {
         let cat_obj = obj
             .get("catalogue")
             .and_then(|v| v.as_object())
-            .ok_or_else(|| ReportError::Validation("missing 'catalogue' object (VER13 section 5.3)".into()))?;
+            .ok_or_else(|| {
+                ReportError::Validation("missing 'catalogue' object (VER13 section 5.3)".into())
+            })?;
         exact_keys(
             cat_obj,
-            &["schema", "path", "sha256", "evidence_kinds_sha256", "non_claims_sha256"],
+            &[
+                "schema",
+                "path",
+                "sha256",
+                "evidence_kinds_sha256",
+                "non_claims_sha256",
+            ],
             "catalogue",
         )?;
         let cat_text = |k: &str| -> Result<String, ReportError> {
@@ -446,7 +510,11 @@ impl AssuranceReport {
         let closure = obj
             .get("closure")
             .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
 
         let cap_obj = obj
@@ -457,7 +525,11 @@ impl AssuranceReport {
         let declared = cap_obj
             .get("declared")
             .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
 
         let analyzer = cap_obj
@@ -475,7 +547,11 @@ impl AssuranceReport {
         let new_since_last_release = cap_obj
             .get("new_since_last_release")
             .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
 
         let capabilities = CapabilitiesSummary {
@@ -560,7 +636,11 @@ impl AssuranceReport {
             let evidence: Vec<String> = c_obj
                 .get("evidence")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let fuzz = if let Some(f_obj) = c_obj.get("fuzz").and_then(|v| v.as_object()) {
@@ -590,33 +670,35 @@ impl AssuranceReport {
                 let stack = strict_text(p_obj.get("stack"), "proof.stack")?;
                 let rung = strict_text(p_obj.get("rung"), "proof.rung")?;
                 let discharged = match p_obj.get("discharged").and_then(|v| v.as_array()) {
-                    Some(items) if items.len() <= MAX_REPORT_LIST => {
-                        items.iter().map(discharged_from_json).collect::<Result<Vec<_>, _>>()?
-                    }
+                    Some(items) if items.len() <= MAX_REPORT_LIST => items
+                        .iter()
+                        .map(discharged_from_json)
+                        .collect::<Result<Vec<_>, _>>()?,
                     _ => {
                         return Err(ReportError::Validation(
                             "proof.discharged must be a list of at most 4096 objects".into(),
-                        ))
+                        ));
                     }
                 };
-                let remaining_by_layer = match p_obj.get("remaining_by_layer").and_then(|v| v.as_object()) {
-                    Some(m) => {
-                        let mut out = BTreeMap::new();
-                        for (k, v) in m {
-                            let n = report_count(
-                                Some(v),
-                                &format!("proof.remaining_by_layer.{k}"),
-                            )?;
-                            out.insert(k.clone(), n);
+                let remaining_by_layer =
+                    match p_obj.get("remaining_by_layer").and_then(|v| v.as_object()) {
+                        Some(m) => {
+                            let mut out = BTreeMap::new();
+                            for (k, v) in m {
+                                let n = report_count(
+                                    Some(v),
+                                    &format!("proof.remaining_by_layer.{k}"),
+                                )?;
+                                out.insert(k.clone(), n);
+                            }
+                            out
                         }
-                        out
-                    }
-                    None => {
-                        return Err(ReportError::Validation(
-                            "proof.remaining_by_layer must be an object".into(),
-                        ))
-                    }
-                };
+                        None => {
+                            return Err(ReportError::Validation(
+                                "proof.remaining_by_layer must be an object".into(),
+                            ));
+                        }
+                    };
                 let cert = p_obj
                     .get("certificate")
                     .and_then(|v| v.as_str())
@@ -653,17 +735,81 @@ impl AssuranceReport {
             });
         }
 
+        let model_lemmas = match obj.get("model_lemmas") {
+            None => Vec::new(),
+            Some(value) => value
+                .as_array()
+                .filter(|items| items.len() <= MAX_REPORT_LIST)
+                .ok_or_else(|| {
+                    ReportError::Validation(format!(
+                        "'model_lemmas' must be a list of at most {MAX_REPORT_LIST} rows"
+                    ))
+                })?
+                .iter()
+                .map(|item| {
+                    let row = item.as_object().ok_or_else(|| {
+                        ReportError::Validation("model lemma must be an object".into())
+                    })?;
+                    let text = |key: &str| {
+                        row.get(key)
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                            .ok_or_else(|| {
+                                ReportError::Validation(format!("model lemma missing '{key}'"))
+                            })
+                    };
+                    let cases = required_report_count(row.get("cases"), "model_lemmas.cases")?;
+                    let discarded =
+                        required_report_count(row.get("discarded"), "model_lemmas.discarded")?;
+                    let admitted =
+                        required_report_count(row.get("admitted"), "model_lemmas.admitted")?;
+                    Ok(ModelLemmaEvidence {
+                        id: text("id")?,
+                        name: text("name")?,
+                        cases,
+                        discarded,
+                        admitted,
+                        verdict: text("verdict")?,
+                    })
+                })
+                .collect::<Result<Vec<_>, ReportError>>()?,
+        };
+
         let r_obj = obj
             .get("rungs")
             .and_then(|v| v.as_object())
             .ok_or_else(|| ReportError::Validation("missing 'rungs'".into()))?;
 
-        let e0 = r_obj.get("E0").and_then(|v| v.as_str()).unwrap_or("pass").to_string();
-        let e1 = r_obj.get("E1").and_then(|v| v.as_str()).unwrap_or("pass").to_string();
-        let e2 = r_obj.get("E2").and_then(|v| v.as_str()).unwrap_or("not-live").to_string();
-        let e3 = r_obj.get("E3").and_then(|v| v.as_str()).unwrap_or("pass").to_string();
-        let e4 = r_obj.get("E4").and_then(|v| v.as_str()).unwrap_or("pass").to_string();
-        let e5 = r_obj.get("E5").and_then(|v| v.as_str()).unwrap_or("pass").to_string();
+        let e0 = r_obj
+            .get("E0")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pass")
+            .to_string();
+        let e1 = r_obj
+            .get("E1")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pass")
+            .to_string();
+        let e2 = r_obj
+            .get("E2")
+            .and_then(|v| v.as_str())
+            .unwrap_or("not-live")
+            .to_string();
+        let e3 = r_obj
+            .get("E3")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pass")
+            .to_string();
+        let e4 = r_obj
+            .get("E4")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pass")
+            .to_string();
+        let e5 = r_obj
+            .get("E5")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pass")
+            .to_string();
 
         let rungs = RungsSummary {
             e0,
@@ -676,16 +822,19 @@ impl AssuranceReport {
 
         // Required: a report without `lanes` predates WD-004b2, and stripping the
         // field would hide a lane, so it is refused rather than read as `[]`.
-        let lanes = crate::lane_report::lanes_from_json(
-            obj.get("lanes")
-                .ok_or_else(|| ReportError::Validation("missing 'lanes' (VER04i section 8.3)".into()))?,
-        )
+        let lanes = crate::lane_report::lanes_from_json(obj.get("lanes").ok_or_else(|| {
+            ReportError::Validation("missing 'lanes' (VER04i section 8.3)".into())
+        })?)
         .map_err(|e| ReportError::Validation(format!("lanes: {e}")))?;
 
         let public_symbols_without_claims = obj
             .get("public_symbols_without_claims")
             .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
 
         let ex_arr = obj
@@ -699,15 +848,34 @@ impl AssuranceReport {
                 .as_object()
                 .ok_or_else(|| ReportError::Validation("exemption must be an object".into()))?;
 
-            let id = ex_obj.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let kind = ex_obj.get("kind").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let id = ex_obj
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let kind = ex_obj
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let cwe = ex_obj.get("cwe").and_then(|v| v.as_u32()).unwrap_or(0);
-            let approved = ex_obj.get("approved").and_then(|v| v.as_bool()).unwrap_or(false);
-            let rationale = ex_obj.get("rationale").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let approved = ex_obj
+                .get("approved")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let rationale = ex_obj
+                .get("rationale")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let evidence = ex_obj
                 .get("evidence")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let assumptions = strict_strings(ex_obj.get("assumptions"), "exemption.assumptions")?;
@@ -741,6 +909,7 @@ impl AssuranceReport {
             capabilities,
             weaknesses,
             claims,
+            model_lemmas,
             rungs,
             lanes,
             public_symbols_without_claims,
@@ -759,13 +928,12 @@ impl AssuranceReport {
 /// Upper bound on the length of any id list in a report.
 pub const MAX_REPORT_LIST: usize = 4096;
 
-/// Largest count accepted from a JSON report: the exact-integer limit shared
-/// with evidence manifests and JavaScript-number consumers.
+/// Largest exact integer accepted for counters serialized in a report.
 const MAX_REPORT_COUNT: u64 = 1 << 53;
 
-/// Parse a present count exactly and keep the historical zero default only for
-/// absent optional legacy fields. A present but invalid count is a validation
-/// error, so fractions and rounded values cannot silently become zero.
+/// Decode a legacy report count. Missing optional fields retain their historic
+/// zero default; present negative, fractional, underflowed, and above-limit
+/// values are rejected rather than rounded.
 fn report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportError> {
     let Some(value) = value else {
         return Ok(0);
@@ -780,6 +948,15 @@ fn report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportErro
             ))
         })?;
     Ok(count)
+}
+
+
+/// Decode a required model-lemma count without the legacy zero default.
+fn required_report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportError> {
+    let value = value.ok_or_else(|| {
+        ReportError::Validation(format!("{what} is required and must be an exact count"))
+    })?;
+    report_count(Some(value), what)
 }
 
 fn strings(items: &[String]) -> JsonValue {
@@ -798,7 +975,9 @@ fn strict_strings(v: Option<&JsonValue>, what: &str) -> Result<Vec<String>, Repo
         .and_then(|x| x.as_array())
         .ok_or_else(|| ReportError::Validation(format!("{what} must be a list of strings")))?;
     if items.len() > MAX_REPORT_LIST {
-        return Err(ReportError::Validation(format!("{what} has more than {MAX_REPORT_LIST} items")));
+        return Err(ReportError::Validation(format!(
+            "{what} has more than {MAX_REPORT_LIST} items"
+        )));
     }
     items
         .iter()
@@ -817,7 +996,9 @@ fn exact_keys(
 ) -> Result<(), ReportError> {
     for k in obj.keys() {
         if !keys.contains(&k.as_str()) {
-            return Err(ReportError::Validation(format!("{what} has unknown field '{k}'")));
+            return Err(ReportError::Validation(format!(
+                "{what} has unknown field '{k}'"
+            )));
         }
     }
     Ok(())
@@ -832,7 +1013,12 @@ fn discharged_to_json(d: &DischargedAssumption) -> JsonValue {
     if !d.pinned.is_empty() {
         m.insert(
             "pinned".into(),
-            JsonValue::Object(d.pinned.iter().map(|(k, v)| (k.clone(), JsonValue::String(v.clone()))).collect()),
+            JsonValue::Object(
+                d.pinned
+                    .iter()
+                    .map(|(k, v)| (k.clone(), JsonValue::String(v.clone())))
+                    .collect(),
+            ),
         );
     }
     if !d.scope.is_empty() {
@@ -845,7 +1031,11 @@ fn discharged_from_json(v: &JsonValue) -> Result<DischargedAssumption, ReportErr
     let o = v
         .as_object()
         .ok_or_else(|| ReportError::Validation("proof.discharged items must be objects".into()))?;
-    exact_keys(o, &["id", "rung", "stack", "evidence", "pinned", "scope"], "proof.discharged item")?;
+    exact_keys(
+        o,
+        &["id", "rung", "stack", "evidence", "pinned", "scope"],
+        "proof.discharged item",
+    )?;
     let pinned = match o.get("pinned") {
         None => BTreeMap::new(),
         Some(p) => crate::catalogue::parse_pinned_object(p, "proof.discharged", false)
