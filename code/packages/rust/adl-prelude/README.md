@@ -80,6 +80,20 @@ The public order candidate is separately checked against independent types for
 all eighteen declarations, all twenty-seven Nat and signed Int grounds, empty
 footprints, and three false universal equations that the kernel must reject.
 
+## In-memory Nat reflection directions
+
+`generate_nat_beq_reflection_helpers` accepts the exact ordered prefix, including the shared
+proof-helper file, and emits only `AdlProof.Nat.beq_sound` and
+`AdlProof.Nat.beq_complete` as unsigned `ProofSide` theorems. The producer retains the shared
+64-import and nonempty-prefix bounds and has no committed fixture or CLI route. Its tests build
+the four-input prefix in memory from the existing prelude, core, Nat, and generated helper bytes;
+they pin the output SHA-256 and independently check both full universal theorem types.
+
+This direction file does not pair the proofs into `Adl.Nat.beq_spec` or create a Claim. The
+short local chain checks the derivations only; an E7 Claim consumer must regenerate against its
+complete exact signed base, including the reviewed model and optional axioms file. This does not
+establish G4, ADL-004a completion, source equivalence, a signature, or authorization.
+
 Run the package tests from `code/packages/rust` with:
 
 ```sh

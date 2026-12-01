@@ -35,6 +35,8 @@ use pif_writer::{BinderInfo, Expr, Hint, Level, Name, Writer};
 mod int_arithmetic;
 mod proof_helpers;
 pub use proof_helpers::{generate_proof_helpers, ProofLayerError, MAX_PROOF_IMPORTS};
+mod nat_reflection;
+pub use nat_reflection::generate_nat_beq_reflection_helpers;
 mod order;
 
 #[cfg(test)]
