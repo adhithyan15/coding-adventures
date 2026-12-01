@@ -1,4 +1,6 @@
-# PF-003: portfolio statistics generator and CI time-series snapshot
+### Added
+
+- **PF-003: portfolio statistics generator and CI time-series snapshot.**
 
 Adds `code/scripts/portfolio_stats.py`, which counts packages, programs,
 language lanes, BUILD files, specs, grammar families, lesson shards,
