@@ -772,6 +772,11 @@ var historicalWebPythonInputPaths = []string{
 	historicalWebHTTP10RequestHeadPath,
 }
 
+var historicalWebRustInputPaths = []string{
+	historicalWebVectorsPath,
+	historicalWebHTML2ParagraphsPath,
+}
+
 var historicalWebGoInputPaths = []string{
 	historicalWebVectorsPath,
 	historicalWebHTML2ParagraphsPath,
@@ -1025,9 +1030,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/historical-web",
 		language: "rust",
-		inputs:   "the shared HWEB-00 historical web vectors",
-		matches:  isHistoricalWebVectors,
-		paths:    []string{historicalWebVectorsPath},
+		inputs:   "the shared HWEB-00 and HWEB-06 historical web vectors",
+		matches:  isHistoricalWebRustInput,
+		paths:    historicalWebRustInputPaths,
 	},
 	{
 		name:     "rust/historical-web-twig",
@@ -2595,6 +2600,10 @@ func isHistoricalWebVectors(changed string) bool {
 	return changed == historicalWebVectorsPath
 }
 
+func isHistoricalWebRustInput(changed string) bool {
+	return slices.Contains(historicalWebRustInputPaths, changed)
+}
+
 func isHistoricalWebTwigHTTP09Input(changed string) bool {
 	return changed == historicalWebTwigHTTP09SourcePath || changed == historicalWebVectorsPath
 }
@@ -2861,7 +2870,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "go/historical-web":
 		return append([]string(nil), historicalWebGoInputPaths...)
 	case "rust/historical-web":
-		return []string{historicalWebVectorsPath}
+		return append([]string(nil), historicalWebRustInputPaths...)
 	case "rust/historical-web-twig":
 		return []string{historicalWebTwigHTTP09SourcePath, historicalWebVectorsPath}
 	case "typescript/historical-web":
