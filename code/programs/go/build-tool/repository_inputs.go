@@ -173,6 +173,7 @@ var (
 	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
 	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
 	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
+	virtualIOPythonReplayPath       = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
 	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
 	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
 	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
@@ -900,6 +901,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the canonical OS architecture profiles and Python external verifier",
 		matches:  isPythonOSArchitectureFixtureInput,
 		paths:    []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath},
+	},
+	// HOS03f: standalone Python virtual-I/O reducers replay the canonical cases
+	// through their adapter; HOS03 remains a build-only prerequisite.
+	{
+		name:     "python/virtual-io-profiles",
+		language: "python",
+		inputs:   "the canonical virtual-I/O histories and Python external replay adapter",
+		matches:  isPythonVirtualIOFixtureInput,
+		paths:    []string{virtualIOFixturePath, virtualIOPythonReplayPath},
 	},
 	// HOS04a: the native Python process-table package replays the canonical
 	// process records through its fixture-side adapter.
@@ -2640,6 +2650,10 @@ func isPythonOSArchitectureFixtureInput(changed string) bool {
 	return changed == osArchitectureProfilesPath || changed == osArchitecturePythonVerifyPath
 }
 
+func isPythonVirtualIOFixtureInput(changed string) bool {
+	return changed == virtualIOFixturePath || changed == virtualIOPythonReplayPath
+}
+
 func isPythonProcessTableFixtureInput(changed string) bool {
 	return changed == processTableFixturePath || changed == processTablePythonReplayPath
 }
@@ -2750,6 +2764,9 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	if packageName == "python/os-architecture-simulator" {
 		return []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}
+	}
+	if packageName == "python/virtual-io-profiles" {
+		return []string{virtualIOFixturePath, virtualIOPythonReplayPath}
 	}
 	if packageName == "python/process-table" {
 		return []string{processTableFixturePath, processTablePythonReplayPath}
