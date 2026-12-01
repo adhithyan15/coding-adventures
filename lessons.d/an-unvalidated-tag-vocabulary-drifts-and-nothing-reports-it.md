@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # An unvalidated tag vocabulary drifts, and nothing reports it
 
 `sounds:` frontmatter is a cross-lesson index; its value is entirely in tags being shared.

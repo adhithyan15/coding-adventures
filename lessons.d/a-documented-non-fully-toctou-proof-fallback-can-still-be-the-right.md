@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # A documented, non-fully-TOCTOU-proof fallback can still be the right call — say why in the code, not just that it's imperfect
 
 `ir-to-jvm-class-file`'s POSIX symlink defense (`os.open(..., dir_fd=...)`
