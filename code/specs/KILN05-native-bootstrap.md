@@ -166,6 +166,14 @@ Kiln does not invoke or interpret a shell; a caller-pinned program may itself
 implement one, but remains confined by the same sandbox. Each planned argv
 vector is passed directly.
 
+For N2, both the runner and each caller tool must be a little-endian ELF64
+`ET_EXEC` for `EM_X86_64`, with the System V or Linux ABI. Use the ELF header
+and its ordinary, bounded program-header table to validate the staged bytes.
+Reject `PT_INTERP`, `PT_DYNAMIC`, extended program-header numbering and
+malformed load ranges. The entry address must fall within the file-backed bytes
+of an executable `PT_LOAD`. Static PIE (`ET_DYN`) is outside this fixture
+profile. Optional section headers are irrelevant to admission.
+
 ### Frozen inputs and phase workspaces
 
 Kiln takes one consistent package inventory and reads the package `BUILD`
