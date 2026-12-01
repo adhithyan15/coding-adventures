@@ -95,6 +95,16 @@ type nativeLayout struct {
 	dirIdentities                          map[string]nativeFileIdentity
 }
 
+var nativeLayoutChildren = []struct{ key, name string }{
+	{key: "runner", name: "runner"},
+	{key: "tools", name: "tools"},
+	{key: "control", name: "control"},
+	{key: "build", name: "build"},
+	{key: "test", name: "test"},
+	{key: "home", name: "home"},
+	{key: "tmp", name: "tmp"},
+}
+
 type nativeFileIdentity struct{ Dev, Ino uint64 }
 
 type nativeLayoutCleanupFailure struct {
@@ -343,15 +353,12 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 	rootFile := os.NewFile(uintptr(runFD), runID)
 	rootPath := filepath.Join(runsPath, runID)
 	l := &nativeLayout{RunID: runID, RootPath: rootPath, RunsPath: runsPath, root: rootFile, runsParent: runsParent, dirs: map[string]*os.File{}, rootIdentity: rootIdentity, runsIdentity: runsIdentity, dirIdentities: map[string]nativeFileIdentity{}}
-	children := []struct {
-		key, name string
-		dst       *string
-	}{
-		{"runner", "runner", &l.RunnerPath}, {"tools", "tools", &l.ToolsPath}, {"control", "control", &l.ControlPath},
-		{"build", "build", &l.BuildPath}, {"test", "test", &l.TestPath}, {"home", "home", &l.HomePath}, {"tmp", "tmp", &l.TmpPath},
+	childPath := map[string]*string{
+		"runner": &l.RunnerPath, "tools": &l.ToolsPath, "control": &l.ControlPath,
+		"build": &l.BuildPath, "test": &l.TestPath, "home": &l.HomePath, "tmp": &l.TmpPath,
 	}
-	for _, child := range children {
-		*child.dst = filepath.Join(rootPath, child.name)
+	for _, child := range nativeLayoutChildren {
+		*childPath[child.key] = filepath.Join(rootPath, child.name)
 		if err := syscall.Mkdirat(runFD, child.name, 0o700); err != nil {
 			return nil, cleanupNativeLayoutError(l, err)
 		}
@@ -438,6 +445,134 @@ func removeNativeTreeContents(dirfd int) error {
 	}
 }
 
+func nativeLayoutChildKey(name string) (string, bool) {
+	for _, child := range nativeLayoutChildren {
+		if child.name == name {
+			return child.key, true
+		}
+	}
+	return "", false
+}
+
+func preflightNativeLayoutChildren(l *nativeLayout) error {
+	fd, err := syscall.Openat(int(l.root.Fd()), ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return fmt.Errorf("open fresh run-root directory description: %w", err)
+	}
+	dir := os.NewFile(uintptr(fd), "native-run-preflight")
+	seen := make(map[string]bool, len(nativeLayoutChildren))
+	for {
+		names, readErr := dir.Readdirnames(128)
+		for _, name := range names {
+			key, known := nativeLayoutChildKey(name)
+			if !known {
+				_ = dir.Close()
+				return fmt.Errorf("run root contains unowned top-level entry %q", name)
+			}
+			held, ok := l.dirs[key]
+			if !ok {
+				_ = dir.Close()
+				return fmt.Errorf("run root entry %q has no held directory", name)
+			}
+			if seen[key] {
+				_ = dir.Close()
+				return fmt.Errorf("run root entry %q was listed more than once", name)
+			}
+			heldID, err := nativeIdentityForFD(int(held.Fd()))
+			if err != nil {
+				_ = dir.Close()
+				return fmt.Errorf("held %s directory identity: %w", key, err)
+			}
+			if heldID != l.dirIdentities[key] {
+				_ = dir.Close()
+				return fmt.Errorf("held %s directory identity changed", key)
+			}
+			namedFD, err := syscall.Openat(int(l.root.Fd()), name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				_ = dir.Close()
+				return fmt.Errorf("open named %s directory: %w", key, err)
+			}
+			namedID, statErr := nativeIdentityForFD(namedFD)
+			closeErr := syscall.Close(namedFD)
+			if statErr != nil || closeErr != nil {
+				_ = dir.Close()
+				return errors.Join(statErr, closeErr)
+			}
+			if namedID != l.dirIdentities[key] || namedID != heldID {
+				_ = dir.Close()
+				return fmt.Errorf("named %s directory no longer identifies its held subtree", key)
+			}
+			seen[key] = true
+		}
+		if readErr != nil {
+			closeErr := dir.Close()
+			if readErr != io.EOF {
+				return errors.Join(readErr, closeErr)
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+			break
+		}
+	}
+	for _, child := range nativeLayoutChildren {
+		if _, held := l.dirs[child.key]; held && !seen[child.key] {
+			return fmt.Errorf("held %s subtree is missing from the run root", child.key)
+		}
+	}
+	return nil
+}
+
+func verifyNativeRunRootName(l *nativeLayout) error {
+	heldID, err := nativeIdentityForFD(int(l.root.Fd()))
+	if err != nil {
+		return fmt.Errorf("held run-root identity: %w", err)
+	}
+	if heldID != l.rootIdentity {
+		return errors.New("held run-root identity changed")
+	}
+	fd, err := syscall.Openat(int(l.runsParent.Fd()), l.RunID, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fmt.Errorf("open run-root name before removal: %w", err)
+	}
+	namedID, statErr := nativeIdentityForFD(fd)
+	closeErr := syscall.Close(fd)
+	if statErr != nil || closeErr != nil {
+		return errors.Join(statErr, closeErr)
+	}
+	if namedID != l.rootIdentity {
+		return errors.New("run-root name no longer identifies the held root")
+	}
+	return nil
+}
+
+func verifyNativeLayoutChildName(l *nativeLayout, child struct{ key, name string }) error {
+	held, ok := l.dirs[child.key]
+	if !ok {
+		return fmt.Errorf("held %s directory is unavailable before removal", child.key)
+	}
+	heldID, err := nativeIdentityForFD(int(held.Fd()))
+	if err != nil {
+		return err
+	}
+	if heldID != l.dirIdentities[child.key] {
+		return fmt.Errorf("held %s identity changed before removal", child.key)
+	}
+	fd, err := syscall.Openat(int(l.root.Fd()), child.name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	namedID, statErr := nativeIdentityForFD(fd)
+	closeErr := syscall.Close(fd)
+	if statErr != nil || closeErr != nil {
+		return errors.Join(statErr, closeErr)
+	}
+	if namedID != l.dirIdentities[child.key] || namedID != heldID {
+		return fmt.Errorf("%s name no longer identifies held subtree", child.key)
+	}
+	return nil
+}
+
 func cleanupNativeLayout(l *nativeLayout) error {
 	if l == nil || l.root == nil || l.runsParent == nil {
 		return errors.New("private run handles are unavailable")
@@ -448,6 +583,10 @@ func cleanupNativeLayout(l *nativeLayout) error {
 			return errors.Join(fmt.Errorf("run %s identity check before cleanup: %w", l.RunID, err), closeErr)
 		}
 		return fmt.Errorf("run %s identity check before cleanup: %w", l.RunID, err)
+	}
+	if err := preflightNativeLayoutChildren(l); err != nil {
+		closeErr := l.CloseDescriptors()
+		return errors.Join(fmt.Errorf("run %s top-level ownership preflight: %w", l.RunID, err), closeErr)
 	}
 	var held syscall.Stat_t
 	if err := syscall.Fstat(int(l.root.Fd()), &held); err != nil {
@@ -472,19 +611,38 @@ func cleanupNativeLayout(l *nativeLayout) error {
 		_ = l.CloseDescriptors()
 		return fmt.Errorf("run %s name no longer identifies the owned directory", l.RunID)
 	}
-	if err := removeNativeTreeContents(int(l.root.Fd())); err != nil {
-		closeErr := l.CloseDescriptors()
-		if closeErr != nil {
-			return errors.Join(fmt.Errorf("clean run %s contents: %w", l.RunID, err), closeErr)
+	for _, child := range nativeLayoutChildren {
+		file, ok := l.dirs[child.key]
+		if !ok {
+			continue
 		}
-		return fmt.Errorf("clean run %s contents: %w", l.RunID, err)
+		if err := removeNativeTreeContents(int(file.Fd())); err != nil {
+			closeErr := l.CloseDescriptors()
+			return errors.Join(fmt.Errorf("clean run %s %s subtree: %w", l.RunID, child.key, err), closeErr)
+		}
 	}
-	for key, file := range l.dirs {
-		if err := file.Close(); err != nil {
-			_ = l.CloseDescriptors()
-			return fmt.Errorf("close run %s directory %s: %w", l.RunID, key, err)
+	for _, child := range nativeLayoutChildren {
+		file, ok := l.dirs[child.key]
+		if !ok {
+			continue
 		}
-		delete(l.dirs, key)
+		if err := verifyNativeLayoutChildName(l, child); err != nil {
+			closeErr := l.CloseDescriptors()
+			return errors.Join(fmt.Errorf("run %s child identity before removal: %w", l.RunID, err), closeErr)
+		}
+		if err := unlinkNativeAt(int(l.root.Fd()), child.name, atRemovedir); err != nil {
+			closeErr := l.CloseDescriptors()
+			return errors.Join(fmt.Errorf("remove run %s child directory %s: %w", l.RunID, child.key, err), closeErr)
+		}
+		if err := file.Close(); err != nil {
+			closeErr := l.CloseDescriptors()
+			return errors.Join(fmt.Errorf("close removed run %s directory %s: %w", l.RunID, child.key, err), closeErr)
+		}
+		delete(l.dirs, child.key)
+	}
+	if err := verifyNativeRunRootName(l); err != nil {
+		closeErr := l.CloseDescriptors()
+		return errors.Join(fmt.Errorf("run %s identity before final removal: %w", l.RunID, err), closeErr)
 	}
 	if err := unlinkNativeAt(int(l.runsParent.Fd()), l.RunID, atRemovedir); err != nil {
 		closeErr := l.CloseDescriptors()

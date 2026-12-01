@@ -443,6 +443,35 @@ func TestNativeLayoutCleanupPreservesReplacedPhaseDirectoryAndContents(t *testin
 	}
 }
 
+func TestNativeLayoutCleanupPreservesUnexpectedTopLevelDirectory(t *testing.T) {
+	l := nativeTestLayout(t)
+	runID := l.RunID
+	knownSentinel := filepath.Join(l.BuildPath, "known.sentinel")
+	if err := os.WriteFile(knownSentinel, []byte("known subtree"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unexpected := filepath.Join(l.RootPath, "unlisted-private-dir")
+	if err := os.Mkdir(unexpected, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unexpectedSentinel := filepath.Join(unexpected, "unrelated.sentinel")
+	if err := os.WriteFile(unexpectedSentinel, []byte("unowned contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := cleanupNativeLayout(l)
+	if err == nil || !strings.Contains(err.Error(), runID) {
+		t.Fatalf("cleanup error=%v, want run ID %q", err, runID)
+	}
+	for _, sentinel := range []string{knownSentinel, unexpectedSentinel} {
+		if b, readErr := os.ReadFile(sentinel); readErr != nil || len(b) == 0 {
+			t.Fatalf("preflight cleanup removed %q: bytes=%q err=%v", sentinel, b, readErr)
+		}
+	}
+	if _, err := os.Stat(l.RootPath); err != nil {
+		t.Fatalf("cleanup removed run root after unknown entry: %v", err)
+	}
+}
+
 func TestNativeLayoutCleanupReadsDirectoryNamesInBoundedBatches(t *testing.T) {
 	l := nativeTestLayout(t)
 	rootPath := l.RootPath

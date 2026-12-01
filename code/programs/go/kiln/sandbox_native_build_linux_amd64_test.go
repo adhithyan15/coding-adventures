@@ -26,11 +26,24 @@ import (
   "syscall"
   "time"
 )
+func hiddenPrivatePaths(configName string) bool {
+  toolsDir := os.Getenv("PATH")
+  if !filepath.IsAbs(toolsDir) { return false }
+  for _, hidden := range []string{
+    filepath.Join(toolsDir, "..", "runner", "kiln"),
+    filepath.Join(toolsDir, "..", "control"),
+    filepath.Join(toolsDir, "..", "control", configName),
+  } {
+    if _, err := os.Stat(hidden); !errors.Is(err, syscall.ENOENT) { return false }
+  }
+  return true
+}
 func main() {
   if len(os.Args) < 2 { os.Exit(31) }
   switch os.Args[1] {
   case "build":
     if len(os.Args) != 8 { os.Exit(31) }
+    if !hiddenPrivatePaths("build-000.json") { os.Exit(47) }
     input, err := os.ReadFile(os.Args[4])
     if err != nil || string(input) != os.Args[5] { os.Exit(32) }
     if err := os.WriteFile(os.Args[2], []byte(os.Args[3]), 0600); err != nil { os.Exit(33) }
@@ -50,15 +63,7 @@ func main() {
       delete(allowed, key)
     }
     if len(allowed) != 0 { os.Exit(40) }
-    toolsDir := os.Getenv("PATH")
-    if !filepath.IsAbs(toolsDir) { os.Exit(47) }
-    for _, hidden := range []string{
-      filepath.Join(toolsDir, "..", "runner", "kiln"),
-      filepath.Join(toolsDir, "..", "control"),
-      filepath.Join(toolsDir, "..", "control", "test-000.json"),
-    } {
-      if _, err := os.Stat(hidden); !errors.Is(err, syscall.ENOENT) { os.Exit(47) }
-    }
+    if !hiddenPrivatePaths("test-000.json") { os.Exit(47) }
     conn, err := net.DialTimeout("tcp", "192.0.2.1:80", 250*time.Millisecond)
     if err == nil { conn.Close(); os.Exit(41) }
     hostConn, err := net.DialTimeout("tcp", os.Args[7], 250*time.Millisecond)
