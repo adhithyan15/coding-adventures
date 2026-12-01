@@ -23,22 +23,22 @@ pub mod registry;
 pub mod report;
 mod source_equivalence;
 
-pub use assumptions::{check_assumptions, AssumptionCheckError, AssumptionSummary};
+pub use assumptions::{AssumptionCheckError, AssumptionSummary, check_assumptions};
 pub use catalogue::{CatalogueError, CatalogueSet};
-pub use checker::{verify_assurance_report, CheckError, CheckVerdict};
+pub use checker::{CheckError, CheckVerdict, verify_assurance_report};
 pub use evidence::{
-    derive_claims, verify_evidence, verify_profile, Evidence, EvidenceCheckError, EvidenceError,
+    Evidence, EvidenceCheckError, EvidenceError, derive_claims, verify_evidence, verify_profile,
 };
 pub use matrix::{
-    build_weakness_matrix, AuditEvidence, LanguageSafetyProfile, MatrixError, PackageAuditContext,
-    WeaknessRow, WeaknessStatus,
+    AuditEvidence, LanguageSafetyProfile, MatrixError, PackageAuditContext, WeaknessRow,
+    WeaknessStatus, build_weakness_matrix,
 };
-pub use profile::{AuditProfile, ProfileError, ProfileKind, PROFILE_FILE};
+pub use profile::{AuditProfile, PROFILE_FILE, ProfileError, ProfileKind};
 pub use registry::{RegistryError, WeaknessClass, WeaknessRegistry};
 pub use report::{
     AssuranceReport, CapabilitiesSummary, CatalogueRef, ClaimEvidence, ComputedExemption,
-    DischargedAssumption, ExhaustiveEvidence, FuzzEvidence, ProofEvidence, PropertyEvidence,
-    ReportError, RungsSummary,
+    DischargedAssumption, ExhaustiveEvidence, FuzzEvidence, ModelLemmaEvidence, ProofEvidence,
+    PropertyEvidence, ReportError, RungsSummary,
 };
 
 /// Construct the report-only assurance report for `rust/ct-compare` from
@@ -49,13 +49,7 @@ pub fn generate_ct_compare_report(
     registry: &WeaknessRegistry,
     evidence: &Evidence,
 ) -> Result<AssuranceReport, MatrixError> {
-    generate_package_report(
-        "rust/ct-compare",
-        "0.1.0",
-        commit_sha,
-        registry,
-        evidence,
-    )
+    generate_package_report("rust/ct-compare", "0.1.0", commit_sha, registry, evidence)
 }
 
 /// Construct the report-only assurance report of any package whose evidence
@@ -86,6 +80,23 @@ pub fn generate_package_report(
     let ctx = evidence.audit_context(package);
     let weaknesses = build_weakness_matrix(registry, &ctx)?;
     let claims = derive_claims(evidence).map_err(|e| MatrixError::MissingEvidence(e.0))?;
+    let model_lemmas = evidence
+        .spec
+        .model_lemmas
+        .iter()
+        .map(|name| {
+            let id = format!("warrant/{}/lemma/{name}", evidence.spec.module);
+            let entry = evidence.tests.iter().find(|t| t.id == id);
+            ModelLemmaEvidence {
+                id,
+                name: name.clone(),
+                cases: entry.map_or(0, |t| t.cases),
+                discarded: entry.map_or(0, |t| t.discarded),
+                admitted: entry.map_or(0, |t| t.admitted),
+                verdict: entry.map_or_else(|| "missing".into(), |t| t.verdict.clone()),
+            }
+        })
+        .collect();
     let rungs = evidence.rungs();
 
     // One exemption per unapproved-exemption row, copied from the row so the
@@ -128,6 +139,7 @@ pub fn generate_package_report(
         },
         weaknesses,
         claims,
+        model_lemmas,
         rungs,
         // Derived from the consumer registry and the lane loader only (VER04i
         // 8.3): never from the Rust proof, effect or weakness evidence above.
@@ -148,7 +160,10 @@ pub(crate) fn derive_exemptions(
         .iter()
         .filter(|w| w.status == WeaknessStatus::Exemption)
         .map(|w| {
-            let not_applicable = w.evidence.iter().any(|e| e == evidence::NO_SECRET_OPERANDS_ATTESTATION);
+            let not_applicable = w
+                .evidence
+                .iter()
+                .any(|e| e == evidence::NO_SECRET_OPERANDS_ATTESTATION);
             let is_missing_step_bounds = !ctx.evidence.missing_step_bound_ops.is_empty()
                 && (w.cwe == 400
                     || (w.cwe == 407
@@ -165,13 +180,19 @@ pub(crate) fn derive_exemptions(
                     "missing-step-bounds",
                 )
             } else if w.cwe == 208 && not_applicable {
-                (evidence::NOT_APPLICABLE_208_EXEMPTION.to_string(), "not-applicable")
+                (
+                    evidence::NOT_APPLICABLE_208_EXEMPTION.to_string(),
+                    "not-applicable",
+                )
             } else if w.cwe == 208 {
                 ("EXEMPT-CWE-208-GATE-LEVEL".to_string(), "weakness-floor")
             } else if w.cwe == 400 {
                 ("EXEMPT-CWE-400-NO-STEP-PROOF".to_string(), "no-live-proof")
             } else {
-                (format!("EXEMPT-CWE-{}-UNSAFE-EXCEPTION", w.cwe), "unsafe-exception")
+                (
+                    format!("EXEMPT-CWE-{}-UNSAFE-EXCEPTION", w.cwe),
+                    "unsafe-exception",
+                )
             };
             ComputedExemption {
                 id,
@@ -215,8 +236,11 @@ pub fn verify_rederivation(
 ) -> Result<(), EvidenceCheckError> {
     use EvidenceCheckError as E;
     let ctx = evidence.audit_context(&report.package);
-    let rows = build_weakness_matrix(registry, &ctx)
-        .map_err(|e| E::EvidenceMismatch(format!("the weakness matrix cannot be re-derived from the evidence and the bound profile: {e}")))?;
+    let rows = build_weakness_matrix(registry, &ctx).map_err(|e| {
+        E::EvidenceMismatch(format!(
+            "the weakness matrix cannot be re-derived from the evidence and the bound profile: {e}"
+        ))
+    })?;
     if rows.len() != report.weaknesses.len() {
         return Err(E::EvidenceMismatch(format!(
             "the report has {} weakness rows but {} re-derive from the evidence",
@@ -258,8 +282,9 @@ pub fn verify_rederivation(
         }
     }
     let claims = derive_claims(evidence).map_err(|e| E::Load(e.0))?;
-    let expected_exemptions = derive_exemptions(&rows, &ctx, evidence, &claims)
-        .map_err(|e| E::EvidenceMismatch(format!("computed exemptions cannot be re-derived: {e}")))?;
+    let expected_exemptions = derive_exemptions(&rows, &ctx, evidence, &claims).map_err(|e| {
+        E::EvidenceMismatch(format!("computed exemptions cannot be re-derived: {e}"))
+    })?;
     if report.exemptions != expected_exemptions {
         return Err(E::EvidenceMismatch(
             "computed exemptions differ from the re-derivation (ids, kinds, approvals, evidence, assumptions or rationale)".into(),
