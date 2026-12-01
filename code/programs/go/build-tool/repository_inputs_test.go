@@ -4385,13 +4385,13 @@ func TestPythonVirtualIOFixtureRoutesExactInputsAndBuildOnlyMachineEdge(t *testi
 		t.Fatalf("Go HOS03/HOS03f cache inputs changed: %v", got)
 	}
 	for _, tc := range []struct {
-		path            string
-		all, pythonOnly map[string]bool
+		path                    string
+		all, pythonOnly, goOnly map[string]bool
 	}{
-		{virtualIOFixturePath, map[string]bool{"go/os-architecture-simulator": true, packageName: true}, map[string]bool{packageName: true}},
-		{virtualIOPythonReplayPath, map[string]bool{packageName: true}, map[string]bool{packageName: true}},
+		{virtualIOFixturePath, map[string]bool{"go/os-architecture-simulator": true, packageName: true}, map[string]bool{packageName: true}, map[string]bool{"go/os-architecture-simulator": true}},
+		{virtualIOPythonReplayPath, map[string]bool{packageName: true}, map[string]bool{packageName: true}, map[string]bool{}},
 	} {
-		for language, want := range map[string]map[string]bool{"all": tc.all, "python": tc.pythonOnly, "go": nil} {
+		for language, want := range map[string]map[string]bool{"all": tc.all, "python": tc.pythonOnly, "go": tc.goOnly} {
 			got, err := repositoryInputConsumersForChange([]string{tc.path}, packages, language)
 			if err != nil || (len(want) == 0 && len(got) != 0) || (len(want) != 0 && !reflect.DeepEqual(got, want)) {
 				t.Errorf("%s under %s selected %v, err %v; want %v", tc.path, language, got, err, want)
