@@ -4376,13 +4376,16 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     (verdict, stats)
 }
 
-fn property_member(
+fn property_member<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     property_core(tag, tys, admit, evaluate, fault)
 }
 
@@ -4603,14 +4606,17 @@ pub fn fuzz_claim(
     (verdict, stats)
 }
 
-fn fuzz_claim_member(
+fn fuzz_claim_member<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    evaluate: fn(&[V], Fault) -> CaseEvaluation,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats, MemberDetection) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 

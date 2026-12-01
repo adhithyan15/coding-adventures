@@ -714,6 +714,9 @@ struct Cx<'c> {
     /// helpers. Excluded/legacy profiles and non-example expressions keep the
     /// old bytes; eligible public example semantics and calls stay unchanged.
     example_call_tracking: Option<String>,
+    /// Instrument adapter returns only in D202b's eligible ordinary subject
+    /// claim evaluator. Public/legacy claim paths keep their existing API.
+    claim_call_tracking: Option<String>,
 }
 
 fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
@@ -878,6 +881,10 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                             if let Some(example_name) = &cx.example_call_tracking {
                                 format!(
                                     "V::__warrant_d202_example_after_adapter_{example_name}(\"{n}\", __warrant_d202_example_target_op, __warrant_d202_example_completed, {call})"
+                                )
+                            } else if let Some(claim_name) = &cx.claim_call_tracking {
+                                format!(
+                                    "V::__warrant_d202_claim_after_adapter_{claim_name}(\"{n}\", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, {call})"
                                 )
                             } else {
                                 call
@@ -5541,6 +5548,7 @@ fn generate_evidence_harness_with_tables_checked(
                     v1,
                     ctors: &env.ctors,
                     example_call_tracking: None,
+                    claim_call_tracking: None,
                 };
                 let params: Vec<String> = m
                     .params
@@ -5662,6 +5670,7 @@ fn generate_evidence_harness_with_tables_checked(
                 v1,
                 ctors: &env.ctors,
                 example_call_tracking: typed_example_profile.then(|| ex.name.to_string()),
+                claim_call_tracking: None,
             };
             if mixed_monitors {
                 let unroled_post_error = if role_enabled && has_post {
@@ -5907,6 +5916,7 @@ fn generate_evidence_harness_with_tables_checked(
             v1,
             ctors: &env.ctors,
             example_call_tracking: None,
+            claim_call_tracking: typed_exhaustive.then(|| ident.clone()),
         };
         let binds: String = binders
             .iter()
@@ -5991,16 +6001,23 @@ fn generate_evidence_harness_with_tables_checked(
             ""
         };
         let typed_exh_case = if typed_exhaustive {
-            let classify = "        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,\n        Ok(V::Bool(false)) => CaseEvaluation::Refuted,\n        Ok(_) => CaseEvaluation::Unavailable,\n";
-            if comp {
+            let call_tracker = format!(
+                "#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_claim_after_adapter_{n}(\n        actual_op: &str,\n        target_op: ::std::option::Option<&str>,\n        completed: &::std::cell::Cell<bool>,\n        value: V,\n    ) -> V {{\n        if target_op == ::std::option::Option::Some(actual_op) {{\n            completed.set(true);\n        }}\n        value\n    }}\n}}\n\n"
+            );
+            let evaluate = if comp {
                 format!(
-                    "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds})) {{\n{classify}        Err(p) if p.is::<Unreachable>() => {{ count_unreach(); CaseEvaluation::Skipped }},\n        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
+                    "match catch_unwind(AssertUnwindSafe(|| {holds})) {{\n        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,\n        Ok(V::Bool(false)) => CaseEvaluation::Refuted,\n        Ok(_) => CaseEvaluation::Unavailable,\n        Err(p) if p.is::<Unreachable>() => {{ count_unreach(); CaseEvaluation::Skipped }},\n        Err(p) => std::panic::resume_unwind(p),\n    }}"
                 )
             } else {
                 format!(
-                    "#[allow(unused_variables)]\nfn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n{binds}    match {holds} {{\n        V::Bool(true) => CaseEvaluation::Satisfied,\n        V::Bool(false) => CaseEvaluation::Refuted,\n        _ => CaseEvaluation::Unavailable,\n    }}\n}}\n\n"
+                    "match {holds} {{\n        V::Bool(true) => CaseEvaluation::Satisfied,\n        V::Bool(false) => CaseEvaluation::Refuted,\n        _ => CaseEvaluation::Unavailable,\n    }}"
                 )
-            }
+            };
+            format!(
+                "{call_tracker}#[allow(unused_variables)]\nfn claim_{n}_eval(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {{\n    let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);\n{binds}    let result = {evaluate};\n    if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {{\n        CaseEvaluation::Unavailable\n    }} else {{\n        result\n    }}\n}}\n\n\
+                 fn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n    claim_{n}_eval(env, fault, ::std::option::Option::None)\n}}\n\n\
+                 fn claim_{n}_neg_case(env: &[V], fault: Fault, target_op: &'static str) -> CaseEvaluation {{\n    claim_{n}_eval(env, fault, ::std::option::Option::Some(target_op))\n}}\n\n"
+            )
         } else {
             String::new()
         };
@@ -6048,8 +6065,8 @@ fn generate_evidence_harness_with_tables_checked(
                 };
                 let _ = write!(
                     body,
-                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n{finish}    (v, s, detection)\n}}\n\n\
-                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(fault);\n    (v, s)\n}}\n\n"
+                    "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n"
                 );
             } else {
                 let _ = write!(
@@ -6063,10 +6080,10 @@ fn generate_evidence_harness_with_tables_checked(
                     let finish = if comp { "    s.unreachable = take_unreach();\n" } else { "" };
                     let _ = write!(
                         body,
-                        "fn prop_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n{finish}    (v, s, detection)\n}}\n\n\
-                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(fault);\n    (v, s)\n}}\n\n\
-                         fn fuz_{n}_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault, iterations);\n{finish}    (v, s, detection)\n}}\n\n\
-                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(fault, iterations);\n    (v, s)\n}}\n\n"
+                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n\
+                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault, iterations);\n{finish}    (v, s, detection)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(::std::option::Option::None, fault, iterations);\n    (v, s)\n}}\n\n"
                     );
                 } else {
                     let _ = write!(
@@ -6098,8 +6115,8 @@ fn generate_evidence_harness_with_tables_checked(
             }
             let exhaustive_fn = if typed_exhaustive {
                 format!(
-                    "fn exh_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault);\n    (v, s, detection)\n}}\n\n\
-                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(fault);\n    (v, s)\n}}\n\n"
+                    "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault);\n    (v, s, detection)\n}}\n\n\
+                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n"
                 )
             } else if claim_kind == ClaimKind::Lemma {
                 format!(
@@ -6115,10 +6132,10 @@ fn generate_evidence_harness_with_tables_checked(
                 if typed_exhaustive {
                     let _ = write!(
                         body,
-                        "fn prop_{n}_member(fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault)\n}}\n\n\
-                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(fault);\n    (v, s)\n}}\n\n\
-                         fn fuz_{n}_member(fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n    fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_exh_case, fault, iterations)\n}}\n\n\
-                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(fault, iterations);\n    (v, s)\n}}\n\n"
+                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault)\n}}\n\n\
+                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n\
+                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n    fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| match target_op {{ ::std::option::Option::Some(target) => claim_{n}_neg_case(env, case_fault, target), ::std::option::Option::None => claim_{n}_exh_case(env, case_fault) }}, fault, iterations)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(::std::option::Option::None, fault, iterations);\n    (v, s)\n}}\n\n"
                     );
                 } else {
                     let _ = write!(
@@ -6171,6 +6188,7 @@ fn generate_evidence_harness_with_tables_checked(
             v1,
             ctors: &env.ctors,
             example_call_tracking: None,
+            claim_call_tracking: None,
         };
         let holds = emit(&v.holds, &mut cx)?;
         let binds: String = v
@@ -6241,6 +6259,7 @@ fn generate_evidence_harness_with_tables_checked(
                 v1,
                 ctors: &env.ctors,
                 example_call_tracking: None,
+                claim_call_tracking: None,
             };
             let binds: String = decl
                 .params
@@ -6296,6 +6315,7 @@ fn generate_evidence_harness_with_tables_checked(
                 v1,
                 ctors: &env.ctors,
                 example_call_tracking: None,
+                claim_call_tracking: None,
             };
             let binds: String = op
                 .params
@@ -7062,25 +7082,25 @@ fn generate_evidence_harness_with_tables_checked(
             if c.typed_exhaustive {
                 let _ = write!(
                     neg_wrappers,
-                    "fn neg_exh_{n}(fault: Fault) -> MemberDetection {{\n    exh_{n}_member(fault).2\n}}\n\n",
+                    "fn neg_exh_{n}(target_op: &'static str, fault: Fault) -> MemberDetection {{\n    exh_{n}_member(::std::option::Option::Some(target_op), fault).2\n}}\n\n",
                     n = c.ident
                 );
                 let _ = write!(
                     neg_wrappers,
-                    "fn neg_prop_{n}(fault: Fault) -> MemberDetection {{\n    prop_{n}_member(fault).2\n}}\n\n\
-                     fn neg_fuz_{n}(fault: Fault) -> MemberDetection {{\n    fuz_{n}_member(fault, NEGCTL_FUZZ_ITERATIONS).2\n}}\n\n",
+                    "fn neg_prop_{n}(target_op: &'static str, fault: Fault) -> MemberDetection {{\n    prop_{n}_member(::std::option::Option::Some(target_op), fault).2\n}}\n\n\
+                     fn neg_fuz_{n}(target_op: &'static str, fault: Fault) -> MemberDetection {{\n    fuz_{n}_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2\n}}\n\n",
                     n = c.ident
                 );
             } else {
                 let _ = write!(
                     neg_wrappers,
-                    "fn neg_exh_{n}(fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&exh_{n}(fault).0)\n}}\n\n",
+                    "fn neg_exh_{n}(_target_op: &'static str, fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&exh_{n}(fault).0)\n}}\n\n",
                     n = c.ident
                 );
                 let _ = write!(
                     neg_wrappers,
-                    "fn neg_prop_{n}(fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&prop_{n}(fault).0)\n}}\n\n\
-                     fn neg_fuz_{n}(fault: Fault) -> MemberDetection {{\n    legacy_member_detection_fuzz(&fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS))\n}}\n\n",
+                    "fn neg_prop_{n}(_target_op: &'static str, fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&prop_{n}(fault).0)\n}}\n\n\
+                     fn neg_fuz_{n}(_target_op: &'static str, fault: Fault) -> MemberDetection {{\n    legacy_member_detection_fuzz(&fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS))\n}}\n\n",
                     n = c.ident
                 );
             }
@@ -7137,6 +7157,10 @@ fn generate_evidence_harness_with_tables_checked(
             };
             let member_function_type = if kind == "example" && has_typed_example {
                 "fn(&'static str, Fault) -> ::std::option::Option<bool>".to_string()
+            } else if has_typed_exhaustive
+                && ["exhaustive", "property", "fuzz"].contains(&kind)
+            {
+                "fn(&'static str, Fault) -> MemberDetection".to_string()
             } else {
                 format!("fn(Fault) -> {run_result_type}")
             };
@@ -7155,6 +7179,10 @@ fn generate_evidence_harness_with_tables_checked(
                     format!(
                         "(|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(\"{op}\", {frust}))"
                     )
+                } else if has_typed_exhaustive
+                    && ["exhaustive", "property", "fuzz"].contains(&kind)
+                {
+                    format!("{detected_fn}(&f(\"{op}\", {frust}))")
                 } else {
                     format!("{detected_fn}(&f({frust}))")
                 };
