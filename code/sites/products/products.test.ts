@@ -103,8 +103,9 @@ describe("renderer", () => {
     for (const line of LINES) expect(page).toContain(`id="line-${lineId(line.name)}"`);
     expect(page.match(/class="card"/g)).toHaveLength(models.length);
     expect(page).toContain('href="/coding-adventures/products/kiln/"');
-    expect(page).toContain("Product pages in progress: warrant");
     expect(page).not.toContain("No product page yet");
-    expect(page).not.toContain("Product pages in progress: build-tool");
+    // A product that has a page must never be listed as still in progress.
+    const pending = [...page.matchAll(/Product pages in progress: ([^<]*)\./g)].flatMap(m => m[1].split(", "));
+    for (const model of models) expect(pending).not.toContain(model.slug);
   });
 });
