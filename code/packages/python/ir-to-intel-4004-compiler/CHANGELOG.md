@@ -6,6 +6,13 @@ All notable changes to this package will be documented in this file.
 
 ### Fixed
 
+- `CMP_NE`, `CMP_GT` and `AND_IMM` (any mask) now lower to real instructions
+  instead of comments. Every op without a lowering (`SYSCALL`, `MUL`, `OR`,
+  ...) and every malformed instruction raises `IrValidationError`
+  (`unsupported_op` / `malformed_instruction`). Table-driven tests enforce it.
+
+### Fixed
+
 - `ADD`, `ADD_IMM` (k > 0) and `SUB` now emit `CLC` first. The 4004 adds the
   carry flag into `ADD` and uses `1 - carry` as the borrow-in of `SUB`, so a
   stale carry corrupted later arithmetic.
