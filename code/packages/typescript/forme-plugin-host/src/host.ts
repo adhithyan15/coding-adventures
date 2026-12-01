@@ -563,7 +563,9 @@ class PluginSession {
       onFatal: error => this.fatal(error),
     });
     this.peer.start();
-    void this.readStderr(launched);
+    // readStderr handles its own errors; this last-resort catch only makes the
+    // detached promise impossible to reject, even if fatal() ever throws.
+    void this.readStderr(launched).catch(() => undefined);
     void launched.exited.then(exit => {
       if (this.disposing || this.disposed) return;
       const error = new PluginHostError("PLUGIN_CRASHED", "plugin process exited unexpectedly", {
