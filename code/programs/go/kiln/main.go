@@ -5,6 +5,7 @@
 //
 //	kiln version                   print the version and key schema
 //	kiln verify-vectors <path>     check every golden vector; non-zero on mismatch
+//	kiln plan --root DIR --package REL  inspect one native BUILD structurally
 //	kiln legacy-plan ...           compute legacy keys for every package (KILN03)
 //	kiln explain ...               print one package's record from a plan
 //	kiln sandbox-exec ...          run one traced BUILD step in the sandbox (KILN04 section 4.7)
@@ -31,7 +32,7 @@ func main() {
 // run executes the CLI and returns the process exit code.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: kiln <version|verify-vectors <path>|legacy-plan|explain|record|record-merge|sandbox-exec>")
+		fmt.Fprintln(stderr, "usage: kiln <version|verify-vectors <path>|plan|legacy-plan|explain|record|record-merge|sandbox-exec>")
 		return 2
 	}
 	switch args[0] {
@@ -64,6 +65,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "legacy-plan":
 		return runLegacyPlan(args[1:], stdout, stderr)
+	case "plan":
+		return runNativePlan(args[1:], stdout, stderr)
 	case "explain":
 		return runExplain(args[1:], stdout, stderr)
 	case "record":

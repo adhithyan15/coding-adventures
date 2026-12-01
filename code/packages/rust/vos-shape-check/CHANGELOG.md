@@ -4,6 +4,10 @@ All notable changes to this package are documented here.
 
 ## [Unreleased]
 
+### Fixed (VOS-D156)
+
+- **SH17 configuration getters** now accept only nullary, nongeneric associated-constant projections with an explicit unsigned scalar return type or a same-crate one-field ghost record containing `v`. Every `vos_ghost_cfg_` name is reserved, its suffix determines the required uppercase constant spelling, and crate-root re-exports may not rename a reserved getter. The rule intentionally checks spellings without resolving the trait or implementation identity. Positive, negative and linear-work tests cover the grammar and its indexing path.
+
 ### Added (VOS-040c)
 
 - **`vos.toml` key `sat`** (VOS31 10.3): a closed enum (`SatLane`, one member, `Model`; `VosToml::sat: Option<SatLane>`). Only `"model"` is valid, an absent key is `None` (off), a duplicate, another spelling or a non-string is a `vos.toml` error, and the unknown-key message names the key. Test: `sat_key_is_a_closed_enum_with_one_member`.

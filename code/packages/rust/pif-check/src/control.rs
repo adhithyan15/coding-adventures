@@ -12,6 +12,7 @@
 //!   prelude sha256:<64 hex>             base prelude sha256:<hex>      sha256:<64 hex>
 //!   adl     sha256:<64 hex>             base model   sha256:<hex>      sha256:<64 hex>
 //!   model   sha256:<64 hex>             base-environment <hex>
+//!   proof   sha256:<64 hex>             goal <claim-id> <hex>
 //!   claim   sha256:<64 hex>             goal <claim-id> <hex>
 //!                                       goals-sha256 <hex>
 //! ```
@@ -23,15 +24,16 @@
 //! # Roles
 //!
 //! A chain is the PIF prelude, then ADL layers, then libraries, then the model, then an
-//! optional axioms file, and last, on the proof side, the claim file (VER32 9.2, 3.7). The
+//! optional axioms file, then proof-side files, and last the claim file (VER32 9.2, 3.7). The
 //! role of a file decides which reader rules apply to it ([`FileClass`]):
 //! prelude, adl, model and axioms are *reviewed* (R-NAM-3, the ASCII class), a library is not,
-//! and the claim gets the strictest class (R-AX-1, R-GOL-4).
+//! proof uses the `ProofSide` class, and the claim gets the strictest class (R-AX-1, R-GOL-4).
 
 use crate::digest::Digest;
 use crate::error::CheckError;
+use crate::goals::MAX_GOAL_LINES;
 use lean_kernel::pif::FileClass;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// What a chain position means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -41,6 +43,7 @@ pub enum Role {
     Library,
     Model,
     Axioms,
+    Proof,
     Claim,
 }
 
@@ -53,6 +56,7 @@ impl Role {
             Role::Library => "library",
             Role::Model => "model",
             Role::Axioms => "axioms",
+            Role::Proof => "proof",
             Role::Claim => "claim",
         }
     }
@@ -64,6 +68,7 @@ impl Role {
             Role::Library,
             Role::Model,
             Role::Axioms,
+            Role::Proof,
             Role::Claim,
         ]
         .into_iter()
@@ -75,6 +80,7 @@ impl Role {
     pub fn class(self) -> FileClass {
         match self {
             Role::Library => FileClass::Library,
+            Role::Proof => FileClass::ProofSide,
             Role::Claim => FileClass::Claim,
             _ => FileClass::Reviewed,
         }
@@ -86,6 +92,32 @@ impl Role {
 pub struct ChainEntry {
     pub role: Role,
     pub digest: Digest,
+}
+
+/// The VER32 3.9 control profile. The diagnostic records this value but does not execute it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlProfile {
+    Adl,
+    Plain,
+}
+
+impl ControlProfile {
+    /// The canonical spelling in control files and diagnostic output.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Adl => "adl",
+            Self::Plain => "plain",
+        }
+    }
+
+    /// Parse one exact control-profile spelling.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "adl" => Some(Self::Adl),
+            "plain" => Some(Self::Plain),
+            _ => None,
+        }
+    }
 }
 
 /// The longest chain: 64 imports plus the file itself (VER32 3.7).
@@ -183,7 +215,7 @@ pub fn check_shape(chain: &[ChainEntry]) -> Result<(), CheckError> {
         if b < a {
             return Err(CheckError::RoleOrder { index });
         }
-        let once = !matches!(b, Role::Adl | Role::Library);
+        let once = !matches!(b, Role::Adl | Role::Library | Role::Proof);
         if once && b == a {
             return Err(CheckError::DuplicateRole { index });
         }
@@ -202,7 +234,7 @@ pub fn claim_id_ok(id: &str) -> bool {
 /// A parsed sign-off: the base chain the signer fixed (E1) and what the signature covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Signoff {
-    /// The ordered base chain (prelude to model/axioms). Never contains a claim file.
+    /// The ordered signed base chain (prelude to model/axioms). Never contains proof or claim files.
     pub base: Vec<ChainEntry>,
     /// The base environment digest the signer recorded (E6, G6), if any.
     pub base_environment: Option<Digest>,
@@ -212,14 +244,57 @@ pub struct Signoff {
     pub goals_sha256: Option<Digest>,
 }
 
+/// The extra VER32 3.9 bindings required by the strict diagnostic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControlBindingSignoff {
+    pub signoff: Signoff,
+    pub rules_sha256: Digest,
+    pub profile: ControlProfile,
+}
+
 /// Parse a sign-off file.
 pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
+    parse_signoff_inner(text, false).map(|parsed| parsed.signoff)
+}
+
+/// Parse a sign-off including VER32 3.9 rules/profile fields for strict diagnostics.
+///
+/// The legacy parser intentionally keeps rejecting these fields, so merely adding them to a
+/// sign-off cannot make an ordinary CLI run look as though the rules were applied.
+pub fn parse_signoff_control_binding(text: &str) -> Result<ControlBindingSignoff, CheckError> {
+    let parsed = parse_signoff_inner(text, true)?;
+    let bad = |why| CheckError::BadControlFile {
+        what: "sign-off",
+        line: 0,
+        why,
+    };
+    Ok(ControlBindingSignoff {
+        signoff: parsed.signoff,
+        rules_sha256: parsed
+            .rules_sha256
+            .ok_or_else(|| bad("missing rules sha256"))?,
+        profile: parsed.profile.ok_or_else(|| bad("missing profile"))?,
+    })
+}
+
+struct ParsedSignoff {
+    signoff: Signoff,
+    rules_sha256: Option<Digest>,
+    profile: Option<ControlProfile>,
+}
+
+fn parse_signoff_inner(
+    text: &str,
+    allow_control_binding: bool,
+) -> Result<ParsedSignoff, CheckError> {
     let bad = |line, why| CheckError::BadControlFile {
         what: "sign-off",
         line,
         why,
     };
     let mut s = Signoff::default();
+    let (mut rules_sha256, mut profile) = (None, None);
+    let mut goal_ids = HashSet::new();
     for (n, f) in rows("sign-off", text, "pif-signoff")? {
         match f.as_slice() {
             ["base", role, d] => {
@@ -227,6 +302,9 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
                 if role == Role::Claim {
                     // E1: a sign-off records the base; the claim file is what is checked.
                     return Err(CheckError::ClaimNotLast);
+                }
+                if role == Role::Proof {
+                    return Err(bad(n, "proof-side files are not part of the signed base"));
                 }
                 s.base.push(ChainEntry {
                     role,
@@ -244,7 +322,10 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
                 if !claim_id_ok(id) {
                     return Err(bad(n, "bad claim id"));
                 }
-                if s.goals.iter().any(|(c, _)| c == id) {
+                if allow_control_binding && s.goals.len() >= MAX_GOAL_LINES {
+                    return Err(bad(n, "too many goal lines"));
+                }
+                if !goal_ids.insert((*id).to_string()) {
                     return Err(bad(n, "duplicate goal id"));
                 }
                 s.goals
@@ -252,6 +333,21 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
             }
             ["goals-sha256", d] if s.goals_sha256.is_none() => {
                 s.goals_sha256 = Some(digest_at("sign-off", n, d)?);
+            }
+            ["rules", d] if allow_control_binding && rules_sha256.is_none() => {
+                let raw = d
+                    .strip_prefix("sha256:")
+                    .ok_or_else(|| bad(n, "rules digest must use sha256:<64 lowercase hex>"))?;
+                if raw.len() != 64 {
+                    return Err(bad(n, "rules digest must use exactly one sha256 prefix"));
+                }
+                rules_sha256 = Some(digest_at("sign-off", n, d)?);
+            }
+            ["profile", p] if allow_control_binding && profile.is_none() => {
+                profile = Some(
+                    ControlProfile::parse(p)
+                        .ok_or_else(|| bad(n, "profile must be exactly adl or plain"))?,
+                );
             }
             _ => return Err(bad(n, "unknown or repeated entry")),
         }
@@ -266,7 +362,11 @@ pub fn parse_signoff(text: &str) -> Result<Signoff, CheckError> {
     if s.goals_sha256.is_none() {
         return Err(bad(0, "missing goals-sha256"));
     }
-    Ok(s)
+    Ok(ParsedSignoff {
+        signoff: s,
+        rules_sha256,
+        profile,
+    })
 }
 
 /// Parse an allow-list: a header and one `<role> <digest>` per line. Binding the role matters:
@@ -286,6 +386,13 @@ pub fn parse_allow(text: &str) -> Result<BTreeSet<(Role, Digest)>, CheckError> {
             // E4: the claim file is not on the allow-list, by design.
             return Err(CheckError::ClaimNotLast);
         }
+        if role == Role::Proof {
+            return Err(CheckError::BadControlFile {
+                what: "allow-list",
+                line: n,
+                why: "proof-side files cannot be allow-listed",
+            });
+        }
         out.insert((role, digest_at("allow-list", n, d)?));
     }
     Ok(out)
@@ -299,11 +406,19 @@ pub fn effective_chain(
     signoff: Option<&Signoff>,
 ) -> Result<Vec<ChainEntry>, CheckError> {
     let Some(s) = signoff else { return Ok(chain) };
-    let (claim, base): (Vec<_>, Vec<_>) = chain.into_iter().partition(|e| e.role == Role::Claim);
-    if !base.is_empty() && base != s.base {
+    // The chain file may repeat the signed base, then list the unsigned proof side and claim,
+    // or may list only that proof-side suffix. Keep the suffix byte-for-byte in chain order:
+    // a base role after the proof side is malformed input for `check_shape` to reject, not an
+    // invitation to normalize the chain.
+    let split = chain
+        .iter()
+        .position(|e| matches!(e.role, Role::Proof | Role::Claim))
+        .unwrap_or(chain.len());
+    let (base, suffix) = chain.split_at(split);
+    if !base.is_empty() && base != s.base.as_slice() {
         return Err(CheckError::SignoffChainMismatch);
     }
     let mut out = s.base.clone();
-    out.extend(claim);
+    out.extend_from_slice(suffix);
     Ok(out)
 }

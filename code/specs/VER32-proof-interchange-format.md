@@ -1184,6 +1184,145 @@ them. So:
    must kill every mutant.
 4. The reader is covered by the hostile corpus of section 10.
 
+**PIF-007 staging.** PIF-007a is preparation only; its first implemented
+grammar/core-IR oracle slice is deliberately small. It accepts the ordinary
+header with no imports or features; string name records `nstr` (no numeric name
+components); the predefined zero universe only (no level records); `esort`
+over zero and `econst` with no universe arguments; and `axiom`, `def`,
+`theorem`, and `opaque` declarations with empty universe-parameter lists.
+Definitions' hints are retained. `goal` is outside the implemented validation
+subset (ProofSide's prohibition is still checked). Tests exercise the four
+file classes for ASCII-name checks at declaration use, ProofSide axiom/goal
+prohibitions, and Claim's `Warrant.Assume.*` / `Src.*` shape before a mock
+registration boolean. `Src.*` shape is independent of the informational
+header profile label. Supported name/producer strings check the
+canonical Unicode escape rules. They do not implement every class rule or the
+gate's cryptographic statement/prefix matching.
+
+The translator consumes grammar AST nodes, emits its own dense typed tables
+and ordered call IR, compares with hand-written goldens, and replays through
+the public kernel environment API. Unsupported records—including imports,
+numeric names, level records, other expression forms, parameterized
+declarations, goals outside the noted ProofSide refusal, inductives, `quot`,
+`prim`, literals, projections, and non-empty features—must return
+`UnsupportedByOracle` (a coverage gap), not a matching acceptance or
+rejection. PIF-007a does **not** compare against the trusted reader, observe
+reader dispatch, or provide evidence for `pif.reader.correct`. It must not call
+reader internals, split PIF source into lines or tokens itself, or derive
+expected calls from a reader report or final environment.
+
+PIF-007b is the reader differential required above. It needs an observable
+pre-dispatch event stream for the reader's actual attempted kernel calls,
+including the attempted prefix when a later call fails. It compares those
+ordered calls and the resulting environments with the independent grammar-side
+semantic layer. A final environment snapshot alone cannot establish call
+sequence equality: repeated, reordered, or extra attempts can be hidden by the
+same successful declarations. The grammar-side oracle shares the PIF token and
+parser grammar and the kernel checker; it can find disagreements between the
+two PIF semantic implementations, but it is not an oracle for grammar or
+kernel correctness. Full PIF-007 acceptance remains the original four items
+above over every corpus file and grammar-generated and mutated file.
+
+#### PIF-007b.1: observing the real pre-dispatch calls
+
+The sequence in item 1 is the sequence of calls the reader actually attempts,
+not a reconstruction from its final environment. This subsection specifies the
+test seam needed to observe it. It is not an implementation or a claim that the
+PIF-007 differential is complete. The reader events and expected trace use the
+same observable field schema, but the grammar-driven side derives its expected
+trace independently from its grammar AST. It must not reuse the reader's
+semantic translation or validation, or derive expected events from the reader
+observer.
+
+The reader has two dispatches to the public kernel API. Immediately before each
+single real call, after the record's reader-side preflight checks have passed,
+the opt-in observer synchronously receives the exact call arguments and a
+read-only borrow of the reader's `ExprStore`, and no `GateInputs` or other gate
+state:
+
+| Dispatch | Typed argument observed | One real call that follows |
+|---|---|---|
+| declaration | the complete `Declaration` (kind, name, ordered universe parameters, type, value when present, and definition hint) | `Environment.add_declaration(Declaration)` |
+| inductive block | the complete `InductiveDecl` (`level_params`, `num_params`, and ordered `types[{name, ty, ctors: [{name, ty}]}]`; index binders occur inside `ty`) | `Environment.add_inductive(InductiveDecl)` |
+
+The observer sees arguments after all preflight checks for that dispatch, but
+before the kernel can accept or reject them. The observed arguments are the
+same values passed to the one call; the hook does not construct a parallel
+call, invoke the kernel twice, or infer an attempt from a later report. One
+inductive block is one event. Constructors and recursors derived by the kernel
+are not separate reader-call events; their declarations are checked when the
+successful final environment is compared.
+
+Compare actual kernel terms structurally modulo `Meta<Binder>`: match `Lam`,
+`Pi`, `Let`, and application constructors; compare their ordered children
+(including each binder's domain or type, body, and a let's value); compare
+variable indices; compare constant names structurally (distinguishing string
+from numeric components) and their ordered universe arguments; compare levels
+by their structure and ordered children; compare declaration universe
+parameters by name. Ignore binder display names and `BinderInfo`, which
+expression interning may normalize or erase and cannot recover from the wire.
+Never compare raw `Expr` or store IDs, hashes alone, or normalized/reduced
+terms. Expression indices are local to a store and are not evidence of
+structural equality across the reader and grammar-driven parser. The hook must
+not clone a declaration, block, or expression store. Its
+callback performs no allocation; the harness supplies a preallocated sink with
+explicit bounds on event count and structural payload examined or retained.
+Exceeding either bound is an observer resource overflow and makes the case
+inconclusive; it is a test failure, never a truncated-prefix match. Exactly
+filling the event and payload budgets is allowed; the next event or payload
+unit beyond either bound overflows and is not silently discarded.
+
+The seam is synchronous, read-only, and non-authoritative: it cannot alter the
+reader's checks, arguments, environment, stopping point, error, or result.
+When disabled, the production path makes the same calls with the same verdict.
+Cross-crate integration tests may enable it only through an explicit,
+default-off development feature of `lean-kernel`; ordinary `cfg(test)` alone
+is insufficient for a dependent crate's integration tests. That feature is
+not enabled by a production dependency or a default feature. Both observed
+and ordinary tests exercise the same reader and dispatch code path with the
+same PIF bytes, format rules, and production decision.
+
+Observation records *attempts*, including an attempt the kernel rejects. Its
+boundary semantics are:
+
+| Outcome | Events available to the differential |
+|---|---|
+| Header or other whole-file preflight refusal before dispatch | none |
+| Reader refusal before a dispatch | exactly earlier dispatched calls, possibly none |
+| Kernel rejection of a dispatched call | earlier calls and that rejected call as the final event |
+| Reader error after records were dispatched (for example, a bad trailer) | all calls already dispatched; no invented later event |
+| Unsupported `prim` or `quot` rejected before a kernel dispatch | no event for that record; preserve earlier actual attempts, and do not synthesize one |
+| Successful read | all dispatched calls, plus a separate comparison of the complete resulting environment |
+
+An `Err` result exposes no partial environment. Previously observed events
+remain available to the test harness without changing that API contract. If a
+future reader supports `prim` or `quot` by making a real kernel call, the event
+model and comparison must gain that actual typed variant; synthetic events are
+not a substitute. `UnsupportedByOracle` and observer overflow are always
+inconclusive test failures, even if both sides appear to refuse at the same
+point. Only cases fully translated to defined outcomes by both implementations
+enter parity. In particular, PIF-007a's all-or-error planner cannot provide an
+earlier expected call prefix when a later input is invalid; do not compare such
+a reader-error prefix until incremental oracle support can produce the defined
+prefix. A matching coverage gap is never agreement.
+
+Observer-seam acceptance tests pin behavior, not just the completed
+environment: the same valid file through ordinary and observed reads has the
+same report and final environment; an accepted declaration and inductive
+block yield ordered, structurally checked events; the second kernel attempt is
+present when rejected; a file-class refusal before dispatch yields zero
+events; and a late trailer error retains prior attempts without returning an
+environment. Include an inductive case where derived recursors appear only in
+the final-environment comparison, unsupported `prim`/`quot` with no invented
+event, and a deliberately exceeded observer bound that fails as inconclusive.
+These seam tests do not claim grammar parity for cases the oracle cannot yet
+translate. The shared reader dispatch logic and checks remain inside the
+ordinary trusted 600-line ceiling of 5.2:
+do not move shared logic outside the count, exempt instrumentation, or raise
+the ceiling to accommodate the seam. This bounded observer is only a prerequisite
+for the original PIF-007 differential; it establishes no reader correctness,
+proof, or evidence authority, and does not close PIF-007b or PIF-007.
+
 ## 6. Logic profiles
 
 A **profile** is a converter's contract with the kernel: how a source logic maps
@@ -1287,6 +1426,23 @@ disabling a check.
 | Inductive block | 64 types, 4,096 constructors per type, 256 parameters | The 256 is below the kernel's `MAX_BVAR_INDEX` |
 | Imports | 64 per file (the chain of 3.7 is linear, so cycles and diamonds cannot occur) | |
 | Nesting of anything else | none exists | The grammar has no recursion; depth comes only from backward references |
+
+### Gate policy for unsigned chain bytes (PIF-LIMIT-001)
+
+The gate applies a cumulative **64 MiB default allowance** to the exact resolved
+bytes of all unsigned `proof` files and the final `claim` file in one chain.
+The allowance is gate configuration and may be lowered for a deployment or a
+test. Signed base files do not consume it, and neither a certificate nor a
+separate input file may raise it. Every unsigned file is charged once, including
+the claim; splitting bytes across files does not reset the allowance. The
+existing 64 MiB per-file resolver cap remains in force independently.
+
+This is checker resource policy, separate from PIF wire validity. A successful
+charge only says the resolved input byte lengths fit the configured aggregate;
+it is not a hard bound on decoded memory, transient resolver buffers, CPU time,
+or total process resources. In particular, a resolver may already have
+materialized one file before the gate charges its length. Broader decoded-memory
+and process-resource controls are tracked separately under PIF-LIMIT-002.
 
 Properties the reader must have, each a corpus test (section 10):
 
@@ -1710,7 +1866,9 @@ them.
 | P1 / PIF-003e | `pif-check`: the **`proof` role and the proof side** (E7, E8): role order `prelude, adl, library, model, axioms, proof, claim`, `ProofSide` wiring, proof-side digests in the report, sign-off and allow-list refuse `proof`; the implemented order has `library` before `model` and no `proof` role, so this changes the chain file's accepted language (a compatible extension) | after PIF-002b, PIF-003d |
 | P1 / PIF-004 | **PIF prelude** generator: the inductive types `Bool`, `Nat`, `Int`, `Eq`, `And`, `Or`, `False`, `True`, `Exists`, `Option`, `List`, `Prod` under Lean's names with declarations identical to `Init`'s; native functions and lemmas in `Pif.*` (including `Pif.Not`, `Pif.Result`; **no `Iff`, and `Pif.GateError` is not here: it is declared by the gate model file, ADL-002**); the native prelude and `Init` are **not interchangeable** (Init's function values are elaborator output, `Prod.fst` is a projection); logic-axiom names reserved; digest allow-listed; `pif.prelude.faithful` signed. Recursor binder infos are derived by the kernel as default where Lean writes implicit: metadata only, no effect on digests of binding CTEs | after PIF-002 and KRN-002 slice 3a |
 | P1 / PIF-005 | PIF corpus: positive (the VER32 4.6 example first), one file per rule of 5.3, hostile (limits, the 2^1000-node DAG), kernel-negative (including `axiom propext : False`, a registered `Src` name with a different type, a `goal` on an axiom, duplicate claim ids, derived-name collisions, `DuplicateRole`); reader mutation runner; CI job | after PIF-003 |
-| P1 / PIF-007 | Differential harness: the reader against the grammar-driven parser **with an independently written semantic layer**, comparing the sequence of kernel calls and the resulting environments, on every corpus file plus grammar-generated and mutated files (evidence for Q1) | after PIF-001, PIF-002 |
+| P1 / PIF-007 | **Full differential harness**: the reader against the grammar-driven parser with its independently written semantic layer, comparing actual ordered kernel-call attempts (including a failed prefix) and resulting environments on every corpus file plus grammar-generated and mutated files. This original acceptance is not satisfied by PIF-007a | after PIF-001, PIF-002, PIF-002b, PIF-005, PIF-007a and an approved pre-dispatch event seam |
+| P1 / PIF-007a | **Preparation only: grammar/core-IR oracle**, first implemented subset as specified in section 5.4: no-import/no-feature header; `nstr`; predefined zero universe; `esort` zero and `econst` with no universe arguments; `axiom/def/theorem/opaque` with empty universe parameter lists. Hand-written IR goldens pin order, kinds, names, types, values and hints; public `Environment` replay; limited class-policy cases. Everything else returns `UnsupportedByOracle` except explicit ProofSide axiom and goal refusals. No reader comparison, differential evidence, complete class-gate implementation, or closure of `pif.reader.correct` | after PIF-001, PIF-002 and PIF-002b |
+| P1 / PIF-007b | **Differential implementation and closure**: add a neutral observable stream at the trusted reader's actual pre-dispatch kernel-call sites; retain attempted calls on later failure; compare the complete independent grammar semantic layer against those calls and the resulting environments for PIF-007's full corpus/generated/mutated acceptance | after PIF-007a, PIF-005 and review of the event seam |
 | P1 / PIF-017 (= VER33 ADL-003) | **Warrant model elaborator** (untrusted): elaborates Warrant documents into the reviewed **model PIF file (definitions only)** and a separate **goals list** (one line per claim: claim id, a space, the display CTE); today `logic-gates-basic.warrant` has no gate definitions (only `b2u` is a model), so the model is Warrant-informed, and becomes from-Warrant when `code/specs/logic-gates-model.warrant` (VER33 ADL-002) exists. Chain: PIF prelude, ADL prelude, model, claim. Model and goals digests signed under `gates.model.faithful` | after PIF-004, ADL-002 |
 | P1 / PIF-006 | **Case-split producer** (untrusted): proofs by exhaustive case analysis over finite inductives **and** bounded-depth splits on `Nat`/`Int` with a symbolic remainder, `False.rec` on contradictory hypotheses, `Option.rec`/`Bool.rec` trees, the T1 elimination principle; may declare no axiom and no constant occurring in a goal; fails closed | after PIF-004, PIF-005, PIF-017 |
 | P1 / PIF-020 | VER31 amendment, **superseding** the `goals_sha256` amendment listed under KRN-011: the **goal-signing aggregate** is the SHA-256 of the sorted lines `claim-id goal-digest base-environment-digest` (bytes in 3.9); the signature covers the **base** environment (not the proof side or the claim file) **and the whole sign-off, roles included**, and the sign-off records each claim's base chain with roles (**the `pif-signoff 1` format of 3.9**); the **model-theorem category** with a link status (model-only or code-linked, hand-written or generated, **and the domain actually quantified**; VER32 Q8, VER33 1.5); the `pif:sha256:` certificate kind with kernel crate version and commit | after PIF-000; before G-M1 can be signed |

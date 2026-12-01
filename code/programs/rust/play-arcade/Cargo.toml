@@ -1,0 +1,38 @@
+[package]
+name = "play-arcade"
+version = "0.1.0"
+edition = "2021"
+description = "Playable Shell 2: unified deterministic arcade host for Pong, Breakout, and Monster RPG across headless, ASCII, and native window modes"
+license = "MIT"
+
+[workspace]
+
+[lib]
+name = "play_arcade"
+path = "src/lib.rs"
+
+[[bin]]
+name = "play-arcade"
+path = "src/main.rs"
+
+[dependencies]
+arcade-sfx = { path = "../../../packages/rust/arcade-sfx" }
+audio-mixer-realtime = { path = "../../../packages/rust/audio-mixer-realtime" }
+game-breakout = { path = "../../../packages/rust/game-breakout" }
+game-clock = { path = "../../../packages/rust/game-clock" }
+game-input-frame = { path = "../../../packages/rust/game-input-frame" }
+game-monster-rpg = { path = "../../../packages/rust/game-monster-rpg" }
+game-pong = { path = "../../../packages/rust/game-pong" }
+paint-batch-tiles = { path = "../../../packages/rust/paint-batch-tiles" }
+paint-instructions = { path = "../../../packages/rust/paint-instructions" }
+paint-vm-ascii = { path = "../../../packages/rust/paint-vm-ascii" }
+pcm-audio = { path = "../../../packages/rust/pcm-audio" }
+pixel-container = { path = "../../../packages/rust/pixel-container" }
+window-cadence-input = { path = "../../../packages/rust/window-cadence-input" }
+window-core = { path = "../../../packages/rust/window-core" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+window-win32 = { path = "../../../packages/rust/window-win32" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+window-appkit = { path = "../../../packages/rust/window-appkit" }
