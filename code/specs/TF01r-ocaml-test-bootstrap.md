@@ -22,7 +22,7 @@ This specification completes TF01 Level 0 conformance in `code/packages/ocaml/te
 
 1. **Zero External Runtime Dependencies:** The library and standalone runner depend solely on the OCaml 5.2.1 standard library (`Stdlib`, including `Int64`, `String`, `Buffer`, `In_channel`, `Out_channel`, `Sys`, `Printexc`). No `unix`, no `threads`, and no `zarith` runtime dependencies are used. `alcotest`, `bisect_ppx`, and `ocamlformat` remain test/dev-only.
 2. **100% Backward Compatibility:** All existing VER05q modules, signatures, exports (`Bigint`, `Prng`, `Error`, `Val`, `Escape`, `Canon`, `Safe`, `Types`, `Budget`, `Shrink`, `Gen`, `Runner`, `Strict_json`, `Tfv.validate`, `Tfv.valid`, `Tfv.max_input`, `Tfv.max_tokens`, `Tfv.is_lower_hex_even`, `Tfv.unhex`, `Values`, `Corpus`), and all 64 existing Alcotest suites remain intact and passing.
-3. **Pure Library Core & Capability Boundary:** `Tfv`, `Prng`, `Verdict`, `Harness` (when given explicit output functions/channels), `Expect`, and `Self_corpus` perform zero filesystem, network, process, environment, or clock I/O. Only `bin/self_corpus_runner.ml` locates and reads `code/specs/fixtures/test-bootstrap-v1/cases.tfv` (`fs:list`, `fs:read`), and `test/` uses `Domain.spawn` (`thread:spawn`). `required_capabilities.json` declares these capabilities and passes `ocaml/ca-capability-analyzer`.
+3. **Pure Library Core & Capability Boundary:** `Tfv`, `Prng`, `Verdict`, `Harness` (when given explicit output functions/channels), `Expect`, and `Self_corpus` perform zero filesystem, network, process, environment, or clock I/O. Only `Harness.run_main` writes TAP output to `stdout`/`stderr` (`stdout:write`), `bin/self_corpus_runner.ml` locates and reads `code/specs/fixtures/test-bootstrap-v1/cases.tfv` (`fs:list`, `fs:read`, `stdout:write`), and `test/` uses `Domain.spawn` (`thread:spawn`). `required_capabilities.json` declares these capabilities and passes `ocaml/ca-capability-analyzer`.
 4. **Bit-Exact Deep Equality & Arbitrary-Precision Integers:** Canonical IEEE-754 float64 bit comparison via `Int64.bits_of_float` / `Int64.float_of_bits` (all NaNs compare equal; `-0.0` does not equal `+0.0`), exact `Bigint.t` integer comparison up to 1,000 digits, distinct `Bytes` vs `Text`, ordered `List`, and order-insensitive `Map`.
 5. **Deterministic Run Protocol & TAP v14:** Byte-order sorting (`String.compare`), Fisher-Yates shuffle with `SplitMix64(run_seed)`, isolated per-test `sub_seed`, exception containment without leaking exception text into TAP, closed 15-ID failure vocabulary enforced at the TAP serialization boundary (`Bail out! invalid failure id`), YAML double-quoted escaping, upfront flushed `1..N` plan, and exit codes `0` / `1` / `2`.
 6. **Ergonomic Level 1 Matchers:** `Expect.expect` with `Expect.not_` negation built on TF01 deep equality and typed OCaml assertions.
@@ -44,7 +44,7 @@ code/packages/ocaml/test-bootstrap/
   ├── .gitignore                          # _build/, _opam/, bisect*.coverage, _coverage/
   ├── BUILD                               # # needs-toolchain: python; fmt, build, self-corpus, negctl, conformance, bisect_ppx
   ├── BUILD_windows                       # Windows parity recipe (# needs-toolchain: python)
-  ├── required_capabilities.json          # thread:spawn (tests), fs:list + fs:read (bin runner)
+  ├── required_capabilities.json          # thread:spawn (tests), fs:list + fs:read (bin runner), stdout:write (CLI/Harness.run_main)
   ├── README.md
   ├── CHANGELOG.d/
   ├── src/

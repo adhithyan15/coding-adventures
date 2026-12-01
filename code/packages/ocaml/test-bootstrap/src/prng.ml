@@ -32,6 +32,15 @@ let bounded_u64 r n =
   in
   loop ()
 
+(* TF01 §8.5 limits bounded draws in the run protocol to 1 <= n <= 2^32. *)
+let bounded_strict r n =
+  if
+    Int64.unsigned_compare n 1L < 0
+    || Int64.unsigned_compare n 0x1_0000_0000L > 0
+  then
+    raise (Error.Argument_error "bounded_strict(n) requires 1 <= n <= 2^32")
+  else bounded_u64 r n
+
 let two64 = Bigint.pow2 64
 
 let bounded r n =
@@ -75,3 +84,16 @@ let fnv1a64 s =
 
 let sub_seed run_seed id =
   mix (Int64.add (Int64.logxor run_seed (fnv1a64 id)) golden_gamma)
+
+(* Sort by unsigned UTF-8 bytes first so order never depends on registration,
+   then apply Fisher-Yates from n - 1 down to 1 with bounded_strict(i + 1). *)
+let shuffle_order run_seed ids =
+  let arr = Array.of_list (List.sort String.compare ids) in
+  let rng = create run_seed in
+  for i = Array.length arr - 1 downto 1 do
+    let j = Int64.to_int (bounded_strict rng (Int64.of_int (i + 1))) in
+    let tmp = arr.(i) in
+    arr.(i) <- arr.(j);
+    arr.(j) <- tmp
+  done;
+  Array.to_list arr

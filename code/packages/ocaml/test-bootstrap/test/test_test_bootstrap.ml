@@ -2559,8 +2559,8 @@ let test_finally_raised () =
        ("tfv 1\nr R1 Km M5001 " ^ String.concat " " (keys @ [ "I0 I2" ]) ^ "\n"))
 
 let () =
-  Alcotest.run "test-bootstrap (VER05q)"
-    [
+  Alcotest.run "test-bootstrap (VER05q + TF01r)"
+    ([
       ( "bigint",
         [
           tc "arithmetic vectors" test_bigint_vectors;
@@ -2662,3 +2662,4 @@ let () =
           tc "threshold 0 blind spot" test_threshold_blind_spot;
         ] );
     ]
+    @ Test_tf01.suites)
