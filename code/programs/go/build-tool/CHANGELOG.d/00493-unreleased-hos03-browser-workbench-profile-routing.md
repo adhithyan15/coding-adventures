@@ -1,0 +1,1 @@
+Route the canonical HOS03 OS architecture profiles to the TypeScript Unix-history workbench for cache hashing and rebuild selection. The workbench continues to use its existing D05 staged-adapter verifier.

@@ -43,6 +43,26 @@ func ComposeSuccessor(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.
 	return compose(area, bank, generation, snapshot, suffixSlots, &predecessor)
 }
 
+// ComposeFramedSuccessor plans bounded, already-validated checkpoint bytes with
+// a version-two authority binding their exact length, trailing checksum, rank,
+// and predecessor evidence. The caller keeps frame stable through the call.
+func ComposeFramedSuccessor(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, generation uint64, frame []byte, mixedSequence uint64, suffixSlots int64, predecessor Predecessor) (Plan, error) {
+	reservation, err := area.Reserve(bank, int64(len(frame)), suffixSlots)
+	if err != nil {
+		return Plan{}, err
+	}
+	fragments, err := ftlcheckpointfragments.PackFrame(frame)
+	if err != nil {
+		return Plan{}, err
+	}
+	authorityRecord := authorityForFrame(bank, generation, mixedSequence, frame)
+	authority, err := encodeAuthority(authorityRecord, &predecessor)
+	if err != nil {
+		return Plan{}, err
+	}
+	return assemblePlan(reservation, fragments, authority), nil
+}
+
 func compose(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, generation uint64, snapshot ftlcheckpointrecord.Record, suffixSlots int64, predecessor *Predecessor) (Plan, error) {
 	frame, err := ftlcheckpointrecord.Encode(snapshot)
 	if err != nil {
@@ -64,25 +84,35 @@ func compose(area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, gen
 		}
 		sequence, _ = cursor.LastSequence()
 	}
-	authorityRecord := ftlcheckpointbankauthority.Record{
-		Bank: uint8(bank), Generation: generation, MixedSequence: sequence,
-		CheckpointLength: uint32(len(frame)), CheckpointChecksum: binary.LittleEndian.Uint32(frame[len(frame)-ftlcheckpointrecord.ChecksumSize:]),
-	}
-	var authority [ftlcheckpointauthoritypage.SlotSize]byte
-	if predecessor == nil {
-		authority, err = ftlcheckpointauthoritypage.EncodeSlot(authorityRecord)
-	} else {
-		authority, err = ftlcheckpointauthoritypage.EncodeSuccessorSlot(ftlcheckpointbankauthority.Successor{
-			Authority: authorityRecord, PredecessorGeneration: predecessor.Generation, PredecessorLeadErases: predecessor.LeadErases,
-		})
-	}
+	authorityRecord := authorityForFrame(bank, generation, sequence, frame)
+	authority, err := encodeAuthority(authorityRecord, predecessor)
 	if err != nil {
 		return Plan{}, err
 	}
+	return assemblePlan(reservation, fragments, authority), nil
+}
+
+func authorityForFrame(bank ftlcheckpointlayout.Bank, generation, sequence uint64, frame []byte) ftlcheckpointbankauthority.Record {
+	return ftlcheckpointbankauthority.Record{
+		Bank: uint8(bank), Generation: generation, MixedSequence: sequence,
+		CheckpointLength: uint32(len(frame)), CheckpointChecksum: binary.LittleEndian.Uint32(frame[len(frame)-ftlcheckpointrecord.ChecksumSize:]),
+	}
+}
+
+func encodeAuthority(record ftlcheckpointbankauthority.Record, predecessor *Predecessor) ([ftlcheckpointauthoritypage.SlotSize]byte, error) {
+	if predecessor == nil {
+		return ftlcheckpointauthoritypage.EncodeSlot(record)
+	}
+	return ftlcheckpointauthoritypage.EncodeSuccessorSlot(ftlcheckpointbankauthority.Successor{
+		Authority: record, PredecessorGeneration: predecessor.Generation, PredecessorLeadErases: predecessor.LeadErases,
+	})
+}
+
+func assemblePlan(reservation ftlcheckpointlayout.Reservation, fragments [][ftlcheckpointfragments.SlotSize]byte, authority [ftlcheckpointauthoritypage.SlotSize]byte) Plan {
 	writes := make([]Write, 0, len(fragments)+1)
 	for index, payload := range fragments {
 		writes = append(writes, Write{Slot: reservation.Fragments[index], Payload: payload})
 	}
 	writes = append(writes, Write{Slot: reservation.Authority, Payload: authority})
-	return Plan{Writes: writes, Suffix: append([]ftlcheckpointlayout.Slot(nil), reservation.Suffix...)}, nil
+	return Plan{Writes: writes, Suffix: append([]ftlcheckpointlayout.Slot(nil), reservation.Suffix...)}
 }

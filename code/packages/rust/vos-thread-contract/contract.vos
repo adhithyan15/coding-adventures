@@ -1,0 +1,25 @@
+vos-contract 1
+name vos-thread-contract
+iface thread
+tier canonical
+tier safety
+config T 2
+ceiling block depth 2
+ceiling block heap 0
+ceiling block steps 256
+ceiling create depth 2
+ceiling create heap 0
+ceiling create steps 256
+ceiling exit depth 2
+ceiling exit heap 0
+ceiling exit steps 256
+ceiling init depth 2
+ceiling init heap 0
+ceiling init steps 128
+ceiling run depth 2
+ceiling run heap 0
+ceiling run steps 256
+ceiling unblock depth 2
+ceiling unblock heap 0
+ceiling unblock steps 256
+end

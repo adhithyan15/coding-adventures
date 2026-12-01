@@ -10,6 +10,9 @@ TYPESCRIPT_PACKAGES = REPO_ROOT / "code" / "packages" / "typescript"
 FORME_DESKTOP = (
     REPO_ROOT / "code" / "programs" / "typescript" / "forme-shell-desktop"
 )
+ENGRAM_ELECTRON = (
+    REPO_ROOT / "code" / "programs" / "typescript" / "engram-electron"
+)
 BUILD_FRONTS = ("BUILD", "BUILD_windows")
 ALGOL_OWNED_PACKAGES = {"algol-lexer", "algol-parser"}
 STATEFUL_SIBLING_CD = re.compile(r"^\s*cd\s+\.\.[/\\]")
@@ -30,6 +33,24 @@ def stateful_sibling_cd_lines(source: str) -> list[int]:
 
 
 class TypeScriptFrontendBuildDirectoryTests(unittest.TestCase):
+    def test_engram_electron_windows_front_builds_test_bootstrap_first(self) -> None:
+        source = (ENGRAM_ELECTRON / "BUILD_windows").read_text(encoding="utf-8")
+
+        bootstrap_install = (
+            "npm ci --quiet --prefix ../../../packages/typescript/test-bootstrap"
+        )
+        bootstrap_build = (
+            "npm run build --prefix ../../../packages/typescript/test-bootstrap"
+        )
+        app_install = "npm ci --quiet --prefix ../engram-app"
+        app_build = "npm run build --prefix ../engram-app"
+
+        self.assertIn(bootstrap_install, source)
+        self.assertIn(bootstrap_build, source)
+        self.assertLess(source.index(bootstrap_install), source.index(app_install))
+        self.assertLess(source.index(bootstrap_build), source.index(app_install))
+        self.assertLess(source.index(app_install), source.index(app_build))
+
     def test_forme_desktop_windows_front_is_portable_only(self) -> None:
         source = (FORME_DESKTOP / "BUILD_windows").read_text(encoding="utf-8")
         canonical = (FORME_DESKTOP / "BUILD").read_text(encoding="utf-8")
