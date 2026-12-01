@@ -47,7 +47,7 @@ The inventory counts tracked directories. A program may have sibling ports. A gr
 
 | Family | Tracked definitions |
 |---|---|
-| [adj_lang](../../grammars/adj_lang/) | .grammar, .tokens |
+| [adj&#95;lang](../../grammars/adj_lang/) | .grammar, .tokens |
 | [algol](../../grammars/algol/) | .grammar, .tokens |
 | [apl](../../grammars/apl/) | .grammar, .tokens |
 | [axiom](../../grammars/axiom/) | .grammar, .tokens |
@@ -56,12 +56,12 @@ The inventory counts tracked directories. A program may have sibling ports. A gr
 | [cobol](../../grammars/cobol/) | .grammar, .tokens |
 | [csharp](../../grammars/csharp/) | .grammar, .tokens |
 | [css](../../grammars/css/) | .grammar, .tokens |
-| [dartmouth_basic](../../grammars/dartmouth_basic/) | .grammar, .tokens |
+| [dartmouth&#95;basic](../../grammars/dartmouth_basic/) | .grammar, .tokens |
 | [derive](../../grammars/derive/) | .grammar, .tokens |
 | [dot](../../grammars/dot/) | .grammar, .tokens |
 | [ecmascript](../../grammars/ecmascript/) | .grammar, .tokens |
 | [excel](../../grammars/excel/) | .grammar, .tokens |
-| [flow_matic](../../grammars/flow_matic/) | .grammar, .tokens |
+| [flow&#95;matic](../../grammars/flow_matic/) | .grammar, .tokens |
 | [fsharp](../../grammars/fsharp/) | .grammar, .tokens |
 | [haskell](../../grammars/haskell/) | .grammar, .tokens |
 | [idl](../../grammars/idl/) | .grammar, .tokens |
@@ -77,7 +77,7 @@ The inventory counts tracked directories. A program may have sibling ports. A gr
 | [macsyma](../../grammars/macsyma/) | .grammar, .tokens |
 | [maple](../../grammars/maple/) | .grammar, .tokens |
 | [matlab](../../grammars/matlab/) | .grammar, .tokens |
-| [mccarthy_lisp](../../grammars/mccarthy_lisp/) | .grammar, .tokens |
+| [mccarthy&#95;lisp](../../grammars/mccarthy_lisp/) | .grammar, .tokens |
 | [mermaid](../../grammars/mermaid/) | .grammar, .tokens |
 | [mosaic](../../grammars/mosaic/) | .grammar, .tokens |
 | [moslayout](../../grammars/moslayout/) | .grammar, .tokens |
@@ -105,8 +105,8 @@ The inventory counts tracked directories. A program may have sibling ports. A gr
 | [typescript](../../grammars/typescript/) | .grammar, .tokens |
 | [verilog](../../grammars/verilog/) | .grammar, .tokens |
 | [vhdl](../../grammars/vhdl/) | .grammar, .tokens |
-| [vos_contract](../../grammars/vos_contract/) | .grammar, .tokens |
-| [vos_document](../../grammars/vos_document/) | .grammar, .tokens |
+| [vos&#95;contract](../../grammars/vos_contract/) | .grammar, .tokens |
+| [vos&#95;document](../../grammars/vos_document/) | .grammar, .tokens |
 | [warrant](../../grammars/warrant/) | .grammar, .tokens |
 | [wolfram](../../grammars/wolfram/) | .grammar, .tokens |
 | [xml](../../grammars/xml/) | .grammar, .tokens |
@@ -213,13 +213,13 @@ For a per-package inventory, pass `--include-packages`.
 | Directory | Tracked evidence |
 |---|---|
 | [build-tool](../../programs/elixir/build-tool/) | README, BUILD, test files |
-| [celsius_to_fahrenheit_predictor](../../programs/elixir/celsius_to_fahrenheit_predictor/) | source files |
+| [celsius&#95;to&#95;fahrenheit&#95;predictor](../../programs/elixir/celsius_to_fahrenheit_predictor/) | source files |
 | [conduit-hello](../../programs/elixir/conduit-hello/) | README, BUILD, test files |
 | [cowsay](../../programs/elixir/cowsay/) | README, BUILD, test files |
-| [grammar_tools](../../programs/elixir/grammar_tools/) | README, BUILD, test files |
+| [grammar&#95;tools](../../programs/elixir/grammar_tools/) | README, BUILD, test files |
 | [hash-breaker](../../programs/elixir/hash-breaker/) | README, BUILD |
 | [hello-world](../../programs/elixir/hello-world/) | README, BUILD |
-| [house_price_predictor](../../programs/elixir/house_price_predictor/) | source files |
+| [house&#95;price&#95;predictor](../../programs/elixir/house_price_predictor/) | source files |
 | [ircd](../../programs/elixir/ircd/) | README, BUILD, test files |
 | [mansion-classifier](../../programs/elixir/mansion-classifier/) | source files |
 | [parrot](../../programs/elixir/parrot/) | README, BUILD, test files |

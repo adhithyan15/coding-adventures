@@ -52,7 +52,8 @@ returned HTTP 200 during this inventory pass. To refresh at a selected
 revision:
 
 ```sh
-python3 code/scripts/project_inventory.py <commit> > code/specs/project-explainers/INVENTORY.md
+revision=5773790dcfee8335fa6da05b90deffd1cdf257a3
+python3 code/scripts/project_inventory.py "$revision" > code/specs/project-explainers/INVENTORY.md
 ```
 
 Run the same command with `--include-packages` to inventory each tracked

@@ -42,8 +42,14 @@ def relative_files(paths: list[str], subtree: str, levels: int) -> dict[str, lis
     return dict(sorted(groups.items()))
 
 
+def markdown_text(value: str) -> str:
+    """Keep contributor-authored names on one line and render them as text."""
+    line = "".join(char if char.isprintable() else " " for char in value)
+    return re.sub(r"[&<>\[\]\\|*_`~!#]", lambda match: f"&#{ord(match[0])};", line)
+
+
 def link(label: str, path: str) -> str:
-    return f"[{label}]({quote(path, safe='/.-_')})"
+    return f"[{markdown_text(label)}]({quote(path, safe='/.-_')})"
 
 
 def evidence(files: list[str]) -> str:
@@ -77,7 +83,7 @@ def append_programs(
         }
         out.extend(
             [
-                f"### {ecosystem} ({len(entries)})",
+                f"### {markdown_text(ecosystem)} ({len(entries)})",
                 "",
                 "| Directory | Tracked evidence |",
                 "|---|---|",
@@ -172,7 +178,10 @@ def render(revision: str, paths: list[str], include_packages: bool) -> str:
         ]
     )
     for lane in languages:
-        out.append(f"| {lane['name']} | {lane['family']} | {lane['status']} |")
+        cells = " | ".join(
+            markdown_text(lane[key]) for key in ("name", "family", "status")
+        )
+        out.append(f"| {cells} |")
     out.extend(
         [
             "",
