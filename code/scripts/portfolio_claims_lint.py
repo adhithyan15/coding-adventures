@@ -1,0 +1,368 @@
+"""Claims lint for portfolio product files (PF-002).
+
+The portfolio's credibility rests on one rule: a page may only claim what the
+repository can show.  A ``.product`` file (schema in ``code/specs/PF01-product-data-format.md``)
+names a status, evidence badges with paths, and numbers.  This script refuses a
+file when:
+
+* a status, line or badge is outside the closed vocabulary of PF00 section 2.1;
+* a ``paths`` or evidence path does not exist in the repository at HEAD;
+* a product below ``Live`` lists no limitations;
+* a ``Kernel-checked`` badge points at something that is not a ``.pif`` file;
+* a ``{{stat:key}}`` token names a key that is not in ``portfolio-stats.json``;
+* the JSON has the wrong shape (missing, unknown or mistyped fields).
+
+Existence is checked against ``git ls-files`` (the index), never the working
+tree, so the lint gives the same answer in a sparse checkout, where most of
+``code/`` is simply not on disk, as it does in CI.
+
+Usage::
+
+    python3 -I code/scripts/portfolio_claims_lint.py [--stats PATH] [FILE.product ...]
+
+With no files, every tracked ``*.product`` file is linted.  Exit status is 0
+when clean, 1 when any finding is reported, 2 on a usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+STATS_REL = "code/sites/data/portfolio-stats.json"
+
+# PF00 section 2.1: closed sets.  Changing one is a spec change (PF01), not a
+# lint tweak: update both together.
+STATUSES = ("Live", "Ready", "Prototype", "Research", "Spec")
+BADGES = (
+    "Tested",
+    "Conformance",
+    "Cross-language",
+    "Cross-backend",
+    "Property/Fuzz",
+    "Kernel-checked",
+    "Mirror",
+    "Planned",
+)
+# PF00 section 2.2: the seven product lines.  The Factory is not a line.
+LINES = (
+    "Developer Infrastructure",
+    "Trust & Security",
+    "Languages & Compilers",
+    "Interfaces & Apps",
+    "Systems & Data",
+    "Machines",
+    "Learn",
+)
+DEMO_KINDS = ("app", "page", "video", "none")
+
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+STAT_RE = re.compile(r"\{\{\s*stat:([^}\s]*)\s*\}\}")
+
+# field -> (required, expected description); the closed key set of a product.
+REQUIRED = ("slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
+            "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One problem, with a stable rule id so tests and humans can name it."""
+
+    file: str
+    rule: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.file}: [{self.rule}] {self.message}"
+
+
+def tracked_files(repo: Path) -> set[str]:
+    """Every path in the git index (sparse-checkout safe)."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, check=False
+    )
+    if proc.returncode != 0:
+        raise RuntimeError("git ls-files failed: " + proc.stderr.decode("utf-8", "replace"))
+    return {p.decode("utf-8", "surrogateescape") for p in proc.stdout.split(b"\0") if p}
+
+
+def path_exists(path: str, files: set[str], dirs: set[str]) -> bool:
+    """True if ``path`` is a tracked file or a directory containing one."""
+    return path.rstrip("/") in files or path.rstrip("/") in dirs
+
+
+def directories_of(files: set[str]) -> set[str]:
+    dirs: set[str] = set()
+    for f in files:
+        parent = PurePosixPath(f).parent
+        while str(parent) not in (".", ""):
+            if str(parent) in dirs:
+                break
+            dirs.add(str(parent))
+            parent = parent.parent
+    return dirs
+
+
+def safe_repo_path(path: str) -> str | None:
+    """Reason a path is unacceptable (absolute, traversal, backslash), else None."""
+    if not path or path != path.strip():
+        return "empty or padded with whitespace"
+    if "\\" in path or "\0" in path:
+        return "contains a backslash or NUL"
+    if path.startswith("/") or re.match(r"^[A-Za-z]:", path):
+        return "is absolute"
+    if ".." in PurePosixPath(path).parts:
+        return "contains '..'"
+    return None
+
+
+def stat_keys(stats: dict) -> set[str]:
+    """Dotted keys of every scalar in the stats document: ``counts.packages``."""
+    keys: set[str] = set()
+
+    def walk(prefix: str, node: object) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                walk(f"{prefix}.{k}" if prefix else k, v)
+        elif isinstance(node, (int, float, str)) and not isinstance(node, bool):
+            keys.add(prefix)
+
+    walk("", stats)
+    return keys
+
+
+def _strings(node: object):
+    """Every string in a JSON value, depth first (for ``{{stat:}}`` scanning)."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for v in node.values():
+            yield from _strings(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _strings(v)
+
+
+def _is_str(x: object) -> bool:
+    return isinstance(x, str) and x.strip() != ""
+
+
+def lint_product(
+    name: str,
+    product: object,
+    files: set[str],
+    stats_keys: set[str] | Callable[[], set[str]],
+    dirs: set[str] | None = None,
+) -> list[Finding]:
+    """Lint one parsed product.  ``name`` is only used to label findings."""
+    dirs = directories_of(files) if dirs is None else dirs
+    out: list[Finding] = []
+
+    def bad(rule: str, msg: str) -> None:
+        out.append(Finding(name, rule, msg))
+
+    if not isinstance(product, dict):
+        return [Finding(name, "PC-01", "top level must be a JSON object")]
+
+    for key in REQUIRED:
+        if key not in product:
+            bad("PC-01", f"missing field {key!r}")
+    for key in product:
+        if key not in REQUIRED:
+            bad("PC-01", f"unknown field {key!r}")
+
+    # --- scalar fields -----------------------------------------------------
+    slug = product.get("slug")
+    if "slug" in product and not (isinstance(slug, str) and SLUG_RE.match(slug)):
+        bad("PC-02", f"slug {slug!r} must be lowercase words joined by dashes")
+    for key in ("name", "pitch", "why"):
+        if key in product and not _is_str(product[key]):
+            bad("PC-02", f"{key} must be a non-empty string")
+    line = product.get("line")
+    if "line" in product and line not in LINES:
+        bad("PC-03", f"line {line!r} is not one of {list(LINES)}")
+    status = product.get("status")
+    if "status" in product and status not in STATUSES:
+        bad("PC-04", f"status {status!r} is not one of {list(STATUSES)}")
+
+    # --- evidence ----------------------------------------------------------
+    evidence = product.get("evidence")
+    if "evidence" in product:
+        if not isinstance(evidence, list):
+            bad("PC-02", "evidence must be a list")
+        else:
+            for i, item in enumerate(evidence):
+                where = f"evidence[{i}]"
+                if not isinstance(item, dict) or set(item) != {"badge", "path", "note"}:
+                    bad("PC-02", f"{where} must be an object with exactly badge, path, note")
+                    continue
+                badge, path = item["badge"], item["path"]
+                if badge not in BADGES:
+                    bad("PC-05", f"{where}.badge {badge!r} is not one of {list(BADGES)}")
+                if not _is_str(item["note"]):
+                    bad("PC-02", f"{where}.note must be a non-empty string")
+                if not isinstance(path, str):
+                    bad("PC-02", f"{where}.path must be a string")
+                    continue
+                _check_path(f"{where}.path", path, files, dirs, bad)
+                if badge == "Kernel-checked" and not path.endswith(".pif"):
+                    bad("PC-07", f"{where}: Kernel-checked evidence must be a .pif file, got {path!r}")
+
+    # --- lists of paths / strings -----------------------------------------
+    paths = product.get("paths")
+    if "paths" in product:
+        if not isinstance(paths, list) or not paths:
+            bad("PC-02", "paths must be a non-empty list")
+        else:
+            for i, p in enumerate(paths):
+                if not isinstance(p, str):
+                    bad("PC-02", f"paths[{i}] must be a string")
+                else:
+                    _check_path(f"paths[{i}]", p, files, dirs, bad)
+
+    limitations = product.get("limitations")
+    if "limitations" in product:
+        if not isinstance(limitations, list) or not all(_is_str(x) for x in limitations):
+            bad("PC-02", "limitations must be a list of non-empty strings")
+        elif status in STATUSES and status != "Live" and not limitations:
+            bad("PC-06", f"status {status!r} is below Live and needs at least one limitation")
+
+    for key in ("how", "posts"):
+        if key in product and (
+            not isinstance(product[key], list) or not all(_is_str(x) for x in product[key])
+        ):
+            bad("PC-02", f"{key} must be a list of non-empty strings")
+    for key in ("builtFrom", "usedBy"):
+        if key in product and (
+            not isinstance(product[key], list)
+            or not all(isinstance(x, str) and SLUG_RE.match(x) for x in product[key])
+        ):
+            bad("PC-02", f"{key} must be a list of product slugs")
+
+    # --- demo, commands, timeline -----------------------------------------
+    demo = product.get("demo")
+    if "demo" in product:
+        if not isinstance(demo, dict) or set(demo) != {"kind", "href", "label"}:
+            bad("PC-02", "demo must be an object with exactly kind, href, label")
+        else:
+            if demo["kind"] not in DEMO_KINDS:
+                bad("PC-02", f"demo.kind {demo['kind']!r} is not one of {list(DEMO_KINDS)}")
+            if not isinstance(demo["href"], str) or not isinstance(demo["label"], str):
+                bad("PC-02", "demo.href and demo.label must be strings")
+            elif demo["kind"] != "none" and not (demo["href"] and demo["label"]):
+                bad("PC-02", "demo.href and demo.label are required unless kind is 'none'")
+
+    commands = product.get("commands")
+    if "commands" in product and (
+        not isinstance(commands, list)
+        or not all(
+            isinstance(c, dict) and set(c) == {"cmd", "expected"} and _is_str(c["cmd"])
+            and isinstance(c["expected"], str)
+            for c in commands
+        )
+    ):
+        bad("PC-02", "commands must be a list of {cmd, expected} with non-empty cmd")
+
+    timeline = product.get("timeline")
+    if "timeline" in product and (
+        not isinstance(timeline, list)
+        or not all(
+            isinstance(t, dict) and set(t) == {"pr", "date", "note"}
+            and isinstance(t["pr"], int) and not isinstance(t["pr"], bool) and t["pr"] > 0
+            and isinstance(t["date"], str) and DATE_RE.match(t["date"])
+            and _is_str(t["note"])
+            for t in timeline
+        )
+    ):
+        bad("PC-02", "timeline must be a list of {pr: positive int, date: YYYY-MM-DD, note}")
+
+    # --- {{stat:key}} tokens ----------------------------------------------
+    tokens = [k for text in _strings(product) for k in STAT_RE.findall(text)]
+    if tokens:
+        # The stats file is loaded only now, when a token needs it, so a product
+        # with no tokens never depends on portfolio-stats.json existing.
+        try:
+            known = stats_keys() if callable(stats_keys) else stats_keys
+        except (OSError, ValueError) as exc:
+            bad("PC-11", f"{{{{stat:...}}}} tokens need portfolio-stats.json but it cannot be loaded: {exc}")
+            known = None
+        for key in tokens:
+            if known is not None and key not in known:
+                bad("PC-08", f"{{{{stat:{key}}}}} is not a key of portfolio-stats.json")
+    return out
+
+
+def _check_path(label: str, path: str, files: set[str], dirs: set[str], bad) -> None:
+    reason = safe_repo_path(path)
+    if reason:
+        bad("PC-09", f"{label} {path!r} {reason}")
+    elif not path_exists(path, files, dirs):
+        bad("PC-10", f"{label} {path!r} does not exist in the repository at HEAD")
+
+
+def lint_file(
+    path: Path, files: set[str], stats_keys: set[str] | Callable[[], set[str]], dirs: set[str] | None = None
+) -> list[Finding]:
+    """Read, parse and lint one ``.product`` file."""
+    name = str(path)
+    try:
+        product = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        return [Finding(name, "PC-00", f"cannot read: {exc}")]
+    except ValueError as exc:
+        return [Finding(name, "PC-00", f"invalid JSON: {exc}")]
+    findings = lint_product(name, product, files, stats_keys, dirs)
+    slug = product.get("slug") if isinstance(product, dict) else None
+    if path.suffix == ".product" and isinstance(slug, str) and slug != path.stem:
+        findings.append(Finding(name, "PC-02", f"slug {slug!r} must equal the file name {path.stem!r}"))
+    return findings
+
+
+def load_stats_keys(path: Path) -> set[str]:
+    return stat_keys(json.loads(path.read_text(encoding="utf-8")))
+
+
+def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
+    ap = argparse.ArgumentParser(description="Lint portfolio .product files.")
+    ap.add_argument("files", nargs="*", help="product files (default: every tracked *.product)")
+    ap.add_argument("--stats", help=f"stats JSON (default {STATS_REL})")
+    args = ap.parse_args(argv)
+
+    try:
+        files = tracked_files(repo)
+    except RuntimeError as exc:
+        print(f"portfolio_claims_lint: {exc}", file=sys.stderr)
+        return 2
+    targets = [Path(f) for f in args.files] or [
+        repo / f for f in sorted(files) if f.endswith(".product")
+    ]
+    if not targets:  # nothing to check: do not demand a stats file yet
+        print("portfolio_claims_lint: ok (no product files)")
+        return 0
+    stats_path = Path(args.stats) if args.stats else repo / STATS_REL
+    cache: list[set[str]] = []
+
+    def keys() -> set[str]:
+        if not cache:
+            cache.append(load_stats_keys(stats_path))
+        return cache[0]
+
+    dirs = directories_of(files)
+    findings = [f for t in targets for f in lint_file(t, files, keys, dirs)]
+    for f in findings:
+        print(f, file=sys.stderr)
+    if not findings:
+        print(f"portfolio_claims_lint: ok ({len(targets)} product file(s))")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
