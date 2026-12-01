@@ -37,6 +37,13 @@ coding-adventures-intel4004-simulator = { path = "../intel4004-simulator", edita
 [project.optional-dependencies]
 dev = [
     "coding-adventures-intel4004-simulator",
+    # The regression tests also run programs on the gate-level 4004 (an
+    # independent oracle), so BUILD installs it and its dependencies; the
+    # build tool rejects BUILD refs the metadata does not declare.
+    "coding-adventures-intel4004-gatelevel",
+    "coding-adventures-logic-gates",
+    "coding-adventures-arithmetic",
+    "coding-adventures-clock",
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "ruff>=0.4",
