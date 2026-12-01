@@ -3,6 +3,8 @@
 package source
 
 import (
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +12,80 @@ import (
 	"testing"
 	"time"
 )
+
+func TestInventorySourceCompatibilityMethods(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "BUILD"), []byte("kiln 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+	f, err := i.Open("BUILD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(f)
+	f.Close()
+	if err != nil || string(b) != "kiln 1\n" {
+		t.Fatalf("Open bytes=%q err=%v", b, err)
+	}
+	if revision, err := i.Revision(); err != nil || revision != "" {
+		t.Fatalf("Revision=(%q,%v)", revision, err)
+	}
+	if changed, known, err := i.Changed("anything"); err != nil || known || changed != nil {
+		t.Fatalf("Changed=(%q,%t,%v)", changed, known, err)
+	}
+}
+
+func TestInventoryEntryModesAndFreezeRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		typ  uint32
+		want fs.FileMode
+	}{
+		{syscall.S_IFDIR, fs.ModeDir}, {syscall.S_IFLNK, fs.ModeSymlink}, {syscall.S_IFIFO, fs.ModeNamedPipe},
+		{syscall.S_IFSOCK, fs.ModeSocket}, {syscall.S_IFCHR, fs.ModeDevice | fs.ModeCharDevice}, {syscall.S_IFBLK, fs.ModeDevice},
+	} {
+		if got := fileMode(tc.typ); got.Type() != tc.want.Type() {
+			t.Fatalf("fileMode(%#x) type=%v want=%v", tc.typ, got.Type(), tc.want.Type())
+		}
+	}
+	root := t.TempDir()
+	name := filepath.Join(root, "input")
+	if err := os.WriteFile(name, []byte("four"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+	e, _ := i.Entry("input")
+	wrong := e
+	wrong.Ino++
+	if _, err := i.FreezeRegular("input", wrong, 10); err == nil {
+		t.Fatal("wrong inventory identity admitted")
+	}
+	wrongType := e
+	wrongType.Mode = fs.ModeSymlink
+	if _, err := i.FreezeRegular("input", wrongType, 10); err == nil {
+		t.Fatal("non-regular inventory entry admitted")
+	}
+	if _, err := i.FreezeRegular("input", e, 2); err == nil {
+		t.Fatal("over-limit input admitted")
+	}
+	if _, err := i.FreezeRegular("../input", e, 10); err == nil {
+		t.Fatal("traversal path admitted")
+	}
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := i.FreezeRegular("input", e, 10); err == nil {
+		t.Fatal("missing input admitted")
+	}
+}
 
 func TestInventoryFilesMatchFolderAndKeepSpecialsSeparate(t *testing.T) {
 	root := t.TempDir()
@@ -226,6 +302,41 @@ func TestInventoryRefusesSymlinkedRootAndRestoredMtimeMutation(t *testing.T) {
 	}
 	if _, err := i.FreezeRegular("input", e, 1024); err == nil {
 		t.Fatal("content mutation with restored mtime was accepted")
+	}
+}
+
+func TestInventoryRejectsRawParentTraversalBeforeCleaning(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "pkg")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(parent, filepath.Join(parent, "link")); err != nil {
+		t.Fatal(err)
+	}
+	raw := parent + "/link/../pkg"
+	if _, err := OpenInventory(raw); err == nil {
+		t.Fatal("root path with raw '..' was normalized and accepted")
+	}
+}
+
+func TestInventoryDescriptorDuplicatesAreCloseOnExec(t *testing.T) {
+	root, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	dup, err := dupCloexec(int(root.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(dup)
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(dup), uintptr(syscall.F_GETFD), 0)
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	if flags&syscall.FD_CLOEXEC == 0 {
+		t.Fatal("duplicate lacks FD_CLOEXEC")
 	}
 }
 

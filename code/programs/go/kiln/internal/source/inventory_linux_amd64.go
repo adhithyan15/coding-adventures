@@ -66,6 +66,13 @@ func OpenInventory(dir string) (*Inventory, error) {
 // openDirectoryPath pins every component of the supplied root without
 // following a symlink at any level.
 func openDirectoryPath(dir string) (int, error) {
+	// Check the raw argument before Abs/Clean: those helpers erase a traversal
+	// segment such as link/../package before the descriptor walk can reject it.
+	for _, part := range strings.Split(dir, string(filepath.Separator)) {
+		if part == ".." {
+			return -1, fmt.Errorf("inventory root contains a parent traversal component")
+		}
+	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return -1, err
@@ -144,7 +151,7 @@ func (i *Inventory) readIgnore() ([]string, error) {
 }
 
 func (i *Inventory) walk(parent int, prefix string, pats []string) error {
-	dup, err := syscall.Dup(parent)
+	dup, err := dupCloexec(parent)
 	if err != nil {
 		return err
 	}
@@ -273,9 +280,34 @@ func (i *Inventory) Files(root string, patterns []string) ([]string, error) {
 	return filter(i.files, root, patterns)
 }
 
-// SpecialFiles returns special entries matching the same source selectors.
+// SpecialFiles returns raw matching special-entry names. The N2 planner applies
+// package and N1 exclusion rules before deciding whether a selected special
+// path is an execution refusal, so this method intentionally does not validate
+// the candidate path before that filtering.
 func (i *Inventory) SpecialFiles(root string, patterns []string) ([]string, error) {
-	return filter(i.special, root, patterns)
+	root, err := normRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, pattern := range patterns {
+		if err := ValidatePattern(pattern); err != nil {
+			return nil, err
+		}
+	}
+	var out []string
+	for _, name := range i.special {
+		rel := name
+		if root != "" {
+			if !strings.HasPrefix(name, root+"/") {
+				continue
+			}
+			rel = name[len(root)+1:]
+		}
+		if matchAny(patterns, rel) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
 }
 
 // Open is the Source-compatible regular-file reader used by planner tests.
@@ -308,7 +340,7 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 		return nil, err
 	}
 	parts := strings.Split(path, "/")
-	parent, err := syscall.Dup(int(i.root.Fd()))
+	parent, err := dupCloexec(int(i.root.Fd()))
 	if err != nil {
 		return nil, err
 	}
@@ -335,8 +367,11 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 	if err := syscall.Fstat(fd, &st); err != nil {
 		return nil, err
 	}
-	if st.Mode&syscall.S_IFMT != syscall.S_IFREG || uint64(st.Dev) != expected.Dev || st.Ino != expected.Ino || st.Size != expected.Size || st.Mtim.Sec != expected.MtimSec || st.Mtim.Nsec != expected.MtimNsec || st.Ctim.Sec != expected.CtimSec || st.Ctim.Nsec != expected.CtimNsec {
+	if !expected.Mode.IsRegular() || st.Mode&syscall.S_IFMT != syscall.S_IFREG || uint64(st.Dev) != expected.Dev || st.Ino != expected.Ino || st.Size != expected.Size || st.Mtim.Sec != expected.MtimSec || st.Mtim.Nsec != expected.MtimNsec || st.Ctim.Sec != expected.CtimSec || st.Ctim.Nsec != expected.CtimNsec {
 		return nil, fmt.Errorf("input %s changed since inventory or is not regular", path)
+	}
+	if st.Size > max {
+		return nil, fmt.Errorf("input %s exceeds %d bytes", path, max)
 	}
 	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
@@ -353,4 +388,15 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 		return nil, fmt.Errorf("input %s changed while being read", path)
 	}
 	return b, nil
+}
+
+// dupCloexec creates a close-on-exec duplicate atomically, so a concurrent
+// exec cannot inherit a traversal or source-root descriptor in the window
+// between duplication and setting FD_CLOEXEC.
+func dupCloexec(fd int) (int, error) {
+	dup, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), uintptr(syscall.F_DUPFD_CLOEXEC), 0)
+	if errno != 0 {
+		return -1, errno
+	}
+	return int(dup), nil
 }

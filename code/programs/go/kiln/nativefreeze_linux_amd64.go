@@ -8,14 +8,16 @@ import (
 	"io"
 	"path"
 	"sort"
+	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/source"
 )
 
 const (
-	maxFrozenInputFiles = 4096
-	maxFrozenInputBytes = int64(16 << 20)
-	maxFrozenTotalBytes = int64(256 << 20)
+	maxFrozenInputFiles       = 4096
+	maxFrozenInputBytes       = int64(16 << 20)
+	maxFrozenTotalBytes       = int64(256 << 20)
+	maxNativePackagePathBytes = 4096
 )
 
 // frozenNativeSource exposes the N1 inventory while allowing reads only from
@@ -53,6 +55,9 @@ type frozenNativePlan struct {
 func (f *frozenNativePlan) Close() error { return f.Inventory.Close() }
 
 func prepareFrozenNativePlan(root, pkg string) (*frozenNativePlan, error) {
+	if err := validateNativeExecutionPackage(pkg); err != nil {
+		return nil, err
+	}
 	inventory, err := source.OpenInventory(root)
 	if err != nil {
 		return nil, fmt.Errorf("inventory source: %w", err)
@@ -80,46 +85,98 @@ func prepareFrozenNativePlan(root, pkg string) (*frozenNativePlan, error) {
 	}
 	selected := map[string]bool{}
 	for _, name := range first.Inputs {
-		selected[path.Join(pkg, name)] = true
+		if err := validateNativeExecutionPath(name); err != nil {
+			return nil, fmt.Errorf("input %q is not admitted for execution: %w", name, err)
+		}
+		full := path.Join(pkg, name)
+		if err := validateNativeExecutionPath(full); err != nil {
+			return nil, fmt.Errorf("input %q is not admitted for execution: %w", name, err)
+		}
+		selected[full] = true
 	}
 	for _, phase := range first.Phases {
 		if phase.Name == "test" {
 			for _, name := range phase.Inputs {
-				selected[path.Join(pkg, name)] = true
+				if err := validateNativeExecutionPath(name); err != nil {
+					return nil, fmt.Errorf("test input %q is not admitted for execution: %w", name, err)
+				}
+				full := path.Join(pkg, name)
+				if err := validateNativeExecutionPath(full); err != nil {
+					return nil, fmt.Errorf("test input %q is not admitted for execution: %w", name, err)
+				}
+				selected[full] = true
 			}
 		}
 	}
-	if len(selected) > maxFrozenInputFiles {
-		return nil, fmt.Errorf("selected inputs exceed %d files", maxFrozenInputFiles)
+	if err := freezeSelectedNativeInputs(inventory, frozen, selected, maxFrozenInputFiles, maxFrozenInputBytes, maxFrozenTotalBytes); err != nil {
+		return nil, err
 	}
-	total := int64(len(buildBytes))
-	if total > maxFrozenTotalBytes {
-		return nil, fmt.Errorf("frozen inputs exceed %d bytes", maxFrozenTotalBytes)
+	failed = false
+	return &frozenNativePlan{Inventory: inventory, Source: view, Plan: first}, nil
+}
+
+func validateNativeExecutionPackage(pkg string) error {
+	if pkg == "." {
+		return nil
 	}
+	if len(pkg) > maxNativePackagePathBytes {
+		return fmt.Errorf("package path exceeds %d bytes", maxNativePackagePathBytes)
+	}
+	if err := validateNativePath(pkg); err != nil {
+		return fmt.Errorf("package path %q: %w", pkg, err)
+	}
+	return rejectNativeGitPath(pkg)
+}
+
+func validateNativeExecutionPath(name string) error {
+	if len(name) > maxNativePackagePathBytes {
+		return fmt.Errorf("path exceeds %d bytes", maxNativePackagePathBytes)
+	}
+	if err := validateNativePath(name); err != nil {
+		return err
+	}
+	return rejectNativeGitPath(name)
+}
+
+func rejectNativeGitPath(name string) error {
+	for _, part := range strings.Split(name, "/") {
+		if part == ".git" {
+			return fmt.Errorf("path contains reserved .git component")
+		}
+	}
+	return nil
+}
+
+func freezeSelectedNativeInputs(inventory *source.Inventory, frozen map[string][]byte, selected map[string]bool, maxFiles int, perFileLimit, totalLimit int64) error {
+	if len(selected) > maxFiles {
+		return fmt.Errorf("selected inputs exceed %d files", maxFiles)
+	}
+	total := int64(0)
 	for _, name := range sortedNativeKeys(selected) {
-		if _, exists := frozen[name]; exists {
+		if b, exists := frozen[name]; exists {
+			if int64(len(b)) > totalLimit-total {
+				return fmt.Errorf("frozen inputs exceed %d bytes", totalLimit)
+			}
+			total += int64(len(b))
 			continue
 		}
 		entry, ok := inventory.Entry(name)
 		if !ok {
-			return nil, fmt.Errorf("input %q is absent from frozen inventory", name)
+			return fmt.Errorf("input %q is absent from frozen inventory", name)
 		}
-		b, err := inventory.FreezeRegular(name, entry, maxFrozenInputBytes)
+		remaining := totalLimit - total
+		limit := perFileLimit
+		if remaining < limit {
+			limit = remaining
+		}
+		b, err := inventory.FreezeRegular(name, entry, limit)
 		if err != nil {
-			return nil, err
-		}
-		if int64(len(b)) > maxFrozenTotalBytes-total {
-			return nil, fmt.Errorf("frozen inputs exceed %d bytes", maxFrozenTotalBytes)
+			return err
 		}
 		total += int64(len(b))
 		frozen[name] = b
 	}
-	finalPlan, err := (nativePlanner{source: view}).Plan(pkg)
-	if err != nil {
-		return nil, err
-	}
-	failed = false
-	return &frozenNativePlan{Inventory: inventory, Source: view, Plan: finalPlan}, nil
+	return nil
 }
 
 func sortedNativeKeys(set map[string]bool) []string {

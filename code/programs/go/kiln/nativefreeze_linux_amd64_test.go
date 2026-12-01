@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -130,6 +131,15 @@ func TestPrepareFrozenNativePlanUsesRepoRelativePackageBytes(t *testing.T) {
 	if string(b) != "package tests\n" {
 		t.Fatalf("frozen test input bytes=%q", b)
 	}
+	if _, err := frozen.Source.Open("demo/not-frozen.go"); err == nil {
+		t.Fatal("unfrozen bytes were reopened")
+	}
+	if revision, err := frozen.Source.Revision(); err != nil || revision != "" {
+		t.Fatalf("Revision=(%q,%v)", revision, err)
+	}
+	if changed, known, err := frozen.Source.Changed("anything"); err != nil || known || changed != nil {
+		t.Fatalf("Changed=(%q,%t,%v)", changed, known, err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "demo", "main.go"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -144,5 +154,122 @@ func TestPrepareFrozenNativePlanUsesRepoRelativePackageBytes(t *testing.T) {
 	}
 	if string(b) != "package main\n" {
 		t.Fatalf("source reopened changed bytes: %q", b)
+	}
+}
+
+func TestNativeExecutionRefusesControlAndGitSelectedPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, pkg, leaf, inputs string
+	}{
+		{"root default C0", ".", "bad\tname", ""},
+		{"root glob C1", ".", "bad\u0085name", "  inputs: (bad*)\n"},
+		{"package default C1", "demo", "bad\u0085name", ""},
+		{"package glob C0", "demo", "bad\tname", "  inputs: (bad*)\n"},
+		{"root git leaf", ".", ".git", ""},
+		{"package glob git leaf", "demo", ".git", "  inputs: (.git)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			base := root
+			if tc.pkg != "." {
+				base = filepath.Join(root, tc.pkg)
+				if err := os.MkdirAll(base, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			build := "kiln 1\napp:\n" + tc.inputs
+			if err := os.WriteFile(filepath.Join(base, "BUILD"), []byte(build), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(base, tc.leaf), []byte("selected"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := prepareFrozenNativePlan(root, tc.pkg)
+			if err == nil {
+				t.Fatal("execution-only unsafe path was admitted")
+			}
+		})
+	}
+}
+
+func TestNativeExecutionValidatesPackageBeforeOpeningRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "missing-root")
+	if _, err := prepareFrozenNativePlan(root, ".git"); err == nil || !strings.Contains(err.Error(), ".git") {
+		t.Fatalf(".git package error=%v", err)
+	}
+	long := strings.Repeat("a", maxNativePackagePathBytes+1)
+	if _, err := prepareFrozenNativePlan(root, long); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("long package error=%v", err)
+	}
+	if err := validateNativeExecutionPath("pkg/.git/secret"); err == nil {
+		t.Fatal(".git component was admitted")
+	}
+}
+
+func TestNativeSpecialAdmissionExcludesBeforePathValidation(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, body string) {
+		full := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("demo/BUILD", "kiln 1\napp:\n  inputs: (.build/** nested/**)\n")
+	write("demo/nested/BUILD", "kiln 1\nchild:\n")
+	if err := os.MkdirAll(filepath.Join(root, "demo", ".build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "demo", ".build", "CON.txt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "demo", "nested", "CON.txt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	frozen, err := prepareFrozenNativePlan(root, "demo")
+	if err != nil {
+		t.Fatalf("excluded reserved special path was validated before exclusion: %v", err)
+	}
+	defer frozen.Close()
+	if !reflect.DeepEqual(frozen.Plan.Inputs, []string{}) {
+		t.Fatalf("inputs=%q", frozen.Plan.Inputs)
+	}
+}
+
+func TestFrozenInputBudgetChargesOnlySelectedAndCapsEachRead(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("1234"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inventory, err := source.OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inventory.Close()
+	largeBuild := map[string][]byte{"BUILD": make([]byte, 1<<20)}
+	if err := freezeSelectedNativeInputs(inventory, largeBuild, map[string]bool{"a": true}, 4096, 16, 4); err != nil {
+		t.Fatalf("unselected BUILD was charged: %v", err)
+	}
+	if err := freezeSelectedNativeInputs(inventory, largeBuild, map[string]bool{"BUILD": true}, 4096, 16, 4); err == nil {
+		t.Fatal("selected BUILD exceeded total budget but was admitted")
+	}
+	frozen := map[string][]byte{}
+	err = freezeSelectedNativeInputs(inventory, frozen, map[string]bool{"a": true, "b": true}, 4096, 16, 6)
+	if err == nil || !strings.Contains(err.Error(), "exceeds 2 bytes") {
+		t.Fatalf("aggregate cap error=%v", err)
+	}
+	if len(frozen["b"]) != 0 {
+		t.Fatalf("over-budget input was retained: %d bytes", len(frozen["b"]))
+	}
+	tooMany := make(map[string]bool, maxFrozenInputFiles+1)
+	for n := 0; n <= maxFrozenInputFiles; n++ {
+		tooMany[strings.Repeat("x", 1)+strings.Repeat("y", n)] = true
+	}
+	if err := freezeSelectedNativeInputs(inventory, map[string][]byte{}, tooMany, maxFrozenInputFiles, 16, 100); err == nil || !strings.Contains(err.Error(), "files") {
+		t.Fatalf("input-count refusal=%v", err)
 	}
 }
