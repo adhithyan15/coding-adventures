@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use lean_kernel::pif::FileClass;
 use lean_kernel::pif::PifError;
 use pif_check::chain::{load_chain, LoadOptions};
 use pif_check::control::{check_shape, parse_allow, ChainEntry, Role};
@@ -58,6 +59,52 @@ fn the_prelude_plus_the_worked_theorem_as_a_claim_file_loads() {
     );
     // The claim's environment prefix is the base environment (VER32 1.4 A2).
     assert_eq!(l.files[1].prefix, l.base_environment);
+}
+
+#[test]
+fn unsigned_claim_fits_the_exact_configured_limit_and_rejects_one_byte_less() {
+    let p = prelude();
+    let c = claim_over_prelude(&[hex(&p)], "gates.and_comm", WORKED_DIGEST, "Pif.and_comm");
+    let chain = [entry(Role::Prelude, &p), entry(Role::Claim, c.as_bytes())];
+    let source = mem(&[&p, c.as_bytes()]);
+    let resolver = Resolver::new(&source);
+    let claim_bytes = c.len() as u64;
+    assert!(
+        p.len() as u64 > claim_bytes,
+        "the signed base is larger than the test quota"
+    );
+
+    assert!(
+        load_chain(
+            &resolver,
+            &chain,
+            &LoadOptions {
+                max_unsigned_chain_bytes: Some(claim_bytes),
+                ..LoadOptions::default()
+            }
+        )
+        .is_ok(),
+        "the signed prelude is excluded and the claim fits exactly"
+    );
+
+    assert_eq!(
+        load_chain(
+            &resolver,
+            &chain,
+            &LoadOptions {
+                max_unsigned_chain_bytes: Some(claim_bytes - 1),
+                ..LoadOptions::default()
+            }
+        )
+        .err()
+        .unwrap(),
+        CheckError::UnsignedChainBytesExceeded {
+            index: 1,
+            role: "claim",
+            attempted: claim_bytes as u128,
+            limit: claim_bytes - 1,
+        }
+    );
 }
 
 #[test]
@@ -192,6 +239,62 @@ fn reordered_chains_fail_with_their_exact_errors() {
     // Several ADL layers are fine.
     assert_eq!(check_shape(&[ep, e1, e2, model, ec]), Ok(()));
     assert_eq!(check_shape(&[]), Err(CheckError::EmptyChain));
+}
+
+#[test]
+fn proof_roles_repeat_after_the_signed_base_and_before_the_claim() {
+    let entry = |role| ChainEntry {
+        role,
+        digest: Digest::of(role.word().as_bytes()),
+    };
+    assert_eq!(Role::Proof.word(), "proof");
+    assert_eq!(Role::Proof.class(), FileClass::ProofSide);
+    assert_eq!(
+        check_shape(&[
+            entry(Role::Prelude),
+            entry(Role::Adl),
+            entry(Role::Library),
+            entry(Role::Model),
+            entry(Role::Axioms),
+            entry(Role::Proof),
+            entry(Role::Proof),
+            entry(Role::Claim),
+        ]),
+        Ok(())
+    );
+    assert_eq!(
+        check_shape(&[
+            entry(Role::Prelude),
+            entry(Role::Proof),
+            entry(Role::Adl),
+            entry(Role::Claim),
+        ]),
+        Err(CheckError::RoleOrder { index: 2 })
+    );
+    assert_eq!(
+        check_shape(&[
+            entry(Role::Prelude),
+            entry(Role::Proof),
+            entry(Role::Claim),
+            entry(Role::Proof),
+        ]),
+        Err(CheckError::ClaimNotLast)
+    );
+}
+
+#[test]
+fn load_chain_rejects_bad_shape_before_resolving_any_digest() {
+    let chain = [
+        entry(Role::Prelude, b"absent prelude"),
+        entry(Role::Proof, b"absent proof-side file"),
+        entry(Role::Adl, b"signed role after proof"),
+        entry(Role::Claim, b"absent claim"),
+    ];
+    let source = mem(&[]);
+    let error = load_chain(&Resolver::new(&source), &chain, &LoadOptions::default())
+        .err()
+        .unwrap();
+    assert_eq!(error, CheckError::RoleOrder { index: 2 });
 }
 
 #[test]

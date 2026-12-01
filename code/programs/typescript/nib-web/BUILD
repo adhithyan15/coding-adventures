@@ -11,6 +11,8 @@ cd ../../../packages/typescript/lattice-parser && npm ci --quiet
 cd ../../../packages/typescript/lattice-ast-to-css && npm ci --quiet
 cd ../../../packages/typescript/lattice-transpiler && npm ci --quiet
 cd ../../../packages/typescript/vite-plugin-lattice && npm ci --quiet
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/compiler-ir && npm ci --quiet
 cd ../../../packages/typescript/compiler-source-map && npm ci --quiet
 cd ../../../packages/typescript/nib-parser && npm ci --quiet

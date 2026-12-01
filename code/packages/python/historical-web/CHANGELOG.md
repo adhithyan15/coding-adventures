@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.11.0
+
+- Add an HTTP/1.0 request-head profile composed from the bounded request-line
+  and ordered header-block APIs, ending exactly at the required blank line.
+
+## 0.10.0
+
+- Add the HTTP/1.0 Content-Length scalar parser with outer SP/HT trimming
+  and a documented signed 64-bit teaching limit.
+
+## 0.9.0
+
+- Add the HTTP/1.0 response-head profile composed from the strict status-line
+  and ordered header-block APIs.
+
+## 0.8.0
+
+- Add the HTTP/1.0 header-block profile with ordered, separate raw field lines
+  and a required final empty line.
+
+## 0.7.0
+
+- Add the byte-preserving HTTP/1.0 single header field-line profile from RFC
+  1945, with exact input types and immutable parsed fields.
+
+## 0.6.0
+
+- Add the HTML 2.0 text-only document-shell profile with required TITLE and
+  inferred HTML, HEAD, and BODY containers based on RFC 1866.
+
 ## 0.5.0
 
 - Add the separately versioned `html2-lists-1995` text-only UL/OL profile,

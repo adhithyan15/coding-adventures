@@ -477,29 +477,24 @@ fn a_library_files_names_may_be_non_ascii_but_a_goal_may_not_mention_them() {
     // same file in a reviewed position is refused (R-NAM-3); and a goal that mentions such a
     // name is refused by G7, even with no goals list.
     let s = sink_world();
-    let (ph, mh) = (
-        Digest::of(&s.prelude).hex(),
-        Digest::of(s.model.as_bytes()).hex(),
-    );
+    let ph = Digest::of(&s.prelude).hex();
     let lib = {
         let mut w = Writer::new("native", "lib").unwrap();
         w.import(&ph).unwrap();
-        w.import(&mh).unwrap();
         let (b, tt) = (w.name("Bool").unwrap(), w.name("Bool.true").unwrap());
         let (bc, ttc) = (w.constant(b, &[]), w.constant(tt, &[]));
         let c = w.name("B\u{430}d").unwrap(); // a Cyrillic a inside the name
         w.definition(c, &[], bc, ttc, Hint::Regular(1)).unwrap();
         w.to_text()
     };
-    let m = mem(&[&s.prelude, s.model.as_bytes(), lib.as_bytes()]);
+    let m = mem(&[&s.prelude, lib.as_bytes()]);
     let chain = [
         entry(Role::Prelude, &s.prelude),
-        entry(Role::Model, s.model.as_bytes()),
         entry(Role::Library, lib.as_bytes()),
     ];
     let l = load_chain(&Resolver::new(&m), &chain, &LoadOptions::default()).unwrap();
     assert!(l.env.contains(&Name::from_dotted("B\u{430}d")));
-    let reviewed = [chain[0], chain[1], entry(Role::Axioms, lib.as_bytes())];
+    let reviewed = [chain[0], entry(Role::Adl, lib.as_bytes())];
     let e = load_chain(&Resolver::new(&m), &reviewed, &LoadOptions::default())
         .err()
         .unwrap();

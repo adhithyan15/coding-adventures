@@ -17,6 +17,10 @@ document preamble belongs in _meta.md".
 and the 8-character hash come from that heading (the hash is
 `sha256(heading)[:8]` of the full heading line, `## ` included).
 
+`lang-aot/CHANGELOG.d/` is a level-2 plan, so its entries begin with an
+`## Unreleased - <date> - <title>` heading even when another package's shard
+uses level 3.
+
 **Do differently.** Before writing a shard, open the newest existing shard in
 that package's `CHANGELOG.d/` and copy its heading level and style; they
 differ between packages. Then run the check locally, which needs only npm:
