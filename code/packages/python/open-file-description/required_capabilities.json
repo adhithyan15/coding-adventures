@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/open-file-description",
+  "capabilities": [],
+  "justification": "Pure in-memory descriptor and open-description transitions; no host capabilities are used."
+}

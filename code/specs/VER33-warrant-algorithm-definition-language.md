@@ -774,6 +774,10 @@ the kernel, not only by review.
 
 ### 5.4 Expressions
 
+The additive checked-Algorithm-AST handoff for the PIF-017 consumer is specified
+in [VER33w](VER33w-adl003a-checked-algorithm-source-view.md). It supplies
+source-bound checker facts; it does not change the expression mappings below.
+
 | Warrant | Kernel (⟦·⟧) |
 |---|---|
 | variable, parameter | de Bruijn variable |
@@ -1120,6 +1124,21 @@ For `Adl.Nat.beq`, the three proof-side preparation lemmas about Bool constructo
 discrimination, successor congruence, and self-comparison do not prove
 `Adl.Nat.beq_spec`. G4 still requires the universal reflection statement for every `…beq`;
 ADL-004a and G-M1 remain open until the complete mandatory specification is proved and gated.
+
+For `Adl.Nat.beq_spec`, the expected statement is
+`∀ a b : Nat, And (Eq Bool (Adl.Nat.beq a b) Bool.true → Eq Nat a b)
+(Eq Nat a b → Eq Bool (Adl.Nat.beq a b) Bool.true)`. This uses `And` because the
+native PIF prelude has no `Iff`. The E7 route may prove its two directions in
+proof-side declarations, then pair them with `And.intro`. The public theorem
+and goal binding are named `Adl.Nat.beq_spec`; its Claim declaration spells the
+canonical type directly with `Nat`, `Bool`, `Eq`, `And`, `Bool.true`, and
+`Adl.Nat.beq` from the signed base. Its binding CTE must be this formula's CTE,
+not a definitionally equal alias, a proof-defined proposition name, or a
+beta-redex such as applying a proof-defined `Q`. The paired proof theorem uses
+the same explicit proposition arguments and the two checked direction proofs.
+The Claim imports the same complete base and proof-side suffix, and its goal
+record targets the local `Adl.Nat.beq_spec` theorem. It must not import the
+theorem it declares as its goal target.
 
 The gate derives each generated statement from the signed claim and model by a fixed syntactic
 transformation. **No rule exempts a goal because the gate failed to recognise something.**

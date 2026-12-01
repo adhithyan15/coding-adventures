@@ -8,3 +8,5 @@
 - Reject frames that exceed the configured wire capacity and discard their
   remaining bytes through the zero delimiter before accepting another frame.
 - Handle zero-capacity wire buffers without indexing them.
+- Reject uncorrelated, response-direction, and board-only message envelopes
+  before command dispatch, without replying to them or mutating device state.

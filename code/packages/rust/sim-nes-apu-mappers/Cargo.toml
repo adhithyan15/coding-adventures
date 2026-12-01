@@ -1,0 +1,35 @@
+[package]
+name = "sim-nes-apu-mappers"
+version = "0.1.0"
+edition = "2021"
+description = "Ricoh 2A03 NES APU (pulse, triangle, noise, DMC, non-linear mixer), hardened iNES loader, NROM/MMC1/MMC3 mappers w/ PPU A12 IRQ, and NesConsoleBus (GAME27b)"
+license = "MIT"
+
+[dependencies]
+sim-nes-ppu = { path = "../sim-nes-ppu" }
+pcm-audio = { path = "../pcm-audio" }
+audio-mixer-realtime = { path = "../audio-mixer-realtime" }
+mos6502-simulator = { path = "../mos6502-simulator" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

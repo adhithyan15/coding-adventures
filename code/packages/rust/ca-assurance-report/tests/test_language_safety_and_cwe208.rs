@@ -15,10 +15,10 @@
 use std::path::Path;
 
 use coding_adventures_ca_assurance_report::{
-    build_weakness_matrix, verify_assurance_report, AssuranceReport, AuditEvidence,
-    AuditProfile, CapabilitiesSummary, CatalogueRef, CheckError, CheckVerdict,
-    ClaimEvidence, LanguageSafetyProfile, MatrixError, PackageAuditContext,
-    PropertyEvidence, RungsSummary, WeaknessRegistry, WeaknessRow, WeaknessStatus,
+    build_weakness_matrix, verify_assurance_report, AssuranceReport, AuditEvidence, AuditProfile,
+    CapabilitiesSummary, CatalogueRef, CheckError, CheckVerdict, ClaimEvidence,
+    LanguageSafetyProfile, MatrixError, PackageAuditContext, PropertyEvidence, RungsSummary,
+    WeaknessRegistry, WeaknessRow, WeaknessStatus,
 };
 
 fn base_profile() -> AuditProfile {
@@ -107,7 +107,9 @@ fn test_cwe208_non_crypto_package_is_excluded() {
     assert_eq!(row_208.status, WeaknessStatus::Excluded);
     assert_eq!(row_208.approved, None);
     assert!(row_208.reason.contains("no secret inputs"));
-    assert!(row_208.evidence.contains(&"capability-audit::no-secret-inputs".to_string()));
+    assert!(row_208
+        .evidence
+        .contains(&"capability-audit::no-secret-inputs".to_string()));
 }
 
 #[test]
@@ -122,7 +124,9 @@ fn test_cwe208_crypto_package_requires_timing_proof() {
     // They must require proof to gate-level and emit an unapproved exemption at WIR level.
     assert_eq!(row_208.status, WeaknessStatus::Exemption);
     assert_eq!(row_208.approved, Some(false));
-    assert!(row_208.reason.contains("floor requires proof to gate-level CPU netlist"));
+    assert!(row_208
+        .reason
+        .contains("floor requires proof to gate-level CPU netlist"));
 }
 
 #[test]
@@ -176,6 +180,7 @@ fn test_checker_rejects_illegal_cwe208_exclusion_for_crypto_package() {
             proof: None,
             evidence: vec!["proof/ct_compare/constant-time".into()],
         }],
+        model_lemmas: vec![],
         weaknesses: registry
             .classes
             .iter()
@@ -265,6 +270,7 @@ fn test_non_crypto_package_reaches_pass_verdict_with_cwe208_excluded() {
             proof: None,
             evidence: vec!["test/dsp_filter_pbt".into()],
         }],
+        model_lemmas: vec![],
         weaknesses: matrix,
         public_symbols_without_claims: vec![],
         exemptions: vec![],
@@ -279,7 +285,8 @@ fn test_non_crypto_package_reaches_pass_verdict_with_cwe208_excluded() {
         closure: vec![],
     };
 
-    let verdict = verify_assurance_report(&report, &registry).expect("non-crypto report must pass check_gate");
+    let verdict = verify_assurance_report(&report, &registry)
+        .expect("non-crypto report must pass check_gate");
     assert_eq!(verdict, CheckVerdict::Pass);
 }
 
@@ -300,9 +307,19 @@ fn test_safe_rust_memory_safety_evaluation() {
 
     for cwe in [416, 787, 125, 415, 476, 190] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Excluded, "CWE-{cwe} must be Excluded in SafeRust");
-        assert!(row.reason.contains("safe Rust"), "CWE-{cwe} reason: {}", row.reason);
-        assert!(row.evidence.contains(&"analyzer::no-unsafe-or-ffi".to_string()));
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Excluded,
+            "CWE-{cwe} must be Excluded in SafeRust"
+        );
+        assert!(
+            row.reason.contains("safe Rust"),
+            "CWE-{cwe} reason: {}",
+            row.reason
+        );
+        assert!(row
+            .evidence
+            .contains(&"analyzer::no-unsafe-or-ffi".to_string()));
     }
 }
 
@@ -321,10 +338,24 @@ fn test_gc_managed_memory_safety_evaluation_typescript() {
 
     for cwe in [416, 787, 125, 415, 476, 190] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Excluded, "CWE-{cwe} must be Excluded in TypeScript");
-        assert!(row.reason.contains("typescript"), "CWE-{cwe} reason: {}", row.reason);
-        assert!(row.reason.contains("garbage-collected runtime"), "CWE-{cwe} reason: {}", row.reason);
-        assert!(row.evidence.contains(&"runtime-memory-safety::typescript".to_string()));
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Excluded,
+            "CWE-{cwe} must be Excluded in TypeScript"
+        );
+        assert!(
+            row.reason.contains("typescript"),
+            "CWE-{cwe} reason: {}",
+            row.reason
+        );
+        assert!(
+            row.reason.contains("garbage-collected runtime"),
+            "CWE-{cwe} reason: {}",
+            row.reason
+        );
+        assert!(row
+            .evidence
+            .contains(&"runtime-memory-safety::typescript".to_string()));
     }
 }
 
@@ -343,9 +374,19 @@ fn test_gc_managed_memory_safety_evaluation_python() {
 
     for cwe in [416, 787, 125, 415, 476, 190] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Excluded, "CWE-{cwe} must be Excluded in Python");
-        assert!(row.reason.contains("python"), "CWE-{cwe} reason: {}", row.reason);
-        assert!(row.evidence.contains(&"runtime-memory-safety::python".to_string()));
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Excluded,
+            "CWE-{cwe} must be Excluded in Python"
+        );
+        assert!(
+            row.reason.contains("python"),
+            "CWE-{cwe} reason: {}",
+            row.reason
+        );
+        assert!(row
+            .evidence
+            .contains(&"runtime-memory-safety::python".to_string()));
     }
 }
 
@@ -370,7 +411,11 @@ fn test_manual_memory_checked_with_bounds_proofs() {
     // OOB reads (125) and writes (787) are Discharged on bounds proofs
     for cwe in [125, 787] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Discharged, "CWE-{cwe} must be Discharged");
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Discharged,
+            "CWE-{cwe} must be Discharged"
+        );
         assert!(row.reason.contains("bounds-checked by symbolic execution"));
         assert!(row.evidence.contains(&"proof/oob_check".to_string()));
     }
@@ -378,7 +423,11 @@ fn test_manual_memory_checked_with_bounds_proofs() {
     // Remaining classes (416, 415, 476, 190) cannot be excluded: they are unapproved exemptions
     for cwe in [416, 415, 476, 190] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Exemption, "CWE-{cwe} must be Exemption");
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Exemption,
+            "CWE-{cwe} must be Exemption"
+        );
         assert_eq!(row.approved, Some(false));
         assert!(row.reason.contains("manual memory management (c)"));
     }
@@ -401,7 +450,11 @@ fn test_manual_memory_checked_without_proofs_is_all_exemptions() {
     // With no bounds proofs, all 6 memory safety CWEs must be unapproved exemptions, never excluded
     for cwe in [416, 787, 125, 415, 476, 190] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Exemption, "CWE-{cwe} must be Exemption");
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Exemption,
+            "CWE-{cwe} must be Exemption"
+        );
         assert_eq!(row.approved, Some(false));
         assert!(row.reason.contains("manual memory management (cpp)"));
     }
@@ -514,14 +567,22 @@ fn test_gc_managed_fails_closed_on_family_1_when_unsafe_or_ffi_present() {
     // With FFI/unsafe present, Family 1 is NOT excluded!
     for cwe in [416, 415, 476, 190] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Exemption, "CWE-{cwe} must be Exemption");
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Exemption,
+            "CWE-{cwe} must be Exemption"
+        );
         assert_eq!(row.approved, Some(false));
         assert!(row.reason.contains("unsafe/FFI exceptions"));
     }
     // 125 and 787 can be discharged on bounds proofs
     for cwe in [125, 787] {
         let row = rows.iter().find(|r| r.cwe == cwe).expect("row exists");
-        assert_eq!(row.status, WeaknessStatus::Discharged, "CWE-{cwe} must be Discharged");
+        assert_eq!(
+            row.status,
+            WeaknessStatus::Discharged,
+            "CWE-{cwe} must be Discharged"
+        );
         assert!(row.reason.contains("bounds-checked by symbolic execution"));
     }
 }
@@ -541,13 +602,28 @@ fn test_gc_managed_cwe94_and_cwe1321_fail_closed_for_typescript() {
         ..non_crypto_ctx()
     };
 
-    let rows_unproven = build_weakness_matrix(&registry, &ctx_unproven).expect("matrix generation succeeds");
-    let row_94 = rows_unproven.iter().find(|r| r.cwe == 94).expect("CWE-94 row");
-    assert_eq!(row_94.status, WeaknessStatus::Exemption, "CWE-94 without evidence must not be Excluded");
+    let rows_unproven =
+        build_weakness_matrix(&registry, &ctx_unproven).expect("matrix generation succeeds");
+    let row_94 = rows_unproven
+        .iter()
+        .find(|r| r.cwe == 94)
+        .expect("CWE-94 row");
+    assert_eq!(
+        row_94.status,
+        WeaknessStatus::Exemption,
+        "CWE-94 without evidence must not be Excluded"
+    );
     assert_eq!(row_94.approved, Some(false));
 
-    let row_1321 = rows_unproven.iter().find(|r| r.cwe == 1321).expect("CWE-1321 row");
-    assert_eq!(row_1321.status, WeaknessStatus::Exemption, "CWE-1321 without evidence must not be Excluded");
+    let row_1321 = rows_unproven
+        .iter()
+        .find(|r| r.cwe == 1321)
+        .expect("CWE-1321 row");
+    assert_eq!(
+        row_1321.status,
+        WeaknessStatus::Exemption,
+        "CWE-1321 without evidence must not be Excluded"
+    );
     assert_eq!(row_1321.approved, Some(false));
 
     // Case B: TypeScript with analyzer evidence -> both CWE-94 and CWE-1321 are Discharged
@@ -561,14 +637,25 @@ fn test_gc_managed_cwe94_and_cwe1321_fail_closed_for_typescript() {
         ..non_crypto_ctx()
     };
 
-    let rows_proven = build_weakness_matrix(&registry, &ctx_proven).expect("matrix generation succeeds");
-    let row_94_proven = rows_proven.iter().find(|r| r.cwe == 94).expect("CWE-94 row");
+    let rows_proven =
+        build_weakness_matrix(&registry, &ctx_proven).expect("matrix generation succeeds");
+    let row_94_proven = rows_proven
+        .iter()
+        .find(|r| r.cwe == 94)
+        .expect("CWE-94 row");
     assert_eq!(row_94_proven.status, WeaknessStatus::Discharged);
-    assert!(row_94_proven.evidence.contains(&"analyzer::no-dynamic-eval".to_string()));
+    assert!(row_94_proven
+        .evidence
+        .contains(&"analyzer::no-dynamic-eval".to_string()));
 
-    let row_1321_proven = rows_proven.iter().find(|r| r.cwe == 1321).expect("CWE-1321 row");
+    let row_1321_proven = rows_proven
+        .iter()
+        .find(|r| r.cwe == 1321)
+        .expect("CWE-1321 row");
     assert_eq!(row_1321_proven.status, WeaknessStatus::Discharged);
-    assert!(row_1321_proven.evidence.contains(&"analyzer::no-prototype-pollution".to_string()));
+    assert!(row_1321_proven
+        .evidence
+        .contains(&"analyzer::no-prototype-pollution".to_string()));
 }
 
 #[test]
@@ -603,8 +690,12 @@ fn test_gc_managed_cwe94_fails_closed_for_python_and_cwe1321_is_excluded() {
         has_eval_analyzer_evidence: true,
         ..non_crypto_ctx()
     };
-    let rows_proven = build_weakness_matrix(&registry, &ctx_py_proven).expect("matrix generation succeeds");
-    let row_94_p = rows_proven.iter().find(|r| r.cwe == 94).expect("CWE-94 row");
+    let rows_proven =
+        build_weakness_matrix(&registry, &ctx_py_proven).expect("matrix generation succeeds");
+    let row_94_p = rows_proven
+        .iter()
+        .find(|r| r.cwe == 94)
+        .expect("CWE-94 row");
     assert_eq!(row_94_p.status, WeaknessStatus::Discharged);
 }
 
@@ -625,7 +716,9 @@ fn test_manual_memory_checked_evidence_cleanliness() {
     let rows = build_weakness_matrix(&registry, &ctx).expect("matrix generation succeeds");
     let row_416 = rows.iter().find(|r| r.cwe == 416).unwrap();
     // Evidence must NOT cite effect-certificate::unsafe-exception for pure C
-    assert!(!row_416.evidence.contains(&"effect-certificate::unsafe-exception".to_string()));
+    assert!(!row_416
+        .evidence
+        .contains(&"effect-certificate::unsafe-exception".to_string()));
 }
 
 #[test]
