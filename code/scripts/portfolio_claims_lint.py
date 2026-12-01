@@ -20,7 +20,8 @@ Usage::
 
     python3 -I code/scripts/portfolio_claims_lint.py [--stats PATH] [FILE.product ...]
 
-With no files, every tracked ``*.product`` file is linted.  Exit status is 0
+With no files, every tracked ``code/sites/<site>/data/*.product`` file is linted
+(test fixtures are excluded; the unit tests lint them by name).  Exit status is 0
 when clean, 1 when any finding is reported, 2 on a usage error.
 """
 
@@ -330,9 +331,28 @@ def load_stats_keys(path: Path) -> set[str]:
     return stat_keys(json.loads(path.read_text(encoding="utf-8")))
 
 
+def is_site_product(relpath: str) -> bool:
+    """True for a published product file: ``code/sites/<site>/data/<slug>.product``.
+
+    The default run lints only what a site publishes.  Test fixtures (for
+    example ``code/scripts/tests/fixtures/portfolio_claims/*.product``) are
+    deliberately invalid and are linted by the unit tests, which name them
+    explicitly; scanning them here would make the repository check fail on
+    its own negative examples.
+    """
+    parts = relpath.split("/")
+    return (
+        len(parts) == 5
+        and parts[0] == "code"
+        and parts[1] == "sites"
+        and parts[3] == "data"
+        and parts[4].endswith(".product")
+    )
+
+
 def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
     ap = argparse.ArgumentParser(description="Lint portfolio .product files.")
-    ap.add_argument("files", nargs="*", help="product files (default: every tracked *.product)")
+    ap.add_argument("files", nargs="*", help="product files (default: every tracked code/sites/<site>/data/*.product)")
     ap.add_argument("--stats", help=f"stats JSON (default {STATS_REL})")
     args = ap.parse_args(argv)
 
@@ -342,7 +362,7 @@ def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
         print(f"portfolio_claims_lint: {exc}", file=sys.stderr)
         return 2
     targets = [Path(f) for f in args.files] or [
-        repo / f for f in sorted(files) if f.endswith(".product")
+        repo / f for f in sorted(files) if is_site_product(f)
     ]
     if not targets:  # nothing to check: do not demand a stats file yet
         print("portfolio_claims_lint: ok (no product files)")

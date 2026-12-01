@@ -209,7 +209,11 @@ class MainTests(unittest.TestCase):
         stats = self.repo / pcl.STATS_REL
         stats.parent.mkdir(parents=True)
         stats.write_text(json.dumps({"counts": {"packages": 1, "specs": 2}, "commit": "x"}))
-        (self.repo / "code/sites/valid.product").write_text((FIXTURES / "valid.product").read_text())
+        # Published product data lives at code/sites/<site>/data/<slug>.product,
+        # the only place the default run looks.
+        site_data = self.repo / "code/sites/products/data"
+        site_data.mkdir(parents=True)
+        (site_data / "valid.product").write_text((FIXTURES / "valid.product").read_text())
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "c")
 
@@ -229,7 +233,7 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_reports_findings_and_exit_1(self):
-        bad = self.repo / "code/sites/no-limitations.product"
+        bad = self.repo / "code/sites/products/data/no-limitations.product"
         bad.write_text((FIXTURES / "no-limitations.product").read_text())
         code, _, err = self.run_main([str(bad)])
         self.assertEqual(code, 1)
@@ -249,7 +253,7 @@ class MainTests(unittest.TestCase):
     def test_no_tokens_and_no_stats_file_passes(self):
         product = json.loads((FIXTURES / "valid.product").read_text())
         product["pitch"] = "No tokens here."
-        path = self.repo / "code/sites/valid.product"
+        path = self.repo / "code/sites/products/data/valid.product"
         path.write_text(json.dumps(product))
         (self.repo / pcl.STATS_REL).unlink()
         code, out, _ = self.run_main([str(path)])
@@ -257,7 +261,7 @@ class MainTests(unittest.TestCase):
 
     def test_stats_loaded_once_for_many_products(self):
         with mock.patch.object(pcl, "load_stats_keys", return_value=STATS) as load:
-            self.run_main([str(self.repo / "code/sites/valid.product")] * 2)
+            self.run_main([str(self.repo / "code/sites/products/data/valid.product")] * 2)
         self.assertEqual(load.call_count, 1)
 
     def test_not_a_git_repo_is_usage_error(self):
@@ -265,7 +269,7 @@ class MainTests(unittest.TestCase):
             self.assertEqual(pcl.main([], repo=Path(d)), 2)
 
     def test_no_products_needs_no_stats(self):
-        git(self.repo, "rm", "-q", "code/sites/valid.product")
+        git(self.repo, "rm", "-q", "code/sites/products/data/valid.product")
         (self.repo / pcl.STATS_REL).unlink()
         code, out, _ = self.run_main([])
         self.assertEqual((code, "no product files" in out), (0, True))
@@ -273,9 +277,27 @@ class MainTests(unittest.TestCase):
     def test_explicit_stats_path(self):
         alt = self.repo / "alt.json"
         alt.write_text(json.dumps({"counts": {"packages": 1}}))
-        code, _, _ = self.run_main(["--stats", str(alt), str(self.repo / "code/sites/valid.product")])
+        code, _, _ = self.run_main(["--stats", str(alt), str(self.repo / "code/sites/products/data/valid.product")])
         self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SiteProductSelectionTests(unittest.TestCase):
+    """The default run lints published site data, never the test fixtures."""
+
+    def test_site_data_files_are_selected(self) -> None:
+        self.assertTrue(pcl.is_site_product("code/sites/products/data/kiln.product"))
+
+    def test_fixtures_and_other_locations_are_not(self) -> None:
+        for path in (
+            "code/scripts/tests/fixtures/portfolio_claims/valid.product",
+            "code/sites/products/kiln.product",
+            "code/sites/products/data/pages/factory.page",
+            "code/sites/products/data/nested/kiln.product",
+            "kiln.product",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(pcl.is_site_product(path))
