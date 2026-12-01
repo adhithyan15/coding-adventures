@@ -35,19 +35,20 @@ use crate::binding::{
     is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
     EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
 };
-use crate::checker::{CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType};
-use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
+use crate::checker::{
+    CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
+};
 use crate::codegen::{
-    find_all_operations_in_expr, find_operation_in_expr, hex_decode, CodegenError, CodegenErrorKind,
-    DiagnosticCode,
+    classify_claims, find_all_operations_in_expr, find_operation_in_expr, hex_decode, ClaimKind,
+    CodegenError, CodegenErrorKind, DiagnosticCode,
 };
+use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
 use crate::fixed::{self, FixedTy};
-use crate::vectors::{self, LoadedTable, Shape as ColShape};
 use crate::parser::{
-    valid_table_path, BinaryOp, ClaimDecl, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter, Pattern, ProjKey,
-    TypeExpr,
-    UnaryOp, Version, WarrantFile, Width,
+    valid_table_path, BinaryOp, Declaration, EnsuresDecl, Expression, Literal, OpDecl, Parameter,
+    Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile, Width,
 };
+use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
 mod driver_gen;
 mod inout;
@@ -286,7 +287,9 @@ impl Ty {
             Ty::List(t) => {
                 let n = t.domain_size()?;
                 let (d, e) = (n.min(16), n.min(4));
-                1u64.checked_add(d)?.checked_add(d * d)?.checked_add(e * e * e)
+                1u64.checked_add(d)?
+                    .checked_add(d * d)?
+                    .checked_add(e * e * e)
             }
         }
     }
@@ -660,7 +663,10 @@ fn ty_of<'a>(p: &Parameter<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Ty, Codegen
                 if m.starts_with("a binder type the generator cannot enumerate"))
         {
             unsupported(
-                format!("binder `{}` has a type the generator cannot enumerate", p.name),
+                format!(
+                    "binder `{}` has a type the generator cannot enumerate",
+                    p.name
+                ),
                 p.span,
             )
         } else {
@@ -836,11 +842,15 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                                         cx.widths.entry(n.to_string()).or_default().insert(*v);
                                     }
                                     Width::Named(_) => {
-                                        return Err(unsupported("symbolic width in a call", sp))
+                                        return Err(unsupported("symbolic width in a call", sp));
                                     }
                                 }
                             }
-                            format!("op_{n}(&[{}], &[{}], fault)", ws.join(", "), parts.join(", "))
+                            format!(
+                                "op_{n}(&[{}], &[{}], fault)",
+                                ws.join(", "),
+                                parts.join(", ")
+                            )
                         }
                         _ => return Err(unsupported(format!("call to `{n}`"), sp)),
                     }
@@ -955,7 +965,10 @@ fn emit_pattern(
                 return Ok(format!("Pat::Con({idx}, &[{}])", items.join(", ")));
             }
             if !args.is_empty() {
-                return Err(unsupported(format!("unknown constructor `{}`", segs[0]), span));
+                return Err(unsupported(
+                    format!("unknown constructor `{}`", segs[0]),
+                    span,
+                ));
             }
             names.push(segs[0].to_string());
             "Pat::Bind".into()
@@ -972,7 +985,10 @@ fn emit_pattern(
 fn static_fixed(widths: &[Width<'_>], span: (usize, usize)) -> Result<String, CodegenError> {
     match widths {
         [Width::Named(n)] if FixedTy::from_name(n).is_some() => Ok(format!("F::{n}")),
-        _ => Err(unsupported("static argument is not a fixed-width type", span)),
+        _ => Err(unsupported(
+            "static argument is not a fixed-width type",
+            span,
+        )),
     }
 }
 
@@ -989,13 +1005,16 @@ fn emit_v1_call(
         "widen" | "wrap" | "try" | "to_int" | "to_nat" | "bit_not" | "popcount" | "clz" | "ctz"
         | "be_bytes" | "le_bytes" | "from_be" | "from_le" | "Some" | "fixed" => 1,
         "checked_add" | "checked_sub" | "checked_mul" | "div" | "rem" | "div_trunc"
-        | "rem_trunc" | "unwrap_or" | "imin" | "imax" | "bit_and" | "bit_or" | "bit_xor" | "shl" | "shr" | "sar"
-        | "rotl" | "rotr" | "bit" | "take" | "drop" => 2,
+        | "rem_trunc" | "unwrap_or" | "imin" | "imax" | "bit_and" | "bit_or" | "bit_xor"
+        | "shl" | "shr" | "sar" | "rotl" | "rotr" | "bit" | "take" | "drop" => 2,
         "slice" => 3,
         _ => return Ok(None),
     };
     if p.len() != arity {
-        return Err(unsupported(format!("`{name}` expects {arity} operands"), span));
+        return Err(unsupported(
+            format!("`{name}` expects {arity} operands"),
+            span,
+        ));
     }
     let t = || static_fixed(widths, span);
     Ok(Some(match name {
@@ -1004,7 +1023,9 @@ fn emit_v1_call(
         // (the ground evaluator's rule; VER04 section 4).  N is a literal width: a
         // symbolic one has no value in a generated model.
         "fixed" => match widths {
-            [Width::Literal(n)] if *n <= MAX_FIXED_WIDTH => format!("V::fixed_n({n}usize, &{})", p[0]),
+            [Width::Literal(n)] if *n <= MAX_FIXED_WIDTH => {
+                format!("V::fixed_n({n}usize, &{})", p[0])
+            }
             [Width::Literal(n)] => return Err(width_too_large(*n, span)),
             _ => return Err(unsupported("`fixed` needs one literal width", span)),
         },
@@ -1055,7 +1076,10 @@ fn count_binders(e: &Expression<'_>, out: &mut HashSet<String>) {
         Expression::Reference { name, args, .. } => {
             if let Some(list) = args {
                 if name.segments.len() == 1
-                    && matches!(name.segments[0], "shl" | "shr" | "sar" | "rotl" | "rotr" | "bit")
+                    && matches!(
+                        name.segments[0],
+                        "shl" | "shr" | "sar" | "rotl" | "rotr" | "bit"
+                    )
                 {
                     // Parentheses do not matter (VER04r 5.1, 16.10 R10): `shl(x, (n))` selects `n`
                     // exactly as `shl(x, n)` does, because the corpus IR has no groups.
@@ -1064,7 +1088,9 @@ fn count_binders(e: &Expression<'_>, out: &mut HashSet<String>) {
                         count = Some(&**inner);
                     }
                     if let Some(Expression::Reference {
-                        name: n, args: None, ..
+                        name: n,
+                        args: None,
+                        ..
                     }) = count
                     {
                         if n.segments.len() == 1 {
@@ -1154,6 +1180,31 @@ fn demote_first(ty: &mut Ty, path: &mut Vec<String>) -> bool {
         }
         Ty::Opt(t) | Ty::List(t) | Ty::Res(t, _, _) => demote_first(t, path),
         _ => false,
+    }
+}
+
+/// Whether the runtime enumerator covers the declared type's entire value
+/// domain. Model lemmas may not inherit the edge or representative samples
+/// used by ordinary harness suites. This check recurses through every
+/// composite leaf so a full outer constructor set cannot hide sampled fields.
+fn lemma_domain_is_complete(ty: &Ty) -> bool {
+    match ty {
+        Ty::Bool | Ty::U8 => true,
+        Ty::Fx(f) => f.bits() <= 16,
+        Ty::BytesN(0 | 1) => true,
+        Ty::Tuple(fields) => fields.iter().all(lemma_domain_is_complete),
+        Ty::Data { ctors, .. } => ctors
+            .iter()
+            .all(|(_, fields)| fields.iter().all(lemma_domain_is_complete)),
+        Ty::Opt(inner) | Ty::Res(inner, _, _) => lemma_domain_is_complete(inner),
+        // These runtime domains are explicitly representative/edge sets.
+        Ty::FxEdge(_)
+        | Ty::U64
+        | Ty::Nat
+        | Ty::NatCount
+        | Ty::Bytes
+        | Ty::BytesN(_)
+        | Ty::List(_) => false,
     }
 }
 
@@ -1305,9 +1356,15 @@ const WXA_FAULTS: &[(&str, &str)] = &[
     ("drop-state-update", "DropStateUpdate"),
 ];
 const D021_FAULTS: &[&str] = &[
-    "tuple0-wrong-ctor", "tuple1-wrong-ctor", "tuple1-field-zero", "tuple1-field-flip",
-    "tuple1-bool-field-flip", "tuple1-field-flip-last", "record-change",
-    "tuple1-record-change", "drop-state-update",
+    "tuple0-wrong-ctor",
+    "tuple1-wrong-ctor",
+    "tuple1-field-zero",
+    "tuple1-field-flip",
+    "tuple1-bool-field-flip",
+    "tuple1-field-flip-last",
+    "record-change",
+    "tuple1-record-change",
+    "drop-state-update",
 ];
 
 /// Faults for an operation whose result is a byte string (a digest, a codec
@@ -1376,36 +1433,11 @@ pub(crate) fn fault_variant(name: &str) -> Option<&'static str> {
                 .find(|(n, _, _)| *n == name)
                 .map(|(_, v, _)| *v)
         })
-        .or_else(|| {
-            WXA_FAULTS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| *v)
-        })
-        .or_else(|| {
-            WXH_FAULTS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| *v)
-        })
-        .or_else(|| {
-            WXE_FAULTS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| *v)
-        })
-        .or_else(|| {
-            WXG_FAULTS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| *v)
-        })
-        .or_else(|| {
-            WXF_FAULTS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| *v)
-        })
+        .or_else(|| WXA_FAULTS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v))
+        .or_else(|| WXH_FAULTS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v))
+        .or_else(|| WXE_FAULTS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v))
+        .or_else(|| WXG_FAULTS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v))
+        .or_else(|| WXF_FAULTS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v))
 }
 
 /// How a scalar-adapter fault rewrites the call.  Templates are Rust source
@@ -1430,12 +1462,18 @@ const SCALAR_FAULTS: &[(&str, ScalarFaultKind)] = &[
     // addition done with OR instead of XOR (forgets that 1 + 1 = 0).
     ("or-for-xor", ScalarFaultKind::Replace("p0 | p1")),
     // integer wrapping subtraction instead of XOR.
-    ("wrapping-sub", ScalarFaultKind::Replace("p0.wrapping_sub(p1)")),
+    (
+        "wrapping-sub",
+        ScalarFaultKind::Replace("p0.wrapping_sub(p1)"),
+    ),
     // multiplication that returns the (XOR) sum.
     ("mul-as-add", ScalarFaultKind::Replace("p0 ^ p1")),
     // the operation computed in the AES field (reduction polynomial 0x11B)
     // instead of the Reed-Solomon one (0x11D): still a field, wrong tables.
-    ("alt-poly", ScalarFaultKind::Replace("{k}::Field::new(0x11B).{e}({args})")),
+    (
+        "alt-poly",
+        ScalarFaultKind::Replace("{k}::Field::new(0x11B).{e}({args})"),
+    ),
     // the antilog index is off by one: every non-zero result is multiplied by
     // the generator 2 (ALOG[i + 1] instead of ALOG[i]).
     (
@@ -1448,7 +1486,10 @@ const SCALAR_FAULTS: &[(&str, ScalarFaultKind)] = &[
 ];
 
 fn scalar_fault(name: &str) -> Option<ScalarFaultKind> {
-    SCALAR_FAULTS.iter().find(|(n, _)| *n == name).map(|(_, k)| *k)
+    SCALAR_FAULTS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, k)| *k)
 }
 
 /// The generated `Fault` enum, restricted to `used` faults.  For a package
@@ -1555,7 +1596,11 @@ impl Shape {
     fn scoped(self) -> bool {
         matches!(
             self,
-            Shape::Scalar { .. } | Shape::ScalarV1(_) | Shape::Composite | Shape::Inout | Shape::Driver
+            Shape::Scalar { .. }
+                | Shape::ScalarV1(_)
+                | Shape::Composite
+                | Shape::Inout
+                | Shape::Driver
         )
     }
 }
@@ -1565,11 +1610,19 @@ impl Shape {
     /// the ones the operation's binding names (`negative_controls`).
     fn faults(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Shape::Scalar { .. } | Shape::ScalarV1(_) | Shape::Composite | Shape::Inout | Shape::Driver => &[],
-            Shape::BytesEq | Shape::FixedEq => {
-                &[("invert", "Fault::Invert"), ("ignore-last-byte", "Fault::IgnoreLastByte")]
-            }
-            Shape::U64Eq => &[("invert", "Fault::Invert"), ("ignore-high-bit", "Fault::IgnoreHighBit")],
+            Shape::Scalar { .. }
+            | Shape::ScalarV1(_)
+            | Shape::Composite
+            | Shape::Inout
+            | Shape::Driver => &[],
+            Shape::BytesEq | Shape::FixedEq => &[
+                ("invert", "Fault::Invert"),
+                ("ignore-last-byte", "Fault::IgnoreLastByte"),
+            ],
+            Shape::U64Eq => &[
+                ("invert", "Fault::Invert"),
+                ("ignore-high-bit", "Fault::IgnoreHighBit"),
+            ],
             Shape::Select => &[
                 ("swap-choice", "Fault::SwapChoice"),
                 ("missing-error", "Fault::MissingError"),
@@ -1583,7 +1636,10 @@ fn shape_of<'a>(op: &OpDecl<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Shape, Cod
         return Ok(Shape::Inout);
     }
     if v1
-        && (op.params.iter().any(|p| env.has_composite(&p.param_type, 0))
+        && (op
+            .params
+            .iter()
+            .any(|p| env.has_composite(&p.param_type, 0))
             || env.has_composite(&op.return_type, 0))
     {
         return Ok(Shape::Composite);
@@ -1607,7 +1663,12 @@ fn shape_of<'a>(op: &OpDecl<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Shape, Cod
     }
     let returns_bool = matches!(&op.return_type, TypeExpr::Named { name: "Bool", .. });
     let returns_result = matches!(&op.return_type, TypeExpr::Result { .. });
-    match (op.static_params.len(), tys.as_slice(), returns_bool, returns_result) {
+    match (
+        op.static_params.len(),
+        tys.as_slice(),
+        returns_bool,
+        returns_result,
+    ) {
         (0, [Ty::Bytes, Ty::Bytes], true, _) => Ok(Shape::BytesEq),
         (1, [Ty::BytesN(_), Ty::BytesN(_)], true, _) => Ok(Shape::FixedEq),
         (0, [Ty::U64, Ty::U64], true, _) => Ok(Shape::U64Eq),
@@ -1627,7 +1688,10 @@ fn shape_of<'a>(op: &OpDecl<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Shape, Cod
         // composite adapter, whose host conversions say what is supported.
         _ if v1 => Ok(Shape::Composite),
         _ => Err(unsupported(
-            format!("operation `{}` has a signature with no adapter shape", op.name),
+            format!(
+                "operation `{}` has a signature with no adapter shape",
+                op.name
+            ),
             op.span,
         )),
     }
@@ -1665,7 +1729,11 @@ fn adapter(
     match shape {
         // Scalar operations are emitted by `scalar_adapter`/`scalar_adapter_v1`;
         // driven operations by `driver_gen::driver_adapter`.
-        Shape::Scalar { .. } | Shape::ScalarV1(_) | Shape::Composite | Shape::Inout | Shape::Driver => {}
+        Shape::Scalar { .. }
+        | Shape::ScalarV1(_)
+        | Shape::Composite
+        | Shape::Inout
+        | Shape::Driver => {}
         Shape::BytesEq => {
             let _ = write!(
                 s,
@@ -1786,7 +1854,11 @@ fn scalar_adapter(
     if let Some(g) = given {
         if g.len() != tys.len() {
             return Err(unsupported(
-                format!("operation `{n}` arg_types has {} entries for {} parameters", g.len(), tys.len()),
+                format!(
+                    "operation `{n}` arg_types has {} entries for {} parameters",
+                    g.len(),
+                    tys.len()
+                ),
                 op.span,
             ));
         }
@@ -1801,7 +1873,10 @@ fn scalar_adapter(
         };
         let rt = given.map(|g| g[i].as_str()).unwrap_or(default);
         if !["u8", "u16", "u32", "u64"].contains(&rt) {
-            return Err(unsupported(format!("argument type `{rt}` of `{n}`"), op.span));
+            return Err(unsupported(
+                format!("argument type `{rt}` of `{n}`"),
+                op.span,
+            ));
         }
         if rt == "u64" {
             let _ = writeln!(conv, "    let p{i} = args[{i}].u64v();");
@@ -1833,7 +1908,11 @@ fn scalar_adapter(
         };
         match kind {
             ScalarFaultKind::Replace(t) => {
-                let _ = writeln!(replace_arms, "            Fault::{variant} => {},", subst(t));
+                let _ = writeln!(
+                    replace_arms,
+                    "            Fault::{variant} => {},",
+                    subst(t)
+                );
             }
             ScalarFaultKind::Post(t) => {
                 let _ = writeln!(post_arms, "            Fault::{variant} => {},", subst(t));
@@ -1862,7 +1941,10 @@ fn scalar_adapter(
         "let r: u8 = match fault {{\n{replace_arms}            _ => {export}({arglist}),\n        }};\n"
     );
     if !post_arms.is_empty() {
-        let _ = write!(compute, "        let r: u8 = match fault {{\n{post_arms}            _ => r,\n        }};\n");
+        let _ = write!(
+            compute,
+            "        let r: u8 = match fault {{\n{post_arms}            _ => r,\n        }};\n"
+        );
     }
     // The adapter obeys a fault only when it is the attacked operation (or no
     // operation is singled out, as in a global WARRANT_EVIDENCE_FAULT run).
@@ -1883,9 +1965,14 @@ fn scalar_adapter(
              \x20       Some(r) => V::Ok(Box::new(V::Nat(u64::from(r)))),\n"
         );
         if missing {
-            s.push_str("        None if fault == Fault::MissingError => V::Ok(Box::new(V::Nat(0))),\n");
+            s.push_str(
+                "        None if fault == Fault::MissingError => V::Ok(Box::new(V::Nat(0))),\n",
+            );
         }
-        let _ = write!(s, "        None => V::Err(\"{case}\".into()),\n    }}\n}}\n\n");
+        let _ = write!(
+            s,
+            "        None => V::Err(\"{case}\".into()),\n    }}\n}}\n\n"
+        );
     } else {
         let _ = write!(
             s,
@@ -1938,43 +2025,92 @@ enum V1Fault {
 /// operator.
 const V1_FAULTS: &[(&str, &str, V1Fault)] = &[
     // saturating instead of wrapping arithmetic
-    ("saturate-add", "SaturateAdd", V1Fault::Replace("p0.saturating_add(p1)")),
-    ("saturate-sub", "SaturateSub", V1Fault::Replace("p0.saturating_sub(p1)")),
-    ("saturate-mul", "SaturateMul", V1Fault::Replace("p0.saturating_mul(p1)")),
+    (
+        "saturate-add",
+        "SaturateAdd",
+        V1Fault::Replace("p0.saturating_add(p1)"),
+    ),
+    (
+        "saturate-sub",
+        "SaturateSub",
+        V1Fault::Replace("p0.saturating_sub(p1)"),
+    ),
+    (
+        "saturate-mul",
+        "SaturateMul",
+        V1Fault::Replace("p0.saturating_mul(p1)"),
+    ),
     // overflow returns 0
-    ("trap-as-zero-add", "TrapAsZeroAdd", V1Fault::Replace("p0.checked_add(p1).unwrap_or(0)")),
-    ("trap-as-zero-sub", "TrapAsZeroSub", V1Fault::Replace("p0.checked_sub(p1).unwrap_or(0)")),
-    ("trap-as-zero-mul", "TrapAsZeroMul", V1Fault::Replace("p0.checked_mul(p1).unwrap_or(0)")),
+    (
+        "trap-as-zero-add",
+        "TrapAsZeroAdd",
+        V1Fault::Replace("p0.checked_add(p1).unwrap_or(0)"),
+    ),
+    (
+        "trap-as-zero-sub",
+        "TrapAsZeroSub",
+        V1Fault::Replace("p0.checked_sub(p1).unwrap_or(0)"),
+    ),
+    (
+        "trap-as-zero-mul",
+        "TrapAsZeroMul",
+        V1Fault::Replace("p0.checked_mul(p1).unwrap_or(0)"),
+    ),
     // the adapter computes one width narrower
     ("narrow-width", "NarrowWidth", V1Fault::Post("{narrow}")),
     // a signed value compared as unsigned: x ^ MIN maps signed order to
     // unsigned order, so the honest export then orders the unsigned values
-    ("sign-confuse", "SignConfuse", V1Fault::PreAll("p ^ {pt}::MIN")),
+    (
+        "sign-confuse",
+        "SignConfuse",
+        V1Fault::PreAll("p ^ {pt}::MIN"),
+    ),
     // a `try`-shaped op accepts max + 1 and min - 1
     (
         "off-by-one-range",
         "OffByOneRange",
-        V1Fault::Post("if r.is_none() && (p0 as i128 == {rt}::MAX as i128 + 1 || p0 as i128 == {rt}::MIN as i128 - 1) { Some(p0 as {rt}) } else { r }"),
+        V1Fault::Post(
+            "if r.is_none() && (p0 as i128 == {rt}::MAX as i128 + 1 || p0 as i128 == {rt}::MIN as i128 - 1) { Some(p0 as {rt}) } else { r }",
+        ),
     ),
     // shift count reduced modulo the width (x86, wrapping_shl)
     ("shift-mask", "ShiftMask", V1Fault::PreLast("p % {w}")),
     // a count >= w returns the value unshifted (a C undefined-behaviour outcome)
-    ("shift-ub", "ShiftUb", V1Fault::Replace("if p1 >= {w} { p0 } else { {e}({args}) }")),
+    (
+        "shift-ub",
+        "ShiftUb",
+        V1Fault::Replace("if p1 >= {w} { p0 } else { {e}({args}) }"),
+    ),
     // rotation computed as a shift: zero fill
-    ("rotate-as-shift-left", "RotateAsShiftLeft", V1Fault::Replace("if p1 >= {w} { 0 } else { p0 << p1 }")),
+    (
+        "rotate-as-shift-left",
+        "RotateAsShiftLeft",
+        V1Fault::Replace("if p1 >= {w} { 0 } else { p0 << p1 }"),
+    ),
     (
         "rotate-as-shift-right",
         "RotateAsShiftRight",
         V1Fault::Replace("if p1 >= {w} { 0 } else { ((p0 as {u}) >> p1) as {t} }"),
     ),
     // arithmetic right shift computed as a logical one
-    ("sar-as-shr", "SarAsShr", V1Fault::Replace("if p1 >= {w} { 0 } else { ((p0 as {u}) >> p1) as {t} }")),
+    (
+        "sar-as-shr",
+        "SarAsShr",
+        V1Fault::Replace("if p1 >= {w} { 0 } else { ((p0 as {u}) >> p1) as {t} }"),
+    ),
     // popcount that counts only the low w - 1 bits
-    ("popcount-off", "PopcountOff", V1Fault::Replace("((p0 as {u}) & ({u}::MAX >> 1)).count_ones()")),
+    (
+        "popcount-off",
+        "PopcountOff",
+        V1Fault::Replace("((p0 as {u}) & ({u}::MAX >> 1)).count_ones()"),
+    ),
 ];
 
 fn v1_fault(name: &str) -> Option<V1Fault> {
-    V1_FAULTS.iter().find(|(n, _, _)| *n == name).map(|(_, _, k)| *k)
+    V1_FAULTS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, _, k)| *k)
 }
 
 /// The Rust name of a parameter's native type: the binding's `args=` entry, or
@@ -2034,7 +2170,11 @@ fn scalar_adapter_v1(
     if let Some(g) = given {
         if g.len() != tys.len() {
             return Err(unsupported(
-                format!("operation `{n}` arg_types has {} entries for {} parameters", g.len(), tys.len()),
+                format!(
+                    "operation `{n}` arg_types has {} entries for {} parameters",
+                    g.len(),
+                    tys.len()
+                ),
                 op.span,
             ));
         }
@@ -2105,7 +2245,11 @@ fn scalar_adapter_v1(
         };
         match kind {
             V1Fault::Replace(t) => {
-                let _ = writeln!(replace_arms, "            Fault::{variant} => {},", subst(t));
+                let _ = writeln!(
+                    replace_arms,
+                    "            Fault::{variant} => {},",
+                    subst(t)
+                );
             }
             V1Fault::Post(t) => {
                 let _ = writeln!(post_arms, "            Fault::{variant} => {},", subst(t));
@@ -2145,7 +2289,10 @@ fn scalar_adapter_v1(
         "let r = match fault {{\n{replace_arms}            _ => {export}({arglist}),\n        }};\n"
     );
     if !post_arms.is_empty() {
-        let _ = write!(compute, "        let r = match fault {{\n{post_arms}            _ => r,\n        }};\n");
+        let _ = write!(
+            compute,
+            "        let r = match fault {{\n{post_arms}            _ => r,\n        }};\n"
+        );
     }
     let _ = writeln!(conv, "    let fault = fault_for(\"{n}\", fault);");
     let wrap = |expr: &str, fty: FixedTy| format!("V::Fixed(F::{}, {expr} as i128)", fty.name());
@@ -2173,7 +2320,10 @@ fn scalar_adapter_v1(
                     wrap("0", f)
                 );
             }
-            let _ = write!(s, "        None => V::Err(\"{case}\".into()),\n    }}\n}}\n\n");
+            let _ = write!(
+                s,
+                "        None => V::Err(\"{case}\".into()),\n    }}\n}}\n\n"
+            );
         }
         _ => {
             let result = match ret {
@@ -2324,7 +2474,9 @@ fn to_host(
                 }
                 HostShape::Enum(hctors) => {
                     if ctors.len() != hctors.len() {
-                        return Err(format!("enum `{hn}` has a different number of constructors"));
+                        return Err(format!(
+                            "enum `{hn}` has a different number of constructors"
+                        ));
                     }
                     let mut arms = String::new();
                     for (i, ((cname, cfields), (hname, hfields))) in
@@ -2361,7 +2513,9 @@ fn to_host(
                 "{place}.list().iter().map(|{x}| {inner}).collect::<Vec<_>>()"
             ))
         }
-        _ => Err(format!("host type {h:?} does not fit the Warrant type {t:?}")),
+        _ => Err(format!(
+            "host type {h:?} does not fit the Warrant type {t:?}"
+        )),
     }
 }
 
@@ -2381,7 +2535,9 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
         // harness instead of being compared as a (different) model value.
         (Ty::BytesN(n), HostTy::Bytes | HostTy::BytesN(_)) => {
             if matches!(h, HostTy::BytesN(m) if m != n) {
-                return Err(format!("host type {h:?} does not fit the Warrant type {t:?}"));
+                return Err(format!(
+                    "host type {h:?} does not fit the Warrant type {t:?}"
+                ));
             }
             let op = hc.op.clone();
             let v = hc.fresh("b");
@@ -2396,7 +2552,10 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
             for (i, (c, h)) in cs.iter().zip(hs).enumerate() {
                 parts.push(from_host(c, h, &format!("{v}.{i}"), hc)?);
             }
-            Ok(format!("{{ let {v} = {expr}; V::Tup(vec![{}]) }}", parts.join(", ")))
+            Ok(format!(
+                "{{ let {v} = {expr}; V::Tup(vec![{}]) }}",
+                parts.join(", ")
+            ))
         }
         (Ty::Data { name, ctors, .. }, HostTy::Named(hn)) if hn == name => {
             let decl = hc
@@ -2424,7 +2583,9 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
                 }
                 HostShape::Enum(hctors) => {
                     if ctors.len() != hctors.len() {
-                        return Err(format!("enum `{hn}` has a different number of constructors"));
+                        return Err(format!(
+                            "enum `{hn}` has a different number of constructors"
+                        ));
                     }
                     let mut arms = String::new();
                     for (i, ((cname, cfields), (hname, hfields))) in
@@ -2466,7 +2627,9 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
                 "V::List(({expr}).into_iter().map(|{x}| {inner}).collect())"
             ))
         }
-        _ => Err(format!("host type {h:?} does not fit the Warrant type {t:?}")),
+        _ => Err(format!(
+            "host type {h:?} does not fit the Warrant type {t:?}"
+        )),
     }
 }
 
@@ -2491,49 +2654,108 @@ fn from_host(t: &Ty, h: &HostTy, expr: &str, hc: &mut HostCx<'_>) -> Result<Stri
 /// a rewrite of the final value and is checked, at generation, to apply to the
 /// declared result type (W0701 otherwise).
 #[derive(Clone, Copy)]
-enum RecordChange { Bool, Numeric, Variant }
+enum RecordChange {
+    Bool,
+    Numeric,
+    Variant,
+}
 
 fn supported_predecessor_payload(t: &Ty, depth: usize) -> bool {
-    if depth > 64 { return false; }
+    if depth > 64 {
+        return false;
+    }
     match t {
         Ty::Bool | Ty::Fx(_) | Ty::FxEdge(_) => true,
-        Ty::Data { ctors, record: false, .. } if !ctors.is_empty() =>
-            ctors.iter().all(|(_, fields)| fields.iter().all(|field| supported_predecessor_payload(field, depth + 1))),
+        Ty::Data {
+            ctors,
+            record: false,
+            ..
+        } if !ctors.is_empty() => ctors.iter().all(|(_, fields)| {
+            fields
+                .iter()
+                .all(|field| supported_predecessor_payload(field, depth + 1))
+        }),
         _ => false,
     }
 }
 
 fn first_value_expr(t: &Ty, depth: usize) -> Option<String> {
-    if depth > 64 { return None; }
+    if depth > 64 {
+        return None;
+    }
     Some(match t {
         Ty::Bool => "V::Bool(false)".to_string(),
         Ty::Fx(f) | Ty::FxEdge(f) => format!("V::Fixed(F::{}, F::{}.min())", f.name(), f.name()),
-        Ty::Data { name, ctors, record: false } if !ctors.is_empty() => {
+        Ty::Data {
+            name,
+            ctors,
+            record: false,
+        } if !ctors.is_empty() => {
             let (ctor, fields) = &ctors[0];
-            let args = fields.iter().map(|f| first_value_expr(f, depth + 1)).collect::<Option<Vec<_>>>()?;
-            format!("V::Con(\"{name}\", 0, \"{ctor}\", vec![{}])", args.join(", "))
+            let args = fields
+                .iter()
+                .map(|f| first_value_expr(f, depth + 1))
+                .collect::<Option<Vec<_>>>()?;
+            format!(
+                "V::Con(\"{name}\", 0, \"{ctor}\", vec![{}])",
+                args.join(", ")
+            )
         }
         _ => return None,
     })
 }
 
 fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
-    let Ty::Data { name, ctors, record: false } = t else { return None };
-    if ctors.len() < 2 || !supported_predecessor_payload(t, 0) { return None; }
-    ctors.iter().enumerate().map(|(i, (ctor, fields))| {
-        let args = fields.iter().map(|f| first_value_expr(f, 0)).collect::<Option<Vec<_>>>()?;
-        Some(format!("V::Con(\"{name}\", {i}, \"{ctor}\", vec![{}])", args.join(", ")))
-    }).collect()
+    let Ty::Data {
+        name,
+        ctors,
+        record: false,
+    } = t
+    else {
+        return None;
+    };
+    if ctors.len() < 2 || !supported_predecessor_payload(t, 0) {
+        return None;
+    }
+    ctors
+        .iter()
+        .enumerate()
+        .map(|(i, (ctor, fields))| {
+            let args = fields
+                .iter()
+                .map(|f| first_value_expr(f, 0))
+                .collect::<Option<Vec<_>>>()?;
+            Some(format!(
+                "V::Con(\"{name}\", {i}, \"{ctor}\", vec![{}])",
+                args.join(", ")
+            ))
+        })
+        .collect()
 }
 
-fn fault_source_values(t: &Ty) -> String { predecessor_values(t).unwrap_or_default().join(", ") }
+fn fault_source_values(t: &Ty) -> String {
+    predecessor_values(t).unwrap_or_default().join(", ")
+}
 
 fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
-    let Ty::Data { ctors, record: true, .. } = t else { return None };
-    let [(_, fields)] = ctors.as_slice() else { return None };
+    let Ty::Data {
+        ctors,
+        record: true,
+        ..
+    } = t
+    else {
+        return None;
+    };
+    let [(_, fields)] = ctors.as_slice() else {
+        return None;
+    };
     for (i, field) in fields.iter().enumerate() {
-        if matches!(field, Ty::Bool) { return Some((i, RecordChange::Bool, Vec::new())); }
-        if is_numeric(field) { return Some((i, RecordChange::Numeric, Vec::new())); }
+        if matches!(field, Ty::Bool) {
+            return Some((i, RecordChange::Bool, Vec::new()));
+        }
+        if is_numeric(field) {
+            return Some((i, RecordChange::Numeric, Vec::new()));
+        }
         if matches!(field, Ty::Data { record: false, ctors, .. } if ctors.len() >= 2) {
             return Some((i, RecordChange::Variant, predecessor_values(field)?));
         }
@@ -2542,8 +2764,10 @@ fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
 }
 
 fn drop_state_update_applies(checked_op: Option<&CheckedOp>) -> bool {
-    checked_op.is_some_and(|checked| matches!((&checked.return_type, checked.params.first()),
-        (CheckedType::Tuple(cs), Some((_, first))) if cs.len() == 2 && first == &cs[1]))
+    checked_op.is_some_and(|checked| {
+        matches!((&checked.return_type, checked.params.first()),
+        (CheckedType::Tuple(cs), Some((_, first))) if cs.len() == 2 && first == &cs[1])
+    })
 }
 
 struct CompositeTypeContext<'file, 'context> {
@@ -2587,7 +2811,7 @@ fn composite_adapter<'file, 'context>(
                 "args= has {} entries for {} parameters",
                 a.len(),
                 ptys.len()
-            )))
+            )));
         }
         None => ptys
             .iter()
@@ -2612,13 +2836,25 @@ fn composite_adapter<'file, 'context>(
     };
     for f in faults {
         let ok = match f.as_str() {
-            "tuple0-wrong-ctor" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[0]).is_some()),
-            "tuple1-wrong-ctor" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some()),
-            "tuple1-field-zero" | "tuple1-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric))),
-            "tuple1-bool-field-flip" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bool)))),
-            "tuple1-field-flip-last" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().filter(|t| is_numeric(t)).count() >= 2)),
+            "tuple0-wrong-ctor" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[0]).is_some())
+            }
+            "tuple1-wrong-ctor" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some())
+            }
+            "tuple1-field-zero" | "tuple1-field-flip" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric)))
+            }
+            "tuple1-bool-field-flip" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bool))))
+            }
+            "tuple1-field-flip-last" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().filter(|t| is_numeric(t)).count() >= 2))
+            }
             "record-change" => record_change(&full).is_some(),
-            "tuple1-record-change" => matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && record_change(&cs[1]).is_some()),
+            "tuple1-record-change" => {
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && record_change(&cs[1]).is_some())
+            }
             "drop-state-update" => drop_state_update_applies(checked_op),
             "drop-consumed" | "off-by-one-consumed" => {
                 matches!(&core, Ty::Tuple(cs) if cs.len() >= 2 && is_numeric(&cs[1]))
@@ -2649,13 +2885,12 @@ fn composite_adapter<'file, 'context>(
             "drop-last-result-byte" => matches!(&core, Ty::Bytes | Ty::BytesN(_)),
             "ignore-limit" | "off-by-one-limit" | "limit-after-alloc" => limit.is_some(),
             "truncate-silently" => {
-                limit.is_some()
-                    && is_result
-                    && payload == Ty::Bytes
-                    && ptys.contains(&Ty::Bytes)
+                limit.is_some() && is_result && payload == Ty::Bytes && ptys.contains(&Ty::Bytes)
             }
             _ => {
-                return Err(bad(format!("fault `{f}` is not a composite-operation fault")));
+                return Err(bad(format!(
+                    "fault `{f}` is not a composite-operation fault"
+                )));
             }
         };
         if !ok {
@@ -2708,15 +2943,23 @@ fn composite_adapter<'file, 'context>(
     } else if let Some(case) = host.and_then(|h| h.err_any.as_deref()) {
         // WX-N `err_any=CASE`: the export returns `Result<T, E>` for an opaque
         // `E` (`&'static str`, `()`); every `Err(_)` is one Warrant case.
-        if !cases.contains(&case.to_string()) && !env_cases_of(&op.return_type, env).contains(&case.to_string()) {
-            return Err(bad(format!("err_any= names `{case}`, which is not an error case")));
+        if !cases.contains(&case.to_string())
+            && !env_cases_of(&op.return_type, env).contains(&case.to_string())
+        {
+            return Err(bad(format!(
+                "err_any= names `{case}`, which is not an error case"
+            )));
         }
         // Soundness: `Err(_)` carries no information about WHICH error the
         // export returned, so it can only stand for a type with one case.
         // With two or more, an export that returns the wrong error would still
         // map to `CASE` and a claim `f(..) == Err(CASE)` would pass vacuously.
         let declared = env_cases_of(&op.return_type, env);
-        let n_cases = if declared.is_empty() { cases.len() } else { declared.len() };
+        let n_cases = if declared.is_empty() {
+            cases.len()
+        } else {
+            declared.len()
+        };
         if n_cases != 1 {
             return Err(CodegenError {
                 code: DiagnosticCode::W0704,
@@ -2742,7 +2985,9 @@ fn composite_adapter<'file, 'context>(
         let decl_cases = env_cases_of(&op.return_type, env);
         for (_, case) in &he.map {
             if !cases.contains(case) && !decl_cases.contains(case) {
-                return Err(bad(format!("errors= names `{case}`, which is not an error case")));
+                return Err(bad(format!(
+                    "errors= names `{case}`, which is not an error case"
+                )));
             }
         }
         let ok = from_host(&payload, &hret, "r", &mut hc).map_err(bad)?;
@@ -2809,22 +3054,41 @@ fn composite_adapter<'file, 'context>(
             "wrong-ctor" => format!("fault_wrong_ctor(v, {})", core.rust()),
             "tuple0-wrong-ctor" | "tuple1-wrong-ctor" => {
                 let i = if f == "tuple0-wrong-ctor" { 0 } else { 1 };
-                let Ty::Tuple(cs) = &full else { unreachable!("validated tuple fault") };
-                format!("fault_tuple_wrong_ctor(v, {i}, &[{}])", fault_source_values(&cs[i]))
+                let Ty::Tuple(cs) = &full else {
+                    unreachable!("validated tuple fault")
+                };
+                format!(
+                    "fault_tuple_wrong_ctor(v, {i}, &[{}])",
+                    fault_source_values(&cs[i])
+                )
             }
             "tuple1-field-zero" => "fault_tuple_component(v, 1, fault_field_zero)".to_string(),
             "tuple1-field-flip" => "fault_tuple_component(v, 1, fault_field_flip)".to_string(),
             "tuple1-bool-field-flip" => "fault_tuple_bool_field_flip(v)".to_string(),
-            "tuple1-field-flip-last" => "fault_tuple_component(v, 1, fault_field_flip_last)".to_string(),
+            "tuple1-field-flip-last" => {
+                "fault_tuple_component(v, 1, fault_field_flip_last)".to_string()
+            }
             "drop-state-update" => "fault_drop_state_update(v, args[0].clone())".to_string(),
             "record-change" | "tuple1-record-change" => {
-                let (t, component) = if f == "record-change" { (&full, "None") } else {
-                    let Ty::Tuple(cs) = &full else { unreachable!("validated tuple fault") };
+                let (t, component) = if f == "record-change" {
+                    (&full, "None")
+                } else {
+                    let Ty::Tuple(cs) = &full else {
+                        unreachable!("validated tuple fault")
+                    };
                     (&cs[1], "Some(1)")
                 };
-                let (field, mode, values) = record_change(t).expect("validated record-change shape");
-                let mode = match mode { RecordChange::Bool => 0, RecordChange::Numeric => 1, RecordChange::Variant => 2 };
-                format!("fault_record_change(v, {component}, {field}, {mode}, &[{}])", values.join(", "))
+                let (field, mode, values) =
+                    record_change(t).expect("validated record-change shape");
+                let mode = match mode {
+                    RecordChange::Bool => 0,
+                    RecordChange::Numeric => 1,
+                    RecordChange::Variant => 2,
+                };
+                format!(
+                    "fault_record_change(v, {component}, {field}, {mode}, &[{}])",
+                    values.join(", ")
+                )
             }
             "ok-as-err" => format!("fault_ok_as_err(v, \"{}\")", cases[0]),
             _ => continue,
@@ -2835,7 +3099,10 @@ fn composite_adapter<'file, 'context>(
     if arms.is_empty() {
         s.push_str("    v\n}\n\n");
     } else {
-        let _ = write!(s, "    match fault {{\n{arms}        _ => v,\n    }}\n}}\n\n");
+        let _ = write!(
+            s,
+            "    match fault {{\n{arms}        _ => v,\n    }}\n}}\n\n"
+        );
     }
     Ok(s)
 }
@@ -2899,7 +3166,9 @@ fn uses_composites<'a>(file: &WarrantFile<'a>, env: &TyEnv<'a>) -> bool {
     }
     fn walk<'a>(e: &Expression<'a>, env: &TyEnv<'a>) -> bool {
         match e {
-            Expression::Tuple { .. } | Expression::Project { .. } | Expression::Match { .. } => true,
+            Expression::Tuple { .. } | Expression::Project { .. } | Expression::Match { .. } => {
+                true
+            }
             Expression::Quantified { binders, body, .. } => {
                 binders.iter().any(|b| non_scalar(&b.param_type, env, 0)) || walk(body, env)
             }
@@ -2912,10 +3181,9 @@ fn uses_composites<'a>(file: &WarrantFile<'a>, env: &TyEnv<'a>) -> bool {
                 else_branch,
                 ..
             } => walk(condition, env) || walk(then_branch, env) || walk(else_branch, env),
-            Expression::Reference { args, .. } => args
-                .iter()
-                .flat_map(|l| l.iter())
-                .any(|a| walk(a, env)),
+            Expression::Reference { args, .. } => {
+                args.iter().flat_map(|l| l.iter()).any(|a| walk(a, env))
+            }
             // A list literal needs `V::List`, so it is a composite use even
             // when its elements are scalar (`[true]` in an otherwise
             // scalar document must still get the composite prelude).
@@ -3287,7 +3555,13 @@ pub fn compile_rust_evidence_harness_with_tables(
             span: e.span,
         }
     })?;
-    generate_evidence_harness_with_tables_checked(file, &bindings.manifest, options, tables, Some(checked))
+    generate_evidence_harness_with_tables_checked(
+        file,
+        &bindings.manifest,
+        options,
+        tables,
+        Some(checked),
+    )
 }
 
 /// [`compile_rust_evidence_harness`] without the binding/contract validation
@@ -3324,14 +3598,20 @@ fn generate_evidence_harness_with_tables_checked(
     // caller may build a manifest by hand, so the generator checks again.
     if !is_rust_identifier(&options.package_crate) {
         return Err(unsupported(
-            format!("package `{}` is not a Rust identifier", options.package_crate),
+            format!(
+                "package `{}` is not a Rust identifier",
+                options.package_crate
+            ),
             (0, 0),
         ));
     }
     validate_host_spec(&options.hosts)
         .map_err(|e| unsupported(format!("host spec: {e}"), (0, 0)))?;
     if options.spec_path.contains(['"', '\\', '\n', '\r']) {
-        return Err(unsupported(format!("spec path {:?} cannot be embedded", options.spec_path), (0, 0)));
+        return Err(unsupported(
+            format!("spec path {:?} cannot be embedded", options.spec_path),
+            (0, 0),
+        ));
     }
     for (op, b) in &manifest.bindings {
         // WX-F slice 4: driven operations generate a driver adapter. A
@@ -3354,9 +3634,8 @@ fn generate_evidence_harness_with_tables_checked(
                 ));
             }
             (None, Some(d)) => {
-                validate_driver_record_strings(d).map_err(|e| {
-                    unsupported(format!("operation `{op}`: {e}"), (0, 0))
-                })?;
+                validate_driver_record_strings(d)
+                    .map_err(|e| unsupported(format!("operation `{op}`: {e}"), (0, 0)))?;
             }
             (Some(_), None) => {}
         }
@@ -3364,7 +3643,11 @@ fn generate_evidence_harness_with_tables_checked(
             // VER04k section 4.6: an operation with `inout=` may name a method or a
             // function by a Rust path (at most 8 segments); every other export is an
             // identifier, as it always was.
-            let has_inout = options.hosts.ops.get(op).is_some_and(|h| !h.inout.is_empty());
+            let has_inout = options
+                .hosts
+                .ops
+                .get(op)
+                .is_some_and(|h| !h.inout.is_empty());
             let export_ok = if has_inout {
                 is_rust_path(export) && export.split("::").count() <= MAX_EXPORT_SEGMENTS
             } else {
@@ -3380,7 +3663,10 @@ fn generate_evidence_harness_with_tables_checked(
         if let Some(n) = &b.error_normalization {
             if !is_rust_identifier(&n.error_case) {
                 return Err(unsupported(
-                    format!("error case `{}` of operation `{op}` is not an identifier", n.error_case),
+                    format!(
+                        "error case `{}` of operation `{op}` is not an identifier",
+                        n.error_case
+                    ),
                     (0, 0),
                 ));
             }
@@ -3458,7 +3744,10 @@ fn generate_evidence_harness_with_tables_checked(
         for (v, _, _) in &table_decls {
             if !upper.insert(v.name.to_uppercase()) {
                 return Err(unsupported(
-                    format!("table name `{}` collides with another table when upper-cased", v.name),
+                    format!(
+                        "table name `{}` collides with another table when upper-cased",
+                        v.name
+                    ),
                     v.span,
                 ));
             }
@@ -3467,7 +3756,13 @@ fn generate_evidence_harness_with_tables_checked(
     let plain_column = |t: &Ty| {
         matches!(
             t,
-            Ty::Bool | Ty::Fx(_) | Ty::FxEdge(_) | Ty::Nat | Ty::NatCount | Ty::Bytes | Ty::BytesN(_)
+            Ty::Bool
+                | Ty::Fx(_)
+                | Ty::FxEdge(_)
+                | Ty::Nat
+                | Ty::NatCount
+                | Ty::Bytes
+                | Ty::BytesN(_)
         )
     };
     let tables_need_comp = table_decls
@@ -3475,7 +3770,11 @@ fn generate_evidence_harness_with_tables_checked(
         .any(|(_, _, tys)| tys.iter().any(|t| !plain_column(t)));
     // WX-G: a document with an `ensures` block monitors its calls, and the panic
     // containment that reports a violation is the composite machinery's.
-    let has_post = v1 && file.declarations.iter().any(|d| matches!(d, Declaration::Ensures(_)));
+    let has_post = v1
+        && file
+            .declarations
+            .iter()
+            .any(|d| matches!(d, Declaration::Ensures(_)));
     let comp = v1
         && (tables_need_comp
             || has_post
@@ -3529,7 +3828,10 @@ fn generate_evidence_harness_with_tables_checked(
     let op_names: HashSet<&str> = op_decls.iter().map(|o| o.name).collect();
     for name in obs_ops.keys() {
         if !op_names.contains(name) {
-            return Err(unsupported(format!("bound of unknown operation `{name}`"), file.span));
+            return Err(unsupported(
+                format!("bound of unknown operation `{name}`"),
+                file.span,
+            ));
         }
     }
 
@@ -3562,8 +3864,11 @@ fn generate_evidence_harness_with_tables_checked(
                     v1,
                     ctors: &env.ctors,
                 };
-                let params: Vec<String> =
-                    m.params.iter().map(|p| format!("b_{}: V", p.name)).collect();
+                let params: Vec<String> = m
+                    .params
+                    .iter()
+                    .map(|p| format!("b_{}: V", p.name))
+                    .collect();
                 let attr = if comp {
                     "#[allow(unused_variables, unused_mut)]\n"
                 } else {
@@ -3585,16 +3890,28 @@ fn generate_evidence_harness_with_tables_checked(
     for d in &file.declarations {
         if let Declaration::Ensures(e) = d {
             let Some(o) = op_decls.iter().find(|o| o.name == e.op) else {
-                return Err(unsupported(format!("ensures of unknown operation `{}`", e.op), e.span));
+                return Err(unsupported(
+                    format!("ensures of unknown operation `{}`", e.op),
+                    e.span,
+                ));
             };
             if obs_ops.contains_key(e.op) {
                 return Err(unsupported(
-                    format!("operation `{}` has both an `ensures` block and an observed `bound`", e.op),
+                    format!(
+                        "operation `{}` has both an `ensures` block and an observed `bound`",
+                        e.op
+                    ),
                     o.span,
                 ));
             }
             body.push_str(&inout::post_monitor(
-                o, e, &models, &ops, &errors, &env.ctors, &mut widths,
+                o,
+                e,
+                &models,
+                &ops,
+                &errors,
+                &env.ctors,
+                &mut widths,
             )?);
             ensures_of.insert(e.op, e);
         }
@@ -3677,11 +3994,12 @@ fn generate_evidence_harness_with_tables_checked(
         name: String,
         ident: String,
         op: String,
+        kind: ClaimKind,
         /// Every operation the body calls: negctl membership.
         ops: Vec<String>,
     }
     enum Job<'f, 'a> {
-        Real(&'f ClaimDecl<'a>),
+        Real(&'f crate::codegen::ClassifiedClaim<'a>),
         OutputBound(&'f OpDecl<'a>),
         /// WX-G: the synthesized `<op>/post` suites of an operation with an
         /// `ensures` block (VER04k section 4.7).
@@ -3698,10 +4016,9 @@ fn generate_evidence_harness_with_tables_checked(
         ops: Vec<String>,
     }
     let mut jobs: Vec<Job<'_, '_>> = Vec::new();
-    for d in &file.declarations {
-        if let Declaration::Claim(c) = d {
-            jobs.push(Job::Real(c));
-        }
+    let classified_claims = classify_claims(file)?;
+    for claim in &classified_claims {
+        jobs.push(Job::Real(claim));
     }
     for o in &op_decls {
         if obs_ops.get(o.name).is_some_and(|b| b.output.is_some()) {
@@ -3724,36 +4041,15 @@ fn generate_evidence_harness_with_tables_checked(
             op,
             ops: called_ops,
         } = match job {
-            Job::Real(c) => {
-                let Expression::Quantified {
-                    is_forall: true,
-                    binders,
-                    body: cbody,
-                    span,
-                } = &c.body
-                else {
-                    return Err(unsupported(
-                        format!("claim {} must be `forall`", c.name),
-                        c.span,
-                    ));
-                };
-                let op = find_operation_in_expr(cbody, &op_names).ok_or_else(|| {
-                    unsupported(format!("claim {} calls no operation", c.name), *span)
-                })?;
-                let all_ops: Vec<String> = find_all_operations_in_expr(cbody, &op_names)
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect();
-                Work {
-                    label: c.name.to_string(),
-                    ident: c.name.to_string(),
-                    binders: binders.as_slice(),
-                    cbody: Some(&**cbody),
-                    span: *span,
-                    op: op.to_string(),
-                    ops: all_ops,
-                }
-            }
+            Job::Real(c) => Work {
+                label: c.id.to_string(),
+                ident: c.id.to_string(),
+                binders: c.binders.as_slice(),
+                cbody: Some(c.body),
+                span: c.span,
+                op: c.primary_op.clone().unwrap_or_default(),
+                ops: c.operations.clone(),
+            },
             Job::Post(o) => Work {
                 label: format!("{}/post", o.name),
                 ident: format!("{}_post", o.name),
@@ -3784,6 +4080,10 @@ fn generate_evidence_harness_with_tables_checked(
                 }
             }
         };
+        let claim_kind = match job {
+            Job::Real(c) => c.kind,
+            _ => ClaimKind::Subject,
+        };
         if claims.iter().any(|c| c.ident == ident) {
             return Err(unsupported(
                 format!("generated claim name `{ident}` is already taken"),
@@ -3799,6 +4099,32 @@ fn generate_evidence_harness_with_tables_checked(
             &label,
             span,
         )?;
+        if claim_kind == ClaimKind::Lemma {
+            features.insert("lemma");
+            let refusal = |reason: String| CodegenError {
+                code: DiagnosticCode::W0706,
+                kind: CodegenErrorKind::UnsupportedTarget(format!(
+                    "model lemma `{label}` requires a complete, undemoted finite domain: {reason}"
+                )),
+                span,
+            };
+            if !demoted.is_empty() {
+                return Err(refusal(
+                    "budget demotion is not complete enumeration".into(),
+                ));
+            }
+            if let Some(ty) = tys.iter().find(|ty| !lemma_domain_is_complete(ty)) {
+                return Err(refusal(format!("sampled or edge-only binder type {ty:?}")));
+            }
+            let Some((raw_product, raw_bytes)) = claim_domain(&tys) else {
+                return Err(refusal("raw pre-refinement domain size overflowed".into()));
+            };
+            if raw_product > options.exhaustive_budget || raw_bytes > DOMAIN_BYTES_BUDGET {
+                return Err(refusal(format!(
+                    "raw pre-refinement product {raw_product} or bytes {raw_bytes} exceeds the configured budget"
+                )));
+            }
+        }
         if tys.contains(&Ty::U8) {
             features.insert("u8");
         }
@@ -3818,7 +4144,7 @@ fn generate_evidence_harness_with_tables_checked(
             models: &models,
             ops: &ops,
             errors: &errors,
-            allow_ops: true,
+            allow_ops: claim_kind == ClaimKind::Subject,
             widths: &mut widths,
             v1,
             ctors: &env.ctors,
@@ -3839,7 +4165,7 @@ fn generate_evidence_harness_with_tables_checked(
                 let _ = write!(admit, " && {}.truthy()", emit(r, &mut cx)?);
             }
         }
-        cx.allow_ops = true;
+        cx.allow_ops = claim_kind == ClaimKind::Subject;
         let holds = match cbody {
             Some(cbody) => emit(cbody, &mut cx)?,
             // The WX-H property (section 6.3): `size(op(args)) <= bound`.  The
@@ -3848,11 +4174,20 @@ fn generate_evidence_harness_with_tables_checked(
             // answers `Err`.
             None if matches!(job, Job::Post(_)) => {
                 // WX-G: the monitor inside `op_<op>` is the whole property.
-                let args: Vec<String> = binders.iter().map(|p| format!("b_{}.clone()", p.name)).collect();
-                format!("V::Bool({{ op_{op}(&[], &[{}], fault); true }})", args.join(", "))
+                let args: Vec<String> = binders
+                    .iter()
+                    .map(|p| format!("b_{}.clone()", p.name))
+                    .collect();
+                format!(
+                    "V::Bool({{ op_{op}(&[], &[{}], fault); true }})",
+                    args.join(", ")
+                )
             }
             None => {
-                let args: Vec<String> = binders.iter().map(|p| format!("b_{}.clone()", p.name)).collect();
+                let args: Vec<String> = binders
+                    .iter()
+                    .map(|p| format!("b_{}.clone()", p.name))
+                    .collect();
                 format!(
                     "V::Bool({{ let bound = op_{op}_output(env); obs_output_ok(op_{op}(&[], &[{}], fault), bound) }})",
                     args.join(", ")
@@ -3872,7 +4207,11 @@ fn generate_evidence_harness_with_tables_checked(
         }
         let up = ident.to_uppercase();
         let n = ident.as_str();
-        let _ = write!(body, "const CLAIM_{up}_TYS: &[Ty] = &[{}];\n\n", tys_src.join(", "));
+        let _ = write!(
+            body,
+            "const CLAIM_{up}_TYS: &[Ty] = &[{}];\n\n",
+            tys_src.join(", ")
+        );
         let _ = write!(
             body,
             "#[allow(unused_variables)]\nfn claim_{n}_admit(env: &[V]) -> bool {{\n{binds}    {admit}\n}}\n\n"
@@ -3885,8 +4224,21 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             ""
         };
-        let monitored = if has_post { "    s.monitored = take_post_calls();\n" } else { "" };
-        let reset_monitored = if has_post { "    take_post_calls();\n" } else { "" };
+        let monitored = if has_post {
+            "    s.monitored = take_post_calls();\n"
+        } else {
+            ""
+        };
+        let reset_monitored = if has_post {
+            "    take_post_calls();\n"
+        } else {
+            ""
+        };
+        let lemma_zero_guard = if claim_kind == ClaimKind::Lemma {
+            "    if s.cases == 0 && s.discarded > 0 && matches!(&v, Verdict::Fail { failure_id, .. } if *failure_id == \"property-exhausted\") {\n        return (Verdict::fail(\"property-exhausted\", \"W0601: model lemma refinement admitted no case\"), s);\n    }\n"
+        } else {
+            ""
+        };
         if comp {
             // A value a host integer cannot hold raises `Unreachable`: the case
             // is skipped and counted, never narrowed (VER04j section 4.6).
@@ -3896,33 +4248,61 @@ fn generate_evidence_harness_with_tables_checked(
             );
             let _ = write!(
                 body,
-                "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n\
-                 pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n\
-                 pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n"
+                "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}{lemma_zero_guard}    (v, s)\n}}\n\n"
             );
+            if claim_kind == ClaimKind::Subject {
+                let _ = write!(
+                    body,
+                    "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n\
+                     pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n"
+                );
+            }
         } else {
             let holds_fn = if obs {
-                format!("    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }}")
+                format!(
+                    "    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) => obs_failed(p),\n    }}"
+                )
             } else {
                 format!("    {holds}.truthy()")
             };
+            let exhaustive_fn = if claim_kind == ClaimKind::Lemma {
+                format!(
+                    "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n{lemma_zero_guard}    (v, s)\n}}\n\n"
+                )
+            } else {
+                format!(
+                    "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n"
+                )
+            };
             let _ = write!(
                 body,
-                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n\
-                 pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n\
-                 pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n\
-                 pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations)\n}}\n\n"
+                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n{exhaustive_fn}",
+                n = n,
+                binds = binds,
+                holds_fn = holds_fn,
+                exhaustive_fn = exhaustive_fn,
             );
+            if claim_kind == ClaimKind::Subject {
+                let _ = write!(
+                    body,
+                    "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n\
+                     pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations)\n}}\n\n"
+                );
+            }
         }
         claims.push(Cl {
             name: label,
             ident,
             op,
+            kind: claim_kind,
             ops: called_ops,
         });
     }
     if claims.is_empty() {
-        return Err(unsupported("document has no claims to generate evidence for", file.span));
+        return Err(unsupported(
+            "document has no claims to generate evidence for",
+            file.span,
+        ));
     }
 
     // WX-E: one function per table (the embedded copy, its pin, its columns,
@@ -4055,7 +4435,7 @@ fn generate_evidence_harness_with_tables_checked(
                         op.name
                     )),
                     span: op.span,
-                })
+                });
             }
             (None, None) => {
                 return Err(CodegenError {
@@ -4065,7 +4445,7 @@ fn generate_evidence_harness_with_tables_checked(
                         op.name
                     )),
                     span: op.span,
-                })
+                });
             }
             _ => {}
         }
@@ -4087,16 +4467,28 @@ fn generate_evidence_harness_with_tables_checked(
         for f in &binding.negative_controls {
             if WXH_FAULTS.iter().any(|(n, _)| n == f) && shape != Shape::Composite {
                 return Err(unsupported(
-                    format!("fault `{f}` of operation `{}` needs a composite-adapter operation", op.name),
+                    format!(
+                        "fault `{f}` of operation `{}` needs a composite-adapter operation",
+                        op.name
+                    ),
                     op.span,
                 ));
             }
             if D021_FAULTS.contains(&f.as_str()) && shape != Shape::Composite {
-                return Err(unsupported(format!("fault `{f}` of operation `{}` needs a composite-adapter operation", op.name), op.span));
+                return Err(unsupported(
+                    format!(
+                        "fault `{f}` of operation `{}` needs a composite-adapter operation",
+                        op.name
+                    ),
+                    op.span,
+                ));
             }
         }
         let empty = BTreeSet::new();
-        let err_case = binding.error_normalization.as_ref().map(|n| n.error_case.as_str());
+        let err_case = binding
+            .error_normalization
+            .as_ref()
+            .map(|n| n.error_case.as_str());
         // WX-G: the post-state faults need an `inout` parameter to rewrite.
         if shape != Shape::Inout {
             if let Some(f) = binding
@@ -4105,7 +4497,10 @@ fn generate_evidence_harness_with_tables_checked(
                 .find(|f| WXG_FAULTS.iter().any(|(k, _)| k == f))
             {
                 return Err(unsupported(
-                    format!("fault `{f}` of operation `{}` needs an operation with an inout parameter", op.name),
+                    format!(
+                        "fault `{f}` of operation `{}` needs an operation with an inout parameter",
+                        op.name
+                    ),
                     op.span,
                 ));
             }
@@ -4164,7 +4559,10 @@ fn generate_evidence_harness_with_tables_checked(
             op_faults.insert(op.name.to_string(), list);
         } else if shape == Shape::Composite {
             features.insert("scoped");
-            if binding.negative_controls.iter().any(|f| f == "flip-result-bit")
+            if binding
+                .negative_controls
+                .iter()
+                .any(|f| f == "flip-result-bit")
                 && flips_fixed_result(op, &env)
             {
                 features.insert("fixedfault");
@@ -4323,7 +4721,9 @@ fn generate_evidence_harness_with_tables_checked(
     // Suite registration.
     let id = |kind: &str, rest: &str| format!("warrant/{module}/{kind}/{rest}");
     let mut suite = String::new();
-    suite.push_str("pub fn build_suite(fault: Fault) -> Suite {\n    let mut suite = Suite::new();\n");
+    suite.push_str(
+        "pub fn build_suite(fault: Fault) -> Suite {\n    let mut suite = Suite::new();\n",
+    );
     for ex in &examples {
         let _ = write!(
             suite,
@@ -4334,6 +4734,16 @@ fn generate_evidence_harness_with_tables_checked(
         );
     }
     for c in &claims {
+        if c.kind == ClaimKind::Lemma {
+            let _ = write!(
+                suite,
+                "    reg(&mut suite, Meta::new(\"{}\", \"lemma\", \"\", \"{}\"), move || {{\n        let (v, s) = exh_{}(fault);\n        (v, s, String::new())\n    }});\n",
+                id("lemma", &c.name),
+                c.name,
+                c.ident,
+            );
+            continue;
+        }
         let _ = write!(
             suite,
             "    reg(&mut suite, Meta {{ domain: {describe}, {demoted}..Meta::new(\"{id1}\", \"exhaustive\", \"{op}\", \"{label}\") }}, move || {{\n        let (v, s) = exh_{n}(fault);\n        (v, s, String::new())\n    }});\n\
@@ -4343,7 +4753,11 @@ fn generate_evidence_harness_with_tables_checked(
             label = c.name,
             op = c.op,
             describe = if v1 {
-                format!("describe(CLAIM_{}_TYS, CLAIM_{}_NAMES)", c.ident.to_uppercase(), c.ident.to_uppercase())
+                format!(
+                    "describe(CLAIM_{}_TYS, CLAIM_{}_NAMES)",
+                    c.ident.to_uppercase(),
+                    c.ident.to_uppercase()
+                )
             } else {
                 format!("describe(CLAIM_{}_TYS)", c.ident.to_uppercase())
             },
@@ -4379,13 +4793,8 @@ fn generate_evidence_harness_with_tables_checked(
             continue;
         };
         let binding = &manifest.bindings[op.name];
-        let (fns, obs) = driver_gen::obligation_fns(
-            op,
-            &env,
-            record,
-            &binding.negative_controls,
-            options,
-        )?;
+        let (fns, obs) =
+            driver_gen::obligation_fns(op, &env, record, &binding.negative_controls, options)?;
         adapters.push_str(&fns);
         let _ = writeln!(
             suite,
@@ -4430,6 +4839,9 @@ fn generate_evidence_harness_with_tables_checked(
         );
     }
     for c in &claims {
+        if c.kind == ClaimKind::Lemma {
+            continue;
+        }
         let _ = write!(
             neg_wrappers,
             "fn neg_exh_{n}(fault: Fault) -> Verdict {{\n    exh_{n}(fault).0\n}}\n\n\
@@ -4459,7 +4871,7 @@ fn generate_evidence_harness_with_tables_checked(
                 };
                 claims
                     .iter()
-                    .filter(|c| c.ops.iter().any(|o| o == op))
+                    .filter(|c| c.kind == ClaimKind::Subject && c.ops.iter().any(|o| o == op))
                     .map(|c| format!("(\"{}\", {pre}_{})", c.name, c.ident))
                     .collect()
             };
@@ -4483,8 +4895,8 @@ fn generate_evidence_harness_with_tables_checked(
                     // static W0601 is fail-open on binder-dependent and
                     // model-shape drives, so only this runtime control closes
                     // semantically-small-but-syntactically-opaque vacuity.
-                    let needy = shapes[op] == Shape::Driver
-                        && NEEDY_FAULTS.iter().any(|n| n == fname);
+                    let needy =
+                        shapes[op] == Shape::Driver && NEEDY_FAULTS.iter().any(|n| n == fname);
                     if needy {
                         let _ = write!(
                             suite,
@@ -4536,7 +4948,9 @@ fn generate_evidence_harness_with_tables_checked(
     }
     // WX-D1 split built-ins: emitted only when some expression uses them, so
     // every other harness stays byte-identical.
-    if body.contains("V::seq_take(") || body.contains("V::seq_drop(") || body.contains("V::seq_slice(")
+    if body.contains("V::seq_take(")
+        || body.contains("V::seq_drop(")
+        || body.contains("V::seq_slice(")
     {
         features.insert("seqsplit");
     }
@@ -4555,11 +4969,20 @@ fn generate_evidence_harness_with_tables_checked(
     if D021_FAULTS.iter().any(|fault| used_faults.contains(*fault)) {
         features.insert("tuplefaults");
         features.insert("d021attack");
-        let pairs: Vec<String> = op_faults.iter().flat_map(|(op, faults)| {
-            faults.iter().filter(|(fault, _)| D021_FAULTS.contains(&fault.as_str()))
-                .map(move |(fault, _)| format!("({op:?}, {fault:?})"))
-        }).collect();
-        let _ = writeln!(adapters, "const HARNESS_D021_ATTACKS: &[(&str, &str)] = &[{}];\n", pairs.join(", "));
+        let pairs: Vec<String> = op_faults
+            .iter()
+            .flat_map(|(op, faults)| {
+                faults
+                    .iter()
+                    .filter(|(fault, _)| D021_FAULTS.contains(&fault.as_str()))
+                    .map(move |(fault, _)| format!("({op:?}, {fault:?})"))
+            })
+            .collect();
+        let _ = writeln!(
+            adapters,
+            "const HARNESS_D021_ATTACKS: &[(&str, &str)] = &[{}];\n",
+            pairs.join(", ")
+        );
         if used_faults.contains("tuple1-field-flip") {
             features.insert("fieldfliphelper");
         }
@@ -4567,7 +4990,8 @@ fn generate_evidence_harness_with_tables_checked(
             features.insert("lastflip");
         }
     }
-    if used_faults.contains("field-flip") || used_faults.contains("bool-field-flip")
+    if used_faults.contains("field-flip")
+        || used_faults.contains("bool-field-flip")
         || D021_FAULTS.iter().any(|fault| used_faults.contains(*fault))
     {
         // `fieldflip` is the shared, existing targeted-sabotage infrastructure.
@@ -4576,7 +5000,11 @@ fn generate_evidence_harness_with_tables_checked(
         features.insert("fieldflip");
         // The operations `WARRANT_EVIDENCE_ATTACK` may name (validated by `check_attack`).
         let names: Vec<String> = shapes.keys().map(|k| format!("{k:?}")).collect();
-        let _ = write!(adapters, "const HARNESS_OPS: &[&str] = &[{}];\n\n", names.join(", "));
+        let _ = write!(
+            adapters,
+            "const HARNESS_OPS: &[&str] = &[{}];\n\n",
+            names.join(", ")
+        );
     }
     if used_faults.contains("bool-field-flip") {
         features.insert("boolfieldflip");
@@ -4585,7 +5013,11 @@ fn generate_evidence_harness_with_tables_checked(
             .filter(|(_, faults)| faults.iter().any(|(name, _)| name == "bool-field-flip"))
             .map(|(name, _)| format!("{name:?}"))
             .collect();
-        let _ = write!(adapters, "const HARNESS_BOOL_FIELD_FLIP_OPS: &[&str] = &[{}];\n\n", names.join(", "));
+        let _ = write!(
+            adapters,
+            "const HARNESS_BOOL_FIELD_FLIP_OPS: &[&str] = &[{}];\n\n",
+            names.join(", ")
+        );
     }
     // VOS-039c: `fault_field_flip_last` is likewise emitted only for a binding
     // that names `field-flip-last`.  It has no `WARRANT_EVIDENCE_ATTACK`
@@ -4670,11 +5102,15 @@ mod scope_tests {
 
     #[test]
     fn bool_field_fault_shape_is_direct_record_with_at_most_one_wrapper() {
-        let direct = record(vec![Ty::U8, Ty::Bool, Ty::Data {
-            name: "Nested".into(),
-            ctors: vec![("Nested".into(), vec![Ty::Bool])],
-            record: true,
-        }]);
+        let direct = record(vec![
+            Ty::U8,
+            Ty::Bool,
+            Ty::Data {
+                name: "Nested".into(),
+                ctors: vec![("Nested".into(), vec![Ty::Bool])],
+                record: true,
+            },
+        ]);
         assert!(bool_field_flip_applies(&direct));
         assert!(bool_field_flip_applies(&Ty::Res(
             Box::new(direct.clone()),
@@ -4741,8 +5177,12 @@ mod scope_tests {
 
     #[test]
     fn the_name_inside_a_string_literal_is_text_not_a_call() {
-        let w = scope_export_calls("fault_for(\"f\", x); f(1); panic!(\"f(2) \\\" f\")", "f").unwrap();
-        assert_eq!(w, "fault_for(\"f\", x); obs_call!(f(1)); panic!(\"f(2) \\\" f\")");
+        let w =
+            scope_export_calls("fault_for(\"f\", x); f(1); panic!(\"f(2) \\\" f\")", "f").unwrap();
+        assert_eq!(
+            w,
+            "fault_for(\"f\", x); obs_call!(f(1)); panic!(\"f(2) \\\" f\")"
+        );
     }
 
     #[test]
@@ -4755,10 +5195,22 @@ mod scope_tests {
     #[test]
     fn one_unwrappable_occurrence_refuses_the_whole_adapter() {
         // The first call could be wrapped; the others are an unobserved export call.
-        assert!(scope_export_calls("f(1); s.f(2)", "f").is_none(), "method call");
-        assert!(scope_export_calls("f(1); f::<u8>(2)", "f").is_none(), "turbofish");
-        assert!(scope_export_calls("f(1); let g = f;", "f").is_none(), "bare reference");
-        assert!(scope_export_calls("f(1); pkg::f::<u8>(2)", "f").is_none(), "path turbofish");
+        assert!(
+            scope_export_calls("f(1); s.f(2)", "f").is_none(),
+            "method call"
+        );
+        assert!(
+            scope_export_calls("f(1); f::<u8>(2)", "f").is_none(),
+            "turbofish"
+        );
+        assert!(
+            scope_export_calls("f(1); let g = f;", "f").is_none(),
+            "bare reference"
+        );
+        assert!(
+            scope_export_calls("f(1); pkg::f::<u8>(2)", "f").is_none(),
+            "path turbofish"
+        );
     }
 }
 
@@ -4833,23 +5285,45 @@ mod d021a_type_tests {
     use super::{drop_state_update_applies, predecessor_values, record_change, Ty};
     use crate::checker::{CheckedOp, Type};
     fn op(arg: Type, state: Type) -> CheckedOp {
-        CheckedOp { name: "step".into(), static_params: vec![], params: vec![("s".into(), arg)],
-            return_type: Type::Tuple(vec![Type::Bool, state]), is_fresh: false, span: (0, 0) }
+        CheckedOp {
+            name: "step".into(),
+            static_params: vec![],
+            params: vec![("s".into(), arg)],
+            return_type: Type::Tuple(vec![Type::Bool, state]),
+            is_fresh: false,
+            span: (0, 0),
+        }
     }
     #[test]
     fn drop_state_update_uses_exact_resolved_type_identity() {
         let state = Type::Adt("Cell".into());
-        assert!(drop_state_update_applies(Some(&op(state.clone(), state.clone()))));
-        assert!(!drop_state_update_applies(Some(&op(Type::Adt("Other".into()), Type::Adt("Cell".into())))));
+        assert!(drop_state_update_applies(Some(&op(
+            state.clone(),
+            state.clone()
+        ))));
+        assert!(!drop_state_update_applies(Some(&op(
+            Type::Adt("Other".into()),
+            Type::Adt("Cell".into())
+        ))));
         assert!(drop_state_update_applies(Some(&op(Type::U8, Type::U8))));
         assert!(!drop_state_update_applies(Some(&op(Type::Nat, Type::U8))));
-        assert!(drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "Failure".into()), Type::Result(Box::new(Type::Bool), "Failure".into())))));
-        assert!(!drop_state_update_applies(Some(&op(Type::Result(Box::new(Type::Bool), "FailureA".into()), Type::Result(Box::new(Type::Bool), "FailureB".into())))));
+        assert!(drop_state_update_applies(Some(&op(
+            Type::Result(Box::new(Type::Bool), "Failure".into()),
+            Type::Result(Box::new(Type::Bool), "Failure".into())
+        ))));
+        assert!(!drop_state_update_applies(Some(&op(
+            Type::Result(Box::new(Type::Bool), "FailureA".into()),
+            Type::Result(Box::new(Type::Bool), "FailureB".into())
+        ))));
     }
 
     #[test]
     fn a_single_constructor_variant_is_not_a_record_fault_target() {
-        let only = Ty::Data { name: "Only".into(), ctors: vec![("Only".into(), vec![Ty::Bool])], record: false };
+        let only = Ty::Data {
+            name: "Only".into(),
+            ctors: vec![("Only".into(), vec![Ty::Bool])],
+            record: false,
+        };
         assert!(predecessor_values(&only).is_none());
         assert!(record_change(&only).is_none());
     }
