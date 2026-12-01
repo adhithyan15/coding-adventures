@@ -223,7 +223,11 @@ mod tests {
         a.allow_connect("*:443").unwrap();
         a.allow_exec("/bin/sh").unwrap();
         let p = render(&a, TAG).unwrap();
-        assert!(p.contains("(allow file-write*\n  (subpath \"/private/tmp\")"));
+        // Grants are canonicalised: /tmp is /private/tmp on macOS but stays
+        // /tmp on Linux, so the expectation is computed, not hard-coded.
+        let tmp = std::fs::canonicalize("/tmp").unwrap();
+        let expected = format!("(allow file-write*\n  (subpath \"{}\")", tmp.display());
+        assert!(p.contains(&expected), "missing {expected:?} in {p}");
         assert!(p.contains("(remote tcp \"localhost:9\")"));
         assert!(p.contains("(remote tcp \"*:443\")"));
         assert!(p.contains("(allow process-exec\n"));

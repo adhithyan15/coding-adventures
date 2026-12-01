@@ -381,11 +381,15 @@ mod tests {
             .write
             .iter()
             .any(|g| matches!(g, PathGrant::Subpath(_))));
+        // Exec grants are canonicalised too: /bin/sh is a real file on macOS
+        // but a symlink (to dash) on Debian and Ubuntu, so compare against the
+        // canonical path rather than the spelling in the manifest.
+        let sh = std::fs::canonicalize("/bin/sh").unwrap();
+        let sh = sh.to_str().unwrap();
         assert!(
-            matches!(&list.exec, ExecGrant::Only(v) if v.iter().any(|p| p.path().ends_with("/sh")))
-        );
-        assert!(
-            matches!(&list.exec, ExecGrant::Only(v) if v.iter().any(|p| p.path().ends_with("/sh")))
+            matches!(&list.exec, ExecGrant::Only(v) if v.iter().any(|p| p.path() == sh)),
+            "exec grants {:?} do not include canonical {sh}",
+            list.exec
         );
         assert_eq!(list.net, vec![NetGrant::LocalhostPort(8080)]);
         assert_eq!(list.env_pass, vec!["NPM_CONFIG_CACHE".to_string()]);
