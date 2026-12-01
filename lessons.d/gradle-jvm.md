@@ -1,3 +1,7 @@
+---
+category: BUILD files & dependency management
+---
+
 # Gradle / JVM
 
 ### Gradle optimizer packages need `includeBuild` for the build-tool's dep graph
