@@ -5483,6 +5483,7 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "serde_json",
 ]
 
 [[package]]
