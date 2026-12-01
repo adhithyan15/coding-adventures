@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Deploy to GitHub Pages at `/coding-adventures/unix-history/` via
+  `.github/workflows/deploy-unix-history.yml` (PRs build and test only).
+- Add `vite.config.ts` with `base: "./"` so the built artifact is relocatable,
+  and `npm run check:dist`, which fails on root-absolute or missing asset URLs.
 - Add selectable live D07 four-stage and classic five-stage register-only Core views.
 - Display selected D05/D07 live Core stage names and layout descriptions accurately.
 - Load either canonical HOS03 profile trace and replay only its declared input
