@@ -710,6 +710,9 @@ struct Cx<'c> {
     v1: bool,
     /// WX-A constructors: name -> (type name, index, arity).
     ctors: &'c HashMap<String, (String, usize, usize)>,
+    /// Instrument operation returns only in D202b's private ordinary-example
+    /// evaluator. Public and all legacy expression paths keep the old bytes.
+    example_call_tracking: Option<String>,
 }
 
 fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
@@ -866,11 +869,18 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                                     }
                                 }
                             }
-                            format!(
+                            let call = format!(
                                 "op_{n}(&[{}], &[{}], fault)",
                                 ws.join(", "),
                                 parts.join(", ")
-                            )
+                            );
+                            if let Some(example_name) = &cx.example_call_tracking {
+                                format!(
+                                    "V::__warrant_d202_example_after_adapter_{example_name}(\"{n}\", __warrant_d202_example_target_op, &__warrant_d202_example_completed, {call})"
+                                )
+                            } else {
+                                call
+                            }
                         }
                         _ => return Err(unsupported(format!("call to `{n}`"), sp)),
                     }
@@ -5529,6 +5539,7 @@ fn generate_evidence_harness_with_tables_checked(
                     widths: &mut widths,
                     v1,
                     ctors: &env.ctors,
+                    example_call_tracking: None,
                 };
                 let params: Vec<String> = m
                     .params
@@ -5649,6 +5660,7 @@ fn generate_evidence_harness_with_tables_checked(
                 widths: &mut widths,
                 v1,
                 ctors: &env.ctors,
+                example_call_tracking: typed_example_profile.then(|| ex.name.to_string()),
             };
             if mixed_monitors {
                 let unroled_post_error = if role_enabled && has_post {
@@ -5688,8 +5700,9 @@ fn generate_evidence_harness_with_tables_checked(
                 // the private value helper once and classify that same value.
                 let _ = write!(
                     body,
-                    "#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_example_eval_{}(fault: Fault) -> V {{\n        {}\n    }}\n}}\n\n\
-                     #[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    V::__warrant_d202_example_eval_{}(fault).truthy()\n}}\n\n",
+                    "#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_example_after_adapter_{}(\n        actual_op: &str,\n        target_op: ::std::option::Option<&str>,\n        completed: &::std::cell::Cell<bool>,\n        value: V,\n    ) -> V {{\n        if target_op == ::std::option::Option::Some(actual_op) {{\n            completed.set(true);\n        }}\n        value\n    }}\n\n    fn __warrant_d202_example_eval_{}(\n        fault: Fault,\n        __warrant_d202_example_target_op: ::std::option::Option<&str>,\n        __warrant_d202_example_completed: &::std::cell::Cell<bool>,\n    ) -> V {{\n        {}\n    }}\n}}\n\n\
+                     #[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    let completed = ::std::cell::Cell::new(false);\n    V::__warrant_d202_example_eval_{}(fault, ::std::option::Option::None, &completed).truthy()\n}}\n\n",
+                    ex.name,
                     ex.name,
                     emit(&ex.body, &mut cx)?,
                     ex.name,
@@ -5892,6 +5905,7 @@ fn generate_evidence_harness_with_tables_checked(
             widths: &mut widths,
             v1,
             ctors: &env.ctors,
+            example_call_tracking: None,
         };
         let binds: String = binders
             .iter()
@@ -6155,6 +6169,7 @@ fn generate_evidence_harness_with_tables_checked(
             widths: &mut widths,
             v1,
             ctors: &env.ctors,
+            example_call_tracking: None,
         };
         let holds = emit(&v.holds, &mut cx)?;
         let binds: String = v
@@ -6224,6 +6239,7 @@ fn generate_evidence_harness_with_tables_checked(
                 widths: &mut widths,
                 v1,
                 ctors: &env.ctors,
+                example_call_tracking: None,
             };
             let binds: String = decl
                 .params
@@ -6278,6 +6294,7 @@ fn generate_evidence_harness_with_tables_checked(
                 widths: &mut widths,
                 v1,
                 ctors: &env.ctors,
+                example_call_tracking: None,
             };
             let binds: String = op
                 .params
@@ -7025,7 +7042,7 @@ fn generate_evidence_harness_with_tables_checked(
         if ex.typed_origin {
             let _ = write!(
                 neg_wrappers,
-                "fn neg_ex_{n}(fault: Fault) -> ::std::option::Option<bool> {{\n    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_{n}(fault))) {{\n        Ok(value) => V::__warrant_d202_example_classify(value),\n        Err(_) => ::std::option::Option::None,\n    }}\n}}\n\n",
+                "fn neg_ex_{n}(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {{\n    let completed = ::std::cell::Cell::new(false);\n    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_{n}(fault, ::std::option::Option::Some(target_op), &completed))) {{\n        Ok(value) if completed.get() => V::__warrant_d202_example_classify(value),\n        Ok(_) | Err(_) => ::std::option::Option::None,\n    }}\n}}\n\n",
                 n = ex.name
             );
         } else {
@@ -7117,6 +7134,11 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 "Verdict"
             };
+            let member_function_type = if kind == "example" && has_typed_example {
+                "fn(&'static str, Fault) -> ::std::option::Option<bool>".to_string()
+            } else {
+                format!("fn(Fault) -> {run_result_type}")
+            };
             let detected_fn = if kind == "example" && has_typed_example {
                 ""
             } else if has_typed_exhaustive && ["exhaustive", "property", "fuzz"].contains(&kind) {
@@ -7130,7 +7152,7 @@ fn generate_evidence_harness_with_tables_checked(
             for (fname, frust) in &op_faults[op] {
                 let detected_call = if kind == "example" && has_typed_example {
                     format!(
-                        "(|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f({frust}))"
+                        "(|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(\"{op}\", {frust}))"
                     )
                 } else {
                     format!("{detected_fn}(&f({frust}))")
@@ -7165,7 +7187,7 @@ fn generate_evidence_harness_with_tables_checked(
                         let _ = write!(
                             suite,
                         "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                             \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
+                             \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
                              \x20       driver_take_max_driven(\"{op}\");\n\
                              \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
                              \x20       negctl_result_driver(caught, \"{fname}\", driver_take_max_driven(\"{op}\"))\n    }});\n",
@@ -7177,7 +7199,7 @@ fn generate_evidence_harness_with_tables_checked(
                             claim = planned.claim,
                             len = members.len(),
                             members = members.join(", "),
-                            run_result_type = run_result_type,
+                            member_function_type = member_function_type,
                             detected_call = detected_call,
                         );
                         continue;
@@ -7185,7 +7207,7 @@ fn generate_evidence_harness_with_tables_checked(
                     let _ = write!(
                         suite,
                     "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                         \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
+                         \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
                          \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
                          \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                         fault = planned.fault.as_deref().unwrap_or_default(),
@@ -7196,7 +7218,7 @@ fn generate_evidence_harness_with_tables_checked(
                         claim = planned.claim,
                         len = members.len(),
                         members = members.join(", "),
-                        run_result_type = run_result_type,
+                        member_function_type = member_function_type,
                         detected_call = detected_call,
                     );
                     continue;
@@ -7204,7 +7226,7 @@ fn generate_evidence_harness_with_tables_checked(
                 let _ = write!(
                     suite,
                 "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                     \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
+                     \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
                      \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| {detected_call}).map(|(n, _)| *n).collect();\n\
                      \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                     fault = planned.fault.as_deref().unwrap_or_default(),
@@ -7215,7 +7237,7 @@ fn generate_evidence_harness_with_tables_checked(
                     claim = planned.claim,
                     len = members.len(),
                     members = members.join(", "),
-                    run_result_type = run_result_type,
+                    member_function_type = member_function_type,
                     detected_call = detected_call,
                 );
             }
