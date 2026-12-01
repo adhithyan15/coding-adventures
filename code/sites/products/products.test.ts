@@ -1,0 +1,104 @@
+import { readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { lintProduct, loadWordlist } from "./claims.ts";
+import { LINES, parseProductModel, type ProductModel } from "./model.ts";
+import { renderCatalog, renderProductPage } from "./render-products.ts";
+
+const dataDir = new URL("./data/", import.meta.url);
+const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
+const files = (await readdir(dataDir)).filter(name => name.endsWith(".product")).sort();
+const raws = await Promise.all(files.map(async name => JSON.parse(await readFile(new URL(name, dataDir), "utf8"))));
+const models = raws.map((raw, i) => parseProductModel(raw, files[i]));
+const kiln = models.find(model => model.slug === "kiln")!;
+const raw = (slug: string) => structuredClone(raws[files.indexOf(`${slug}.product`)]);
+
+describe("product model", () => {
+  it("accepts the three seed products", () => {
+    expect(models.map(model => model.slug)).toEqual(["build-tool", "kiln", "lattice"]);
+  });
+
+  it("rejects words outside the closed vocabulary", () => {
+    expect(() => parseProductModel({ ...raw("kiln"), status: "Shipped" })).toThrow(/status must be one of/);
+    const bad = raw("kiln"); bad.evidence[0].badge = "Verified";
+    expect(() => parseProductModel(bad)).toThrow(/badge must be one of/);
+    expect(() => parseProductModel({ ...raw("kiln"), line: "misc" })).toThrow(/line must be one of/);
+  });
+
+  it("requires limitations below Live", () => {
+    expect(() => parseProductModel({ ...raw("kiln"), limitations: [] })).toThrow(/non-empty for status Prototype/);
+    expect(() => parseProductModel({ ...raw("lattice"), limitations: [] })).not.toThrow();
+  });
+
+  it("rejects unsafe links, paths and unknown fields", () => {
+    for (const href of ["javascript:alert(1)", "//evil.example/x", "http://example.com"]) {
+      const bad = raw("lattice"); bad.demo.href = href;
+      expect(() => parseProductModel(bad)).toThrow(/root-relative path or an https URL/);
+    }
+    for (const path of ["../etc/passwd", "/etc/passwd", "a/../b"]) {
+      const bad = raw("lattice"); bad.paths = [path];
+      expect(() => parseProductModel(bad)).toThrow(/repository-relative path/);
+    }
+    expect(() => parseProductModel({ ...raw("lattice"), extra: 1 })).toThrow(/unknown field/);
+  });
+});
+
+describe("claims lint", () => {
+  it("passes every seed product against the repository", () => {
+    for (const model of models) expect(lintProduct(model, { repoRoot })).toEqual([]);
+  });
+
+  it("flags missing paths, unbacked Live claims and Kernel-checked", () => {
+    const missing = { ...kiln, paths: ["code/does/not/exist/"] };
+    expect(lintProduct(missing, { repoRoot }).join()).toMatch(/does not exist/);
+    const live = { ...kiln, status: "Live" as const };
+    expect(lintProduct(live, { repoRoot }).join()).toMatch(/status Live needs/);
+    const kernel: ProductModel = { ...kiln, evidence: [{ ...kiln.evidence[0]!, badge: "Kernel-checked" }] };
+    expect(lintProduct(kernel, { repoRoot }).join()).toMatch(/Kernel-checked/);
+  });
+
+  it("refuses home paths, emails and private-wordlist hits", () => {
+    const dirty = { ...kiln, why: ["see /Users/someone/x", "mail a@b.example", "the secret word"] };
+    const found = lintProduct(dirty, { repoRoot, wordlist: ["secret word"] }).join("\n");
+    expect(found).toMatch(/home path/);
+    expect(found).toMatch(/email/);
+    expect(found).toMatch(/wordlist/);
+  });
+
+  it("fails closed when the wordlist file is unreadable", () => {
+    expect(() => loadWordlist({ PORTFOLIO_PRIVACY_WORDLIST: "/nonexistent/wordlist" })).toThrow();
+    expect(loadWordlist({})).toEqual([]);
+  });
+});
+
+describe("renderer", () => {
+  const css = "body{color:#000}";
+  it("renders every section of the product template without JavaScript", () => {
+    const page = renderProductPage(kiln, models, css);
+    for (const id of ["why", "how", "try-it", "evidence", "not-done", "lego", "timeline", "source", "posts"]) {
+      expect(page).toContain(`id="${id}-title"`);
+    }
+    expect(page).toContain("As of <code>c4b6c10cded</code>");
+    expect(page).toContain("Built with <a");
+    expect(page).not.toContain("<script");
+    expect(page.match(/<h1>/g)).toHaveLength(1);
+  });
+
+  it("omits the not-done section only for Live products", () => {
+    const lattice = models.find(model => model.slug === "lattice")!;
+    expect(renderProductPage(lattice, models, css)).not.toContain('id="not-done"');
+    expect(renderProductPage(kiln, models, css)).toContain('id="not-done"');
+  });
+
+  it("escapes text", () => {
+    const page = renderProductPage({ ...kiln, pitch: "<img src=x onerror=1>" }, models, css);
+    expect(page).not.toContain("<img src=x");
+  });
+
+  it("groups the catalog by all seven product lines", () => {
+    const page = renderCatalog(models, css);
+    for (const line of LINES) expect(page).toContain(`id="line-${line.id}"`);
+    expect(page.match(/class="card"/g)).toHaveLength(models.length);
+    expect(page).toContain('href="/coding-adventures/products/kiln/"');
+  });
+});

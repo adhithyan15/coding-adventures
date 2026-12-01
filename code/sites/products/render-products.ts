@@ -1,0 +1,280 @@
+/**
+ * render-products.ts — Forme stage: product models → static HTML pages.
+ *
+ * Emits the catalog (`/products/index.html`) and one page per product
+ * (`/products/<slug>/index.html`).  Output is plain semantic HTML plus one
+ * inline stylesheet: no scripts, no inline event handlers, no remote
+ * resources, so it works under a strict Content-Security-Policy and with
+ * JavaScript disabled.
+ *
+ * Page anatomy (PF00 §5.3), each section a labelled landmark region:
+ *
+ *   hero            name, pitch, status and evidence badges
+ *   why             why we built it
+ *   how             how it works and the key decisions
+ *   try-it          a demo link plus commands with expected output
+ *   evidence        every badge with its path, "as of <sha>"
+ *   not-done        what is not done yet (required below Live)
+ *   lego            built from / used by
+ *   timeline        key pull requests
+ *   source          source paths
+ *   posts           related posts
+ *
+ * Rendering is a pure function of the models, so the stage is deterministic:
+ * pages are sorted by slug and nothing reads a clock.
+ */
+
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import {
+  KERNEL_API_VERSION,
+  Kinds,
+  streamOf,
+  type ContentNode,
+  type PageMeta,
+  type RenderedPage,
+} from "@coding-adventures/forme-types";
+import { createOutputProvenance } from "@coding-adventures/forme-identity";
+import { defineStage } from "@coding-adventures/forme-stage";
+import { LINES, parseProductModel, type ProductModel } from "./model.ts";
+
+export const SITE_ORIGIN = "https://adhithyan15.github.io";
+export const BASE = "/coding-adventures";
+export const REPO_URL = "https://github.com/adhithyan15/coding-adventures";
+/** The "Built with Forme" link target: the post that explains the pipeline. */
+export const FORME_LINK = `${BASE}/blog/2026-05-12-why-forme.html`;
+
+interface RenderProductsConfig {
+  readonly cssPath: string;
+}
+
+const renderProducts = defineStage({
+  name: "@coding-adventures/site-products-render",
+  version: "0.1.0",
+  apiVersion: KERNEL_API_VERSION,
+  description: "Render the product catalog and one page per product.",
+  consumes: streamOf(Kinds.ContentNode),
+  produces: streamOf(Kinds.RenderedPage),
+  capabilities: ["storage:read"],
+  configSchema: {
+    type: "object",
+    required: ["cssPath"],
+    properties: { cssPath: { type: "string" } },
+  },
+  async *run(rawInput, rawConfig, ctx) {
+    const config = rawConfig as RenderProductsConfig;
+    if (typeof config?.cssPath !== "string" || config.cssPath.length === 0) {
+      throw new Error("site-products-render: config.cssPath must be a non-empty string");
+    }
+    const css = await readFile(resolve(config.cssPath), "utf8");
+    if (css.includes("</style")) throw new Error("site-products-render: CSS must not contain a closing style tag");
+
+    // The catalog needs every product, so drain the stream first, then sort
+    // by slug: output order never depends on file-system or stage timing.
+    const nodes: ContentNode[] = [];
+    for await (const node of rawInput as AsyncIterable<ContentNode>) {
+      ctx.cancellation.throwIfCancelled();
+      if (node.route === null) throw new Error(`site-products-render: ${node.sourcePath} has no canonical route`);
+      nodes.push(node);
+    }
+    nodes.sort((a, b) => String(a.frontmatter.slug).localeCompare(String(b.frontmatter.slug)));
+    const models = nodes.map(node => parseProductModel(node.frontmatter.product, node.sourcePath));
+
+    yield {
+      route: "/products/index.html",
+      html: renderCatalog(models, css),
+      usedStyle: [],
+      usedIslands: [],
+      usedAssets: [],
+      meta: meta("Products", "Every product in the Coding Adventures factory, grouped by product line, with its status and the evidence behind it.", `${SITE_ORIGIN}${BASE}/products/`),
+      provenance: createOutputProvenance(nodes),
+    } satisfies RenderedPage as never;
+
+    for (const [index, node] of nodes.entries()) {
+      const model = models[index]!;
+      yield {
+        route: node.route!,
+        html: renderProductPage(model, models, css),
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(model.name, model.pitch, `${SITE_ORIGIN}${BASE}/products/${model.slug}/`),
+        provenance: createOutputProvenance([node]),
+      } satisfies RenderedPage as never;
+    }
+  },
+});
+
+function meta(title: string, description: string, canonicalUrl: string): PageMeta {
+  const full = `${title} · Coding Adventures products`;
+  return {
+    title: full,
+    description,
+    canonicalUrl,
+    openGraph: { type: "website", title: full, description, url: canonicalUrl },
+    structured: [],
+    extra: { generator: "Forme" },
+  } as PageMeta;
+}
+
+// ─── pages ──────────────────────────────────────────────────────────────
+
+export function renderCatalog(models: readonly ProductModel[], css: string): string {
+  const sections = LINES.map(line => {
+    const items = models.filter(model => model.line === line.id);
+    const body = items.length === 0
+      ? `<p class="empty">No product page yet.</p>`
+      : `<ul class="cards">${items.map(card).join("")}</ul>`;
+    return `<section class="line" aria-labelledby="line-${line.id}"><h2 id="line-${line.id}">${html(line.name)}</h2>${body}</section>`;
+  }).join("\n    ");
+  const main = `<main id="main">
+    <header class="page-head"><h1>Products</h1>
+    <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet.</p></header>
+    ${sections}
+  </main>`;
+  return document({
+    title: "Products · Coding Adventures",
+    description: "Every product in the Coding Adventures factory, grouped by product line, with its status and the evidence behind it.",
+    canonical: `${SITE_ORIGIN}${BASE}/products/`,
+    css,
+    body: main,
+  });
+}
+
+function card(model: ProductModel): string {
+  return `<li class="card"><h3><a href="${BASE}/products/${attr(model.slug)}/">${html(model.name)}</a></h3>
+    <p>${html(model.pitch)}</p>
+    <ul class="badges" aria-label="Status and evidence">${statusBadge(model)}${model.evidence.map(e => evidenceBadge(e.badge)).join("")}</ul></li>`;
+}
+
+export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string): string {
+  const known = new Set(all.map(item => item.slug));
+  const line = LINES.find(item => item.id === model.line)!;
+  const sections: string[] = [];
+
+  sections.push(section("why", "Why we built it", paragraphs(model.why)));
+  sections.push(section("how", "How it works", paragraphs(model.how)));
+  sections.push(section("try-it", "Try it", tryIt(model)));
+  sections.push(section("evidence", "Evidence", `<p class="asof">As of <code>${html(model.asOf.sha)}</code>, ${html(model.asOf.date)}.</p>
+    <ul class="evidence">${model.evidence.map(e => `<li>${evidenceBadge(e.badge, "span")} <span>${html(e.note)}</span> ${sourceLink(e.path)}</li>`).join("")}</ul>`));
+  if (model.limitations.length > 0) {
+    sections.push(section("not-done", "What is not done yet", `<ul>${model.limitations.map(item => `<li>${html(item)}</li>`).join("")}</ul>`));
+  }
+  sections.push(section("lego", "Built from and used by", `<div class="two-col">
+    <div><h3>Built from</h3>${linkList(model.builtFrom, known, "Nothing recorded yet.")}</div>
+    <div><h3>Used by</h3>${linkList(model.usedBy, known, "Nothing recorded yet.")}</div></div>`));
+  if (model.timeline.length > 0) {
+    sections.push(section("timeline", "Timeline", `<ol class="timeline">${model.timeline.map(t =>
+      `<li><time datetime="${attr(t.date)}">${html(t.date)}</time> <a href="${REPO_URL}/pull/${t.pr}">#${t.pr}</a> ${html(t.note)}</li>`).join("")}</ol>`));
+  }
+  sections.push(section("source", "Source paths", `<ul class="paths">${model.paths.map(p => `<li>${sourceLink(p)}</li>`).join("")}</ul>`));
+  sections.push(section("posts", "Related posts", model.posts.length === 0
+    ? `<p class="empty">No related posts yet.</p>`
+    : `<ul>${model.posts.map(p => `<li><a href="${attr(p.href)}">${html(p.title)}</a></li>`).join("")}</ul>`));
+
+  const main = `<main id="main">
+    <article>
+    <header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
+    <h1>${html(model.name)}</h1>
+    <p class="lede">${html(model.pitch)}</p>
+    <ul class="badges" aria-label="Status and evidence">${statusBadge(model)}${model.evidence.map(e => evidenceBadge(e.badge)).join("")}</ul></header>
+    ${sections.join("\n    ")}
+    </article>
+  </main>`;
+  return document({
+    title: `${model.name} · Coding Adventures products`,
+    description: model.pitch,
+    canonical: `${SITE_ORIGIN}${BASE}/products/${model.slug}/`,
+    css,
+    body: main,
+  });
+}
+
+function tryIt(model: ProductModel): string {
+  const demo = model.demo.kind === "commands"
+    ? ""
+    : `<p><a class="button" href="${attr(model.demo.href)}">${html(model.demo.label)}</a></p>`;
+  const commands = model.commands.map(c => `<figure class="command">
+      <pre tabindex="0"><code>${html(c.cmd)}</code></pre>
+      <figcaption><strong>Expected:</strong> ${html(c.expected)} <span class="recorded">Recorded by hand on ${html(c.recorded)}.</span></figcaption></figure>`).join("");
+  return demo + commands || `<p class="empty">No commands recorded yet.</p>`;
+}
+
+function linkList(items: readonly string[], known: ReadonlySet<string>, empty: string): string {
+  if (items.length === 0) return `<p class="empty">${html(empty)}</p>`;
+  return `<ul>${items.map(item => {
+    const slug = /^[a-z0-9-]+/.exec(item)?.[0] ?? "";
+    if (known.has(slug)) {
+      return `<li><a href="${BASE}/products/${attr(slug)}/">${html(slug)}</a>${html(item.slice(slug.length))}</li>`;
+    }
+    return `<li>${html(item)}</li>`;
+  }).join("")}</ul>`;
+}
+
+function sourceLink(path: string): string {
+  const kind = path.endsWith("/") ? "tree" : "blob";
+  return `<a href="${REPO_URL}/${kind}/main/${attr(path)}"><code>${html(path)}</code></a>`;
+}
+
+function paragraphs(items: readonly string[]): string {
+  return items.map(item => `<p>${html(item)}</p>`).join("");
+}
+
+function section(id: string, title: string, body: string): string {
+  return `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${html(title)}</h2>${body}</section>`;
+}
+
+/** Status is always spelled out in text; colour is only reinforcement. */
+function statusBadge(model: ProductModel): string {
+  return `<li class="badge status status-${model.status.toLowerCase()}"><span class="sr-only">Status: </span>${html(model.status)}</li>`;
+}
+
+function evidenceBadge(badge: string, tag: "li" | "span" = "li"): string {
+  return `<${tag} class="badge evidence-badge"><span class="sr-only">Evidence: </span>${html(badge)}</${tag}>`;
+}
+
+function document(page: { title: string; description: string; canonical: string; css: string; body: string }): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="${attr(page.description)}">
+  <link rel="canonical" href="${attr(page.canonical)}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="${attr(page.title)}">
+  <meta property="og:description" content="${attr(page.description)}">
+  <meta property="og:url" content="${attr(page.canonical)}">
+  <meta name="generator" content="Forme">
+  <title>${html(page.title)}</title>
+  <style>
+${page.css}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="${BASE}/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="${BASE}/products/">Products</a><a href="${BASE}/blog/index.html">Blog</a><a href="${REPO_URL}">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  ${page.body}
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="${FORME_LINK}">Forme</a>, the repository's own static-site pipeline.</p></div></footer>
+</body>
+</html>
+`;
+}
+
+function html(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function attr(value: string): string {
+  return html(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+export default renderProducts;
+export { renderProducts };

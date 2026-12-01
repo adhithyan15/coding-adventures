@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to the products site are recorded here.
+
+## [Unreleased]
+
+### Added
+
+- Initial Forme site (PF00 PF-010): `.product` model and strict validator, claims
+  lint, catalog grouped by the seven product lines, one page per product, and
+  seed pages for `build-tool`, `kiln` and `lattice`.
+- `verify.ts` build verification (report, sha256 manifest against on-disk bytes,
+  a route for every data file) and a byte-identical two-clean-builds test.
+- `deploy.github-pages.json` target config; deployed by
+  `.github/workflows/deploy-products.yml`.
+
+### Notes
+
+- `build-tool` is `Ready`, not the `Live` that PF00 §2.2 lists: it runs all of
+  this repository's CI, but there is no tagged release or deployed page, and the
+  claims lint requires `Live` to be backed by a deployed route. PF00 §2.2 allows
+  a product-page PR to lower a status.

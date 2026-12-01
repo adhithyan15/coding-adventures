@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "slug": "build-tool",
+  "name": "Build tool",
+  "line": "developer-infrastructure",
+  "status": "Ready",
+  "asOf": {
+    "sha": "c4b6c10cded",
+    "date": "2026-11-30"
+  },
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/programs/go/build-tool/",
+      "note": "963 tests"
+    }
+  ],
+  "pitch": "The Go build tool that decides what each pull request must rebuild, then runs the independent packages in parallel.",
+  "why": [
+    "Every package exists in up to 18 languages, and every shared change ripples outward. CI must build only what a change affects, in parallel, on Linux, macOS and Windows.",
+    "The language mix rules out Bazel-style adoption without rewriting everything, so the tool keeps each language native and puts a shell BUILD file in every package."
+  ],
+  "how": [
+    "Git is the source of truth: git diff base...HEAD maps changed files to packages, then affected_nodes() over a directed graph finds everything downstream. There is no cache file.",
+    "Goroutines run independent packages in parallel. The plan is JSON, sharded into 15 duration-weighted shards that keep prerequisite closures together (#20413).",
+    "Strict BUILD validation is on by default (#366). A missing-BUILD gate was added after 84 crates were found silently untested (#12153)."
+  ],
+  "demo": {
+    "kind": "commands",
+    "href": "/coding-adventures/products/build-tool/#try-it",
+    "label": "Run the dry run below"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/programs/go/build-tool && go build -o /tmp/bt . && /tmp/bt -root ../../../.. -dry-run -diff-base HEAD~5",
+      "expected": "Prints 6160 packages | 84 would-build as measured at c4b6c10cded (6 changed -> 84 affected); takes about 51 seconds. Counts change with the repository.",
+      "mode": "manual",
+      "recorded": "2026-11-30"
+    },
+    {
+      "cmd": "cd code/programs/go/build-tool && go test ./... -skip RegistryGeneratorRoundTrip",
+      "expected": "Takes about 2.5 minutes on macOS; the slow packages are the root package (about 134 s), internal/validator (43 s) and internal/executor (19 s). Without the -skip flag, internal/hasher TestLanguageSourceInputRegistryGeneratorRoundTrip fails unless PowerShell Core (pwsh) is installed (brew install powershell); it fails rather than skips on purpose, and CI runners have pwsh.",
+      "mode": "manual",
+      "recorded": "2026-11-30"
+    }
+  ],
+  "limitations": [
+    "No isolation: a step can read anything on disk, and 658 BUILD files cd into a sibling package.",
+    "Inputs are guessed from file extensions, and about 2,900 lines of per-language resolver code do the guessing.",
+    "BUILD and BUILD_windows files drift apart.",
+    "There is no result cache.",
+    "An empty git diff means unknown, not nothing to build: on a clean tree, -dry-run -diff-base HEAD selects every package by design (internal/gitdiff/gitdiff.go parseNameStatus treats it as unknown, and main.go falls back to the conservative hash cache). Diff against a real base such as HEAD~5.",
+    "Median PR CI time grew from 5 minutes in May to 120 minutes in late November, as BUILD files grew from 1,014 to 6,191 and runner queueing set in. Kiln and the CI-capacity work target that; the required-check goal of under 10 minutes is still in progress.",
+    "Status is Ready, not Live: it runs all of this repository's CI, but there is no tagged release or deployed page."
+  ],
+  "timeline": [
+    {
+      "pr": 9,
+      "date": "2026-03-18",
+      "note": "Build system: directed graph library, BUILD and DIRS files, the build tool, and CI."
+    },
+    {
+      "pr": 366,
+      "date": "2026-03-28",
+      "note": "BUILD validation enabled by default."
+    },
+    {
+      "pr": 12153,
+      "date": "2026-08-24",
+      "note": "Closed the no-BUILD hole after crates ran untested, and added a gate so it cannot recur."
+    },
+    {
+      "pr": 13854,
+      "date": "2026-09-01",
+      "note": "Let the build planner decide which Actions jobs a change needs, after queueing was measured at 70% of one run's wall clock (#13854)."
+    },
+    {
+      "pr": 20413,
+      "date": "2026-11-30",
+      "note": "Adaptive sharding: split large incremental PR builds into bounded Linux shards."
+    }
+  ],
+  "paths": [
+    "code/programs/go/build-tool/",
+    "code/programs/go/build-tool/internal/gitdiff/gitdiff.go",
+    "code/specs/12-build-system.md",
+    "code/specs/build-plan-sharding.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "Every CI run in this repository",
+    "kiln (its legacy-plan command reads the same BUILD files)"
+  ],
+  "posts": []
+}

@@ -1,0 +1,83 @@
+/**
+ * verify.ts — post-build verification for the products site.
+ *
+ * Runs after `forme build` and checks, fail-closed:
+ *   1. the build report succeeded and carries the `site` DeployArtifact;
+ *   2. every `data/<slug>.product` has a route `/products/<slug>/index.html`,
+ *      plus the catalog, and no route lacks a data file;
+ *   3. the sha256 manifest in the report equals the bytes on disk;
+ *   4. no page ships a script or an unresolved asset placeholder, and every
+ *      page carries the "Built with Forme" footer;
+ *   5. the claims lint passes for every product (paths exist, `Live` is
+ *      backed by a deployed route, privacy deny-list is clean).
+ */
+
+import { createHash } from "node:crypto";
+import { readFile, readdir, rm } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { lintProduct, loadWordlist } from "./claims.ts";
+import { parseProductModel } from "./model.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dist = resolve(here, "dist");
+const reportPath = resolve(dist, ".forme-build-report.json");
+const report = JSON.parse(await readFile(reportPath, "utf8")) as BuildReport;
+const site = report.outputs.site;
+if (report.schemaVersion !== 1 || report.outcome !== "success" || site?.kind !== "DeployArtifact") {
+  throw new Error("Products Forme build report is missing its successful site artifact");
+}
+
+const dataFiles = (await readdir(resolve(here, "data"))).filter(name => name.endsWith(".product")).sort();
+if (dataFiles.length === 0) throw new Error("Products site has no data files");
+const slugs = dataFiles.map(name => name.replace(/\.product$/, ""));
+
+const expectedRoutes = ["/products/index.html", ...slugs.map(slug => `/products/${slug}/index.html`)].sort();
+const actualRoutes = site.manifest.routes.map(route => route.pattern).sort();
+if (JSON.stringify(actualRoutes) !== JSON.stringify(expectedRoutes)) {
+  throw new Error(`Products routes differ.\n expected ${JSON.stringify(expectedRoutes)}\n actual   ${JSON.stringify(actualRoutes)}`);
+}
+if (site.manifest.assets.length !== 0) throw new Error("Products site must not ship assets");
+if (site.files.length !== expectedRoutes.length) {
+  throw new Error(`Products report lists ${site.files.length} files, expected ${expectedRoutes.length}`);
+}
+
+for (const file of site.files) {
+  if (file.sha256 === null) throw new Error(`Products report did not hash ${file.path}`);
+  const bytes = await readFile(resolve(dist, file.path));
+  if (createHash("sha256").update(bytes).digest("hex") !== file.sha256) {
+    throw new Error(`Products report and on-disk bytes differ for ${file.path}`);
+  }
+  const text = bytes.toString("utf8");
+  if (text.includes("<script") || text.includes("forme-asset:")) {
+    throw new Error(`Products page has a script or unresolved asset: ${file.path}`);
+  }
+  if (!text.includes("Built with <a")) throw new Error(`Products page is missing the Built with Forme footer: ${file.path}`);
+}
+
+const wordlist = loadWordlist();
+const repoRoot = resolve(here, "../../..");
+const problems: string[] = [];
+for (const name of dataFiles) {
+  const model = parseProductModel(JSON.parse(await readFile(resolve(here, "data", name), "utf8")), name);
+  problems.push(...lintProduct(model, { repoRoot, wordlist }));
+}
+if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
+
+await rm(reportPath);
+console.log(`products verification: catalog + ${slugs.length} product pages (${slugs.join(", ")})`);
+
+interface BuildReport {
+  readonly schemaVersion: number;
+  readonly outcome: string;
+  readonly outputs: {
+    readonly site?: {
+      readonly kind: string;
+      readonly manifest: {
+        readonly routes: readonly { readonly pattern: string }[];
+        readonly assets: readonly unknown[];
+      };
+      readonly files: readonly { readonly path: string; readonly sha256: string | null }[];
+    };
+  };
+}
