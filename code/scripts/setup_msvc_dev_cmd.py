@@ -407,6 +407,13 @@ def _default_is_cygwin_dir(directory: str) -> bool:
     return (Path(directory) / "x86_64-w64-mingw32-gcc.exe").is_file()
 
 
+def _default_is_perl_dir(directory: str) -> bool:
+    return (Path(directory) / "perl.exe").is_file()
+
+
+STRAWBERRY_PERL_BIN = r"C:\Strawberry\perl\bin"
+
+
 def msvc_tools_bin(
     environment: Mapping[str, str],
     architecture: str,
@@ -456,20 +463,33 @@ def opam_cygwin_bin(
     return None
 
 
+def strawberry_perl_bin(
+    *,
+    is_perl_dir: Callable[[str], bool] = _default_is_perl_dir,
+) -> str | None:
+    """Locate Strawberry Perl's native bin directory ahead of Cygwin/MSYS perl."""
+
+    if is_perl_dir(STRAWBERRY_PERL_BIN):
+        return STRAWBERRY_PERL_BIN
+    return None
+
+
 def collect_priority_dirs(
     environment: Mapping[str, str],
     architecture: str,
     *,
     is_msvc_dir: Callable[[str], bool] = _default_is_msvc_dir,
     has_clang_cl: Callable[[str], bool] = _default_has_clang_cl,
+    is_perl_dir: Callable[[str], bool] = _default_is_perl_dir,
     is_cygwin_dir: Callable[[str], bool] = _default_is_cygwin_dir,
 ) -> list[str]:
-    """Order MSVC native tools > VS clang-cl > opam Cygwin GCC on Windows PATH."""
+    """Order MSVC > VS clang-cl > Strawberry Perl > opam Cygwin on Windows PATH."""
 
     dirs: list[str] = []
     for candidate in (
         msvc_tools_bin(environment, architecture, is_msvc_dir=is_msvc_dir),
         vs_clang_bin(environment, architecture, has_clang_cl=has_clang_cl),
+        strawberry_perl_bin(is_perl_dir=is_perl_dir),
         opam_cygwin_bin(environment, is_cygwin_dir=is_cygwin_dir),
     ):
         if candidate:
@@ -511,7 +531,7 @@ def main() -> int:
     parser.add_argument(
         "--normalize-windows-path",
         action="store_true",
-        help="deduplicate PATH and enforce MSVC > VS clang-cl > opam Cygwin precedence in GITHUB_ENV",
+        help="deduplicate PATH and enforce MSVC > VS clang-cl > Strawberry Perl > opam Cygwin precedence in GITHUB_ENV",
     )
     parser.add_argument(
         "--print-posix-path",

@@ -709,9 +709,8 @@ const (
 // at maxCargoEntryLines non-blank lines and maxCargoEntryBytes bytes, the
 // strict reader's limits; past them the manifest is refused (the error).
 func cargoLinkDependencyNames(text string) ([]string, error) {
-	text = strings.TrimPrefix(text, "\ufeff")
+	rest := strings.TrimPrefix(text, "\ufeff")
 	var names []string
-	lines := strings.Split(text, "\n")
 	cleanLine := func(raw string) string {
 		return strings.Trim(stripTomlLineComment(strings.TrimSuffix(raw, "\r")), " \t")
 	}
@@ -728,12 +727,20 @@ func cargoLinkDependencyNames(text string) ([]string, error) {
 		}
 	}
 
-	for index := 0; index < len(lines); index++ {
-		line := cleanLine(lines[index])
+	lineNumber := 0
+	hasMore := true
+	for hasMore {
+		rawLine, after, hasNewline := strings.Cut(rest, "\n")
+		rest, hasMore = after, hasNewline
+		lineNumber++
+		line := cleanLine(rawLine)
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			finishTable()
 			kind, subKey = classifyCargoLinkHeader(line)
 			subPath, subPackage = "", ""
+			continue
+		}
+		if kind == cargoLinkTableIgnored {
 			continue
 		}
 
@@ -748,13 +755,15 @@ func cargoLinkDependencyNames(text string) ([]string, error) {
 				var scanner tomlBracketScanner
 				scanner.feed(value)
 				if scanner.depth > 0 {
-					startLine := index + 1
+					startLine := lineNumber
 					pieces := []string{value}
 					entryLines, entryBytes := 1, len(line)
 					closed := false
-					for !closed && index+1 < len(lines) {
-						index++
-						next := cleanLine(lines[index])
+					for !closed && hasMore {
+						rawLine, after, hasNewline = strings.Cut(rest, "\n")
+						rest, hasMore = after, hasNewline
+						lineNumber++
+						next := cleanLine(rawLine)
 						scanner.feed(" ")
 						scanner.feed(next)
 						pieces = append(pieces, next)

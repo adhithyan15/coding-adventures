@@ -1,0 +1,1 @@
+- Scan Cargo manifests line-by-line with `strings.Cut` in `cargoLinkDependencyNames` and `readCargoTriggerEntries` to avoid allocating a full-file line slice and short-circuit early on oversized continuation entries, and give `TestSecurityRound2LongContinuedEntriesAreRefusedQuickly` a 5s Windows CI budget.

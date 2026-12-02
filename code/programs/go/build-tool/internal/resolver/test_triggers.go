@@ -559,7 +559,11 @@ func readCargoTriggerEntries(manifest string, names map[string]bool, screenLinks
 	var pendingBytes int          // its length so far, capped at maxCargoEntryBytes
 	var pendingLine int           // where it started, for messages
 
-	for number, rawLine := range strings.Split(string(data), "\n") {
+	rest := string(data)
+	hasMore := true
+	for number := 0; hasMore; number++ {
+		rawLine, after, hasNewline := strings.Cut(rest, "\n")
+		rest, hasMore = after, hasNewline
 		lineNumber := number + 1
 		line := strings.TrimSpace(stripTomlComment(rawLine))
 		if line == "" {

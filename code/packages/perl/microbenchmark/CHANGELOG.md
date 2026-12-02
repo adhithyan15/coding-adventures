@@ -16,3 +16,4 @@
 - Accept producer-supplied nonblank workload identifiers during strict report replay; the array CLI retains its own workload ID.
 - Reject benchmark analysis above 10,000 pairs before pair inspection and read CLI replay paths with a bounded 4 MiB plus one byte.
 - Declare the monotonic-time, named revision, output, and replay-file runtime effects in the capability profile.
+- Prefer Strawberry Perl in `BUILD_windows` and prepend Strawberry's native `bin`/`c\bin` directories to `PATH` inside `tools/installed_consumer_smoke.pl` on Windows so `pl2bat.bat` and `gmake` never resolve to Cygwin/MSYS Perl.

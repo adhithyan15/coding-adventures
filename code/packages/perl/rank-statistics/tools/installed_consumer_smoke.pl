@@ -1,9 +1,21 @@
 use strict;
 use warnings;
 use Config;
+use File::Basename qw(dirname);
 use File::Spec;
 use File::Temp qw(tempdir);
 use FindBin;
+
+if ($^O eq 'MSWin32') {
+    my $perl_bin = dirname($^X);
+    my $strawberry_root = File::Spec->rel2abs(File::Spec->catdir($perl_bin, '..', '..'));
+    my @prefix = grep { -d $_ } (
+        File::Spec->catdir($strawberry_root, 'perl', 'site', 'bin'),
+        $perl_bin,
+        File::Spec->catdir($strawberry_root, 'c', 'bin'),
+    );
+    $ENV{PATH} = join(';', @prefix, grep { defined && length } ($ENV{PATH})) if @prefix;
+}
 
 my $package = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 chdir $package or die "cannot enter package directory $package: $!";

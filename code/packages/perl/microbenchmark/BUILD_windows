@@ -1,2 +1,2 @@
-perl -Ilib -I..\rank-statistics\lib -I..\grammar-tools\lib -I..\json-lexer\lib -I..\json-parser\lib t\microbenchmark.t
-perl tools/installed_consumer_smoke.pl
+if exist C:\Strawberry\perl\bin\perl.exe (C:\Strawberry\perl\bin\perl.exe -Ilib -I..\rank-statistics\lib -I..\grammar-tools\lib -I..\json-lexer\lib -I..\json-parser\lib t\microbenchmark.t) else (perl -Ilib -I..\rank-statistics\lib -I..\grammar-tools\lib -I..\json-lexer\lib -I..\json-parser\lib t\microbenchmark.t)
+if exist C:\Strawberry\perl\bin\perl.exe (C:\Strawberry\perl\bin\perl.exe tools/installed_consumer_smoke.pl) else (perl tools/installed_consumer_smoke.pl)

@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $temporary = Join-Path ([System.IO.Path]::GetTempPath()) ("ocaml-consumer-{0}" -f [guid]::NewGuid())
 New-Item -ItemType Directory -Path $temporary | Out-Null
 try {
-  opam install . --yes --with-test --with-dev-setup
+  opam install . --working-dir --no-checksums --yes --with-test --with-dev-setup
   if ($LASTEXITCODE -ne 0) { throw "opam package install exited $LASTEXITCODE" }
   $encoding = [System.Text.UTF8Encoding]::new($false)
   [System.IO.File]::WriteAllText((Join-Path $temporary 'dune-project'), "(lang dune 3.16)`n(name benchmark_consumer_smoke)`n", $encoding)

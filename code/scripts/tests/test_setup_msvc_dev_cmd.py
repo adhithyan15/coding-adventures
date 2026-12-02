@@ -250,7 +250,7 @@ class WindowsPathNormalizationTests(unittest.TestCase):
             msvc.deduplicate_path_like(raw),
         )
 
-    def test_orders_msvc_then_vs_clang_then_opam_cygwin_ahead_of_msys_and_git(self) -> None:
+    def test_orders_msvc_then_vs_clang_then_strawberry_perl_then_opam_cygwin_ahead_of_msys_and_git(self) -> None:
         env = {
             "VCToolsInstallDir": r"C:\VS\VC\Tools\MSVC\14.52.37025\\",
             "llvmX64": r"C:\VS\VC\Tools\Llvm\x64\bin",
@@ -261,12 +261,14 @@ class WindowsPathNormalizationTests(unittest.TestCase):
             "x64",
             is_msvc_dir=lambda d: d == r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
             has_clang_cl=lambda d: d == r"C:\VS\VC\Tools\Llvm\x64\bin",
+            is_perl_dir=lambda d: d == r"C:\Strawberry\perl\bin",
             is_cygwin_dir=lambda d: d == r"C:\.opam\.cygwin\root\bin",
         )
         self.assertEqual(
             [
                 r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
                 r"C:\VS\VC\Tools\Llvm\x64\bin",
+                r"C:\Strawberry\perl\bin",
                 r"C:\.opam\.cygwin\root\bin",
             ],
             priority,
@@ -277,6 +279,7 @@ class WindowsPathNormalizationTests(unittest.TestCase):
                 r"C:\Ruby\msys64\usr\bin",
                 r"C:\.opam\.cygwin\root\bin",
                 r"C:\Program Files\Git\usr\bin",
+                r"C:\Strawberry\perl\bin",
                 r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
                 r"C:\Swift\usr\bin",
                 r"C:\Ruby\msys64\ucrt64\bin\\",
@@ -288,6 +291,7 @@ class WindowsPathNormalizationTests(unittest.TestCase):
                 [
                     r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
                     r"C:\VS\VC\Tools\Llvm\x64\bin",
+                    r"C:\Strawberry\perl\bin",
                     r"C:\.opam\.cygwin\root\bin",
                     r"C:\Ruby\msys64\ucrt64\bin",
                     r"C:\Ruby\msys64\usr\bin",
@@ -297,6 +301,17 @@ class WindowsPathNormalizationTests(unittest.TestCase):
             ),
             normalized,
         )
+
+    def test_skips_strawberry_perl_when_not_installed(self) -> None:
+        priority = msvc.collect_priority_dirs(
+            {"OPAMROOT": r"C:\.opam"},
+            "x64",
+            is_msvc_dir=lambda _: False,
+            has_clang_cl=lambda _: False,
+            is_perl_dir=lambda _: False,
+            is_cygwin_dir=lambda d: d == r"C:\.opam\.cygwin\root\bin",
+        )
+        self.assertEqual([r"C:\.opam\.cygwin\root\bin"], priority)
 
     def test_formats_posix_path_export_with_shell_quoting(self) -> None:
         exported = msvc.format_posix_path_export(
