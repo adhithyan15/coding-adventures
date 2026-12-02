@@ -1,8 +1,6 @@
 """Tests for synchronization primitives — Fence, Semaphore, Event."""
 
-import pytest
-
-from compute_runtime import Fence, Semaphore, Event
+from compute_runtime import Event, Fence, Semaphore
 
 
 class TestFence:

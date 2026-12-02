@@ -226,11 +226,17 @@ defmodule BudgetTreeTest do
   test "a process carrying the handle charges the root even after the inner scope closed" do
     root = Budget.open_child(10)
     inner = Budget.open_child(10)
-    task = Budget.async(fn -> receive do
+
+    task =
+      Budget.async(fn ->
+        receive do
           :go -> Budget.current()
         after
           5_000 -> exit(:no_go)
-        end |> then(&(&1 != nil and Budget.charge(&1, 1))) end)
+        end
+        |> then(&(&1 != nil and Budget.charge(&1, 1)))
+      end)
+
     Budget.close(inner)
     before = Budget.attempts(root)
     send(task.pid, :go)
@@ -353,6 +359,7 @@ defmodule BudgetTreeTest do
           after
             5_000 -> exit(:no_go)
           end
+
           send(me, {:nested, Gen.shrink_nested(g, sevens(50), fn l -> length(l) >= 1 end, 1000)})
           send(me, {:public, Gen.shrink(g, sevens(50), 1000, fn l -> length(l) >= 1 end)})
         end)
@@ -772,10 +779,16 @@ defmodule BudgetTreeTest do
 
     v =
       Hooks.with([default_max_work: 100_000], fn ->
-        Runner.check(1, Gens.constant(List.duplicate(0, 10_000)), opts(1, 1000), fn l ->
-          :counters.add(touched, 1, length(l))
-          length(l) != 10_000
-        end, fn value, f, s -> Gen.shrink_nested(g, value, f, s) end)
+        Runner.check(
+          1,
+          Gens.constant(List.duplicate(0, 10_000)),
+          opts(1, 1000),
+          fn l ->
+            :counters.add(touched, 1, length(l))
+            length(l) != 10_000
+          end,
+          fn value, f, s -> Gen.shrink_nested(g, value, f, s) end
+        )
       end)
 
     assert v.failure_id == FailureIds.counterexample()

@@ -1011,9 +1011,6 @@ jobs:
       # #20124, #20143). This check is not gated: it recomputes the boundary
       # from the tree with the same function the corpus test uses and takes
       # about five seconds. If it fails, run the command in its message.
-      # The same command owns the language source-input registry digest, its
-      # hand pins and byte copies, and verifies (never rewrites) the generated
-      # registry data embeds, naming the generator when one is stale.
       - name: Verify the repository-source-input boundary is in sync
         run: python3 code/scripts/build_tool_conformance.py sync-boundary --check
 
@@ -1111,23 +1108,11 @@ jobs:
           # lesson could be filed twice without git ever seeing a collision.
           python3 code/scripts/lessons.py validate
           python3 -m unittest discover -s code/scripts/tests -p 'test_lessons.py'
-          # PF-003: the portfolio statistics are counted from git and committed;
-          # a hand edit or a script change that forgets to regenerate fails here.
-          python3 -I code/scripts/portfolio_stats.py --check
-          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_stats.py'
-          # PF-015: the root README's evidence table must equal that JSON.
-          python3 -I code/scripts/readme_stats.py --check
-          python3 -m unittest discover -s code/scripts/tests -p 'test_readme_stats.py'
-          # Third-party benchmark item text (HLE etc.) must never be committed;
-          # policy: code/specs/data/BENCHMARK-CONTENT-POLICY.md
-          python3 code/scripts/benchmark_content_guard.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_benchmark_content_guard.py'
-          # PF-008: published portfolio content must not leak home paths, e-mail
-          # addresses, private terms or unpublishable benchmark markers. The site
-          # build will add its output directories; the private wordlist comes from
-          # PORTFOLIO_PRIVATE_WORDLIST and is never committed.
-          python3 -I code/scripts/portfolio_privacy_lint.py code/sites
-          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_privacy_lint.py'
+          # Portfolio checks (benchmark-content guard, privacy lint, ...). Each
+          # is one file in code/scripts/portfolio_checks.d/; add a check there,
+          # never here: a ci.yml edit runs every CI gate (the full macOS matrix).
+          python3 code/scripts/portfolio_checks.py
+          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
@@ -1464,7 +1449,7 @@ jobs:
         shell: bash
         run: |
           python3 code/scripts/generate_phy00_phy01_dart_fixtures.py --check
-          (cd code/packages/dart/trig && dart pub get && dart test test/conformance_fixture_test.dart)
+          (cd code/packages/dart/trig && dart pub get && dart run test/conformance_fixture_test.dart)
           (cd code/packages/dart/wave && dart pub get && dart test test/conformance_fixture_test.dart)
 
   # ── Job 3: D18F six-language message conformance ───────────────
