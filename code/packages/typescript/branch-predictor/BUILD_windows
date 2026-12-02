@@ -1,6 +1,9 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../directed-graph && npm ci --quiet
-cd ../state-machine && npm ci --quiet && cd ../branch-predictor
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../directed-graph --silent
+npm run build --prefix ../directed-graph
+npm ci --prefix ../state-machine --silent
+npm run build --prefix ../state-machine
+npm ci --silent
+npm run build
+npm test

@@ -487,10 +487,13 @@ console.log(prose, nested);
         # and indian-percussion (PAR-W15-D standalone packages).
         # +1: loss-functions added a standalone TypeScript `build` script when
         # migrating off Jest onto @coding-adventures/test-bootstrap.
-        self.assertEqual(summary.total_projects, 539)
-        self.assertEqual(summary.shared_projects, 307)
-        self.assertEqual(summary.inherited_root_dir, 138)
-        self.assertEqual(summary.inherited_out_dir, 141)
+        # +1: document-ast-sanitizer added a shared TypeScript `build` script
+        # and `tsconfig.json` extending `../tsconfig.base.json` when migrating
+        # off Vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.total_projects, 540)
+        self.assertEqual(summary.shared_projects, 308)
+        self.assertEqual(summary.inherited_root_dir, 139)
+        self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
             REPO_ROOT / "code/packages/typescript/riscv-core-adapter/tsconfig.json"
         )
@@ -533,8 +536,10 @@ console.log(prose, nested);
         # +7: PAR-W15-D packages (SYN01-SYN03, IND01-IND04) are isolated
         # standalone emitters.
         # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
-        self.assertEqual(summary.standalone_emit_projects, 198)
-        self.assertEqual(summary.isolated_standalone_projects, 198)
+        # +1: eniac is an isolated standalone emitter (`outDir: dist`) after
+        # migrating off vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.standalone_emit_projects, 199)
+        self.assertEqual(summary.isolated_standalone_projects, 199)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -714,7 +719,8 @@ console.log(prose, nested);
         # +7: PAR-W15-D packages (synth-subtractive, synth-fm-wavetable,
         # synth-physical-granular, indian-music-theory, indian-plucked-drone,
         # indian-wind-bowed-reed, indian-percussion) lock their standalone compilers.
-        self.assertEqual(summary.locked_compilers, 551)
+        # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
+        self.assertEqual(summary.locked_compilers, 552)
 
 
 if __name__ == "__main__":
