@@ -59,6 +59,19 @@ Combinational continuous assignments only. The 4-bit adder smoke test passes end
 - Clocks and posedge/negedge sensitivity
 - Delta cycles past delta=0 (currently bottoming out at 0 because no NBAs)
 
+## HNL flip-flop executor
+
+`HnlSimulator` runs a flat HNL netlist (`gate-netlist-format`) including
+`DFF`, `DFF_R`, `DFF_S`, `DFF_RS`: rising-edge sampling, async level-sensitive
+reset/set, race-free sample-then-update, combinational-loop detection.
+
+```python
+sim = HnlSimulator(netlist)      # e.g. 4 DFF_R + half-adder incrementer
+sim.tick()                       # clk low -> rise -> low
+sim.set_input("rst", 1)          # async reset, no clock needed
+print(sim.read("q"))
+```
+
 ## Testing
 
 ```bash

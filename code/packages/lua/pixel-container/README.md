@@ -89,10 +89,10 @@ codec.decode(string)    -- returns container or error(msg)
 ## Running Tests
 
 ```bash
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_pixel_container.lua
 ```
 
-Requires [busted](https://olivinelabs.com/busted/) and Lua 5.4+.
+Requires Lua 5.4+ and the workspace `lua/test_bootstrap` package.
 
 ## Dependencies
 

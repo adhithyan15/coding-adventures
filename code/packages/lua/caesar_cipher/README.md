@@ -247,11 +247,11 @@ The Caesar cipher is not secure by any modern standard. With only 25 possible ke
 
 ### Running Tests
 
-Tests use the [Busted](https://lunarmodules.github.io/busted/) testing framework:
+Tests run directly under Lua 5.4 using `coding_adventures.test_bootstrap` (TAP v14):
 
 ```bash
 cd tests
-busted . --verbose --pattern=test_
+LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_caesar_cipher.lua
 ```
 
 ### Project Structure
