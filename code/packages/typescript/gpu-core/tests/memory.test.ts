@@ -2,7 +2,7 @@
  * Tests for LocalMemory.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP32, FP16, BF16, floatToBits, bitsToFloat } from "@coding-adventures/fp-arithmetic";
 import { LocalMemory } from "../src/memory.js";
 

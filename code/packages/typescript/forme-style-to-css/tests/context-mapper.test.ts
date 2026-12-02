@@ -2,7 +2,7 @@
  * context-mapper.test.ts — context name → CSS @media body.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { contextToMedia } from "../src/index.js";
 
 describe("contextToMedia", () => {
