@@ -192,9 +192,6 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "python",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/python/arithmetic",
-                  "code/packages/python/arm-simulator",
-                  "code/packages/python/arm1-simulator",
                   "code/packages/python/assembler",
                   "code/packages/python/bytecode-compiler",
                   "code/packages/python/ca-capability-analyzer",
