@@ -92,7 +92,5 @@ state = sim.execute(prog, max_steps=100_000)
 ## Running tests
 
 ```bash
-uv venv
-uv pip install -e ../simulator-protocol -e ".[dev]"
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src:../simulator-protocol/src:tests" python3 tests/run_tests.py
 ```

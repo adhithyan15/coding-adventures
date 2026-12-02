@@ -12,7 +12,7 @@
  * pre-existing finite Gosper / Faulhaber routes.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   COS,
@@ -38,7 +38,7 @@ import {
   bernoulliRational,
   evaluateSum,
   tryClosedFormSeries,
-} from "../src/index";
+} from "../src/index.js";
 
 const k = sym("k");
 const x = sym("x");
