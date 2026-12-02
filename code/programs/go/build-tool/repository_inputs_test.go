@@ -654,6 +654,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
 		{Name: "java/test-bootstrap", Language: "java"},
+		{Name: "perl/test-bootstrap", Language: "perl"},
 		{Name: "ruby/test_bootstrap", Language: "ruby"},
 		{Name: "python/test-bootstrap", Language: "python"},
 		{Name: "lua/test_bootstrap", Language: "lua"},
@@ -668,7 +669,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
@@ -702,7 +703,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if wantKotlin := map[string]bool{"kotlin/test-bootstrap": true}; !reflect.DeepEqual(gotKotlin, wantKotlin) {
 		t.Fatalf("kotlin filter: got %v, want %v", gotKotlin, wantKotlin)
 	}
-	if _, err := repositoryInputConsumersForChange(corpus, packages[11:], "all"); err == nil {
+	if _, err := repositoryInputConsumersForChange(corpus, packages[12:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
 	}
 	if _, err := repositoryInputConsumersForChange(corpus, packages[:1], "all"); err == nil {
