@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbolic-ir -e ../cas-pattern-matching -e ../cas-simplify -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --tb=short
+# build-tool: deps=python/symbolic-ir,python/cas-pattern-matching,python/cas-simplify
+PYTHONPATH="src:../test-bootstrap/src:../symbolic-ir/src:../cas-pattern-matching/src:../cas-simplify/src" python3 tests/run_tests.py

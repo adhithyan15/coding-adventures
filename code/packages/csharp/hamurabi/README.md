@@ -42,8 +42,8 @@ if (result.IsOk)
 
 ## Testing & Verification
 
-Run the test suite with coverage:
+Run the test suite (emits TAP v14 via `CodingAdventures.TestBootstrap.L0`):
 
 ```bash
-dotnet test tests/CodingAdventures.Hamurabi.Tests/CodingAdventures.Hamurabi.Tests.csproj --disable-build-servers /p:CollectCoverage=true /p:Threshold=80 /p:ThresholdType=line
+dotnet run --project tests/CodingAdventures.Hamurabi.Tests/CodingAdventures.Hamurabi.Tests.csproj --disable-build-servers
 ```

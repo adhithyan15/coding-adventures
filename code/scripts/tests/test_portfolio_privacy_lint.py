@@ -58,6 +58,19 @@ class PatternTests(unittest.TestCase):
             with self.subTest(e):
                 self.assertEqual(rules(self.scan(e)), ["PV-02"])
 
+    def test_version_specs_are_not_emails(self):
+        # name@version is how npm, Go modules and lock files pin packages; the
+        # domain part has no alphabetic top-level label, so it is not an address.
+        for spec in (f"left-pad{AT}1.2.3", f"pkg{AT}v2.0.1", f"@scope/pkg{AT}10.4.0",
+                     f"lib{AT}1.2.3-beta.4", f"n{AT}1.2.3"):
+            with self.subTest(spec):
+                self.assertEqual(self.scan(f"install {spec} now"), [])
+
+    def test_email_with_numeric_labels_still_flagged(self):
+        for e in (f"ops{AT}10.mail.io", f"a{AT}b.example", f"x{AT}host-1.co"):
+            with self.subTest(e):
+                self.assertEqual(rules(self.scan(e)), ["PV-02"])
+
     def test_deny_list_each_term(self):
         terms = ["Humanity's Last Exam", "Humanity\u2019s Last Exam", "HLE", "MedQA", "SimpleQA",
                  "TruthfulQA", "medqa", "simpleqa", "truthfulqa", "hle", "HUMANITY'S LAST EXAM"]

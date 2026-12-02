@@ -1,146 +1,204 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 using Parser = CodingAdventures.FontParser.FontParser;
 
 namespace CodingAdventures.FontParser.Tests;
 
-public sealed class FontParserTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="Parser"/>.
+/// Exercises OpenType/TrueType table parsing, glyph lookup, metrics, kerning,
+/// and error handling without external test framework dependencies.
+/// </summary>
+public static class FontParserTests
 {
     private static byte[] InterBytes() =>
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Inter-Regular.ttf"));
 
-    [Fact]
-    public void LoadRejectsNullAndShortBuffers()
+    public static int Main(string[] args)
     {
-        Assert.Throws<ArgumentNullException>(() => Parser.Load(null!));
-        var error = Assert.Throws<FontParseException>(() => Parser.Load([]));
-        Assert.Equal(FontErrorKind.BufferTooShort, error.Kind);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void LoadRejectsInvalidMagicAndMissingTables()
+    public static Suite BuildSuite()
     {
-        var invalid = new byte[12];
-        invalid[0] = 0xDE;
-        var magicError = Assert.Throws<FontParseException>(() => Parser.Load(invalid));
-        Assert.Equal(FontErrorKind.InvalidMagic, magicError.Kind);
+        Suite suite = new();
 
-        var emptyDirectory = new byte[12];
-        WriteU32(emptyDirectory, 0, 0x00010000);
-        var tableError = Assert.Throws<FontParseException>(() => Parser.Load(emptyDirectory));
-        Assert.Equal(FontErrorKind.TableNotFound, tableError.Kind);
+        suite.Add("font-parser/load-rejects-null-and-short-buffers", _ =>
+        {
+            Expect(() => Parser.Load(null!)).ToThrow<ArgumentNullException>();
+            var error = ExpectThrows<FontParseException>(() => Parser.Load([]));
+            Expect(error.Kind).ToBe(FontErrorKind.BufferTooShort);
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/load-rejects-invalid-magic-and-missing-tables", _ =>
+        {
+            var invalid = new byte[12];
+            invalid[0] = 0xDE;
+            var magicError = ExpectThrows<FontParseException>(() => Parser.Load(invalid));
+            Expect(magicError.Kind).ToBe(FontErrorKind.InvalidMagic);
+
+            var emptyDirectory = new byte[12];
+            WriteU32(emptyDirectory, 0, 0x00010000);
+            var tableError = ExpectThrows<FontParseException>(() => Parser.Load(emptyDirectory));
+            Expect(tableError.Kind).ToBe(FontErrorKind.TableNotFound);
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/load-rejects-truncated-directories-and-bad-head-magic", _ =>
+        {
+            var truncated = new byte[12];
+            WriteU32(truncated, 0, 0x00010000);
+            WriteU16(truncated, 4, 1);
+            Expect(ExpectThrows<FontParseException>(() => Parser.Load(truncated)).Kind)
+                .ToBe(FontErrorKind.BufferTooShort);
+
+            var badHead = BuildSyntheticFont();
+            var head = FindTable(badHead, "head");
+            WriteU32(badHead, head + 12, 0);
+            Expect(ExpectThrows<FontParseException>(() => Parser.Load(badHead)).Kind)
+                .ToBe(FontErrorKind.InvalidHeadMagic);
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/load-owns-an-immutable-copy", _ =>
+        {
+            var bytes = BuildSyntheticFont();
+            var font = Parser.Load(bytes);
+            bytes[0] = 0xFF;
+            Expect(Parser.GetFontMetrics(font).UnitsPerEm).ToBe((ushort)1000);
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/inter-exposes-global-metrics-and-names", _ =>
+        {
+            var metrics = Parser.GetFontMetrics(Parser.Load(InterBytes()));
+            Expect(metrics.UnitsPerEm).ToBe((ushort)2048);
+            Expect(metrics.FamilyName).ToBe("Inter");
+            Expect(metrics.SubfamilyName).ToBe("Regular");
+            Expect(metrics.Ascender).ToBeGreaterThan((short)0);
+            Expect(metrics.Descender).ToBeLessThanOrEqual((short)0);
+            Expect(metrics.NumGlyphs).ToBeGreaterThan((ushort)100);
+            Expect(metrics.XHeight).ToNotBeNull();
+            Expect(metrics.XHeight!.Value).ToBeGreaterThan((short)0);
+            Expect(metrics.CapHeight).ToNotBeNull();
+            Expect(metrics.CapHeight!.Value).ToBeGreaterThan((short)0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/synthetic-font-uses-hhea-fallback-and-unknown-names", _ =>
+        {
+            var metrics = Parser.GetFontMetrics(Parser.Load(BuildSyntheticFont()));
+            Expect(metrics.UnitsPerEm).ToBe((ushort)1000);
+            Expect(metrics.Ascender).ToBe((short)800);
+            Expect(metrics.Descender).ToBe((short)-200);
+            Expect(metrics.LineGap).ToBe((short)10);
+            Expect(metrics.XHeight).ToBeNull();
+            Expect(metrics.CapHeight).ToBeNull();
+            Expect(metrics.FamilyName).ToBe("(unknown)");
+            Expect(metrics.SubfamilyName).ToBe("(unknown)");
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/glyph-lookup-handles-mapped-unmapped-and-out-of-bmp-values", _ =>
+        {
+            var font = Parser.Load(InterBytes());
+            var a = Parser.GetGlyphId(font, 'A');
+            var v = Parser.GetGlyphId(font, 'V');
+            Expect(a).ToNotBeNull();
+            Expect(v).ToNotBeNull();
+            Expect(a).Not.ToBe(v);
+            Expect(Parser.GetGlyphId(font, ' ')).ToNotBeNull();
+            Expect(Parser.GetGlyphId(font, -1)).ToBeNull();
+            Expect(Parser.GetGlyphId(font, 0x10000)).ToBeNull();
+            Expect(Parser.GetGlyphId(Parser.Load(BuildSyntheticFont()), 0xFFFF)).ToBeNull();
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/glyph-lookup-ignores-unsupported-cmap-formats", _ =>
+        {
+            var bytes = BuildSyntheticFont();
+            var cmap = FindTable(bytes, "cmap");
+            WriteU16(bytes, cmap + 12, 12);
+            Expect(Parser.GetGlyphId(Parser.Load(bytes), 'A')).ToBeNull();
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/glyph-metrics-support-full-and-shared-advance-records", _ =>
+        {
+            var font = Parser.Load(BuildSyntheticFont());
+            Expect(Parser.GetGlyphMetrics(font, 0)).ToBe(new GlyphMetrics(600, 10));
+            Expect(Parser.GetGlyphMetrics(font, 1)).ToBe(new GlyphMetrics(700, 20));
+            Expect(Parser.GetGlyphMetrics(font, 3)).ToBe(new GlyphMetrics(700, 40));
+            Expect(Parser.GetGlyphMetrics(font, -1)).ToBeNull();
+            Expect(Parser.GetGlyphMetrics(font, 5)).ToBeNull();
+
+            var inter = Parser.Load(InterBytes());
+            var glyph = Parser.GetGlyphId(inter, 'A');
+            var glyphMetrics = Parser.GetGlyphMetrics(inter, glyph!.Value);
+            Expect(glyphMetrics).ToNotBeNull();
+            Expect(glyphMetrics!.AdvanceWidth).ToBeGreaterThan((ushort)0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/kerning-reads-sorted-format-zero-pairs", _ =>
+        {
+            var font = Parser.Load(BuildSyntheticFont([(1, 2, -140), (3, 4, 80)]));
+            Expect(Parser.GetKerning(font, 1, 2)).ToBe((short)-140);
+            Expect(Parser.GetKerning(font, 3, 4)).ToBe((short)80);
+            Expect(Parser.GetKerning(font, 1, 4)).ToBe((short)0);
+            Expect(Parser.GetKerning(font, 2, 1)).ToBe((short)0);
+            Expect(Parser.GetKerning(font, -1, 2)).ToBe((short)0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("font-parser/kerning-defaults-to-zero-when-table-is-absent", _ =>
+        {
+            var font = Parser.Load(InterBytes());
+            var a = Parser.GetGlyphId(font, 'A')!.Value;
+            var v = Parser.GetGlyphId(font, 'V')!.Value;
+            Expect(Parser.GetKerning(font, a, v)).ToBe((short)0);
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 
-    [Fact]
-    public void LoadRejectsTruncatedDirectoriesAndBadHeadMagic()
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
     {
-        var truncated = new byte[12];
-        WriteU32(truncated, 0, 0x00010000);
-        WriteU16(truncated, 4, 1);
-        Assert.Equal(
-            FontErrorKind.BufferTooShort,
-            Assert.Throws<FontParseException>(() => Parser.Load(truncated)).Kind);
+        try
+        {
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                ex.GetType(),
+                typeof(TException),
+                L0FailureIds.WrongError);
+        }
 
-        var badHead = BuildSyntheticFont();
-        var head = FindTable(badHead, "head");
-        WriteU32(badHead, head + 12, 0);
-        Assert.Equal(
-            FontErrorKind.InvalidHeadMagic,
-            Assert.Throws<FontParseException>(() => Parser.Load(badHead)).Kind);
-    }
-
-    [Fact]
-    public void LoadOwnsAnImmutableCopy()
-    {
-        var bytes = BuildSyntheticFont();
-        var font = Parser.Load(bytes);
-        bytes[0] = 0xFF;
-        Assert.Equal((ushort)1000, Parser.GetFontMetrics(font).UnitsPerEm);
-    }
-
-    [Fact]
-    public void InterExposesGlobalMetricsAndNames()
-    {
-        var metrics = Parser.GetFontMetrics(Parser.Load(InterBytes()));
-        Assert.Equal((ushort)2048, metrics.UnitsPerEm);
-        Assert.Equal("Inter", metrics.FamilyName);
-        Assert.Equal("Regular", metrics.SubfamilyName);
-        Assert.True(metrics.Ascender > 0);
-        Assert.True(metrics.Descender <= 0);
-        Assert.True(metrics.NumGlyphs > 100);
-        Assert.True(metrics.XHeight > 0);
-        Assert.True(metrics.CapHeight > 0);
-    }
-
-    [Fact]
-    public void SyntheticFontUsesHheaFallbackAndUnknownNames()
-    {
-        var metrics = Parser.GetFontMetrics(Parser.Load(BuildSyntheticFont()));
-        Assert.Equal((ushort)1000, metrics.UnitsPerEm);
-        Assert.Equal((short)800, metrics.Ascender);
-        Assert.Equal((short)-200, metrics.Descender);
-        Assert.Equal((short)10, metrics.LineGap);
-        Assert.Null(metrics.XHeight);
-        Assert.Null(metrics.CapHeight);
-        Assert.Equal("(unknown)", metrics.FamilyName);
-        Assert.Equal("(unknown)", metrics.SubfamilyName);
-    }
-
-    [Fact]
-    public void GlyphLookupHandlesMappedUnmappedAndOutOfBmpValues()
-    {
-        var font = Parser.Load(InterBytes());
-        var a = Parser.GetGlyphId(font, 'A');
-        var v = Parser.GetGlyphId(font, 'V');
-        Assert.NotNull(a);
-        Assert.NotNull(v);
-        Assert.NotEqual(a, v);
-        Assert.NotNull(Parser.GetGlyphId(font, ' '));
-        Assert.Null(Parser.GetGlyphId(font, -1));
-        Assert.Null(Parser.GetGlyphId(font, 0x10000));
-        Assert.Null(Parser.GetGlyphId(Parser.Load(BuildSyntheticFont()), 0xFFFF));
-    }
-
-    [Fact]
-    public void GlyphLookupIgnoresUnsupportedCmapFormats()
-    {
-        var bytes = BuildSyntheticFont();
-        var cmap = FindTable(bytes, "cmap");
-        WriteU16(bytes, cmap + 12, 12);
-        Assert.Null(Parser.GetGlyphId(Parser.Load(bytes), 'A'));
-    }
-
-    [Fact]
-    public void GlyphMetricsSupportFullAndSharedAdvanceRecords()
-    {
-        var font = Parser.Load(BuildSyntheticFont());
-        Assert.Equal(new GlyphMetrics(600, 10), Parser.GetGlyphMetrics(font, 0));
-        Assert.Equal(new GlyphMetrics(700, 20), Parser.GetGlyphMetrics(font, 1));
-        Assert.Equal(new GlyphMetrics(700, 40), Parser.GetGlyphMetrics(font, 3));
-        Assert.Null(Parser.GetGlyphMetrics(font, -1));
-        Assert.Null(Parser.GetGlyphMetrics(font, 5));
-
-        var inter = Parser.Load(InterBytes());
-        var glyph = Parser.GetGlyphId(inter, 'A');
-        Assert.True(Parser.GetGlyphMetrics(inter, glyph!.Value)!.AdvanceWidth > 0);
-    }
-
-    [Fact]
-    public void KerningReadsSortedFormatZeroPairs()
-    {
-        var font = Parser.Load(BuildSyntheticFont([(1, 2, -140), (3, 4, 80)]));
-        Assert.Equal((short)-140, Parser.GetKerning(font, 1, 2));
-        Assert.Equal((short)80, Parser.GetKerning(font, 3, 4));
-        Assert.Equal((short)0, Parser.GetKerning(font, 1, 4));
-        Assert.Equal((short)0, Parser.GetKerning(font, 2, 1));
-        Assert.Equal((short)0, Parser.GetKerning(font, -1, 2));
-    }
-
-    [Fact]
-    public void KerningDefaultsToZeroWhenTableIsAbsent()
-    {
-        var font = Parser.Load(InterBytes());
-        var a = Parser.GetGlyphId(font, 'A')!.Value;
-        var v = Parser.GetGlyphId(font, 'V')!.Value;
-        Assert.Equal((short)0, Parser.GetKerning(font, a, v));
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            null,
+            typeof(TException),
+            L0FailureIds.NoError);
     }
 
     private static byte[] BuildSyntheticFont((ushort Left, ushort Right, short Value)[]? pairs = null)

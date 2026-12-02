@@ -1,41 +1,70 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 using CsprngAlgorithm = CodingAdventures.Csprng.Csprng;
 
 namespace CodingAdventures.Csprng.Tests;
 
-public sealed class CsprngTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="CsprngAlgorithm"/>.
+/// Exercises OS entropy generation and argument validation without external test framework dependencies.
+/// </summary>
+public static class CsprngTests
 {
-    [Fact]
-    public void RandomBytesReturnsRequestedLengthAndEntropy()
+    public static int Main(string[] args)
     {
-        var bytes = CsprngAlgorithm.RandomBytes(32);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
 
-        Assert.Equal(32, bytes.Length);
-        Assert.Contains(bytes, value => value != 0);
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void FillRandomMutatesBuffer()
+    public static Suite BuildSuite()
     {
-        var buffer = new byte[32];
+        Suite suite = new();
 
-        CsprngAlgorithm.FillRandom(buffer);
+        suite.Add("csprng/random-bytes-returns-requested-length-and-entropy", _ =>
+        {
+            var bytes = CsprngAlgorithm.RandomBytes(32);
 
-        Assert.Contains(buffer, value => value != 0);
-    }
+            Expect(bytes.Length).ToBe(32);
+            Expect(bytes.Any(value => value != 0)).ToBeTrue();
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void RandomIntegersReturnValues()
-    {
-        _ = CsprngAlgorithm.RandomUInt32();
-        _ = CsprngAlgorithm.RandomUInt64();
-    }
+        suite.Add("csprng/fill-random-mutates-buffer", _ =>
+        {
+            var buffer = new byte[32];
 
-    [Fact]
-    public void ValidationRejectsInvalidRequests()
-    {
-        Assert.Throws<ArgumentNullException>(() => CsprngAlgorithm.FillRandom(null!));
-        Assert.Throws<ArgumentException>(() => CsprngAlgorithm.FillRandom([]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => CsprngAlgorithm.RandomBytes(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => CsprngAlgorithm.RandomBytes(-1));
+            CsprngAlgorithm.FillRandom(buffer);
+
+            Expect(buffer.Any(value => value != 0)).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("csprng/random-integers-return-values", ctx =>
+        {
+            _ = ctx;
+            _ = CsprngAlgorithm.RandomUInt32();
+            _ = CsprngAlgorithm.RandomUInt64();
+            return Verdict.Pass;
+        });
+
+        suite.Add("csprng/validation-rejects-invalid-requests", _ =>
+        {
+            Expect(() => CsprngAlgorithm.FillRandom(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => CsprngAlgorithm.FillRandom([])).ToThrow<ArgumentException>();
+            Expect(() => CsprngAlgorithm.RandomBytes(0)).ToThrow<ArgumentOutOfRangeException>();
+            Expect(() => CsprngAlgorithm.RandomBytes(-1)).ToThrow<ArgumentOutOfRangeException>();
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 }

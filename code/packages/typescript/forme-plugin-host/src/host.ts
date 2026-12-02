@@ -563,7 +563,9 @@ class PluginSession {
       onFatal: error => this.fatal(error),
     });
     this.peer.start();
-    void this.readStderr(launched);
+    // readStderr handles its own errors; this last-resort catch only makes the
+    // detached promise impossible to reject, even if fatal() ever throws.
+    void this.readStderr(launched).catch(() => undefined);
     void launched.exited.then(exit => {
       if (this.disposing || this.disposed) return;
       const error = new PluginHostError("PLUGIN_CRASHED", "plugin process exited unexpectedly", {
@@ -829,15 +831,40 @@ class PluginSession {
 
   private async readStderr(process: LaunchedPluginProcess): Promise<void> {
     let bytes = 0;
-    for await (const chunk of process.stderr) {
-      if (bytes >= 64 * 1024) break;
-      const text = Buffer.from(chunk).toString("utf8").slice(0, 16_384);
-      bytes += Buffer.byteLength(text);
-      this.options.logger.warn(text, {
-        source: "plugin-stderr",
-        plugin: this.plugin.manifest.plugin.name,
-        instance: this.instanceId,
-      });
+    // Why this try/catch exists (the "premature close" race):
+    //
+    // `for await (const chunk of readable)` does not end quietly when the
+    // stream is *destroyed* before it reached its natural end: Node rejects
+    // the iterator with ERR_STREAM_PREMATURE_CLOSE.  Our own teardown does
+    // exactly that.  When a consumer abandons a stream early, run() calls
+    // dispose(), and disposeInternal() destroys stdin/stdout/stderr.  If the
+    // plugin has not yet closed its stderr pipe by then (always possible on
+    // a slow or non-POSIX host: Windows pipes close later than POSIX ones),
+    // this loop is still suspended in the iterator and receives the
+    // rejection.  Because readStderr() is launched with `void`, nothing
+    // awaited it, so the rejection surfaced as an unhandled rejection that
+    // can crash a real host process, not just a test runner.
+    //
+    // The close is expected only once we are disposing/disposed, so that is
+    // the only place the error is swallowed.  Any other stderr failure is
+    // routed into the fail-closed fatal() path rather than ignored.
+    try {
+      for await (const chunk of process.stderr) {
+        if (bytes >= 64 * 1024) break;
+        const text = Buffer.from(chunk).toString("utf8").slice(0, 16_384);
+        bytes += Buffer.byteLength(text);
+        this.options.logger.warn(text, {
+          source: "plugin-stderr",
+          plugin: this.plugin.manifest.plugin.name,
+          instance: this.instanceId,
+        });
+      }
+    } catch (error) {
+      const expectedTeardown = (this.disposing || this.disposed)
+        && (error as NodeJS.ErrnoException | undefined)?.code === "ERR_STREAM_PREMATURE_CLOSE";
+      if (!expectedTeardown) {
+        this.fatal(error instanceof Error ? error : new Error(String(error)));
+      }
     }
   }
 

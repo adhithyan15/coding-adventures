@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parseNib } from "@coding-adventures/nib-parser";
 import { VERSION, formatNib, formatNibAst, printNibDoc, printNibSourceToDoc } from "../src/index.js";
 

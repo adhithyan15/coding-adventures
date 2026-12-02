@@ -294,6 +294,16 @@ The faults `ignore-limit`, `off-by-one-limit`, `limit-after-alloc` and
 wasteful and a capped subject is the pilot (`wxh_evidence`, `wxh_vulnerable`,
 `wxh_wasteful`, `wxh_caps*`); no `lz*` API is touched.
 
+WX-H generated runners opt into healthy-worker retirement before the terminal
+TAP result and manifest. On Windows the idle worker uses a stop latch and
+50 ms receive waits; the supervisor verifies actual OS-thread termination and
+joins within a separate five-second cleanup cap. A cleanup failure withholds
+the final TAP point and manifest. Calls already abandoned for timeout or an
+allocation-cap trip are never joined. This is a Windows-only shutdown guarantee;
+the other platforms retain their existing exit behavior. Existing adopter
+harnesses need regeneration after the final Warrant source freeze to receive
+the updated runner.
+
 ## Warrant v1: pinned external tables (VER04j WX-E)
 
 ```text
