@@ -10,7 +10,7 @@
  *   - Out-of-bounds policies: zero, replicate, reflect, wrap
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   createPixelContainer,
   pixelAt,

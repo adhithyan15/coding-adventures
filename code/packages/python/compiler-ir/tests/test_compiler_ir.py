@@ -15,7 +15,12 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from compiler_ir import (
     NAME_TO_OP,
@@ -185,7 +190,7 @@ class TestIrRegister:
     def test_frozen(self) -> None:
         """IrRegister is immutable (frozen dataclass)."""
         r = IrRegister(0)
-        with pytest.raises(Exception):
+        with _raises(Exception):
             r.index = 1  # type: ignore[misc]
 
     def test_hash(self) -> None:
@@ -215,7 +220,7 @@ class TestIrImmediate:
 
     def test_frozen(self) -> None:
         imm = IrImmediate(5)
-        with pytest.raises(Exception):
+        with _raises(Exception):
             imm.value = 6  # type: ignore[misc]
 
 
@@ -233,7 +238,7 @@ class TestIrLabel:
 
     def test_frozen(self) -> None:
         lbl = IrLabel("x")
-        with pytest.raises(Exception):
+        with _raises(Exception):
             lbl.name = "y"  # type: ignore[misc]
 
 
@@ -252,7 +257,7 @@ class TestIrFloatImmediate:
 
     def test_frozen(self) -> None:
         imm = IrFloatImmediate(2.5)
-        with pytest.raises(Exception):
+        with _raises(Exception):
             imm.value = 6.0  # type: ignore[misc]
 
 
@@ -614,27 +619,27 @@ class TestParseIr:
 
     def test_unknown_opcode_raises(self) -> None:
         text = ".version 1\n.entry _start\n  FROBNITZ v0  ; #0\n"
-        with pytest.raises(IrParseError, match="unknown opcode"):
+        with _raises(IrParseError, match="unknown opcode"):
             parse_ir(text)
 
     def test_invalid_version_raises(self) -> None:
-        with pytest.raises(IrParseError):
+        with _raises(IrParseError):
             parse_ir(".version notanumber\n.entry _start\n")
 
     def test_invalid_data_size_raises(self) -> None:
-        with pytest.raises(IrParseError):
+        with _raises(IrParseError):
             parse_ir(".version 1\n.data tape notanumber 0\n.entry _start\n")
 
     def test_invalid_data_init_raises(self) -> None:
-        with pytest.raises(IrParseError):
+        with _raises(IrParseError):
             parse_ir(".version 1\n.data tape 1024 notanumber\n.entry _start\n")
 
     def test_too_many_data_fields_raises(self) -> None:
-        with pytest.raises(IrParseError):
+        with _raises(IrParseError):
             parse_ir(".version 1\n.data tape 1024 0 extra\n.entry _start\n")
 
     def test_too_few_data_fields_raises(self) -> None:
-        with pytest.raises(IrParseError):
+        with _raises(IrParseError):
             parse_ir(".version 1\n.data tape 1024\n.entry _start\n")
 
     def test_multiple_instructions_parsed(self) -> None:
@@ -1124,3 +1129,52 @@ class TestAllOpcodesPrintParse:
         text = print_ir(prog)
         parsed = parse_ir(text)
         assert len(parsed.instructions) == len(prog.instructions)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all compiler_ir tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
