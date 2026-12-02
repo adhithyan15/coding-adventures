@@ -5,13 +5,12 @@ Covers: name, validate (valid + invalid IR), generate, protocol check, round-tri
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from codegen_core import CodeGenerator
 from compiler_ir import IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
+
 from ir_to_cil_bytecode import CILCodeGenerator, CILProgramArtifact
 from ir_to_cil_bytecode.backend import CILBackendError
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -109,7 +108,7 @@ class TestCILCodeGenerator:
 
     def test_generate_bad_ir_raises(self) -> None:
         gen = CILCodeGenerator()
-        with pytest.raises(CILBackendError):
+        with raises(CILBackendError):
             gen.generate(_bad_syscall_ir())
 
     def test_round_trip_validate_then_generate(self) -> None:

@@ -1,6 +1,9 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-npm ci --prefix ../transistors --quiet
-npm ci --prefix ../logic-gates --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../transistors --silent
+npm run build --prefix ../transistors
+npm ci --prefix ../logic-gates --silent
+npm run build --prefix ../logic-gates
+npm ci --silent
+npm run build
+npm test
