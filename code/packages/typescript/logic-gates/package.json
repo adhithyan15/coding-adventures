@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/logic-gates",
   "version": "0.3.1",
-  "description": "Fundamental logic gate implementations (AND, OR, NOT, XOR, NAND, NOR) — Layer 1 of the computing stack",
+  "description": "Fundamental logic gate implementations (AND, OR, NOT, XOR, NAND, NOR) \u2014 Layer 1 of the computing stack",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "keywords": [
     "logic-gates",
@@ -21,8 +21,7 @@
     "@coding-adventures/transistors": "file:../transistors"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

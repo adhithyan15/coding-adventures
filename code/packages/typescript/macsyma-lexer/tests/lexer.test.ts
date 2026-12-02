@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { tokenizeMacsyma } from "../src/index.js";
 
 function typesOf(source: string): string[] {

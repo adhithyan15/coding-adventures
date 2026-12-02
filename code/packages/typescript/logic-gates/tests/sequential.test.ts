@@ -6,7 +6,7 @@
  * (like registers) depend on lower-level ones (like flip-flops).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   srLatch,
   dLatch,
@@ -214,10 +214,10 @@ describe("D Flip-Flop", () => {
 
   it("internal state has expected keys", () => {
     const [, , state] = dFlipFlop(1, 0);
-    expect(state).toHaveProperty("masterQ");
-    expect(state).toHaveProperty("masterQBar");
-    expect(state).toHaveProperty("slaveQ");
-    expect(state).toHaveProperty("slaveQBar");
+    expect("masterQ" in state).toBe(true);
+    expect("masterQBar" in state).toBe(true);
+    expect("slaveQ" in state).toBe(true);
+    expect("slaveQBar" in state).toBe(true);
   });
 
   it("non-number input throws TypeError", () => {
@@ -540,7 +540,7 @@ describe("Counter", () => {
 
   it("state has value and ffState keys", () => {
     const [, state] = counter(0, 0, undefined, 4);
-    expect(state).toHaveProperty("value");
-    expect(state).toHaveProperty("ffState");
+    expect("value" in state).toBe(true);
+    expect("ffState" in state).toBe(true);
   });
 });

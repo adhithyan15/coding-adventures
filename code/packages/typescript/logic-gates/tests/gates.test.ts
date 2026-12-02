@@ -2,7 +2,7 @@
  * Tests for logic gates — exhaustive truth table verification.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   NOT,
   AND,
@@ -155,39 +155,51 @@ describe("NAND-derived gates", () => {
   ];
 
   describe("nandNot matches NOT", () => {
-    it.each([0, 1] as Bit[])("nandNot(%i) === NOT(%i)", (a) => {
-      expect(nandNot(a)).toBe(NOT(a));
-    });
+    for (const a of [0, 1] as Bit[]) {
+      it(`nandNot(${a}) === NOT(${a})`, () => {
+        expect(nandNot(a)).toBe(NOT(a));
+      });
+    }
   });
 
   describe("nandAnd matches AND", () => {
-    it.each(inputs)("nandAnd(%i, %i) === AND(%i, %i)", (a, b) => {
-      expect(nandAnd(a, b)).toBe(AND(a, b));
-    });
+    for (const [a, b] of inputs) {
+      it(`nandAnd(${a}, ${b}) === AND(${a}, ${b})`, () => {
+        expect(nandAnd(a, b)).toBe(AND(a, b));
+      });
+    }
   });
 
   describe("nandOr matches OR", () => {
-    it.each(inputs)("nandOr(%i, %i) === OR(%i, %i)", (a, b) => {
-      expect(nandOr(a, b)).toBe(OR(a, b));
-    });
+    for (const [a, b] of inputs) {
+      it(`nandOr(${a}, ${b}) === OR(${a}, ${b})`, () => {
+        expect(nandOr(a, b)).toBe(OR(a, b));
+      });
+    }
   });
 
   describe("nandXor matches XOR", () => {
-    it.each(inputs)("nandXor(%i, %i) === XOR(%i, %i)", (a, b) => {
-      expect(nandXor(a, b)).toBe(XOR(a, b));
-    });
+    for (const [a, b] of inputs) {
+      it(`nandXor(${a}, ${b}) === XOR(${a}, ${b})`, () => {
+        expect(nandXor(a, b)).toBe(XOR(a, b));
+      });
+    }
   });
 
   describe("nandNor matches NOR", () => {
-    it.each(inputs)("nandNor(%i, %i) === NOR(%i, %i)", (a, b) => {
-      expect(nandNor(a, b)).toBe(NOR(a, b));
-    });
+    for (const [a, b] of inputs) {
+      it(`nandNor(${a}, ${b}) === NOR(${a}, ${b})`, () => {
+        expect(nandNor(a, b)).toBe(NOR(a, b));
+      });
+    }
   });
 
   describe("nandXnor matches XNOR", () => {
-    it.each(inputs)("nandXnor(%i, %i) === XNOR(%i, %i)", (a, b) => {
-      expect(nandXnor(a, b)).toBe(XNOR(a, b));
-    });
+    for (const [a, b] of inputs) {
+      it(`nandXnor(${a}, ${b}) === XNOR(${a}, ${b})`, () => {
+        expect(nandXnor(a, b)).toBe(XNOR(a, b));
+      });
+    }
   });
 });
 

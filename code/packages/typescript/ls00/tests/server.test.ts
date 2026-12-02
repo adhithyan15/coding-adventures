@@ -17,7 +17,7 @@
  * bidirectional communication.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { PassThrough } from "node:stream";
 import { MessageReader, MessageWriter } from "@coding-adventures/json-rpc";
 import type { Message, Request, Notification, Response } from "@coding-adventures/json-rpc";

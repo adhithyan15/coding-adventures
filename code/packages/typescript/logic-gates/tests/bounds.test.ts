@@ -5,7 +5,7 @@
  * the cap, decoder of 32 or 64 bits silently returned ONE output. These
  * tests assert oversize requests THROW rather than return anything.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   decoder,
   demuxN,
@@ -39,9 +39,11 @@ describe("decoder bounds", () => {
     expect(out[0]).toBe(1);
     expect(out.reduce((a, b) => a + b, 0)).toBe(1);
   });
-  it.each([17, 24, 25, 30, 31, 32, 33, 64, 1000])("rejects %i bits", (n) => {
-    expect(() => decoder(zeros(n))).toThrow(RangeError);
-  });
+  for (const n of [17, 24, 25, 30, 31, 32, 33, 64, 1000]) {
+    it(`rejects ${n} bits`, () => {
+      expect(() => decoder(zeros(n))).toThrow(RangeError);
+    });
+  }
 });
 
 describe("demuxN bounds", () => {
@@ -50,15 +52,19 @@ describe("demuxN bounds", () => {
     expect(out.length).toBe(65536);
     expect(out[0]).toBe(1);
   });
-  it.each([2 ** 17, 2 ** 31, 2 ** 32, 2 ** 33, 2 ** 64, Infinity])("rejects nOutputs %s", (n) => {
-    expect(() => demuxN(1, zeros(1), n)).toThrow();
-  });
+  for (const n of [2 ** 17, 2 ** 31, 2 ** 32, 2 ** 33, 2 ** 64, Infinity]) {
+    it(`rejects nOutputs ${String(n)}`, () => {
+      expect(() => demuxN(1, zeros(1), n)).toThrow();
+    });
+  }
   it("rejects selects over 16 bits", () => {
     expect(() => demuxN(1, zeros(32), 2)).toThrow(RangeError);
   });
-  it.each([NaN, 2.5, "4" as unknown as number, -0])("rejects bad nOutputs %s", (n) => {
-    expect(() => demuxN(1, zeros(2), n)).toThrow();
-  });
+  for (const n of [NaN, 2.5, "4" as unknown as number, -0]) {
+    it(`rejects bad nOutputs ${String(n)}`, () => {
+      expect(() => demuxN(1, zeros(2), n)).toThrow();
+    });
+  }
   it("rejects non-power-of-two and wrong sel length", () => {
     expect(() => demuxN(1, zeros(2), 3)).toThrow(RangeError);
     expect(() => demuxN(1, zeros(3), 4)).toThrow(RangeError);

@@ -103,7 +103,6 @@ PENDING code/packages/ruby/activation-functions  # owned by ruby-activation-matr
 PENDING code/packages/ruby/perceptron  # owned by ruby-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/typescript/activation-functions  # owned by typescript-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/typescript/macsyma-compiler  # owned by typescript-macsyma-frontend-build-front-coverage
-PENDING code/packages/typescript/macsyma-lexer  # owned by typescript-macsyma-frontend-build-front-coverage
 PENDING code/packages/typescript/macsyma-parser  # owned by typescript-macsyma-frontend-build-front-coverage
 PENDING code/packages/typescript/matrix  # owned by typescript-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/typescript/perceptron  # owned by typescript-activation-matrix-perceptron-build-front-coverage

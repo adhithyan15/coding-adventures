@@ -1,6 +1,17 @@
 # Changelog — @coding-adventures/layout-grid
 
-## [0.1.0] — 2026-04-04
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
+- Added explicit `null` guards for `SizeValue | null` dimensions in `src/grid.ts`
+  so `tsc` passes strict null checks during `npm run build`.
+
+## [0.1.0] - 2026-04-04
 
 ### Added
 - Initial implementation of `layout_grid(container, constraints, measurer) → PositionedNode`

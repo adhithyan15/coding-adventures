@@ -17,7 +17,7 @@
  * 6. **Combination tests** — multiple token types together
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenize, LexerError } from "../src/tokenizer.js";
 import type { Token } from "../src/token.js";
 import type { LexerConfig } from "../src/tokenizer.js";
@@ -381,25 +381,27 @@ describe("tokenize — error handling", () => {
   });
 
   it("should report correct position for error", () => {
+    let caught: unknown;
     try {
       tokenize("x = @");
-      expect.unreachable("Should have thrown");
     } catch (e) {
-      expect(e).toBeInstanceOf(LexerError);
-      expect((e as LexerError).line).toBe(1);
-      expect((e as LexerError).column).toBe(5);
+      caught = e;
     }
+    expect(caught).toBeInstanceOf(LexerError);
+    expect((caught as LexerError).line).toBe(1);
+    expect((caught as LexerError).column).toBe(5);
   });
 
   it("should report correct position for error on second line", () => {
+    let caught: unknown;
     try {
       tokenize("x = 1\n@");
-      expect.unreachable("Should have thrown");
     } catch (e) {
-      expect(e).toBeInstanceOf(LexerError);
-      expect((e as LexerError).line).toBe(2);
-      expect((e as LexerError).column).toBe(1);
+      caught = e;
     }
+    expect(caught).toBeInstanceOf(LexerError);
+    expect((caught as LexerError).line).toBe(2);
+    expect((caught as LexerError).column).toBe(1);
   });
 });
 

@@ -5,7 +5,7 @@
  * to test the paint emission logic in isolation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { layout_to_paint, colorToCss } from "../src/index.js";
 import type { PositionedNode } from "@coding-adventures/layout-ir";
 import { rgb, rgba, font_spec } from "@coding-adventures/layout-ir";
@@ -67,7 +67,7 @@ describe("colorToCss", () => {
   it("converts mid-opacity", () => {
     // 128/255 ≈ 0.502
     const css = colorToCss(rgba(0, 128, 255, 128));
-    expect(css).toMatch(/^rgba\(0,128,255,/);
+    expect(/^rgba\(0,128,255,/.test(css)).toBe(true);
   });
 
   it("black", () => {
@@ -186,7 +186,7 @@ describe("text nodes", () => {
     };
     const scene = layout_to_paint([node], { width: 100, height: 20 });
     const run = scene.instructions[0] as PaintGlyphRun;
-    expect(run.font_ref).toMatch(/^italic /);
+    expect(/^italic /.test(run.font_ref)).toBe(true);
   });
 
   it("font_size is font.size × dpr", () => {
@@ -229,7 +229,7 @@ describe("textEmitMode \"text\" (canvas-native path)", () => {
       { width: 100, height: 20, textEmitMode: "text" },
     );
     const t = scene.instructions[0] as PaintText;
-    expect(t.font_ref).toMatch(/^canvas:[A-Za-z][A-Za-z0-9 ]*@\d+:\d+$/);
+    expect(/^canvas:[A-Za-z][A-Za-z0-9 ]*@\d+:\d+$/.test(t.font_ref)).toBe(true);
     expect(t.font_ref).toContain("Arial");
     expect(t.font_ref).toContain("@16");
     expect(t.font_ref).toContain(":400");
@@ -243,7 +243,7 @@ describe("textEmitMode \"text\" (canvas-native path)", () => {
     };
     const scene = layout_to_paint([node], { width: 100, height: 20, textEmitMode: "text" });
     const t = scene.instructions[0] as PaintText;
-    expect(t.font_ref).toMatch(/:italic$/);
+    expect(/:italic$/.test(t.font_ref)).toBe(true);
   });
 
   it("fill color comes from text content color", () => {

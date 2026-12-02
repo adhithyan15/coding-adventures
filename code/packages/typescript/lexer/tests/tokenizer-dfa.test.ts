@@ -16,7 +16,7 @@
  *    does when tokenizing real code.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { classifyChar, newTokenizerDFA } from "../src/tokenizer-dfa.js";
 import { tokenize } from "../src/tokenizer.js";
 

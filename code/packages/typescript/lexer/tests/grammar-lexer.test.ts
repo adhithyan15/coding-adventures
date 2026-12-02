@@ -19,7 +19,7 @@
  * which is the canonical source of token definitions for this project.
  */
 
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll } from "@coding-adventures/test-bootstrap";
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
@@ -300,25 +300,27 @@ describe("grammarTokenize — errors", () => {
   });
 
   it("should report correct error position", () => {
+    let caught: unknown;
     try {
       grammarTokenize("x = @", pythonGrammar);
-      expect.unreachable("Should have thrown");
     } catch (e) {
-      expect(e).toBeInstanceOf(LexerError);
-      expect((e as LexerError).line).toBe(1);
-      expect((e as LexerError).column).toBe(5);
+      caught = e;
     }
+    expect(caught).toBeInstanceOf(LexerError);
+    expect((caught as LexerError).line).toBe(1);
+    expect((caught as LexerError).column).toBe(5);
   });
 
   it("should report correct error position on second line", () => {
+    let caught: unknown;
     try {
       grammarTokenize("x = 1\n@", pythonGrammar);
-      expect.unreachable("Should have thrown");
     } catch (e) {
-      expect(e).toBeInstanceOf(LexerError);
-      expect((e as LexerError).line).toBe(2);
-      expect((e as LexerError).column).toBe(1);
+      caught = e;
     }
+    expect(caught).toBeInstanceOf(LexerError);
+    expect((caught as LexerError).line).toBe(2);
+    expect((caught as LexerError).column).toBe(1);
   });
 });
 
@@ -374,14 +376,13 @@ describe("grammarTokenize vs. tokenize — interchangeability", () => {
     '"a" "b"',
   ];
 
-  it.each(COMPARISON_INPUTS)(
-    "should produce identical tokens for: %s",
-    (source) => {
+  for (const source of COMPARISON_INPUTS) {
+    it(`should produce identical tokens for: ${JSON.stringify(source)}`, () => {
       const grammarTokens = grammarTokenize(source, pythonGrammar);
       const handTokens = tokenize(source, pythonConfig);
       expect(grammarTokens).toEqual(handTokens);
-    },
-  );
+    });
+  }
 
   it("should match for keyword expression: if x == 1", () => {
     const grammarTokens = grammarTokenize("if x == 1", pythonGrammar);
@@ -1476,12 +1477,18 @@ describe("grammarTokenize — F10 declarative lexer modes", () => {
     const snaps = snapshotMidStream("`abc`", pushPopGrammar());
     // BACKTICK (first) — callback runs before the push, mode is `default`,
     // depth 1.
-    expect(snaps[0]).toMatchObject({ type: "BACKTICK", mode: "default", depth: 1 });
+    expect(snaps[0].type).toBe("BACKTICK");
+    expect(snaps[0].mode).toBe("default");
+    expect(snaps[0].depth).toBe(1);
     // RAW — depth 2, mode `template`. The push fired before this token.
-    expect(snaps[1]).toMatchObject({ type: "RAW", mode: "template", depth: 2 });
+    expect(snaps[1].type).toBe("RAW");
+    expect(snaps[1].mode).toBe("template");
+    expect(snaps[1].depth).toBe(2);
     // BACKTICK (second) — still depth 2, mode `template` (the pop runs
     // AFTER the callback).
-    expect(snaps[2]).toMatchObject({ type: "BACKTICK", mode: "template", depth: 2 });
+    expect(snaps[2].type).toBe("BACKTICK");
+    expect(snaps[2].mode).toBe("template");
+    expect(snaps[2].depth).toBe(2);
   });
 
   it("in MODE guard scopes the rule to that active mode", () => {
