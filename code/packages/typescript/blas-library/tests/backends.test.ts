@@ -12,7 +12,7 @@
  * runs each test function against every one.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Vector, Matrix, Transpose, Side } from "../src/types.js";
 import type { BlasBackend } from "../src/protocol.js";
 import { CpuBlas } from "../src/backends/cpu.js";
