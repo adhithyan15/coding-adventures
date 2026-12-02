@@ -13,7 +13,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_conv import (
     MAX_KERNEL_LEN,
@@ -42,128 +43,188 @@ from dsp_conv import (
 
 
 def test_empty_inputs_rejected() -> None:
-    with pytest.raises(EmptySignalError):
-        conv1d([], [1.0])
-    with pytest.raises(EmptyKernelError):
-        conv1d([1.0], [])
-    with pytest.raises(EmptySignalError):
-        convolve([], [1.0])
-    with pytest.raises(EmptyKernelError):
-        convolve([1.0], [])
-    with pytest.raises(EmptySignalError):
-        correlate([], [1.0])
-    with pytest.raises(EmptyKernelError):
-        correlate([1.0], [])
-    with pytest.raises(EmptySignalError):
-        fft_convolve([], [1.0])
-    with pytest.raises(EmptyKernelError):
-        fft_convolve([1.0], [])
-    with pytest.raises(EmptySignalError):
-        overlap_add([], [1.0])
-    with pytest.raises(EmptyKernelError):
-        overlap_add([1.0], [])
-    with pytest.raises(ImageSizeMismatchError):
-        conv2d([1.0], [1.0], 0, 1, 1, 1)
-    with pytest.raises(EmptyKernelError):
-        conv2d([1.0], [1.0], 1, 1, 0, 1)
-    with pytest.raises(ImageSizeMismatchError):
-        sep_conv2d([1.0], [1.0], [1.0], 0, 1)
-    with pytest.raises(EmptyKernelError):
-        sep_conv2d([1.0], [], [1.0], 1, 1)
-    with pytest.raises(EmptyKernelError):
-        sep_conv2d([1.0], [1.0], [], 1, 1)
-    with pytest.raises(EmptySignalError):
-        convolve2d([], [[1.0]])
-    with pytest.raises(EmptyKernelError):
-        convolve2d([[1.0]], [])
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d([[1.0, 2.0], [3.0]], [[1.0]])  # Jagged image
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d([[1.0]], [[1.0, 2.0], [3.0]])  # Jagged kernel
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d(
+    assert_raises(EmptySignalError, lambda: conv1d([], [1.0]))
+    assert_raises(EmptyKernelError, lambda: conv1d([1.0], []))
+    assert_raises(EmptySignalError, lambda: convolve([], [1.0]))
+    assert_raises(EmptyKernelError, lambda: convolve([1.0], []))
+    assert_raises(EmptySignalError, lambda: correlate([], [1.0]))
+    assert_raises(EmptyKernelError, lambda: correlate([1.0], []))
+    assert_raises(EmptySignalError, lambda: fft_convolve([], [1.0]))
+    assert_raises(EmptyKernelError, lambda: fft_convolve([1.0], []))
+    assert_raises(EmptySignalError, lambda: overlap_add([], [1.0]))
+    assert_raises(EmptyKernelError, lambda: overlap_add([1.0], []))
+    assert_raises(ImageSizeMismatchError, lambda: conv2d([1.0], [1.0], 0, 1, 1, 1))
+    assert_raises(EmptyKernelError, lambda: conv2d([1.0], [1.0], 1, 1, 0, 1))
+    assert_raises(
+        ImageSizeMismatchError, lambda: sep_conv2d([1.0], [1.0], [1.0], 0, 1)
+    )
+    assert_raises(EmptyKernelError, lambda: sep_conv2d([1.0], [], [1.0], 1, 1))
+    assert_raises(EmptyKernelError, lambda: sep_conv2d([1.0], [1.0], [], 1, 1))
+    assert_raises(EmptySignalError, lambda: convolve2d([], [[1.0]]))
+    assert_raises(EmptyKernelError, lambda: convolve2d([[1.0]], []))
+    assert_raises(
+        ImageSizeMismatchError, lambda: convolve2d([[1.0, 2.0], [3.0]], [[1.0]])
+    )
+    assert_raises(
+        ImageSizeMismatchError, lambda: convolve2d([[1.0]], [[1.0, 2.0], [3.0]])
+    )
+    assert_raises(
+        ImageSizeMismatchError,
+        lambda: convolve2d(
             [1.0], [1.0], image_height=0, image_width=1, kernel_height=1, kernel_width=1
-        )
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d(
+        ),
+    )
+    assert_raises(
+        ImageSizeMismatchError,
+        lambda: convolve2d(
             [1.0], [1.0], image_height=1, image_width=0, kernel_height=1, kernel_width=1
-        )
-    with pytest.raises(EmptyKernelError):
-        convolve2d(
+        ),
+    )
+    assert_raises(
+        EmptyKernelError,
+        lambda: convolve2d(
             [1.0], [1.0], image_height=1, image_width=1, kernel_height=0, kernel_width=1
-        )
-    with pytest.raises(EmptyKernelError):
-        convolve2d(
+        ),
+    )
+    assert_raises(
+        EmptyKernelError,
+        lambda: convolve2d(
             [1.0], [1.0], image_height=1, image_width=1, kernel_height=1, kernel_width=0
-        )
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d(
+        ),
+    )
+    assert_raises(
+        ImageSizeMismatchError,
+        lambda: convolve2d(
             [1.0], [1.0], image_height=1, image_width=2, kernel_height=1, kernel_width=1
-        )
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d(
+        ),
+    )
+    assert_raises(
+        ImageSizeMismatchError,
+        lambda: convolve2d(
             [1.0], [1.0], image_height=1, image_width=1, kernel_height=1, kernel_width=2
-        )
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d([1.0], [1.0])  # Missing image dimensions for 1D
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d([[1.0]], [1.0])  # Missing kernel dimensions for 1D
-    with pytest.raises(KernelTooLargeError):
-        convolve2d([[1.0]], [[1.0, 2.0]], mode=ConvMode.VALID)
+        ),
+    )
+    assert_raises(ImageSizeMismatchError, lambda: convolve2d([1.0], [1.0]))
+    assert_raises(ImageSizeMismatchError, lambda: convolve2d([[1.0]], [1.0]))
+    assert_raises(
+        KernelTooLargeError,
+        lambda: convolve2d([[1.0]], [[1.0, 2.0]], mode=ConvMode.VALID),
+    )
 
 
 def test_cwe20_nan_and_inf_fail_closed() -> None:
     for bad in [float("nan"), float("inf"), float("-inf")]:
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            conv1d([1.0, bad], [0.5])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            conv1d([1.0], [0.5, bad])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            convolve([1.0, bad], [0.5])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            convolve([1.0], [0.5, bad])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            fft_convolve([1.0, bad], [0.5])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            fft_convolve([1.0], [0.5, bad])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            overlap_add([1.0, bad], [0.5])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            overlap_add([1.0], [0.5, bad])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            conv2d([1.0, bad, 0.0, 0.0], [1.0], 2, 2, 1, 1)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            conv2d([1.0, 0.0, 0.0, 0.0], [bad], 2, 2, 1, 1)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            convolve2d([[1.0, bad]], [[1.0]])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            convolve2d([[1.0]], [[bad]])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            sep_conv2d([1.0, bad, 0.0, 0.0], [1.0], [1.0], 2, 2)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            sep_conv2d([1.0, 0.0, 0.0, 0.0], [bad], [1.0], 2, 2)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            sep_conv2d([1.0, 0.0, 0.0, 0.0], [1.0], [bad], 2, 2)
-        with pytest.raises(InvalidInputError, match="positive and finite"):
-            gaussian_blur_kernel(bad, 5)
-        with pytest.raises(InvalidInputError, match="must be finite"):
-            sharpen_kernel(bad)
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: conv1d([1.0, bad], [0.5]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: conv1d([1.0], [0.5, bad]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: convolve([1.0, bad], [0.5]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: convolve([1.0], [0.5, bad]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: fft_convolve([1.0, bad], [0.5]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: fft_convolve([1.0], [0.5, bad]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: overlap_add([1.0, bad], [0.5]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: overlap_add([1.0], [0.5, bad]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: conv2d([1.0, bad, 0.0, 0.0], [1.0], 2, 2, 1, 1),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: conv2d([1.0, 0.0, 0.0, 0.0], [bad], 2, 2, 1, 1),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: convolve2d([[1.0, bad]], [[1.0]]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: convolve2d([[1.0]], [[bad]]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: sep_conv2d([1.0, bad, 0.0, 0.0], [1.0], [1.0], 2, 2),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: sep_conv2d([1.0, 0.0, 0.0, 0.0], [bad], [1.0], 2, 2),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: sep_conv2d([1.0, 0.0, 0.0, 0.0], [1.0], [bad], 2, 2),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: gaussian_blur_kernel(bad, 5),
+            match="positive and finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: sharpen_kernel(bad),
+            match="must be finite",
+        )
 
 
 def test_kernel_too_large_rejected() -> None:
     # 1D valid mode where kernel > signal
-    with pytest.raises(KernelTooLargeError):
-        convolve([1.0, 2.0], [1.0, 2.0, 3.0], mode=ConvMode.VALID)
-    with pytest.raises(KernelTooLargeError):
-        fft_convolve([1.0, 2.0], [1.0, 2.0, 3.0], mode=ConvMode.VALID)
-    with pytest.raises(KernelTooLargeError):
-        overlap_add([1.0, 2.0], [1.0, 2.0, 3.0], mode=ConvMode.VALID)
+    assert_raises(
+        KernelTooLargeError,
+        lambda: convolve([1.0, 2.0], [1.0, 2.0, 3.0], mode=ConvMode.VALID),
+    )
+    assert_raises(
+        KernelTooLargeError,
+        lambda: fft_convolve([1.0, 2.0], [1.0, 2.0, 3.0], mode=ConvMode.VALID),
+    )
+    assert_raises(
+        KernelTooLargeError,
+        lambda: overlap_add([1.0, 2.0], [1.0, 2.0, 3.0], mode=ConvMode.VALID),
+    )
 
     # 2D where kernel dimensions exceed image dimensions
-    with pytest.raises(KernelTooLargeError):
-        conv2d([1.0, 2.0, 3.0, 4.0], [1.0] * 9, 2, 2, 3, 3)
-    with pytest.raises(KernelTooLargeError):
-        convolve2d([[1.0]], [[1.0, 2.0], [3.0, 4.0]], mode=ConvMode.VALID)
+    assert_raises(
+        KernelTooLargeError,
+        lambda: conv2d([1.0, 2.0, 3.0, 4.0], [1.0] * 9, 2, 2, 3, 3),
+    )
+    assert_raises(
+        KernelTooLargeError,
+        lambda: convolve2d([[1.0]], [[1.0, 2.0], [3.0, 4.0]], mode=ConvMode.VALID),
+    )
 
 
 def test_cwe400_bounds_rejection() -> None:
@@ -176,27 +237,43 @@ def test_cwe400_bounds_rejection() -> None:
             return self._size
 
     huge_samples = FakeHugeSequence(MAX_SAMPLES + 1)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        conv1d(huge_samples, [1.0])
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        convolve(huge_samples, [1.0])
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        fft_convolve(huge_samples, [1.0])
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        overlap_add(huge_samples, [1.0])
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        convolve2d(
+    assert_raises(
+        InvalidInputError,
+        lambda: conv1d(huge_samples, [1.0]),
+        match="exceeds MAX_SAMPLES",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: convolve(huge_samples, [1.0]),
+        match="exceeds MAX_SAMPLES",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: fft_convolve(huge_samples, [1.0]),
+        match="exceeds MAX_SAMPLES",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: overlap_add(huge_samples, [1.0]),
+        match="exceeds MAX_SAMPLES",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: convolve2d(
             huge_samples,
             [1.0],
             image_height=1,
             image_width=MAX_SAMPLES + 1,
             kernel_height=1,
             kernel_width=1,
-        )
+        ),
+        match="exceeds MAX_SAMPLES",
+    )
     huge_max = FakeHugeSequence(MAX_SAMPLES)
     huge_two = FakeHugeSequence(2)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        convolve2d(
+    assert_raises(
+        InvalidInputError,
+        lambda: convolve2d(
             huge_max,
             huge_two,
             mode=ConvMode.FULL,
@@ -204,38 +281,79 @@ def test_cwe400_bounds_rejection() -> None:
             image_width=1,
             kernel_height=2,
             kernel_width=1,
-        )
+        ),
+        match="exceeds MAX_SAMPLES",
+    )
 
     huge_kernel = FakeHugeSequence(MAX_KERNEL_LEN + 1)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_KERNEL_LEN"):
-        conv1d([1.0], huge_kernel)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_KERNEL_LEN"):
-        convolve([1.0], huge_kernel)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_KERNEL_LEN"):
-        fft_convolve([1.0], huge_kernel)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_KERNEL_LEN"):
-        overlap_add([1.0], huge_kernel)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_KERNEL_LEN"):
-        gaussian_blur_kernel(1.0, MAX_KERNEL_LEN + 1)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_KERNEL_LEN"):
-        box_blur_kernel(MAX_KERNEL_LEN + 1)
+    assert_raises(
+        InvalidInputError,
+        lambda: conv1d([1.0], huge_kernel),
+        match="exceeds MAX_KERNEL_LEN",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: convolve([1.0], huge_kernel),
+        match="exceeds MAX_KERNEL_LEN",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: fft_convolve([1.0], huge_kernel),
+        match="exceeds MAX_KERNEL_LEN",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: overlap_add([1.0], huge_kernel),
+        match="exceeds MAX_KERNEL_LEN",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: gaussian_blur_kernel(1.0, MAX_KERNEL_LEN + 1),
+        match="exceeds MAX_KERNEL_LEN",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: box_blur_kernel(MAX_KERNEL_LEN + 1),
+        match="exceeds MAX_KERNEL_LEN",
+    )
 
 
 def test_invalid_parameters_and_parsing() -> None:
-    with pytest.raises(InvalidInputError, match="unsupported boundary mode"):
-        parse_boundary_mode("nonexistent")
-    with pytest.raises(InvalidInputError, match="unsupported conv mode"):
-        parse_conv_mode("nonexistent")
-    with pytest.raises(InvalidInputError, match="odd and > 0"):
-        gaussian_blur_kernel(1.0, 4)
-    with pytest.raises(InvalidInputError, match="odd and > 0"):
-        gaussian_blur_kernel(1.0, 0)
-    with pytest.raises(InvalidInputError, match="positive and finite"):
-        gaussian_blur_kernel(-1.0, 5)
-    with pytest.raises(InvalidInputError, match="must be > 0"):
-        box_blur_kernel(0)
-    with pytest.raises(InvalidInputError, match="block_size must be > 0"):
-        overlap_add([1.0], [1.0], block_size=0)
+    assert_raises(
+        InvalidInputError,
+        lambda: parse_boundary_mode("nonexistent"),
+        match="unsupported boundary mode",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: parse_conv_mode("nonexistent"),
+        match="unsupported conv mode",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: gaussian_blur_kernel(1.0, 4),
+        match="odd and > 0",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: gaussian_blur_kernel(1.0, 0),
+        match="odd and > 0",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: gaussian_blur_kernel(-1.0, 5),
+        match="positive and finite",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: box_blur_kernel(0),
+        match="must be > 0",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: overlap_add([1.0], [1.0], block_size=0),
+        match="block_size must be > 0",
+    )
 
     # 1D reflect on length 1
     assert extend_index(5, 1, parse_boundary_mode("reflect")) == 0
@@ -251,3 +369,8 @@ def test_cwe1333_zero_regex_imports() -> None:
                     assert alias.name != "re", f"re imported in {py_file}"
             elif isinstance(node, ast.ImportFrom):
                 assert node.module != "re", f"re imported in {py_file}"
+
+
+def register_tests(suite: Suite, prefix: str = "hostile_inputs") -> None:
+    """Register all hostile input tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_dct import (
     DctNorm,
     DctType,
@@ -80,3 +83,8 @@ def test_pbt_ortho_energy_conservation() -> None:
         freq_energy = sum(c * c for c in coeffs)
 
         assert math.isclose(time_energy, freq_energy, rel_tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "pbt") -> None:
+    """Register all property-based DCT/DST tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

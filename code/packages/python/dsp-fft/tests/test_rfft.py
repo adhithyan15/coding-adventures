@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
 from dsp_complex import ComplexTensor
 
 from dsp_fft import irfft, irfft_scalar, rfft, rfft_scalar
@@ -45,3 +47,8 @@ def test_high_level_rfft_irfft_complex_tensor() -> None:
 
     recovered = irfft(tensor_spec, 5)
     _assert_close(sig, recovered, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "rfft") -> None:
+    """Register all real-input FFT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

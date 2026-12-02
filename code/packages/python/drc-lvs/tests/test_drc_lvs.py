@@ -1,6 +1,16 @@
 """Tests for DRC + LVS."""
 
-import pytest
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
 from drc_lvs import (
     LvsCell,
@@ -10,7 +20,6 @@ from drc_lvs import (
     lvs,
     run_drc,
 )
-
 
 # ---- DRC: min_width ----
 
@@ -197,3 +206,27 @@ def test_adder4_lvs_match():
     ])
     r = lvs(layout, schematic)
     assert r.matched
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all drc-lvs unit tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"drc-lvs/{name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

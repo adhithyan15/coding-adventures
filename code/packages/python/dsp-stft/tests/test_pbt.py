@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_stft import (
     WindowType,
     hz_to_mel,
@@ -80,3 +83,8 @@ def test_pbt_mel_filterbank_partition_of_unity() -> None:
             assert math.isclose(row_sum, 1.0, rel_tol=1e-4) or math.isclose(
                 row_sum, 0.0, abs_tol=1e-5
             )
+
+
+def register_tests(suite: Suite, prefix: str = "pbt") -> None:
+    """Register all property-based STFT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

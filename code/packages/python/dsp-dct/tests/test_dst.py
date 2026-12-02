@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_dct import DctNorm, DstType, dst, idst
 
 
@@ -77,3 +80,8 @@ def test_dst_parsing_and_types() -> None:
     assert len(c3) == 3
     assert len(c4) == 3
     assert len(c5) == 3
+
+
+def register_tests(suite: Suite, prefix: str = "dst") -> None:
+    """Register all DST tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

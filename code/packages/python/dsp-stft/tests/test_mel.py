@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_stft import (
     WindowType,
     hz_to_mel,
@@ -56,3 +59,8 @@ def test_mel_spectrogram_and_mfcc_shapes() -> None:
     mfcc_feats = mfcc(sig, n_fft, hop, n_mels, n_mfcc, sr, WindowType.HANN)
     assert len(mfcc_feats) == num_frames * n_mfcc
     assert all(math.isfinite(v) for v in mfcc_feats)
+
+
+def register_tests(suite: Suite, prefix: str = "mel") -> None:
+    """Register all Mel/MFCC tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

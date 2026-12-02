@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_filters import iir
 
 
@@ -33,3 +36,8 @@ def test_iir_non_unity_a0() -> None:
     sig = [2.0, 4.0, 6.0]
     out = iir(sig, b=[1.0], a=[2.0])
     _assert_close(out, [1.0, 2.0, 3.0])
+
+
+def register_tests(suite: Suite, prefix: str = "iir") -> None:
+    """Register all IIR filtering tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

@@ -1,5 +1,9 @@
 """Tests for the Document AST HTML renderer."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+
 from coding_adventures_commonmark_parser import parse
 from coding_adventures_document_ast import (
     BlockquoteNode,
@@ -12,6 +16,13 @@ from coding_adventures_document_ast import (
     RawBlockNode,
     TableNode,
     ThematicBreakNode,
+)
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
 )
 
 from coding_adventures_document_ast_to_html import RenderOptions, to_html
@@ -410,3 +421,39 @@ class TestEndToEnd:
         html = to_html(parse("    a & b < c\n"))
         assert "&amp;" in html
         assert "&lt;" in html
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+_TEST_CLASSES = (
+    TestBlockRendering,
+    TestInlineRendering,
+    TestUrlSanitization,
+    TestEndToEnd,
+)
+
+
+def register_tests(suite: Suite, prefix: str = "document-ast-to-html") -> None:
+    """Register all document-ast-to-html renderer tests on ``suite``."""
+    for cls in _TEST_CLASSES:
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

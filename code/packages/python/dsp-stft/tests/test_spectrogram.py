@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_stft import (
     WindowType,
     log_spectrogram,
@@ -38,3 +41,8 @@ def test_log_spectrogram_properties() -> None:
     for v in log_spec:
         assert math.isclose(v, expected_val, rel_tol=1e-4)
         assert math.isfinite(v)
+
+
+def register_tests(suite: Suite, prefix: str = "spectrogram") -> None:
+    """Register all spectrogram tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

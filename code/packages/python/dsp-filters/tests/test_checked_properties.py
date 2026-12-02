@@ -5,8 +5,14 @@ from __future__ import annotations
 import math
 import struct
 
-import pytest
-from coding_adventures_test_bootstrap import SplitMix64, for_all, fuzz_bytes, gen_int
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import (
+    SplitMix64,
+    Suite,
+    for_all,
+    fuzz_bytes,
+    gen_int,
+)
 
 from dsp_filters import CheckedBiquad, InvalidCoefficientError
 
@@ -179,8 +185,10 @@ def test_seeded_raw_binary64_state_and_error_cases() -> None:
             assert delay.process_sample(0.0) == sample
         else:
             nonfinite += 1
-            with pytest.raises(InvalidCoefficientError):
-                delay.process_sample(sample)
+            assert_raises(
+                InvalidCoefficientError,
+                lambda d=delay, s=sample: d.process_sample(s),
+            )
             assert [delay.process_sample(0.0) for _ in range(3)] == [0.0, 0.0, 0.0]
     assert finite + nonfinite == 128
     assert finite == 128 and nonfinite == 0
@@ -207,8 +215,10 @@ def test_seeded_raw_binary64_state_and_error_cases() -> None:
             assert delay.process_sample(0.0) == sample
         else:
             boundary_nonfinite += 1
-            with pytest.raises(InvalidCoefficientError):
-                delay.process_sample(sample)
+            assert_raises(
+                InvalidCoefficientError,
+                lambda d=delay, s=sample: d.process_sample(s),
+            )
             assert [delay.process_sample(0.0) for _ in range(3)] == [0.0, 0.0, 0.0]
     assert (boundary_finite, boundary_nonfinite) == (5, 3)
 
@@ -220,8 +230,10 @@ def _binary64_target(payload: bytes, *, sabotage: bool = False) -> None:
     sample = struct.unpack(">d", payload)[0]
     filter_ = CheckedBiquad(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     if not math.isfinite(sample):
-        with pytest.raises(InvalidCoefficientError):
-            filter_.process_sample(sample)
+        assert_raises(
+            InvalidCoefficientError,
+            lambda f=filter_, s=sample: f.process_sample(s),
+        )
         return
     actual = filter_.process_sample(sample)
     if sabotage:
@@ -242,8 +254,11 @@ def _faulted_identity(payload: bytes) -> bool:
 def test_ver06_seeded_mutation_fuzz_replays_and_detects_same_target_fault() -> None:
     witness = struct.pack(">d", 1.0)
     _binary64_target(witness)
-    with pytest.raises(AssertionError, match="identity mismatch"):
-        _binary64_target(witness, sabotage=True)
+    assert_raises(
+        AssertionError,
+        lambda: _binary64_target(witness, sabotage=True),
+        match="identity mismatch",
+    )
 
     initial = [witness, struct.pack(">d", 0.0), struct.pack(">d", float("nan"))]
     first = fuzz_bytes(
@@ -298,3 +313,8 @@ def test_ver06_seeded_mutation_fuzz_replays_and_detects_same_target_fault() -> N
     assert struct.unpack(">d", reduced)[0] == 0.0
     assert _faulted_identity(reduced)
     _binary64_target(reduced)
+
+
+def register_tests(suite: Suite, prefix: str = "checked_properties") -> None:
+    """Register all checked property and fuzz tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

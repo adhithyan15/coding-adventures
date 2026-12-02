@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_conv import ConvMode, convolve, fft_convolve
 
 
@@ -36,3 +39,8 @@ def test_fft_convolve_valid() -> None:
     direct = convolve(x, h, mode=ConvMode.VALID)
     fft_res = fft_convolve(x, h, mode=ConvMode.VALID)
     _assert_close(direct, fft_res, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "fft_conv") -> None:
+    """Register all FFT convolution tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

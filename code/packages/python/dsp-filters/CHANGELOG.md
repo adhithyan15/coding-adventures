@@ -5,6 +5,7 @@ All notable changes to `coding-adventures-dsp-filters` will be documented in thi
 ## Unreleased
 
 ### Added
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - Added opt-in strict `CheckedBiquad` and `checked_sosfilt` APIs with finite direct normalization, state rollback on returned failures, and separate legacy-compatible entry points.
 - Added bounded test-bootstrap as a development dependency for checked numerical properties and mutations.
 - Added public Biquad/SOS characterization tests for reciprocal normalization overflow, output and hidden-delay overflow, partial state commit after invalid input, and SOS section-order behavior.

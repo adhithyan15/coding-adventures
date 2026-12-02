@@ -7,7 +7,8 @@ import math
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_filters import (
     Biquad,
@@ -263,15 +264,13 @@ def test_shared_fixture_sosfilt_is_one_shot_and_empty_behavior() -> None:
     _assert_exact_finite(sosfilt(sections, signal), record["expected"])
     _assert_exact_finite(sosfilt(sections, signal), record["expected"])
     _assert_exact_finite(sosfilt([], signal), signal)
-    with pytest.raises(EmptySignalError):
-        sosfilt([], [])
+    assert_raises(EmptySignalError, lambda: sosfilt([], []))
 
     _assert_exact_finite(
         checked_sosfilt(records[1]["sections"], signal), records[1]["expected"]
     )
     _assert_exact_finite(checked_sosfilt([], signal), signal)
-    with pytest.raises(EmptySignalError):
-        checked_sosfilt([], [])
+    assert_raises(EmptySignalError, lambda: checked_sosfilt([], []))
 
 
 def test_fixture_comparison_treats_signed_zero_as_equal() -> None:
@@ -334,8 +333,7 @@ def test_seeded_fixture_schema_fuzz_cases() -> None:
             document["cases"][0]["expected"][0] = float("nan")
         else:
             document["cases"][0]["id"] = "unknown.operation"
-        with pytest.raises(ValueError):
-            _decode_fixture(json.dumps(document))
+        assert_raises(ValueError, lambda d=document: _decode_fixture(json.dumps(d)))
 
 
 def test_shared_fixture_loader_rejects_malformed_and_mutated_data() -> None:
@@ -344,14 +342,20 @@ def test_shared_fixture_loader_rejects_malformed_and_mutated_data() -> None:
 
     missing = json.loads(raw)
     missing["cases"].pop()
-    with pytest.raises(ValueError, match="exactly two"):
-        _decode_fixture(json.dumps(missing))
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(json.dumps(missing)),
+        match="exactly two",
+    )
 
     for invalid_version in (True, 2, "1"):
         invalid = json.loads(raw)
         invalid["schema_version"] = invalid_version
-        with pytest.raises(ValueError, match="schema_version"):
-            _decode_fixture(json.dumps(invalid))
+        assert_raises(
+            ValueError,
+            lambda inv=invalid: _decode_fixture(json.dumps(inv)),
+            match="schema_version",
+        )
 
     for spelling in ("1.0", "1e0"):
         alternate_version = raw.replace(
@@ -380,38 +384,57 @@ def test_shared_fixture_loader_rejects_malformed_and_mutated_data() -> None:
 
     unknown_field = json.loads(raw)
     unknown_field["extra"] = 1
-    with pytest.raises(ValueError, match="exactly fields"):
-        _decode_fixture(json.dumps(unknown_field))
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(json.dumps(unknown_field)),
+        match="exactly fields",
+    )
 
     missing_field = json.loads(raw)
     del missing_field["comparison"]
-    with pytest.raises(ValueError, match="exactly fields"):
-        _decode_fixture(json.dumps(missing_field))
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(json.dumps(missing_field)),
+        match="exactly fields",
+    )
 
     duplicate = json.loads(raw)
     duplicate["cases"][1]["id"] = duplicate["cases"][0]["id"]
-    with pytest.raises(ValueError, match="unique"):
-        _decode_fixture(json.dumps(duplicate))
+    assert_raises(
+        ValueError, lambda: _decode_fixture(json.dumps(duplicate)), match="unique"
+    )
 
     extra_record_field = json.loads(raw)
     extra_record_field["cases"][0]["extra"] = 0
-    with pytest.raises(ValueError, match="exactly fields"):
-        _decode_fixture(json.dumps(extra_record_field))
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(json.dumps(extra_record_field)),
+        match="exactly fields",
+    )
 
     malformed = json.loads(raw)
     malformed["cases"][0]["sections"][0][0] = True
-    with pytest.raises(ValueError, match="JSON number"):
-        _decode_fixture(json.dumps(malformed))
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(json.dumps(malformed)),
+        match="JSON number",
+    )
 
     short = json.loads(raw)
     short["cases"][0]["sections"][0].pop()
-    with pytest.raises(ValueError, match="six coefficients"):
-        _decode_fixture(json.dumps(short))
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(json.dumps(short)),
+        match="six coefficients",
+    )
 
     wrong_chunks = json.loads(raw)
     wrong_chunks["cases"][0]["chunk_lengths"] = [16]
-    with pytest.raises(ValueError, match=r"equal \[3, 1, 12\]"):
-        _decode_fixture(json.dumps(wrong_chunks))
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(json.dumps(wrong_chunks)),
+        match=r"equal \[3, 1, 12\]",
+    )
 
     alternate_chunks = raw.replace(
         '"chunk_lengths": [3, 1, 12]', '"chunk_lengths": [3.0, 1e0, 12]'
@@ -421,29 +444,52 @@ def test_shared_fixture_loader_rejects_malformed_and_mutated_data() -> None:
         malformed_chunks = raw.replace(
             '"chunk_lengths": [3, 1, 12]', f'"chunk_lengths": {invalid_chunks}'
         )
-        with pytest.raises(ValueError, match="chunk_lengths"):
-            _decode_fixture(malformed_chunks)
+        assert_raises(
+            ValueError,
+            lambda mc=malformed_chunks: _decode_fixture(mc),
+            match="chunk_lengths",
+        )
 
     changed_expected = json.loads(raw)
     changed_expected["cases"][0]["expected"][3] += 2**-20
     _, changed_records = _decode_fixture(json.dumps(changed_expected))
-    with pytest.raises(AssertionError, match="value mismatch"):
-        _assert_exact_finite(
+    assert_raises(
+        AssertionError,
+        lambda: _assert_exact_finite(
             _biquad(changed_records[0]).process(parsed["input"]),
             changed_records[0]["expected"],
-        )
+        ),
+        match="value mismatch",
+    )
 
-    with pytest.raises(ValueError, match="non-standard"):
-        _decode_fixture(raw.replace("0.25,", "NaN,", 1))
-    with pytest.raises(ValueError, match="duplicate JSON field"):
-        _decode_fixture(
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(raw.replace("0.25,", "NaN,", 1)),
+        match="non-standard",
+    )
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(
             raw.replace(
                 '"schema_version": 1,',
                 '"schema_version": 1, "schema_version": 1,',
                 1,
             )
-        )
-    with pytest.raises(ValueError, match="finite"):
-        _decode_fixture(raw.replace("0.25,", "1e999,", 1))
-    with pytest.raises(ValueError, match="binary64 range"):
-        _decode_fixture(raw.replace("0.25,", f"{10**400},", 1))
+        ),
+        match="duplicate JSON field",
+    )
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(raw.replace("0.25,", "1e999,", 1)),
+        match="finite",
+    )
+    assert_raises(
+        ValueError,
+        lambda: _decode_fixture(raw.replace("0.25,", f"{10**400},", 1)),
+        match="binary64 range",
+    )
+
+
+def register_tests(suite: Suite, prefix: str = "shared_conformance") -> None:
+    """Register all shared conformance tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
