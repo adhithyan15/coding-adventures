@@ -2031,7 +2031,6 @@ internal static class SourceInputRegistryProjection
       "input_origin": "starlark",
       "applies_to": {
         "exact_roots": [
-          "code/packages/typescript/arithmetic",
           "code/packages/typescript/sir-runtime-array",
           "code/packages/typescript/sir-runtime-core",
           "code/packages/typescript/sir-runtime-exceptions",
