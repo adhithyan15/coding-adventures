@@ -4,6 +4,7 @@
   "description": "Intermediate representation (IR) types, opcodes, printer, and parser for the AOT compiler pipeline",
   "type": "module",
   "main": "src/index.ts",
+  "types": "src/index.ts",
   "exports": {
     ".": {
       "development": "./src/index.ts",

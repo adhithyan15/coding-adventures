@@ -877,17 +877,10 @@ export function writeClassFileWithStrategy(
   const relativePath = validatedOutputRelativePath(artifact.classFilename);
   const root = resolve(outputDir);
   const payload = Buffer.from(artifact.classBytes).toString("base64");
-  let result = spawnSync(
-    "python3",
-    ["-c", SECURE_CLASS_WRITER, root, relativePath, payload, strategy],
-    { encoding: "utf8" },
-  );
+  const args = ["-c", SECURE_CLASS_WRITER, root, relativePath, payload, strategy];
+  let result = spawnSync("python3", args, { encoding: "utf8" });
   if (result.error && (result.error as NodeJS.ErrnoException).code === "ENOENT") {
-    result = spawnSync(
-      "python",
-      ["-c", SECURE_CLASS_WRITER, root, relativePath, payload, strategy],
-      { encoding: "utf8" },
-    );
+    result = spawnSync("python", args, { encoding: "utf8" });
   }
   if (result.error) {
     throw new JvmBackendError(`Failed to invoke secure class-file writer: ${result.error.message}`);

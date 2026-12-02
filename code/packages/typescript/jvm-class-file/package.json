@@ -4,6 +4,7 @@
   "description": "Minimal JVM class-file parser and builder for the compiler backend pipeline",
   "type": "module",
   "main": "src/index.ts",
+  "types": "src/index.ts",
   "exports": {
     ".": {
       "development": "./src/index.ts",

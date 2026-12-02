@@ -1,9 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ADD, COS, DIV, MUL, NEG, POW, SIN, SUB, app, equals, int, rational, sym, type IRNode } from "@coding-adventures/symbolic-ir";
-import { LIMIT, PolynomialError, limitAdvanced, limitDirect, taylorPolynomial } from "../src/index";
+import { LIMIT, PolynomialError, limitAdvanced, limitDirect, taylorPolynomial } from "../src/index.js";
 
 function expectEqual(actual: IRNode, expected: IRNode): void {
-  expect(equals(actual, expected), `${display(actual)} !== ${display(expected)}`).toBe(true);
+  if (!equals(actual, expected)) {
+    expect(display(actual)).toBe(display(expected));
+  }
+  expect(equals(actual, expected)).toBe(true);
+}
+
+function expectThrows(fn: () => unknown, errorType: Function): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof errorType).toBe(true);
 }
 
 function display(node: IRNode): string {
@@ -253,7 +266,7 @@ describe("taylorPolynomial", () => {
 
   it("rejects non-polynomial input", () => {
     const x = sym("x");
-    expect(() => taylorPolynomial(app(sym("Sin"), [x]), x, int(0), 3)).toThrow(PolynomialError);
-    expect(() => taylorPolynomial(app(MUL, [sym("y"), x]), x, int(0), 2)).toThrow(PolynomialError);
+    expectThrows(() => taylorPolynomial(app(sym("Sin"), [x]), x, int(0), 3), PolynomialError);
+    expectThrows(() => taylorPolynomial(app(MUL, [sym("y"), x]), x, int(0), 2), PolynomialError);
   });
 });

@@ -1,48 +1,81 @@
 using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 using Sha1Algorithm = CodingAdventures.Sha1.Sha1;
 
 namespace CodingAdventures.Sha1.Tests;
 
-public sealed class Sha1Tests
+public static class Sha1Tests
 {
-    [Theory]
-    [InlineData("", "da39a3ee5e6b4b0d3255bfef95601890afd80709")]
-    [InlineData("abc", "a9993e364706816aba3e25717850c26c9cd0d89d")]
-    [InlineData("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "84983e441c3bd26ebaae4aa1f95129e5e54670f1")]
-    public void HashMatchesFipsVectors(string input, string expected)
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "hash-matches-fips-vectors/empty", () => HashMatchesFipsVectors("", "da39a3ee5e6b4b0d3255bfef95601890afd80709"));
+        Register(suite, "hash-matches-fips-vectors/abc", () => HashMatchesFipsVectors("abc", "a9993e364706816aba3e25717850c26c9cd0d89d"));
+        Register(suite, "hash-matches-fips-vectors/448bit", () => HashMatchesFipsVectors("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "84983e441c3bd26ebaae4aa1f95129e5e54670f1"));
+        Register(suite, "hash-handles-large-input", HashHandlesLargeInput);
+        Register(suite, "hex-digest-is-lowercase", HexDigestIsLowercase);
+        Register(suite, "hash-rejects-null", HashRejectsNull);
+        Register(suite, "streaming-matches-one-shot-across-chunking", StreamingMatchesOneShotAcrossChunking);
+        Register(suite, "streaming-digest-is-non-destructive-and-chainable", StreamingDigestIsNonDestructiveAndChainable);
+        Register(suite, "streaming-can-continue-after-digest", StreamingCanContinueAfterDigest);
+        Register(suite, "copy-is-independent", CopyIsIndependent);
+        Register(suite, "update-rejects-null", UpdateRejectsNull);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void HashMatchesFipsVectors(string input, string expected)
     {
         var data = Encoding.ASCII.GetBytes(input);
 
-        Assert.Equal(Sha1Algorithm.DigestLength, Sha1Algorithm.Hash(data).Length);
-        Assert.Equal(expected, Sha1Algorithm.HashHex(data));
+        Expect(Sha1Algorithm.Hash(data).Length).ToBe(Sha1Algorithm.DigestLength);
+        Expect(Sha1Algorithm.HashHex(data)).ToBe(expected);
     }
 
-    [Fact]
-    public void HashHandlesLargeInput()
+    private static void HashHandlesLargeInput()
     {
         var data = Enumerable.Repeat((byte)'a', 1_000_000).ToArray();
 
-        Assert.Equal("34aa973cd4c4daa4f61eeb2bdbad27316534016f", Sha1Algorithm.HashHex(data));
+        Expect(Sha1Algorithm.HashHex(data)).ToBe("34aa973cd4c4daa4f61eeb2bdbad27316534016f");
     }
 
-    [Fact]
-    public void HexDigestIsLowercase()
+    private static void HexDigestIsLowercase()
     {
         var hex = Sha1Algorithm.HashHex(Encoding.ASCII.GetBytes("abc"));
 
-        Assert.Equal(40, hex.Length);
-        Assert.Equal(hex.ToLowerInvariant(), hex);
+        Expect(hex.Length).ToBe(40);
+        Expect(hex).ToBe(hex.ToLowerInvariant());
     }
 
-    [Fact]
-    public void HashRejectsNull()
+    private static void HashRejectsNull()
     {
-        Assert.Throws<ArgumentNullException>(() => Sha1Algorithm.Hash(null!));
-        Assert.Throws<ArgumentNullException>(() => Sha1Algorithm.HashHex(null!));
+        Expect(() => Sha1Algorithm.Hash(null!)).ToThrow<ArgumentNullException>();
+        Expect(() => Sha1Algorithm.HashHex(null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void StreamingMatchesOneShotAcrossChunking()
+    private static void StreamingMatchesOneShotAcrossChunking()
     {
         var data = Enumerable.Range(0, 200).Select(value => (byte)value).ToArray();
 
@@ -54,24 +87,22 @@ public sealed class Sha1Tests
                 hasher.Update(data.Skip(offset).Take(chunkSize).ToArray());
             }
 
-            Assert.Equal(Sha1Algorithm.Hash(data), hasher.Digest());
+            Expect(hasher.Digest()).ToEqual(Sha1Algorithm.Hash(data));
         }
     }
 
-    [Fact]
-    public void StreamingDigestIsNonDestructiveAndChainable()
+    private static void StreamingDigestIsNonDestructiveAndChainable()
     {
         var hasher = new Sha1Hasher();
 
         var result = hasher.Update("a"u8.ToArray()).Update("b"u8.ToArray()).Update("c"u8.ToArray());
 
-        Assert.Same(hasher, result);
-        Assert.Equal(hasher.Digest(), hasher.Digest());
-        Assert.Equal(Sha1Algorithm.HashHex("abc"u8.ToArray()), hasher.HexDigest());
+        Expect(result).ToBe(hasher);
+        Expect(hasher.Digest()).ToEqual(hasher.Digest());
+        Expect(hasher.HexDigest()).ToBe(Sha1Algorithm.HashHex("abc"u8.ToArray()));
     }
 
-    [Fact]
-    public void StreamingCanContinueAfterDigest()
+    private static void StreamingCanContinueAfterDigest()
     {
         var hasher = new Sha1Hasher();
 
@@ -79,11 +110,10 @@ public sealed class Sha1Tests
         _ = hasher.Digest();
         hasher.Update("c"u8.ToArray());
 
-        Assert.Equal(Sha1Algorithm.Hash("abc"u8.ToArray()), hasher.Digest());
+        Expect(hasher.Digest()).ToEqual(Sha1Algorithm.Hash("abc"u8.ToArray()));
     }
 
-    [Fact]
-    public void CopyIsIndependent()
+    private static void CopyIsIndependent()
     {
         var baseHasher = new Sha1Hasher();
         baseHasher.Update("ab"u8.ToArray());
@@ -92,13 +122,12 @@ public sealed class Sha1Tests
         copy.Update("c"u8.ToArray());
         baseHasher.Update("x"u8.ToArray());
 
-        Assert.Equal(Sha1Algorithm.Hash("abc"u8.ToArray()), copy.Digest());
-        Assert.Equal(Sha1Algorithm.Hash("abx"u8.ToArray()), baseHasher.Digest());
+        Expect(copy.Digest()).ToEqual(Sha1Algorithm.Hash("abc"u8.ToArray()));
+        Expect(baseHasher.Digest()).ToEqual(Sha1Algorithm.Hash("abx"u8.ToArray()));
     }
 
-    [Fact]
-    public void UpdateRejectsNull()
+    private static void UpdateRejectsNull()
     {
-        Assert.Throws<ArgumentNullException>(() => new Sha1Hasher().Update(null!));
+        Expect(() => new Sha1Hasher().Update(null!)).ToThrow<ArgumentNullException>();
     }
 }
