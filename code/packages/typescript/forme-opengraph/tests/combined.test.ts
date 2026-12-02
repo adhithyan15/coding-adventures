@@ -2,7 +2,7 @@
  * combined.test.ts — `generateMetaTags` convenience wrapper.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateMetaTags } from "../src/index.js";
 
 describe("generateMetaTags", () => {
@@ -57,7 +57,7 @@ describe("generateMetaTags", () => {
       },
     });
     // Block separator is single \n; no double-blank lines.
-    expect(out).not.toMatch(/\n\n/);
+    expect(/\n\n/.test(out)).toBe(false);
   });
 
   it("reproducibility — same input → byte-identical output", () => {
