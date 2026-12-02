@@ -3,21 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#15231f">
-  <meta name="description" content="Coding Adventures is a learning-first monorepo with 5,273 package implementations, 217 programs, and 23 human-language tracks, spanning hardware, compilers, scientific computing, UI systems, and applications.">
+  <meta name="description" content="Coding Adventures is a software factory run by AI agents: 6,019 packages across 18 host-language lanes, from logic gates to compilers, build systems and browsers, each validated by specs, tests and fail-closed gates.">
   <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Coding Adventures — Build the stack">
-  <meta property="og:description" content="A learning-first computing lab where every layer is built to be inspected.">
+  <meta property="og:title" content="Coding Adventures — A software factory run by AI agents">
+  <meta property="og:description" content="AI agents build validated building blocks, from logic gates to compilers, build systems and browsers.">
   <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/">
   <meta property="og:image" content="/coding-adventures/assets/og.cdd34a3f86357da564c666ff3bf62671dd78e489dec11df38357e2baefe218e3.jpg">
   <meta property="og:image:width" content="1731">
   <meta property="og:image:height" content="909">
-  <meta property="og:image:alt" content="Coding Adventures — Build the stack.">
+  <meta property="og:image:alt" content="Coding Adventures — A software factory run by AI agents.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="/coding-adventures/assets/og.cdd34a3f86357da564c666ff3bf62671dd78e489dec11df38357e2baefe218e3.jpg">
   <meta name="generator" content="Forme">
-  <title>Coding Adventures — Build the stack</title>
+  <title>Coding Adventures — A software factory run by AI agents</title>
   <style>
 body {
   font-family: Inter, ui-sans-serif, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -58,7 +59,7 @@ img {
     *, *::before, *::after { box-sizing: border-box; }
 
     :root {
-      color-scheme: light;
+      color-scheme: light dark;
       --paper: #f3efe5;
       --paper-deep: #e7dfd0;
       --paper-light: #fbf8f1;
@@ -80,6 +81,41 @@ img {
       --serif: Iowan Old Style, "Palatino Linotype", Palatino, Georgia, serif;
       --page: 1240px;
       --shadow: 0 18px 50px rgba(25, 35, 31, 0.12);
+      /* Surfaces that were hard-coded translucent paper. Named so dark mode can swap them. */
+      --grid: rgba(21, 35, 31, 0.035);
+      --header-bg: rgba(243, 239, 229, 0.92);
+      --card: rgba(251, 248, 241, 0.82);
+      --hard: var(--ink);
+      --focus: var(--blue);
+      --on-ink: var(--paper-light);
+      --signal-ink: #b52f12;
+    }
+
+    /* Dark scheme: the same palette, inverted by role. The night sections and
+       the orange Forme band already read as dark/saturated, so they keep their
+       own colours; only the paper surfaces and the ink flip. */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #101b18;
+        --paper-deep: #1d2d28;
+        --paper-light: #15241f;
+        --ink: #f1ede2;
+        --ink-soft: #b6c6be;
+        --line: #2f433b;
+        --line-strong: #5d7268;
+        --blue-pale: #1d3566;
+        --night: #0a1411;
+        --night-soft: #14251f;
+        --shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
+        --grid: rgba(241, 237, 226, 0.03);
+        --header-bg: rgba(16, 27, 24, 0.92);
+        --card: rgba(21, 36, 31, 0.82);
+        --hard: #020706;
+        --focus: #9db9ff;
+        --on-ink: #15231f;
+        --signal-ink: #ff8a68;
+        --mint-shadow: #21493b;
+      }
     }
 
     html { scroll-behavior: smooth; }
@@ -88,8 +124,8 @@ img {
       margin: 0;
       color: var(--ink);
       background:
-        linear-gradient(rgba(21, 35, 31, 0.035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(21, 35, 31, 0.035) 1px, transparent 1px),
+        linear-gradient(var(--grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid) 1px, transparent 1px),
         var(--paper);
       background-size: 24px 24px;
       font-family: var(--sans);
@@ -102,7 +138,7 @@ img {
 
     a:focus-visible,
     button:focus-visible {
-      outline: 3px solid var(--blue);
+      outline: 3px solid var(--focus);
       outline-offset: 4px;
     }
 
@@ -150,7 +186,7 @@ img {
       z-index: 10;
       border-top: 6px solid var(--ink);
       border-bottom: 1px solid var(--line);
-      background: rgba(243, 239, 229, 0.92);
+      background: var(--header-bg);
       backdrop-filter: blur(16px);
     }
 
@@ -174,7 +210,7 @@ img {
       height: 44px;
       display: grid;
       place-items: center;
-      color: var(--paper-light);
+      color: var(--on-ink);
       background: var(--ink);
       border-radius: 50%;
       font-family: var(--mono);
@@ -214,11 +250,11 @@ img {
     .site-nav .github-link {
       margin-left: 6px;
       padding-inline: 16px;
-      color: var(--night-text);
+      color: var(--on-ink);
       background: var(--ink);
     }
 
-    .site-nav .github-link:hover { background: var(--night-soft); }
+    .site-nav .github-link:hover { background: var(--ink-soft); }
 
     .hero {
       position: relative;
@@ -249,23 +285,23 @@ img {
       max-width: 880px;
       margin: 0;
       font-family: var(--serif);
-      font-size: clamp(3.6rem, 8vw, 7.8rem);
+      font-size: clamp(2.9rem, 6.4vw, 5.6rem);
       font-weight: 500;
-      letter-spacing: -0.075em;
-      line-height: 0.82;
+      letter-spacing: -0.06em;
+      line-height: 0.92;
     }
 
     .hero h1 em {
       display: block;
-      color: var(--signal-dark);
+      color: var(--signal-ink);
       font-weight: 500;
     }
 
     .hero-intro {
       max-width: 690px;
-      margin: 34px 0 0;
+      margin: 28px 0 0;
       color: var(--ink-soft);
-      font-size: clamp(1.05rem, 2vw, 1.28rem);
+      font-size: clamp(1.05rem, 2vw, 1.22rem);
       line-height: 1.55;
     }
 
@@ -287,24 +323,25 @@ img {
       border-radius: 2px;
       font-weight: 800;
       text-decoration: none;
-      box-shadow: 5px 5px 0 var(--ink);
+      box-shadow: 5px 5px 0 var(--hard);
       transition: transform 130ms ease, box-shadow 130ms ease;
     }
 
     .button:hover {
       transform: translate(2px, 2px);
-      box-shadow: 3px 3px 0 var(--ink);
+      box-shadow: 3px 3px 0 var(--hard);
     }
 
     .button-primary { color: white; background: var(--blue); }
     .button-secondary { background: var(--paper-light); }
+    .button-secondary:hover { background: var(--paper-deep); }
 
     .stack-map {
       position: relative;
       padding: 20px;
       border: 1px solid var(--ink);
-      background: rgba(251, 248, 241, 0.86);
-      box-shadow: 12px 12px 0 var(--mint);
+      background: var(--card);
+      box-shadow: 12px 12px 0 var(--mint-shadow, var(--mint));
     }
 
     .stack-map::before {
@@ -331,7 +368,7 @@ img {
       text-transform: uppercase;
     }
 
-    .map-head span:last-child { color: var(--signal-dark); }
+    .map-head span:last-child { color: var(--signal-ink); }
 
     .stack-list {
       margin: 0;
@@ -368,21 +405,22 @@ img {
       text-transform: uppercase;
     }
 
-    .snapshot {
-      padding: 0 0 76px;
-    }
+    .evidence { padding: 0 0 64px; }
 
-    .snapshot-grid {
+    .evidence-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(6, 1fr);
+      margin: 0;
+      padding: 0;
       border: 1px solid var(--ink);
       background: var(--paper-light);
       box-shadow: var(--shadow);
+      list-style: none;
     }
 
     .stat {
-      min-height: 128px;
-      padding: 24px;
+      min-height: 112px;
+      padding: 20px 20px 18px;
       border-right: 1px solid var(--line);
     }
 
@@ -391,15 +429,15 @@ img {
     .stat strong {
       display: block;
       font-family: var(--serif);
-      font-size: clamp(2rem, 4vw, 3.6rem);
+      font-size: clamp(1.7rem, 2.8vw, 2.5rem);
       font-weight: 500;
-      letter-spacing: -0.06em;
+      letter-spacing: -0.05em;
       line-height: 1;
     }
 
     .stat span {
       display: block;
-      margin-top: 11px;
+      margin-top: 10px;
       color: var(--ink-soft);
       font-family: var(--mono);
       font-size: 0.69rem;
@@ -407,7 +445,7 @@ img {
       text-transform: uppercase;
     }
 
-    .snapshot-note {
+    .evidence-note {
       display: flex;
       justify-content: space-between;
       gap: 24px;
@@ -417,6 +455,68 @@ img {
       font-size: 0.68rem;
       text-transform: uppercase;
     }
+
+    .evidence-note code { font: inherit; font-weight: 700; color: var(--ink); }
+
+    .doors { padding: 0 0 84px; }
+
+    .door-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-top: 2px solid var(--ink);
+      border-bottom: 1px solid var(--line-strong);
+    }
+
+    .door {
+      display: flex;
+      flex-direction: column;
+      padding: 28px 28px 26px;
+      border-right: 1px solid var(--line);
+      text-decoration: none;
+      transition: background 150ms ease;
+    }
+
+    .door:last-child { border-right: 0; }
+    .door:hover { background: var(--paper-light); }
+
+    .door-number {
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+
+    .door h3 {
+      margin: 22px 0 12px;
+      font-family: var(--serif);
+      font-size: clamp(1.9rem, 3vw, 2.6rem);
+      font-weight: 500;
+      letter-spacing: -0.045em;
+      line-height: 1;
+    }
+
+    .door p { margin: 0; color: var(--ink-soft); font-size: 0.95rem; }
+
+    .door ul {
+      margin: 18px 0 0;
+      padding: 0;
+      list-style: none;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+    }
+
+    .door li { padding: 6px 0; border-top: 1px dashed var(--line); }
+
+    .door-cta {
+      margin-top: auto;
+      padding-top: 22px;
+      color: var(--signal-ink);
+      font-weight: 800;
+    }
+
+    .door:hover .door-cta { text-decoration: underline; text-underline-offset: 4px; }
 
     .section { padding: 92px 0; }
 
@@ -441,6 +541,105 @@ img {
       margin: 0;
       color: var(--ink-soft);
       font-size: 1.04rem;
+    }
+
+    .lines { padding-top: 24px; }
+
+    .line-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+
+    .line-card {
+      display: flex;
+      flex-direction: column;
+      min-height: 230px;
+      padding: 20px;
+      border: 1px solid var(--line-strong);
+      background: var(--card);
+      text-decoration: none;
+      transition: background 150ms ease, box-shadow 150ms ease;
+    }
+
+    .line-card:hover { background: var(--paper-light); box-shadow: 6px 6px 0 var(--blue-pale); }
+
+    .line-card h3 {
+      margin: 0 0 8px;
+      font-family: var(--serif);
+      font-size: 1.45rem;
+      font-weight: 500;
+      letter-spacing: -0.035em;
+      line-height: 1.05;
+    }
+
+    .line-card p { margin: 0; color: var(--ink-soft); font-size: 0.88rem; }
+
+    .flagships {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: auto 0 0;
+      padding: 18px 0 0;
+      list-style: none;
+    }
+
+    .flagships li {
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--paper-deep);
+      font-family: var(--mono);
+      font-size: 0.64rem;
+      font-weight: 700;
+    }
+
+    .demos { padding-top: 24px; }
+
+    .demo-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .demo-card {
+      display: flex;
+      flex-direction: column;
+      min-height: 190px;
+      padding: 20px;
+      border: 1px solid var(--line-strong);
+      background: var(--card);
+      text-decoration: none;
+      transition: background 150ms ease, box-shadow 150ms ease;
+    }
+
+    .demo-card:hover { background: var(--paper-light); box-shadow: 6px 6px 0 var(--blue-pale); }
+
+    .demo-card h3 {
+      margin: 26px 0 8px;
+      font-family: var(--serif);
+      font-size: 1.8rem;
+      font-weight: 500;
+      letter-spacing: -0.04em;
+      line-height: 1;
+    }
+
+    .demo-card p { margin: 0; color: var(--ink-soft); font-size: 0.9rem; }
+
+    .wayback { padding-top: 24px; }
+
+    .wayback-more {
+      margin: 22px 0 0;
+      max-width: 78ch;
+      color: var(--ink-soft);
+      font-size: 0.95rem;
+    }
+
+    .wayback-link {
+      display: inline-block;
+      margin-left: 6px;
+      color: var(--ink);
+      font-weight: 700;
+      text-underline-offset: 3px;
     }
 
     .trails { background: var(--night); color: var(--night-text); }
@@ -532,7 +731,7 @@ img {
       flex-direction: column;
       padding: 22px;
       border: 1px solid var(--line-strong);
-      background: rgba(251, 248, 241, 0.82);
+      background: var(--card);
       text-decoration: none;
       transition: background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
     }
@@ -558,7 +757,7 @@ img {
       text-transform: uppercase;
     }
 
-    .card-arrow { color: var(--signal-dark); font-size: 1rem; }
+    .card-arrow { color: var(--signal-ink); font-size: 1rem; }
 
     .lab-card h3 {
       margin: 50px 0 10px;
@@ -590,7 +789,16 @@ img {
       text-transform: uppercase;
     }
 
-    .forme { padding: 110px 0; background: var(--signal); color: #1b1d19; }
+    /* The orange band keeps its own light-scheme ink in both colour schemes. */
+    .forme {
+      --ink: #15231f;
+      --paper-light: #fbf8f1;
+      --hard: #15231f;
+      --focus: #0b2f8f;
+      padding: 110px 0;
+      background: var(--signal);
+      color: #1b1d19;
+    }
 
     .forme-layout {
       display: grid;
@@ -604,6 +812,7 @@ img {
 
     .forme-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
     .forme .button-primary { color: white; background: var(--ink); }
+    .forme .eyebrow { color: #1b1d19; }
     .forme .button-secondary { background: transparent; }
 
     .pipeline {
@@ -687,6 +896,14 @@ img {
       .hero-grid, .forme-layout { grid-template-columns: 1fr; }
       .hero-grid { gap: 48px; }
       .stack-map { max-width: 620px; }
+      .evidence-grid { grid-template-columns: repeat(3, 1fr); }
+      .stat:nth-child(3) { border-right: 0; }
+      .stat:nth-child(-n+3) { border-bottom: 1px solid var(--line); }
+      .door-grid { grid-template-columns: 1fr; }
+      .door { border-right: 0; border-bottom: 1px solid var(--line); }
+      .door:last-child { border-bottom: 0; }
+      .line-grid { grid-template-columns: repeat(2, 1fr); }
+      .demo-grid { grid-template-columns: repeat(2, 1fr); }
       .trail-grid { grid-template-columns: 1fr; }
       .trail-card { min-height: 310px; }
       .lab-card { grid-column: span 6; }
@@ -701,11 +918,14 @@ img {
       .site-nav a:not(.github-link) { display: none; }
       .hero { padding-top: 52px; }
       .hero h1 { font-size: clamp(3.2rem, 17vw, 5rem); }
-      .snapshot-grid { grid-template-columns: repeat(2, 1fr); }
-      .stat:nth-child(2) { border-right: 0; }
-      .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-      .snapshot-note { display: block; }
-      .snapshot-note span { display: block; margin-top: 5px; }
+      .evidence-grid { grid-template-columns: repeat(2, 1fr); }
+      .stat, .stat:nth-child(3) { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+      .stat:nth-child(2n) { border-right: 0; }
+      .stat:nth-child(n+5) { border-bottom: 0; }
+      .evidence-note { display: block; }
+      .evidence-note span { display: block; margin-top: 5px; }
+      .line-grid, .demo-grid { grid-template-columns: 1fr; }
+      .line-card, .demo-card { min-height: 0; }
       .section { padding: 72px 0; }
       .section-head { grid-template-columns: 1fr; gap: 20px; }
       .lab-card, .lab-card.featured { grid-column: 1 / -1; min-height: 245px; }
@@ -736,6 +956,7 @@ img {
         <span class="brand-copy"><span class="brand-name">coding-adventures</span><span class="brand-note">An inspectable computing lab</span></span>
       </a>
       <nav class="site-nav" aria-label="Primary navigation">
+        <a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a>
         <a href="#paths">Learning paths</a><a href="#labs">Live labs</a><a href="#forme">Forme</a>
         <a class="github-link" href="https://github.com/adhithyan15/coding-adventures">View source <span aria-hidden="true">↗</span></a>
       </nav>
@@ -743,18 +964,38 @@ img {
   </header>
   <main id="main">
     <section class="hero"><div class="shell hero-grid"><div>
-      <p class="eyebrow">A learning-first monorepo</p>
-      <h1>Build the stack.<em>Inspect every layer.</em></h1>
-      <p class="hero-intro">Coding Adventures follows ideas from transistors and logic gates through compilers, runtimes, scientific computing, UI systems, and complete applications. A parallel human-language curriculum turns shared lessons into cumulative books and practice. Read the source, run the experiments, and inspect how the pieces connect.</p>
-      <div class="hero-actions"><a class="button button-primary" href="#paths">Choose a path ↓</a><a class="button button-secondary" href="https://github.com/adhithyan15/coding-adventures#where-to-start">Read the field guide</a></div>
-    </div><aside class="stack-map" aria-label="Computing stack map">
-      <div class="map-head"><span>System map / 01</span><span>Explore the layers</span></div>
+      <p class="eyebrow">A software factory run by AI agents</p>
+      <h1>Small bricks, validated.<em>Composed into products.</em></h1>
+      <p class="hero-intro">AI agents build validated building blocks, from logic gates to compilers, build systems and browsers, in 18 languages. It is also a place to experiment with ideas, small and big, and a bit of a wayback machine that brings old technology back to life. Every piece, from silicon to distributed systems, is a reusable package you can pick up on its own. Specs come first, gates fail closed, and every mistake becomes a lesson file. The factory runs on multiple agent platforms, recorded in git: Codex and Claude.</p>
+      <div class="hero-actions"><a class="button button-primary" href="/coding-adventures/products/">Explore the products →</a><a class="button button-secondary" href="/coding-adventures/factory/">How it's built</a></div>
+    </div><aside class="stack-map" aria-label="The layers of the stack">
+      <div class="map-head"><span>Layers of the stack</span><span>Bottom to top</span></div>
       <ol class="stack-list"><li><span>Applications</span><small>Engram · Trestle · Venture</small></li><li><span>UI systems</span><small>Mosaic · Lattice · renderers</small></li><li><span>Languages</span><small>grammars · IIR / SIR · backends</small></li><li><span>Runtimes</span><small>VMs · storage · networking</small></li><li><span>Machines</span><small>ARM1 · ENIAC · Intel 4004</small></li><li><span>Electronics</span><small>transistors · SPICE · HDL</small></li></ol>
     </aside></div></section>
-    <section class="snapshot" aria-labelledby="snapshot-title"><div class="shell">
-    <h2 id="snapshot-title" class="eyebrow">Repository snapshot</h2>
-    <div class="snapshot-grid"><div class="stat"><strong>5,273</strong><span>Package implementation directories</span></div><div class="stat"><strong>217</strong><span>Program and application directories</span></div><div class="stat"><strong>57</strong><span>Grammar families</span></div><div class="stat"><strong>1,856</strong><span>Specifications and roadmaps</span></div></div>
-    <div class="snapshot-note"><span>Measured on main · 2026-10-25</span><span>A dated count of tracked directories and top-level specification files at c91b44a06e. Language mirrors count separately; the README explains the counting rules.</span></div>
+    <section class="evidence" id="evidence" aria-labelledby="evidence-title"><div class="shell">
+    <h2 id="evidence-title" class="eyebrow">Evidence</h2>
+    <ul class="evidence-grid"><li class="stat"><strong>18,561</strong><span>Commits on main</span></li><li class="stat"><strong>18</strong><span>Host-language lanes</span></li><li class="stat"><strong>6,019</strong><span>Packages</span></li><li class="stat"><strong>2,578</strong><span>Specs</span></li><li class="stat"><strong>2,393</strong><span>Lessons</span></li><li class="stat"><strong>4,029</strong><span>Capability manifests</span></li></ul>
+    <p class="evidence-note"><span>As of <code>43904daec38</code>, <time datetime="2026-12-01">2026-12-01</time></span><span>Counted from git at the commit shown, never typed by hand. Language mirrors count separately; the counting rules are in the repository.</span></p>
+  </div></section>
+    <section class="doors" id="doors" aria-labelledby="doors-title"><div class="shell">
+    <h2 id="doors-title" class="eyebrow">Three ways in</h2>
+    <div class="door-grid"><a class="door" href="/coding-adventures/products/"><span class="door-number">DOOR / 01</span><h3>Products</h3><p>A catalog grouped by product line. Each product page shows its status, the evidence behind it, and what is not done yet.</p><ul><li>Seven product lines</li><li>Status and evidence badges</li><li>Built from, used by</li></ul><span class="door-cta">Explore the products <span aria-hidden="true">→</span></span></a><a class="door" href="/coding-adventures/factory/"><span class="door-number">DOOR / 02</span><h3>How it's built</h3><p>The machinery that keeps the agents honest, and the long-running engineering stories behind it.</p><ul><li>The agent workflow and its gates</li><li>The build tool and its successor, Kiln</li><li>Supply-chain defence in nested layers</li></ul><span class="door-cta">See how it's built <span aria-hidden="true">→</span></span></a><a class="door" href="#paths"><span class="door-number">DOOR / 03</span><h3>Learn</h3><p>The original curriculum, unchanged: learning paths from transistors to applications, human-language tracks, and live labs you can run in the browser.</p><ul><li>Four learning paths</li><li>Live labs</li><li>Language books</li></ul><span class="door-cta">Pick a thread <span aria-hidden="true">→</span></span></a></div>
+  </div></section>
+    <section class="section lines" id="lines" aria-labelledby="lines-title"><div class="shell">
+    <div class="section-head"><div><p class="eyebrow">Product lines</p><h2 id="lines-title">Seven product lines.</h2></div>
+      <p class="section-lede">Every product belongs to one line. Open a line to see its products, each with a status and the evidence behind it.</p></div>
+    <div class="line-grid"><a class="line-card" href="/coding-adventures/products/#line-developer-infrastructure"><h3>Developer Infrastructure</h3><p>The build orchestrator that runs CI, its successor, and the pipeline that builds this site.</p><ul class="flagships"><li>build-tool</li><li>Kiln</li><li>Forme</li><li>CLI Builder</li><li>Polyglot testing</li></ul></a><a class="line-card" href="/coding-adventures/products/#line-trust-security"><h3>Trust &amp; Security</h3><p>Capability manifests, a proof kernel of our own, and evidence that computes itself.</p><ul class="flagships"><li>Warrant</li><li>Proof kernel</li><li>Capability security</li><li>Adjudication</li><li>Vault-pm</li></ul></a><a class="line-card" href="/coding-adventures/products/#line-languages-compilers"><h3>Languages &amp; Compilers</h3><p>Grammar files that become lexers, parsers, compilers and runtimes.</p><ul class="flagships"><li>Grammar engine</li><li>Lattice</li><li>Twig</li><li>Nib</li><li>Lang platform</li></ul></a><a class="line-card" href="/coding-adventures/products/#line-interfaces-apps"><h3>Interfaces &amp; Apps</h3><p>One UI language compiled to nine native hosts, and the apps built on it.</p><ul class="flagships"><li>Mosaic</li><li>Trestle</li><li>Engram</li><li>Journal</li><li>Venture</li></ul></a><a class="line-card" href="/coding-adventures/products/#line-systems-data"><h3>Systems &amp; Data</h3><p>Storage, query, compression and web plumbing built from the ground up.</p><ul class="flagships"><li>Database</li><li>SQL</li><li>Mini-redis</li><li>Compression</li><li>Conduit</li></ul></a><a class="line-card" href="/coding-adventures/products/#line-machines"><h3>Machines</h3><p>From transistors and gates to historical CPUs, circuit simulation and silicon tooling.</p><ul class="flagships"><li>Build a computer</li><li>Vintage CPUs</li><li>SPICE</li><li>Silicon</li><li>GPU matrix</li></ul></a><a class="line-card" href="/coding-adventures/products/#line-learn"><h3>Learn</h3><p>The curriculum and labs the project started with: tracks, ladders, books and visualizers.</p><ul class="flagships"><li>Language Ladder</li><li>Books</li><li>Visualizers</li><li>Curriculum</li></ul></a></div>
+  </div></section>
+    <section class="section demos" id="demos" aria-labelledby="demos-title"><div class="shell">
+    <div class="section-head"><div><p class="eyebrow">Featured demos</p><h2 id="demos-title">Try something.</h2></div>
+      <p class="section-lede">Six demos that run in the browser, each built from the same shared bricks.</p></div>
+    <div class="demo-grid"><a class="demo-card" href="/coding-adventures/lattice/"><div class="card-top"><span>Language tool</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Lattice playground</h3><p>Documentation and a live playground for the repository's CSS superset.</p></a><a class="demo-card" href="/coding-adventures/nib-web/"><div class="card-top"><span>Compiler path</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Nib</h3><p>Compile Nib into 4004 assembly, binary and HEX, then simulate it.</p></a><a class="demo-card" href="/coding-adventures/mosaic/gallery.html"><div class="card-top"><span>UI compilation</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Mosaic gallery</h3><p>One UI description rendered by nine native hosts, side by side.</p></a><a class="demo-card" href="/coding-adventures/language-ladder/"><div class="card-top"><span>Language learning</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Language Ladder</h3><p>Scripts, lessons and review across a 23-track human-language curriculum, built on the same shared bricks.</p></a><a class="demo-card" href="/coding-adventures/ml-learning/"><div class="card-top"><span>Learning lab</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>ML Learning Lab</h3><p>Step through gradients, convolution and small decoder models in 23 neural-network workbenches.</p></a><a class="demo-card" href="/coding-adventures/engram/"><div class="card-top"><span>Product system / App</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Engram</h3><p>A spaced-repetition product on the shared Rust core, document model and storage.</p></a></div>
+  </div></section>
+    <section class="section wayback" id="wayback" aria-labelledby="wayback-title"><div class="shell">
+    <div class="section-head"><div><p class="eyebrow">Wayback machine</p><h2 id="wayback-title">The wayback machine.</h2></div>
+      <p class="section-lede">Old technology, brought back to life so we can appreciate the ingenuity of the people who built it and the constraints they worked within. Each of these runs in your browser.</p></div>
+    <div class="demo-grid"><a class="demo-card" href="/coding-adventures/eniac/"><div class="card-top"><span>Machine / 1945</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>ENIAC</h3><p>Decimal arithmetic the way ENIAC did it, with vacuum tubes, step by step.</p></a><a class="demo-card" href="/coding-adventures/busicom/"><div class="card-top"><span>Machine / 1971</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Busicom 141-PF</h3><p>The calculator that launched the Intel 4004, running on a simulation of the 4004 itself.</p></a><a class="demo-card" href="/coding-adventures/arm1-web/"><div class="card-top"><span>Machine / 1985</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>ARM1</h3><p>The first ARM processor: drill from assembly down to gate-level silicon.</p></a><a class="demo-card" href="/coding-adventures/visicalc/"><div class="card-top"><span>Application / 1979</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>VisiCalc</h3><p>The first electronic spreadsheet for personal computers, rebuilt to run in the browser on the shared stack.</p></a><a class="demo-card" href="/coding-adventures/macsyma/"><div class="card-top"><span>Computer algebra / 1960s</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Macsyma</h3><p>A computer-algebra REPL in the Macsyma tradition, on the repository's symbolic engine.</p></a><a class="demo-card" href="/coding-adventures/unix-history/"><div class="card-top"><span>Operating system / 1971</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>Unix history</h3><p>Step through an early Unix file read, inspired by the First Edition.</p></a></div>
+    <p class="wayback-more">Behind them sits a gate-level CPU zoo, from EDSAC and the IBM 704 through the CDC 6600, the 6502 and 8086, to modern Arm cores, plus historical languages: ALGOL 60, COBOL-60, FLOW-MATIC, Dartmouth BASIC and McCarthy's 1960 Lisp. <a class="wayback-link" href="/coding-adventures/products/wayback/">See the full collection <span aria-hidden="true">→</span></a></p>
   </div></section>
     <section class="section trails" id="paths"><div class="shell">
     <div class="section-head"><div><p class="eyebrow">Ways to explore</p><h2>Pick a thread.<br>Follow it end to end.</h2></div>
@@ -770,7 +1011,7 @@ img {
     <p class="eyebrow">Built here, for pages like this</p><h2>Meet Forme.</h2><p class="forme-copy">Forme builds this page and the repository blog from typed stages. Its CLI now builds, previews, watches, and deploys; sandboxed plugins and a desktop authoring shell extend the same inspectable content, style, and artifact pipeline.</p>
     <div class="forme-actions"><a class="button button-primary" href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM00-forme-completion-roadmap.md">Read the completion record</a><a class="button button-secondary" href="/coding-adventures/blog/2026-05-15-hello-forme.html">Read the build notes</a></div>
   </div><div><ol class="pipeline"><li><strong>Source</strong><span>declarative content · filesystem adapters</span></li><li><strong>Parse</strong><span>Content IR · validated model</span></li><li><strong>Transform</strong><span>asset identity · canonical route</span></li><li><strong>Render</strong><span>Style IR · semantic HTML · metadata</span></li><li><strong>Package</strong><span>fingerprints · manifest · exact bytes</span></li><li><strong>Deploy</strong><span>clean build · GitHub Pages</span></li></ol>
-    <div class="forme-status"><div class="status-cell"><strong>81</strong><span>TypeScript Forme packages</span></div><div class="status-cell"><strong>2</strong><span>Live product sites</span></div><div class="status-cell"><strong>Available</strong><span>Preview, watch, and authoring</span></div></div>
+    <div class="forme-status"><div class="status-cell"><strong>Builds</strong><span>This page and the blog</span></div><div class="status-cell"><strong>No JS</strong><span>Shipped by default</span></div><div class="status-cell"><strong>Gated</strong><span>Lighthouse, CSP and no-script checks</span></div></div>
   </div></div></section>
     <section class="section workshop"><div class="shell">
     <div class="section-head"><div><p class="eyebrow">Explore the source</p><h2>What the lab is building now.</h2></div><p class="section-lede">Follow these links into the repository's source and design records. Each track keeps its own implementation status and acceptance evidence.</p></div>
@@ -780,7 +1021,7 @@ img {
   <footer class="site-footer">
     <div class="shell footer-grid">
       <p class="footer-line">The best way to understand a system is to build the path through it.</p>
-      <div class="footer-meta"><div>Generated by Forme</div><div>Updated 2026-10-25</div></div>
+      <div class="footer-meta"><div>Generated by Forme</div><div>Updated 2026-12-01</div></div>
     </div>
   </footer>
 </body>
