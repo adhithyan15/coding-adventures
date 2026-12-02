@@ -6,7 +6,7 @@ These tests check structural properties of the compiled IR — they do
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from brainfuck import parse_brainfuck
 from interpreter_ir import (
     CONCRETE_TYPES,
@@ -240,12 +240,12 @@ def test_register_count_is_bounded() -> None:
 
 
 def test_unmatched_open_bracket_raises_at_parse_time() -> None:
-    with pytest.raises(Exception):  # noqa: B017 — parser raises a generic exception on bracket mismatch
+    with raises(Exception):  # noqa: B017 — parser raises a generic exception on bracket mismatch
         compile_source("[+")
 
 
 def test_unmatched_close_bracket_raises_at_parse_time() -> None:
-    with pytest.raises(Exception):  # noqa: B017 — parser raises a generic exception on bracket mismatch
+    with raises(Exception):  # noqa: B017 — parser raises a generic exception on bracket mismatch
         compile_source("+]")
 
 
@@ -267,7 +267,7 @@ def test_unexpected_ast_rule_raises() -> None:
     from brainfuck_iir_compiler.compiler import _Compiler
 
     bogus = ASTNode(rule_name="bogus", children=[])
-    with pytest.raises(ValueError, match="unexpected AST rule"):
+    with raises(ValueError, match="unexpected AST rule"):
         _Compiler()._emit_node(bogus)
 
 
@@ -282,7 +282,7 @@ def test_command_with_no_token_raises() -> None:
     from brainfuck_iir_compiler.compiler import _Compiler
 
     empty_command = ASTNode(rule_name="command", children=[])
-    with pytest.raises(ValueError, match="no token"):
+    with raises(ValueError, match="no token"):
         _Compiler()._emit_command(empty_command)
 
 
@@ -295,7 +295,7 @@ def test_unknown_command_token_raises() -> None:
 
     bad_token = Token(type="BOGUS", value="@", line=1, column=1)
     bad_command = ASTNode(rule_name="command", children=[bad_token])
-    with pytest.raises(ValueError, match="unknown brainfuck command"):
+    with raises(ValueError, match="unknown brainfuck command"):
         _Compiler()._emit_command(bad_command)
 
 

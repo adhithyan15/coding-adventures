@@ -14,8 +14,7 @@ bytecode instructions. We test at two levels:
 
 from __future__ import annotations
 
-import pytest
-
+from _bootstrap_helpers import raises
 from lang_parser import (
     Assignment,
     BinaryOp,
@@ -27,7 +26,6 @@ from lang_parser import (
 from virtual_machine import CodeObject, Instruction, OpCode, VirtualMachine
 
 from bytecode_compiler import BytecodeCompiler, compile_source
-
 
 # =========================================================================
 # Helpers
@@ -463,7 +461,7 @@ class TestUnknownExpressionType:
             pass
 
         compiler = BytecodeCompiler()
-        with pytest.raises(TypeError, match="Unknown expression type"):
+        with raises(TypeError, match="Unknown expression type"):
             compiler._compile_expression(FakeNode())  # type: ignore[arg-type]
 
 

@@ -1,5 +1,12 @@
 # Changelog — brainfuck-ir-compiler (Python)
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
+
 ## [0.2.0] — 2026-04-20
 
 ### Changed

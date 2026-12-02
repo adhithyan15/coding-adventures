@@ -32,13 +32,14 @@ dependencies = [
 coding-adventures-brainfuck = { path = "../brainfuck", editable = true }
 coding-adventures-compiler-ir = { path = "../compiler-ir", editable = true }
 coding-adventures-compiler-source-map = { path = "../compiler-source-map", editable = true }
+coding-adventures-test-bootstrap = { path = "../test-bootstrap" }
 
 [project.urls]
 Homepage = "https://github.com/adhithyan15/coding-adventures"
 Repository = "https://github.com/adhithyan15/coding-adventures"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4"]
+dev = ["ruff>=0.4", "coding-adventures-test-bootstrap"]
 
 [tool.ruff]
 target-version = "py312"
@@ -46,10 +47,6 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=brainfuck_ir_compiler --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["src/brainfuck_ir_compiler"]

@@ -18,9 +18,15 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from brainfuck import parse_brainfuck
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from compiler_ir import IrOp, parse_ir, print_ir
+
 from brainfuck_ir_compiler import (
     BuildConfig,
     CompileResult,
@@ -28,7 +34,21 @@ from brainfuck_ir_compiler import (
     debug_config,
     release_config,
 )
-from compiler_ir import IrOp, print_ir, parse_ir
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException], *, match: str | None = None
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 
 # =============================================================================
@@ -264,7 +284,7 @@ class TestOutputCommand:
             if instr.opcode == IrOp.SYSCALL and instr.operands:
                 if isinstance(instr.operands[0], IrImmediate) and instr.operands[0].value == 1:
                     return
-        pytest.fail("Expected SYSCALL 1 (write) for OUTPUT")
+        raise AssertionError("Expected SYSCALL 1 (write) for OUTPUT")
 
     def test_output_copies_value_with_add_imm_zero(self) -> None:
         from compiler_ir import IrImmediate, IrRegister
@@ -285,7 +305,7 @@ class TestOutputCommand:
                 and imm.value == 0
             ):
                 return
-        pytest.fail("Expected ADD_IMM v4, v2, 0 for OUTPUT")
+        raise AssertionError("Expected ADD_IMM v4, v2, 0 for OUTPUT")
 
 
 class TestInputCommand:
@@ -299,7 +319,7 @@ class TestInputCommand:
             if instr.opcode == IrOp.SYSCALL and instr.operands:
                 if isinstance(instr.operands[0], IrImmediate) and instr.operands[0].value == 2:
                     return
-        pytest.fail("Expected SYSCALL 2 (read) for INPUT")
+        raise AssertionError("Expected SYSCALL 2 (read) for INPUT")
 
     def test_has_store_byte(self) -> None:
         result = compile_source(",", release_config())
@@ -522,21 +542,21 @@ class TestErrorCases:
     def test_wrong_ast_root_raises(self) -> None:
         from lang_parser import ASTNode
         bad_ast = ASTNode(rule_name="not_a_program", children=[])
-        with pytest.raises(ValueError, match="expected 'program'"):
+        with _raises(ValueError, match="expected 'program'"):
             compile_brainfuck(bad_ast, "test.bf", release_config())
 
     def test_zero_tape_size_raises(self) -> None:
         ast = parse_brainfuck("")
         cfg = release_config()
         cfg.tape_size = 0
-        with pytest.raises(ValueError, match="tape_size"):
+        with _raises(ValueError, match="tape_size"):
             compile_brainfuck(ast, "test.bf", cfg)
 
     def test_negative_tape_size_raises(self) -> None:
         ast = parse_brainfuck("")
         cfg = release_config()
         cfg.tape_size = -1
-        with pytest.raises(ValueError, match="tape_size"):
+        with _raises(ValueError, match="tape_size"):
             compile_brainfuck(ast, "test.bf", cfg)
 
 
@@ -606,3 +626,50 @@ class TestComplexPrograms:
             if instr.id != -1:
                 assert instr.id not in seen
                 seen.add(instr.id)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all Brainfuck IR compiler tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for test_cls in (
+        TestBuildConfig,
+        TestEmptyProgram,
+        TestIncrementCommand,
+        TestDecrementCommand,
+        TestRightCommand,
+        TestLeftCommand,
+        TestOutputCommand,
+        TestInputCommand,
+        TestBoundsChecking,
+        TestLoopCompilation,
+        TestSourceMap,
+        TestIRPrinterIntegration,
+        TestInstructionIDs,
+        TestErrorCases,
+        TestComplexPrograms,
+    ):
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

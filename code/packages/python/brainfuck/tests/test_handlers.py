@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
+from _bootstrap_helpers import raises
 from virtual_machine import CodeObject, Instruction
 
 from brainfuck.handlers import HANDLERS, TAPE_SIZE, BrainfuckError
@@ -64,11 +63,11 @@ class TestPointerMovement:
         assert vm.dp == 10  # type: ignore[attr-defined]
 
     def test_left_at_zero_raises(self) -> None:
-        with pytest.raises(BrainfuckError, match="before start"):
+        with raises(BrainfuckError, match="before start"):
             exec_code([Instruction(Op.LEFT, None)])
 
     def test_right_past_tape_raises(self) -> None:
-        with pytest.raises(BrainfuckError, match="past end"):
+        with raises(BrainfuckError, match="past end"):
             exec_code([Instruction(Op.RIGHT, None)] * TAPE_SIZE)
 
 

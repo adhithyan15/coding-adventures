@@ -1112,7 +1112,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/arm1-simulator",
           "code/packages/python/assembler",
           "code/packages/python/blas-library",
-          "code/packages/python/bytecode-compiler",
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/cache",
           "code/packages/python/clock",
