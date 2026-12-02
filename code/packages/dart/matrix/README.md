@@ -22,7 +22,7 @@ print(product.data); // [[1.0, 2.0], [3.0, 4.0]]
 Run the package checks with:
 
 ```sh
-dart pub get
-dart analyze
-dart test
+dart pub get --offline
+dart analyze --fatal-infos
+dart run test/matrix_test.dart
 ```
