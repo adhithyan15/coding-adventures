@@ -7,7 +7,12 @@ point operations, encoding/decoding, and error handling.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_ed25519 import generate_keypair, sign, verify
 from coding_adventures_ed25519.ed25519 import (
@@ -62,7 +67,7 @@ class TestFieldArithmetic:
     def test_field_sqrt_no_root(self) -> None:
         """Non-residue should raise ValueError."""
         # 2 is a quadratic non-residue mod p
-        with pytest.raises(ValueError, match="not a quadratic residue"):
+        with _raises(ValueError, match="not a quadratic residue"):
             field_sqrt(2)
 
     def test_field_sqrt_zero(self) -> None:
@@ -144,7 +149,7 @@ class TestPointEncoding:
 
     def test_decode_invalid_length(self) -> None:
         """Decoding non-32-byte data should fail."""
-        with pytest.raises(ValueError, match="32 bytes"):
+        with _raises(ValueError, match="32 bytes"):
             point_decode(b"\x00" * 31)
 
     def test_decode_y_out_of_range(self) -> None:
@@ -155,7 +160,7 @@ class TestPointEncoding:
         y_bytes[31] &= 0x7F
         # p is 2^255 - 19. In 32 LE bytes, byte[31] has bit 7 = 0 already
         # since p < 2^255. But y_bytes represents p which is >= p, so reject.
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             point_decode(bytes(y_bytes))
 
     def test_encode_decode_double_base(self) -> None:
@@ -374,14 +379,14 @@ class TestKeyGeneration:
 
     def test_invalid_seed_length(self) -> None:
         """Seed must be exactly 32 bytes."""
-        with pytest.raises(ValueError, match="32 bytes"):
+        with _raises(ValueError, match="32 bytes"):
             generate_keypair(b"\x00" * 31)
-        with pytest.raises(ValueError, match="32 bytes"):
+        with _raises(ValueError, match="32 bytes"):
             generate_keypair(b"\x00" * 33)
 
     def test_invalid_secret_key_length(self) -> None:
         """Secret key must be exactly 64 bytes."""
-        with pytest.raises(ValueError, match="64 bytes"):
+        with _raises(ValueError, match="64 bytes"):
             sign(b"hello", b"\x00" * 63)
 
     def test_deterministic(self) -> None:
@@ -406,3 +411,52 @@ class TestKeyGeneration:
         pub, sec = generate_keypair(seed)
         assert sec[:32] == seed
         assert sec[32:] == pub
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all ed25519 tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

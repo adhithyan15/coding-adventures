@@ -1,7 +1,3 @@
-uv venv .venv --quiet --no-project
-# build-tool: deps=python/test-bootstrap
-uv pip install --python .venv --no-deps -e ../test-bootstrap --quiet
-uv pip install --python .venv --no-deps -e .[dev] --quiet
-uv pip install --python .venv pytest pytest-cov ruff mypy --quiet
-uv run --no-project --python .venv python -m pytest tests/ -v
-uv run --no-project --python .venv python tool/mutation_check.py
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\run_tests.py
+set PYTHONPATH=src;..\test-bootstrap\src&& python tool\mutation_check.py

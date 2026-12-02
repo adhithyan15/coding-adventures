@@ -5,12 +5,19 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, run_main
 from coding_adventures_test_bootstrap.fuzz import fuzz_bytes
 from coding_adventures_test_bootstrap.pbt import for_all, gen_int, gen_list
+
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import register_module, raises  # noqa: E402
 
 from fenwick_tree import FenwickError, FenwickTree, ValueOutOfDomainError
 from fenwick_tree.fenwick_tree import EmptyTreeError, IndexOutOfRangeError
@@ -55,7 +62,7 @@ def test_shared_fixture_uses_public_api_and_preserves_errors() -> None:
         values = case["values"]
         if "constructor_error" in case:
             error = case["constructor_error"]
-            with pytest.raises(_error_type(error)) as caught:
+            with raises(_error_type(error)) as caught:
                 if error == "negative_size":
                     FenwickTree(case["size"], portable_integer_domain=True)
                 else:
@@ -69,7 +76,7 @@ def test_shared_fixture_uses_public_api_and_preserves_errors() -> None:
             if "error" in operation:
                 before = model.copy()
                 error = _error_type(operation["error"])
-                with pytest.raises(error) as caught:
+                with raises(error) as caught:
                     _run_operation(tree, model, operation)
                 assert type(caught.value) is error, (
                     f"{name}: {op} mapped to {type(caught.value).__name__}, "
@@ -143,10 +150,10 @@ def test_exhaustive_nonnegative_kth_targets() -> None:
             total = sum(values)
             for target in range(1, total + 2):
                 if length == 0:
-                    with pytest.raises(EmptyTreeError):
+                    with raises(EmptyTreeError):
                         tree.find_kth(target)
                 elif target == total + 1:
-                    with pytest.raises(FenwickError):
+                    with raises(FenwickError):
                         tree.find_kth(target)
                 else:
                     expected = next(
@@ -161,20 +168,20 @@ def test_exhaustive_nonnegative_kth_targets() -> None:
     assert checked_targets == 7108
 
 
-@pytest.mark.parametrize("length", [7, 8, 9])
-def test_power_boundary_lengths(length: int) -> None:
-    values = [(-1) ** i * (i + 1) for i in range(length)]
-    tree = FenwickTree.from_list(values, portable_integer_domain=True)
-    _audit(tree, values)
-    tree.update(length, -values[-1])
-    values[-1] = 0
-    _audit(tree, values)
+def test_power_boundary_lengths() -> None:
+    for length in (7, 8, 9):
+        values = [(-1) ** i * (i + 1) for i in range(length)]
+        tree = FenwickTree.from_list(values, portable_integer_domain=True)
+        _audit(tree, values)
+        tree.update(length, -values[-1])
+        values[-1] = 0
+        _audit(tree, values)
 
 
 def test_domain_boundaries_precedence_atomicity_and_instance_profile() -> None:
     strict = FenwickTree.from_list([LIMIT], portable_integer_domain=True)
     legacy = FenwickTree.from_list([LIMIT])
-    with pytest.raises(ValueOutOfDomainError):
+    with raises(ValueOutOfDomainError):
         strict.update(1, 1)
     assert strict.point_query(1) == LIMIT
     strict.update(1, -1)
@@ -184,15 +191,15 @@ def test_domain_boundaries_precedence_atomicity_and_instance_profile() -> None:
     legacy.update(1, 1)
     assert legacy.point_query(1) == LIMIT + 1
     for bad in (True, 1.0, LIMIT + 1):
-        with pytest.raises(ValueOutOfDomainError):
+        with raises(ValueOutOfDomainError):
             FenwickTree.from_list([bad], portable_integer_domain=True)
-    with pytest.raises(IndexOutOfRangeError):
+    with raises(IndexOutOfRangeError):
         strict.update(0, LIMIT + 1)
-    with pytest.raises(ValueOutOfDomainError):
+    with raises(ValueOutOfDomainError):
         strict.update(1, LIMIT + 1)
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         FenwickTree(1, portable_integer_domain=1)  # type: ignore[arg-type]
-    with pytest.raises(ValueOutOfDomainError):
+    with raises(ValueOutOfDomainError):
         FenwickTree.from_list([0], portable_integer_domain=True).update(1, True)
 
 
@@ -258,3 +265,9 @@ def test_seeded_byte_operation_fuzz_has_no_unexpected_crashes() -> None:
         f"seed={seed} iterations={result.iterations_run} "
         f"crashes={result.crashes[:3]} unique={result.unique_crashes}"
     )
+
+
+if __name__ == "__main__":
+    suite = Suite()
+    register_module(suite, sys.modules[__name__])
+    raise SystemExit(run_main(suite))

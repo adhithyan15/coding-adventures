@@ -1,9 +1,12 @@
 """Tests for the event_loop package."""
 
+from __future__ import annotations
+
 import threading
+from collections.abc import Callable
 from enum import Enum
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from event_loop import ControlFlow, EventLoop, EventSource, __version__
 
@@ -273,3 +276,33 @@ def test_handler_sees_events_in_order():
     loop.run()
 
     assert received == [3, 1, 4, 1, 5]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all event_loop tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

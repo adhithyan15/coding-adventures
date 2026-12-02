@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../sha512 --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov --quiet
-uv run --no-project python -m pytest tests\ -v
+REM # build-tool: deps=python/sha512
+set PYTHONPATH=src;..\test-bootstrap\src;..\sha512\src&& python tests\test_ed25519.py

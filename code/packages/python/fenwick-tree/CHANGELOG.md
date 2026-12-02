@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Port test suite and `tool/mutation_check.py` from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Added
 
 - Optional `portable_integer_domain` mode for DT06 v1 signed integer bounds.
