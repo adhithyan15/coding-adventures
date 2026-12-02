@@ -1,9 +1,20 @@
 """Tests for code39."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from barcode_layout_1d import (
+    Barcode1DError,
+    Barcode1DLayoutConfig,
+    InvalidBarcode1DConfigurationError,
+)
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from code39 import (
-    __version__,
     DEFAULT_RENDER_CONFIG,
     InvalidCharacterError,
+    __version__,
     draw_code39,
     encode_code39,
     encode_code39_char,
@@ -11,7 +22,6 @@ from code39 import (
     layout_code39,
     normalize_code39,
 )
-from barcode_layout_1d import Barcode1DError, Barcode1DLayoutConfig, InvalidBarcode1DConfigurationError
 
 
 def test_version_exists() -> None:
@@ -58,3 +68,27 @@ def test_invalid_config() -> None:
         assert True
     else:
         raise AssertionError("expected InvalidBarcode1DConfigurationError")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all code39 tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"code39/{name}", _wrap(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

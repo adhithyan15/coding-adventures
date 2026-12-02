@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from compiler_ir import IrImmediate, IrInstruction, IrOp, IrProgram, IrRegister
 
 from codegen_core import CodegenPipeline, IrProgramOptimizer
@@ -155,3 +157,14 @@ class TestIrProgramPipeline:
         )
         result = pipeline.compile_with_stats(_noop_program())
         assert result.backend_name == "ir-ok"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all ir_pipeline tests into ``suite``."""
+    register_module_tests(suite, "ir_pipeline", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

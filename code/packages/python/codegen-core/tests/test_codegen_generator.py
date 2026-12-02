@@ -8,7 +8,8 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from codegen_core import CodeGenerator, CodeGeneratorRegistry
 
@@ -190,14 +191,12 @@ class TestCodeGeneratorRegistry:
 
     def test_get_or_raise_on_unknown_raises_key_error(self) -> None:
         registry = CodeGeneratorRegistry()
-        with pytest.raises(KeyError, match="nonexistent"):
-            registry.get_or_raise("nonexistent")
+        assert_raises(KeyError, lambda: registry.get_or_raise("nonexistent"), "nonexistent")
 
     def test_get_or_raise_error_lists_available_names(self) -> None:
         registry = CodeGeneratorRegistry()
         registry.register(_MockGen())
-        with pytest.raises(KeyError, match="mock"):
-            registry.get_or_raise("missing")
+        assert_raises(KeyError, lambda: registry.get_or_raise("missing"), "mock")
 
     def test_repr_shows_names(self) -> None:
         registry = CodeGeneratorRegistry()
@@ -241,3 +240,14 @@ class TestRoundTrip:
         gen = registry.get_or_raise("mock")
         assert gen.validate("x") == []
         assert gen.generate("x") == "GENERATED(x)"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all codegen_generator tests into ``suite``."""
+    register_module_tests(suite, "codegen_generator", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1,3 +1,1 @@
-uv venv --quiet --clear
-uv pip install -e ../cli-runtime-model -e ../clr-pe-file -e ../clr-bytecode-disassembler -e ../cil-bytecode-builder -e ../compiler-ir -e ../ir-to-cil-bytecode -e ../cli-assembly-writer -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../dartmouth-basic-lexer -e ../dartmouth-basic-parser -e ../dartmouth-basic-ir-compiler -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src:../cli-runtime-model/src:../clr-pe-file/src:../clr-bytecode-disassembler/src:../cil-bytecode-builder/src:../compiler-ir/src:../ir-to-cil-bytecode/src:../cli-assembly-writer/src:../grammar-tools/src:../graph/src:../directed-graph/src:../state-machine/src:../lexer/src:../parser/src:../dartmouth-basic-lexer/src:../dartmouth-basic-parser/src:../dartmouth-basic-ir-compiler/src" python3 tests/test_vm.py

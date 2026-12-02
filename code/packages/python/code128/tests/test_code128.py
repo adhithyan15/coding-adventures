@@ -1,3 +1,9 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from code128 import (
     __version__,
     InvalidCode128InputError,
@@ -49,3 +55,27 @@ def test_draw_code128_returns_barcode_scene() -> None:
     assert scene.metadata["symbology"] == "code128"
     assert scene.metadata["code_set"] == "B"
     assert scene.metadata["checksum"] == 64
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all code128 tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"code128/{name}", _wrap(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1,5 +1,11 @@
 # Changelog — coding-adventures-commonmark-parser
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite off `pytest` / `pytest-cov` onto zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## [0.1.0] — 2026-03-24
 
 ### Added

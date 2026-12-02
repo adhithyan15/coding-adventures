@@ -25,9 +25,11 @@ Passing all 652 examples means the parser is 100% CommonMark 0.31.2 compliant.
 
 import json
 import os
+import re
 
-import pytest
+from _harness import wrap_test
 from coding_adventures_document_ast_to_html import to_html
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from coding_adventures_commonmark_parser import parse
 
@@ -51,11 +53,6 @@ def _run_example(example: dict) -> tuple[str, str]:
     return actual_html, expected_html
 
 
-@pytest.mark.parametrize(
-    "example",
-    _SPEC_EXAMPLES,
-    ids=[f"example_{e['example']}_{e['section'].replace(' ', '_')}" for e in _SPEC_EXAMPLES],
-)
 def test_commonmark_spec_example(example: dict) -> None:
     """Run a single CommonMark spec example.
 
@@ -75,3 +72,24 @@ def test_commonmark_spec_example(example: dict) -> None:
         f"Expected:\n{expected!r}\n\n"
         f"Got:\n{actual!r}"
     )
+
+
+def _sanitize_section(section: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", section).strip("_") or "section"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all 652 CommonMark spec example tests into ``suite``."""
+    for example in _SPEC_EXAMPLES:
+        test_id = f"spec/example_{example['example']}_{_sanitize_section(example['section'])}"
+
+        def _run_case(ex: dict = example) -> None:
+            test_commonmark_spec_example(ex)
+
+        suite.add(test_id, wrap_test(_run_case))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

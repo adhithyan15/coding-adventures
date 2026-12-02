@@ -1113,7 +1113,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/cache",
           "code/packages/python/clock",
-          "code/packages/python/clr-simulator",
           "code/packages/python/compiler-pipeline",
           "code/packages/python/compute-runtime",
           "code/packages/python/compute-unit",

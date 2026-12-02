@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import struct
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import CodeArtifact, MachO64Packager, Target, UnsupportedTargetError
 
@@ -113,8 +114,7 @@ class TestMachO64Packager:
         assert self.p.file_extension(Target.macos_arm64()) == ".macho"
 
     def test_wrong_target_raises(self, linux_artifact):
-        with pytest.raises(UnsupportedTargetError):
-            self.p.pack(linux_artifact)
+        assert_raises(UnsupportedTargetError, lambda: self.p.pack(linux_artifact))
 
     def test_entry_point_in_thread_state_arm64(self, small_code):
         a = CodeArtifact(
@@ -132,3 +132,14 @@ class TestMachO64Packager:
         # The header size is added too, but we just check pc != 0
         assert pc != 0
         assert pc >= _DEFAULT_LOAD
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all macho64 tests into ``suite``."""
+    register_module_tests(suite, "macho64", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
