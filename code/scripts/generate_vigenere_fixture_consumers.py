@@ -868,8 +868,13 @@ def render_java(cases: list[dict[str, Any]], digest: str) -> str:
         _header("//", digest),
         "package com.codingadventures.vigenerecipher;",
         "",
-        "import org.junit.jupiter.api.Test;",
-        "import static org.junit.jupiter.api.Assertions.*;",
+        "import static com.codingadventures.testbootstrap.l0.Expect.expect;",
+        "",
+        "import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;",
+        "import com.codingadventures.testbootstrap.l0.Expect;",
+        "import com.codingadventures.testbootstrap.l0.L0Runner;",
+        "import com.codingadventures.testbootstrap.l0.Suite;",
+        "import com.codingadventures.testbootstrap.l0.Verdict;",
         "",
         "class GeneratedClassicalCipherFixtureTest {",
         "    private static String errorId(Exception error) {",
@@ -878,49 +883,74 @@ def render_java(cases: list[dict[str, Any]], digest: str) -> str:
         '        if (message.contains("analysis limit")) return "vigenere-analysis-limit";',
         '        return "vigenere-invalid-key";',
         "    }",
+        "",
+        "    private static IllegalArgumentException expectIllegalArgument(",
+        "            Expect.ThrowingRunnable action) {",
+        "        try {",
+        "            action.run();",
+        "        } catch (IllegalArgumentException error) {",
+        "            return error;",
+        "        } catch (Throwable other) {",
+        '            throw new BootstrapAssertionError("expected IllegalArgumentException, got " + other.getClass().getName());',
+        "        }",
+        '        throw new BootstrapAssertionError("expected IllegalArgumentException, but nothing was thrown");',
+        "    }",
+        "",
+        "    static void register(Suite suite) {",
     ]
     for case in cases:
         value = _text_expr(case, q, lambda scalar, count: f"{scalar}.repeat({count})")
         expected = case["expected"]
         op = case["operation"]
-        lines += ["", "    @Test", f"    void {_method_id(case)}() {{"]
+        lines.append(f'        suite.add("{case["id"]}", ctx -> {{')
         if op in {"vigenere-encrypt", "vigenere-decrypt"}:
             call = f"VigenereCipher.{op.removeprefix('vigenere-')}({value}, {q(case['input']['key'])})"
             if "text" in expected:
-                lines.append(f"        assertEquals({q(expected['text'])}, {call});")
+                lines.append(f"            expect({call}).toBe({q(expected['text'])});")
             else:
                 lines += [
-                    f"        Exception error = assertThrows(IllegalArgumentException.class, () -> {call});",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error));",
+                    f"            Exception error = expectIllegalArgument(() -> {call});",
+                    f"            expect(errorId(error)).toBe({q(expected['error_id'])});",
                 ]
         elif op == "vigenere-find-key-length":
             call = (
                 f"VigenereCipher.findKeyLength({value}, {case['input']['max_length']})"
             )
             if "key_length" in expected:
-                lines.append(f"        assertEquals({expected['key_length']}, {call});")
+                lines.append(
+                    f"            expect({call}).toBe({expected['key_length']});"
+                )
             else:
                 lines += [
-                    f"        Exception error = assertThrows(IllegalArgumentException.class, () -> {call});",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error));",
+                    f"            Exception error = expectIllegalArgument(() -> {call});",
+                    f"            expect(errorId(error)).toBe({q(expected['error_id'])});",
                 ]
         elif op == "vigenere-find-key":
             call = f"VigenereCipher.findKey({value}, {case['input']['key_length']})"
             if "key" in expected:
-                lines.append(f"        assertEquals({q(expected['key'])}, {call});")
+                lines.append(f"            expect({call}).toBe({q(expected['key'])});")
             else:
                 lines += [
-                    f"        Exception error = assertThrows(IllegalArgumentException.class, () -> {call});",
-                    f"        assertEquals({q(expected['error_id'])}, errorId(error));",
+                    f"            Exception error = expectIllegalArgument(() -> {call});",
+                    f"            expect(errorId(error)).toBe({q(expected['error_id'])});",
                 ]
         else:
             lines += [
-                f"        VigenereCipher.BreakResult result = VigenereCipher.breakCipher({value});",
-                f"        assertEquals({q(expected['key'])}, result.key);",
-                f"        assertEquals({q(expected['plaintext'])}, result.plaintext);",
+                f"            VigenereCipher.BreakResult result = VigenereCipher.breakCipher({value});",
+                f"            expect(result.key).toBe({q(expected['key'])});",
+                f"            expect(result.plaintext).toBe({q(expected['plaintext'])});",
             ]
-        lines.append("    }")
-    lines.append("}")
+        lines += ["            return Verdict.PASS;", "        });"]
+    lines += [
+        "    }",
+        "",
+        "    public static void main(String[] args) {",
+        "        Suite suite = new Suite();",
+        "        register(suite);",
+        "        System.exit(L0Runner.runMain(suite, args));",
+        "    }",
+        "}",
+    ]
     return _ends(lines)
 
 
@@ -992,8 +1022,12 @@ def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
     q = _quote_lua
     lines = [
         _header("--", digest),
-        'package.path = "../src/?.lua;../src/?/init.lua;" .. package.path',
+        'package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path',
         'local vigenere = require("coding_adventures.vigenere_cipher")',
+        'local tb = require("coding_adventures.test_bootstrap")',
+        "local Harness = tb.Harness",
+        "local Verdict = tb.Verdict",
+        "local expect = tb.Expect.expect",
         "",
         "local function error_id(message)",
         "    message = string.lower(tostring(message))",
@@ -1002,7 +1036,14 @@ def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
         '    return "vigenere-invalid-key"',
         "end",
         "",
-        'describe("generated classical-ciphers-v1 Vigenere cases", function()',
+        "local suite = Harness.Suite.new()",
+        "local function test(id, fn)",
+        "    suite:add(id, function()",
+        "        fn()",
+        "        return Verdict.pass()",
+        "    end)",
+        "end",
+        "",
     ]
     for case in cases:
         value = _text_expr(
@@ -1010,45 +1051,48 @@ def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
         )
         expected = case["expected"]
         op = case["operation"]
-        lines.append(f"    it({q(case['id'])}, function()")
+        lines.append(f'test("{case["id"]}", function()')
         if op in {"vigenere-encrypt", "vigenere-decrypt"}:
             call = f"vigenere.{op.removeprefix('vigenere-')}({value}, {q(case['input']['key'])})"
             if "text" in expected:
-                lines.append(f"        assert.equals({q(expected['text'])}, {call})")
+                lines.append(f"    expect({call}).to_be({q(expected['text'])})")
             else:
                 lines += [
-                    f"        local ok, caught = pcall(function() return {call} end)",
-                    "        assert.is_false(ok)",
-                    f"        assert.equals({q(expected['error_id'])}, error_id(caught))",
+                    f"    local ok, caught = pcall(function() return {call} end)",
+                    "    expect(ok).to_be(false)",
+                    f"    expect(error_id(caught)).to_be({q(expected['error_id'])})",
                 ]
         elif op == "vigenere-find-key-length":
             call = f"vigenere.find_key_length({value}, {case['input']['max_length']})"
             if "key_length" in expected:
-                lines.append(f"        assert.equals({expected['key_length']}, {call})")
+                lines.append(f"    expect({call}).to_be({expected['key_length']})")
             else:
                 lines += [
-                    f"        local ok, caught = pcall(function() return {call} end)",
-                    "        assert.is_false(ok)",
-                    f"        assert.equals({q(expected['error_id'])}, error_id(caught))",
+                    f"    local ok, caught = pcall(function() return {call} end)",
+                    "    expect(ok).to_be(false)",
+                    f"    expect(error_id(caught)).to_be({q(expected['error_id'])})",
                 ]
         elif op == "vigenere-find-key":
             call = f"vigenere.find_key({value}, {case['input']['key_length']})"
             if "key" in expected:
-                lines.append(f"        assert.equals({q(expected['key'])}, {call})")
+                lines.append(f"    expect({call}).to_be({q(expected['key'])})")
             else:
                 lines += [
-                    f"        local ok, caught = pcall(function() return {call} end)",
-                    "        assert.is_false(ok)",
-                    f"        assert.equals({q(expected['error_id'])}, error_id(caught))",
+                    f"    local ok, caught = pcall(function() return {call} end)",
+                    "    expect(ok).to_be(false)",
+                    f"    expect(error_id(caught)).to_be({q(expected['error_id'])})",
                 ]
         else:
             lines += [
-                f"        local key, plaintext = vigenere.break_cipher({value})",
-                f"        assert.equals({q(expected['key'])}, key)",
-                f"        assert.equals({q(expected['plaintext'])}, plaintext)",
+                f"    local key, plaintext = vigenere.break_cipher({value})",
+                f"    expect(key).to_be({q(expected['key'])})",
+                f"    expect(plaintext).to_be({q(expected['plaintext'])})",
             ]
-        lines.append("    end)")
-    lines.append("end)")
+        lines.append("end)")
+    lines += [
+        "",
+        "os.exit(Harness.run_main(suite), true)",
+    ]
     return _ends(lines)
 
 

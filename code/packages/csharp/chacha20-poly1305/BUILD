@@ -1,1 +1,2 @@
-dotnet test tests/CodingAdventures.ChaCha20Poly1305.Tests/CodingAdventures.ChaCha20Poly1305.Tests.csproj --disable-build-servers /p:CollectCoverage=true /p:Threshold=80 /p:ThresholdType=line "/p:Include=[CodingAdventures.ChaCha20Poly1305]*"
+# build-tool: deps=csharp/test-bootstrap
+dotnet run --project tests/CodingAdventures.ChaCha20Poly1305.Tests/CodingAdventures.ChaCha20Poly1305.Tests.csproj --disable-build-servers

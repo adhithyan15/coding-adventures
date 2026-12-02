@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { argon2id, argon2idHex } from "../src/index.js";
 
 // Build a ``len``-byte Uint8Array filled with ``byte``.

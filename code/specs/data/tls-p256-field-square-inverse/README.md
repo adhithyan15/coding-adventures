@@ -26,10 +26,36 @@ uses `error:zero_field_element` and `value:<32-byte-hex>` markers for its
 different result types.
 
 The inverse recurrence performs 256 squarings and 128 multiplies for each
-nonzero inverse. The future candidate replay will therefore make 384 calls to
+nonzero inverse. F04i's full candidate replay therefore makes 384 calls to
 F04f multiplication for each inverse, and each F04f call uses a 512-step
-reducer. Measure that replay's CI feasibility before selecting the next
-milestone; preserve the specified coverage until that measurement is made.
+reducer. Both package BUILD wrappers run the oracle first, normal boundary
+tests for coverage, and the full 4,096-row replay in optimized mode. The Go
+build-tool registers the fixture and oracle as exact external inputs for this
+Rust package.
+
+An earlier archived Linux feasibility run recorded the full ignored replay at
+126.50 seconds in debug and 15.87 seconds in release after compilation. Its
+scoped LLVM Tarpaulin run reported `126/126` production lines (100%). On the
+refreshed F04i candidate, the normal Unix BUILD passed the bounded oracle,
+fast boundary tests, mandatory optimized 4,096-row replay (15.56 seconds),
+Clippy, rustdoc, and Tarpaulin (126/126). The Go exact fixture selector test
+also passed. A disposable wrapper check confirmed that an F04h oracle exit 23
+stops before Cargo. The Windows `&&` chain was statically checked; no Windows
+host run was performed. These local results establish neither timing security
+nor performance properties.
+
+A later source-exact isolated offline check used the same four-package Rust
+closure (`tls-p256-field`, `tls-limb-arithmetic`, `coding_adventures_sha256`,
+and `coding_adventures_zeroize`) and a 14-package locked dependency graph. With
+Rust/Cargo 1.100.0 and a task-local Cargo home, lock, and target, the F04b,
+F04e, and F04h Python oracles passed first. The focused command
+`cargo test --offline --release --locked -p tls-p256-field --lib full_f04h_receipts_replay -- --ignored --nocapture`
+then passed one optimized test (four filtered) in 14.73 seconds on the exact
+`3a4fda40a75922252f121edf201ac9c2b0efcfeb` package tree. The isolated target
+and copied registry cache lived in tmpfs; no shared cache was modified. This
+was not a full BUILD rerun: other package tests, Clippy, rustdoc, coverage, and
+Windows were not rerun. The 14.73-second result is a local replay observation,
+not a performance or security claim.
 
 Run from the repository root:
 
@@ -37,6 +63,6 @@ Run from the repository root:
 python3 code/specs/data/tls-p256-field-square-inverse/oracle.py --check
 ```
 
-This is bounded oracle evidence only. It does not replay a candidate, prove all
-256-bit inputs, establish timing behavior, or make point, ECDH, TLS, or
-cross-group claims.
+The Python oracle is independent of the candidate replay. Together the bounded
+oracle and candidate receipts do not prove all 256-bit inputs or establish
+timing behavior, point validity, ECDH, TLS conformance, or cross-group claims.

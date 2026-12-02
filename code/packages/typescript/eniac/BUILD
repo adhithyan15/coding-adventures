@@ -1,5 +1,6 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../transistors && npm ci
-cd ../eniac && npm ci
-npx vitest run
+npm ci --prefix ../transistors --quiet
+npm ci --quiet
+npm run build
+npm test
