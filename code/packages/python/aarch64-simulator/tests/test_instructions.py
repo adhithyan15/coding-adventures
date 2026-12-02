@@ -1,6 +1,7 @@
 """Unit tests for each AArch64 instruction class."""
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests, wrap_test
 
 from aarch64_simulator import (
     COND_AL,
@@ -948,7 +949,7 @@ def test_nop():
 # ── Condition all-codes ────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("cond,x0,expected_taken", [
+_B_COND_CASES = [
     (COND_CS, 0xFFFF_FFFF_FFFF_FFFF, True),  # C=1 after ADDS max+1 wraps → carry
     (COND_CC, 5, True),    # C=0 after SUBS 5 - 10 → borrow → C=0
     (COND_MI, 0, False),   # N=0 after SUBS 0 - 0 → result=0, not negative
@@ -960,8 +961,10 @@ def test_nop():
     (COND_GT, 5, True),    # 5-0: positive, Z=0, N==V → GT true
     (COND_LE, 0, True),    # 0-0: Z=1 → LE true
     (COND_AL, 0, True),    # always
-])
-def test_b_cond_all_codes(cond: int, x0: int, expected_taken: bool):
+]
+
+
+def _check_b_cond_case(cond: int, x0: int, expected_taken: bool) -> None:
     """Verify all condition codes route correctly."""
     sim = AArch64Simulator()
     # Choose flag-setter based on condition to exercise:
@@ -989,3 +992,21 @@ def test_b_cond_all_codes(cond: int, x0: int, expected_taken: bool):
         assert s.x1 == 0, f"cond={cond:#06b} should be taken, X1 should be 0"
     else:
         assert s.x1 == 1, f"cond={cond:#06b} should be not-taken, X1 should be 1"
+
+
+def register_tests(suite: Suite, prefix: str = "instructions") -> None:
+    """Register all instruction tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+    for idx, (cond, x0, expected_taken) in enumerate(_B_COND_CASES):
+        suite.add(
+            f"{prefix}/test_b_cond_all_codes_{idx}",
+            wrap_test(
+                lambda c=cond, v=x0, exp=expected_taken: _check_b_cond_case(c, v, exp)
+            ),
+        )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
