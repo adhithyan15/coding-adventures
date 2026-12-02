@@ -7,7 +7,7 @@ The corpus describes parsed JSON, not runtime-specific text parsing behavior.
 import json
 from pathlib import Path
 
-import pytest
+from _harness import parametrize, raises
 
 from neural_framework import DenseNetwork
 
@@ -41,7 +41,7 @@ def test_corpus_inventory():
         assert by_id[case_id]["accept"] is False
 
 
-@pytest.mark.parametrize("case", CORPUS["cases"], ids=lambda case: case["id"])
+@parametrize("case", CORPUS["cases"], ids=lambda case: case["id"])
 def test_shared_checkpoint_decision(case):
     if case["accept"]:
         model = DenseNetwork.from_checkpoint(case["checkpoint"])
@@ -49,5 +49,5 @@ def test_shared_checkpoint_decision(case):
         assert DenseNetwork.from_checkpoint(saved).to_checkpoint() == saved
         assert saved == case["checkpoint"]
     else:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             DenseNetwork.from_checkpoint(case["checkpoint"])

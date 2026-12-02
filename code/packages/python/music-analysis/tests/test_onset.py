@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from music_analysis import detect_onsets
 from music_analysis.types import InvalidInputError
@@ -79,7 +79,7 @@ def test_detect_onsets_short_signal() -> None:
 
 
 def test_detect_onsets_invalid_inputs() -> None:
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         detect_onsets([], 44100.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         detect_onsets([1.0], -44100.0)

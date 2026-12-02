@@ -1,2 +1,2 @@
-cd ../multi-directed-graph && python3 -m pytest tests
-PYTHONPATH=src:../multi-directed-graph/src python3 -m pytest tests
+# build-tool: deps=python/multi-directed-graph
+PYTHONPATH="src:../test-bootstrap/src:../multi-directed-graph/src" python3 tests/test_neural_network.py

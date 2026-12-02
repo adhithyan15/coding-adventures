@@ -13,15 +13,10 @@ readme = "README.md"
 dependencies = ["coding-adventures-matrix>=1.0.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4"]
+dev = ["ruff>=0.4"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/neural_framework"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "../matrix/src"]
-addopts = "--cov=neural_framework --cov-report=term-missing --cov-fail-under=95"
 
 [tool.ruff]
 target-version = "py310"

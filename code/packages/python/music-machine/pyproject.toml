@@ -25,7 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 playback = ["coding-adventures-audio-device-sink>=0.1.0"]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4"]
+dev = ["ruff>=0.4"]
 
 [tool.uv.sources]
 coding-adventures-note-frequency = { path = "../note-frequency", editable = true }
@@ -49,10 +49,6 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-p no:platformdirs --cov=music_machine --cov-report=term-missing --cov-fail-under=95"
 
 [tool.coverage.run]
 source = ["src/music_machine"]

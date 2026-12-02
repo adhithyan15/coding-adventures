@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 from musical_instruments import (
     InstrumentProfile,
     get_instrument,
@@ -141,7 +141,7 @@ def test_extract_harmonic_profile_long_buffer_auto_f0() -> None:
 
 def test_extract_harmonic_profile_errors() -> None:
     sr = 44100.0
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         extract_harmonic_profile([0.0] * 2000, sr)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         extract_harmonic_profile([], sr)

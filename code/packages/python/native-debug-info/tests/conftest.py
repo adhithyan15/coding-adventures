@@ -2,8 +2,6 @@
 
 import struct
 
-import pytest
-
 from debug_sidecar.reader import DebugSidecarReader
 from debug_sidecar.writer import DebugSidecarWriter
 
@@ -23,12 +21,10 @@ def _fibonacci_reader() -> DebugSidecarReader:
     return DebugSidecarReader(w.finish())
 
 
-@pytest.fixture
 def fibonacci_reader() -> DebugSidecarReader:
     return _fibonacci_reader()
 
 
-@pytest.fixture
 def minimal_elf64() -> bytes:
     """Minimal valid ELF64 LE: header + NULL shdr + .shstrtab shdr + shstrtab data."""
     shstrtab = b"\x00.shstrtab\x00"
@@ -81,7 +77,6 @@ def minimal_elf64() -> bytes:
     return header + sh_null + sh_shstrtab + shstrtab
 
 
-@pytest.fixture
 def minimal_macho64() -> bytes:
     """Minimal valid 64-bit LE Mach-O with no load commands."""
     MH_MAGIC_64 = 0xFEEDFACF
@@ -98,7 +93,6 @@ def minimal_macho64() -> bytes:
     )
 
 
-@pytest.fixture
 def minimal_pe32plus() -> bytes:
     """Minimal valid PE32+ with SizeOfHeaders=512 and no sections."""
     e_lfanew = 64

@@ -4,7 +4,7 @@ import copy
 import json
 from pathlib import Path
 
-import pytest
+from _harness import approx, parametrize, raises
 
 from neural_framework import DenseLayer, DenseNetwork
 
@@ -25,7 +25,7 @@ def close(actual, expected, tolerance=1e-12):
         for left, right in zip(actual, expected, strict=True):
             close(left, right, tolerance)
     elif isinstance(expected, (int, float)):
-        assert actual == pytest.approx(expected, abs=tolerance, rel=0)
+        assert actual == approx(expected, abs=tolerance, rel=0)
     else:
         assert actual == expected
 
@@ -53,7 +53,7 @@ def test_seed_stream_is_language_neutral():
     assert model.to_checkpoint()["layers"][0]["biases"] == [0, 0]
 
 
-@pytest.mark.parametrize("kind", ["linear", "tanh", "sigmoid", "relu"])
+@parametrize("kind", ["linear", "tanh", "sigmoid", "relu"])
 def test_every_coordinate_matches_finite_differences(kind):
     # Two samples, unequal hidden widths, two outputs: catches accidental MSE
     # normalization by samples only and transposed gradient orientations.
@@ -85,7 +85,7 @@ def test_every_coordinate_matches_finite_differences(kind):
                     if field == "weights"
                     else trace.bias_gradients[index][c]
                 )
-                assert (losses[1] - losses[0]) / (2 * epsilon) == pytest.approx(expected, abs=1e-8)
+                assert (losses[1] - losses[0]) / (2 * epsilon) == approx(expected, abs=1e-8)
 
 
 def test_relu_zero_derivative_and_stable_sigmoid_extremes():
@@ -133,13 +133,13 @@ def test_zero_epochs_one_epoch_and_trace_ownership():
     close(model.to_checkpoint(), case["updated_checkpoint"])
 
 
-@pytest.mark.parametrize("value", [True, "1", None, float("nan"), float("inf"), 10**400])
+@parametrize("value", [True, "1", None, float("nan"), float("inf"), 10**400])
 def test_non_numbers_rejected(value):
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         DenseNetwork([DenseLayer([[value]], [0])])
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "layers",
     [
         None,
@@ -155,11 +155,11 @@ def test_non_numbers_rejected(value):
     ],
 )
 def test_invalid_layers(layers):
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         DenseNetwork(layers)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "widths,kinds,seed",
     [
         ([], [], 7),
@@ -174,11 +174,11 @@ def test_invalid_layers(layers):
     ],
 )
 def test_invalid_initialization(widths, kinds, seed):
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         DenseNetwork.seeded(widths, kinds, seed)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "inputs,targets",
     [
         ([], [[1]]),
@@ -192,29 +192,29 @@ def test_invalid_initialization(widths, kinds, seed):
     ],
 )
 def test_invalid_batch(inputs, targets):
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         DenseNetwork.from_checkpoint(FIXTURE["paper"]["checkpoint"]).gradients(inputs, targets)
 
 
-@pytest.mark.parametrize("rate", [0, -1, True, None, float("nan"), float("inf"), 1e308])
+@parametrize("rate", [0, -1, True, None, float("nan"), float("inf"), 1e308])
 def test_failed_update_is_atomic(rate):
     case = FIXTURE["paper"]
     model = DenseNetwork.from_checkpoint(case["checkpoint"])
     before = model.to_checkpoint()
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         model.train_step(case["inputs"], case["targets"], rate)
     assert model.to_checkpoint() == before
 
 
-@pytest.mark.parametrize("epochs,rate", [(-1, 1), (True, 1), (0.5, 1), (0, 0)])
+@parametrize("epochs,rate", [(-1, 1), (True, 1), (0.5, 1), (0, 0)])
 def test_invalid_fit_controls(epochs, rate):
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         DenseNetwork.from_checkpoint(FIXTURE["paper"]["checkpoint"]).fit(
             [[1, 2]], [[1]], epochs, rate
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "change",
     [
         lambda doc: doc.update(extra=1),
@@ -233,15 +233,15 @@ def test_invalid_fit_controls(epochs, rate):
 def test_invalid_checkpoint(change):
     doc = copy.deepcopy(FIXTURE["paper"]["checkpoint"])
     change(doc)
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         DenseNetwork.from_checkpoint(doc)
 
 
 def test_checkpoint_requires_object_and_exhausted_step_rejected():
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         DenseNetwork.from_checkpoint(None)
     model = DenseNetwork([DenseLayer([[1]], [0])], step=2**53 - 1)
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         model.train_step([[1]], [[0]], 0.1)
     assert model.step == 2**53 - 1
 
@@ -249,12 +249,12 @@ def test_checkpoint_requires_object_and_exhausted_step_rejected():
 def test_finite_candidate_weights_with_overflowing_forward_are_rejected():
     model = DenseNetwork([DenseLayer([[1e100]], [0])])
     before = model.to_checkpoint()
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         model.train_step([[1e100]], [[0]], 1)
     assert model.to_checkpoint() == before
 
 
 def test_finite_loss_with_overflowing_gradient_is_rejected():
     model = DenseNetwork([DenseLayer([[1e-308]], [0])])
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         model.gradients([[1e308]], [[0]])

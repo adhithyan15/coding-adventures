@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from music_analysis import hps_pitch, yin_pitch, yin_pitch_track
 from music_analysis.types import InvalidInputError
@@ -117,11 +117,11 @@ def test_hps_pitch_explicit_fft() -> None:
 
 
 def test_pitch_invalid_inputs() -> None:
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         yin_pitch([], 44100.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         yin_pitch([1.0], -44100.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         yin_pitch([1.0] * 100, 44100.0, f_min=1000.0, f_max=500.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         hps_pitch([1.0] * 100, 44100.0, f_min=1000.0, f_max=500.0)

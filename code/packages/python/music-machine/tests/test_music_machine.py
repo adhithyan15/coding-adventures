@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
-import pytest
+from _harness import approx, parametrize, raises
 from pcm_audio import PCMBuffer, PCMFormat
 
 from music_machine import (
@@ -61,13 +63,13 @@ def test_duration_symbols_include_dotted_values() -> None:
 
 
 def test_duration_symbol_errors_are_useful() -> None:
-    with pytest.raises(ValueError, match="unknown duration"):
+    with raises(ValueError, match="unknown duration"):
         beats_for_duration_symbol("thirtysecond")
 
-    with pytest.raises(ValueError, match="at most one dot"):
+    with raises(ValueError, match="at most one dot"):
         beats_for_duration_symbol("q..")
 
-    with pytest.raises(ValueError, match="non-empty"):
+    with raises(ValueError, match="non-empty"):
         beats_for_duration_symbol("")
 
 
@@ -132,7 +134,7 @@ def test_parse_score_uses_known_tempo_for_dotted_duration_math() -> None:
     assert second.duration_seconds == 0.5
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("score_text", "message"),
     [
         ("tempo: 0\nA4/q", "tempo must be > 0.0"),
@@ -158,44 +160,44 @@ def test_parse_score_uses_known_tempo_for_dotted_duration_math() -> None:
     ],
 )
 def test_parse_score_rejects_invalid_scores(score_text: str, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         parse_score(score_text)
 
 
 def test_parse_score_rejects_empty_score() -> None:
-    with pytest.raises(ValueError, match="at least one event"):
+    with raises(ValueError, match="at least one event"):
         parse_score("title: Empty")
 
 
 def test_parse_score_requires_string_input() -> None:
-    with pytest.raises(ValueError, match="score text must be a string"):
+    with raises(ValueError, match="score text must be a string"):
         parse_score(123)  # type: ignore[arg-type]
 
 
 def test_parse_score_enforces_resource_limits() -> None:
-    with pytest.raises(ValueError, match="max_score_length=4"):
+    with raises(ValueError, match="max_score_length=4"):
         parse_score("A4/q R/q", max_score_length=4)
 
-    with pytest.raises(ValueError, match="max_line_length=3"):
+    with raises(ValueError, match="max_line_length=3"):
         parse_score("A4/q", max_line_length=3)
 
-    with pytest.raises(ValueError, match="max_event_count=1"):
+    with raises(ValueError, match="max_event_count=1"):
         parse_score("A4/q R/q", max_event_count=1)
 
 
 def test_parse_score_validates_resource_limit_values() -> None:
-    with pytest.raises(ValueError, match="max_score_length must be an integer"):
+    with raises(ValueError, match="max_score_length must be an integer"):
         parse_score("A4/q", max_score_length=True)  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="max_line_length must be >= 0"):
+    with raises(ValueError, match="max_line_length must be >= 0"):
         parse_score("A4/q", max_line_length=-1)
 
-    with pytest.raises(ValueError, match="max_event_count must be an integer"):
+    with raises(ValueError, match="max_event_count must be an integer"):
         parse_score("A4/q", max_event_count=1.5)  # type: ignore[arg-type]
 
 
 def test_score_event_validates_shape() -> None:
-    with pytest.raises(ValueError, match="rest events cannot include"):
+    with raises(ValueError, match="rest events cannot include"):
         ScoreEvent(
             kind="rest",
             note="A4",
@@ -205,7 +207,7 @@ def test_score_event_validates_shape() -> None:
             source_token="R/q",
         )
 
-    with pytest.raises(ValueError, match="note events must include"):
+    with raises(ValueError, match="note events must include"):
         ScoreEvent(
             kind="note",
             note=None,
@@ -215,7 +217,7 @@ def test_score_event_validates_shape() -> None:
             source_token="/q",
         )
 
-    with pytest.raises(ValueError, match="kind must be"):
+    with raises(ValueError, match="kind must be"):
         ScoreEvent(
             kind="chord",  # type: ignore[arg-type]
             note="A4",
@@ -236,7 +238,7 @@ def test_text_score_validates_settings_and_events() -> None:
         source_token="A4/q",
     )
 
-    with pytest.raises(ValueError, match="score must contain"):
+    with raises(ValueError, match="score must contain"):
         TextScore(
             title="No Events",
             tempo_bpm=120,
@@ -248,7 +250,7 @@ def test_text_score_validates_settings_and_events() -> None:
             events=(),
         )
 
-    with pytest.raises(ValueError, match="sample_rate_hz must be > 0"):
+    with raises(ValueError, match="sample_rate_hz must be > 0"):
         TextScore(
             title="Bad Rate",
             tempo_bpm=120,
@@ -260,7 +262,7 @@ def test_text_score_validates_settings_and_events() -> None:
             events=(event,),
         )
 
-    with pytest.raises(ValueError, match="tempo_bpm must be a finite real"):
+    with raises(ValueError, match="tempo_bpm must be a finite real"):
         TextScore(
             title="Bad Tempo",
             tempo_bpm=True,  # type: ignore[arg-type]
@@ -272,7 +274,7 @@ def test_text_score_validates_settings_and_events() -> None:
             events=(event,),
         )
 
-    with pytest.raises(ValueError, match="amplitude must be finite"):
+    with raises(ValueError, match="amplitude must be finite"):
         TextScore(
             title="Bad Amplitude",
             tempo_bpm=120,
@@ -284,7 +286,7 @@ def test_text_score_validates_settings_and_events() -> None:
             events=(event,),
         )
 
-    with pytest.raises(ValueError, match="sample_rate_hz must be an integer"):
+    with raises(ValueError, match="sample_rate_hz must be an integer"):
         TextScore(
             title="Bad Rate Type",
             tempo_bpm=120,
@@ -324,7 +326,7 @@ def test_text_score_resolves_gm_program() -> None:
 def test_resolve_instrument_id_rejects_conflicting_settings() -> None:
     assert resolve_instrument_id(gm_program=74) == "flute_naive"
 
-    with pytest.raises(ValueError, match="instrument or program"):
+    with raises(ValueError, match="instrument or program"):
         resolve_instrument_id(instrument_id="sine", gm_program=74)
 
 
@@ -332,21 +334,21 @@ def test_rendered_score_validates_shape() -> None:
     score = parse_score("A0/q")
     pcm_buffer = PCMBuffer(samples=(), pcm_format=PCMFormat(sample_rate_hz=100))
 
-    with pytest.raises(ValueError, match="score must be a TextScore"):
+    with raises(ValueError, match="score must be a TextScore"):
         RenderedScore(
             score="not a score",  # type: ignore[arg-type]
             pcm_buffer=pcm_buffer,
             rendered_notes=(),
         )
 
-    with pytest.raises(ValueError, match="pcm_buffer must be"):
+    with raises(ValueError, match="pcm_buffer must be"):
         RenderedScore(
             score=score,
             pcm_buffer="not pcm",  # type: ignore[arg-type]
             rendered_notes=(),
         )
 
-    with pytest.raises(ValueError, match="rendered_notes\\[0\\]"):
+    with raises(ValueError, match="rendered_notes\\[0\\]"):
         RenderedScore(
             score=score,
             pcm_buffer=pcm_buffer,
@@ -369,7 +371,7 @@ def test_render_score_to_pcm_joins_notes_and_zero_rest_samples() -> None:
 
     assert rendered.pcm_buffer.sample_count() == 20
     assert len(rendered.rendered_notes) == 1
-    assert rendered.rendered_notes[0].fundamental_hz == pytest.approx(27.5)
+    assert rendered.rendered_notes[0].fundamental_hz == approx(27.5)
     assert any(rendered.pcm_buffer.samples[10:13])
     assert rendered.pcm_buffer.samples[13:] == (0,) * 7
 
@@ -417,12 +419,12 @@ def test_render_score_to_pcm_rejects_sample_budget_overflow() -> None:
         """
     )
 
-    with pytest.raises(ValueError, match="above max_sample_count=19"):
+    with raises(ValueError, match="above max_sample_count=19"):
         render_score_to_pcm(score, max_sample_count=19)
 
 
 def test_render_score_rejects_wrong_input_type() -> None:
-    with pytest.raises(ValueError, match="score must be a TextScore"):
+    with raises(ValueError, match="score must be a TextScore"):
         render_score_to_pcm("A4/q")  # type: ignore[arg-type]
 
 
@@ -438,7 +440,7 @@ def test_happy_birthday_fixture_parses_and_renders() -> None:
 
     assert rendered.pcm_buffer.sample_count() == 596_673
     assert len(rendered.rendered_notes) == 25
-    assert rendered.pcm_buffer.duration_seconds() == pytest.approx(13.53)
+    assert rendered.pcm_buffer.duration_seconds() == approx(13.53)
 
 
 def test_play_score_delegates_to_injected_sink() -> None:
@@ -482,48 +484,18 @@ def test_play_score_text_delegates_to_injected_sink() -> None:
     assert seen == {"sample_count": 20}
 
 
-def test_play_score_text_imports_default_sink_lazily(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_play_score_text_imports_default_sink_lazily() -> None:
     seen: dict[str, int] = {}
 
     def fake_sink(buffer: PCMBuffer) -> str:
         seen["sample_count"] = buffer.sample_count()
         return "lazy played"
 
-    monkeypatch.setitem(
+    with patch.dict(
         sys.modules,
-        "audio_device_sink",
-        SimpleNamespace(play_pcm_buffer=fake_sink),
-    )
-
-    result = play_score_text(
-        """
-        tempo: 600
-        sample_rate: 100
-
-        A0/q
-        """,
-    )
-
-    assert result == "lazy played"
-    assert seen == {"sample_count": 13}
-
-
-def test_play_score_text_rejects_non_callable_default_sink(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(
-        sys.modules,
-        "audio_device_sink",
-        SimpleNamespace(play_pcm_buffer="not callable"),
-    )
-
-    with pytest.raises(ValueError, match="at least one event"):
-        play_score_text("title: empty")
-
-    with pytest.raises(TypeError, match="must be callable"):
-        play_score_text(
+        {"audio_device_sink": SimpleNamespace(play_pcm_buffer=fake_sink)},
+    ):
+        result = play_score_text(
             """
             tempo: 600
             sample_rate: 100
@@ -531,6 +503,28 @@ def test_play_score_text_rejects_non_callable_default_sink(
             A0/q
             """,
         )
+
+    assert result == "lazy played"
+    assert seen == {"sample_count": 13}
+
+
+def test_play_score_text_rejects_non_callable_default_sink() -> None:
+    with patch.dict(
+        sys.modules,
+        {"audio_device_sink": SimpleNamespace(play_pcm_buffer="not callable")},
+    ):
+        with raises(ValueError, match="at least one event"):
+            play_score_text("title: empty")
+
+        with raises(TypeError, match="must be callable"):
+            play_score_text(
+                """
+                tempo: 600
+                sample_rate: 100
+
+                A0/q
+                """,
+            )
 
 
 PORTABLE_DUET_TEXT = """
@@ -682,17 +676,17 @@ def test_portable_score_builder_builds_round_trippable_score_text() -> None:
 def test_portable_score_builder_requires_one_instrument_selector() -> None:
     builder = PortableScoreBuilder()
 
-    with pytest.raises(ValueError, match="exactly one"):
+    with raises(ValueError, match="exactly one"):
         builder.add_instrument("lead", profile="flute_naive", kind="sine")
 
-    with pytest.raises(ValueError, match="exactly one"):
+    with raises(ValueError, match="exactly one"):
         builder.add_instrument("lead")
 
 
 def test_portable_score_builder_rejects_string_chords() -> None:
     builder = PortableScoreBuilder()
 
-    with pytest.raises(ValueError, match="iterable of note strings"):
+    with raises(ValueError, match="iterable of note strings"):
         builder.add_chord("melody", 0, 100, "C5,E5")  # type: ignore[arg-type]
 
 
@@ -868,15 +862,15 @@ def test_portable_score_builder_captures_and_reapplies_section() -> None:
         ("answer", 480, ("C5",), 4),
         ("answer", 600, ("D5",), 5),
     ]
-    assert answer_events[0].velocity == pytest.approx(0.4)
-    assert answer_events[1].velocity == pytest.approx(0.35)
+    assert answer_events[0].velocity == approx(0.4)
+    assert answer_events[1].velocity == approx(0.35)
 
     assert len(low_answer_events) == 1
     assert low_answer_events[0].track_id == "low_answer"
     assert low_answer_events[0].start_tick == 480
     assert low_answer_events[0].duration_tick == 240
     assert low_answer_events[0].notes == ("C2",)
-    assert low_answer_events[0].velocity == pytest.approx(0.45)
+    assert low_answer_events[0].velocity == approx(0.45)
     assert low_answer_events[0].source_order == 3
 
 
@@ -911,7 +905,7 @@ def test_capture_section_rejects_events_that_extend_past_the_end() -> None:
     builder.add_track("melody", instrument_id="lead")
     builder.add_note("melody", 0, 180, "C4")
 
-    with pytest.raises(ValueError, match="extends beyond end_tick"):
+    with raises(ValueError, match="extends beyond end_tick"):
         builder.capture_section(start_tick=0, end_tick=120)
 
 
@@ -953,10 +947,10 @@ def test_portable_score_supports_tempo_changes() -> None:
 
     assert rendered.rendered_notes[0].floating_samples.start_time_seconds == 0.05
     duration = rendered.rendered_notes[0].floating_samples.duration_seconds()
-    assert duration == pytest.approx(0.15 + 0.03)
+    assert duration == approx(0.15 + 0.03)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("text", "message"),
     [
         ("title: no format", "first directive"),
@@ -1010,11 +1004,11 @@ def test_parse_portable_score_rejects_invalid_input(
     text: str,
     message: str,
 ) -> None:
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         parse_portable_score(text)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("text", "message"),
     [
         (
@@ -1096,18 +1090,18 @@ def test_parse_portable_score_rejects_more_invalid_input(
     text: str,
     message: str,
 ) -> None:
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         parse_portable_score(text)
 
 
 def test_parse_portable_score_validates_resource_limits() -> None:
-    with pytest.raises(ValueError, match="score text must be a string"):
+    with raises(ValueError, match="score text must be a string"):
         parse_portable_score(123)  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="max_score_length=4"):
+    with raises(ValueError, match="max_score_length=4"):
         parse_portable_score("format: music-machine-score/v2", max_score_length=4)
 
-    with pytest.raises(ValueError, match="max_line_length=3"):
+    with raises(ValueError, match="max_line_length=3"):
         parse_portable_score("format: music-machine-score/v2", max_line_length=3)
 
     score_text = """
@@ -1116,10 +1110,10 @@ def test_parse_portable_score_validates_resource_limits() -> None:
     track melody instrument=lead
     event melody 0 100 note A4
     """
-    with pytest.raises(ValueError, match="max_event_count=0"):
+    with raises(ValueError, match="max_event_count=0"):
         parse_portable_score(score_text, max_event_count=0)
 
-    with pytest.raises(ValueError, match="first directive"):
+    with raises(ValueError, match="first directive"):
         parse_portable_score("")
 
 
@@ -1138,7 +1132,7 @@ def test_parse_portable_score_defaults_tempo_and_meter() -> None:
 
 
 def test_portable_score_validates_duplicate_ids() -> None:
-    with pytest.raises(ValueError, match="instrument ids"):
+    with raises(ValueError, match="instrument ids"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="bad",
@@ -1154,7 +1148,7 @@ def test_portable_score_validates_duplicate_ids() -> None:
             events=(),
         )
 
-    with pytest.raises(ValueError, match="format_version"):
+    with raises(ValueError, match="format_version"):
         PortableScore(
             format_version="music-machine-score/v3",
             title="bad",
@@ -1167,7 +1161,7 @@ def test_portable_score_validates_duplicate_ids() -> None:
             events=(),
         )
 
-    with pytest.raises(ValueError, match="track ids"):
+    with raises(ValueError, match="track ids"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="bad",
@@ -1185,7 +1179,7 @@ def test_portable_score_validates_duplicate_ids() -> None:
 
 
 def test_portable_score_event_validates_shape() -> None:
-    with pytest.raises(ValueError, match="kind must be"):
+    with raises(ValueError, match="kind must be"):
         PortableScoreEvent(
             track_id="melody",
             start_tick=0,
@@ -1194,7 +1188,7 @@ def test_portable_score_event_validates_shape() -> None:
             notes=("A4",),
         )
 
-    with pytest.raises(ValueError, match="at least one note"):
+    with raises(ValueError, match="at least one note"):
         PortableScoreEvent(
             track_id="melody",
             start_tick=0,
@@ -1203,7 +1197,7 @@ def test_portable_score_event_validates_shape() -> None:
             notes=(),
         )
 
-    with pytest.raises(ValueError, match="rest events cannot include"):
+    with raises(ValueError, match="rest events cannot include"):
         PortableScoreEvent(
             track_id="melody",
             start_tick=0,
@@ -1214,11 +1208,11 @@ def test_portable_score_event_validates_shape() -> None:
 
 
 def test_render_portable_score_rejects_wrong_type_and_sample_overflow() -> None:
-    with pytest.raises(ValueError, match="PortableScore"):
+    with raises(ValueError, match="PortableScore"):
         render_portable_score_to_pcm("not a score")  # type: ignore[arg-type]
 
     score = parse_portable_score(PORTABLE_DUET_TEXT)
-    with pytest.raises(ValueError, match="max_sample_count"):
+    with raises(ValueError, match="max_sample_count"):
         render_portable_score_to_pcm(score, max_sample_count=10)
 
 
@@ -1235,7 +1229,7 @@ def test_render_portable_score_rejects_long_rest_before_allocation() -> None:
         """
     )
 
-    with pytest.raises(ValueError, match="max_sample_count=100"):
+    with raises(ValueError, match="max_sample_count=100"):
         render_portable_score_to_pcm(score, max_sample_count=100)
 
 
@@ -1264,21 +1258,21 @@ def test_rendered_portable_score_validates_shape() -> None:
     score = parse_portable_score(PORTABLE_DUET_TEXT)
     pcm_buffer = PCMBuffer(samples=(), pcm_format=PCMFormat(sample_rate_hz=1000))
 
-    with pytest.raises(ValueError, match="score must be a PortableScore"):
+    with raises(ValueError, match="score must be a PortableScore"):
         RenderedPortableScore(
             score="not a score",  # type: ignore[arg-type]
             pcm_buffer=pcm_buffer,
             rendered_notes=(),
         )
 
-    with pytest.raises(ValueError, match="pcm_buffer must be"):
+    with raises(ValueError, match="pcm_buffer must be"):
         RenderedPortableScore(
             score=score,
             pcm_buffer="not pcm",  # type: ignore[arg-type]
             rendered_notes=(),
         )
 
-    with pytest.raises(ValueError, match="rendered_notes\\[0\\]"):
+    with raises(ValueError, match="rendered_notes\\[0\\]"):
         RenderedPortableScore(
             score=score,
             pcm_buffer=pcm_buffer,
@@ -1410,7 +1404,7 @@ instrument drums kind=drumkit
 track rhythm instrument=drums
 event rhythm 0 120 note C4 velocity=0.8
 """
-    with pytest.raises(ValueError, match="cannot play note events"):
+    with raises(ValueError, match="cannot play note events"):
         render_portable_score_to_pcm(parse_portable_score(bad_note_on_drum))
 
     bad_hit_on_pitched = """format: music-machine-score/v2
@@ -1420,7 +1414,7 @@ instrument lead kind=sine
 track melody instrument=lead
 event melody 0 120 hit snare velocity=0.8
 """
-    with pytest.raises(ValueError, match="cannot play hit events"):
+    with raises(ValueError, match="cannot play hit events"):
         render_portable_score_to_pcm(parse_portable_score(bad_hit_on_pitched))
 
 
@@ -1441,26 +1435,26 @@ def test_portable_score_json_roundtrip_and_rejections() -> None:
     assert from_json_score == score
 
     # Reject non-string
-    with pytest.raises(ValueError, match="json_text must be a string"):
+    with raises(ValueError, match="json_text must be a string"):
         PortableScore.from_json(123)  # type: ignore[arg-type]
 
     # Reject oversized JSON
-    with pytest.raises(ValueError, match="exceeds max_bytes"):
+    with raises(ValueError, match="exceeds max_bytes"):
         score.from_json(json_str, max_bytes=10)
 
     # Reject non-finite constants
     nan_json = json.dumps({"title": "NaN", "tempo": float("nan")})
-    with pytest.raises(ValueError, match="non-finite"):
+    with raises(ValueError, match="non-finite"):
         PortableScore.from_json(nan_json)
 
     inf_json = '{"title": "Inf", "tempo": Infinity}'
-    with pytest.raises(ValueError, match="non-finite|Expecting value"):
+    with raises(ValueError, match="non-finite|Expecting value"):
         PortableScore.from_json(inf_json)
 
     # Reject invalid dict schema
-    with pytest.raises(ValueError, match="dictionary|mapping"):
+    with raises(ValueError, match="dictionary|mapping"):
         PortableScore.from_dict([])  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="format_version"):
+    with raises(ValueError, match="format_version"):
         PortableScore.from_dict({"format_version": "unsupported/v99"})
 
 
@@ -1494,24 +1488,29 @@ def test_portable_score_json_rejects_duplicate_object_keys() -> None:
     )
 
     for malformed in (duplicate_outer, duplicate_nested, duplicate_escaped):
-        with pytest.raises(ValueError) as error:
+        with raises(ValueError) as error:
             PortableScore.from_json(malformed)
         assert str(error.value) == "duplicate JSON object member"
 
 
-def test_file_path_validation_and_cwe22(tmp_path: pytest.TempPathFactory) -> None:
+def test_file_path_validation_and_cwe22() -> None:
+    with TemporaryDirectory() as tmp_path:
+        _run_file_path_validation_and_cwe22(Path(tmp_path))
+
+
+def _run_file_path_validation_and_cwe22(tmp_path: Path) -> None:
     from pathlib import Path
 
     # Null bytes rejection
-    with pytest.raises(ValueError, match="null byte"):
+    with raises(ValueError, match="null byte"):
         parse_score_file("test\0bad.txt")
-    with pytest.raises(ValueError, match="null byte"):
+    with raises(ValueError, match="null byte"):
         parse_portable_score_file("test\0bad.txt")
 
     # Non-existent file rejection
-    with pytest.raises(FileNotFoundError):
+    with raises(FileNotFoundError):
         parse_score_file("nonexistent_score_file_12345.txt")
-    with pytest.raises(FileNotFoundError):
+    with raises(FileNotFoundError):
         parse_portable_score_file("nonexistent_score_file_12345.txt")
 
     # Valid file reading
@@ -1583,11 +1582,11 @@ def test_hostile_inputs_and_bounds() -> None:
 
     # 1. Oversized score text
     oversized = "A4/q\n" * 300_000
-    with pytest.raises(ValueError, match="exceeds"):
+    with raises(ValueError, match="exceeds"):
         parse_score(oversized, max_score_bytes=100)
 
     # 2. Exceeding MAX_SAMPLE_RATE_HZ
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         parse_score(f"sample_rate: {int(MAX_SAMPLE_RATE_HZ + 1)}\nA4/q")
 
     # 3. Exceeding MAX_DURATION_SECONDS
@@ -1595,7 +1594,7 @@ def test_hostile_inputs_and_bounds() -> None:
         "tempo: 0.1\nsample_rate: 100\nA4/w\n",
         max_event_count=100,
     )
-    with pytest.raises(ValueError, match="MAX_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_DURATION_SECONDS"):
         render_score_to_pcm(score_long, max_sample_count=MAX_SAMPLE_COUNT)
 
     # 4. Hostile ReDoS-style line with repeated spaces
@@ -1604,11 +1603,11 @@ def test_hostile_inputs_and_bounds() -> None:
     assert len(parsed.events) == 1
 
     oversized_line = " " * 15_000 + "A4/q"
-    with pytest.raises(ValueError, match="exceeds max_line_length"):
+    with raises(ValueError, match="exceeds max_line_length"):
         parse_score(oversized_line)
 
     # 5. Invalid identifier characters
-    with pytest.raises(ValueError, match="identifier"):
+    with raises(ValueError, match="identifier"):
         InstrumentDeclaration("bad id with spaces", "sine")
 
 
@@ -1640,79 +1639,79 @@ def test_comprehensive_defensive_validations_and_scanners() -> None:
 
     # _finite_float
     assert _finite_float("x", 42) == 42.0
-    with pytest.raises(ValueError, match="finite real"):
+    with raises(ValueError, match="finite real"):
         _finite_float("x", True)
-    with pytest.raises(ValueError, match="finite real"):
+    with raises(ValueError, match="finite real"):
         _finite_float("x", "42")
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _finite_float("x", float("nan"))
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _finite_float("x", float("inf"))
 
     # _positive_float
     assert _positive_float("x", 0.5) == 0.5
-    with pytest.raises(ValueError, match="> 0.0"):
+    with raises(ValueError, match="> 0.0"):
         _positive_float("x", 0.0)
-    with pytest.raises(ValueError, match="> 0.0"):
+    with raises(ValueError, match="> 0.0"):
         _positive_float("x", -1.0)
 
     # _non_negative_float
     assert _non_negative_float("x", 0.0) == 0.0
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         _non_negative_float("x", -0.1)
 
     # _unit_float
     assert _unit_float("x", 0.0) == 0.0
     assert _unit_float("x", 1.0) == 1.0
-    with pytest.raises(ValueError, match=r"\[0.0, 1.0\]"):
+    with raises(ValueError, match=r"\[0.0, 1.0\]"):
         _unit_float("x", -0.1)
-    with pytest.raises(ValueError, match=r"\[0.0, 1.0\]"):
+    with raises(ValueError, match=r"\[0.0, 1.0\]"):
         _unit_float("x", 1.1)
 
     # _positive_integer
     assert _positive_integer("x", 10) == 10
-    with pytest.raises(ValueError, match="integer > 0"):
+    with raises(ValueError, match="integer > 0"):
         _positive_integer("x", True)
-    with pytest.raises(ValueError, match="integer > 0"):
+    with raises(ValueError, match="integer > 0"):
         _positive_integer("x", 1.5)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="> 0"):
+    with raises(ValueError, match="> 0"):
         _positive_integer("x", 0)
 
     # _non_negative_integer
     assert _non_negative_integer("x", 0) == 0
-    with pytest.raises(ValueError, match="integer >= 0"):
+    with raises(ValueError, match="integer >= 0"):
         _non_negative_integer("x", False)
-    with pytest.raises(ValueError, match=">= 0"):
+    with raises(ValueError, match=">= 0"):
         _non_negative_integer("x", -1)
 
     # _signed_integer
     assert _signed_integer("x", -5) == -5
-    with pytest.raises(ValueError, match="integer"):
+    with raises(ValueError, match="integer"):
         _signed_integer("x", True)
 
     # _integer_valued_sample_rate
     assert _integer_valued_sample_rate("44100") == 44100
-    with pytest.raises(ValueError, match="sample_rate must be an integer"):
+    with raises(ValueError, match="sample_rate must be an integer"):
         _integer_valued_sample_rate("fast")
-    with pytest.raises(ValueError, match="sample_rate must be an integer"):
+    with raises(ValueError, match="sample_rate must be an integer"):
         _integer_valued_sample_rate("44100.5")
-    with pytest.raises(ValueError, match="sample_rate must be > 0"):
+    with raises(ValueError, match="sample_rate must be > 0"):
         _integer_valued_sample_rate("0")
-    with pytest.raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
         _integer_valued_sample_rate("200000")
 
     # _integer_directive
     assert _integer_directive("ppq", "120") == 120
-    with pytest.raises(ValueError, match="ppq must be an integer"):
+    with raises(ValueError, match="ppq must be an integer"):
         _integer_directive("ppq", "abc")
-    with pytest.raises(ValueError, match="ppq must be an integer"):
+    with raises(ValueError, match="ppq must be an integer"):
         _integer_directive("ppq", "120.4")
 
     # _parse_float_directive
     assert _parse_float_directive("gain", "0.5") == 0.5
-    with pytest.raises(ValueError, match="gain must be a number"):
+    with raises(ValueError, match="gain must be a number"):
         _parse_float_directive("gain", "loud")
-    with pytest.raises(ValueError, match="gain must be a number"):
+    with raises(ValueError, match="gain must be a number"):
         _parse_float_directive("gain", "nan")
 
     # _parse_directive_line
@@ -1728,7 +1727,7 @@ def test_comprehensive_defensive_validations_and_scanners() -> None:
     assert not _is_identifier("123bad")
     assert not _is_identifier("has space")
     assert _validate_identifier("track", "lead_1") == "lead_1"
-    with pytest.raises(ValueError, match="must be an identifier"):
+    with raises(ValueError, match="must be an identifier"):
         _validate_identifier("track", "bad id")
 
     # _is_valid_meter & _validate_meter
@@ -1740,7 +1739,7 @@ def test_comprehensive_defensive_validations_and_scanners() -> None:
     assert not _is_valid_meter("4/0")
     assert not _is_valid_meter("a/b")
     assert _validate_meter("3/4") == "3/4"
-    with pytest.raises(ValueError, match="meter must look like"):
+    with raises(ValueError, match="meter must look like"):
         _validate_meter("tomato")
 
     # _parse_properties
@@ -1748,18 +1747,18 @@ def test_comprehensive_defensive_validations_and_scanners() -> None:
         "gain": "0.5",
         "profile": "flute_naive",
     }
-    with pytest.raises(ValueError, match="must be key=value"):
+    with raises(ValueError, match="must be key=value"):
         _parse_properties(["no_equals"])
-    with pytest.raises(ValueError, match="must be key=value"):
+    with raises(ValueError, match="must be key=value"):
         _parse_properties(["=val"])
-    with pytest.raises(ValueError, match="must be key=value"):
+    with raises(ValueError, match="must be key=value"):
         _parse_properties(["key="])
-    with pytest.raises(ValueError, match="duplicate property"):
+    with raises(ValueError, match="duplicate property"):
         _parse_properties(["key=1", "key=2"])
 
     # _parse_tick
     assert _parse_tick("120", "tick") == 120
-    with pytest.raises(ValueError, match="tick must be an integer"):
+    with raises(ValueError, match="tick must be an integer"):
         _parse_tick("bad", "tick")
 
     # _safe_round_sample
@@ -1772,20 +1771,20 @@ def test_comprehensive_defensive_validations_and_scanners() -> None:
     h3 = _parse_harmonics("1:1.0:0.1, 2:0.5:0.2")
     assert len(h3) == 2
     assert h3[0].phase_cycles == 0.1
-    with pytest.raises(ValueError, match="at least one partial"):
+    with raises(ValueError, match="at least one partial"):
         _parse_harmonics("")
-    with pytest.raises(ValueError, match="exceeds MAX_PARTIALS"):
+    with raises(ValueError, match="exceeds MAX_PARTIALS"):
         _parse_harmonics(",".join(f"{i}:1.0" for i in range(1, MAX_PARTIALS + 2)))
-    with pytest.raises(ValueError, match="must be multiplier:amplitude"):
+    with raises(ValueError, match="must be multiplier:amplitude"):
         _parse_harmonics("1:2:3:4")
 
     # _parse_envelope
     env = _parse_envelope("0.01, 0.02, 0.8, 0.05")
     assert env.attack_seconds == 0.01
     assert env.sustain_level == 0.8
-    with pytest.raises(ValueError, match="must be attack,decay,sustain,release"):
+    with raises(ValueError, match="must be attack,decay,sustain,release"):
         _parse_envelope("0.01, 0.02, 0.8")
-    with pytest.raises(
+    with raises(
         ValueError, match=f"times must be <= {MAX_NOTE_DURATION_SECONDS}"
     ):
         _parse_envelope(f"{MAX_NOTE_DURATION_SECONDS + 1}, 0.01, 0.5, 0.01")
@@ -1797,7 +1796,7 @@ def test_portable_score_structural_validations() -> None:
     ev1 = PortableScoreEvent("melody", 0, 120, "note", ("C4",))
 
     # Duplicate instrument
-    with pytest.raises(ValueError, match="unique"):
+    with raises(ValueError, match="unique"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="Dup Inst",
@@ -1811,7 +1810,7 @@ def test_portable_score_structural_validations() -> None:
         )
 
     # Duplicate track
-    with pytest.raises(ValueError, match="unique"):
+    with raises(ValueError, match="unique"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="Dup Trk",
@@ -1825,7 +1824,7 @@ def test_portable_score_structural_validations() -> None:
         )
 
     # Unknown instrument on track
-    with pytest.raises(ValueError, match="unknown instrument"):
+    with raises(ValueError, match="unknown instrument"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="Unk Inst",
@@ -1839,7 +1838,7 @@ def test_portable_score_structural_validations() -> None:
         )
 
     # Unknown track on event
-    with pytest.raises(ValueError, match="unknown track"):
+    with raises(ValueError, match="unknown track"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="Unk Trk",
@@ -1853,15 +1852,15 @@ def test_portable_score_structural_validations() -> None:
         )
 
     # PortableScoreEvent validations
-    with pytest.raises(ValueError, match="kind must be"):
+    with raises(ValueError, match="kind must be"):
         PortableScoreEvent("melody", 0, 120, "invalid_kind")  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="at least one note"):
+    with raises(ValueError, match="at least one note"):
         PortableScoreEvent("melody", 0, 120, "note", notes=())
-    with pytest.raises(ValueError, match="rest events cannot include notes"):
+    with raises(ValueError, match="rest events cannot include notes"):
         PortableScoreEvent("melody", 0, 120, "rest", notes=("C4",))
-    with pytest.raises(ValueError, match="hit events cannot include notes"):
+    with raises(ValueError, match="hit events cannot include notes"):
         PortableScoreEvent("melody", 0, 120, "hit", notes=("C4",))
-    with pytest.raises(ValueError, match="hit events must include a hit_id"):
+    with raises(ValueError, match="hit events must include a hit_id"):
         PortableScoreEvent("melody", 0, 120, "hit", hit_id=None)
 
     # to_text round-trip
@@ -1919,16 +1918,16 @@ def test_tier0_golden_fixtures() -> None:
 
 def test_dict_serialization_edge_cases() -> None:
     # InstrumentDeclaration.from_dict error branches
-    with pytest.raises(ValueError, match="mapping"):
+    with raises(ValueError, match="mapping"):
         InstrumentDeclaration.from_dict("not a map")  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="list of partials"):
+    with raises(ValueError, match="list of partials"):
         InstrumentDeclaration.from_dict({"id": "inst", "harmonics": "not_list"})
 
-    with pytest.raises(ValueError, match="malformed partial"):
+    with raises(ValueError, match="malformed partial"):
         InstrumentDeclaration.from_dict({"id": "inst", "harmonics": [["bad partial"]]})
 
-    with pytest.raises(ValueError, match=r"\[atk, dec, sus, rel\]"):
+    with raises(ValueError, match=r"\[atk, dec, sus, rel\]"):
         InstrumentDeclaration.from_dict({"id": "inst", "envelope": [0.01, 0.02]})
 
     # PortableScore.from_dict error branches
@@ -1936,32 +1935,32 @@ def test_dict_serialization_edge_cases() -> None:
 
     bad_keys = dict(base_dict)
     bad_keys["unexpected_key"] = 123
-    with pytest.raises(ValueError, match="unknown score keys"):
+    with raises(ValueError, match="unknown score keys"):
         PortableScore.from_dict(bad_keys)
 
     bad_tempo = dict(base_dict)
     bad_tempo["tempo_events"] = "not_list"
-    with pytest.raises(ValueError, match="tempo_events must be a list"):
+    with raises(ValueError, match="tempo_events must be a list"):
         PortableScore.from_dict(bad_tempo)
 
     bad_meter = dict(base_dict)
     bad_meter["meter_events"] = "not_list"
-    with pytest.raises(ValueError, match="meter_events must be a list"):
+    with raises(ValueError, match="meter_events must be a list"):
         PortableScore.from_dict(bad_meter)
 
     bad_inst = dict(base_dict)
     bad_inst["instruments"] = "not_list"
-    with pytest.raises(ValueError, match="instruments must be a list"):
+    with raises(ValueError, match="instruments must be a list"):
         PortableScore.from_dict(bad_inst)
 
     bad_tracks = dict(base_dict)
     bad_tracks["tracks"] = "not_list"
-    with pytest.raises(ValueError, match="tracks must be a list"):
+    with raises(ValueError, match="tracks must be a list"):
         PortableScore.from_dict(bad_tracks)
 
     bad_events = dict(base_dict)
     bad_events["events"] = "not_list"
-    with pytest.raises(ValueError, match="events must be a list"):
+    with raises(ValueError, match="events must be a list"):
         PortableScore.from_dict(bad_events)
 
 
@@ -1998,7 +1997,7 @@ def test_text_score_drumkit_and_validation() -> None:
     assert rendered.pcm_buffer.sample_count() > 0
 
     # TextScore error branches
-    with pytest.raises(ValueError, match=r"\[1, 128\]"):
+    with raises(ValueError, match=r"\[1, 128\]"):
         TextScore(
             title="Bad GM",
             tempo_bpm=120,
@@ -2011,7 +2010,7 @@ def test_text_score_drumkit_and_validation() -> None:
         )
 
     # RenderedScore error branch
-    with pytest.raises(ValueError, match="rendered_hits\\[0\\]"):
+    with raises(ValueError, match="rendered_hits\\[0\\]"):
         RenderedScore(
             score=score,
             pcm_buffer=rendered.pcm_buffer,
@@ -2032,15 +2031,15 @@ def test_builder_beats_ticks_measure_helpers() -> None:
     builder.add_rest("melody", 0, 120)
 
     # beats_to_ticks validations
-    with pytest.raises(ValueError, match="beat_count must be >= 0.0"):
+    with raises(ValueError, match="beat_count must be >= 0.0"):
         builder.beats_to_ticks(-1.0)
-    with pytest.raises(ValueError, match="not representable at ppq"):
+    with raises(ValueError, match="not representable at ppq"):
         builder.beats_to_ticks(0.333333333)
 
     # measure_start_tick validations
-    with pytest.raises(ValueError, match="integer >= 1"):
+    with raises(ValueError, match="integer >= 1"):
         builder.measure_start_tick("one")  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="measure_number must be >= 1"):
+    with raises(ValueError, match="measure_number must be >= 1"):
         builder.measure_start_tick(0)
     assert builder.measure_start_tick(1) == 0
     assert builder.measure_start_tick(2) == 480
@@ -2053,17 +2052,17 @@ def test_motif_and_section_edge_cases() -> None:
     hit_motif_ev = PhraseMotifEvent(0, 120, "hit", notes=(), hit_id="kick")
     assert hit_motif_ev.hit_id == "kick"
 
-    with pytest.raises(ValueError, match="unknown hit_id"):
+    with raises(ValueError, match="unknown hit_id"):
         PhraseMotifEvent(0, 120, "hit", notes=(), hit_id="unknown_drum_hit")
 
-    with pytest.raises(ValueError, match="motif event extends beyond"):
+    with raises(ValueError, match="motif event extends beyond"):
         PhraseMotif(
             duration_tick=100,
             events=(PhraseMotifEvent(0, 120, "note", ("C4",)),),
         )
 
     # _validated_track_map with non-mapping
-    with pytest.raises(ValueError, match="track_map must be a mapping"):
+    with raises(ValueError, match="track_map must be a mapping"):
         _validated_track_map("not a mapping")  # type: ignore[arg-type]
 
 
@@ -2084,7 +2083,7 @@ def test_meter_and_instrument_resolution_coverage() -> None:
     assert not _is_valid_meter("a/b")
     assert _is_valid_meter("4/4")
 
-    with pytest.raises(ValueError, match="meter must look like"):
+    with raises(ValueError, match="meter must look like"):
         _validate_meter("invalid_meter")
 
     assert resolve_instrument_id() == DEFAULT_INSTRUMENT_ID
@@ -2100,7 +2099,7 @@ def test_score_event_and_text_score_edge_cases() -> None:
         TrackDeclaration,
     )
 
-    with pytest.raises(ValueError, match="hit events must include a hit_id"):
+    with raises(ValueError, match="hit events must include a hit_id"):
         ScoreEvent(
             kind="hit",
             note=None,
@@ -2111,7 +2110,7 @@ def test_score_event_and_text_score_edge_cases() -> None:
             source_token="x",
         )
 
-    with pytest.raises(ValueError, match="unknown hit_id"):
+    with raises(ValueError, match="unknown hit_id"):
         ScoreEvent(
             kind="hit",
             note=None,
@@ -2123,7 +2122,7 @@ def test_score_event_and_text_score_edge_cases() -> None:
         )
 
     ev = ScoreEvent("note", "C4", "q", 1.0, 0.5, "C4/q")
-    with pytest.raises(ValueError, match="exceeds MAX_EVENTS"):
+    with raises(ValueError, match="exceeds MAX_EVENTS"):
         TextScore(
             title="Too Many",
             tempo_bpm=120.0,
@@ -2135,20 +2134,20 @@ def test_score_event_and_text_score_edge_cases() -> None:
             events=(ev,) * (MAX_EVENTS + 1),
         )
 
-    with pytest.raises(ValueError, match="start_tick"):
+    with raises(ValueError, match="start_tick"):
         TempoEvent(start_tick=-1, bpm=120.0)
 
-    with pytest.raises(ValueError, match="meter must look like"):
+    with raises(ValueError, match="meter must look like"):
         MeterEvent(start_tick=0, meter="bad_meter")
 
-    with pytest.raises(ValueError, match="track id"):
+    with raises(ValueError, match="track id"):
         TrackDeclaration(id="", instrument_id="inst")
 
 
 def test_instrument_declaration_additional_edge_cases() -> None:
     from musical_instruments import ADSREnvelope, HarmonicPartial, InstrumentProfile
 
-    with pytest.raises(ValueError, match="unknown drum kit"):
+    with raises(ValueError, match="unknown drum kit"):
         InstrumentDeclaration(
             id="bad_kit",
             profile_id="drumkit",
@@ -2156,7 +2155,7 @@ def test_instrument_declaration_additional_edge_cases() -> None:
             kit="unknown_kit",
         )
 
-    with pytest.raises(ValueError, match="must provide harmonics"):
+    with raises(ValueError, match="must provide harmonics"):
         InstrumentDeclaration(
             id="bad_add",
             profile_id="bad",
@@ -2185,29 +2184,29 @@ def test_instrument_declaration_additional_edge_cases() -> None:
 def test_portable_score_event_and_builder_edge_cases() -> None:
     from musical_instruments import HarmonicPartial
 
-    with pytest.raises(ValueError, match="hit events cannot include notes"):
+    with raises(ValueError, match="hit events cannot include notes"):
         PortableScoreEvent("trk", 0, 120, "hit", notes=("C4",), hit_id="kick")
 
-    with pytest.raises(ValueError, match="unknown hit_id"):
+    with raises(ValueError, match="unknown hit_id"):
         PortableScoreEvent("trk", 0, 120, "hit", hit_id="unknown_drum")
 
-    with pytest.raises(ValueError, match="start_tick"):
+    with raises(ValueError, match="start_tick"):
         PortableScoreEvent("trk", -1, 120, "note", notes=("C4",))
 
-    with pytest.raises(ValueError, match="duration_tick"):
+    with raises(ValueError, match="duration_tick"):
         PortableScoreEvent("trk", 0, 0, "note", notes=("C4",))
 
-    with pytest.raises(ValueError, match="malformed JSON"):
+    with raises(ValueError, match="malformed JSON"):
         PortableScore.from_json("{broken json")
 
-    with pytest.raises(ValueError, match="JSON score root must be an object"):
+    with raises(ValueError, match="JSON score root must be an object"):
         PortableScore.from_json('["not_a_dict"]')
 
     inst1 = InstrumentDeclaration("lead", profile_id="sine", kind="sine")
     trk1 = TrackDeclaration("melody", "lead")
     ev1 = PortableScoreEvent("melody", 0, 120, "note", ("C4",))
 
-    with pytest.raises(ValueError, match="exceeds MAX_PPQ"):
+    with raises(ValueError, match="exceeds MAX_PPQ"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="Empty",
@@ -2220,7 +2219,7 @@ def test_portable_score_event_and_builder_edge_cases() -> None:
             events=(ev1,),
         )
 
-    with pytest.raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="Empty",
@@ -2233,7 +2232,7 @@ def test_portable_score_event_and_builder_edge_cases() -> None:
             events=(ev1,),
         )
 
-    with pytest.raises(ValueError, match="exceeds MAX_EVENTS"):
+    with raises(ValueError, match="exceeds MAX_EVENTS"):
         PortableScore(
             format_version="music-machine-score/v2",
             title="Empty",
@@ -2246,7 +2245,7 @@ def test_portable_score_event_and_builder_edge_cases() -> None:
             events=(ev1,) * (MAX_EVENTS + 1),
         )
 
-    with pytest.raises(ValueError, match="format_version must be"):
+    with raises(ValueError, match="format_version must be"):
         PortableScoreBuilder(format_version="wrong_version")
 
     b = PortableScoreBuilder(ppq=120, sample_rate_hz=8000)
@@ -2254,7 +2253,7 @@ def test_portable_score_event_and_builder_edge_cases() -> None:
     b.add_instrument(
         "add_inst", kind="additive", harmonics=(HarmonicPartial(1, 1.0, 0.0),)
     )
-    with pytest.raises(
+    with raises(
         ValueError, match="kind must be sine, silence, drumkit, or additive"
     ):
         b.add_instrument("bad_inst", kind="unknown_kind")
@@ -2263,19 +2262,19 @@ def test_portable_score_event_and_builder_edge_cases() -> None:
     b.add_note("melody", 0, 120, "C4")
     b.add_rest("melody", 120, 120)
 
-    with pytest.raises(ValueError, match="end_tick must be >= start_tick"):
+    with raises(ValueError, match="end_tick must be >= start_tick"):
         b.capture_motif("melody", start_tick=100, end_tick=50)
 
-    with pytest.raises(ValueError, match="motif must be a PhraseMotif"):
+    with raises(ValueError, match="motif must be a PhraseMotif"):
         b.apply_motif("not_a_motif", "melody", 0)  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="end_tick must be >= start_tick"):
+    with raises(ValueError, match="end_tick must be >= start_tick"):
         b.capture_section(start_tick=100, end_tick=50)
 
-    with pytest.raises(ValueError, match="track_ids must be an iterable"):
+    with raises(ValueError, match="track_ids must be an iterable"):
         b.capture_section(start_tick=0, end_tick=100, track_ids="string_id")  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="section must be an ArrangementSection"):
+    with raises(ValueError, match="section must be an ArrangementSection"):
         b.apply_section("not_a_section", 0)  # type: ignore[arg-type]
 
 
@@ -2287,12 +2286,12 @@ def test_phrase_builder_and_section_application() -> None:
         PhraseMotifEvent,
     )
 
-    with pytest.raises(
+    with raises(
         ValueError, match="score_builder must be a PortableScoreBuilder"
     ):
         PhraseBuilder("not_builder", "melody")  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="origin_tick"):
+    with raises(ValueError, match="origin_tick"):
         PhraseBuilder(PortableScoreBuilder(), "melody", start_tick=0, origin_tick=-1)
 
     builder = PortableScoreBuilder(ppq=120, sample_rate_hz=8000)
@@ -2339,38 +2338,38 @@ def test_phrase_builder_and_section_application() -> None:
     )
 
     # ArrangementSectionEvent validations
-    with pytest.raises(ValueError, match="kind must be"):
+    with raises(ValueError, match="kind must be"):
         ArrangementSectionEvent("melody", 0, 120, "invalid")  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="at least one note"):
+    with raises(ValueError, match="at least one note"):
         ArrangementSectionEvent("melody", 0, 120, "note", notes=())
 
-    with pytest.raises(ValueError, match="rest section events cannot include notes"):
+    with raises(ValueError, match="rest section events cannot include notes"):
         ArrangementSectionEvent("melody", 0, 120, "rest", notes=("C4",))
 
-    with pytest.raises(ValueError, match="hit section events cannot include notes"):
+    with raises(ValueError, match="hit section events cannot include notes"):
         ArrangementSectionEvent("melody", 0, 120, "hit", notes=("C4",))
 
-    with pytest.raises(ValueError, match="hit section events must include a hit_id"):
+    with raises(ValueError, match="hit section events must include a hit_id"):
         ArrangementSectionEvent("melody", 0, 120, "hit", hit_id=None)
 
-    with pytest.raises(ValueError, match="unknown hit_id"):
+    with raises(ValueError, match="unknown hit_id"):
         ArrangementSectionEvent("melody", 0, 120, "hit", hit_id="unknown_drum")
 
     # PhraseMotifEvent validations
-    with pytest.raises(ValueError, match="kind must be"):
+    with raises(ValueError, match="kind must be"):
         PhraseMotifEvent(0, 120, "invalid")  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="at least one note"):
+    with raises(ValueError, match="at least one note"):
         PhraseMotifEvent(0, 120, "note", notes=())
 
-    with pytest.raises(ValueError, match="rest motif events cannot include notes"):
+    with raises(ValueError, match="rest motif events cannot include notes"):
         PhraseMotifEvent(0, 120, "rest", notes=("C4",))
 
-    with pytest.raises(ValueError, match="hit motif events cannot include notes"):
+    with raises(ValueError, match="hit motif events cannot include notes"):
         PhraseMotifEvent(0, 120, "hit", notes=("C4",))
 
-    with pytest.raises(ValueError, match="hit motif events must include a hit_id"):
+    with raises(ValueError, match="hit motif events must include a hit_id"):
         PhraseMotifEvent(0, 120, "hit", hit_id=None)
 
 
@@ -2396,7 +2395,7 @@ def test_render_pcm_additional_edge_cases() -> None:
     assert len(rendered.pcm_buffer.samples) > 0
 
     # render_portable_score_to_pcm validations
-    with pytest.raises(ValueError, match="score must be a PortableScore"):
+    with raises(ValueError, match="score must be a PortableScore"):
         render_portable_score_to_pcm("not_a_portable_score")  # type: ignore[arg-type]
 
     b = PortableScoreBuilder(ppq=120, sample_rate_hz=8000)
@@ -2405,7 +2404,7 @@ def test_render_pcm_additional_edge_cases() -> None:
     b.add_note("melody", 0, 120, "C4")
     pscore = b.build()
 
-    with pytest.raises(ValueError, match="exceeds MAX_SAMPLE_COUNT"):
+    with raises(ValueError, match="exceeds MAX_SAMPLE_COUNT"):
         render_portable_score_to_pcm(pscore, max_sample_count=MAX_SAMPLE_COUNT + 1)
 
     # Note on drumkit track
@@ -2414,7 +2413,7 @@ def test_render_pcm_additional_edge_cases() -> None:
     b_drum.add_track("rhythm", instrument_id="drums")
     b_drum.add_note("rhythm", 0, 120, "C4")
     score_bad_drum = b_drum.build()
-    with pytest.raises(ValueError, match="cannot play note events"):
+    with raises(ValueError, match="cannot play note events"):
         render_portable_score_to_pcm(score_bad_drum)
 
     # Hit on pitched track
@@ -2423,11 +2422,11 @@ def test_render_pcm_additional_edge_cases() -> None:
     b_pitched.add_track("melody", instrument_id="lead")
     b_pitched.add_hit("melody", 0, 120, "kick")
     score_bad_pitched = b_pitched.build()
-    with pytest.raises(ValueError, match="cannot play hit events"):
+    with raises(ValueError, match="cannot play hit events"):
         render_portable_score_to_pcm(score_bad_pitched)
 
     # Score exceeding MAX_DURATION_SECONDS
-    with pytest.raises(ValueError, match="exceeds MAX_DURATION_SECONDS"):
+    with raises(ValueError, match="exceeds MAX_DURATION_SECONDS"):
         render_portable_score_to_pcm(
             PortableScore(
                 format_version="music-machine-score/v2",
@@ -2445,7 +2444,12 @@ def test_render_pcm_additional_edge_cases() -> None:
         )
 
 
-def test_security_review_fixes(tmp_path: Path) -> None:
+def test_security_review_fixes() -> None:
+    with TemporaryDirectory() as _tmp_dir:
+        _run_security_review_fixes(Path(_tmp_dir))
+
+
+def _run_security_review_fixes(tmp_path: Path) -> None:
     from unittest.mock import patch
 
     from musical_instruments import MAX_NOTE_DURATION_SECONDS, MAX_PARTIALS
@@ -2461,41 +2465,41 @@ def test_security_review_fixes(tmp_path: Path) -> None:
         has_symlink = False
 
     if has_symlink:
-        with pytest.raises(ValueError, match="symlinks are not permitted"):
+        with raises(ValueError, match="symlinks are not permitted"):
             parse_score_file(symlink_file)
-        with pytest.raises(ValueError, match="symlinks are not permitted"):
+        with raises(ValueError, match="symlinks are not permitted"):
             parse_portable_score_file(symlink_file)
 
     # 2. CWE-400: Bounded file read before read_text
     oversized_file = tmp_path / "large.txt"
     oversized_file.write_text("x" * 200, encoding="utf-8")
-    with pytest.raises(ValueError, match="exceeds limit"):
+    with raises(ValueError, match="exceeds limit"):
         parse_score_file(oversized_file, max_score_length=50)
-    with pytest.raises(ValueError, match="exceeds limit"):
+    with raises(ValueError, match="exceeds limit"):
         parse_portable_score_file(oversized_file, max_score_length=50)
 
     # 3. CWE-400 / CWE-20: Missing keys & non-string types in submodel from_dict
-    with pytest.raises(ValueError, match="missing required keys"):
+    with raises(ValueError, match="missing required keys"):
         TempoEvent.from_dict({"start_tick": 0})
-    with pytest.raises(ValueError, match="missing required keys"):
+    with raises(ValueError, match="missing required keys"):
         MeterEvent.from_dict({"start_tick": 0})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         MeterEvent.from_dict({"start_tick": 0, "meter": 123})
-    with pytest.raises(ValueError, match="missing 'id'"):
+    with raises(ValueError, match="missing 'id'"):
         InstrumentDeclaration.from_dict({})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         InstrumentDeclaration.from_dict({"id": 123})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         InstrumentDeclaration.from_dict({"id": "inst", "kind": 123})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         InstrumentDeclaration.from_dict({"id": "inst", "kit": 123})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         InstrumentDeclaration.from_dict({"id": "inst", "profile_id": 123})
-    with pytest.raises(ValueError, match="exceeds MAX_PARTIALS"):
+    with raises(ValueError, match="exceeds MAX_PARTIALS"):
         InstrumentDeclaration.from_dict(
             {"id": "inst", "harmonics": [[1, 1.0]] * (MAX_PARTIALS + 1)}
         )
-    with pytest.raises(ValueError, match="envelope times must be"):
+    with raises(ValueError, match="envelope times must be"):
         InstrumentDeclaration.from_dict(
             {
                 "id": "inst",
@@ -2507,23 +2511,23 @@ def test_security_review_fixes(tmp_path: Path) -> None:
                 ],
             }
         )
-    with pytest.raises(ValueError, match="missing required keys"):
+    with raises(ValueError, match="missing required keys"):
         TrackDeclaration.from_dict({"id": "trk"})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         TrackDeclaration.from_dict({"id": 123, "instrument_id": "inst"})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         TrackDeclaration.from_dict({"id": "trk", "instrument_id": 123})
-    with pytest.raises(ValueError, match="missing required key"):
+    with raises(ValueError, match="missing required key"):
         PortableScoreEvent.from_dict({"track_id": "trk"})
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         PortableScoreEvent.from_dict(
             {"track_id": 123, "start_tick": 0, "duration_tick": 120, "kind": "note"}
         )
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         PortableScoreEvent.from_dict(
             {"track_id": "trk", "start_tick": 0, "duration_tick": 120, "kind": 123}
         )
-    with pytest.raises(ValueError, match="must be a list or tuple"):
+    with raises(ValueError, match="must be a list or tuple"):
         PortableScoreEvent.from_dict(
             {
                 "track_id": "trk",
@@ -2533,7 +2537,7 @@ def test_security_review_fixes(tmp_path: Path) -> None:
                 "notes": "not_a_list",
             }
         )
-    with pytest.raises(ValueError, match="must be a string"):
+    with raises(ValueError, match="must be a string"):
         PortableScoreEvent.from_dict(
             {
                 "track_id": "trk",
@@ -2548,25 +2552,25 @@ def test_security_review_fixes(tmp_path: Path) -> None:
     valid_dict = parse_portable_score(PORTABLE_DUET_TEXT).to_dict()
     bad_events_dict = dict(valid_dict)
     bad_events_dict["events"] = [valid_dict["events"][0]] * (MAX_EVENTS + 1)
-    with pytest.raises(ValueError, match="events count .* exceeds MAX_EVENTS"):
+    with raises(ValueError, match="events count .* exceeds MAX_EVENTS"):
         PortableScore.from_dict(bad_events_dict)
 
     bad_tempos_dict = dict(valid_dict)
     bad_tempos_dict["tempo_events"] = [
         {"start_tick": i, "bpm": 120.0} for i in range(MAX_EVENTS + 1)
     ]
-    with pytest.raises(ValueError, match="tempo_events count .* exceeds MAX_EVENTS"):
+    with raises(ValueError, match="tempo_events count .* exceeds MAX_EVENTS"):
         PortableScore.from_dict(bad_tempos_dict)
 
     # RecursionError catch in from_json
     with (
         patch("json.loads", side_effect=RecursionError("deep")),
-        pytest.raises(ValueError, match="malformed JSON"),
+        raises(ValueError, match="malformed JSON"),
     ):
         PortableScore.from_json('{"title": "x"}')
 
     # 4. CWE-407 / CWE-400: Sample rate bounds and drumkit budget validation
-    with pytest.raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
         TextScore(
             title="Fast",
             tempo_bpm=120.0,
@@ -2578,7 +2582,7 @@ def test_security_review_fixes(tmp_path: Path) -> None:
             events=(ScoreEvent("note", "C4", "q", 1.0, 0.5, "C4/q"),),
         )
 
-    with pytest.raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):
         PortableScoreBuilder(sample_rate_hz=200_000)
 
     # Drumkit budget pre-flight check in render_score_to_pcm
@@ -2592,5 +2596,5 @@ def test_security_review_fixes(tmp_path: Path) -> None:
         gm_program=None,
         events=(ScoreEvent("hit", None, "q", 1.0, 1.0, "kick/q", hit_id="kick"),),
     )
-    with pytest.raises(ValueError, match="above max_sample_count"):
+    with raises(ValueError, match="above max_sample_count"):
         render_score_to_pcm(drum_score, max_sample_count=10)
