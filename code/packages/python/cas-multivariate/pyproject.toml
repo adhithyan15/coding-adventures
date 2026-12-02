@@ -29,10 +29,7 @@ Homepage = "https://github.com/adhithyan15/coding-adventures"
 Repository = "https://github.com/adhithyan15/coding-adventures"
 
 [project.optional-dependencies]
-dev = ["coding-adventures-test-bootstrap", "ruff>=0.4", "mypy>=1.10"]
-
-[tool.uv.sources]
-coding-adventures-test-bootstrap = { path = "../test-bootstrap" }
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cas_multivariate"]
