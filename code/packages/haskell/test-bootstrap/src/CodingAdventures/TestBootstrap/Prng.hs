@@ -20,12 +20,20 @@ module CodingAdventures.TestBootstrap.Prng
   , subSeed
   , goldenGamma
   , mix
+  , stepU64
+  , stepBounded
+  , shuffleOrder
   ) where
 
+import Control.Exception (throw)
 import Control.Monad (when)
 import Data.Bits (shiftL, shiftR, xor)
 import qualified Data.ByteString as B
+import Data.Foldable (toList)
 import Data.IORef
+import Data.List (sortBy)
+import Data.Ord (comparing)
+import qualified Data.Sequence as Seq
 import Data.Text (Text)
 import qualified Data.Text.Encoding as TE
 import Data.Word (Word64)
@@ -142,3 +150,46 @@ fnv1a64 = B.foldl' step 0xcbf29ce484222325
 -- candidate sequence of an unchanged id.
 subSeed :: Word64 -> Text -> Word64
 subSeed runSeed pid = mix ((runSeed `xor` fnv1a64 (TE.encodeUtf8 pid)) + goldenGamma)
+
+-- | Pure single step of SplitMix64: advances the state by 'goldenGamma' and
+-- returns @(output, nextState)@.
+stepU64 :: Word64 -> (Word64, Word64)
+stepU64 s =
+  let !s' = s + goldenGamma
+   in (mix s', s')
+
+-- | Pure unbiased rejection draw in @[0, n)@ for @n >= 1@ (TF01 5.1).
+-- Equivalent to 'bounded' without an 'IORef'.
+stepBounded :: Word64 -> Word64 -> (Word64, Word64)
+stepBounded s n
+  | n == 0 = throw (ArgumentError "stepBounded(n) requires n >= 1")
+  | otherwise = loop (defaultThreshold n) s
+  where
+    loop !t !st =
+      let (x, st') = stepU64 st
+       in if x >= t then (x `mod` n, st') else loop t st'
+
+-- | Deterministic test order (TF01 5.2 rules 2-3): sorts @ids@ by unsigned
+-- UTF-8 byte order first, then runs Fisher-Yates from @n - 1@ down to @1@
+-- driven by @SplitMix64(runSeed)@.
+shuffleOrder :: Word64 -> [Text] -> [Text]
+shuffleOrder runSeed ids =
+  let sorted = sortBy (comparing TE.encodeUtf8) ids
+      n = length sorted
+   in if n <= 1
+        then sorted
+        else toList (fisherYates runSeed (n - 1) (Seq.fromList sorted))
+  where
+    fisherYates :: Word64 -> Int -> Seq.Seq Text -> Seq.Seq Text
+    fisherYates _ 0 !sq = sq
+    fisherYates !s !i !sq =
+      let (j64, s') = stepBounded s (fromIntegral (i + 1))
+          !j = fromIntegral j64
+       in fisherYates s' (i - 1) (swapSeq i j sq)
+    swapSeq :: Int -> Int -> Seq.Seq Text -> Seq.Seq Text
+    swapSeq i j sq
+      | i == j = sq
+      | otherwise =
+          let !vi = Seq.index sq i
+              !vj = Seq.index sq j
+           in Seq.update j vi (Seq.update i vj sq)

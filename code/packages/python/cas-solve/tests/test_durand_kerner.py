@@ -6,7 +6,8 @@ import cmath
 import math
 from fractions import Fraction
 
-import pytest
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRApply, IRFloat, IRSymbol
 
 from cas_solve import nsolve_fraction_poly, nsolve_poly, roots_to_ir
@@ -148,3 +149,14 @@ def test_nsolve_fraction_poly_quintic() -> None:
     coeffs = [Fraction(1), Fraction(0), Fraction(0), Fraction(0), Fraction(1), Fraction(1)]
     ir_roots = nsolve_fraction_poly(coeffs)
     assert len(ir_roots) == 5
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all Durand-Kerner tests into ``suite``."""
+    register_module_tests(suite, "durand_kerner", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
