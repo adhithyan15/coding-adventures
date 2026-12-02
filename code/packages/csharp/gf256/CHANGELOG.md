@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Ported test suite off xUnit and coverlet onto `CodingAdventures.TestBootstrap.L0` (TAP v14)
+
 ## [0.1.0] - 2026-04-16
 
 ### Added

@@ -1111,6 +1111,10 @@ jobs:
           # PF-002: portfolio product files may only claim what the repo can show.
           python3 -I code/scripts/portfolio_claims_lint.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_claims_lint.py'
+          # PF-003: the portfolio statistics are counted from git and committed;
+          # a hand edit or a script change that forgets to regenerate fails here.
+          python3 -I code/scripts/portfolio_stats.py --check
+          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_stats.py'
           # Third-party benchmark item text (HLE etc.) must never be committed;
           # policy: code/specs/data/BENCHMARK-CONTENT-POLICY.md
           python3 code/scripts/benchmark_content_guard.py
