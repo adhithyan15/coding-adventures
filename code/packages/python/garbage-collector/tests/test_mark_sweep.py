@@ -12,11 +12,10 @@ These tests verify that MarkAndSweepGC correctly:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from garbage_collector.gc import ConsCell, HeapObject, LispClosure, Symbol
 from garbage_collector.mark_sweep import MarkAndSweepGC
-
 
 # -------------------------------------------------------------------------
 # Allocation and Dereference
@@ -48,7 +47,7 @@ class TestAllocation:
     def test_deref_invalid_address_raises(self) -> None:
         """Dereferencing an invalid address should raise KeyError."""
         gc = MarkAndSweepGC()
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             gc.deref(999)
 
     def test_heap_size_tracks_allocations(self) -> None:
@@ -171,7 +170,7 @@ class TestCollectionFreesUnreachable:
         addr = gc.allocate(Symbol(name="doomed"))
         gc.collect(roots=[])
 
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             gc.deref(addr)
 
     def test_collect_empty_heap(self) -> None:

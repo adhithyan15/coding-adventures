@@ -11,8 +11,6 @@ Comprehensive coverage targeting 95%+, testing every edge case:
 import math
 import struct
 
-import pytest
-
 from fp_arithmetic.formats import BF16, FP16, FP32, FloatBits, FloatFormat
 from fp_arithmetic.ieee754 import (
     _all_ones,
@@ -26,7 +24,6 @@ from fp_arithmetic.ieee754 import (
     is_nan,
     is_zero,
 )
-
 
 # ---------------------------------------------------------------------------
 # Tests for internal helpers

@@ -1,11 +1,32 @@
 """Tests for the GDSII binary writer."""
 
+from __future__ import annotations
+
+import inspect
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from gdsii_writer import GdsWriter
 from gdsii_writer.stream import _double_to_gds_real, _record
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(f"Pattern {match!r} did not match {str(exc)!r}") from exc
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 
 # ---- Real conversion ----
@@ -42,7 +63,7 @@ def test_record_basic():
 
 
 def test_record_too_long():
-    with pytest.raises(ValueError, match="too long"):
+    with _raises(ValueError, match="too long"):
         _record(0x0002, b"x" * 0xFFFD)
 
 
@@ -60,7 +81,10 @@ def test_minimal_library(tmp_path: Path):
 
 
 def test_library_name_padded():
-    with GdsWriter(str(Path(__file__).parent / "_unused.gds"), library_name="abc") as gds:
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        GdsWriter(str(Path(tmp) / "_unused.gds"), library_name="abc"),
+    ):
         pass
     # We can't easily inspect the buffer in this test, but no crash on odd-length name
     # Test passes if context-manager exits cleanly.
@@ -70,15 +94,18 @@ def test_double_begin_structure_rejected(tmp_path: Path):
     p = tmp_path / "x.gds"
     with GdsWriter(str(p)) as gds:
         gds.begin_structure("a")
-        with pytest.raises(RuntimeError, match="another structure"):
+        with _raises(RuntimeError, match="another structure"):
             gds.begin_structure("b")
         gds.end_structure()  # close cleanly
 
 
 def test_end_structure_without_begin():
-    with GdsWriter(str(Path(__file__).parent / "_unused.gds")) as gds:
-        with pytest.raises(RuntimeError, match="without matching"):
-            gds.end_structure()
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        GdsWriter(str(Path(tmp) / "_unused.gds")) as gds,
+        _raises(RuntimeError, match="without matching"),
+    ):
+        gds.end_structure()
 
 
 def test_footer_auto_closes_structure(tmp_path: Path):
@@ -107,9 +134,12 @@ def test_boundary_auto_closes(tmp_path: Path):
 
 
 def test_boundary_too_few_points():
-    with GdsWriter(str(Path(__file__).parent / "_unused.gds")) as gds:
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        GdsWriter(str(Path(tmp) / "_unused.gds")) as gds,
+    ):
         gds.begin_structure("top")
-        with pytest.raises(ValueError, match=">= 4 points"):
+        with _raises(ValueError, match=">= 4 points"):
             gds.boundary(layer=1, datatype=0, points=[(0, 0), (1, 0)])
         gds.end_structure()
 
@@ -125,9 +155,12 @@ def test_path(tmp_path: Path):
 
 
 def test_path_too_few_points():
-    with GdsWriter(str(Path(__file__).parent / "_unused.gds")) as gds:
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        GdsWriter(str(Path(tmp) / "_unused.gds")) as gds,
+    ):
         gds.begin_structure("top")
-        with pytest.raises(ValueError, match=">= 2 points"):
+        with _raises(ValueError, match=">= 2 points"):
             gds.path(layer=1, datatype=0, width=0.1, points=[(0, 0)])
         gds.end_structure()
 
@@ -159,14 +192,17 @@ def test_text(tmp_path: Path):
 
 
 def test_element_outside_structure():
-    with GdsWriter(str(Path(__file__).parent / "_unused.gds")) as gds:
-        with pytest.raises(RuntimeError, match="outside structure"):
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        GdsWriter(str(Path(tmp) / "_unused.gds")) as gds,
+    ):
+        with _raises(RuntimeError, match="outside structure"):
             gds.boundary(layer=1, datatype=0, points=[(0, 0), (1, 0), (1, 1), (0, 1)])
-        with pytest.raises(RuntimeError, match="outside structure"):
+        with _raises(RuntimeError, match="outside structure"):
             gds.path(layer=1, datatype=0, width=0.1, points=[(0, 0), (1, 0)])
-        with pytest.raises(RuntimeError, match="outside structure"):
+        with _raises(RuntimeError, match="outside structure"):
             gds.sref("x", 0, 0)
-        with pytest.raises(RuntimeError, match="outside structure"):
+        with _raises(RuntimeError, match="outside structure"):
             gds.text(layer=1, text_type=0, x=0, y=0, text="hi")
 
 
@@ -210,3 +246,35 @@ def test_adder4_layout(tmp_path: Path):
     head = p.read_bytes()[:6]
     assert head[:2] == b"\x00\x06"  # length 6
     assert head[2] == 0x00 and head[3] == 0x02  # HEADER type
+
+
+def _wrap(fn: Callable[..., None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a test function (optionally taking ``tmp_path``) to a ``Suite`` callback."""
+    needs_tmp = "tmp_path" in inspect.signature(fn).parameters
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            if needs_tmp:
+                with tempfile.TemporaryDirectory() as tmp:
+                    fn(Path(tmp))
+            else:
+                fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all gdsii-writer tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

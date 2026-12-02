@@ -28,7 +28,7 @@ Repository = "https://github.com/adhithyan15/coding-adventures"
 Documentation = "https://github.com/adhithyan15/coding-adventures/tree/main/code/specs/07g-ge225-simulator.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ge225_simulator"]
@@ -47,10 +47,6 @@ select = [
     "B",
     "SIM",
 ]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=ge225_simulator --cov-report=term-missing --cov-fail-under=65"
 
 [tool.coverage.run]
 source = ["src/ge225_simulator"]

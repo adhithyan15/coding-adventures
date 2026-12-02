@@ -1,8 +1,15 @@
 """Tests for HNL data model + JSON + validation."""
 
+from __future__ import annotations
+
+import inspect
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from gate_netlist_format import (
     BUILTIN_CELL_TYPES,
@@ -11,10 +18,24 @@ from gate_netlist_format import (
     Level,
     Module,
     Net,
-    NetSlice,
     Netlist,
+    NetSlice,
     Port,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(f"Pattern {match!r} did not match {str(exc)!r}") from exc
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 
 # ---- Constructors ----
@@ -26,7 +47,7 @@ def test_port_round_trip():
 
 
 def test_port_zero_width_rejected():
-    with pytest.raises(ValueError, match="width"):
+    with _raises(ValueError, match="width"):
         Port("a", Direction.INPUT, 0)
 
 
@@ -36,7 +57,7 @@ def test_net_round_trip():
 
 
 def test_net_zero_width_rejected():
-    with pytest.raises(ValueError, match="width"):
+    with _raises(ValueError, match="width"):
         Net("x", 0)
 
 
@@ -142,13 +163,13 @@ def test_netlist_format_marker():
 
 
 def test_netlist_rejects_non_hnl():
-    with pytest.raises(ValueError, match="not an HNL"):
+    with _raises(ValueError, match="not an HNL"):
         Netlist.from_dict({"format": "other", "top": "x", "modules": {}})
 
 
 def test_netlist_rejects_major_version_mismatch():
     bad = {"format": "HNL", "version": "99.0.0", "top": "x", "modules": {}}
-    with pytest.raises(ValueError, match="major version"):
+    with _raises(ValueError, match="major version"):
         Netlist.from_dict(bad)
 
 
@@ -385,3 +406,35 @@ def test_duplicate_net_names():
     nl = Netlist(top="x", modules={"x": m})
     r = nl.validate()
     assert any("duplicate net" in e for e in r.errors)
+
+
+def _wrap(fn: Callable[..., None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a test function (optionally taking ``tmp_path``) to a ``Suite`` callback."""
+    needs_tmp = "tmp_path" in inspect.signature(fn).parameters
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            if needs_tmp:
+                with tempfile.TemporaryDirectory() as tmp:
+                    fn(Path(tmp))
+            else:
+                fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all gate-netlist-format tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from simulator_protocol import ExecutionResult, StepTrace
 
 from ge225_simulator import (
     GE225Indicators,
@@ -17,7 +21,15 @@ from ge225_simulator import (
     pack_words,
     unpack_words,
 )
-from simulator_protocol import ExecutionResult, StepTrace
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException]) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 
 def ins(opcode: int, address: int = 0, modifier: int = 0) -> int:
@@ -37,7 +49,7 @@ class TestEncodingHelpers:
         assert unpack_words(pack_words(words)) == words
 
     def test_unpack_rejects_non_multiple_of_three_bytes(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             unpack_words(b"\x00\x01")
 
     def test_assemble_fixed_and_shift(self) -> None:
@@ -51,7 +63,7 @@ class TestState:
         state = sim.get_state()
         assert isinstance(state, GE225State)
         assert isinstance(state.indicators, GE225Indicators)
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             state.a = 99  # type: ignore[misc]
 
     def test_reset_clears_registers_but_not_loaded_memory(self) -> None:
@@ -373,3 +385,36 @@ class TestProtocolExecution:
         assert result.ok is False
         assert result.final_state.a == 12
         assert result.final_state.memory[12] == 12
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all ge225-simulator tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+
