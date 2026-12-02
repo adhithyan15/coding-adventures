@@ -74,7 +74,12 @@ try {
     if ($rc -ne 0) { Write-Host "==> luac FAILED with exit code $rc"; exit $rc }
 
     Set-Location -LiteralPath (Join-Path $packageDir 'tests')
-    $env:LUA_PATH = '../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;'
+    $lrPath = ((& luarocks path --lr-path) -join '').Trim()
+    $lrCpath = ((& luarocks path --lr-cpath) -join '').Trim()
+    $env:LUA_PATH = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;$lrPath;;"
+    if ($lrCpath) {
+        $env:LUA_CPATH = "$lrCpath;;"
+    }
     Write-Host '==> lua test_tcp_client.lua'
     $rc = Invoke-Native { & lua test_tcp_client.lua }
     if ($rc -ne 0) { Write-Host "==> lua test_tcp_client.lua FAILED with exit code $rc"; exit $rc }
