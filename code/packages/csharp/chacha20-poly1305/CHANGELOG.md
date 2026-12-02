@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port tests off xUnit onto `CodingAdventures.TestBootstrap.L0` (TAP v14).
+
 ## 0.1.0 - 2026-07-18
 
 - Add pure C# ChaCha20 stream encryption and Poly1305 authentication.
