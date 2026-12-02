@@ -6,7 +6,7 @@
  * semantic issues like undefined references and unreachable rules.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ParserGrammarError,
   parseParserGrammar,
@@ -306,7 +306,7 @@ bad_rule = ;
 `;
     try {
       parseParserGrammar(source);
-      expect.fail("Expected ParserGrammarError");
+      throw new Error("Expected ParserGrammarError");
     } catch (e) {
       expect(e).toBeInstanceOf(ParserGrammarError);
       expect((e as ParserGrammarError).lineNumber).toBe(2);

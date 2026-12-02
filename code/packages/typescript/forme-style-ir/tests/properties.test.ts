@@ -3,7 +3,7 @@
  * `isExtensionKind` predicate.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { PROPERTY_KINDS, isExtensionKind } from "../src/index.js";
 
 describe("PROPERTY_KINDS", () => {

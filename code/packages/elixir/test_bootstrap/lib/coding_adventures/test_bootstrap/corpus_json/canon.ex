@@ -106,7 +106,7 @@ defmodule CodingAdventures.TestBootstrap.CorpusJson.Canon do
   defp escape_char(c, _), do: <<c::utf8>>
 
   defp u(c) when c > 0xFFFF, do: "\\u{" <> String.downcase(Integer.to_string(c, 16)) <> "}"
-  defp u(c), do: "\\u" <> String.pad_leading(Integer.to_string(c, 16), 4, "0") |> String.downcase()
+  defp u(c), do: ("\\u" <> String.pad_leading(Integer.to_string(c, 16), 4, "0")) |> String.downcase()
 
   # -- emission ------------------------------------------------------------------------
 

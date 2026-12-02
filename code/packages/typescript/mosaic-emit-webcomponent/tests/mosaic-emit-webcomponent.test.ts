@@ -27,7 +27,7 @@
  *  18.  Security: _escapeHtml
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { MosaicWebComponentRenderer } from "../src/webcomponent-renderer.js";
 import { MosaicVM } from "@coding-adventures/mosaic-vm";
 import { analyzeMosaic } from "@coding-adventures/mosaic-analyzer";
@@ -58,7 +58,7 @@ describe("file structure", () => {
     const vm = new MosaicVM(ir);
     const result = vm.run(new MosaicWebComponentRenderer());
     expect(result.files).toHaveLength(1);
-    expect(result.files[0].filename).toMatch(/\.ts$/);
+    expect(/\.ts$/.test(result.files[0].filename)).toBe(true);
   });
 
   it("starts with auto-generated header", () => {
@@ -656,7 +656,7 @@ describe("primitive element coverage", () => {
 
   it("Column → flex column", () => {
     const code = compile("component X { Column {} }");
-    expect(code).toMatch(/flex-direction:column/);
+    expect(/flex-direction:column/.test(code)).toBe(true);
   });
 
   it("Spacer → div with flex:1", () => {
