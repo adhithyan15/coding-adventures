@@ -1,5 +1,7 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ..\http-core && set "NPM_CONFIG_CACHE=.npm-cache" && npm ci --silent
-set "NPM_CONFIG_CACHE=.npm-cache" && npm ci --silent
-set "NPM_CONFIG_CACHE=.npm-cache" && npx vitest run --coverage
+npm ci --prefix ../http-core --quiet
+npm ci --quiet
+npm run build
+npm test
