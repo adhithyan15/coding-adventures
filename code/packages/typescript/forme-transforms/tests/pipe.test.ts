@@ -2,7 +2,7 @@
  * pipe.test.ts — left-to-right composition over arrays.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { pipe, filter, map, sortBy, take } from "../src/index.js";
 
 describe("pipe — basic composition", () => {

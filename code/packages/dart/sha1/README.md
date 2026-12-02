@@ -47,5 +47,5 @@ Dart's `int` is 64-bit, every add and rotate is masked with `& 0xFFFFFFFF`.
 
 ```
 dart pub get
-dart test
+dart run test/sha1_test.dart
 ```

@@ -6,6 +6,8 @@ node_modules/
 
 # TypeScript build output.
 dist/
+dist-test/
+coverage/
 
 # Rust build artifacts.
 ext/conduit_native_node/target/

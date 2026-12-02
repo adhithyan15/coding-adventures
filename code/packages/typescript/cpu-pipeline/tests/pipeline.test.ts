@@ -15,7 +15,7 @@
  * - Halt behavior
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   type DecodeFunc,
   type ExecuteFunc,
@@ -186,7 +186,7 @@ describe("Token", () => {
     expect(tok.isBubble).toBe(false);
     expect(tok.stageEntered).toBeDefined();
     expect("forwardedOperands" in tok).toBe(false);
-    expect(JSON.parse(JSON.stringify(tok))).not.toHaveProperty("forwardedOperands");
+    expect("forwardedOperands" in JSON.parse(JSON.stringify(tok))).toBe(false);
   });
 
   it("creates a bubble", () => {
@@ -220,7 +220,7 @@ describe("Token", () => {
     expect(clone!.pc).toBe(100);
     expect(clone!.opcode).toBe("ADD");
     expect("forwardedOperands" in clone!).toBe(false);
-    expect(JSON.parse(JSON.stringify(clone))).not.toHaveProperty("forwardedOperands");
+    expect("forwardedOperands" in JSON.parse(JSON.stringify(clone))).toBe(false);
 
     // Mutating the clone should not affect the original.
     clone!.stageEntered["EX"] = 3;
@@ -671,9 +671,10 @@ describe("Forwarding", () => {
       return noHazard();
     });
     stalled.step(); stalled.step(); stalled.step();
-    expect(held?.forwardedOperands).toEqual([]);
-    expect(held?.aluResult).toBe(12);
-    expect(held?.forwardedFrom).toBe("legacy");
+    const heldToken = held as PipelineToken | null;
+    expect(heldToken?.forwardedOperands).toEqual([]);
+    expect(heldToken?.aluResult).toBe(12);
+    expect(heldToken?.forwardedFrom).toBe("legacy");
 
     const flushed = create();
     let discarded: PipelineToken | null = null;
@@ -690,9 +691,10 @@ describe("Forwarding", () => {
       return noHazard();
     });
     flushed.step(); flushed.step(); flushed.step();
-    expect(discarded?.forwardedOperands).toEqual([]);
-    expect(discarded?.aluResult).toBe(13);
-    expect(discarded?.forwardedFrom).toBe("legacy");
+    const discardedToken = discarded as PipelineToken | null;
+    expect(discardedToken?.forwardedOperands).toEqual([]);
+    expect(discardedToken?.aluResult).toBe(13);
+    expect(discardedToken?.forwardedFrom).toBe("legacy");
   });
 
   it("rejects a typed record that does not match the target operand", () => {

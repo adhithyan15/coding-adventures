@@ -258,6 +258,7 @@ var (
 		"code/specs/data/pif/adl-int.pif",
 		"code/specs/data/pif/adl-int-additive.pif",
 		"code/specs/data/pif/adl-int-multiplicative.pif",
+		"code/specs/data/pif/adl-order.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -798,7 +799,19 @@ var historicalWebGoInputPaths = []string{
 
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
+const (
+	tlsP256FieldSquareInverseCasesPath  = "code/specs/data/tls-p256-field-square-inverse/cases.json"
+	tlsP256FieldSquareInverseOraclePath = "code/specs/data/tls-p256-field-square-inverse/oracle.py"
+)
+
 var repositoryInputConsumers = []repositoryInputConsumer{
+	{
+		name:     "go/programs/microbenchmark-experiments",
+		language: "go",
+		inputs:   "the predeclared traversal and growth experiment plans",
+		matches:  isMicrobenchmarkExperimentPlan,
+		paths:    microbenchmarkExperimentPlanPaths,
+	},
 	// BVM09: the protocol integration test reads the canonical vectors, and the
 	// package BUILD checks the independent standard-library reference oracle.
 	{
@@ -824,12 +837,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTlsLimbArithmeticInput,
 		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
 	},
-	// F04c/F04f's separate Rust field package replays the independent F04b/F04e corpora.
+	// F04c/F04f/F04i's separate Rust field package replays the independent field corpora.
 	{
 		name: "rust/tls-p256-field", language: "rust",
-		inputs:  "the pinned P-256 add/subtract and multiply cases and independent Python oracles",
+		inputs:  "the pinned P-256 add/subtract, multiply, square, and inverse cases and independent Python oracles",
 		matches: isTlsP256FieldInput,
-		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath},
+		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath, tlsP256FieldSquareInverseCasesPath, tlsP256FieldSquareInverseOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -1339,7 +1352,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, additive, and multiplicative files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, additive, multiplicative, and order files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},
@@ -1361,6 +1374,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
+	vosImplementationRow("vos-pool-any"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
@@ -2123,6 +2137,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    fuzzV1CorpusPaths,
 	},
 	{
+		name:     "python/test-bootstrap",
+		language: "python",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "go/test-bootstrap",
 		language: "go",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
@@ -2272,6 +2293,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "lua/test_bootstrap",
 		language: "lua",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "lua/test_bootstrap",
+		language: "lua",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
 		matches:  isPbtV1Corpus,
 		paths:    pbtV1CorpusPaths,
@@ -2382,6 +2410,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    goFuzzReferenceVectorPaths,
 	},
 	{
+		name:     "csharp/test-bootstrap",
+		language: "csharp",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "rust/test-bootstrap",
 		language: "rust",
 		inputs:   "the TF01 self-corpus and its Python reference",
@@ -2405,6 +2440,34 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "ruby/test_bootstrap",
 		language: "ruby",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "go/test-bootstrap",
+		language: "go",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "kotlin/test-bootstrap",
+		language: "kotlin",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "c/test-bootstrap",
+		language: "c",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "cpp/test-bootstrap",
+		language: "cpp",
 		inputs:   "the TF01 self-corpus and its Python reference",
 		matches:  isTestBootstrapInput,
 		paths:    testBootstrapPaths,
@@ -2538,6 +2601,20 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 // directory paths, and noncanonical spellings must not select these tests.
 func isMicrobenchmarkPairsFixture(changed string) bool {
 	return changed == microbenchmarkPairsFixturePath
+}
+
+var microbenchmarkExperimentPlanPaths = []string{
+	"code/benchmarks/microbenchmarks/learning-plan.json",
+	"code/benchmarks/microbenchmarks/smoke-plan.json",
+}
+
+func isMicrobenchmarkExperimentPlan(changed string) bool {
+	for _, input := range microbenchmarkExperimentPlanPaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 func historicalUnixFixtureRow(language string) repositoryInputConsumer {
@@ -2681,7 +2758,8 @@ func isTlsLimbArithmeticInput(changed string) bool {
 
 func isTlsP256FieldInput(changed string) bool {
 	return changed == tlsP256FieldCasesPath || changed == tlsP256FieldOraclePath ||
-		changed == tlsP256FieldMulCasesPath || changed == tlsP256FieldMulOraclePath
+		changed == tlsP256FieldMulCasesPath || changed == tlsP256FieldMulOraclePath ||
+		changed == tlsP256FieldSquareInverseCasesPath || changed == tlsP256FieldSquareInverseOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2804,6 +2882,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "go/programs/microbenchmark-experiments" {
+		return microbenchmarkExperimentPlanPaths
+	}
 	if packageName == "rust/adl-prelude" {
 		return append([]string(nil), adlPreludePifPaths...)
 	}
@@ -2919,7 +3000,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
-		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath}
+		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath, tlsP256FieldSquareInverseCasesPath, tlsP256FieldSquareInverseOraclePath}
 	case "rust/pif-prelude":
 		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":

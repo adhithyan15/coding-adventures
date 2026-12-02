@@ -1,13 +1,11 @@
 package com.codingadventures.logicgates
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.lang.reflect.Constructor
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /**
  * The module is built with -Xno-param-assertions, so every public member with
@@ -32,12 +30,16 @@ class NullGuardTest {
             val args = Array(types.size) { defaultFor(types[it]) }
             args[i] = null
             val c = cause { call(args) }
-            assertTrue(c is IllegalArgumentException, "$what param $i: $c")
-            assertFalse(c is NullPointerException, "$what param $i raw NPE")
+            expect(c is IllegalArgumentException).toBeTrue()
+            expect(c is NullPointerException).toBeFalse()
         }
     }
 
-    @Test
+    fun register(suite: Suite) {
+        addTest(suite, "nullGuard/everyPublicReferenceParameterIsGuarded", ::everyPublicReferenceParameterIsGuarded)
+        addTest(suite, "nullGuard/constructorsStillWorkWithValidArguments", ::constructorsStillWorkWithValidArguments)
+    }
+
     fun everyPublicReferenceParameterIsGuarded() {
         var checked = 0
         val gateMethods: List<Method> = LogicGates::class.java.declaredMethods.filter {
@@ -47,7 +49,7 @@ class NullGuardTest {
             check(m.parameterTypes, m.name) { m.invoke(LogicGates, *it) }
             checked++
         }
-        assertTrue(gateMethods.map { it.name }.containsAll(listOf("AND_N", "OR_N", "XOR_N")))
+        expect(gateMethods.map { it.name }.containsAll(listOf("AND_N", "OR_N", "XOR_N"))).toBeTrue()
         for (k in listOf(InvalidBitException::class.java, InvalidShapeException::class.java)) {
             for (ctor: Constructor<*> in k.constructors) {
                 if (ctor.parameterTypes.none { !it.isPrimitive }) continue
@@ -55,12 +57,11 @@ class NullGuardTest {
                 checked++
             }
         }
-        assertEquals(5, checked)
+        expect(checked).toBe(5)
     }
 
-    @Test
     fun constructorsStillWorkWithValidArguments() {
-        assertEquals("p", InvalidBitException("p", 3).parameter)
-        assertEquals("p", InvalidShapeException("p", "m").parameter)
+        expect(InvalidBitException("p", 3).parameter).toBe("p")
+        expect(InvalidShapeException("p", "m").parameter).toBe("p")
     }
 }

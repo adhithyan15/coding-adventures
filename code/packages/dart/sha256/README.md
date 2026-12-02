@@ -52,5 +52,5 @@ test vectors, not side-channel resistance.
 
 ```
 dart pub get
-dart test
+dart run test/sha256_test.dart
 ```

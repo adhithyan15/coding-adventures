@@ -1,5 +1,6 @@
 /.gradle/
 /gradle-build/
 /build/
+/.kotlin/
 /out/
 /javac-out/

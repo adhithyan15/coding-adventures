@@ -10,7 +10,7 @@
  * traverse Document AST values.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type {
   DocumentNode, BlockNode, InlineNode,
   HeadingNode, ParagraphNode, CodeBlockNode,

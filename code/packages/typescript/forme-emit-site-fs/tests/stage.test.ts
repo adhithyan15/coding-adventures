@@ -325,24 +325,36 @@ describe("fingerprinted static-site emission", () => {
 });
 
 describe("validation and safety", () => {
+  it("accepts a ~40 MiB site of many pages, each under the per-page cap", async () => {
+    // Previously anything over 32 MiB was refused; the products site needs more.
+    const oneMiB = "z".repeat(1024 * 1024);
+    const artifact = await runSite(
+      Array.from({ length: 40 }, (_, i) => page({ route: `/m${i}.html`, html: oneMiB, usedAssets: [] })),
+      [],
+    );
+    expect(Object.keys(artifact.files).filter(path => path.endsWith(".html"))).toHaveLength(40);
+  });
+
   it("bounds retained page bytes and aggregate usage before snapshot copies", async () => {
     await expect(runSite([page({
       html: "x".repeat(16 * 1024 * 1024 + 1),
       usedAssets: [],
     })], [])).rejects.toThrow(/UTF-8 limit/);
 
-    const twelveMiB = "y".repeat(12 * 1024 * 1024);
-    await expect(runSite([
-      page({ route: "/a.html", html: twelveMiB, usedAssets: [] }),
-      page({ route: "/b.html", html: twelveMiB, usedAssets: [] }),
-      page({ route: "/c.html", html: twelveMiB, usedAssets: [] }),
-    ], [])).rejects.toThrow(/site page content.*UTF-8 limit/);
+    // 18 pages of 15 MiB = 270 MiB, just over the 256 MiB site cap. The one
+    // string is shared, so the test allocates 15 MiB, not 270.
+    const fifteenMiB = "y".repeat(15 * 1024 * 1024);
+    await expect(runSite(
+      Array.from({ length: 18 }, (_, i) => page({ route: `/p${i}.html`, html: fifteenMiB, usedAssets: [] })),
+      [],
+    )).rejects.toThrow(/site page content exceeds the 268435456-byte UTF-8 limit/);
 
-    const manyUses = Array<LogicalId>(32_769).fill(ID_A);
-    await expect(runSite([
-      page({ route: "/a.html", html: "a", usedAssets: manyUses }),
-      page({ route: "/b.html", html: "b", usedAssets: manyUses }),
-    ], [])).rejects.toThrow(/site page usage.*entry limit/);
+    // 17 pages x 65,536 uses = 1,114,112 > 1,048,576 aggregate usage entries.
+    const manyUses = Array<LogicalId>(65_536).fill(ID_A);
+    await expect(runSite(
+      Array.from({ length: 17 }, (_, i) => page({ route: `/u${i}.html`, html: "a", usedAssets: manyUses })),
+      [asset(ID_A, new Uint8Array([1]), "a.png")],
+    )).rejects.toThrow(/site page usage exceeds the 1048576-entry limit/);
 
     await expect(runSite([page({
       usedAssets: [],
