@@ -1022,8 +1022,12 @@ def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
     q = _quote_lua
     lines = [
         _header("--", digest),
-        'package.path = "../src/?.lua;../src/?/init.lua;" .. package.path',
+        'package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path',
         'local vigenere = require("coding_adventures.vigenere_cipher")',
+        'local tb = require("coding_adventures.test_bootstrap")',
+        "local Harness = tb.Harness",
+        "local Verdict = tb.Verdict",
+        "local expect = tb.Expect.expect",
         "",
         "local function error_id(message)",
         "    message = string.lower(tostring(message))",
@@ -1032,7 +1036,14 @@ def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
         '    return "vigenere-invalid-key"',
         "end",
         "",
-        'describe("generated classical-ciphers-v1 Vigenere cases", function()',
+        "local suite = Harness.Suite.new()",
+        "local function test(id, fn)",
+        "    suite:add(id, function()",
+        "        fn()",
+        "        return Verdict.pass()",
+        "    end)",
+        "end",
+        "",
     ]
     for case in cases:
         value = _text_expr(
@@ -1040,45 +1051,48 @@ def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
         )
         expected = case["expected"]
         op = case["operation"]
-        lines.append(f"    it({q(case['id'])}, function()")
+        lines.append(f'test("{case["id"]}", function()')
         if op in {"vigenere-encrypt", "vigenere-decrypt"}:
             call = f"vigenere.{op.removeprefix('vigenere-')}({value}, {q(case['input']['key'])})"
             if "text" in expected:
-                lines.append(f"        assert.equals({q(expected['text'])}, {call})")
+                lines.append(f"    expect({call}).to_be({q(expected['text'])})")
             else:
                 lines += [
-                    f"        local ok, caught = pcall(function() return {call} end)",
-                    "        assert.is_false(ok)",
-                    f"        assert.equals({q(expected['error_id'])}, error_id(caught))",
+                    f"    local ok, caught = pcall(function() return {call} end)",
+                    "    expect(ok).to_be(false)",
+                    f"    expect(error_id(caught)).to_be({q(expected['error_id'])})",
                 ]
         elif op == "vigenere-find-key-length":
             call = f"vigenere.find_key_length({value}, {case['input']['max_length']})"
             if "key_length" in expected:
-                lines.append(f"        assert.equals({expected['key_length']}, {call})")
+                lines.append(f"    expect({call}).to_be({expected['key_length']})")
             else:
                 lines += [
-                    f"        local ok, caught = pcall(function() return {call} end)",
-                    "        assert.is_false(ok)",
-                    f"        assert.equals({q(expected['error_id'])}, error_id(caught))",
+                    f"    local ok, caught = pcall(function() return {call} end)",
+                    "    expect(ok).to_be(false)",
+                    f"    expect(error_id(caught)).to_be({q(expected['error_id'])})",
                 ]
         elif op == "vigenere-find-key":
             call = f"vigenere.find_key({value}, {case['input']['key_length']})"
             if "key" in expected:
-                lines.append(f"        assert.equals({q(expected['key'])}, {call})")
+                lines.append(f"    expect({call}).to_be({q(expected['key'])})")
             else:
                 lines += [
-                    f"        local ok, caught = pcall(function() return {call} end)",
-                    "        assert.is_false(ok)",
-                    f"        assert.equals({q(expected['error_id'])}, error_id(caught))",
+                    f"    local ok, caught = pcall(function() return {call} end)",
+                    "    expect(ok).to_be(false)",
+                    f"    expect(error_id(caught)).to_be({q(expected['error_id'])})",
                 ]
         else:
             lines += [
-                f"        local key, plaintext = vigenere.break_cipher({value})",
-                f"        assert.equals({q(expected['key'])}, key)",
-                f"        assert.equals({q(expected['plaintext'])}, plaintext)",
+                f"    local key, plaintext = vigenere.break_cipher({value})",
+                f"    expect(key).to_be({q(expected['key'])})",
+                f"    expect(plaintext).to_be({q(expected['plaintext'])})",
             ]
-        lines.append("    end)")
-    lines.append("end)")
+        lines.append("end)")
+    lines += [
+        "",
+        "os.exit(Harness.run_main(suite), true)",
+    ]
     return _ends(lines)
 
 
