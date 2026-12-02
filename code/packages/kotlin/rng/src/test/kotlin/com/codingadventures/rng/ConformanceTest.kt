@@ -1,11 +1,11 @@
 package com.codingadventures.rng
 
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
-import kotlin.test.fail
 
 /**
  * The shared rng corpus (spec rng.md, "Conformance corpus"), read from its
@@ -27,27 +27,30 @@ import kotlin.test.fail
  * Gradle runs tests from the project directory, so the path is relative to
  * `code/packages/kotlin/rng`.
  */
-class ConformanceTest {
+private class AnyRng(name: String, seed: Long) {
+    private val lcg = if (name == "lcg") Lcg(seed) else null
+    private val xs = if (name == "xorshift64") Xorshift64(seed) else null
+    private val pcg = if (name == "pcg32") Pcg32(seed) else null
 
-    /** The three generators behind one interface. */
-    private class AnyRng(name: String, seed: Long) {
-        private val lcg = if (name == "lcg") Lcg(seed) else null
-        private val xs = if (name == "xorshift64") Xorshift64(seed) else null
-        private val pcg = if (name == "pcg32") Pcg32(seed) else null
-
-        init {
-            require(lcg != null || xs != null || pcg != null) { "unknown generator $name" }
-        }
-
-        fun u32(): Long = lcg?.nextU32() ?: xs?.nextU32() ?: pcg!!.nextU32()
-        fun u64(): Long = lcg?.nextU64() ?: xs?.nextU64() ?: pcg!!.nextU64()
-        fun f64(): Double = lcg?.nextFloat() ?: xs?.nextFloat() ?: pcg!!.nextFloat()
-        fun inRange(min: Long, max: Long): Long =
-            lcg?.nextIntInRange(min, max) ?: xs?.nextIntInRange(min, max) ?: pcg!!.nextIntInRange(min, max)
+    init {
+        require(lcg != null || xs != null || pcg != null) { "unknown generator $name" }
     }
 
-    @Test
-    fun everyCorpusCaseMatches() {
+    fun u32(): Long = lcg?.nextU32() ?: xs?.nextU32() ?: pcg!!.nextU32()
+    fun u64(): Long = lcg?.nextU64() ?: xs?.nextU64() ?: pcg!!.nextU64()
+    fun f64(): Double = lcg?.nextFloat() ?: xs?.nextFloat() ?: pcg!!.nextFloat()
+    fun inRange(min: Long, max: Long): Long =
+        lcg?.nextIntInRange(min, max) ?: xs?.nextIntInRange(min, max) ?: pcg!!.nextIntInRange(min, max)
+}
+
+private fun check(condition: Boolean, message: String) {
+    if (!condition) {
+        throw BootstrapAssertionError(message)
+    }
+}
+
+internal fun registerConformanceTests(suite: Suite) {
+    suite.add("conformance/every_corpus_case_matches") {
         var cases = 0
         var calls = 0
         var id = ""
@@ -64,15 +67,21 @@ class ConformanceTest {
                 "end" -> g = null
                 "next_u32" -> {
                     calls++
-                    assertEquals(t[1].toULong().toLong(), g!!.u32(), id)
+                    val expected = t[1].toULong().toLong()
+                    val actual = g!!.u32()
+                    check(actual == expected, "$id: expected $expected, got $actual")
                 }
                 "next_u64" -> {
                     calls++
-                    assertEquals(t[1].toULong().toLong(), g!!.u64(), id)
+                    val expected = t[1].toULong().toLong()
+                    val actual = g!!.u64()
+                    check(actual == expected, "$id: expected $expected, got $actual")
                 }
                 "next_float" -> {
                     calls++
-                    assertEquals(t[1].toULong(16).toLong(), g!!.f64().toRawBits(), id)
+                    val expected = t[1].toULong(16).toLong()
+                    val actual = g!!.f64().toRawBits()
+                    check(actual == expected, "$id: expected $expected, got $actual")
                 }
                 "next_int_in_range" -> {
                     calls++
@@ -81,37 +90,42 @@ class ConformanceTest {
                     val gen = g!!
                     if (t[3] == "error") {
                         // Thrown before any draw, so the sequence carries on.
-                        assertFailsWith<IllegalArgumentException>(id) { gen.inRange(min, max) }
+                        expectThrown { gen.inRange(min, max) }.toThrow<IllegalArgumentException>()
                     } else {
-                        assertEquals(t[3].toLong(), gen.inRange(min, max), id)
+                        val expected = t[3].toLong()
+                        val actual = gen.inRange(min, max)
+                        check(actual == expected, "$id: expected $expected, got $actual")
                     }
                 }
-                else -> fail("malformed corpus line: $line")
+                else -> throw BootstrapAssertionError("malformed corpus line: $line")
             }
         }
         // Guard against a truncated or empty file passing vacuously.
-        assertTrue(cases >= 27, "cases: $cases")
-        assertTrue(calls >= 150, "calls: $calls")
+        check(cases >= 27, "cases: $cases")
+        check(calls >= 150, "calls: $calls")
+        Verdict.PASS
     }
 
     // ── Regressions for the v1 range bug ─────────────────────────────────────
 
-    @Test
-    fun wholeLongDomainNoLongerDividesByZero() {
+    suite.add("conformance/whole_long_domain_no_longer_divides_by_zero") {
         val g = Lcg(3)
         val values = List(64) { g.nextIntInRange(Long.MIN_VALUE, Long.MAX_VALUE) }
-        assertTrue(values.any { it < 0 } && values.any { it > 0 })
+        expect(values.any { it < 0 } && values.any { it > 0 }).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun wideRangesReachBeyondTwoToThe32() {
+    suite.add("conformance/wide_ranges_reach_beyond_two_to_the_32") {
         val g = Pcg32(3)
-        assertTrue(List(64) { g.nextIntInRange(0, 1L shl 40) }.any { it >= 1L shl 32 })
+        expect(List(64) { g.nextIntInRange(0, 1L shl 40) }.any { it >= 1L shl 32 }).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun halfDomainPlusOneTerminates() {
+    suite.add("conformance/half_domain_plus_one_terminates") {
         val g = Xorshift64(3)
-        repeat(100) { assertTrue(g.nextIntInRange(Long.MIN_VALUE, 0) <= 0) }
+        repeat(100) {
+            expect(g.nextIntInRange(Long.MIN_VALUE, 0)).toBeLessThanOrEqual(0L)
+        }
+        Verdict.PASS
     }
 }
