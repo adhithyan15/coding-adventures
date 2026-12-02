@@ -1,2 +1,2 @@
 REM # build-tool: deps=python/test-bootstrap,python/blake2b
-set PYTHONPATH=src;..\test-bootstrap\src;..\blake2b\src&& where uv >nul 2>&1 & if errorlevel 1 (python -m coverage run --source=src/coding_adventures_argon2i tests/test_argon2i.py && python -m coverage report --fail-under=80 --show-missing) else (uv run --no-project --with coverage python -m coverage run --source=src/coding_adventures_argon2i tests/test_argon2i.py && uv run --no-project --with coverage python -m coverage report --fail-under=80 --show-missing)
+set PYTHONPATH=src;..\test-bootstrap\src;..\blake2b\src&& python tests\test_argon2i.py

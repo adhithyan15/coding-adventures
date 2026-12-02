@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["coverage>=7.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/coding_adventures_argon2d"]

@@ -7,7 +7,7 @@ All notable changes to this package are documented in this file.
 ### Changed
 
 - Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
-  `coding-adventures-test-bootstrap` TAP v14 harness with `coverage` reporting.
+  `coding-adventures-test-bootstrap` TAP v14 harness.
 
 ## [0.1.0] — 2026-04-19
 

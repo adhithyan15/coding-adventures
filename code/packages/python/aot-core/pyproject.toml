@@ -30,7 +30,7 @@ Homepage = "https://github.com/adhithyan15/coding-adventures"
 Repository = "https://github.com/adhithyan15/coding-adventures"
 
 [project.optional-dependencies]
-dev = ["coverage>=7.0", "ruff>=0.4"]
+dev = ["ruff>=0.4"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aot_core"]

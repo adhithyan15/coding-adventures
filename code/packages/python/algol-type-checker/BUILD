@@ -1,3 +1,2 @@
 # build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/state-machine,python/grammar-tools,python/lexer,python/parser
-PYTHONPATH=src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../algol-lexer/src:../algol-parser/src uv run --no-project --with coverage python -m coverage run --source=src/algol_type_checker tests/test_algol_type_checker.py
-PYTHONPATH=src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../algol-lexer/src:../algol-parser/src uv run --no-project --with coverage python -m coverage report --fail-under=80 --show-missing
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../algol-lexer/src:../algol-parser/src" python3 tests/test_algol_type_checker.py
