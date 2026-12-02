@@ -157,12 +157,16 @@ export function minifyCss(css: string): string {
  * count. Every reference lives inside this one stylesheet (the markup carries no
  * inline styles), so the rename is lossless and the source keeps readable names.
  */
+// A custom property starts a token: `--x` after `(`, `;`, `{`, `:` or space, never
+// after a name character, so BEM class names like `.card--featured` are left alone.
+const CUSTOM_PROPERTY = /(?<![\w-])--[\w-]+/g;
+
 function shortenCustomProperties(css: string): string {
   const counts = new Map<string, number>();
-  for (const [name] of css.matchAll(/--[\w-]+/g)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [name] of css.matchAll(CUSTOM_PROPERTY)) counts.set(name, (counts.get(name) ?? 0) + 1);
   const ranked = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name]) => name);
   const short = new Map(ranked.map((name, index) => [name, `--${shortName(index)}`]));
-  return css.replace(/--[\w-]+/g, name => short.get(name) as string);
+  return css.replace(CUSTOM_PROPERTY, name => short.get(name) as string);
 }
 
 function shortName(index: number): string {

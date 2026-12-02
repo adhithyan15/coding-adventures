@@ -14,6 +14,11 @@
   `.card-top::after` instead of repeated markup. Local median: FCP 0.94, LCP
   0.96, TBT/CLS 1, SI 0.99, performance 0.98. Design, themes and content are
   unchanged.
+- `verify.ts` now fails the build when `index.html` exceeds a 43,000-byte
+  first-paint budget, so a later content addition that would push the page back
+  past the slow-start threshold fails at build time with the reason, not as a
+  flaky release-gate score. The custom-property rename only matches `--name` at
+  a token start, so a BEM class such as `.card--featured` is never renamed.
 
 ### Added (PF-012: wayback machine)
 

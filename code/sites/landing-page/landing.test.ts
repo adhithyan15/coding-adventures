@@ -146,6 +146,10 @@ describe("first-paint byte budget", () => {
     expect(out).toBe('a b{content:"x  y";margin:0 auto;--a:1;color:var(--a)}');
   });
 
+  it("never renames a BEM class modifier as if it were a custom property", () => {
+    expect(minifyCss(".card--featured { --tone: 1; color: var(--tone); }")).toBe(".card--featured{--a:1;color:var(--a)}");
+  });
+
   it("drops the generator comment and template indentation", () => {
     expect(compactMarkup("<a>\n  <!-- x -->\n  <b>t</b>\n</a>")).toBe("<a>\n<b>t</b>\n</a>");
   });
