@@ -5,7 +5,7 @@
  * the layout algorithm in isolation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { layout_block, type BlockExt } from "../src/index.js";
 import {
   node,

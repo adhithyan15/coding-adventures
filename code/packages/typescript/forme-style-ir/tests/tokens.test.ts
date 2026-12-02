@@ -9,7 +9,7 @@
  *   - the discriminated unions at the type level (compile-time)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   LENGTH_UNITS, isTokenRef, emptyTokenSet,
   type Color, type Length, type Shadow, type TokenRef,

@@ -1,21 +1,20 @@
 """End-to-end execution tests — full pipeline from allocation to results."""
 
 import struct
-import pytest
 
-from gpu_core import limm, halt
+from gpu_core import halt, limm
 
 from compute_runtime import (
-    RuntimeInstance,
-    MemoryType,
+    AccessFlags,
     BufferUsage,
+    DescriptorBinding,
+    DeviceType,
+    MemoryBarrier,
+    MemoryType,
     PipelineBarrier,
     PipelineStage,
-    MemoryBarrier,
-    AccessFlags,
-    DescriptorBinding,
     RuntimeEventType,
-    DeviceType,
+    RuntimeInstance,
 )
 
 

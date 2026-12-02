@@ -2,7 +2,7 @@
  * contexts.test.ts — context constants and recognition helpers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   CONTEXT_PRINT, CONTEXT_SCREEN, CONTEXT_DARK,
   CONTEXT_NARROW, CONTEXT_WIDE,

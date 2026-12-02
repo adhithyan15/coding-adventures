@@ -729,7 +729,8 @@ console.log(prose, nested);
         # synth-physical-granular, indian-music-theory, indian-plucked-drone,
         # indian-wind-bowed-reed, indian-percussion) lock their standalone compilers.
         # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
-        self.assertEqual(summary.locked_compilers, 553)
+        # +1: scrypt locks its standalone compiler and test-bootstrap graph.
+        self.assertEqual(summary.locked_compilers, 554)
 
 
 if __name__ == "__main__":
