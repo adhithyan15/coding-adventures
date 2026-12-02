@@ -2438,6 +2438,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "go/test-bootstrap",
+		language: "go",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "kotlin/test-bootstrap",
 		language: "kotlin",
 		inputs:   "the TF01 self-corpus and its Python reference",
