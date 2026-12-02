@@ -116,7 +116,10 @@ static void test_forced_rejection_small(void)
         ISO_CHECK(r.state == one.state);
     }
     /* And the unrejected modulo would have answered 0 for the first case. */
-    ISO_CHECK(0 % 3 == 0);
+    {
+        int mod_zero = 0;
+        ISO_CHECK(mod_zero % 3 == 0);
+    }
 }
 
 /* A threshold computed through SIGNED arithmetic: wrong for n > 2^63. */

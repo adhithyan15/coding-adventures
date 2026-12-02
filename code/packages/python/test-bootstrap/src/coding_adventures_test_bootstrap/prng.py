@@ -123,3 +123,36 @@ def shuffle[T](items: Sequence[T], rng: SplitMix64) -> list[T]:
         j = rng.bounded(i + 1)
         out[i], out[j] = out[j], out[i]
     return out
+
+
+def shuffled(seed: int, ids: Sequence[str]) -> list[str]:
+    """Sort ``ids`` by UTF-8 byte order and Fisher-Yates shuffle (TF01 §5.2).
+
+    Why sort first?  Different languages and reflection APIs discover tests in
+    unspecified order (for instance JVM/CLR method tables or Python dict
+    insertion order).  Sorting by UTF-8 bytes before shuffling ensures every
+    lane runs the same test set in the exact same order for a given ``seed``.
+    """
+    _check_strict_int(seed, "seed")
+    for item in ids:
+        if not isinstance(item, str):
+            raise TypeError(f"shuffled ids must be strings, not {type(item).__name__}")
+    ordered = sorted(ids, key=lambda s: s.encode("utf-8"))
+    return shuffle(ordered, SplitMix64(seed))
+
+
+def sub_seed(run_seed: int, test_id: str) -> int:
+    """Derive an isolated 64-bit sub-seed for a single test or property (TF01 §5.2).
+
+    Formula::
+
+        sub_seed(run_seed, id) =
+            SplitMix64((run_seed & MASK64) ^ fnv1a64(utf8(id))).next_u64()
+
+    Two tests in one run never share an RNG stream, and reordering or adding
+    tests never shifts another test's draws.
+    """
+    _check_strict_int(run_seed, "run_seed")
+    if not isinstance(test_id, str):
+        raise TypeError(f"test_id must be a string, not {type(test_id).__name__}")
+    return SplitMix64((run_seed & MASK64) ^ fnv1a64(test_id)).next_u64()

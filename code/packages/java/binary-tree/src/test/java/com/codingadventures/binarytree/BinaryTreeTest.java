@@ -1,41 +1,96 @@
 package com.codingadventures.binarytree;
 
-import com.codingadventures.binarytree.BinaryTree.BinaryTreeNode;
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
+import com.codingadventures.binarytree.BinaryTree.BinaryTreeNode;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class BinaryTreeTest {
 
-class BinaryTreeTest {
+    private BinaryTreeTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "emptyTreeHasSizeZeroAndHeightMinusOne", BinaryTreeTest::emptyTreeHasSizeZeroAndHeightMinusOne);
+        add(suite, "singleNodeTree", BinaryTreeTest::singleNodeTree);
+        add(suite, "fromLevelOrderBuildsCorrectTree", BinaryTreeTest::fromLevelOrderBuildsCorrectTree);
+        add(suite, "fromLevelOrderNullValuesCreateAbsentNodes", BinaryTreeTest::fromLevelOrderNullValuesCreateAbsentNodes);
+        add(suite, "fromLevelOrderEmptyListReturnsEmptyTree", BinaryTreeTest::fromLevelOrderEmptyListReturnsEmptyTree);
+        add(suite, "constructorWithRootValue", BinaryTreeTest::constructorWithRootValue);
+
+        add(suite, "findLocatesExistingNode", BinaryTreeTest::findLocatesExistingNode);
+        add(suite, "findReturnsNullForAbsentValue", BinaryTreeTest::findReturnsNullForAbsentValue);
+        add(suite, "findReturnsNullForEmptyTree", BinaryTreeTest::findReturnsNullForEmptyTree);
+        add(suite, "leftChildReturnsCorrectChild", BinaryTreeTest::leftChildReturnsCorrectChild);
+        add(suite, "rightChildReturnsCorrectChild", BinaryTreeTest::rightChildReturnsCorrectChild);
+        add(suite, "leftChildOfAbsentValueReturnsNull", BinaryTreeTest::leftChildOfAbsentValueReturnsNull);
+
+        add(suite, "isFullReturnsTrueForFullTree", BinaryTreeTest::isFullReturnsTrueForFullTree);
+        add(suite, "isFullReturnsFalseWhenNodeHasOneChild", BinaryTreeTest::isFullReturnsFalseWhenNodeHasOneChild);
+        add(suite, "isFullReturnsTrueForSingleNode", BinaryTreeTest::isFullReturnsTrueForSingleNode);
+        add(suite, "isFullReturnsTrueForEmptyTree", BinaryTreeTest::isFullReturnsTrueForEmptyTree);
+        add(suite, "isFullReturnsTrueForNodeWithBothChildren", BinaryTreeTest::isFullReturnsTrueForNodeWithBothChildren);
+
+        add(suite, "isCompleteReturnsTrueForCompleteTree", BinaryTreeTest::isCompleteReturnsTrueForCompleteTree);
+        add(suite, "isCompleteReturnsFalseForNonCompleteTree", BinaryTreeTest::isCompleteReturnsFalseForNonCompleteTree);
+        add(suite, "isCompleteReturnsTrueForSingleNode", BinaryTreeTest::isCompleteReturnsTrueForSingleNode);
+        add(suite, "isCompleteReturnsTrueForEmptyTree", BinaryTreeTest::isCompleteReturnsTrueForEmptyTree);
+        add(suite, "isCompleteReturnsTrueForPerfectTree", BinaryTreeTest::isCompleteReturnsTrueForPerfectTree);
+
+        add(suite, "isPerfectReturnsTrueForPerfectTree", BinaryTreeTest::isPerfectReturnsTrueForPerfectTree);
+        add(suite, "isPerfectReturnsFalseForImperfectTree", BinaryTreeTest::isPerfectReturnsFalseForImperfectTree);
+        add(suite, "isPerfectReturnsTrueForSingleNode", BinaryTreeTest::isPerfectReturnsTrueForSingleNode);
+        add(suite, "isPerfectReturnsTrueForEmptyTree", BinaryTreeTest::isPerfectReturnsTrueForEmptyTree);
+
+        add(suite, "inorderTraversalCorrect", BinaryTreeTest::inorderTraversalCorrect);
+        add(suite, "preorderTraversalCorrect", BinaryTreeTest::preorderTraversalCorrect);
+        add(suite, "postorderTraversalCorrect", BinaryTreeTest::postorderTraversalCorrect);
+        add(suite, "levelOrderTraversalCorrect", BinaryTreeTest::levelOrderTraversalCorrect);
+        add(suite, "traversalsOnEmptyTreeReturnEmptyList", BinaryTreeTest::traversalsOnEmptyTreeReturnEmptyList);
+        add(suite, "traversalsOnSingleNode", BinaryTreeTest::traversalsOnSingleNode);
+
+        add(suite, "toArrayProducesLevelOrderWithNulls", BinaryTreeTest::toArrayProducesLevelOrderWithNulls);
+        add(suite, "toArrayOnEmptyTreeReturnsEmptyList", BinaryTreeTest::toArrayOnEmptyTreeReturnsEmptyList);
+
+        add(suite, "toAsciiOnEmptyTreeReturnsEmptyString", BinaryTreeTest::toAsciiOnEmptyTreeReturnsEmptyString);
+        add(suite, "toAsciiOnSingleNodeReturnsRootLine", BinaryTreeTest::toAsciiOnSingleNodeReturnsRootLine);
+        add(suite, "toAsciiContainsAllValues", BinaryTreeTest::toAsciiContainsAllValues);
+
+        add(suite, "heightForVariousTrees", BinaryTreeTest::heightForVariousTrees);
+        add(suite, "sizeForVariousTrees", BinaryTreeTest::sizeForVariousTrees);
+        add(suite, "toStringShowsRootAndSize", BinaryTreeTest::toStringShowsRootAndSize);
+        add(suite, "worksWithStringValues", BinaryTreeTest::worksWithStringValues);
+        add(suite, "manualTreeConstruction", BinaryTreeTest::manualTreeConstruction);
+
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, Runnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            }
+        });
+    }
 
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
-    /**
-     * Build the tree used in most tests:
-     *
-     *        1
-     *       / \
-     *      2   3
-     *     / \   \
-     *    4   5   6
-     */
-    private BinaryTree<Integer> sample() {
+    private static BinaryTree<Integer> sample() {
         return BinaryTree.fromLevelOrder(Arrays.asList(1, 2, 3, 4, 5, null, 6));
     }
 
-    /**
-     * Perfect tree of height 2:
-     *         1
-     *        / \
-     *       2   3
-     *      / \ / \
-     *     4  5 6  7
-     */
-    private BinaryTree<Integer> perfect() {
+    private static BinaryTree<Integer> perfect() {
         return BinaryTree.fromLevelOrder(List.of(1, 2, 3, 4, 5, 6, 7));
     }
 
@@ -43,272 +98,229 @@ class BinaryTreeTest {
     // Construction
     // -------------------------------------------------------------------------
 
-    @Test
-    void emptyTreeHasSizeZeroAndHeightMinusOne() {
+    static void emptyTreeHasSizeZeroAndHeightMinusOne() {
         BinaryTree<Integer> t = new BinaryTree<>();
-        assertEquals(0, t.size());
-        assertEquals(-1, t.height());
-        assertTrue(t.isEmpty());
+        expect(t.size()).toBe(0);
+        expect(t.height()).toBe(-1);
+        expect(t.isEmpty()).toBeTrue();
     }
 
-    @Test
-    void singleNodeTree() {
+    static void singleNodeTree() {
         BinaryTree<Integer> t = BinaryTree.fromLevelOrder(List.of(42));
-        assertEquals(1, t.size());
-        assertEquals(0, t.height());
-        assertFalse(t.isEmpty());
-        assertEquals(42, t.root.value);
+        expect(t.size()).toBe(1);
+        expect(t.height()).toBe(0);
+        expect(t.isEmpty()).toBeFalse();
+        expect(t.root.value).toBe(42);
     }
 
-    @Test
-    void fromLevelOrderBuildsCorrectTree() {
+    static void fromLevelOrderBuildsCorrectTree() {
         BinaryTree<Integer> t = sample();
-        assertEquals(6, t.size());
-        assertEquals(2, t.height());
-        assertEquals(1, t.root.value);
-        assertEquals(2, t.root.left.value);
-        assertEquals(3, t.root.right.value);
-        assertNull(t.root.right.left);
-        assertEquals(6, t.root.right.right.value);
+        expect(t.size()).toBe(6);
+        expect(t.height()).toBe(2);
+        expect(t.root.value).toBe(1);
+        expect(t.root.left.value).toBe(2);
+        expect(t.root.right.value).toBe(3);
+        expect(t.root.right.left).toBeNull();
+        expect(t.root.right.right.value).toBe(6);
     }
 
-    @Test
-    void fromLevelOrderNullValuesCreateAbsentNodes() {
-        // [1, null, 3] → root=1, no left child, right child=3
+    static void fromLevelOrderNullValuesCreateAbsentNodes() {
         BinaryTree<Integer> t = BinaryTree.fromLevelOrder(Arrays.asList(1, null, 3));
-        assertNull(t.root.left);
-        assertEquals(3, t.root.right.value);
+        expect(t.root.left).toBeNull();
+        expect(t.root.right.value).toBe(3);
     }
 
-    @Test
-    void fromLevelOrderEmptyListReturnsEmptyTree() {
+    static void fromLevelOrderEmptyListReturnsEmptyTree() {
         BinaryTree<Integer> t = BinaryTree.fromLevelOrder(List.<Integer>of());
-        assertTrue(t.isEmpty());
+        expect(t.isEmpty()).toBeTrue();
     }
 
-    @Test
-    void constructorWithRootValue() {
+    static void constructorWithRootValue() {
         BinaryTree<String> t = new BinaryTree<>("hello");
-        assertEquals("hello", t.root.value);
-        assertEquals(1, t.size());
+        expect(t.root.value).toBe("hello");
+        expect(t.size()).toBe(1);
     }
 
     // -------------------------------------------------------------------------
     // find / leftChild / rightChild
     // -------------------------------------------------------------------------
 
-    @Test
-    void findLocatesExistingNode() {
+    static void findLocatesExistingNode() {
         BinaryTree<Integer> t = sample();
         BinaryTreeNode<Integer> node = t.find(4);
-        assertNotNull(node);
-        assertEquals(4, node.value);
+        expect(node).toBeNotNull();
+        expect(node.value).toBe(4);
     }
 
-    @Test
-    void findReturnsNullForAbsentValue() {
-        assertNull(sample().find(99));
+    static void findReturnsNullForAbsentValue() {
+        expect(sample().find(99)).toBeNull();
     }
 
-    @Test
-    void findReturnsNullForEmptyTree() {
-        assertNull(new BinaryTree<Integer>().find(1));
+    static void findReturnsNullForEmptyTree() {
+        expect(new BinaryTree<Integer>().find(1)).toBeNull();
     }
 
-    @Test
-    void leftChildReturnsCorrectChild() {
+    static void leftChildReturnsCorrectChild() {
         BinaryTree<Integer> t = sample();
-        assertEquals(4, t.leftChild(2).value);
-        assertNull(t.leftChild(4));   // leaf has no left child
+        expect(t.leftChild(2).value).toBe(4);
+        expect(t.leftChild(4)).toBeNull();
     }
 
-    @Test
-    void rightChildReturnsCorrectChild() {
+    static void rightChildReturnsCorrectChild() {
         BinaryTree<Integer> t = sample();
-        assertEquals(5, t.rightChild(2).value);
-        assertEquals(6, t.rightChild(3).value);
+        expect(t.rightChild(2).value).toBe(5);
+        expect(t.rightChild(3).value).toBe(6);
     }
 
-    @Test
-    void leftChildOfAbsentValueReturnsNull() {
-        assertNull(sample().leftChild(99));
+    static void leftChildOfAbsentValueReturnsNull() {
+        expect(sample().leftChild(99)).toBeNull();
     }
 
     // -------------------------------------------------------------------------
     // Shape predicates: isFull
     // -------------------------------------------------------------------------
 
-    @Test
-    void isFullReturnsTrueForFullTree() {
-        // Full tree: every node has 0 or 2 children
+    static void isFullReturnsTrueForFullTree() {
         BinaryTree<Integer> t = BinaryTree.fromLevelOrder(List.of(1, 2, 3, 4, 5, 6, 7));
-        assertTrue(t.isFull());
+        expect(t.isFull()).toBeTrue();
     }
 
-    @Test
-    void isFullReturnsFalseWhenNodeHasOneChild() {
-        assertFalse(sample().isFull());  // node 3 has only right child
+    static void isFullReturnsFalseWhenNodeHasOneChild() {
+        expect(sample().isFull()).toBeFalse();
     }
 
-    @Test
-    void isFullReturnsTrueForSingleNode() {
-        assertTrue(new BinaryTree<>(1).isFull());
+    static void isFullReturnsTrueForSingleNode() {
+        expect(new BinaryTree<>(1).isFull()).toBeTrue();
     }
 
-    @Test
-    void isFullReturnsTrueForEmptyTree() {
-        assertTrue(new BinaryTree<Integer>().isFull());
+    static void isFullReturnsTrueForEmptyTree() {
+        expect(new BinaryTree<Integer>().isFull()).toBeTrue();
     }
 
-    @Test
-    void isFullReturnsTrueForNodeWithBothChildren() {
+    static void isFullReturnsTrueForNodeWithBothChildren() {
         BinaryTree<Integer> t = BinaryTree.fromLevelOrder(List.of(1, 2, 3));
-        assertTrue(t.isFull());
+        expect(t.isFull()).toBeTrue();
     }
 
     // -------------------------------------------------------------------------
     // Shape predicates: isComplete
     // -------------------------------------------------------------------------
 
-    @Test
-    void isCompleteReturnsTrueForCompleteTree() {
-        // Level-order [1,2,3,4,5,6] → all levels filled except rightmost of last
+    static void isCompleteReturnsTrueForCompleteTree() {
         BinaryTree<Integer> t = BinaryTree.fromLevelOrder(List.of(1, 2, 3, 4, 5, 6));
-        assertTrue(t.isComplete());
+        expect(t.isComplete()).toBeTrue();
     }
 
-    @Test
-    void isCompleteReturnsFalseForNonCompleteTree() {
-        // Node at index 5 is null but index 6 has a node → not left-to-right filled
-        assertFalse(sample().isComplete());
+    static void isCompleteReturnsFalseForNonCompleteTree() {
+        expect(sample().isComplete()).toBeFalse();
     }
 
-    @Test
-    void isCompleteReturnsTrueForSingleNode() {
-        assertTrue(new BinaryTree<>(1).isComplete());
+    static void isCompleteReturnsTrueForSingleNode() {
+        expect(new BinaryTree<>(1).isComplete()).toBeTrue();
     }
 
-    @Test
-    void isCompleteReturnsTrueForEmptyTree() {
-        assertTrue(new BinaryTree<Integer>().isComplete());
+    static void isCompleteReturnsTrueForEmptyTree() {
+        expect(new BinaryTree<Integer>().isComplete()).toBeTrue();
     }
 
-    @Test
-    void isCompleteReturnsTrueForPerfectTree() {
-        assertTrue(perfect().isComplete());
+    static void isCompleteReturnsTrueForPerfectTree() {
+        expect(perfect().isComplete()).toBeTrue();
     }
 
     // -------------------------------------------------------------------------
     // Shape predicates: isPerfect
     // -------------------------------------------------------------------------
 
-    @Test
-    void isPerfectReturnsTrueForPerfectTree() {
-        assertTrue(perfect().isPerfect());
+    static void isPerfectReturnsTrueForPerfectTree() {
+        expect(perfect().isPerfect()).toBeTrue();
     }
 
-    @Test
-    void isPerfectReturnsFalseForImperfectTree() {
-        assertFalse(sample().isPerfect());
-        assertFalse(BinaryTree.fromLevelOrder(List.of(1, 2, 3, 4, 5, 6)).isPerfect());
+    static void isPerfectReturnsFalseForImperfectTree() {
+        expect(sample().isPerfect()).toBeFalse();
+        expect(BinaryTree.fromLevelOrder(List.of(1, 2, 3, 4, 5, 6)).isPerfect()).toBeFalse();
     }
 
-    @Test
-    void isPerfectReturnsTrueForSingleNode() {
-        assertTrue(new BinaryTree<>(1).isPerfect());
+    static void isPerfectReturnsTrueForSingleNode() {
+        expect(new BinaryTree<>(1).isPerfect()).toBeTrue();
     }
 
-    @Test
-    void isPerfectReturnsTrueForEmptyTree() {
-        assertTrue(new BinaryTree<Integer>().isPerfect());
+    static void isPerfectReturnsTrueForEmptyTree() {
+        expect(new BinaryTree<Integer>().isPerfect()).toBeTrue();
     }
 
     // -------------------------------------------------------------------------
     // Traversals
     // -------------------------------------------------------------------------
 
-    @Test
-    void inorderTraversalCorrect() {
-        assertEquals(List.of(4, 2, 5, 1, 3, 6), sample().inorder());
+    static void inorderTraversalCorrect() {
+        expect(sample().inorder()).toBe(List.of(4, 2, 5, 1, 3, 6));
     }
 
-    @Test
-    void preorderTraversalCorrect() {
-        assertEquals(List.of(1, 2, 4, 5, 3, 6), sample().preorder());
+    static void preorderTraversalCorrect() {
+        expect(sample().preorder()).toBe(List.of(1, 2, 4, 5, 3, 6));
     }
 
-    @Test
-    void postorderTraversalCorrect() {
-        assertEquals(List.of(4, 5, 2, 6, 3, 1), sample().postorder());
+    static void postorderTraversalCorrect() {
+        expect(sample().postorder()).toBe(List.of(4, 5, 2, 6, 3, 1));
     }
 
-    @Test
-    void levelOrderTraversalCorrect() {
-        assertEquals(List.of(1, 2, 3, 4, 5, 6), sample().levelOrder());
+    static void levelOrderTraversalCorrect() {
+        expect(sample().levelOrder()).toBe(List.of(1, 2, 3, 4, 5, 6));
     }
 
-    @Test
-    void traversalsOnEmptyTreeReturnEmptyList() {
+    static void traversalsOnEmptyTreeReturnEmptyList() {
         BinaryTree<Integer> t = new BinaryTree<>();
-        assertTrue(t.inorder().isEmpty());
-        assertTrue(t.preorder().isEmpty());
-        assertTrue(t.postorder().isEmpty());
-        assertTrue(t.levelOrder().isEmpty());
+        expect(t.inorder().isEmpty()).toBeTrue();
+        expect(t.preorder().isEmpty()).toBeTrue();
+        expect(t.postorder().isEmpty()).toBeTrue();
+        expect(t.levelOrder().isEmpty()).toBeTrue();
     }
 
-    @Test
-    void traversalsOnSingleNode() {
+    static void traversalsOnSingleNode() {
         BinaryTree<Integer> t = new BinaryTree<>(42);
-        assertEquals(List.of(42), t.inorder());
-        assertEquals(List.of(42), t.preorder());
-        assertEquals(List.of(42), t.postorder());
-        assertEquals(List.of(42), t.levelOrder());
+        expect(t.inorder()).toBe(List.of(42));
+        expect(t.preorder()).toBe(List.of(42));
+        expect(t.postorder()).toBe(List.of(42));
+        expect(t.levelOrder()).toBe(List.of(42));
     }
 
     // -------------------------------------------------------------------------
     // toArray
     // -------------------------------------------------------------------------
 
-    @Test
-    void toArrayProducesLevelOrderWithNulls() {
-        // sample: [1, 2, 3, 4, 5, null, 6]
+    static void toArrayProducesLevelOrderWithNulls() {
         List<Integer> arr = sample().toArray();
-        assertEquals(7, arr.size());   // 2^3 - 1 = 7
-        assertEquals(1,    arr.get(0));
-        assertEquals(2,    arr.get(1));
-        assertEquals(3,    arr.get(2));
-        assertEquals(4,    arr.get(3));
-        assertEquals(5,    arr.get(4));
-        assertNull(         arr.get(5));
-        assertEquals(6,    arr.get(6));
+        expect(arr.size()).toBe(7);
+        expect(arr.get(0)).toBe(1);
+        expect(arr.get(1)).toBe(2);
+        expect(arr.get(2)).toBe(3);
+        expect(arr.get(3)).toBe(4);
+        expect(arr.get(4)).toBe(5);
+        expect(arr.get(5)).toBeNull();
+        expect(arr.get(6)).toBe(6);
     }
 
-    @Test
-    void toArrayOnEmptyTreeReturnsEmptyList() {
-        assertTrue(new BinaryTree<Integer>().toArray().isEmpty());
+    static void toArrayOnEmptyTreeReturnsEmptyList() {
+        expect(new BinaryTree<Integer>().toArray().isEmpty()).toBeTrue();
     }
 
     // -------------------------------------------------------------------------
     // toAscii
     // -------------------------------------------------------------------------
 
-    @Test
-    void toAsciiOnEmptyTreeReturnsEmptyString() {
-        assertEquals("", new BinaryTree<Integer>().toAscii());
+    static void toAsciiOnEmptyTreeReturnsEmptyString() {
+        expect(new BinaryTree<Integer>().toAscii()).toBe("");
     }
 
-    @Test
-    void toAsciiOnSingleNodeReturnsRootLine() {
+    static void toAsciiOnSingleNodeReturnsRootLine() {
         String ascii = new BinaryTree<>(42).toAscii();
-        assertTrue(ascii.contains("42"), "Expected '42' in: " + ascii);
+        expect(ascii).toContain("42");
     }
 
-    @Test
-    void toAsciiContainsAllValues() {
+    static void toAsciiContainsAllValues() {
         String ascii = sample().toAscii();
         for (int v : new int[]{1, 2, 3, 4, 5, 6}) {
-            assertTrue(ascii.contains(String.valueOf(v)),
-                "Expected '" + v + "' in ASCII output:\n" + ascii);
+            expect(ascii).toContain(String.valueOf(v));
         }
     }
 
@@ -316,56 +328,51 @@ class BinaryTreeTest {
     // height / size
     // -------------------------------------------------------------------------
 
-    @Test
-    void heightForVariousTrees() {
-        assertEquals(-1, new BinaryTree<Integer>().height());
-        assertEquals( 0, new BinaryTree<>(1).height());
-        assertEquals( 2, sample().height());
-        assertEquals( 2, perfect().height());
+    static void heightForVariousTrees() {
+        expect(new BinaryTree<Integer>().height()).toBe(-1);
+        expect(new BinaryTree<>(1).height()).toBe(0);
+        expect(sample().height()).toBe(2);
+        expect(perfect().height()).toBe(2);
     }
 
-    @Test
-    void sizeForVariousTrees() {
-        assertEquals(0, new BinaryTree<Integer>().size());
-        assertEquals(1, new BinaryTree<>(1).size());
-        assertEquals(6, sample().size());
-        assertEquals(7, perfect().size());
+    static void sizeForVariousTrees() {
+        expect(new BinaryTree<Integer>().size()).toBe(0);
+        expect(new BinaryTree<>(1).size()).toBe(1);
+        expect(sample().size()).toBe(6);
+        expect(perfect().size()).toBe(7);
     }
 
     // -------------------------------------------------------------------------
     // toString
     // -------------------------------------------------------------------------
 
-    @Test
-    void toStringShowsRootAndSize() {
-        assertEquals("BinaryTree(root=null, size=0)", new BinaryTree<Integer>().toString());
-        assertEquals("BinaryTree(root=1, size=6)", sample().toString());
+    static void toStringShowsRootAndSize() {
+        expect(new BinaryTree<Integer>().toString()).toBe("BinaryTree(root=null, size=0)");
+        expect(sample().toString()).toBe("BinaryTree(root=1, size=6)");
     }
 
     // -------------------------------------------------------------------------
     // String values
     // -------------------------------------------------------------------------
 
-    @Test
-    void worksWithStringValues() {
+    static void worksWithStringValues() {
         BinaryTree<String> t = BinaryTree.fromLevelOrder(
             Arrays.asList("root", "left", "right", null, "leaf", null, null));
-        assertEquals(List.of("root", "left", "right", "leaf"), t.levelOrder());
-        assertNotNull(t.find("leaf"));
+        expect(t.levelOrder()).toBe(List.of("root", "left", "right", "leaf"));
+        expect(t.find("leaf")).toBeNotNull();
     }
 
     // -------------------------------------------------------------------------
     // Manual tree construction
     // -------------------------------------------------------------------------
 
-    @Test
-    void manualTreeConstruction() {
+    static void manualTreeConstruction() {
         BinaryTreeNode<Integer> root = new BinaryTreeNode<>(10);
         root.left = new BinaryTreeNode<>(5);
         root.right = new BinaryTreeNode<>(15);
         BinaryTree<Integer> t = new BinaryTree<>(root);
-        assertEquals(List.of(5, 10, 15), t.inorder());
-        assertTrue(t.isFull());
-        assertTrue(t.isComplete());
+        expect(t.inorder()).toBe(List.of(5, 10, 15));
+        expect(t.isFull()).toBeTrue();
+        expect(t.isComplete()).toBeTrue();
     }
 }

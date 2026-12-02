@@ -75,7 +75,7 @@ python3 code/scripts/build_tool_conformance.py sync-boundary
 
 It recomputes the roots with the same function the corpus test uses
 (`expected_repository_source_exact_roots`), rewrites the fixture, the C# and
-Swift projections, the digest in all 27 pinned files and the count pins, and is
+Swift projections, the digest in all 27 pinned files, the language-registry digest and its copies (see build_tool_boundary_sync.py), and the count pins, and is
 idempotent. `sync-boundary --check` changes nothing and exits 1 with a diff and
 this command when anything is stale. The "Repo-wide metadata contracts" job
 runs `--check` on every pull request (about five seconds, ungated), so the PR
