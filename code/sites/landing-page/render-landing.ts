@@ -84,7 +84,9 @@ const renderLanding = defineStage({
       if (styleArtifact === undefined || styleArtifact.warnings.length !== 0) {
         throw new Error("site-landing-render: Style IR compilation failed");
       }
-      const html = renderDocument(model, ogImage, `${styleArtifact.css}\n${layoutCss}`, evidence);
+      const html = compactMarkup(
+        renderDocument(model, ogImage, minifyCss(`${styleArtifact.css}\n${layoutCss}`), evidence),
+      );
       const meta: PageMeta = {
         title: model.site.title,
         description: fillTokens(model.site.description, evidence.tokens),
@@ -112,6 +114,70 @@ const renderLanding = defineStage({
     }
   },
 });
+
+/**
+ * Lighthouse (and real first-time visitors) pay for every uncompressed byte of
+ * this single-file page in TCP round trips: crossing roughly 43 KB costs a whole
+ * extra round trip before first paint. The authored CSS is therefore shipped
+ * minified: comments dropped, whitespace collapsed, quoted strings untouched.
+ */
+export function minifyCss(css: string): string {
+  let out = "";
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i] as string;
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== ch) j += css[j] === "\\" ? 2 : 1;
+      out += css.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      i = end === -1 ? css.length : end + 2;
+    } else if (/\s/.test(ch)) {
+      while (i < css.length && /\s/.test(css[i] as string)) i += 1;
+      const prev = out.at(-1);
+      const next = css[i];
+      // Whitespace is only syntax between tokens that could otherwise fuse
+      // (descendant selectors, `and (`, calc operators); drop it next to
+      // punctuation that already separates tokens.
+      if (prev !== undefined && next !== undefined && !"{};:,>".includes(prev) && !"{};,>".includes(next)) {
+        out += " ";
+      }
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return shortenCustomProperties(out.replaceAll(";}", "}"));
+}
+
+/**
+ * Rename `--long-custom-property` names to `--a`, `--b`, ... by descending use
+ * count. Every reference lives inside this one stylesheet (the markup carries no
+ * inline styles), so the rename is lossless and the source keeps readable names.
+ */
+function shortenCustomProperties(css: string): string {
+  const counts = new Map<string, number>();
+  for (const [name] of css.matchAll(/--[\w-]+/g)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const ranked = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name]) => name);
+  const short = new Map(ranked.map((name, index) => [name, `--${shortName(index)}`]));
+  return css.replace(/--[\w-]+/g, name => short.get(name) as string);
+}
+
+function shortName(index: number): string {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  return index < letters.length
+    ? (letters[index] as string)
+    : `${letters[Math.floor(index / letters.length) - 1]}${letters[index % letters.length]}`;
+}
+
+/** Strip the HTML comment and the template's indentation; no <pre> exists on this page. */
+export function compactMarkup(documentHtml: string): string {
+  return documentHtml
+    .replace(/<!--[\s\S]*?-->\n?/g, "")
+    .replace(/\n[ \t]+/g, "\n");
+}
 
 function requireOgAsset(refs: readonly AssetRef[], sourcePath: string): AssetRef {
   const matches = refs.filter(ref => ref.role === "image" && ref.sourcePath === sourcePath);
@@ -249,7 +315,7 @@ function renderDemos(model: LandingModel): string {
   return `<section class="section demos" id="demos" aria-labelledby="demos-title"><div class="shell">
     <div class="section-head"><div><p class="eyebrow">Featured demos</p><h2 id="demos-title">${html(demos.title)}</h2></div>
       <p class="section-lede">${html(demos.lede)}</p></div>
-    <div class="demo-grid">${demos.items.map(item => `<a class="demo-card" href="${attr(item.href)}"><div class="card-top"><span>${html(item.kicker)}</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>${html(item.title)}</h3><p>${html(item.description)}</p></a>`).join("")}</div>
+    <div class="demo-grid">${demos.items.map(item => `<a class="demo-card" href="${attr(item.href)}"><div class="card-top"><span>${html(item.kicker)}</span></div><h3>${html(item.title)}</h3><p>${html(item.description)}</p></a>`).join("")}</div>
   </div></section>`;
 }
 
@@ -263,7 +329,7 @@ function renderWayback(model: LandingModel): string {
   return `<section class="section wayback" id="wayback" aria-labelledby="wayback-title"><div class="shell">
     <div class="section-head"><div><p class="eyebrow">Wayback machine</p><h2 id="wayback-title">${html(wayback.title)}</h2></div>
       <p class="section-lede">${html(wayback.lede)}</p></div>
-    <div class="demo-grid">${wayback.items.map(item => `<a class="demo-card" href="${attr(item.href)}"><div class="card-top"><span>${html(item.kicker)}</span><span class="card-arrow" aria-hidden="true">↗</span></div><h3>${html(item.title)}</h3><p>${html(item.description)}</p></a>`).join("")}</div>
+    <div class="demo-grid">${wayback.items.map(item => `<a class="demo-card" href="${attr(item.href)}"><div class="card-top"><span>${html(item.kicker)}</span></div><h3>${html(item.title)}</h3><p>${html(item.description)}</p></a>`).join("")}</div>
     <p class="wayback-more">${html(wayback.more)} <a class="wayback-link" href="${attr(wayback.collection.href)}">${html(wayback.collection.label)} <span aria-hidden="true">→</span></a></p>
   </div></section>`;
 }
@@ -280,7 +346,7 @@ function renderLabs(labs: readonly LandingLab[]): string {
   return `<section class="section labs" id="labs"><div class="shell">
     <div class="section-head"><div><p class="eyebrow">Live from the repository</p><h2>Open the machinery.</h2></div>
       <p class="section-lede">Open browser experiments, applications, documentation, and generated books. The interactive labs let you change inputs and inspect intermediate state.</p></div>
-    <div class="lab-grid">${labs.map(lab => `<a class="lab-card${lab.featured ? " featured" : ""}" href="${attr(lab.href)}"><div class="card-top"><span>${html(lab.kicker)}</span><span class="card-arrow">↗</span></div><h3>${html(lab.title)}</h3><p>${html(lab.description)}</p><div class="tag-row">${lab.tags.map(tag => `<span class="tag">${html(tag)}</span>`).join("")}</div></a>`).join("")}</div>
+    <div class="lab-grid">${labs.map(lab => `<a class="lab-card${lab.featured ? " featured" : ""}" href="${attr(lab.href)}"><div class="card-top"><span>${html(lab.kicker)}</span></div><h3>${html(lab.title)}</h3><p>${html(lab.description)}</p><div class="tag-row">${lab.tags.map(tag => `<span class="tag">${html(tag)}</span>`).join("")}</div></a>`).join("")}</div>
   </div></section>`;
 }
 

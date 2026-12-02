@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { buildEvidence, fillTokens, formatCount, parseStats } from "./evidence.ts";
 import { lineAnchor, parseLandingModel } from "./model.ts";
-import { renderDocument } from "./render-landing.ts";
+import { compactMarkup, minifyCss, renderDocument } from "./render-landing.ts";
 
 const stats = JSON.parse(await readFile(new URL("../data/portfolio-stats.json", import.meta.url), "utf8"));
 const evidence = buildEvidence(parseStats(stats));
@@ -137,5 +137,16 @@ describe("evidence helpers", () => {
     expect(() => parseStats({ ...stats, commitsOnMain: "many" })).toThrow(/commitsOnMain/);
     expect(() => fillTokens("{nope}", evidence.tokens)).toThrow(/unknown token/);
     expect(fillTokens("{lanes} lanes", evidence.tokens)).toBe(`${stats.hostLanguageLanes.count} lanes`);
+  });
+});
+
+describe("first-paint byte budget", () => {
+  it("minifies CSS without touching strings or descendant combinators", () => {
+    const out = minifyCss('/* c */ a  b { content: "x  y"; margin: 0 auto; --long-name: 1; color: var(--long-name); }');
+    expect(out).toBe('a b{content:"x  y";margin:0 auto;--a:1;color:var(--a)}');
+  });
+
+  it("drops the generator comment and template indentation", () => {
+    expect(compactMarkup("<a>\n  <!-- x -->\n  <b>t</b>\n</a>")).toBe("<a>\n<b>t</b>\n</a>");
   });
 });
