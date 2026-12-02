@@ -26,6 +26,11 @@ All notable changes to this package will be documented in this file.
   so `electron-builder` transitive dependencies (`app-builder-lib`,
   `@electron/universal`) no longer pull vulnerable `minimatch` 9.x/10.x
   releases (GHSA-g3hv-75wg-m249; `npm audit` reports 0 vulnerabilities).
+- Added an npm `overrides` rule for `tar` (`>=8.0.0`, resolving to `8.0.4`) so
+  `electron-builder` transitive dependencies (`app-builder-lib`, `node-gyp`) no
+  longer pull vulnerable `tar` 7.5.22 (`GHSA-25mm-r35j-6hgm`), and updated `ws`
+  to `8.23.1` (`GHSA-37g9-w4hg-h9qr`); `npm audit --audit-level=moderate`
+  reports 0 vulnerabilities.
 
 ## [0.8.0] - 2026-03-28
 

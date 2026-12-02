@@ -11,10 +11,11 @@ ingenuity of the people who built it and the constraints they worked within. It
 covers everything from silicon to distributed systems, and every piece is a
 reusable package, so you can pick up just the part you need.
 
-[**Products**](https://adhithyan15.github.io/coding-adventures/products/) ·
-[**How it's built**](https://adhithyan15.github.io/coding-adventures/factory/) ·
+[**Learn** (live labs)](https://adhithyan15.github.io/coding-adventures/) ·
 [**Blog**](https://adhithyan15.github.io/coding-adventures/blog/) ·
-[**Learn** (live labs)](https://adhithyan15.github.io/coding-adventures/)
+[**Agent rules**](./AGENTS.md) ·
+[**Lessons**](./lessons.d/_meta.md) ·
+[**Specs**](./code/specs/)
 
 ## By the numbers
 
@@ -48,11 +49,11 @@ that explains it. Commands run from the repository root.
 
 | Claim | Run this | Read more |
 |---|---|---|
-| **The agent factory.** Agents work under specs-first rules, and every mistake becomes a machine-validated lesson file that later agents read. | `python3 code/scripts/lessons.py validate` | [How it's built](https://adhithyan15.github.io/coding-adventures/factory/) |
-| **The build tool, then Kiln.** A Go build orchestrator over the whole multi-language graph selects only the packages a diff affects, while its successor Kiln is built in parallel. | `cd code/programs/go/build-tool && go build -o /tmp/bt . && /tmp/bt -root ../../.. -dry-run -diff-base HEAD~5` | [Build tool](https://adhithyan15.github.io/coding-adventures/products/build-tool/), [Kiln](https://adhithyan15.github.io/coding-adventures/products/kiln/) |
-| **Supply-chain nesting dolls.** Packages declare capability manifests, and a kernel-enforced sandbox (Landlock, seccomp) checks them at run time. | `cd code/packages/rust/capability-os-sandbox && cargo test --offline` | [Capability security](https://adhithyan15.github.io/coding-adventures/products/capability-security/) |
-| **Warrant and the proof kernel.** Our own checker for Lean 4's type theory validates small theorems from our own proof interchange format; Warrant compiles one claim file into a cross-language corpus. | `cd code/packages/rust && cargo test --locked -p lean-kernel` | [Warrant](https://adhithyan15.github.io/coding-adventures/products/warrant/), [Proof kernel](https://adhithyan15.github.io/coding-adventures/products/proof-kernel/) |
-| **The execution matrix.** Real programs run on up to eight backends, and any disagreement fails the test. | `cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix -- --list` | [Language platform](https://adhithyan15.github.io/coding-adventures/products/lang-platform/) |
+| **The agent factory.** Agents work under specs-first rules, and every mistake becomes a machine-validated lesson file that later agents read. | `python3 code/scripts/lessons.py validate` | [Agent rules](./AGENTS.md), [Lessons](./lessons.d/_meta.md) |
+| **The build tool, then Kiln.** A Go build orchestrator over the whole multi-language graph selects only the packages a diff affects, while its successor Kiln is built in parallel. | `cd code/programs/go/build-tool && go build -o /tmp/bt . && /tmp/bt -root ../../.. -dry-run -diff-base HEAD~5` | [Build tool](./code/programs/go/build-tool/README.md), [Kiln](./code/specs/KILN00-kiln-build-system.md) |
+| **Supply-chain nesting dolls.** Packages declare capability manifests, and a kernel-enforced sandbox (Landlock, seccomp) checks them at run time. | `cd code/packages/rust/capability-os-sandbox && cargo test --offline` | [Capability security](./code/packages/rust/capability-os-sandbox/README.md) |
+| **Warrant and the proof kernel.** Our own checker for Lean 4's type theory validates small theorems from our own proof interchange format; Warrant compiles one claim file into a cross-language corpus. | `cd code/packages/rust && cargo test --locked -p lean-kernel` | [Warrant](./code/packages/rust/warrant-ir/README.md), [Proof kernel](./code/packages/rust/lean-kernel/README.md) |
+| **The execution matrix.** Real programs run on up to eight backends, and any disagreement fails the test. | `cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix -- --list` | [Language platform](./code/specs/LANG-PLATFORM-VISION.md) |
 
 Expected output, checked 2026-12-01 against `origin/main`: the lesson validator
 ends with `0 problem(s)`; the build-tool dry run prints a plan summary of
@@ -70,12 +71,12 @@ rigor varies by lane.
 
 | Line | Flagship products |
 |---|---|
-| [**Developer infrastructure**](https://adhithyan15.github.io/coding-adventures/products/#line-developer-infrastructure) | build tool, Kiln, Forme, CLI Builder, scaffold generator |
-| [**Trust and security**](https://adhithyan15.github.io/coding-adventures/products/#line-trust-security) | Warrant, proof kernel, capability security, adjudication (research), vault-pm |
-| [**Languages and compilers**](https://adhithyan15.github.io/coding-adventures/products/#line-languages-compilers) | grammar engine, Lattice, Twig, Nib, language platform (IIR, AOT, JIT) |
-| [**Interfaces and apps**](https://adhithyan15.github.io/coding-adventures/products/#line-interfaces-apps) | Mosaic, Trestle, Engram, Journal, Venture browser |
-| [**Systems and data**](https://adhithyan15.github.io/coding-adventures/products/#line-systems-data) | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
-| [**Machines**](https://adhithyan15.github.io/coding-adventures/products/#line-machines) | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
+| **Developer infrastructure** | build tool, Kiln, Forme, CLI Builder, scaffold generator |
+| **Trust and security** | Warrant, proof kernel, capability security, adjudication (research), vault-pm |
+| **Languages and compilers** | grammar engine, Lattice, Twig, Nib, language platform (IIR, AOT, JIT) |
+| **Interfaces and apps** | Mosaic, Trestle, Engram, Journal, Venture browser |
+| **Systems and data** | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
+| **Machines** | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
 | [**Learn**](https://adhithyan15.github.io/coding-adventures/#paths) | human-language curriculum, Language Ladder, books, visualizers |
 
 Thirty-four Rust packages model processors at gate level, from the Manchester
@@ -98,7 +99,6 @@ worked and what their builders had to work around. A few to try:
 - **Historical languages:** ALGOL 60, COBOL-60, FLOW-MATIC, Dartmouth BASIC and McCarthy's 1960 Lisp, each compiled onto the shared language platform.
 - **The early web:** CERN-era HTTP/0.9 and HTML 1992 profiles, and Venture, a browser engine climbing from the Mosaic era one conformant step at a time.
 
-The [Wayback machine collection](https://adhithyan15.github.io/coding-adventures/products/wayback/) lists every reconstruction with its status.
 
 ## The big picture
 
@@ -206,10 +206,10 @@ its Pages workflow builds on pull requests and publishes after merge to `main`.
   parallel.
 - Try it: `./build-tool -root . -diff-base origin/main -dry-run` after
   `go build -o ../../../../build-tool .` in that directory (commands, toolchains
-  and Windows steps are in the [build-tool README](./code/programs/go/build-tool/README.md#repository-build-workflow)).
+  and Windows steps are in the [build-tool README](./code/programs/go/build-tool/README.md)).
 - CI runs the same planner on pull requests and pushes, plus a forced sharded
-  full build every six hours; the [CI and quality gates](./code/programs/go/build-tool/README.md#ci-and-quality-gates)
-  are summarised there and on the [How it's built](https://adhithyan15.github.io/coding-adventures/factory/) page.
+  full build every six hours; the [CI workflow](./.github/workflows/ci.yml)
+  are summarised there.
 - Before changing anything, read [`CLAUDE.md`](./CLAUDE.md) and
   [`lessons.d/`](./lessons.d/_meta.md): specs first, feature branches, tests
   alongside code, a changelog entry and a README per package.

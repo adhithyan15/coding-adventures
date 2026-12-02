@@ -1,14 +1,9 @@
 ### Changed
 
-- **PF-015: root README rewritten as a reviewer-first front door.**
-
-The root `README.md` drops from 665 to about 200 lines: pitch, link row, a
-generated evidence table, "If you have ten minutes" (five runnable commands),
-product lines, the big picture, Learn, and a short Build and CI section. The
-long Build System and CI sections moved into
-`code/programs/go/build-tool/README.md`. The License section now says MIT for
-code and CC BY-SA 4.0 for content, pointing at `LICENSE` and `LICENSING.md`.
-
-- Added `code/scripts/readme_stats.py`: `--check` fails if the README evidence table
-  differs from `code/sites/data/portfolio-stats.json`; `--write` regenerates it.
-  Wired into the `contracts` CI job with `test_readme_stats.py`.
+- **PF-015: the README's numbers are now checked, and build docs moved.** The
+  reviewer-first README itself landed in #20701. This change makes its
+  "By the numbers" table generated and checked:
+  `code/scripts/readme_stats.py --check` fails if the table between the
+  `readme-stats` markers differs from `code/sites/data/portfolio-stats.json`;
+  `--write` regenerates it. The long Build System and CI material moved into
+  `code/programs/go/build-tool/README.md`.

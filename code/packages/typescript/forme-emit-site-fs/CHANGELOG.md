@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- Raise the whole-site in-memory safety bounds so large static sites (the
+  ~2,150-page products site) fit: aggregate UTF-8 page content 32 MiB to
+  256 MiB, aggregate usage entries 65,536 to 1,048,576. The 16 MiB per-page
+  and 65,536-page caps are unchanged, the limits stay finite, and the
+  overflow-safe subtraction budget check and error message shapes are
+  unchanged.
+
 ## 1.0.0 — 2026-10-05
 
 - Join the aligned stable Forme `1.0.0` package line targeting kernel API v2; see the [`forme-types` migration guide](../forme-types/MIGRATION-v2.md) for the breaking `RenderedPage` provenance and stage/plugin version changes.
