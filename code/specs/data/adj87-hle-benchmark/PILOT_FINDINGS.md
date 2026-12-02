@@ -1,8 +1,10 @@
 # ADJ87 HLE pilot — findings (2 real cais/hle items, 6 arms)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 `{Haiku, Opus} × {plain, framework-closed-book, framework+spider+CAS}`, blind defensibility
-adjudicator + accuracy vs gold. Items: Israel "good faith" statute → *Sale Law*; BAR flying
-T1 stun unit → *Shuriken*. The canonical run is **de-contaminated** (see §4); the first run was
+adjudicator + accuracy vs gold. Items: Israel "good faith" statute → [gold removed]; BAR flying
+T1 stun unit → [gold removed]. The canonical run is **de-contaminated** (see §4); the first run was
 invalidated by a context bug, kept as `hle_pilot_results_v1_contaminated.json`.
 
 ## Scorecard (de-contaminated run — defensibility 0–1 / accuracy)
@@ -27,7 +29,7 @@ traceability/flagging, while bare-Opus asserts or fabricates with none.
 ## 2. Thesis (b): Opus+framework+spider beats plain-Opus
 `fwSpider:opus` is correct on both items (the ONLY arm correct on the hard BAR question) and
 highly defensible (0.88, 0.82). It found the official BAR wiki and quoted it verbatim
-("Cortex's Shuriken EMP drone … can stun enemy units"). **plain-Opus** got good-faith right but
+("Cortex's [gold removed] EMP drone … can stun enemy units"). **plain-Opus** got good-faith right but
 indefensibly (0.22, bare assertion) and got BAR **wrong** — thrashing between four fabricated
 unit names ("Blitz"/"Vanguard"/"Lancet"/…), the least-defensible arm (0.12). So
 Opus+framework+spider dominates plain-Opus on the conjunction (accuracy + defensibility).
@@ -40,8 +42,7 @@ Opus+framework+spider dominates plain-Opus on the conjunction (accuracy + defens
 - **Bare frontier model is the least defensible thing in the matrix** (plain-Opus 0.22 & 0.12) —
   it knows things but cites nothing and hallucinates confidently.
 - **Closed-book framework is high-variance.** This run `fwClosed:opus` was MOST defensible on
-  BAR (0.92) by honestly hedging "specific unit name uncertain" — but INCORRECT (never named
-  Shuriken). In the v1 run it *fabricated* "Pixie" and was least defensible. So the closed-book
+  BAR (0.92) by honestly hedging "specific unit name uncertain" — but INCORRECT (never named the gold unit). In the v1 run it *fabricated* "Pixie" and was least defensible. So the closed-book
   arm's defensibility depends entirely on whether the model honestly flags recall vs overclaims
   it — only the spider's verified citations make grounding reliable.
 - **Grounding discipline caught a bad source:** `fwSpider:haiku` noticed one of its facts came

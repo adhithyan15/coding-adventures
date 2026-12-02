@@ -2,7 +2,7 @@
 name = "tls-p256-field"
 version = "0.1.0"
 edition = "2021"
-description = "Canonical P-256 field conversion and modular add/subtract/multiply"
+description = "Canonical P-256 field conversion and modular arithmetic"
 license = "MIT"
 
 [dependencies]

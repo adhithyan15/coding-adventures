@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ACOSH, ADD, AND, ASIN, ASINH, ATAN, ATANH, DIV, EQUAL, EXP, GREATER, GREATER_EQUAL, LESS, LESS_EQUAL, LOG, MUL, NEG, POW, RULE, SIN, SINH, SQRT, SUB, TAN, TANH, app, equals, int, numberNode, rational, sym, type IRNode, type IRSymbol } from "@coding-adventures/symbolic-ir";
 import {
   ALL_SOLUTIONS,
@@ -17,7 +17,7 @@ import {
   trySolveInequality,
   trySolveTranscendental,
   type SolveResult,
-} from "../src/index";
+} from "../src/index.js";
 
 function frac(n: number, d: number): Frac {
   return new Frac(n, d);
@@ -103,6 +103,16 @@ function ruleValue(rules: readonly IRNode[], variable: IRSymbol): IRNode {
   throw new Error(`missing rule for ${variable.name}`);
 }
 
+function expectThrows(fn: () => unknown, ctor: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ctor).toBe(true);
+}
+
 describe("Frac", () => {
   it("normalizes and computes exact arithmetic", () => {
     expect(frac(2, 4).equals(frac(1, 2))).toBe(true);
@@ -111,8 +121,8 @@ describe("Frac", () => {
     expect(frac(1, 2).sub(frac(3, 4)).equals(frac(-1, 4))).toBe(true);
     expect(frac(2, 3).mul(frac(3, 4)).equals(frac(1, 2))).toBe(true);
     expect(frac(2, 3).div(frac(4, 5)).equals(frac(5, 6))).toBe(true);
-    expect(() => new Frac(1, 0)).toThrow(RangeError);
-    expect(() => frac(1, 2).div(Frac.zero())).toThrow(RangeError);
+    expectThrows(() => new Frac(1, 0), RangeError);
+    expectThrows(() => frac(1, 2).div(Frac.zero()), RangeError);
   });
 });
 

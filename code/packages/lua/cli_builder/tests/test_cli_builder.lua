@@ -1,7 +1,8 @@
 -- Tests for cli_builder
 -- =======================
 --
--- Comprehensive busted test suite for the CLI Builder package.
+-- Comprehensive test suite for the CLI Builder package.
+-- Runs directly under Lua 5.4 via `coding_adventures.test_bootstrap` (TAP v14).
 --
 -- Coverage:
 --   - Module loads and exposes the public API
@@ -10,11 +11,12 @@
 --   - HelpGenerator: basic help text
 --   - Parser: flags, subcommands, positionals, defaults, help, version, errors
 
-package.path = (
-    "../src/?.lua;"  ..
-    "../src/?/init.lua;"  ..
-    package.path
-)
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
+
+local tb = require("coding_adventures.test_bootstrap")
+local expect = tb.Expect.expect
+local Harness = tb.Harness
+local Verdict = tb.Verdict
 
 local cli = require("coding_adventures.cli_builder")
 
@@ -104,491 +106,533 @@ local ENUM_SPEC = {
   commands = {},
 }
 
+local TOKEN_FLAGS = {
+  { id="verbose", short="v", long="verbose", single_dash_long=nil, type="boolean" },
+  { id="output",  short="o", long="output",  single_dash_long=nil, type="string"  },
+  { id="count",   short="c", long="count",   single_dash_long=nil, type="count"   },
+  { id="cp",      short=nil, long=nil,       single_dash_long="classpath", type="string" },
+}
+
+local function make_echo_spec()
+  return cli.SpecLoader.load_table(ECHO_SPEC)
+end
+
+local suite = Harness.Suite.new()
+
 -- ============================================================================
 -- Module API
 -- ============================================================================
 
-describe("cli_builder module", function()
-  it("loads successfully", function()
-    assert.is_not_nil(cli)
-  end)
+suite:add("module/loads-successfully", function()
+  expect(cli).to_be_defined()
+  return Verdict.pass()
+end)
 
-  it("exposes TokenClassifier", function()
-    assert.is_not_nil(cli.TokenClassifier)
-  end)
+suite:add("module/exposes-token-classifier", function()
+  expect(cli.TokenClassifier).to_be_defined()
+  return Verdict.pass()
+end)
 
-  it("exposes SpecLoader", function()
-    assert.is_not_nil(cli.SpecLoader)
-  end)
+suite:add("module/exposes-spec-loader", function()
+  expect(cli.SpecLoader).to_be_defined()
+  return Verdict.pass()
+end)
 
-  it("exposes HelpGenerator", function()
-    assert.is_not_nil(cli.HelpGenerator)
-  end)
+suite:add("module/exposes-help-generator", function()
+  expect(cli.HelpGenerator).to_be_defined()
+  return Verdict.pass()
+end)
 
-  it("exposes Parser", function()
-    assert.is_not_nil(cli.Parser)
-  end)
+suite:add("module/exposes-parser", function()
+  expect(cli.Parser).to_be_defined()
+  return Verdict.pass()
+end)
 
-  it("exposes parse_table", function()
-    assert.is_function(cli.parse_table)
-  end)
+suite:add("module/exposes-parse-table", function()
+  expect(type(cli.parse_table)).to_be("function")
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- TokenClassifier
 -- ============================================================================
 
-describe("TokenClassifier", function()
-  local flags = {
-    { id="verbose", short="v", long="verbose", single_dash_long=nil, type="boolean" },
-    { id="output",  short="o", long="output",  single_dash_long=nil, type="string"  },
-    { id="count",   short="c", long="count",   single_dash_long=nil, type="count"   },
-    { id="cp",      short=nil, long=nil,        single_dash_long="classpath", type="string" },
-  }
+suite:add("token-classifier/double-dash-is-end-of-flags", function()
+  local t = cli.TokenClassifier.classify("--", TOKEN_FLAGS)
+  expect(t.kind).to_be("end_of_flags")
+  return Verdict.pass()
+end)
 
-  it("-- is end_of_flags", function()
-    local t = cli.TokenClassifier.classify("--", flags)
-    assert.equal("end_of_flags", t.kind)
-  end)
+suite:add("token-classifier/long-flag", function()
+  local t = cli.TokenClassifier.classify("--verbose", TOKEN_FLAGS)
+  expect(t.kind).to_be("long_flag")
+  expect(t.name).to_be("verbose")
+  return Verdict.pass()
+end)
 
-  it("--verbose is long_flag", function()
-    local t = cli.TokenClassifier.classify("--verbose", flags)
-    assert.equal("long_flag", t.kind)
-    assert.equal("verbose", t.name)
-  end)
+suite:add("token-classifier/long-flag-value", function()
+  local t = cli.TokenClassifier.classify("--output=foo.txt", TOKEN_FLAGS)
+  expect(t.kind).to_be("long_flag_value")
+  expect(t.name).to_be("output")
+  expect(t.value).to_be("foo.txt")
+  return Verdict.pass()
+end)
 
-  it("--output=foo is long_flag_value", function()
-    local t = cli.TokenClassifier.classify("--output=foo.txt", flags)
-    assert.equal("long_flag_value", t.kind)
-    assert.equal("output", t.name)
-    assert.equal("foo.txt", t.value)
-  end)
+suite:add("token-classifier/short-flag", function()
+  local t = cli.TokenClassifier.classify("-v", TOKEN_FLAGS)
+  expect(t.kind).to_be("short_flag")
+  expect(t.char).to_be("v")
+  return Verdict.pass()
+end)
 
-  it("-v is short_flag", function()
-    local t = cli.TokenClassifier.classify("-v", flags)
-    assert.equal("short_flag", t.kind)
-    assert.equal("v", t.char)
-  end)
+suite:add("token-classifier/short-flag-value", function()
+  local t = cli.TokenClassifier.classify("-ofile.txt", TOKEN_FLAGS)
+  expect(t.kind).to_be("short_flag_value")
+  expect(t.char).to_be("o")
+  expect(t.value).to_be("file.txt")
+  return Verdict.pass()
+end)
 
-  it("-ofile is short_flag_value for non-boolean", function()
-    local t = cli.TokenClassifier.classify("-ofile.txt", flags)
-    assert.equal("short_flag_value", t.kind)
-    assert.equal("o", t.char)
-    assert.equal("file.txt", t.value)
-  end)
+suite:add("token-classifier/stacked-flags", function()
+  local t = cli.TokenClassifier.classify("-vc", TOKEN_FLAGS)
+  expect(t.kind).to_be("stacked_flags")
+  expect(type(t.chars)).to_be("table")
+  return Verdict.pass()
+end)
 
-  it("-vc is stacked_flags (boolean+count)", function()
-    local t = cli.TokenClassifier.classify("-vc", flags)
-    assert.equal("stacked_flags", t.kind)
-    assert.is_table(t.chars)
-  end)
+suite:add("token-classifier/positional", function()
+  local t = cli.TokenClassifier.classify("hello", TOKEN_FLAGS)
+  expect(t.kind).to_be("positional")
+  expect(t.value).to_be("hello")
+  return Verdict.pass()
+end)
 
-  it("hello is positional", function()
-    local t = cli.TokenClassifier.classify("hello", flags)
-    assert.equal("positional", t.kind)
-    assert.equal("hello", t.value)
-  end)
+suite:add("token-classifier/single-dash-is-positional", function()
+  local t = cli.TokenClassifier.classify("-", TOKEN_FLAGS)
+  expect(t.kind).to_be("positional")
+  return Verdict.pass()
+end)
 
-  it("- is positional", function()
-    local t = cli.TokenClassifier.classify("-", flags)
-    assert.equal("positional", t.kind)
-  end)
+suite:add("token-classifier/single-dash-long", function()
+  local t = cli.TokenClassifier.classify("-classpath", TOKEN_FLAGS)
+  expect(t.kind).to_be("single_dash_long")
+  expect(t.name).to_be("classpath")
+  return Verdict.pass()
+end)
 
-  it("-classpath is single_dash_long", function()
-    local t = cli.TokenClassifier.classify("-classpath", flags)
-    assert.equal("single_dash_long", t.kind)
-    assert.equal("classpath", t.name)
-  end)
+suite:add("token-classifier/unknown-long-flag", function()
+  local t = cli.TokenClassifier.classify("--unknown-flag", TOKEN_FLAGS)
+  expect(t.kind).to_be("long_flag")
+  expect(t.name).to_be("unknown-flag")
+  return Verdict.pass()
+end)
 
-  it("--unknown is long_flag with unknown name (classified then rejected by parser)", function()
-    local t = cli.TokenClassifier.classify("--unknown-flag", flags)
-    assert.equal("long_flag", t.kind)
-    assert.equal("unknown-flag", t.name)
-  end)
-
-  it("-z is unknown_flag", function()
-    local t = cli.TokenClassifier.classify("-z", flags)
-    assert.equal("unknown_flag", t.kind)
-  end)
+suite:add("token-classifier/unknown-short-flag", function()
+  local t = cli.TokenClassifier.classify("-z", TOKEN_FLAGS)
+  expect(t.kind).to_be("unknown_flag")
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- SpecLoader
 -- ============================================================================
 
-describe("SpecLoader", function()
-  it("loads valid spec table", function()
-    local spec = cli.SpecLoader.load_table(ECHO_SPEC)
-    assert.is_table(spec)
-    assert.equal("echo", spec.name)
-    assert.equal("1.0.0", spec.version)
-  end)
+suite:add("spec-loader/loads-valid-spec-table", function()
+  local spec = cli.SpecLoader.load_table(ECHO_SPEC)
+  expect(type(spec)).to_be("table")
+  expect(spec.name).to_be("echo")
+  expect(spec.version).to_be("1.0.0")
+  return Verdict.pass()
+end)
 
-  it("normalizes flags", function()
-    local spec = cli.SpecLoader.load_table(ECHO_SPEC)
-    assert.equal(2, #spec.flags)
-    local f = spec.flags[1]
-    assert.equal("newline", f.id)
-    assert.equal("boolean", f.type)
-    assert.is_boolean(f.required)
-    assert.is_table(f.conflicts_with)
-    assert.is_table(f.requires)
-  end)
+suite:add("spec-loader/normalizes-flags", function()
+  local spec = cli.SpecLoader.load_table(ECHO_SPEC)
+  expect(#spec.flags).to_be(2)
+  local f = spec.flags[1]
+  expect(f.id).to_be("newline")
+  expect(f.type).to_be("boolean")
+  expect(type(f.required)).to_be("boolean")
+  expect(type(f.conflicts_with)).to_be("table")
+  expect(type(f.requires)).to_be("table")
+  return Verdict.pass()
+end)
 
-  it("normalizes arguments", function()
-    local spec = cli.SpecLoader.load_table(ECHO_SPEC)
-    assert.equal(1, #spec.arguments)
-    assert.equal("string", spec.arguments[1].id)
-    assert.is_true(spec.arguments[1].variadic)
-  end)
+suite:add("spec-loader/normalizes-arguments", function()
+  local spec = cli.SpecLoader.load_table(ECHO_SPEC)
+  expect(#spec.arguments).to_be(1)
+  expect(spec.arguments[1].id).to_be("string")
+  expect(spec.arguments[1].variadic).to_be(true)
+  return Verdict.pass()
+end)
 
-  it("applies default parsing_mode=gnu", function()
-    local spec = cli.SpecLoader.load_table(ECHO_SPEC)
-    assert.equal("gnu", spec.parsing_mode)
-  end)
+suite:add("spec-loader/applies-default-parsing-mode-gnu", function()
+  local spec = cli.SpecLoader.load_table(ECHO_SPEC)
+  expect(spec.parsing_mode).to_be("gnu")
+  return Verdict.pass()
+end)
 
-  it("raises on missing name", function()
-    assert.has_error(function()
-      cli.SpecLoader.load_table({
-        cli_builder_spec_version = "1.0",
-        description = "test"
-      })
-    end)
-  end)
+suite:add("spec-loader/raises-on-missing-name", function()
+  expect(function()
+    cli.SpecLoader.load_table({
+      cli_builder_spec_version = "1.0",
+      description = "test"
+    })
+  end).to_throw()
+  return Verdict.pass()
+end)
 
-  it("raises on invalid spec version", function()
-    assert.has_error(function()
-      cli.SpecLoader.load_table({
-        cli_builder_spec_version = "99.0",
-        name = "test", description = "test"
-      })
-    end)
-  end)
+suite:add("spec-loader/raises-on-invalid-spec-version", function()
+  expect(function()
+    cli.SpecLoader.load_table({
+      cli_builder_spec_version = "99.0",
+      name = "test", description = "test"
+    })
+  end).to_throw()
+  return Verdict.pass()
+end)
 
-  it("raises on flag missing id", function()
-    assert.has_error(function()
-      cli.SpecLoader.load_table({
-        cli_builder_spec_version = "1.0",
-        name = "test", description = "test",
-        flags = { { description = "x", type = "boolean" } }
-      })
-    end)
-  end)
+suite:add("spec-loader/raises-on-flag-missing-id", function()
+  expect(function()
+    cli.SpecLoader.load_table({
+      cli_builder_spec_version = "1.0",
+      name = "test", description = "test",
+      flags = { { description = "x", type = "boolean" } }
+    })
+  end).to_throw()
+  return Verdict.pass()
+end)
 
-  it("raises on invalid flag type", function()
-    assert.has_error(function()
-      cli.SpecLoader.load_table({
-        cli_builder_spec_version = "1.0",
-        name = "test", description = "test",
-        flags = { { id = "x", description = "y", type = "invalid_type" } }
-      })
-    end)
-  end)
+suite:add("spec-loader/raises-on-invalid-flag-type", function()
+  expect(function()
+    cli.SpecLoader.load_table({
+      cli_builder_spec_version = "1.0",
+      name = "test", description = "test",
+      flags = { { id = "x", description = "y", type = "invalid_type" } }
+    })
+  end).to_throw()
+  return Verdict.pass()
+end)
 
-  it("raises on enum without enum_values", function()
-    assert.has_error(function()
-      cli.SpecLoader.load_table({
-        cli_builder_spec_version = "1.0",
-        name = "test", description = "test",
-        flags = { { id = "x", description = "y", type = "enum" } }
-      })
-    end)
-  end)
+suite:add("spec-loader/raises-on-enum-without-enum-values", function()
+  expect(function()
+    cli.SpecLoader.load_table({
+      cli_builder_spec_version = "1.0",
+      name = "test", description = "test",
+      flags = { { id = "x", description = "y", type = "enum" } }
+    })
+  end).to_throw()
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- HelpGenerator
 -- ============================================================================
 
-describe("HelpGenerator", function()
-  local spec
+suite:add("help-generator/generates-a-string", function()
+  local spec = make_echo_spec()
+  local text = cli.HelpGenerator.generate(spec, {"echo"})
+  expect(type(text)).to_be("string")
+  expect(#text).to_be_greater_than(0)
+  return Verdict.pass()
+end)
 
-  before_each(function()
-    spec = cli.SpecLoader.load_table(ECHO_SPEC)
-  end)
+suite:add("help-generator/includes-usage-section", function()
+  local spec = make_echo_spec()
+  local text = cli.HelpGenerator.generate(spec, {"echo"})
+  expect(text).to_contain("USAGE")
+  return Verdict.pass()
+end)
 
-  it("generates a string", function()
-    local text = cli.HelpGenerator.generate(spec, {"echo"})
-    assert.is_string(text)
-    assert.truthy(#text > 0)
-  end)
+suite:add("help-generator/includes-program-name-in-usage", function()
+  local spec = make_echo_spec()
+  local text = cli.HelpGenerator.generate(spec, {"echo"})
+  expect(text).to_contain("echo")
+  return Verdict.pass()
+end)
 
-  it("includes USAGE section", function()
-    local text = cli.HelpGenerator.generate(spec, {"echo"})
-    assert.truthy(text:find("USAGE"))
-  end)
+suite:add("help-generator/includes-description-section", function()
+  local spec = make_echo_spec()
+  local text = cli.HelpGenerator.generate(spec, {"echo"})
+  expect(text).to_contain("DESCRIPTION")
+  return Verdict.pass()
+end)
 
-  it("includes program name in usage", function()
-    local text = cli.HelpGenerator.generate(spec, {"echo"})
-    assert.truthy(text:find("echo"))
-  end)
+suite:add("help-generator/includes-options-for-flags", function()
+  local spec = make_echo_spec()
+  local text = cli.HelpGenerator.generate(spec, {"echo"})
+  local has_opts = (text:find("OPTIONS", 1, true) ~= nil)
+    or (text:find("newline", 1, true) ~= nil)
+    or (text:find("count", 1, true) ~= nil)
+  expect(has_opts).to_be(true)
+  return Verdict.pass()
+end)
 
-  it("includes DESCRIPTION section", function()
-    local text = cli.HelpGenerator.generate(spec, {"echo"})
-    assert.truthy(text:find("DESCRIPTION"))
-  end)
-
-  it("includes OPTIONS for flags", function()
-    local text = cli.HelpGenerator.generate(spec, {"echo"})
-    assert.truthy(text:find("OPTIONS") or text:find("newline") or text:find("count"))
-  end)
-
-  it("generates help for subcommand", function()
-    local git_spec = cli.SpecLoader.load_table(GIT_SPEC)
-    local text = cli.HelpGenerator.generate(git_spec, {"git", "commit"})
-    assert.is_string(text)
-    assert.truthy(text:find("commit") or text:find("message"))
-  end)
+suite:add("help-generator/generates-help-for-subcommand", function()
+  local git_spec = cli.SpecLoader.load_table(GIT_SPEC)
+  local text = cli.HelpGenerator.generate(git_spec, {"git", "commit"})
+  expect(type(text)).to_be("string")
+  local has_sub = (text:find("commit", 1, true) ~= nil) or (text:find("message", 1, true) ~= nil)
+  expect(has_sub).to_be(true)
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — basic flag parsing
 -- ============================================================================
 
-describe("Parser basic flags", function()
-  it("boolean flag --newline sets to true", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--newline", "hello"})
-    assert.equal("result", r.type)
-    assert.is_true(r.flags["newline"])
-  end)
+suite:add("parser-flags/boolean-flag-newline-sets-true", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--newline", "hello"})
+  expect(r.type).to_be("result")
+  expect(r.flags["newline"]).to_be(true)
+  return Verdict.pass()
+end)
 
-  it("short boolean flag -n sets to true", function()
-    local r = cli.parse_table(ECHO_SPEC, {"-n", "hello"})
-    assert.equal("result", r.type)
-    assert.is_true(r.flags["newline"])
-  end)
+suite:add("parser-flags/short-boolean-flag-n-sets-true", function()
+  local r = cli.parse_table(ECHO_SPEC, {"-n", "hello"})
+  expect(r.type).to_be("result")
+  expect(r.flags["newline"]).to_be(true)
+  return Verdict.pass()
+end)
 
-  it("integer flag --count=3 is coerced to 3", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--count=3", "hello"})
-    assert.equal("result", r.type)
-    assert.equal(3, r.flags["count"])
-  end)
+suite:add("parser-flags/integer-flag-count-equals-3", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--count=3", "hello"})
+  expect(r.type).to_be("result")
+  expect(r.flags["count"]).to_be(3)
+  return Verdict.pass()
+end)
 
-  it("short flag -c 5 takes next token as value", function()
-    local r = cli.parse_table(ECHO_SPEC, {"-c", "5", "hello"})
-    assert.equal("result", r.type)
-    assert.equal(5, r.flags["count"])
-  end)
+suite:add("parser-flags/short-flag-c-5-takes-next-token", function()
+  local r = cli.parse_table(ECHO_SPEC, {"-c", "5", "hello"})
+  expect(r.type).to_be("result")
+  expect(r.flags["count"]).to_be(5)
+  return Verdict.pass()
+end)
 
-  it("absent boolean flag defaults to false", function()
-    local r = cli.parse_table(ECHO_SPEC, {"hello"})
-    assert.equal("result", r.type)
-    assert.is_false(r.flags["newline"])
-  end)
+suite:add("parser-flags/absent-boolean-flag-defaults-to-false", function()
+  local r = cli.parse_table(ECHO_SPEC, {"hello"})
+  expect(r.type).to_be("result")
+  expect(r.flags["newline"]).to_be(false)
+  return Verdict.pass()
+end)
 
-  it("absent integer flag uses spec default", function()
-    local r = cli.parse_table(ECHO_SPEC, {"hello"})
-    assert.equal("result", r.type)
-    assert.equal(1, r.flags["count"])
-  end)
+suite:add("parser-flags/absent-integer-flag-uses-spec-default", function()
+  local r = cli.parse_table(ECHO_SPEC, {"hello"})
+  expect(r.type).to_be("result")
+  expect(r.flags["count"]).to_be(1)
+  return Verdict.pass()
+end)
 
-  it("tokens after -- are positional", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--", "--not-a-flag"})
-    assert.equal("result", r.type)
-    -- --not-a-flag should be treated as positional
-    assert.truthy(r.arguments["string"] ~= nil)
-  end)
+suite:add("parser-flags/tokens-after-double-dash-are-positional", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--", "--not-a-flag"})
+  expect(r.type).to_be("result")
+  expect(r.arguments["string"]).to_be_defined()
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — positional arguments
 -- ============================================================================
 
-describe("Parser positional arguments", function()
-  it("variadic argument collects all positionals", function()
-    local r = cli.parse_table(ECHO_SPEC, {"hello", "world"})
-    assert.equal("result", r.type)
-    assert.is_table(r.arguments["string"])
-    assert.equal(2, #r.arguments["string"])
-    assert.equal("hello", r.arguments["string"][1])
-    assert.equal("world", r.arguments["string"][2])
-  end)
+suite:add("parser-positionals/variadic-argument-collects-all-positionals", function()
+  local r = cli.parse_table(ECHO_SPEC, {"hello", "world"})
+  expect(r.type).to_be("result")
+  expect(type(r.arguments["string"])).to_be("table")
+  expect(#r.arguments["string"]).to_be(2)
+  expect(r.arguments["string"][1]).to_be("hello")
+  expect(r.arguments["string"][2]).to_be("world")
+  return Verdict.pass()
+end)
 
-  it("required variadic argument error when missing", function()
-    local r = cli.parse_table(ECHO_SPEC, {})
-    assert.equal("error", r.type)
-    -- Should have a missing_argument error
-    local has_error = false
-    for _, e in ipairs(r.errors) do
-      if e.error_type == "missing_argument" then has_error = true; break end
-    end
-    assert.is_true(has_error)
-  end)
+suite:add("parser-positionals/required-variadic-argument-error-when-missing", function()
+  local r = cli.parse_table(ECHO_SPEC, {})
+  expect(r.type).to_be("error")
+  local has_error = false
+  for _, e in ipairs(r.errors) do
+    if e.error_type == "missing_argument" then has_error = true; break end
+  end
+  expect(has_error).to_be(true)
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — subcommands
 -- ============================================================================
 
-describe("Parser subcommands", function()
-  it("routes to commit subcommand", function()
-    local r = cli.parse_table(GIT_SPEC, {"commit", "-m", "Initial commit"})
-    assert.equal("result", r.type)
-    assert.is_table(r.command_path)
-    assert.equal("commit", r.command_path[2])
-    assert.equal("Initial commit", r.flags["message"])
-  end)
+suite:add("parser-subcommands/routes-to-commit-subcommand", function()
+  local r = cli.parse_table(GIT_SPEC, {"commit", "-m", "Initial commit"})
+  expect(r.type).to_be("result")
+  expect(type(r.command_path)).to_be("table")
+  expect(r.command_path[2]).to_be("commit")
+  expect(r.flags["message"]).to_be("Initial commit")
+  return Verdict.pass()
+end)
 
-  it("routes to nested subcommand remote add", function()
-    local r = cli.parse_table(GIT_SPEC, {"remote", "add", "origin", "https://github.com/user/repo"})
-    assert.equal("result", r.type)
-    assert.equal("add", r.command_path[3])
-    assert.equal("origin", r.arguments["name"])
-    assert.equal("https://github.com/user/repo", r.arguments["url"])
-  end)
+suite:add("parser-subcommands/routes-to-nested-subcommand-remote-add", function()
+  local r = cli.parse_table(GIT_SPEC, {"remote", "add", "origin", "https://github.com/user/repo"})
+  expect(r.type).to_be("result")
+  expect(r.command_path[3]).to_be("add")
+  expect(r.arguments["name"]).to_be("origin")
+  expect(r.arguments["url"]).to_be("https://github.com/user/repo")
+  return Verdict.pass()
+end)
 
-  it("global flags work in subcommand context", function()
-    local r = cli.parse_table(GIT_SPEC, {"--verbose", "commit", "-m", "msg"})
-    assert.equal("result", r.type)
-    assert.is_true(r.flags["verbose"])
-  end)
+suite:add("parser-subcommands/global-flags-work-in-subcommand-context", function()
+  local r = cli.parse_table(GIT_SPEC, {"--verbose", "commit", "-m", "msg"})
+  expect(r.type).to_be("result")
+  expect(r.flags["verbose"]).to_be(true)
+  return Verdict.pass()
+end)
 
-  it("required flag error in subcommand", function()
-    local r = cli.parse_table(GIT_SPEC, {"commit"})
-    assert.equal("error", r.type)
-    -- "message" flag is required
-    local has_error = false
-    for _, e in ipairs(r.errors) do
-      if e.error_type == "flag_error" and e.message:find("message") then
-        has_error = true; break
-      end
+suite:add("parser-subcommands/required-flag-error-in-subcommand", function()
+  local r = cli.parse_table(GIT_SPEC, {"commit"})
+  expect(r.type).to_be("error")
+  local has_error = false
+  for _, e in ipairs(r.errors) do
+    if e.error_type == "flag_error" and e.message:find("message") then
+      has_error = true; break
     end
-    assert.is_true(has_error)
-  end)
+  end
+  expect(has_error).to_be(true)
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — help and version
 -- ============================================================================
 
-describe("Parser help and version", function()
-  it("--help returns help result", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--help"})
-    assert.equal("help", r.type)
-    assert.is_string(r.text)
-    assert.is_table(r.command_path)
-  end)
+suite:add("parser-help-version/long-help-returns-help-result", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--help"})
+  expect(r.type).to_be("help")
+  expect(type(r.text)).to_be("string")
+  expect(type(r.command_path)).to_be("table")
+  return Verdict.pass()
+end)
 
-  it("-h returns help result", function()
-    local r = cli.parse_table(ECHO_SPEC, {"-h"})
-    assert.equal("help", r.type)
-  end)
+suite:add("parser-help-version/short-h-returns-help-result", function()
+  local r = cli.parse_table(ECHO_SPEC, {"-h"})
+  expect(r.type).to_be("help")
+  return Verdict.pass()
+end)
 
-  it("--version returns version result", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--version"})
-    assert.equal("version", r.type)
-    assert.equal("1.0.0", r.version)
-  end)
+suite:add("parser-help-version/version-returns-version-result", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--version"})
+  expect(r.type).to_be("version")
+  expect(r.version).to_be("1.0.0")
+  return Verdict.pass()
+end)
 
-  it("help text includes program name", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--help"})
-    assert.truthy(r.text:find("echo"))
-  end)
+suite:add("parser-help-version/help-text-includes-program-name", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--help"})
+  expect(r.text).to_contain("echo")
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — enum validation
 -- ============================================================================
 
-describe("Parser enum validation", function()
-  it("valid enum value accepted", function()
-    local r = cli.parse_table(ENUM_SPEC, {"--output=json"})
-    assert.equal("result", r.type)
-    assert.equal("json", r.flags["output"])
-  end)
+suite:add("parser-enum/valid-enum-value-accepted", function()
+  local r = cli.parse_table(ENUM_SPEC, {"--output=json"})
+  expect(r.type).to_be("result")
+  expect(r.flags["output"]).to_be("json")
+  return Verdict.pass()
+end)
 
-  it("invalid enum value causes error", function()
-    local r = cli.parse_table(ENUM_SPEC, {"--output=pdf"})
-    assert.equal("error", r.type)
-    local has_error = false
-    for _, e in ipairs(r.errors) do
-      if e.error_type == "flag_error" and e.message:find("invalid value") then
-        has_error = true; break
-      end
+suite:add("parser-enum/invalid-enum-value-causes-error", function()
+  local r = cli.parse_table(ENUM_SPEC, {"--output=pdf"})
+  expect(r.type).to_be("error")
+  local has_error = false
+  for _, e in ipairs(r.errors) do
+    if e.error_type == "flag_error" and e.message:find("invalid value") then
+      has_error = true; break
     end
-    assert.is_true(has_error)
-  end)
+  end
+  expect(has_error).to_be(true)
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — unknown flags
 -- ============================================================================
 
-describe("Parser unknown flags", function()
-  it("unknown long flag causes error", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--unknown-flag"})
-    assert.equal("error", r.type)
-    local has_error = false
-    for _, e in ipairs(r.errors) do
-      if e.error_type == "unknown_flag" then has_error = true; break end
-    end
-    assert.is_true(has_error)
-  end)
+suite:add("parser-unknown/unknown-long-flag-causes-error", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--unknown-flag"})
+  expect(r.type).to_be("error")
+  local has_error = false
+  for _, e in ipairs(r.errors) do
+    if e.error_type == "unknown_flag" then has_error = true; break end
+  end
+  expect(has_error).to_be(true)
+  return Verdict.pass()
+end)
 
-  it("unknown short flag causes error", function()
-    local r = cli.parse_table(ECHO_SPEC, {"-z"})
-    assert.equal("error", r.type)
-  end)
+suite:add("parser-unknown/unknown-short-flag-causes-error", function()
+  local r = cli.parse_table(ECHO_SPEC, {"-z"})
+  expect(r.type).to_be("error")
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — flag with missing value
 -- ============================================================================
 
-describe("Parser flag missing value", function()
-  it("string flag at end of argv causes error", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--count"})
-    assert.equal("error", r.type)
-    local has_error = false
-    for _, e in ipairs(r.errors) do
-      if e.error_type == "missing_flag_value" then has_error = true; break end
-    end
-    assert.is_true(has_error)
-  end)
+suite:add("parser-missing-value/flag-at-end-of-argv-causes-error", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--count"})
+  expect(r.type).to_be("error")
+  local has_error = false
+  for _, e in ipairs(r.errors) do
+    if e.error_type == "missing_flag_value" then has_error = true; break end
+  end
+  expect(has_error).to_be(true)
+  return Verdict.pass()
 end)
 
 -- ============================================================================
 -- Parser — result structure
 -- ============================================================================
 
-describe("Parser result structure", function()
-  it("result has program, command_path, flags, arguments, explicit_flags", function()
-    local r = cli.parse_table(ECHO_SPEC, {"hello"})
-    assert.equal("result", r.type)
-    assert.is_string(r.program)
-    assert.is_table(r.command_path)
-    assert.is_table(r.flags)
-    assert.is_table(r.arguments)
-    assert.is_table(r.explicit_flags)
-  end)
-
-  it("program matches spec name", function()
-    local r = cli.parse_table(ECHO_SPEC, {"hello"})
-    assert.equal("echo", r.program)
-  end)
-
-  it("command_path starts with program name", function()
-    local r = cli.parse_table(ECHO_SPEC, {"hello"})
-    assert.equal("echo", r.command_path[1])
-  end)
-
-  it("explicit_flags lists explicitly set flags", function()
-    local r = cli.parse_table(ECHO_SPEC, {"--newline", "hello"})
-    assert.equal("result", r.type)
-    local found = false
-    for _, id in ipairs(r.explicit_flags) do
-      if id == "newline" then found = true; break end
-    end
-    assert.is_true(found)
-  end)
-
-  it("explicit_flags does not include defaulted flags", function()
-    local r = cli.parse_table(ECHO_SPEC, {"hello"})
-    -- "newline" was not explicitly set
-    local found = false
-    for _, id in ipairs(r.explicit_flags) do
-      if id == "newline" then found = true; break end
-    end
-    assert.is_false(found)
-  end)
+suite:add("parser-result/has-expected-fields", function()
+  local r = cli.parse_table(ECHO_SPEC, {"hello"})
+  expect(r.type).to_be("result")
+  expect(type(r.program)).to_be("string")
+  expect(type(r.command_path)).to_be("table")
+  expect(type(r.flags)).to_be("table")
+  expect(type(r.arguments)).to_be("table")
+  expect(type(r.explicit_flags)).to_be("table")
+  return Verdict.pass()
 end)
+
+suite:add("parser-result/program-matches-spec-name", function()
+  local r = cli.parse_table(ECHO_SPEC, {"hello"})
+  expect(r.program).to_be("echo")
+  return Verdict.pass()
+end)
+
+suite:add("parser-result/command-path-starts-with-program-name", function()
+  local r = cli.parse_table(ECHO_SPEC, {"hello"})
+  expect(r.command_path[1]).to_be("echo")
+  return Verdict.pass()
+end)
+
+suite:add("parser-result/explicit-flags-lists-explicitly-set-flags", function()
+  local r = cli.parse_table(ECHO_SPEC, {"--newline", "hello"})
+  expect(r.type).to_be("result")
+  local found = false
+  for _, id in ipairs(r.explicit_flags) do
+    if id == "newline" then found = true; break end
+  end
+  expect(found).to_be(true)
+  return Verdict.pass()
+end)
+
+suite:add("parser-result/explicit-flags-excludes-defaulted-flags", function()
+  local r = cli.parse_table(ECHO_SPEC, {"hello"})
+  local found = false
+  for _, id in ipairs(r.explicit_flags) do
+    if id == "newline" then found = true; break end
+  end
+  expect(found).to_be(false)
+  return Verdict.pass()
+end)
+
+os.exit(Harness.run_main(suite), true)

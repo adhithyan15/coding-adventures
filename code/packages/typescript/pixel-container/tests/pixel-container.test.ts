@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   createPixelContainer,
@@ -15,7 +15,7 @@ import {
 
 describe("VERSION", () => {
   it("exports a semver string", () => {
-    expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(/^\d+\.\d+\.\d+$/.test(VERSION)).toBe(true);
   });
 });
 

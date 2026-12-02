@@ -11,6 +11,11 @@ add round-trip cases here BEFORE wiring them into the encoder.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from beam_bytes_decoder import decode_beam_module
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from beam_bytecode_encoder import (
     BEAMExport,
     BEAMImport,
@@ -20,7 +25,17 @@ from beam_bytecode_encoder import (
     BEAMTag,
     encode_beam,
 )
-from beam_bytes_decoder import decode_beam_module
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 class TestSmallestModule:
@@ -155,3 +170,27 @@ class TestInstructionStreamPreserved:
         # value=0 fits in small form: 0b00000011 = 0x03.
         # Stream: opcode 64, then 0x09, 0x2a, 0x03.
         assert decoded.code_header.code == bytes([64, 0x09, 0x2A, 0x03])
+
+
+def register_tests(suite: Suite, prefix: str = "round_trip") -> None:
+    """Register all encoder/decoder round-trip tests on ``suite``."""
+    for cls in (
+        TestSmallestModule,
+        TestAtomTablePreserved,
+        TestImportTableRoundTrip,
+        TestExportTableRoundTrip,
+        TestCodeChunkHeaderRoundTrip,
+        TestInstructionStreamPreserved,
+    ):
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

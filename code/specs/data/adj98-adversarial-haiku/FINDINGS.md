@@ -1,5 +1,7 @@
 # ADJ98 — a fresh, context-free, adversarial Haiku catches errors self-audit missed (stance is the lever)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 ADJ97 showed Haiku self-auditing its own trail ("double-check your work") fails (~0 detection) and
 argued the cause is STANCE (defend your own work) not capability. This isolates it: on ONE shared base
 trail per item, three auditors localize the flaw — same fresh-agent, no-shared-context setup; the only

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
-import pytest
+from _bootstrap_helpers import wrap_test
+from coding_adventures_test_bootstrap import Suite
 from wasm_runtime import WasiConfig, WasiHost, WasmRuntime
 
 from algol_wasm_compiler import compile_source
@@ -51,8 +53,7 @@ _GOLDEN_FIXTURES = (
 )
 
 
-@pytest.mark.parametrize("fixture", _GOLDEN_FIXTURES, ids=lambda fixture: fixture.name)
-def test_golden_algol_fixtures_execute_end_to_end(fixture: GoldenFixture) -> None:
+def _run_golden_fixture(fixture: GoldenFixture) -> None:
     source = (_FIXTURE_DIR / f"{fixture.name}.alg").read_text()
     compiled = compile_source(source)
     captured: list[str] = []
@@ -60,3 +61,12 @@ def test_golden_algol_fixtures_execute_end_to_end(fixture: GoldenFixture) -> Non
 
     assert runtime.load_and_run(compiled.binary, "_start", []) == fixture.result
     assert "".join(captured) == fixture.stdout
+
+
+def register(suite: Suite) -> None:
+    """Register every golden ALGOL fixture test into ``suite``."""
+    for fixture in _GOLDEN_FIXTURES:
+        suite.add(
+            f"test_algol_wasm_fixtures/{fixture.name}",
+            wrap_test(partial(_run_golden_fixture, fixture)),
+        )
