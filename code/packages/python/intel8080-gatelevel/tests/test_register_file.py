@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from intel8080_gatelevel.register_file import (
     PAIR_BC,
@@ -135,12 +135,12 @@ class TestRegisterFile:
 
     def test_m_raises_on_read(self) -> None:
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.read(REG_M)
 
     def test_m_raises_on_write(self) -> None:
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.write(REG_M, 0)
 
     def test_read_pair_bc(self) -> None:
@@ -169,7 +169,7 @@ class TestRegisterFile:
 
     def test_read_pair_sp_requires_sp(self) -> None:
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.read_pair(PAIR_SP)
 
     def test_write_pair_bc(self) -> None:
@@ -192,12 +192,12 @@ class TestRegisterFile:
 
     def test_invalid_pair_read(self) -> None:
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.read_pair(4)
 
     def test_invalid_pair_write(self) -> None:
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.write_pair(4, 0)
 
     def test_read_bits(self) -> None:

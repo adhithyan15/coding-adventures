@@ -64,9 +64,9 @@ class TestIPCManagerPipes:
         mgr.close_pipe_read(pipe_id)
         pipe = mgr.get_pipe(pipe_id)
         assert pipe is not None
-        import pytest
+        from _harness import raises
 
-        with pytest.raises(BrokenPipeError):
+        with raises(BrokenPipeError):
             pipe.write(b"broken")
 
     def test_close_pipe_write(self) -> None:

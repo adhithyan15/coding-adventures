@@ -6,9 +6,12 @@ and asserts that the final register/flag/memory state is identical.
 Programs use byte encoding directly (no assembler needed).
 """
 
-import pytest
+from functools import partial
 
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 from intel_8086_simulator.simulator import X86Simulator
+
 from intel8086_gatelevel.simulator import Intel8086GateLevelSimulator
 
 
@@ -405,13 +408,15 @@ def test_equiv_push_pop_ds():
 
 # ── All JCC conditions ────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("jcc_op,flag_setup,expected_ax", [
+_JCC_TAKEN_CASES = [
     (0x70, bytes([0xB8, 0x00, 0x80, 0x05, 0x00, 0x80]), 0x0000),  # JO: 0x8000+0x8000 → OF=1
     (0x74, bytes([0x3D, 0x00, 0x00]), 0),    # JZ: CMP AX,0 (AX=0)
     (0x72, bytes([0x3D, 0x01, 0x00]), 0),    # JB: CMP AX,1 (AX=0 < 1)
     (0x78, bytes([0xB8, 0x80, 0x00, 0x3D, 0x00, 0x00]), 0x0080),  # JS: neg
-])
-def test_equiv_jcc_taken(jcc_op, flag_setup, expected_ax):
+]
+
+
+def _check_equiv_jcc_taken(jcc_op, flag_setup, expected_ax):
     # Build: flag_setup + JCC taken + MOV AX, 0xDEAD + HLT + MOV AX, expected + HLT
     target_skip = bytes([0xB8, 0xAD, 0xDE])  # MOV AX, 0xDEAD (skipped if taken)
     taken_body = bytes([0xF4])               # HLT after jump
@@ -424,3 +429,12 @@ def test_equiv_jcc_taken(jcc_op, flag_setup, expected_ax):
     )
     gs, bs = run_both(prog, max_steps=100)
     assert gs.ax == bs.ax, f"AX mismatch: {gs.ax:#x} vs {bs.ax:#x}"
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized JCC equivalence cases."""
+    for jcc_op, flag_setup, expected_ax in _JCC_TAKEN_CASES:
+        suite.add(
+            f"test_equivalence/test_equiv_jcc_taken/{jcc_op:#x}_{expected_ax:#x}",
+            wrap_test(partial(_check_equiv_jcc_taken, jcc_op, flag_setup, expected_ax)),
+        )

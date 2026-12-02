@@ -1133,7 +1133,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/grammar-tools",
           "code/packages/python/intel4004-simulator",
           "code/packages/python/intel8008-gatelevel",
-          "code/packages/python/intel8008-simulator",
           "code/packages/python/jit-compiler",
           "code/packages/python/jvm-simulator",
           "code/packages/python/lexer",

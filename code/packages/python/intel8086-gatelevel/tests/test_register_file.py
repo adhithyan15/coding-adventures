@@ -1,7 +1,5 @@
 """Tests for register_file.py — Intel 8086 register file."""
 
-import pytest
-
 from intel8086_gatelevel.register_file import RegisterFile8086
 
 

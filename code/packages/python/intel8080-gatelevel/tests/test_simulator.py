@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from intel8080_simulator import Intel8080State
 
 from intel8080_gatelevel import Intel8080GateLevelSimulator
@@ -29,7 +29,7 @@ class TestSIMProtocol:
     def test_step_after_halt_raises(self) -> None:
         sim = Intel8080GateLevelSimulator()
         sim.execute(bytes([0x76]))
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             sim.step()
 
     def test_get_state_returns_intel8080state(self) -> None:
@@ -60,14 +60,14 @@ class TestSIMProtocol:
 
     def test_port_validation_input(self) -> None:
         sim = Intel8080GateLevelSimulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(256, 0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(0, 256)
 
     def test_port_validation_output(self) -> None:
         sim = Intel8080GateLevelSimulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.get_output_port(256)
 
     def test_input_ports_preserved_across_execute(self) -> None:
@@ -210,7 +210,7 @@ class TestConditionalBranches:
     def test_invalid_condition_raises(self) -> None:
         from intel8080_gatelevel.control import FlagRegister
         flags = FlagRegister()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             flags.condition_met(8)
 
 

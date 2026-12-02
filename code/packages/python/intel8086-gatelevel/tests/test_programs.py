@@ -1,7 +1,5 @@
 """Tests for complete programs — arithmetic loops, subroutines, string ops."""
 
-import pytest
-
 from intel8086_gatelevel.simulator import Intel8086GateLevelSimulator
 
 

@@ -24,9 +24,31 @@ Test organization:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from intel8008_simulator import Intel8008Flags, Intel8008Simulator, Intel8008Trace
+
+
+@contextmanager
+def raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -718,12 +740,12 @@ class TestIO:
 
     def test_input_port_validation(self) -> None:
         sim = make_sim()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(8, 0)
 
     def test_output_port_validation(self) -> None:
         sim = make_sim()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.get_output_port(24)
 
 
@@ -750,7 +772,7 @@ class TestHlt:
     def test_step_raises_after_hlt(self) -> None:
         sim = make_sim()
         sim.run(bytes([0x76]))
-        with pytest.raises(RuntimeError, match="halted"):
+        with raises(RuntimeError, match="halted"):
             sim.step()
 
     def test_instructions_before_hlt_execute(self) -> None:
@@ -918,7 +940,7 @@ class TestSimulatorProtocol:
 
         sim = make_sim()
         state = sim.get_state()
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with raises(dataclasses.FrozenInstanceError):
             state.a = 99  # type: ignore[misc]
 
     def test_get_state_initial_values(self) -> None:
@@ -1198,5 +1220,39 @@ class TestPrograms:
     def test_program_too_large_raises(self) -> None:
         """load_program raises ValueError for programs that exceed memory."""
         sim = make_sim()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load_program(bytes(20000))  # larger than 16384
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all Intel 8008 simulator tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"test_intel8008/{obj.__name__}.{name}", _wrap(_call))
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(f"test_intel8008/{attr_name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,7 +1,5 @@
 """Tests for decoder.py — instruction decode."""
 
-import pytest
-
 from intel8086_gatelevel.decoder import decode_instruction
 
 
