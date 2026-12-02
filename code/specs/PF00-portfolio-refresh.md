@@ -726,8 +726,8 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 - Done when: the description, homepage and topics are set.
 
 **PF-007: LICENSE.**
-- Depends on: an owner decision.
-- What: add the file and fix the README.
+- Depends on: an owner decision. Decided 2026-12-01: all code is MIT; books and other released content keep CC BY-SA 4.0 or the licence they already carry.
+- What: add the file and fix the README. The root `LICENSE` (MIT) and `LICENSING.md` (which content is under which licence) record the decision.
 - Done when: GitHub detects the license, and the package metadata is consistent or its exceptions are documented.
 
 **PF-008: Privacy lint.**
@@ -1110,7 +1110,7 @@ PF-001 → PF-002/003/008 → PF-010 → PF-012/013 → PF-015, with W2 and W3 s
 
 ## 8. Owner decisions needed
 
-1. **License** for the repo: MIT, Apache-2.0, or all-rights-reserved with per-package licenses.
+1. ~~**License** for the repo.~~ Decided 2026-12-01: MIT for all code; CC BY-SA 4.0 (or the existing licence) for books and other content. See `LICENSING.md`.
 2. **OK** to run `gh repo edit`, to create the public `adhithyan15/adhithyan15` profile repo, and to pin repos.
 3. **Front-door strategy.** Recommended: redesign `/` with Learn kept as the third door. Alternative: a new `/portfolio/` route, leaving `/` learning-first.
 4. **Where external profiles should point:** the front door or `/factory/`.

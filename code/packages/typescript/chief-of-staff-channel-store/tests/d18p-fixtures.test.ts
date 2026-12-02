@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { messageSerialize } from "@coding-adventures/chief-of-staff-channel-crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   CHANNEL_ACK_CONTENT_TYPE,
   CHANNEL_DEFINITION_CONTENT_TYPE,
@@ -60,8 +60,16 @@ interface Fixture {
   stable_error_codes: string[];
 }
 
+const primaryFixtureUrl = new URL(
+  "../../../../fixtures/chief-of-staff-channel/v1/manifest.json",
+  import.meta.url,
+);
+const compiledFixtureUrl = new URL(
+  "../../../../../fixtures/chief-of-staff-channel/v1/manifest.json",
+  import.meta.url,
+);
 const fixture = JSON.parse(readFileSync(
-  new URL("../../../../fixtures/chief-of-staff-channel/v1/manifest.json", import.meta.url),
+  existsSync(primaryFixtureUrl) ? primaryFixtureUrl : compiledFixtureUrl,
   "utf8",
 )) as Fixture;
 const activeBytes = fromBase64(fixture.definition_cases[0]!.d18c_b64);
@@ -98,7 +106,7 @@ const EXPECTED_OPERATION_ERRORS = {
 describe("D18P shared codec fixture", () => {
   it("locks provenance, constants, and the closed error roster", () => {
     expect(fixture.fixture_format).toBe("D18P-durable-channel-fixtures-v1");
-    expect(fixture.generator_blob_sha1).toMatch(/^[0-9a-f]{40}$/);
+    expect(/^[0-9a-f]{40}$/.test(fixture.generator_blob_sha1)).toBe(true);
     expect(fixture.constants).toEqual({
       storage_namespace: CHANNEL_STORAGE_NAMESPACE,
       content_types: {
@@ -124,8 +132,8 @@ describe("D18P shared codec fixture", () => {
     for (const testCase of fixture.definition_cases) {
       const bytes = fromBase64(testCase.d18c_b64);
       const definition = channelDefinitionDeserialize(bytes);
-      expect(definition.lifecycle, testCase.name).toBe(testCase.lifecycle);
-      expect(channelDefinitionSerialize(definition), testCase.name).toEqual(bytes);
+      expect(definition.lifecycle).toBe(testCase.lifecycle);
+      expect(channelDefinitionSerialize(definition)).toEqual(bytes);
     }
     expect(activeDefinition.receivers.map((receiver) => toBase64(receiver.agentId)))
       .toEqual(fixture.definition_cases[0]!.canonical_receiver_ids_b64);
@@ -139,9 +147,9 @@ describe("D18P shared codec fixture", () => {
     for (const testCase of fixture.state_cases) {
       const bytes = fromBase64(testCase.d18s_b64);
       const state = channelStateDeserialize(bytes, channelId);
-      expect(state.nextSequence, testCase.name).toBe(BigInt(testCase.next_sequence));
-      expect(state.pendingHeader !== undefined, testCase.name).toBe(testCase.pending);
-      expect(channelStateSerialize(state), testCase.name).toEqual(bytes);
+      expect(state.nextSequence).toBe(BigInt(testCase.next_sequence));
+      expect(state.pendingHeader !== undefined).toBe(testCase.pending);
+      expect(channelStateSerialize(state)).toEqual(bytes);
       if (testCase.d18h_b64 !== undefined) {
         expect(state.pendingHeader).toBeDefined();
         expect(channelStateSerialize(state).slice(18)).toEqual(fromBase64(testCase.d18h_b64));
@@ -166,7 +174,7 @@ describe("D18P shared codec fixture", () => {
       "ack-binary-receiver": receiverAckRecordKey(channelId, binaryReceiverId),
     };
     for (const testCase of fixture.storage_key_cases) {
-      expect(actual[testCase.name], testCase.name).toBe(testCase.expected_key);
+      expect(actual[testCase.name]).toBe(testCase.expected_key);
     }
   });
 
@@ -431,8 +439,8 @@ function operation(name: string): Record<string, unknown> {
 function expectCode(operation: () => unknown, code: string, name?: string): void {
   try { operation(); }
   catch (error) {
-    expect(error, name).toBeInstanceOf(ChannelProfileError);
-    expect((error as ChannelProfileError).code, name).toBe(code);
+    expect(error instanceof ChannelProfileError).toBe(true);
+    expect((error as ChannelProfileError).code).toBe(code);
     return;
   }
   throw new Error(`${name ?? code}: expected ${code}`);
@@ -441,7 +449,7 @@ function expectCode(operation: () => unknown, code: string, name?: string): void
 async function expectCodeAsync(operation: () => Promise<unknown>, code: string): Promise<void> {
   try { await operation(); }
   catch (error) {
-    expect(error).toBeInstanceOf(ChannelProfileError);
+    expect(error instanceof ChannelProfileError).toBe(true);
     expect((error as ChannelProfileError).code).toBe(code);
     return;
   }

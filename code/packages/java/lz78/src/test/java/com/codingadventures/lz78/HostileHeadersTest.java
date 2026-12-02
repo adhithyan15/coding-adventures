@@ -1,15 +1,15 @@
 package com.codingadventures.lz78;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Suite;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.Test;
 
 /**
  * Security regression tests: hostile headers must not drive work or memory.
@@ -20,9 +20,33 @@ import org.junit.jupiter.api.Test;
  * minutes; these tests run each case under a preemptive timeout.  They also
  * round-trip every input of length &lt;= 2 and a seeded random sample.
  */
-class HostileHeadersTest {
+final class HostileHeadersTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(20);
+
+    static void register(Suite suite) {
+        Lz78Test.addCheck(suite, "hostileHeaders/maxHeaderIsRejected", HostileHeadersTest::maxHeaderIsRejected);
+        Lz78Test.addCheck(
+                suite,
+                "hostileHeaders/maxLengthWithTooFewTokensIsRejected",
+                HostileHeadersTest::maxLengthWithTooFewTokensIsRejected);
+        Lz78Test.addCheck(
+                suite,
+                "hostileHeaders/countLargerThanDataIsRejected",
+                HostileHeadersTest::countLargerThanDataIsRejected);
+        Lz78Test.addCheck(
+                suite,
+                "hostileHeaders/danglingDictionaryIndexIsRejected",
+                HostileHeadersTest::danglingDictionaryIndexIsRejected);
+        Lz78Test.addCheck(
+                suite,
+                "hostileHeaders/roundTripEveryInputUpToLength2",
+                HostileHeadersTest::roundTripEveryInputUpToLength2);
+        Lz78Test.addCheck(
+                suite,
+                "hostileHeaders/roundTripSeededRandomInputs",
+                HostileHeadersTest::roundTripSeededRandomInputs);
+    }
 
     private static byte[] bytes(int... v) {
         byte[] b = new byte[v.length];
@@ -42,52 +66,71 @@ class HostileHeadersTest {
         return bytes((int) (v >>> 24) & 255, (int) (v >>> 16) & 255, (int) (v >>> 8) & 255, (int) v & 255);
     }
 
-    private static byte[] str(String s) {
-        return s.getBytes(StandardCharsets.ISO_8859_1);
-    }
-
     /** Run {@code body} with a timeout; malformed input may throw IllegalArgumentException. */
     private static byte[] quick(Supplier<byte[]> body) {
-        return assertTimeoutPreemptively(LIMIT, () -> {
-            try {
-                return body.get();
-            } catch (IllegalArgumentException e) {
-                return null; // rejected cleanly
+        AtomicReference<byte[]> result = new AtomicReference<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        Thread worker =
+                new Thread(
+                        () -> {
+                            try {
+                                result.set(body.get());
+                            } catch (IllegalArgumentException e) {
+                                result.set(null); // rejected cleanly
+                            } catch (Throwable t) {
+                                error.set(t);
+                            }
+                        });
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            worker.join(LIMIT.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BootstrapAssertionError("interrupted waiting for bounded execution");
+        }
+        if (worker.isAlive()) {
+            worker.interrupt();
+            throw new BootstrapAssertionError("execution exceeded timeout of " + LIMIT);
+        }
+        if (error.get() != null) {
+            if (error.get() instanceof BootstrapAssertionError bae) {
+                throw bae;
             }
-        });
+            if (error.get() instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new RuntimeException(error.get());
+        }
+        return result.get();
     }
 
     private static byte[] hdr(long len, long count) {
         return cat(u32(len), u32(count));
     }
 
-    @Test
-    void maxHeaderIsRejected() {
+    static void maxHeaderIsRejected() {
         byte[] d = new byte[8];
-        java.util.Arrays.fill(d, (byte) 0xFF);
-        org.junit.jupiter.api.Assertions.assertNull(quick(() -> Lz78.decompress(d)));
+        Arrays.fill(d, (byte) 0xFF);
+        expect(quick(() -> Lz78.decompress(d))).toBeNull();
     }
 
-    @Test
-    void maxLengthWithTooFewTokensIsRejected() {
-        org.junit.jupiter.api.Assertions.assertNull(
-            quick(() -> Lz78.decompress(cat(hdr(0x7FFFFFFFL, 1), bytes(0, 0, 104, 0)))));
+    static void maxLengthWithTooFewTokensIsRejected() {
+        expect(quick(() -> Lz78.decompress(cat(hdr(0x7FFFFFFFL, 1), bytes(0, 0, 104, 0)))))
+                .toBeNull();
     }
 
-    @Test
-    void countLargerThanDataIsRejected() {
-        org.junit.jupiter.api.Assertions.assertNull(
-            quick(() -> Lz78.decompress(cat(hdr(2, 0x7FFFFFFFL), bytes(0, 0, 104, 0, 0, 0, 105, 0)))));
+    static void countLargerThanDataIsRejected() {
+        expect(quick(() -> Lz78.decompress(cat(hdr(2, 0x7FFFFFFFL), bytes(0, 0, 104, 0, 0, 0, 105, 0)))))
+                .toBeNull();
     }
 
-    @Test
-    void danglingDictionaryIndexIsRejected() {
-        org.junit.jupiter.api.Assertions.assertNull(
-            quick(() -> Lz78.decompress(cat(hdr(10, 2), bytes(0, 0, 97, 0, 0x27, 0x0F, 98, 0)))));
+    static void danglingDictionaryIndexIsRejected() {
+        expect(quick(() -> Lz78.decompress(cat(hdr(10, 2), bytes(0, 0, 97, 0, 0x27, 0x0F, 98, 0)))))
+                .toBeNull();
     }
 
-    @Test
-    void roundTripEveryInputUpToLength2() {
+    static void roundTripEveryInputUpToLength2() {
         byte[][] inputs = new byte[1 + 256 + 65536][];
         int k = 0;
         inputs[k++] = new byte[0];
@@ -96,18 +139,17 @@ class HostileHeadersTest {
             for (int b = 0; b < 256; b++) inputs[k++] = bytes(a, b);
         }
         for (byte[] d : inputs) {
-            assertArrayEquals(d, Lz78.decompress(Lz78.compress(d)));
+            expect(Lz78.decompress(Lz78.compress(d))).toEqual(d);
         }
     }
 
-    @Test
-    void roundTripSeededRandomInputs() {
+    static void roundTripSeededRandomInputs() {
         Random rng = new Random(0x5EED);
         int[] alphabets = {2, 4, 16, 256};
         for (int i = 0; i < 300; i++) {
             byte[] d = new byte[3 + rng.nextInt(597)];
             for (int j = 0; j < d.length; j++) d[j] = (byte) rng.nextInt(alphabets[i % 4]);
-            assertArrayEquals(d, Lz78.decompress(Lz78.compress(d)));
+            expect(Lz78.decompress(Lz78.compress(d))).toEqual(d);
         }
     }
 }

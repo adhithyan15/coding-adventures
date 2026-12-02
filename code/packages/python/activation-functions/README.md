@@ -21,7 +21,5 @@ smooth_positive = softplus(2.0)
 ## Validation
 
 ```bash
-uv venv .venv --no-project --clear --python 3.12
-uv pip install --python .venv -e ".[dev]"
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_activations.py
 ```

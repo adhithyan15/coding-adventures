@@ -1,57 +1,96 @@
+using System.Text;
 using CodingAdventures.SegmentTree;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.SegmentTree.Tests;
 
-public sealed class SegmentTreeTests
+public static class SegmentTreeTests
 {
-    [Fact]
-    public void EmptyTreeHasMetadataAndRejectsOperations()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "empty-tree-metadata-and-rejects-operations", EmptyTreeHasMetadataAndRejectsOperations);
+        Register(suite, "single-element-trees-query-and-update", SingleElementTreesQueryAndUpdate);
+        Register(suite, "sum-tree-matches-spec-example-and-updates", SumTreeMatchesSpecExampleAndUpdates);
+        Register(suite, "sum-tree-all-ranges-match-brute-force", SumTreeAllRangesMatchBruteForce);
+        Register(suite, "min-tree-all-ranges-and-updates-match-brute-force", MinTreeAllRangesAndUpdatesMatchBruteForce);
+        Register(suite, "max-tree-all-ranges-and-updates-match-brute-force", MaxTreeAllRangesAndUpdatesMatchBruteForce);
+        Register(suite, "gcd-tree-all-ranges-match-brute-force", GcdTreeAllRangesMatchBruteForce);
+        Register(suite, "non-power-of-two-and-multiple-updates-stay-consistent", NonPowerOfTwoAndMultipleUpdatesStayConsistent);
+        Register(suite, "invalid-ranges-and-indices-throw", InvalidRangesAndIndicesThrow);
+        Register(suite, "custom-combine-supports-product-and-bitwise-or", CustomCombineSupportsProductAndBitwiseOr);
+        Register(suite, "random-stress-matches-reference-array", RandomStressMatchesReferenceArray);
+        Register(suite, "constructors-validate-null-arguments-and-tostring", ConstructorsValidateNullArgumentsAndToStringReportsMetadata);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void EmptyTreeHasMetadataAndRejectsOperations()
     {
         var tree = SegmentTree<int>.SumTree(Array.Empty<int>());
 
-        Assert.Equal(0, tree.Size);
-        Assert.Equal(0, tree.Count);
-        Assert.True(tree.IsEmpty);
-        Assert.Empty(tree.ToList());
-        Assert.Throws<ArgumentOutOfRangeException>(() => tree.Query(0, 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => tree.Update(0, 1));
+        Expect(tree.Size).ToBe(0);
+        Expect(tree.Count).ToBe(0);
+        Expect(tree.IsEmpty).ToBeTrue();
+        Expect(tree.ToList()).ToHaveLength(0);
+        Expect(() => tree.Query(0, 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => tree.Update(0, 1)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void SingleElementTreesQueryAndUpdate()
+    private static void SingleElementTreesQueryAndUpdate()
     {
         var sum = SegmentTree<int>.SumTree(new[] { 42 });
         var min = SegmentTree<int>.MinTree(new[] { -7 });
         var max = SegmentTree<int>.MaxTree(new[] { 99 });
 
-        Assert.Equal(42, sum.Query(0, 0));
-        Assert.Equal(-7, min.Query(0, 0));
-        Assert.Equal(99, max.Query(0, 0));
+        Expect(sum.Query(0, 0)).ToBe(42);
+        Expect(min.Query(0, 0)).ToBe(-7);
+        Expect(max.Query(0, 0)).ToBe(99);
         sum.Update(0, 55);
-        Assert.Equal(55, sum.Query(0, 0));
+        Expect(sum.Query(0, 0)).ToBe(55);
     }
 
-    [Fact]
-    public void SumTreeMatchesSpecExampleAndUpdates()
+    private static void SumTreeMatchesSpecExampleAndUpdates()
     {
         var values = new[] { 2, 1, 5, 3, 4 };
         var tree = SegmentTree<int>.SumTree(values);
 
-        Assert.Equal(15, tree.Query(0, 4));
-        Assert.Equal(9, tree.Query(1, 3));
-        Assert.Equal(3, tree.Query(0, 1));
-        Assert.Equal(7, tree.Query(3, 4));
-        Assert.Equal(5, tree.Query(2, 2));
+        Expect(tree.Query(0, 4)).ToBe(15);
+        Expect(tree.Query(1, 3)).ToBe(9);
+        Expect(tree.Query(0, 1)).ToBe(3);
+        Expect(tree.Query(3, 4)).ToBe(7);
+        Expect(tree.Query(2, 2)).ToBe(5);
 
         tree.Update(2, 7);
 
-        Assert.Equal(11, tree.Query(1, 3));
-        Assert.Equal(17, tree.Query(0, 4));
-        Assert.Equal(new[] { 2, 1, 7, 3, 4 }, tree.ToList());
+        Expect(tree.Query(1, 3)).ToBe(11);
+        Expect(tree.Query(0, 4)).ToBe(17);
+        Expect(tree.ToList()).ToEqual(new[] { 2, 1, 7, 3, 4 });
     }
 
-    [Fact]
-    public void SumTreeAllRangesMatchBruteForce()
+    private static void SumTreeAllRangesMatchBruteForce()
     {
         var values = new[] { -3, 1, -4, 1, 5, -9, 2, 6 };
         var tree = SegmentTree<int>.SumTree(values);
@@ -59,8 +98,7 @@ public sealed class SegmentTreeTests
         AssertAllRanges(values, tree, BruteSum);
     }
 
-    [Fact]
-    public void MinTreeAllRangesAndUpdatesMatchBruteForce()
+    private static void MinTreeAllRangesAndUpdatesMatchBruteForce()
     {
         var values = new[] { 5, 3, 7, 1, 9, 2 };
         var tree = SegmentTree<int>.MinTree(values);
@@ -68,12 +106,11 @@ public sealed class SegmentTreeTests
         AssertAllRanges(values, tree, BruteMin);
         values[3] = 10;
         tree.Update(3, 10);
-        Assert.Equal(2, tree.Query(0, 5));
+        Expect(tree.Query(0, 5)).ToBe(2);
         AssertAllRanges(values, tree, BruteMin);
     }
 
-    [Fact]
-    public void MaxTreeAllRangesAndUpdatesMatchBruteForce()
+    private static void MaxTreeAllRangesAndUpdatesMatchBruteForce()
     {
         var values = new[] { 3, -1, 4, 1, 5, 9, 2, 6 };
         var tree = SegmentTree<int>.MaxTree(values);
@@ -81,69 +118,64 @@ public sealed class SegmentTreeTests
         AssertAllRanges(values, tree, BruteMax);
         values[2] = 100;
         tree.Update(2, 100);
-        Assert.Equal(100, tree.Query(0, 7));
-        Assert.Equal(100, tree.Query(1, 3));
+        Expect(tree.Query(0, 7)).ToBe(100);
+        Expect(tree.Query(1, 3)).ToBe(100);
         AssertAllRanges(values, tree, BruteMax);
     }
 
-    [Fact]
-    public void GcdTreeAllRangesMatchBruteForce()
+    private static void GcdTreeAllRangesMatchBruteForce()
     {
         var values = new[] { 12, 8, 6, 4, 9 };
         var tree = SegmentTree<int>.GcdTree(values);
 
-        Assert.Equal(2, tree.Query(0, 2));
-        Assert.Equal(1, tree.Query(1, 4));
-        Assert.Equal(4, tree.Query(0, 1));
+        Expect(tree.Query(0, 2)).ToBe(2);
+        Expect(tree.Query(1, 4)).ToBe(1);
+        Expect(tree.Query(0, 1)).ToBe(4);
         AssertAllRanges(values, tree, BruteGcd);
     }
 
-    [Fact]
-    public void NonPowerOfTwoAndMultipleUpdatesStayConsistent()
+    private static void NonPowerOfTwoAndMultipleUpdatesStayConsistent()
     {
         var values = new[] { 1, 2, 3, 4, 5, 6, 7 };
         var tree = SegmentTree<int>.SumTree(values);
 
-        Assert.Equal(28, tree.Query(0, 6));
-        Assert.Equal(9, tree.Query(1, 3));
+        Expect(tree.Query(0, 6)).ToBe(28);
+        Expect(tree.Query(1, 3)).ToBe(9);
         values[0] = 10;
         values[6] = 20;
         values[2] = 0;
         tree.Update(0, 10);
         tree.Update(6, 20);
         tree.Update(2, 0);
-        Assert.Equal(values, tree.ToList());
+        Expect(tree.ToList()).ToEqual(values);
         AssertAllRanges(values, tree, BruteSum);
     }
 
-    [Fact]
-    public void InvalidRangesAndIndicesThrow()
+    private static void InvalidRangesAndIndicesThrow()
     {
         var tree = SegmentTree<int>.SumTree(new[] { 1, 2, 3 });
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => tree.Query(2, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => tree.Query(-1, 2));
-        Assert.Throws<ArgumentOutOfRangeException>(() => tree.Query(0, 3));
-        Assert.Throws<ArgumentOutOfRangeException>(() => tree.Update(-1, 5));
-        Assert.Throws<ArgumentOutOfRangeException>(() => tree.Update(3, 5));
+        Expect(() => tree.Query(2, 1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => tree.Query(-1, 2)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => tree.Query(0, 3)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => tree.Update(-1, 5)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => tree.Update(3, 5)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void CustomCombineSupportsProductAndBitwiseOr()
+    private static void CustomCombineSupportsProductAndBitwiseOr()
     {
         var product = new SegmentTree<int>(new[] { 2, 3, 4, 5 }, static (a, b) => a * b, 1);
-        Assert.Equal(120, product.Query(0, 3));
-        Assert.Equal(24, product.Query(0, 2));
-        Assert.Equal(20, product.Query(2, 3));
+        Expect(product.Query(0, 3)).ToBe(120);
+        Expect(product.Query(0, 2)).ToBe(24);
+        Expect(product.Query(2, 3)).ToBe(20);
 
         var bitwiseOr = new SegmentTree<int>(new[] { 0b0001, 0b0010, 0b0100, 0b1000 }, static (a, b) => a | b, 0);
-        Assert.Equal(0b1111, bitwiseOr.Query(0, 3));
-        Assert.Equal(0b0011, bitwiseOr.Query(0, 1));
-        Assert.Equal(0b0110, bitwiseOr.Query(1, 2));
+        Expect(bitwiseOr.Query(0, 3)).ToBe(0b1111);
+        Expect(bitwiseOr.Query(0, 1)).ToBe(0b0011);
+        Expect(bitwiseOr.Query(1, 2)).ToBe(0b0110);
     }
 
-    [Fact]
-    public void RandomStressMatchesReferenceArray()
+    private static void RandomStressMatchesReferenceArray()
     {
         var random = new Random(12345);
         var values = Enumerable.Range(0, 200).Select(_ => random.Next(1000) - 500).ToArray();
@@ -155,9 +187,9 @@ public sealed class SegmentTreeTests
         {
             var left = random.Next(values.Length);
             var right = left + random.Next(values.Length - left);
-            Assert.Equal(BruteSum(values, left, right), sum.Query(left, right));
-            Assert.Equal(BruteMin(values, left, right), min.Query(left, right));
-            Assert.Equal(BruteMax(values, left, right), max.Query(left, right));
+            Expect(sum.Query(left, right)).ToBe(BruteSum(values, left, right));
+            Expect(min.Query(left, right)).ToBe(BruteMin(values, left, right));
+            Expect(max.Query(left, right)).ToBe(BruteMax(values, left, right));
         }
 
         for (var i = 0; i < 200; i++)
@@ -171,18 +203,17 @@ public sealed class SegmentTreeTests
 
             var left = random.Next(values.Length);
             var right = left + random.Next(values.Length - left);
-            Assert.Equal(BruteSum(values, left, right), sum.Query(left, right));
-            Assert.Equal(BruteMin(values, left, right), min.Query(left, right));
-            Assert.Equal(BruteMax(values, left, right), max.Query(left, right));
+            Expect(sum.Query(left, right)).ToBe(BruteSum(values, left, right));
+            Expect(min.Query(left, right)).ToBe(BruteMin(values, left, right));
+            Expect(max.Query(left, right)).ToBe(BruteMax(values, left, right));
         }
     }
 
-    [Fact]
-    public void ConstructorsValidateNullArgumentsAndToStringReportsMetadata()
+    private static void ConstructorsValidateNullArgumentsAndToStringReportsMetadata()
     {
-        Assert.Throws<ArgumentNullException>(() => new SegmentTree<int>(null!, static (a, b) => a + b, 0));
-        Assert.Throws<ArgumentNullException>(() => new SegmentTree<int>(new[] { 1 }, null!, 0));
-        Assert.Equal("SegmentTree{n=3, identity=0}", SegmentTree<int>.SumTree(new[] { 1, 2, 3 }).ToString());
+        Expect(() => new SegmentTree<int>(null!, static (a, b) => a + b, 0)).ToThrow<ArgumentNullException>();
+        Expect(() => new SegmentTree<int>(new[] { 1 }, null!, 0)).ToThrow<ArgumentNullException>();
+        Expect(SegmentTree<int>.SumTree(new[] { 1, 2, 3 }).ToString()).ToBe("SegmentTree{n=3, identity=0}");
     }
 
     private static void AssertAllRanges(int[] values, SegmentTree<int> tree, Func<int[], int, int, int> reference)
@@ -191,7 +222,7 @@ public sealed class SegmentTreeTests
         {
             for (var right = left; right < values.Length; right++)
             {
-                Assert.Equal(reference(values, left, right), tree.Query(left, right));
+                Expect(tree.Query(left, right)).ToBe(reference(values, left, right));
             }
         }
     }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port tests off xUnit onto `CodingAdventures.TestBootstrap.L0` (TAP v14).
+
 ## 0.1.0 - 2026-08-26
 
 - Add the native C# CBR01 value model, bounded checked encoder, and strict

@@ -1,29 +1,68 @@
 package com.codingadventures.canonicalcbor
 
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.HexFormat
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = PortableConformanceTest()
+
+    add(suite, "exact_portable_bytes_match_shared_oracle", t::exactPortableBytesMatchSharedOracle)
+    add(suite, "unsigned_maximum_uses_all_eight_argument_bytes", t::unsignedMaximumUsesAllEightArgumentBytes)
+    add(suite, "errors_never_reflect_payload_bytes", t::errorsNeverReflectPayloadBytes)
+    add(suite, "public_values_defend_bytes_and_checked_append_publishes_atomically", t::publicValuesDefendBytesAndCheckedAppendPublishesAtomically)
+    add(suite, "text_rejects_unpaired_surrogates_without_replacement_encoding", t::textRejectsUnpairedSurrogatesWithoutReplacementEncoding)
+    add(suite, "oversized_utf8_is_rejected_before_publishing", t::oversizedUtf8IsRejectedBeforePublishing)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
+
+private inline fun <reified E : Throwable> expectThrows(context: String = "", action: () -> Unit): E {
+    try {
+        action()
+    } catch (caught: Throwable) {
+        if (caught is E) {
+            return caught
+        }
+        val prefix = if (context.isEmpty()) "" else "$context: "
+        throw BootstrapAssertionError("${prefix}expected ${E::class.java.name}, got ${caught::class.java.name}")
+    }
+    val prefix = if (context.isEmpty()) "" else "$context: "
+    throw BootstrapAssertionError("${prefix}expected ${E::class.java.name}, but action returned normally")
+}
 
 /** Executes every language-neutral CBR01 vector against the Kotlin lane. */
 class PortableConformanceTest {
-    @Test
-    fun `exact portable bytes match shared oracle`() {
+    fun exactPortableBytesMatchSharedOracle() {
         val root = json.readTree(Files.readString(findFixture()))
-        assertEquals(1, root.path("schema_version").asInt())
-        assertEquals("rfc8949-section-4.2.3-length-first", root.path("profile").asText())
-        assertEquals(CanonicalCbor.MAX_NESTING_DEPTH,
-            root.path("limits").path("max_nesting_depth").asInt())
-        assertEquals(CanonicalCbor.MAX_ENCODED_BYTES,
-            root.path("limits").path("max_encoded_bytes").asInt())
-        assertEquals(55, root.path("cases").size())
+        expect(root.path("schema_version").asInt()).toBe(1)
+        expect(root.path("profile").asText()).toBe("rfc8949-section-4.2.3-length-first")
+        expect(root.path("limits").path("max_nesting_depth").asInt()).toBe(CanonicalCbor.MAX_NESTING_DEPTH)
+        expect(root.path("limits").path("max_encoded_bytes").asInt()).toBe(CanonicalCbor.MAX_ENCODED_BYTES)
+        expect(root.path("cases").size()).toBe(55)
 
         for (testCase in root.path("cases")) {
             val id = testCase.path("id").asText()
@@ -31,84 +70,77 @@ class PortableConformanceTest {
             val input = testCase.path("input").asText()
             val expected = testCase.path("expected").asText()
             when (operation) {
-                "round-trip" -> assertContentEquals(
-                    fromHex(expected), CanonicalCbor.encodeChecked(CanonicalCbor.decode(fromHex(input))), id)
+                "round-trip" -> expect(CanonicalCbor.encodeChecked(CanonicalCbor.decode(fromHex(input)))).toEqual(fromHex(expected))
                 "decode-error" -> {
                     val wire = if (input.startsWith("nested-array-wire:"))
                         nestedArrayWire(input.substringAfterLast(':').toInt()) else fromHex(input)
                     assertError(expected, id) { CanonicalCbor.decode(wire) }
                 }
-                "encode-map" -> assertContentEquals(
-                    fromHex(expected), CanonicalCbor.encodeChecked(mapValue(input)), id)
-                "generated-round-trip" -> assertContentEquals(
-                    generatedWire(expected), CanonicalCbor.encodeChecked(generatedValue(input)), id)
+                "encode-map" -> expect(CanonicalCbor.encodeChecked(mapValue(input))).toEqual(fromHex(expected))
+                "generated-round-trip" -> expect(CanonicalCbor.encodeChecked(generatedValue(input))).toEqual(generatedWire(expected))
                 "encode-error" -> {
                     val value = if (input == "duplicate-map-key")
                         mapValue("6161=00;6161=01") else generatedValue(input)
                     assertError(expected, id) { CanonicalCbor.encodeChecked(value) }
                     val destination = ByteArrayOutputStream().apply { write(0xaa) }
                     assertError(expected, id) { CanonicalCbor.encodeIntoChecked(value, destination) }
-                    assertContentEquals(byteArrayOf(0xaa.toByte()), destination.toByteArray(), id)
+                    expect(destination.toByteArray()).toEqual(byteArrayOf(0xaa.toByte()))
                 }
                 else -> error("$id: unknown operation")
             }
         }
     }
 
-    @Test
-    fun `unsigned maximum uses all eight argument bytes`() {
+    fun unsignedMaximumUsesAllEightArgumentBytes() {
         val value = CborValue.Unsigned(ULong.MAX_VALUE)
-        assertContentEquals(fromHex("1bffffffffffffffff"), CanonicalCbor.encodeChecked(value))
-        assertEquals(value, CanonicalCbor.decode(fromHex("1bffffffffffffffff")))
+        expect(CanonicalCbor.encodeChecked(value)).toEqual(fromHex("1bffffffffffffffff"))
+        expect(CanonicalCbor.decode(fromHex("1bffffffffffffffff"))).toBe(value)
     }
 
-    @Test
-    fun `errors never reflect payload bytes`() {
-        val error = assertFailsWith<CborException> { CanonicalCbor.decode(fromHex("63e298")) }
-        assertEquals("length-too-large", error.id)
-        assertTrue(error.message!!.startsWith("canonical-cbor:"))
-        assertTrue(!error.message!!.contains("e298"))
+    fun errorsNeverReflectPayloadBytes() {
+        val error = expectThrows<CborException> { CanonicalCbor.decode(fromHex("63e298")) }
+        expect(error.id).toBe("length-too-large")
+        val msg = error.message ?: ""
+        expect(msg.startsWith("canonical-cbor:")).toBeTrue()
+        expect(msg.contains("e298")).toBeFalse()
     }
 
-    @Test
-    fun `public values defend bytes and checked append publishes atomically`() {
+    fun publicValuesDefendBytesAndCheckedAppendPublishesAtomically() {
         val source = byteArrayOf(1, 2, 3)
         val value = CborValue.Bytes(source)
         source[0] = 9
-        assertContentEquals(byteArrayOf(1, 2, 3), value.value)
-        assertEquals(CborValue.Bytes(byteArrayOf(1, 2, 3)), value)
-        assertEquals(CborValue.Bytes(byteArrayOf(1, 2, 3)).hashCode(), value.hashCode())
-        assertEquals("Bytes(length=3)", value.toString())
-        assertEquals(CborValue.Array(listOf(CborValue.Null)), CborValue.Array(CborValue.Null))
+        expect(value.value).toEqual(byteArrayOf(1, 2, 3))
+        expect(value).toBe(CborValue.Bytes(byteArrayOf(1, 2, 3)))
+        expect(value.hashCode()).toBe(CborValue.Bytes(byteArrayOf(1, 2, 3)).hashCode())
+        expect(value.toString()).toBe("Bytes(length=3)")
+        expect(CborValue.Array(CborValue.Null)).toBe(CborValue.Array(listOf(CborValue.Null)))
 
         val destination = ByteArrayOutputStream().apply { write(0xaa) }
         CanonicalCbor.encodeIntoChecked(CborValue.Unsigned(24u), destination)
-        assertContentEquals(fromHex("aa1818"), destination.toByteArray())
-        assertFailsWith<IllegalArgumentException> { CborException("unknown-id") }
+        expect(destination.toByteArray()).toEqual(fromHex("aa1818"))
+        expectThrown { CborException("unknown-id") }.toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    fun `text rejects unpaired surrogates without replacement encoding`() {
-        assertFailsWith<IllegalArgumentException> { CborValue.Text("\ud800") }
-        assertFailsWith<IllegalArgumentException> { CborValue.Text("\udc00") }
-        assertContentEquals(fromHex("64f09f9880"), CanonicalCbor.encodeChecked(CborValue.Text("\ud83d\ude00")))
+    fun textRejectsUnpairedSurrogatesWithoutReplacementEncoding() {
+        expectThrown { CborValue.Text("\ud800") }.toThrow<IllegalArgumentException>()
+        expectThrown { CborValue.Text("\udc00") }.toThrow<IllegalArgumentException>()
+        expect(CanonicalCbor.encodeChecked(CborValue.Text("\ud83d\ude00"))).toEqual(fromHex("64f09f9880"))
     }
 
-    @Test
-    fun `oversized UTF-8 is rejected before publishing`() {
+    fun oversizedUtf8IsRejectedBeforePublishing() {
         val value = CborValue.Text("\u0800".repeat(400_000))
         assertError("encode-too-large", "large-text") { CanonicalCbor.encodeChecked(value) }
         val destination = ByteArrayOutputStream().apply { write(0xaa) }
         assertError("encode-too-large", "large-text-append") {
             CanonicalCbor.encodeIntoChecked(value, destination)
         }
-        assertContentEquals(byteArrayOf(0xaa.toByte()), destination.toByteArray())
+        expect(destination.toByteArray()).toEqual(byteArrayOf(0xaa.toByte()))
     }
 
     private fun assertError(id: String, caseId: String, action: () -> Unit) {
-        val error = assertFailsWith<CborException>(caseId) { action() }
-        assertEquals(id, error.id, caseId)
-        assertTrue(error.message!!.startsWith("canonical-cbor:"), caseId)
+        val error = expectThrows<CborException>(caseId) { action() }
+        expect(error.id).toBe(id)
+        expect((error.message ?: "").startsWith("canonical-cbor:")).toBeTrue()
     }
 
     private fun mapValue(specification: String): CborValue.Map = CborValue.Map(
