@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ARG_HEAD,
   ABS_HEAD,
@@ -18,7 +18,7 @@ import {
   realPart,
   rectForm,
   splitComplex,
-} from "../src/index";
+} from "../src/index.js";
 import { ADD, MUL, NEG, POW, SUB, app, equals, int, numberNode, sym, type IRNode } from "@coding-adventures/symbolic-ir";
 
 function z34(): IRNode {

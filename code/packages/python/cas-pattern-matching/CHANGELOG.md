@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.2.0 — 2026-05-04
 
 **Phase 22 — MACSYMA matchdeclare / defrule / apply1 / apply2 / tellsimp system.**

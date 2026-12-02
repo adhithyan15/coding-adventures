@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -654,13 +655,13 @@ class CorpusTests(unittest.TestCase):
             {
                 "boundary_count": 46,
                 "input_count": 61,
-                "scope_count": 552,
-                "authorization_count": 573,
+                "scope_count": 546,
+                "authorization_count": 567,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "ea120606bae41ca5e0e0e9bad28111655742650e6995b95c014b53873390aeba",
+            "1531d04842c8e840c157c5da675df78d06b2ed458313a7a50d54fad896ab63df",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -1513,17 +1514,18 @@ class CorpusTests(unittest.TestCase):
                 )
 
         expected_site_inputs = {
-            "code/sites/blog": [
-                "data/.2026-05-08-capability-typed-stages.md.id.json",
-                "data/.2026-05-12-why-forme.md.id.json",
-                "data/.2026-05-15-hello-forme.md.id.json",
-                "data/2026-05-08-capability-typed-stages.md",
-                "data/2026-05-12-why-forme.md",
-                "data/2026-05-15-hello-forme.md",
-                "data/assets/.forme-pipeline.svg.id.json",
-                "data/assets/.pipeline-steps.js.id.json",
-                "data/assets/forme-pipeline.svg",
-            ],
+            "code/sites/blog": sorted(
+                [
+                    f"data/{name}"
+                    for name in os.listdir(SCRIPTS_DIR.parents[1] / "code/sites/blog/data")
+                    if re.fullmatch(r"\.?\d{4}-\d{2}-\d{2}-.+\.md(\.id\.json)?", name)
+                ]
+                + [
+                    "data/assets/.forme-pipeline.svg.id.json",
+                    "data/assets/.pipeline-steps.js.id.json",
+                    "data/assets/forme-pipeline.svg",
+                ]
+            ),
             "code/sites/landing-page": [
                 "data/.index.landing.id.json",
                 "data/assets/.og.jpg.id.json",

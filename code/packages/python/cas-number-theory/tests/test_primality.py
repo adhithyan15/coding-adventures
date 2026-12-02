@@ -1,6 +1,9 @@
 """Tests for cas_number_theory.primality."""
 from __future__ import annotations
-import pytest
+
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from cas_number_theory.primality import is_prime, next_prime, prev_prime
 
 
@@ -57,3 +60,14 @@ def test_prev_prime_2_returns_none() -> None:
 
 def test_prev_prime_below_2_returns_none() -> None:
     assert prev_prime(1) is None
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all primality tests into ``suite``."""
+    register_module_tests(suite, "primality", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -13,7 +13,7 @@
  * - Edge cases: empty graphs, isolated nodes, self-loops
  */
 
-import { describe, test, expect } from "vitest";
+import { describe, test, expect } from "@coding-adventures/test-bootstrap";
 import {
   Graph,
   LabeledDirectedGraph,
@@ -55,7 +55,7 @@ describe("toDot with Graph", () => {
     const dot = toDot(g);
     expect(dot).toContain("digraph G {");
     expect(dot).toContain("rankdir=LR;");
-    expect(dot).toMatch(/\}$/);
+    expect(/\}$/.test(dot)).toBe(true);
   });
 
   test("single node", () => {

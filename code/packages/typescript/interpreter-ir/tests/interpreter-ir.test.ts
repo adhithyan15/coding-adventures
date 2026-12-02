@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { FunctionTypeStatus, IirFunction, IirInstr, IirModule, SlotKind, SlotState, Types } from "../src/index.js";
 
 describe("interpreter-ir", () => {

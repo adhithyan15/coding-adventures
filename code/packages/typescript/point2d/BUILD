@@ -1,3 +1,7 @@
-cd ../trig && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../trig --silent
+npm run build --prefix ../trig
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test

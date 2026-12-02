@@ -1,194 +1,268 @@
 using System.Buffers.Binary;
 using System.Text;
 using CodingAdventures.Lzw;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Lzw.Tests;
 
-public sealed class ConstantTests
+public static class ConstantTests
 {
-    [Fact]
-    public void ConstantsMatchCmp03()
+    public static void Register(Suite suite)
     {
-        Assert.Equal(256, Lzw.CLEAR_CODE);
-        Assert.Equal(257, Lzw.STOP_CODE);
-        Assert.Equal(258, Lzw.INITIAL_NEXT_CODE);
-        Assert.Equal(9, Lzw.INITIAL_CODE_SIZE);
-        Assert.Equal(16, Lzw.MAX_CODE_SIZE);
-    }
-}
-
-public sealed class BitIoTests
-{
-    [Fact]
-    public void SingleNineBitCodeRoundTrips()
-    {
-        var writer = new BitWriter();
-        writer.Write(256, 9);
-        writer.Flush();
-
-        var reader = new BitReader(writer.ToArray());
-        Assert.Equal(256, reader.Read(9));
-    }
-
-    [Fact]
-    public void MultipleNineBitCodesRoundTrip()
-    {
-        var writer = new BitWriter();
-        foreach (var code in new[] { Lzw.CLEAR_CODE, 65, 66, 258, Lzw.STOP_CODE })
+        suite.Add("ConstantTests/ConstantsMatchCmp03", _ =>
         {
-            writer.Write(code, 9);
-        }
-
-        writer.Flush();
-        var reader = new BitReader(writer.ToArray());
-
-        Assert.Equal(Lzw.CLEAR_CODE, reader.Read(9));
-        Assert.Equal(65, reader.Read(9));
-        Assert.Equal(66, reader.Read(9));
-        Assert.Equal(258, reader.Read(9));
-        Assert.Equal(Lzw.STOP_CODE, reader.Read(9));
-    }
-
-    [Fact]
-    public void ExhaustedReaderThrows()
-    {
-        var reader = new BitReader([]);
-        Assert.Throws<InvalidOperationException>(() => reader.Read(9));
+            Expect(Lzw.CLEAR_CODE).ToBe(256);
+            Expect(Lzw.STOP_CODE).ToBe(257);
+            Expect(Lzw.INITIAL_NEXT_CODE).ToBe(258);
+            Expect(Lzw.INITIAL_CODE_SIZE).ToBe(9);
+            Expect(Lzw.MAX_CODE_SIZE).ToBe(16);
+            return Verdict.Pass;
+        });
     }
 }
 
-public sealed class EncodeDecodeCodeTests
+public static class BitIoTests
+{
+    public static void Register(Suite suite)
+    {
+        suite.Add("BitIoTests/SingleNineBitCodeRoundTrips", _ =>
+        {
+            var writer = new BitWriter();
+            writer.Write(256, 9);
+            writer.Flush();
+
+            var reader = new BitReader(writer.ToArray());
+            Expect(reader.Read(9)).ToBe(256);
+            return Verdict.Pass;
+        });
+
+        suite.Add("BitIoTests/MultipleNineBitCodesRoundTrip", _ =>
+        {
+            var writer = new BitWriter();
+            foreach (var code in new[] { Lzw.CLEAR_CODE, 65, 66, 258, Lzw.STOP_CODE })
+            {
+                writer.Write(code, 9);
+            }
+
+            writer.Flush();
+            var reader = new BitReader(writer.ToArray());
+
+            Expect(reader.Read(9)).ToBe(Lzw.CLEAR_CODE);
+            Expect(reader.Read(9)).ToBe(65);
+            Expect(reader.Read(9)).ToBe(66);
+            Expect(reader.Read(9)).ToBe(258);
+            Expect(reader.Read(9)).ToBe(Lzw.STOP_CODE);
+            return Verdict.Pass;
+        });
+
+        suite.Add("BitIoTests/ExhaustedReaderThrows", _ =>
+        {
+            var reader = new BitReader([]);
+            Expect(() => reader.Read(9)).ToThrow<InvalidOperationException>();
+            return Verdict.Pass;
+        });
+    }
+}
+
+public static class EncodeDecodeCodeTests
 {
     private static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value);
 
-    [Fact]
-    public void EmptyInputEncodesToClearAndStop()
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
     {
-        var (codes, originalLength) = Lzw.EncodeCodes([]);
-        Assert.Equal(0, originalLength);
-        Assert.Equal([Lzw.CLEAR_CODE, Lzw.STOP_CODE], codes);
-    }
-
-    [Fact]
-    public void AbEncodesToExpectedVector()
-    {
-        var (codes, _) = Lzw.EncodeCodes(Bytes("AB"));
-        Assert.Equal([Lzw.CLEAR_CODE, 65, 66, Lzw.STOP_CODE], codes);
-    }
-
-    [Fact]
-    public void AbababEncodesToExpectedVector()
-    {
-        var (codes, _) = Lzw.EncodeCodes(Bytes("ABABAB"));
-        Assert.Equal([Lzw.CLEAR_CODE, 65, 66, 258, 258, Lzw.STOP_CODE], codes);
-    }
-
-    [Fact]
-    public void AaaaaaaEncodesToTrickyTokenVector()
-    {
-        var (codes, _) = Lzw.EncodeCodes(Bytes("AAAAAAA"));
-        Assert.Equal([Lzw.CLEAR_CODE, 65, 258, 259, 65, Lzw.STOP_CODE], codes);
-    }
-
-    [Fact]
-    public void AbababDecodesFromExpectedVector()
-    {
-        var decoded = Lzw.DecodeCodes([Lzw.CLEAR_CODE, 65, 66, 258, 258, Lzw.STOP_CODE]);
-        Assert.Equal(Bytes("ABABAB"), decoded);
-    }
-
-    [Fact]
-    public void TrickyTokenVectorDecodes()
-    {
-        var decoded = Lzw.DecodeCodes([Lzw.CLEAR_CODE, 65, 258, 259, 65, Lzw.STOP_CODE]);
-        Assert.Equal(Bytes("AAAAAAA"), decoded);
-    }
-
-    [Fact]
-    public void ClearResetsDictionary()
-    {
-        var decoded = Lzw.DecodeCodes([Lzw.CLEAR_CODE, 65, Lzw.CLEAR_CODE, 66, Lzw.STOP_CODE]);
-        Assert.Equal(Bytes("AB"), decoded);
-    }
-
-    [Fact]
-    public void InvalidCodeThrows()
-    {
-        var error = Assert.Throws<InvalidOperationException>(() => Lzw.DecodeCodes([Lzw.CLEAR_CODE, 9999, 65, Lzw.STOP_CODE]));
-        Assert.Contains("invalid LZW code", error.Message);
-    }
-}
-
-public sealed class PackUnpackTests
-{
-    [Fact]
-    public void HeaderStoresOriginalLengthBigEndian()
-    {
-        var packed = Lzw.PackCodes([Lzw.CLEAR_CODE, Lzw.STOP_CODE], 42);
-        Assert.Equal(42u, BinaryPrimitives.ReadUInt32BigEndian(packed.AsSpan(0, 4)));
-    }
-
-    [Fact]
-    public void AbababCodesRoundTripThroughWireFormat()
-    {
-        var codes = new List<int> { Lzw.CLEAR_CODE, 65, 66, 258, 258, Lzw.STOP_CODE };
-        var packed = Lzw.PackCodes(codes, 6);
-        var (unpacked, originalLength) = Lzw.UnpackCodes(packed);
-
-        Assert.Equal(6, originalLength);
-        Assert.Equal(codes, unpacked);
-    }
-
-    [Fact]
-    public void TruncatedDataDoesNotCrashUnpack()
-    {
-        var (codes, originalLength) = Lzw.UnpackCodes([0, 0]);
-        Assert.Empty(codes);
-        Assert.Equal(0, originalLength);
-    }
-}
-
-public sealed class CompressDecompressTests
-{
-    [Theory]
-    [InlineData("")]
-    [InlineData("A")]
-    [InlineData("AB")]
-    [InlineData("ABABAB")]
-    [InlineData("AAAAAAA")]
-    [InlineData("AABABC")]
-    public void StringVectorsRoundTrip(string value)
-    {
-        var bytes = Bytes(value);
-        Assert.Equal(bytes, Lzw.Decompress(Lzw.Compress(bytes)));
-    }
-
-    [Fact]
-    public void RepetitiveTextRoundTrips()
-    {
-        var value = Bytes(string.Concat(Enumerable.Repeat("the quick brown fox jumps over the lazy dog ", 20)));
-        Assert.Equal(value, Lzw.Decompress(Lzw.Compress(value)));
-    }
-
-    [Fact]
-    public void BinaryDataRoundTrips()
-    {
-        var value = new byte[1024];
-        for (var index = 0; index < value.Length; index++)
+        try
         {
-            value[index] = (byte)(index % 256);
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                ex.GetType(),
+                typeof(TException),
+                L0FailureIds.WrongError);
         }
 
-        Assert.Equal(value, Lzw.Decompress(Lzw.Compress(value)));
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            null,
+            typeof(TException),
+            L0FailureIds.NoError);
     }
 
-    [Fact]
-    public void HeaderContainsOriginalLength()
+    public static void Register(Suite suite)
     {
-        var input = Bytes("hello world");
-        var compressed = Lzw.Compress(input);
-        Assert.Equal((uint)input.Length, BinaryPrimitives.ReadUInt32BigEndian(compressed.AsSpan(0, 4)));
-    }
+        suite.Add("EncodeDecodeCodeTests/EmptyInputEncodesToClearAndStop", _ =>
+        {
+            var (codes, originalLength) = Lzw.EncodeCodes([]);
+            Expect(originalLength).ToBe(0);
+            Expect(codes).ToEqual(new[] { Lzw.CLEAR_CODE, Lzw.STOP_CODE });
+            return Verdict.Pass;
+        });
 
+        suite.Add("EncodeDecodeCodeTests/AbEncodesToExpectedVector", _ =>
+        {
+            var (codes, _) = Lzw.EncodeCodes(Bytes("AB"));
+            Expect(codes).ToEqual(new[] { Lzw.CLEAR_CODE, 65, 66, Lzw.STOP_CODE });
+            return Verdict.Pass;
+        });
+
+        suite.Add("EncodeDecodeCodeTests/AbababEncodesToExpectedVector", _ =>
+        {
+            var (codes, _) = Lzw.EncodeCodes(Bytes("ABABAB"));
+            Expect(codes).ToEqual(new[] { Lzw.CLEAR_CODE, 65, 66, 258, 258, Lzw.STOP_CODE });
+            return Verdict.Pass;
+        });
+
+        suite.Add("EncodeDecodeCodeTests/AaaaaaaEncodesToTrickyTokenVector", _ =>
+        {
+            var (codes, _) = Lzw.EncodeCodes(Bytes("AAAAAAA"));
+            Expect(codes).ToEqual(new[] { Lzw.CLEAR_CODE, 65, 258, 259, 65, Lzw.STOP_CODE });
+            return Verdict.Pass;
+        });
+
+        suite.Add("EncodeDecodeCodeTests/AbababDecodesFromExpectedVector", _ =>
+        {
+            var decoded = Lzw.DecodeCodes([Lzw.CLEAR_CODE, 65, 66, 258, 258, Lzw.STOP_CODE]);
+            Expect(decoded).ToEqual(Bytes("ABABAB"));
+            return Verdict.Pass;
+        });
+
+        suite.Add("EncodeDecodeCodeTests/TrickyTokenVectorDecodes", _ =>
+        {
+            var decoded = Lzw.DecodeCodes([Lzw.CLEAR_CODE, 65, 258, 259, 65, Lzw.STOP_CODE]);
+            Expect(decoded).ToEqual(Bytes("AAAAAAA"));
+            return Verdict.Pass;
+        });
+
+        suite.Add("EncodeDecodeCodeTests/ClearResetsDictionary", _ =>
+        {
+            var decoded = Lzw.DecodeCodes([Lzw.CLEAR_CODE, 65, Lzw.CLEAR_CODE, 66, Lzw.STOP_CODE]);
+            Expect(decoded).ToEqual(Bytes("AB"));
+            return Verdict.Pass;
+        });
+
+        suite.Add("EncodeDecodeCodeTests/InvalidCodeThrows", _ =>
+        {
+            var error = ExpectThrows<InvalidOperationException>(() => Lzw.DecodeCodes([Lzw.CLEAR_CODE, 9999, 65, Lzw.STOP_CODE]));
+            Expect(error.Message).ToContain("invalid LZW code");
+            return Verdict.Pass;
+        });
+    }
+}
+
+public static class PackUnpackTests
+{
+    public static void Register(Suite suite)
+    {
+        suite.Add("PackUnpackTests/HeaderStoresOriginalLengthBigEndian", _ =>
+        {
+            var packed = Lzw.PackCodes([Lzw.CLEAR_CODE, Lzw.STOP_CODE], 42);
+            Expect(BinaryPrimitives.ReadUInt32BigEndian(packed.AsSpan(0, 4))).ToBe(42u);
+            return Verdict.Pass;
+        });
+
+        suite.Add("PackUnpackTests/AbababCodesRoundTripThroughWireFormat", _ =>
+        {
+            var codes = new List<int> { Lzw.CLEAR_CODE, 65, 66, 258, 258, Lzw.STOP_CODE };
+            var packed = Lzw.PackCodes(codes, 6);
+            var (unpacked, originalLength) = Lzw.UnpackCodes(packed);
+
+            Expect(originalLength).ToBe(6);
+            Expect(unpacked).ToEqual(codes);
+            return Verdict.Pass;
+        });
+
+        suite.Add("PackUnpackTests/TruncatedDataDoesNotCrashUnpack", _ =>
+        {
+            var (codes, originalLength) = Lzw.UnpackCodes([0, 0]);
+            Expect(codes).ToHaveLength(0);
+            Expect(originalLength).ToBe(0);
+            return Verdict.Pass;
+        });
+    }
+}
+
+public static class CompressDecompressTests
+{
     private static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value);
+
+    public static void Register(Suite suite)
+    {
+        (string Id, string Value)[] roundTripCases =
+        [
+            ("empty", string.Empty),
+            ("A", "A"),
+            ("AB", "AB"),
+            ("ABABAB", "ABABAB"),
+            ("AAAAAAA", "AAAAAAA"),
+            ("AABABC", "AABABC")
+        ];
+        foreach (var (id, value) in roundTripCases)
+        {
+            suite.Add($"CompressDecompressTests/StringVectorsRoundTrip/{id}", _ =>
+            {
+                var bytes = Bytes(value);
+                Expect(Lzw.Decompress(Lzw.Compress(bytes))).ToEqual(bytes);
+                return Verdict.Pass;
+            });
+        }
+
+        suite.Add("CompressDecompressTests/RepetitiveTextRoundTrips", _ =>
+        {
+            var value = Bytes(string.Concat(Enumerable.Repeat("the quick brown fox jumps over the lazy dog ", 20)));
+            Expect(Lzw.Decompress(Lzw.Compress(value))).ToEqual(value);
+            return Verdict.Pass;
+        });
+
+        suite.Add("CompressDecompressTests/BinaryDataRoundTrips", _ =>
+        {
+            var value = new byte[1024];
+            for (var index = 0; index < value.Length; index++)
+            {
+                value[index] = (byte)(index % 256);
+            }
+
+            Expect(Lzw.Decompress(Lzw.Compress(value))).ToEqual(value);
+            return Verdict.Pass;
+        });
+
+        suite.Add("CompressDecompressTests/HeaderContainsOriginalLength", _ =>
+        {
+            var input = Bytes("hello world");
+            var compressed = Lzw.Compress(input);
+            Expect(BinaryPrimitives.ReadUInt32BigEndian(compressed.AsSpan(0, 4))).ToBe((uint)input.Length);
+            return Verdict.Pass;
+        });
+    }
+}
+
+public static class LzwTests
+{
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain checks stdout usability cleanly below.
+        }
+
+        var suite = new Suite();
+        ConstantTests.Register(suite);
+        BitIoTests.Register(suite);
+        EncodeDecodeCodeTests.Register(suite);
+        PackUnpackTests.Register(suite);
+        CompressDecompressTests.Register(suite);
+        HostileHeadersTests.Register(suite);
+        return RunMain.Run(suite, args);
+    }
 }

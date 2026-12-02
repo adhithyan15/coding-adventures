@@ -1,10 +1,14 @@
-cd ../directed-graph && npm ci --quiet
-cd ../cli-builder && npm ci --quiet
-cd ../grammar-tools && npm ci --quiet
-cd ../lexer && npm ci --quiet
-cd ../state-machine && npm ci --quiet
-cd ../parser && npm ci --quiet
-cd ../mosaic-lexer && npm ci --quiet
-cd ../mosaic-parser && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../directed-graph --silent
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm ci --prefix ../lexer --silent
+npm ci --prefix ../state-machine --silent
+npm ci --prefix ../parser --silent
+npm ci --prefix ../mosaic-lexer --silent
+npm ci --prefix ../mosaic-parser --silent
+npm ci --silent
+npm run build
+npm test
