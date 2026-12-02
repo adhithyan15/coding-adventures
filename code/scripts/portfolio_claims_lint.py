@@ -20,7 +20,8 @@ Usage::
 
     python3 -I code/scripts/portfolio_claims_lint.py [--stats PATH] [FILE.product ...]
 
-With no files, every tracked ``*.product`` file is linted.  Exit status is 0
+With no files, every tracked ``code/sites/<site>/data/*.product`` file is linted
+(test fixtures are excluded; the unit tests lint them by name).  Exit status is 0
 when clean, 1 when any finding is reported, 2 on a usage error.
 """
 
@@ -70,6 +71,10 @@ STAT_RE = re.compile(r"\{\{\s*stat:([^}\s]*)\s*\}\}")
 # field -> (required, expected description); the closed key set of a product.
 REQUIRED = ("slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
             "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts")
+# Optional fields (PF-021): a product with a documentation site lists its pages.
+OPTIONAL = ("docs",)
+DOC_KEYS = {"slug", "title", "source", "description", "sections"}
+DOC_PART_KEYS = {"path", "heading", "sections"}
 
 
 @dataclass(frozen=True)
@@ -155,6 +160,51 @@ def _is_str(x: object) -> bool:
     return isinstance(x, str) and x.strip() != ""
 
 
+def _check_docs(docs: object, files: set[str], dirs: set[str], bad: Callable[[str, str], None]) -> None:
+    """The optional ``docs`` list: each entry names a tracked ``.md`` file, a list of them, or a generator."""
+    if not isinstance(docs, list) or not docs:
+        bad("PC-02", "docs must be a non-empty list")
+        return
+    seen: set[str] = set()
+    for i, entry in enumerate(docs):
+        where = f"docs[{i}]"
+        if not isinstance(entry, dict) or not DOC_KEYS >= set(entry) >= {"slug", "title", "source"}:
+            bad("PC-02", f"{where} must be an object with slug, title, source (and optionally description, sections)")
+            continue
+        slug = entry["slug"]
+        if not (isinstance(slug, str) and SLUG_RE.match(slug)) or slug == "index":
+            bad("PC-02", f"{where}.slug {slug!r} must be lowercase words joined by dashes and not 'index'")
+        elif slug in seen:
+            bad("PC-02", f"{where}.slug {slug!r} is used twice")
+        else:
+            seen.add(slug)
+        if not _is_str(entry["title"]):
+            bad("PC-02", f"{where}.title must be a non-empty string")
+        source = entry["source"]
+        if isinstance(source, str):
+            _check_doc_path(f"{where}.source", source, files, dirs, bad)
+        elif isinstance(source, list) and source:
+            for j, part in enumerate(source):
+                if not isinstance(part, dict) or not DOC_PART_KEYS >= set(part) >= {"path"}:
+                    bad("PC-02", f"{where}.source[{j}] must be an object with path (and optionally heading, sections)")
+                elif not isinstance(part["path"], str):
+                    bad("PC-02", f"{where}.source[{j}].path must be a string")
+                else:
+                    _check_doc_path(f"{where}.source[{j}].path", part["path"], files, dirs, bad)
+        elif isinstance(source, dict) and set(source) == {"generated"} and _is_str(source["generated"]):
+            pass
+        else:
+            bad("PC-02", f"{where}.source must be a .md path, a non-empty list of parts, or {{\"generated\": id}}")
+
+
+def _check_doc_path(where: str, path: str, files: set[str], dirs: set[str], bad: Callable[[str, str], None]) -> None:
+    """A docs source must be a safe, tracked Markdown file."""
+    if not path.endswith(".md"):
+        bad("PC-02", f"{where} {path!r} must be a .md file")
+        return
+    _check_path(where, path, files, dirs, bad)
+
+
 def lint_product(
     name: str,
     product: object,
@@ -176,7 +226,7 @@ def lint_product(
         if key not in product:
             bad("PC-01", f"missing field {key!r}")
     for key in product:
-        if key not in REQUIRED:
+        if key not in REQUIRED and key not in OPTIONAL:
             bad("PC-01", f"unknown field {key!r}")
 
     # --- scalar fields -----------------------------------------------------
@@ -246,6 +296,10 @@ def lint_product(
             or not all(isinstance(x, str) and SLUG_RE.match(x) for x in product[key])
         ):
             bad("PC-02", f"{key} must be a list of product slugs")
+
+    # --- docs (optional, PF-021) -------------------------------------------
+    if "docs" in product:
+        _check_docs(product["docs"], files, dirs, bad)
 
     # --- demo, commands, timeline -----------------------------------------
     demo = product.get("demo")
@@ -330,9 +384,28 @@ def load_stats_keys(path: Path) -> set[str]:
     return stat_keys(json.loads(path.read_text(encoding="utf-8")))
 
 
+def is_site_product(relpath: str) -> bool:
+    """True for a published product file: ``code/sites/<site>/data/<slug>.product``.
+
+    The default run lints only what a site publishes.  Test fixtures (for
+    example ``code/scripts/tests/fixtures/portfolio_claims/*.product``) are
+    deliberately invalid and are linted by the unit tests, which name them
+    explicitly; scanning them here would make the repository check fail on
+    its own negative examples.
+    """
+    parts = relpath.split("/")
+    return (
+        len(parts) == 5
+        and parts[0] == "code"
+        and parts[1] == "sites"
+        and parts[3] == "data"
+        and parts[4].endswith(".product")
+    )
+
+
 def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
     ap = argparse.ArgumentParser(description="Lint portfolio .product files.")
-    ap.add_argument("files", nargs="*", help="product files (default: every tracked *.product)")
+    ap.add_argument("files", nargs="*", help="product files (default: every tracked code/sites/<site>/data/*.product)")
     ap.add_argument("--stats", help=f"stats JSON (default {STATS_REL})")
     args = ap.parse_args(argv)
 
@@ -342,7 +415,7 @@ def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
         print(f"portfolio_claims_lint: {exc}", file=sys.stderr)
         return 2
     targets = [Path(f) for f in args.files] or [
-        repo / f for f in sorted(files) if f.endswith(".product")
+        repo / f for f in sorted(files) if is_site_product(f)
     ]
     if not targets:  # nothing to check: do not demand a stats file yet
         print("portfolio_claims_lint: ok (no product files)")
