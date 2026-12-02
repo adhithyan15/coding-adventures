@@ -2,6 +2,11 @@
 
 All notable changes to `coding-adventures-sql-planner` (Kotlin) will be documented here.
 
+## [Unreleased]
+
+### Changed
+- Migrated unit tests off JUnit 5 / `kotlin.test` onto internal `kotlin/test-bootstrap` (`Suite`, `L0Runner`, `expect`, TAP v14 output), attached JaCoCo to `runTests` while preserving 80% line-coverage verification, and updated `BUILD` / `BUILD_windows` with the shared `jvm-test-bootstrap.lock`.
+
 ## [0.1.0] - 2026-06-30
 
 ### Added

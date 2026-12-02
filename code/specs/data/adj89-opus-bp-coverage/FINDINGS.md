@@ -1,8 +1,10 @@
 # ADJ89 — byte provenance on Opus: input-coverage → synthesis-coverage → inference-support (the core)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Extends the ADJ88 Al(OH)₃ coverage-gate experiment from Haiku to **Opus**, then chases the
 failure through three gate layers until it's fixed. Item: Al(OH)₃ solubility given K_sp and K_f
-(gold `1.776×10⁻³`; the amphoteric Al(OH)₄⁻ complex dominates, and the exact value needs a
+(gold [gold removed]; the amphoteric Al(OH)₄⁻ complex dominates, and the exact value needs a
 self-consistent charge-balance solve, not `[OH⁻]=10⁻⁷`). All-Opus; no hints; the answer is
 never shown to the solver. Three workflows + results saved.
 
@@ -65,7 +67,7 @@ inspects what the model claimed rather than only what it omitted.
   can destabilize it.
 - **Re-derivation can inject new errors** — sample 1 introduced an arithmetic slip (Ksp·Kf=58 vs
   58300); the auditor caught it, but it shows the loop is fragile.
-- **Grading is noisy on this item** — one per-sample grader couldn't reproduce `1.776×10⁻³` and
+- **Grading is noisy on this item** — one per-sample grader couldn't reproduce [gold removed] and
   called the reference "questionable" (the rigorous solve does reproduce it). N=3 is directional.
 
 ## Next

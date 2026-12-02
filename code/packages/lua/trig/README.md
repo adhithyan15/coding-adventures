@@ -102,4 +102,4 @@ bash BUILD
 
 None. Pure Lua 5.4, no external libraries required.
 
-Test framework: [busted](https://lunarmodules.github.io/busted/)
+Test framework: `coding_adventures.test_bootstrap` (`lua/test_bootstrap`, TAP v14).

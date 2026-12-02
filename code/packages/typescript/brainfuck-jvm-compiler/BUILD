@@ -1,22 +1,40 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../compiler-ir && npm ci --quiet
-cd ../compiler-source-map && npm ci --quiet
-cd ../directed-graph && npm ci --quiet
-cd ../state-machine && npm ci --quiet
-cd ../virtual-machine && npm ci --quiet
-cd ../lexer && npm ci --quiet
-cd ../cli-builder && npm ci --quiet
-cd ../grammar-tools && npm ci --quiet
-cd ../parser && npm ci --quiet
-cd ../interpreter-ir && npm ci --quiet
-cd ../vm-core && npm ci --quiet
-cd ../codegen-core && npm ci --quiet
-cd ../jit-core && npm ci --quiet
-cd ../brainfuck && npm ci --quiet
-cd ../brainfuck-ir-compiler && npm ci --quiet
-cd ../ir-optimizer && npm ci --quiet
-cd ../jvm-class-file && npm ci --quiet
-cd ../ir-to-jvm-class-file && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../compiler-ir --silent
+npm run build --prefix ../compiler-ir
+npm ci --prefix ../compiler-source-map --silent
+npm run build --prefix ../compiler-source-map
+npm ci --prefix ../directed-graph --silent
+npm run build --prefix ../directed-graph
+npm ci --prefix ../state-machine --silent
+npm run build --prefix ../state-machine
+npm ci --prefix ../virtual-machine --silent
+npm run build --prefix ../virtual-machine
+npm ci --prefix ../lexer --silent
+npm run build --prefix ../lexer
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm run build --prefix ../grammar-tools
+npm ci --prefix ../parser --silent
+npm run build --prefix ../parser
+npm ci --prefix ../interpreter-ir --silent
+npm run build --prefix ../interpreter-ir
+npm ci --prefix ../vm-core --silent
+npm run build --prefix ../vm-core
+npm ci --prefix ../codegen-core --silent
+npm run build --prefix ../codegen-core
+npm ci --prefix ../jit-core --silent
+npm run build --prefix ../jit-core
+npm ci --prefix ../brainfuck --silent
+npm run build --prefix ../brainfuck
+npm ci --prefix ../brainfuck-ir-compiler --silent
+npm run build --prefix ../brainfuck-ir-compiler
+npm ci --prefix ../ir-optimizer --silent
+npm run build --prefix ../ir-optimizer
+npm ci --prefix ../jvm-class-file --silent
+npm run build --prefix ../jvm-class-file
+npm ci --prefix ../ir-to-jvm-class-file --silent
+npm run build --prefix ../ir-to-jvm-class-file
+npm ci --silent
+npm run build
+npm test

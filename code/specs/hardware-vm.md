@@ -196,6 +196,25 @@ Simulation time is an integer (picoseconds default). `timescale` directive scale
 
 `$time` returns current simulation time.
 
+## HNL front end (v0.1.0 addition, PF-046b)
+
+`hardware-vm` consumes HIR, but the Nibble-4 CPU (PF46) is generated as an HNL
+netlist, and no HIR `always` support exists yet. `hardware_vm.HnlSimulator`
+therefore executes a flat HNL `Netlist` directly, with the same
+`set_input` / `read` / event surface as `HardwareVM`.
+
+- **Scope:** top module, built-in cells only: all combinational gates, `MUX2`,
+  `CONST_*`, and `DFF`, `DFF_R`, `DFF_S`, `DFF_RS` (semantics in
+  `gate-netlist-format.md`, "Sequential cell semantics"). `DLATCH`, `TBUF` and
+  user-module instances raise `NotImplementedError`.
+- **Kernel:** per-bit values; a change on a net re-evaluates only the cells
+  that read it (fan-out table). Delta rounds repeat until quiescent; more than
+  1000 rounds means a combinational loop and raises `RuntimeError`.
+- **Edges:** within a delta round all rising `CLK` pins sample `D` first, then
+  all `Q` update together (race-free shift registers).
+- `tick(clk)` drives a full low-high-low clock cycle.
+- HIR `Process`/`posedge` support is **not** part of this addition.
+
 ## VCD Event Emission
 
 The simulator emits events for waveform writers (see `vcd-writer.md`):

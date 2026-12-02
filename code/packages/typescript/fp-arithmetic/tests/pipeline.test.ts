@@ -4,7 +4,7 @@
  * These tests verify that the tick-driven pipelined FP units produce correct
  * results and exhibit proper pipeline behavior (latency, throughput, etc.).
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP32 } from "../src/formats.js";
 import { floatToBits, bitsToFloat, isNaN as fpIsNaN } from "../src/ieee754.js";
 import {

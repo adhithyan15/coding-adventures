@@ -1107,9 +1107,6 @@ internal static class SourceInputRegistryProjection
       "input_origin": "python",
       "applies_to": {
         "exact_roots": [
-          "code/packages/python/arithmetic",
-          "code/packages/python/arm-simulator",
-          "code/packages/python/arm1-simulator",
           "code/packages/python/assembler",
           "code/packages/python/blas-library",
           "code/packages/python/bytecode-compiler",
@@ -2038,7 +2035,6 @@ internal static class SourceInputRegistryProjection
       "applies_to": {
         "exact_roots": [
           "code/packages/typescript/arithmetic",
-          "code/packages/typescript/repl",
           "code/packages/typescript/sir-runtime-array",
           "code/packages/typescript/sir-runtime-core",
           "code/packages/typescript/sir-runtime-exceptions",

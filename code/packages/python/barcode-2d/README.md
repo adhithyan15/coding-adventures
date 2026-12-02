@@ -125,10 +125,7 @@ Frozen dataclass with rendering options:
 ## Development
 
 ```bash
-uv venv
-uv pip install -e ../paint-instructions
-uv pip install -e ".[dev]"
-uv run pytest tests/ -v
-uv run ruff check src/
-uv run ruff format --check src/
+PYTHONPATH="src:../paint-instructions/src:../test-bootstrap/src" python3 tests/test_barcode_2d.py
+ruff check src/ tests/
+ruff format --check src/
 ```
