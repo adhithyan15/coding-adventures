@@ -2137,6 +2137,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    fuzzV1CorpusPaths,
 	},
 	{
+		name:     "python/test-bootstrap",
+		language: "python",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "go/test-bootstrap",
 		language: "go",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
