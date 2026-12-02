@@ -2,7 +2,7 @@
  * Tests for protocols -- ExecutionModel, EngineTrace, DivergenceInfo.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   ExecutionModel,
   type DivergenceInfo,
