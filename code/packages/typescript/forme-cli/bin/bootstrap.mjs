@@ -103,7 +103,7 @@ export async function bootstrap(projectDirectory, options = {}) {
         : ["install", "--silent", "--package-lock=false", "--legacy-peer-deps"])],
       directory,
     );
-    if (frozen) {
+    if (frozen || manifest.exports !== undefined) {
       await install(
         npm.command,
         [...npm.argsPrefix, "run", "build", "--if-present"],
