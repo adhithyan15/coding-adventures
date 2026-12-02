@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { blank, named, rewrite, rule } from "@coding-adventures/cas-pattern-matching";
 import { ADD, EXP, LOG, MUL, NEG, POW, app, int, sym } from "@coding-adventures/symbolic-ir";
-import { IDENTITY_RULES, buildIdentityRules, canonical, numericFold, simplify } from "../src/index";
+import { IDENTITY_RULES, buildIdentityRules, canonical, numericFold, simplify } from "../src/index.js";
 
 describe("cas-simplify", () => {
   it("canonicalizes flattened commutative expressions", () => {
