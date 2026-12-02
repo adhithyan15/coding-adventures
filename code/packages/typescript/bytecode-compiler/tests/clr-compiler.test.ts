@@ -11,7 +11,7 @@
  * 5. **Edge cases** — Inline encoding, many variables, etc.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type {
   NumberLiteral,
   StringLiteral,
@@ -256,22 +256,22 @@ describe("TestLocalVariableEncoding", () => {
 describe("TestArithmeticOps", () => {
   it("add", () => {
     const code = compileAst(program(assign("x", binop(num(1), "+", num(2)))));
-    expect(code.bytecode).toContain(ADD);
+    expect(Array.from(code.bytecode)).toContain(ADD);
   });
 
   it("sub", () => {
     const code = compileAst(program(assign("x", binop(num(5), "-", num(3)))));
-    expect(code.bytecode).toContain(SUB);
+    expect(Array.from(code.bytecode)).toContain(SUB);
   });
 
   it("mul", () => {
     const code = compileAst(program(assign("x", binop(num(4), "*", num(3)))));
-    expect(code.bytecode).toContain(MUL);
+    expect(Array.from(code.bytecode)).toContain(MUL);
   });
 
   it("div", () => {
     const code = compileAst(program(assign("x", binop(num(10), "/", num(2)))));
-    expect(code.bytecode).toContain(DIV);
+    expect(Array.from(code.bytecode)).toContain(DIV);
   });
 });
 
@@ -388,16 +388,29 @@ describe("TestLocalNames", () => {
 describe("TestReturnType", () => {
   it("returns CLRCodeObject", () => {
     const code = compileAst(program(num(1)));
-    expect(code).toHaveProperty("bytecode");
-    expect(code).toHaveProperty("numLocals");
-    expect(code).toHaveProperty("localNames");
+    expect("bytecode" in code).toBe(true);
+    expect("numLocals" in code).toBe(true);
+    expect("localNames" in code).toBe(true);
   });
 
   it("bytecode is Uint8Array", () => {
     const code = compileAst(program(num(1)));
-    expect(code.bytecode).toBeInstanceOf(Uint8Array);
+    expect(code.bytecode instanceof Uint8Array).toBe(true);
   });
 });
+
+function expectThrows(fn: () => unknown, errClass: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof errClass).toBe(true);
+}
 
 // =========================================================================
 // Error handling tests
@@ -407,7 +420,7 @@ describe("TestErrorHandling", () => {
   it("unknown expression raises TypeError", () => {
     const compiler = new CLRCompiler();
     const fakeNode = { kind: "FakeNode" } as unknown as Expression;
-    expect(() => compiler.compileExpression(fakeNode)).toThrow(TypeError);
+    expectThrows(() => compiler.compileExpression(fakeNode), TypeError);
     expect(() => compiler.compileExpression(fakeNode)).toThrow(
       /Unknown expression type/,
     );
@@ -415,9 +428,7 @@ describe("TestErrorHandling", () => {
 
   it("string literal raises TypeError", () => {
     /** String literals are not yet supported in the CLR compiler. */
-    expect(() => compileAst(program(assign("x", str("hello"))))).toThrow(
-      TypeError,
-    );
+    expectThrows(() => compileAst(program(assign("x", str("hello")))), TypeError);
     expect(() => compileAst(program(assign("x", str("hello"))))).toThrow(
       /CLR compiler does not support string/,
     );
