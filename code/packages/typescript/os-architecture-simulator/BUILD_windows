@@ -1,4 +1,8 @@
 @echo off
+npm ci --prefix ../test-bootstrap --silent
+if errorlevel 1 exit /b %errorlevel%
+npm run build --prefix ../test-bootstrap
+if errorlevel 1 exit /b %errorlevel%
 npm ci --prefix ../transistors --quiet
 if errorlevel 1 exit /b %errorlevel%
 npm ci --prefix ../logic-gates --quiet
@@ -10,6 +14,8 @@ if errorlevel 1 exit /b %errorlevel%
 npm ci --prefix ../riscv-simulator --quiet
 if errorlevel 1 exit /b %errorlevel%
 npm ci --quiet
+if errorlevel 1 exit /b %errorlevel%
+npm run build --prefix ../arithmetic
 if errorlevel 1 exit /b %errorlevel%
 npm run build --prefix ../cpu-simulator
 if errorlevel 1 exit /b %errorlevel%

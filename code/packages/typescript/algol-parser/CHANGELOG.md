@@ -5,6 +5,13 @@ All notable changes to this package will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Added conditional `exports` in `package.json`, `.gitignore`, updated `BUILD` and `BUILD_windows` to build local prerequisites, and regenerated `package-lock.json`.
+
 ## [0.1.1] - 2026-08-17
 
 ### Fixed

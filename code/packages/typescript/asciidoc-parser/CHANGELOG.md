@@ -2,6 +2,13 @@
 
 All notable changes to `@coding-adventures/asciidoc-parser` will be documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- Aligned `LinkNode`, `ImageNode`, and `AutolinkNode` fields in `inline-parser.ts` (and tests) with `@coding-adventures/document-ast` (`destination` instead of `url`) so `tsc` builds cleanly.
+- Added conditional `exports` in `package.json` for Node ESM consumers.
+
 ## 0.1.0 — Initial release
 
 - Block parser state machine covering all major AsciiDoc block types:

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=95 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Loaded shared geometry2d-v1 fixture JSON via `node:fs` in tests, added conditional `exports` in `package.json`, `BUILD_windows`, `.gitignore`, and regenerated `package-lock.json`.
+
 ### Fixed
 - Compute tight center-form bounds from analytic rotated extrema, including signed wraparound and zero sweeps.
 - Reject invalid/non-finite center forms, derived output and sweeps beyond one turn before cubic allocation; preserve one zero-sweep cubic and four full-turn cubics.

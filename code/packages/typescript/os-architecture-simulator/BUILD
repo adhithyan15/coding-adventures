@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 set -eu
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --prefix ../transistors --quiet
 npm ci --prefix ../logic-gates --quiet
 npm ci --prefix ../arithmetic --quiet
 npm ci --prefix ../cpu-simulator --quiet
 npm ci --prefix ../riscv-simulator --quiet
 npm ci --quiet
+npm run build --prefix ../arithmetic
 npm run build --prefix ../cpu-simulator
 npm run build --prefix ../riscv-simulator
 npm run build
