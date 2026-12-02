@@ -1,1 +1,2 @@
+REM # build-tool: deps=python/document-ast
 set PYTHONPATH=src;..\test-bootstrap\src;..\document-ast\src;..\document-ast-to-html\src&& python tests\run_tests.py

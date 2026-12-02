@@ -1,1 +1,2 @@
+# build-tool: deps=python/cli-runtime-model,python/clr-bytecode-disassembler,python/clr-pe-file,python/grammar-tools
 PYTHONPATH="src:../test-bootstrap/src:../cli-runtime-model/src:../clr-pe-file/src:../clr-bytecode-disassembler/src:../cil-bytecode-builder/src:../compiler-ir/src:../ir-to-cil-bytecode/src:../cli-assembly-writer/src:../grammar-tools/src:../graph/src:../directed-graph/src:../state-machine/src:../lexer/src:../parser/src:../dartmouth-basic-lexer/src:../dartmouth-basic-parser/src:../dartmouth-basic-ir-compiler/src" python3 tests/test_vm.py
