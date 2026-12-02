@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why we wrote our own build tool</title>
+<meta name="description" content="One repository, up to eighteen language lanes per package, and a build tool that kept pull-request CI near five minutes until the repository outgrew it.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-01-why-we-wrote-our-own-build-tool.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Why we wrote our own build tool</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>This is the first of three posts about the build system behind
+coding-adventures. This one covers why it exists and what it did well. The
+second covers how it failed us. The third covers what we are building to
+replace its engine without stopping the repository.</p>
+<h2>The problem</h2>
+<p>Most packages in this repository exist in more than one language. The
+numbers vary by package, but a package can exist in up to eighteen language
+lanes. Many packages also depend on other packages in the same lane, and a
+change to a low-level package ripples outward.</p>
+<p>CI has three jobs to do. It has to build and test only what a change
+affects. It has to do that in parallel. And it has to do it on Linux, macOS
+and Windows.</p>
+<p>The usual answer to &quot;build a big monorepo correctly&quot; is a hermetic build
+system in the Bazel family. We looked at that shape and decided against
+adopting one, for a practical reason: with this mix of languages, it would
+mean rewriting every package as a build graph before getting any benefit. We
+wanted the benefit first and the rewriting never.</p>
+<p>So the build system started as the thing it still is: a directory of
+packages, each with a <code>BUILD</code> file that is plain shell, one command per line.
+The tool's job is to decide which of those files to run, and in what order.</p>
+<h2>Where it started</h2>
+<p>The first Go package in the repository was a directed graph. Pull request
+#9, merged on 2026-03-18, added it together with the first build tool and the
+CI workflow that compiled that tool from source before building anything
+else. The directed graph gave the tool three things it still relies on:
+a topological order, groups of packages that are independent of each other
+(a &quot;level&quot;), and an <code>affected_nodes</code> query that returns everything downstream
+of a changed node.</p>
+<p>Two decisions made in those first days still hold:</p>
+<ol>
+<li><strong>Git is the source of truth for what changed.</strong> The tool runs
+<code>git diff origin/main...HEAD</code>, maps each changed path to a package by
+path prefix, and asks the graph for that package's dependents. There is no
+cache file to go stale. #9 says this directly: git diff is the source of
+truth for change detection.</li>
+<li><strong>A package is whatever has a <code>BUILD</code> file.</strong> The first version routed
+discovery through hand-maintained <code>DIRS</code> files, which became a merge
+conflict magnet as soon as several agents added packages in parallel.
+#16 replaced them with a recursive walk where the presence of a <code>BUILD</code>
+file is sufficient; discovery went from 77 packages to 88 on that PR, and
+#17 removed the <code>DIRS</code> files altogether.</li>
+</ol>
+<p>A week later, #146 added a <code>--detect-languages</code> flag. CI became two jobs:
+a short detect job that prints which toolchains the change needs, followed
+by the real build that installs only those. A TypeScript-only change no
+longer installs Rust or Elixir.</p>
+<h2>How the Go concurrency works</h2>
+<p>The executor (<code>code/programs/go/build-tool/internal/executor/executor.go</code>)
+does four things worth describing, because they are the reason the tool
+stays small.</p>
+<ul>
+<li><strong>Levels from the graph.</strong> The directed graph returns independent groups
+in topological order. The executor runs one level at a time.</li>
+<li><strong>A goroutine per package, a semaphore per run.</strong> Inside a level, each
+package gets a goroutine. A buffered channel of size <code>-jobs</code> acts as a
+counting semaphore: a goroutine sends to it before it starts and receives
+from it when it finishes, so at most <code>-jobs</code> packages run at once. A
+<code>sync.WaitGroup</code> closes out the level.</li>
+<li><strong>Failure skips dependents.</strong> If a package fails, its transitive
+dependents are marked <code>dep-skipped</code> instead of being run against a broken
+prerequisite.</li>
+<li><strong>Named resource locks.</strong> Some state cannot be shared even between
+independent packages, such as a shared opam switch or a shared package
+cache. Packages declare the resource they touch through a <code>global:</code> key
+and the executor hands out one reader-writer mutex per key.</li>
+</ul>
+<p>The fifth thing was added later, in #19483: every command runs under
+<code>exec.CommandContext</code> with a default 90-minute deadline, and a timeout kills
+the whole process tree (a process group on Unix, <code>taskkill /T /F</code> on
+Windows). We come back to why in the next post.</p>
+<h2>What it bought us</h2>
+<p>We measured median and 90th-percentile pull-request CI wall-clock time,
+counting only the first attempt of runs that succeeded and including time
+spent waiting for a runner. The data comes from the GitHub Actions API.</p>
+<table>
+<thead>
+<tr>
+<th>Date (2026)</th>
+<th>p50 minutes</th>
+<th>p90 minutes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>May 15</td>
+<td>5</td>
+<td>7</td>
+</tr>
+<tr>
+<td>Jun 15</td>
+<td>5</td>
+<td>7</td>
+</tr>
+<tr>
+<td>Jul 15</td>
+<td>9</td>
+<td>11</td>
+</tr>
+<tr>
+<td>Aug 15</td>
+<td>11</td>
+<td>17</td>
+</tr>
+<tr>
+<td>Sep 15</td>
+<td>21</td>
+<td>49</td>
+</tr>
+<tr>
+<td>Oct 15</td>
+<td>53</td>
+<td>111</td>
+</tr>
+<tr>
+<td>Nov 25</td>
+<td>120</td>
+<td>184</td>
+</tr>
+</tbody>
+</table>
+<p>The first two rows are the result we are proud of: a median of about five
+minutes, with a ninetieth percentile of seven. By month-end the repository had grown from
+1,014 <code>BUILD</code> files at the end of March to 6,191 at the end of November
+(counted with <code>git ls-tree</code> at each month-end commit).</p>
+<p>The rest of the table is the honest part. The tool did not stop working in
+July. The repository grew, CI gained macOS and Windows lanes, and the
+runners we share with everything else started to queue. Pull request #13854
+measured one stretch: a mean of 91 minutes of wall clock against 48 minutes
+of actual execution across sixteen jobs, with the first job waiting a median
+43 minutes for a runner. About 70 percent of the wall clock was queueing. The
+fix there was to let the planner decide which Actions jobs a change needs at
+all, and to stop starting jobs that could not matter.</p>
+<p>We do not claim that the build tool kept CI fast. We claim that its
+design (diff selection, parallel levels, only the toolchains you need) held
+CI at about five minutes through June, and that growth, cross-platform lanes
+and runner capacity are what took it past that. The current target in
+<code>KILN-BACKLOG.md</code> is required pull-request checks under ten minutes. That
+target is in progress, not met.</p>
+<h2>What it cost</h2>
+<p>Keeping every language native has a price, and we paid it. <code>BUILD</code> files are
+shell, so nothing stops one from reading a file it never declared. A
+validator (#362, enabled by default in #366) polices what it can, but it is
+a linter, not a sandbox. The next post is a catalogue of what that price
+looked like in practice.</p>
+<h2>Reproducing the selection step</h2>
+<p>From a checkout of the repository:</p>
+<pre><code class="language-sh">cd code/programs/go/build-tool
+go build -o /tmp/bt .
+/tmp/bt -root ../../../.. -dry-run -diff-base HEAD~5
+</code></pre>
+<p>The dry run discovers every package, resolves the graph, validates every
+<code>BUILD</code> file, and prints how many packages the diff would build. On our
+checkout at the end of November it reported 6,160 packages discovered.</p>
+</main>
+</body>
+</html>

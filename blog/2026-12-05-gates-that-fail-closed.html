@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gates that fail closed (and the ones that didn&#39;t)</title>
+<meta name="description" content="A gate that cannot fail is worse than no gate, because it looks like assurance. Four of ours that did not work as intended, and the habits we now build in so that &quot;I could not check&quot; reads as red.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-05-gates-that-fail-closed.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Gates that fail closed (and the ones that didn't)</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>A check that cannot fail is worse than having no check, because it gets read as
+assurance. When most of your code is written by agents, you write more gates and
+you find out faster which ones are decorative. This post is a short catalogue of
+ours that were decorative, what the repair looked like, and the one pattern we
+keep coming back to: when a gate cannot do its job, the answer must be &quot;fail&quot;, not
+&quot;skip&quot; and not &quot;pass&quot;.</p>
+<h2>1. The bare grep that never fired</h2>
+<p>The pattern is a one-liner: in a <code>set -euo pipefail</code> CI step, <code>! grep -F &quot;error&quot; &quot;$log&quot;</code>.
+Bash does not treat an inverted status as an error under <code>set -e</code>. If the grep matches, the
+pipeline returns 1 and the script carries on. The &quot;no error in the log&quot; gate
+never fires. We recorded this as the lesson <code>a-bare-grep-never-fails-a-set-e-bash-step</code>
+after the pre-push security review of PR #15950 flagged it in a new Journal launch
+smoke, which had copied the idiom from the blocks above it in <code>ci.yml</code>.</p>
+<p>The new block uses the explicit form (<code>if grep ...; then exit 1; fi</code>) and the
+workflow's unit test pins that form. The older blocks were left for a follow-up,
+because tightening them could expose unrelated failures. That is the honest ending
+for this one: counting on main as we write (<code>43904daec3</code>), <code>ci.yml</code> still has nine
+lines that start with <code>! grep</code>. We inspected five of them, and each is followed by
+further commands in the same step, which is the shape in which the inversion
+cannot fail the step. We have not yet established whether any of those logs
+currently contain the forbidden string, which is exactly what makes this kind of
+hole dangerous: it is silent in both directions.</p>
+<h2>2. 84 crates that CI never saw</h2>
+<p>The build tool discovers packages by finding BUILD files. Eighty-four crates
+under <code>code/packages/rust</code>, plus five under <code>code/programs/rust</code>, had none, so
+their tests were never compiled, their assertions never run and clippy never
+applied. Nothing failed, because nothing ran. A workspace build kept them
+compiling, which looked like coverage.</p>
+<p>PR #12153 added BUILD files for 67 of them and, more importantly, a gate. The
+gate has to scan the filesystem, because the existing validator inspected the list
+of packages and a package is only in that list because it had a BUILD. The
+blindness was structural. Its design is a catalogue of ways a gate fails open, and the
+pre-push security review found six of them in the first version, each now a
+regression test:</p>
+<ul>
+<li>A path in the exemption ledger could use <code>..</code> to probe outside the repository.</li>
+<li>A hardcoded scan root covered only a fraction of the 1,326 Cargo manifests.</li>
+<li>Running <code>touch BUILD</code> satisfied the check while compiling and testing nothing.</li>
+<li>Symlinked directories were skipped without a word.</li>
+<li>The <code>Cargo.toml</code> probe collapsed every stat error into &quot;not a crate&quot;, so a
+permissions error made a directory disappear. The PR's phrasing is the rule: a
+gate must not read &quot;I could not tell&quot; as &quot;clean&quot;.</li>
+<li><code>BUILD_windows</code> and other platform files were not recognised.</li>
+</ul>
+<p>Exemptions need a written reason, and a stale exemption fails the build, so the
+ledger cannot outlive the problem it describes.</p>
+<h2>3. The assurance report that was written by hand</h2>
+<p>PR #19054 started as an audit of <code>rust/ct-compare</code>, a constant-time comparison
+crate, and what it found was not a code bug. The assurance report was a literal
+in the report tool. It claimed 10,000 property cases, but none ran against
+ct-compare, and the only &quot;property test&quot; compared <code>a == b</code> with <code>a == b</code>. It
+claimed 100,000 fuzz iterations when the real figure was 300 to 500. Its proof
+certificate was a placeholder made from a commit hash and an ellipsis. It
+excluded memory-safety CWEs because &quot;the analyzer proved no unsafe blocks&quot;, while
+the crate has two declared <code>unsafe</code> blocks.</p>
+<p>The repair replaced the literal with a report computed from evidence that real
+runs write, and made <code>--check</code> fail on unknown, failing, duplicate or stale
+evidence, on count or digest drift, on uncovered claims, and on <code>unsafe</code>
+contradictions found by scanning the source. The same PR kept some limits visible
+rather than hiding them: its own &quot;known limits&quot; list says the proof certificates
+are trivial miter refutations and nine static attestations still have no tool
+behind them. A report that tells you what it has not proved is the point.</p>
+<h2>4. A control built from the same selector</h2>
+<p>A lesson amended in PR #15407 states the general version: a control built from
+the same selector as the measurement is not a control. The case was small. A
+positive control arm, meant to confirm that a sentence had reached <code>main</code>,
+returned 0, and so did the negative arm. The control needle spanned a line wrap,
+so a raw substring search could not match it. The control and the measurement
+shared one blind spot, so their agreement certified nothing. This overlaps with an
+earlier lesson about a changelog resolver whose assertions looked at the same
+bullets as the resolver itself: when a transform selects a subset, do not verify it
+with the same selector.</p>
+<h2>The aggregate that must not shrug</h2>
+<p>All of these feed one required check. The <code>ci-gate</code> job in <code>.github/workflows/ci.yml</code>
+<code>needs</code> 26 other jobs and runs with <code>if: always()</code>. If it were an ordinary
+dependent job, GitHub would skip it when any dependency fails, and a skipped
+required check can be mistaken for success. With <code>always()</code> it runs regardless and
+inspects every upstream result:</p>
+<ul>
+<li>Every one of the 26 results must be <code>success</code> or <code>skipped</code>. Anything else, including
+<code>cancelled</code> and <code>failure</code>, sets the failure flag.</li>
+<li>A job that is selected by the planner may not skip. For the neural-framework
+conformance job the gate matches <code>required:result</code> pairs, and
+<code>true:skipped</code> is not among the accepted ones.</li>
+<li>When a PR is sharded, the aggregate build matrix must have succeeded.</li>
+<li>If the PR's head moved since the workflow started, the gate exits 0 with a
+notice, because the run is superseded and its cancelled dependencies are noise.
+That deserves attention: it is a deliberate fail-open, justified because the
+newer head has its own run.</li>
+</ul>
+<h2>Skip counts as failure</h2>
+<p>The same stance applies inside a job. Kiln's sandbox tests need unprivileged
+user, mount, PID and network namespaces, and they skip where the kernel refuses
+them. On a CI runner that would be a green run that tested nothing. So the
+<code>kiln-sandbox</code> workflow sets <code>KILN_REQUIRE_SANDBOX=1</code>, which turns every skip into
+a failure, and then asserts from the JSON test stream that each named test ran and passed.
+A neighbouring lesson, about a book-compile script that skipped any track it could not
+build figures for, states the reusable shape: keep the lenient local
+behaviour, add a strict mode that fails and names the missing dependency, fail
+when zero items were verified, and have the lenient mode say out loud that it is
+weaker than CI.</p>
+<h2>What we do now</h2>
+<ol>
+<li>Prove the red. A gate that has only been seen passing has not been seen
+working. PR #12153 shows its gate failing with the exemption ledger moved
+aside, and that is the habit.</li>
+<li>Treat &quot;could not tell&quot; as red, and name what could not be told.</li>
+<li>Never verify a transform with its own selector.</li>
+<li>Let the aggregate be dumb and strict, and put the intelligence in the jobs.</li>
+</ol>
+<p>The bare-grep case is the reminder that none of this is finished. We know
+the rule, we recorded the rule, and the rule is still unapplied in places.</p>
+</main>
+</body>
+</html>

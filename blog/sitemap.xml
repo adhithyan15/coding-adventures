@@ -2,9 +2,63 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url>
   <loc>https://adhithyan15.github.io/coding-adventures/blog/index.html</loc>
-  <lastmod>2026-05-15</lastmod>
+  <lastmod>2026-12-09</lastmod>
   <changefreq>weekly</changefreq>
   <priority>1.0</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</loc>
+  <lastmod>2026-12-09</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-08-rce-in-our-own-books-workflow.html</loc>
+  <lastmod>2026-12-08</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-07-nesting-dolls-supply-chain-defence.html</loc>
+  <lastmod>2026-12-07</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-06-green-is-not-mergeable.html</loc>
+  <lastmod>2026-12-06</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-05-gates-that-fail-closed.html</loc>
+  <lastmod>2026-12-05</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-04-one-lesson-per-file.html</loc>
+  <lastmod>2026-12-04</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-03-swapping-the-engine-kiln.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-02-ways-our-build-tool-failed-us.html</loc>
+  <lastmod>2026-12-02</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-01-why-we-wrote-our-own-build-tool.html</loc>
+  <lastmod>2026-12-01</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
 </url>
 <url>
   <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-05-15-hello-forme.html</loc>

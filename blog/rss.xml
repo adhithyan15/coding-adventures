@@ -5,7 +5,70 @@
     <link>https://adhithyan15.github.io/coding-adventures/blog/index.html</link>
     <description>Small systems, built from first principles.</description>
     <language>en-US</language>
-    <lastBuildDate>Fri, 15 May 2026 00:00:00 +0000</lastBuildDate>
+    <lastBuildDate>Wed, 09 Dec 2026 00:00:00 +0000</lastBuildDate>
+    <item>
+      <title>92% of our dependency alerts came from the JavaScript toolchain</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</guid>
+      <description>Electron was never the whole problem. The npm toolchain a web or Electron app drags in produced most of our alerts, and the Electron apps paid the most. Here is the snapshot, the commands, and our response.</description>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>We found an RCE in our own books workflow</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-08-rce-in-our-own-books-workflow.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-08-rce-in-our-own-books-workflow.html</guid>
+      <description>A pull request could add one file and run Perl on our CI runner. How it happened, how a review that runs before every push found its siblings, and why the fix deleted the call site.</description>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>&quot;Nesting dolls: supply-chain defence since day two&quot;</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-07-nesting-dolls-supply-chain-defence.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-07-nesting-dolls-supply-chain-defence.html</guid>
+      <description>We wrote the threat model before we had a CPU. Seven layers later, here is what each one stops, what it does not, and which parts are still only a plan.</description>
+      <pubDate>Mon, 07 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>A green PR is not a mergeable PR</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-06-green-is-not-mergeable.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-06-green-is-not-mergeable.html</guid>
+      <description>Armed auto-merge, every check green, and the PR still sat for a day. Why a pull request&apos;s check marks do not answer the question you care about, and what we learned from the CI queue.</description>
+      <pubDate>Sun, 06 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Gates that fail closed (and the ones that didn&apos;t)</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-05-gates-that-fail-closed.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-05-gates-that-fail-closed.html</guid>
+      <description>A gate that cannot fail is worse than no gate, because it looks like assurance. Four of ours that did not work as intended, and the habits we now build in so that &quot;I could not check&quot; reads as red.</description>
+      <pubDate>Sat, 05 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>One lesson per file: how 2,392 agent mistakes became rules</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-04-one-lesson-per-file.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-04-one-lesson-per-file.html</guid>
+      <description>Most of this repository is written by coding agents. Every mistake they make, and every CI failure, becomes a lesson file the next agent reads before it starts. Here is how that ledger is laid out, three lessons end to end, and where it falls short.</description>
+      <pubDate>Fri, 04 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Swapping the engine while the car is running: Kiln</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-03-swapping-the-engine-kiln.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-03-swapping-the-engine-kiln.html</guid>
+      <description>Kiln is our design for replacing the build tool. Here is what it is meant to make impossible, how we are swapping it in without stopping CI, and what does not exist yet.</description>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Ways our build tool failed us</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-02-ways-our-build-tool-failed-us.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-02-ways-our-build-tool-failed-us.html</guid>
+      <description>Twelve classes of failure from the repository&apos;s lessons directory, each with one lesson and the change that fixed it.</description>
+      <pubDate>Wed, 02 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Why we wrote our own build tool</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-01-why-we-wrote-our-own-build-tool.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-01-why-we-wrote-our-own-build-tool.html</guid>
+      <description>One repository, up to eighteen language lanes per package, and a build tool that kept pull-request CI near five minutes until the repository outgrew it.</description>
+      <pubDate>Tue, 01 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
     <item>
       <title>Hello, Forme</title>
       <link>https://adhithyan15.github.io/coding-adventures/blog/2026-05-15-hello-forme.html</link>

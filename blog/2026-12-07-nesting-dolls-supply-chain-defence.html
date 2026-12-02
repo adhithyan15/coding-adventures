@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>&quot;Nesting dolls: supply-chain defence since day two&quot;</title>
+<meta name="description" content="We wrote the threat model before we had a CPU. Seven layers later, here is what each one stops, what it does not, and which parts are still only a plan.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-07-nesting-dolls-supply-chain-defence.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Nesting dolls: supply-chain defence since day two</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>A repository that intends to publish packages to registries in eighteen language lanes is an attractive target. The repo itself began on 2026-03-18. The next day, PR #21 landed the security spec (<code>code/specs/13-capability-security.md</code>) with one question at the top: if a maintainer's credentials are compromised, what prevents an attacker from publishing malicious code?</p>
+<p>The spec's answer is deliberately modest. It says the system is not a runtime sandbox; it is &quot;friction engineering&quot;. Every layer can be bypassed on its own, but each bypass is a separate, visible action that leaves evidence. The spec draws the layers as concentric boxes, numbered 0 through 6 with a 0b inside 0. That picture is the nesting doll, and this post walks it from the outside in. Each doll assumes the one inside it has already failed.</p>
+<p>We have also tried to be strict about what we claim. Every number below comes from a pull request or a command you can run, and the last section lists what is not done.</p>
+<h2>Doll 1: fewer strangers</h2>
+<p>The cheapest attack to defend against is the one that has no entry point. Layer 0 in the original spec was &quot;zero external dependencies&quot;, and the repo's habit of building its own bricks started before the spec did.</p>
+<ul>
+<li>Kiln, our build tool, has a test, <code>TestNoThirdPartyDependencies</code> (<code>code/programs/go/kiln/deps_test.go</code>), that fails if any <code>require</code> names a module outside the repo or any <code>replace</code> points outside it.</li>
+<li>Hand-written replacements keep showing up in the history: #464 (2026-04-01) swapped the <code>png</code> crate for an in-repo deflate and PNG codec, and #7578 (2026-07-04) dropped <code>prost</code> from the Engram crate by hand-coding the protobuf.</li>
+<li>Where we do depend on something, we pin it. The pinning campaign ran through CI in September: #14199 (tarpaulin pinned with <code>--locked</code>), #14216 (the PyPI OIDC publisher action moved from a branch ref to a SHA), #14220 (apt sources become an allowlist instead of a denylist), #14221 (the remaining branch-ref actions, plus the generator that would have un-pinned them), and #14452 (the actions that build what the pinned publisher publishes).</li>
+<li>In November, #19221 (2026-11-12) put every third-party Python dependency behind hashed constraints, with a CI check that fails when they go stale, and #19215 pinned every toolchain to an exact version through <code>mise.toml</code>.</li>
+</ul>
+<p>The original Layer 0 also promised vendoring source at publish time. As far as we can find, that exact mechanism did not ship; the idea that did is the next doll.</p>
+<h2>Doll 2: declared capabilities</h2>
+<p>Layer 1 says a package must declare what it may touch, in a <code>required_capabilities.json</code>, and no manifest means default deny. The tree now holds 4,033 of them at <code>43904daec3</code> (<code>git ls-tree -r --name-only origin/main | grep -c required_capabilities.json</code>).</p>
+<p>#339 (2026-03-26) made the generated code self-contained. Its commit message says each published package becomes a frozen snapshot &quot;with no supply-chain fan-out risk&quot;: no shared capability library is imported at runtime, so there is nothing shared to poison. The same PR's review found a log-injection bug and a path-comparison bypass in the new code, which is the review loop doing its job on the security tooling itself. #344 added the first static analyzer, for Go, that fails when code uses a capability its manifest does not declare.</p>
+<h2>Doll 3: runtime enforcement</h2>
+<p>A static analyzer reads source, so macros, FFI, <code>build.rs</code> and dependencies can hide from it. VER08b (<code>code/specs/VER08b-runtime-capability-conformance.md</code>, first landed in #19079) asks the kernel instead. It derives a sandbox plan mechanically from the manifest and runs a package's tests under two independent mechanisms that must agree: <code>no_new_privs</code> with Landlock and a deny-by-default seccomp filter for enforcement, and an <code>strace -f</code> observer that classifies every syscall after the sandbox is armed. A container arm adds <code>--network none --read-only --cap-drop ALL</code>. The gate is Linux-only today.</p>
+<h2>Doll 4: isolated builds</h2>
+<p>Kiln's sandbox runs builds under a hand-written seccomp filter with mount isolation and an environment scrub (<code>internal/envscrub</code> drops credentials before a build sees them). Only a run the host has marked trusted may write to the shared cache; anything else, including any error in detection, is untrusted (<code>code/programs/go/kiln/README.md</code>). A skipped sandbox counts as a failure when <code>KILN_REQUIRE_SANDBOX=1</code>.</p>
+<h2>Doll 5: CI posture</h2>
+<p>These are checks you can repeat against the repository:</p>
+<ul>
+<li>All 52 workflows declare a top-level <code>permissions:</code> block.</li>
+<li>No workflow is triggered by <code>pull_request_target</code>; the string appears once, in a comment that says why it is avoided.</li>
+<li>Every action not authored by GitHub is pinned to a 40-character commit SHA. GitHub's own <code>actions/*</code> are still pinned by tag, and we list that as a gap below.</li>
+<li>#18356 (2026-10-26) removed a shell injection from <code>publish.yml</code>: the release tag name was spliced straight into a script. It now arrives through an environment variable and is validated against a regex.</li>
+</ul>
+<h2>Doll 6: release</h2>
+<p><code>.github/workflows/publish.yml</code> is built so that no single job both runs package code and holds a publishing credential. A <code>verify-tag</code> job requires an annotated, hardware-key-signed tag whose signer appears in <code>.github/release-signers</code> on main. A <code>gate</code> job runs the package code with no token. A separate <code>attest</code> job installs nothing and checks nothing out; it re-hashes the gated artifact and attests its provenance with <code>actions/attest-build-provenance</code>. Publishing uses OIDC trusted publishing rather than stored tokens.</p>
+<p>The honest part: nothing has been published to a registry yet. The signer file is a placeholder with no keys in it, and the workflow's own error text says the first crates.io upload has to be done by hand because that registry has no pending publishers. This doll is built and dry-run, not exercised.</p>
+<h2>Doll 7: the agents themselves</h2>
+<p>Our own tooling is part of the supply chain. #2246 (2026-05-06) wrote Read/Write Separation: no agent may both ingest untrusted input and take externally visible actions. It is enforced where manifests load, where children register, and where pipelines are wired, so a violating agent fails to start rather than being trusted to behave. And before any push, a sub-agent security review is mandatory; the next post is about what that review caught.</p>
+<h2>The innermost doll</h2>
+<p>The long-term direction is to keep replacing dependencies until the smallest components need nothing outside themselves, not even the standard library, so they can run on bare metal. VOS00 (#19485, 2026-11-16) is the umbrella spec for that: replaceable components behind explicit contracts, booted on an emulator we own.</p>
+<p>We measured where we stand on 2026-11-30, and re-ran the count against <code>origin/main</code> at <code>43904daec3</code> for this post. The method: list every <code>Cargo.toml</code> under <code>code/packages/rust</code>, parse it, and count packages whose <code>dependencies</code>, <code>dev-dependencies</code> or <code>build-dependencies</code> (including target-specific tables) contain anything that is not a <code>path</code> dependency. A dependency written as <code>workspace = true</code> counts as non-path, which is the conservative choice. For <code>no_std</code> we ran <code>git grep -l -E '^#!\[(cfg_attr\([^)]*\), *)?no_std' origin/main -- 'code/packages/rust/*/src/lib.rs'</code>, which also catches the conditional <code>cfg_attr(..., no_std)</code> form.</p>
+<table>
+<thead>
+<tr>
+<th>Measure (Rust packages under <code>code/packages/rust</code>)</th>
+<th>Count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rust packages</td>
+<td>1,571</td>
+</tr>
+<tr>
+<td>Declaring no non-path dependency</td>
+<td>1,277 (81%)</td>
+</tr>
+<tr>
+<td>Declaring at least one non-path dependency (dev and build included)</td>
+<td>294</td>
+</tr>
+<tr>
+<td>Declaring <code>no_std</code> (plain or conditional) in <code>lib.rs</code></td>
+<td>34</td>
+</tr>
+</tbody>
+</table>
+<p>Our own first measurement, a day earlier, counted 1,298 and 273 for the two dependency rows and a single <code>no_std</code> crate. The dependency rows differ because that count did not treat <code>workspace = true</code> entries as non-path, and the <code>no_std</code> figure was simply too low: it missed the firmware family and the conditional form. We would rather publish the corrected numbers than the tidier ones.</p>
+<p>So the first half of the ladder is mostly built: four packages in five need only other packages in this repo. The rungs after that are the thin part: 34 of 1,571 packages declare <code>no_std</code>, and we do not yet claim bare-metal proof for any of them. That rung is mostly ahead of us.</p>
+<h2>Honest gaps</h2>
+<ul>
+<li>No runner yet executes a third-party install script inside the sandboxes above, so layer 0b is a policy and a lint, not a demonstrated containment.</li>
+<li>Kiln observes undeclared reads but does not fail on them yet.</li>
+<li>CI's <code>npm ci</code> runs without <code>--ignore-scripts</code>.</li>
+<li>There is no advisory scanning (no cargo-deny or OSV step) and no SBOM.</li>
+<li>CodeQL does not scan Rust, which is most of the code.</li>
+<li>GitHub's own actions are tag-pinned, and the release signer list is empty.</li>
+</ul>
+<p>Those are in our backlog as named items, which is the point of the exercise: a layered defence is only useful if you can say which layers are real today.</p>
+</main>
+</body>
+</html>

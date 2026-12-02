@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ways our build tool failed us</title>
+<meta name="description" content="Twelve classes of failure from the repository&#39;s lessons directory, each with one lesson and the change that fixed it.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-02-ways-our-build-tool-failed-us.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+em {
+  font-style: italic;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Ways our build tool failed us</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>The previous post described what the build tool got right. This one is the
+other half. The repository keeps a directory of short, one-file-per-mistake
+lessons (<code>lessons.d/</code>), and a large share of them are about the build. As
+of this writing, <code>grep -rl BUILD lessons.d | wc -l</code> returns 325 files, and
+<code>grep -rliE 'build[- ]tool' lessons.d | wc -l</code> returns 140.</p>
+<p>We read them and grouped them into twelve classes. Each class below names
+one real lesson file and the change that fixed or contained it. The files
+are in <code>lessons.d/</code>; the numbers are pull requests in this repository.
+Several of these are single incidents; where a class has many, we say so.</p>
+<h2>1. Dependency lists in the wrong order</h2>
+<p><em>Lesson: <code>build-files-must-install-all-transitive-local-deps-in-leaf-to-root</code>.</em></p>
+<p>CI starts with empty <code>node_modules</code> and virtual environments, so a
+<code>BUILD</code> file must install every transitive local dependency, leaf first.
+The lesson says it was re-learned eight or more times across eight
+languages. The fix was a validator (#362, on by default in #366) and a
+scaffold generator that computes the closure. A close relative,
+<code>don-t-install-sibling-deps-in-parallel</code>, is two packages racing
+<code>npm ci</code> in the same sibling directory; #15871 added a lock around the
+shared <code>node_modules</code>.</p>
+<h2>2. A package nobody was running</h2>
+<p><em>Lesson: <code>a-package-with-no-build-file-is-invisible-to-ci-it-is</code>.</em></p>
+<p>Discovery is by <code>BUILD</code> file, so a crate without one is invisible. Sixty-seven
+Rust crates had none and were not under CI at all. #12153 gave them
+BUILD files and added a gate so the gap cannot reopen. Giving a long-unwatched
+package its first BUILD file tends to expose existing breakage: #11247 did
+it for <code>lang-aot</code>, which hid three red suites.</p>
+<h2>3. Shell dialects</h2>
+<p><em>Lesson: <code>build-scripts-run-as-posix-sh-on-ci-not-bash</code>.</em></p>
+<p>Each <code>BUILD</code> line runs as its own <code>sh -c</code>, and on Ubuntu <code>sh</code> is dash. So
+<code>set -euo pipefail</code> fails with an illegal option, <code>[[ ]]</code> does not exist, and
+arrays and <code>local</code> are out. #15466 fixed a related trap: a bare
+<code>set -e</code> preamble crashed the Windows lane.</p>
+<h2>4. Windows</h2>
+<p><em>Lesson: <code>a-posix-env-assignment-prefix-in-a-build-line-breaks-on-windows</code>.</em></p>
+<p>On Windows, <code>BUILD_windows</code> lines run under <code>cmd /C</code>. In the lesson, a line
+beginning <code>RUSTC=&quot;$(rustup which rustc)&quot; ...</code> made <code>cmd</code> try to run a command
+named <code>RUSTC</code>, which resolved to rustup's <code>rustc.exe</code> proxy and failed after
+every test had passed. There are over a hundred lessons in this class (grep
+<code>BUILD_windows</code> or <code>cmd /c</code>). The systematic fixes are validators that reject
+lines <code>cmd /C</code> cannot run: #16437 (which fixed 18 offenders) and #18300
+(PowerShell and batch-only lines).</p>
+<h2>5. Inputs outside the package root</h2>
+<p><em>Lesson: <code>a-build-tool-consumer-is-selected-only-by-a-registered-external-input</code>.</em></p>
+<p>Selection maps changed files to packages by path. A test that reads a file
+elsewhere in the repository, such as a shared fixture or grammar, is not
+selected when that file changes, unless somebody has registered the
+relationship. The fix was a registry of repository inputs. #14659 adopted a
+language-neutral version of it in the Go tool, and later work made fixture
+readers gate selection per test case.</p>
+<h2>6. Selecting too much</h2>
+<p><em>Lesson: <code>a-package-local-metadata-file-may-stop-propagating-to-dependents-only-after</code>.</em></p>
+<p>A pull request that only added a JSON file and a changelog entry to one
+Rust package selected 556 packages, because every changed file under a
+package selects all of its dependents. #19180 names the package-root files
+no dependent can read and stops propagating them. #19669 did the same for
+edits to the front of a Rust package's BUILD file. A blunter relative is
+<code>mass-build-changes-trigger-a-full-rebuild</code>: touch every BUILD in one commit
+and you rebuild everything.</p>
+<h2>7. Two green pull requests, one red main</h2>
+<p><em>Lesson: <code>a-squash-merge-can-combine-two-prs-that-each-passed-ci-into</code>.</em></p>
+<p>#19249 added a test that every file a repository-input rule accepts is
+covered by a declared path. #19236 had just extended two rules without
+declaring paths. Each was green alone. After both merged, main failed the new
+test. This is a merge-time interaction, not a build-tool bug, and we want to
+be straightforward that no change to the build tool prevents it. It is the
+job of a merge queue.</p>
+<h2>8. CI that was mostly waiting</h2>
+<p><em>Lesson: <code>ci-wall-clock-was-70-queueing-not-compute-measure-that-split-before</code>.</em></p>
+<p>Mean wall clock was about 91 minutes against about 48 minutes of execution,
+and the first job waited a median 43 minutes for a runner. #13854 let the
+planner decide which Actions jobs a change needs, which shortens everyone's
+queue. The lesson's corollary is counterintuitive: sharding makes things
+worse while the queue is the bottleneck. Sharding was refined
+afterwards: #17759 assigned whole prerequisite closures using measured
+durations, and #20413 added bounded Linux shards for large pull requests.</p>
+<h2>9. One hung command</h2>
+<p><em>Lesson: <code>a-build-step-with-no-timeout-lets-one-hung-child-consume-a</code>.</em></p>
+<p>One <code>rust/lzw</code> line hung on Windows and the job idled for 4 hours 47
+minutes until GitHub's step limit killed it. The executor had no deadline
+and buffered output until a package finished, so the log did not even say
+which command hung. #19483 added a default 90-minute per-command timeout
+that kills the process tree, and failure messages that name the package and
+command.</p>
+<h2>10. Shared state</h2>
+<p><em>Lesson: <code>a-shared-cargo-target-dir-bakes-the-first-builder-s-repository-root</code>.</em></p>
+<p>Two worktrees shared one <code>CARGO_TARGET_DIR</code> to save disk. A tool that finds
+the repository root at compile time was reused by the second worktree
+and read the first worktree's files. The executor has the same problem at
+CI scale: about ten hand-maintained <code>global:</code> locks, each added after
+something broke. #17759 added an opam lock that replaced a serial <code>-jobs 1</code>.</p>
+<h2>11. A green that checked nothing</h2>
+<p><em>Lesson: <code>go-test-result-caching-ignores-inputs-outside-the-package-root</code>.</em></p>
+<p>Go's test cache hashes only inputs inside the package root, so an
+integration test that reads a sibling <code>BUILD</code> file can replay a cached pass
+after that file changes. The lesson records a reproduction: after removing one
+required line from a sibling BUILD file, the cached command still passed and
+the same command with <code>-count=1</code> failed. #20488 added <code>-count=1</code> to the
+build-tool's integration test line. Its relative,
+<code>a-checker-run-without-its-baseline-reports-success-vacuously</code>, covers a
+checker that exits zero when it has nothing to compare against.</p>
+<h2>12. Caches keyed on the wrong thing</h2>
+<p><em>Lesson: <code>an-action-cache-keyed-on-a-workspace-wide-hashfiles-glob-can-fail</code>.</em></p>
+<p>On a pull request that bumped about 500 lockfiles and built about 490
+packages, every package passed, and then the job failed in a post step: a
+Flutter action's cache key hashed <code>**/pubspec.lock</code> across a workspace that
+by then held every built package's dependencies, and the hash timed out at
+120 seconds. The fix was one line in <code>ci.yml</code> (<code>pub-cache: false</code>). We
+mention it because it is the same shape as class 5: a decision (here, a cache
+key) made from a guess about what matters rather than a declaration.</p>
+<h2>What the classes have in common</h2>
+<p>Read together, most of these are variations on four causes.</p>
+<ul>
+<li><strong>Undeclared inputs.</strong> A step reads something the tool does not know
+about (classes 1, 5, 11, 12).</li>
+<li><strong>Shared mutable state.</strong> Steps run in place, in real directories, next to
+each other (classes 1, 10).</li>
+<li><strong>Shell as the interface.</strong> Every line is whatever the OS shell makes of it
+(classes 3, 4, 9).</li>
+<li><strong>Selection by file extension and path.</strong> The tool decides what to run by
+guessing from where a change is (classes 2, 5, 6).</li>
+</ul>
+<p>Classes 7 and 8 sit outside that frame and need merge and capacity fixes.
+The next post is about the design that targets the first four.</p>
+</main>
+</body>
+</html>
