@@ -655,6 +655,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 		{Name: "dart/test-bootstrap", Language: "dart"},
 		{Name: "java/test-bootstrap", Language: "java"},
 		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "elixir/test_bootstrap", Language: "elixir"},
 		{Name: "haskell/test-bootstrap", Language: "haskell"},
 		{Name: "perl/test-bootstrap", Language: "perl"},
 		{Name: "ruby/test_bootstrap", Language: "ruby"},
@@ -671,15 +672,16 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !reflect.DeepEqual(gotJava, map[string]bool{"java/test-bootstrap": true}) {
+		t.Fatalf("java filter: got %v, err %v", gotJava, err)
 	}
-	if wantJava := map[string]bool{"java/test-bootstrap": true}; !reflect.DeepEqual(gotJava, wantJava) {
-		t.Fatalf("java filter: got %v, want %v", gotJava, wantJava)
+	gotElixir, err := repositoryInputConsumersForChange(corpus, packages, "elixir")
+	if err != nil || !reflect.DeepEqual(gotElixir, map[string]bool{"elixir/test_bootstrap": true}) {
+		t.Fatalf("elixir filter: got %v, err %v", gotElixir, err)
 	}
 	gotSwift, err := repositoryInputConsumersForChange(corpus, packages, "swift")
 	if err != nil {
@@ -719,7 +721,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if wantKotlin := map[string]bool{"kotlin/test-bootstrap": true}; !reflect.DeepEqual(gotKotlin, wantKotlin) {
 		t.Fatalf("kotlin filter: got %v, want %v", gotKotlin, wantKotlin)
 	}
-	if _, err := repositoryInputConsumersForChange(corpus, packages[14:], "all"); err == nil {
+	if _, err := repositoryInputConsumersForChange(corpus, packages[15:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
 	}
 	if _, err := repositoryInputConsumersForChange(corpus, packages[:1], "all"); err == nil {

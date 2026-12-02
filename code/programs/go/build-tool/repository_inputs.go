@@ -2457,6 +2457,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "elixir/test_bootstrap",
+		language: "elixir",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "haskell/test-bootstrap",
 		language: "haskell",
 		inputs:   "the TF01 self-corpus and its Python reference",
