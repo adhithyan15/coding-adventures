@@ -533,8 +533,10 @@ console.log(prose, nested);
         # +7: PAR-W15-D packages (SYN01-SYN03, IND01-IND04) are isolated
         # standalone emitters.
         # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
-        self.assertEqual(summary.standalone_emit_projects, 198)
-        self.assertEqual(summary.isolated_standalone_projects, 198)
+        # +1: eniac is an isolated standalone emitter (`outDir: dist`) after
+        # migrating off vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.standalone_emit_projects, 199)
+        self.assertEqual(summary.isolated_standalone_projects, 199)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -590,7 +592,9 @@ console.log(prose, nested);
         # +1: neural-framework reads fixtures and checkpoint stdin in tests/CLI.
         # +1: ca-capability-analyzer reads TypeScript packages off disk via Node APIs.
         # +1: os-architecture-simulator uses node:test and node:assert in its inline tests; shipped src stays Node-API-free.
-        self.assertEqual(summary.node_api_projects, 90)
+        # -1: chief-of-staff-channel-store moved tests/**/*.ts into tsconfig.test.json
+        # so tsconfig.json emits dist/index.js from src/ only.
+        self.assertEqual(summary.node_api_projects, 89)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -625,7 +629,9 @@ console.log(prose, nested);
         # +1: neural-framework directly owns its test/CLI Node type provider.
         # +1: ca-capability-analyzer owns `@types/node` directly.
         # +1: os-architecture-simulator directly owns @types/node for those test compiler inputs.
-        self.assertEqual(summary.node_provider_projects, 90)
+        # -1: see node_api_projects -- chief-of-staff-channel-store moved tests/**/*.ts
+        # into tsconfig.test.json (shipped src uses no Node APIs).
+        self.assertEqual(summary.node_provider_projects, 89)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
