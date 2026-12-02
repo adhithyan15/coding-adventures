@@ -502,6 +502,51 @@ describe("plugin host cross-process contract", () => {
     }
   });
 
+  it.each([
+    ["an Error", new Error("stderr exploded"), /stderr exploded/],
+    ["a non-Error value", "stderr exploded as a string", /stderr exploded as a string/],
+  ])("fails the session, without an unhandled rejection, when plugin stderr fails with %s mid-run", async (_label, failure, expected) => {
+    // The other half of readStderr's catch: an error that is NOT the expected
+    // teardown close must fail the session closed (fatal), surface to the
+    // consumer, and still never escape as an unhandled rejection.
+    const base = processFactory();
+    const stderrs: PassThrough[] = [];
+    const factory: PluginProcessFactory = {
+      async launch(request) {
+        const launched = await base.launch(request);
+        const stderr = new PassThrough();
+        stderrs.push(stderr);
+        return { ...launched, stderr };
+      },
+    };
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", record);
+    try {
+      const host = await makeHost(factory);
+      const stage = await host.loadStage({
+        kind: "stage-ref", packageName: "@example/echo", export: "stream",
+      }, "stream-stderr-error");
+      async function* input() {
+        yield { n: 1 } as never;
+        stderrs[0]!.destroy(failure as never);
+        await new Promise(resolve => setImmediate(resolve));
+        yield { n: 2 } as never;
+      }
+      await expect((async () => {
+        for await (const _value of stage.run(input() as never, {}, context()) as AsyncIterable<unknown>) {
+          // drain
+        }
+      })()).rejects.toThrow(expected);
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      await host.dispose();
+    } finally {
+      process.off("unhandledRejection", record);
+    }
+  });
+
   it("releases the stream mutex when an upstream iterator return throws synchronously", async () => {
     const host = await makeHost();
     const stage = await host.loadStage({
