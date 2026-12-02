@@ -132,19 +132,17 @@ class BloomFilter:
 ## Development
 
 ```bash
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e ../hash-functions --quiet
-uv pip install --python .venv -e .[dev] --quiet
+uv venv .venv --quiet --no-project --clear
+uv pip install --python .venv ruff mypy --quiet
 .venv/bin/python -m ruff check src tests
 .venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m mypy --strict --follow-untyped-imports src tests
-.venv/bin/python -m pytest tests/ -v
+MYPYPATH="src:../hash-functions/src" .venv/bin/python -m mypy --strict --follow-untyped-imports src
+MYPYPATH="src:../hash-functions/src:../test-bootstrap/src" .venv/bin/python -m mypy --strict --follow-untyped-imports --follow-imports=silent tests
+PYTHONPATH="src:../test-bootstrap/src:../hash-functions/src" python3 tests/test_bloom_filter.py
 ```
 
-On Windows, run each line in `BUILD_windows`. Both fronts clear and recreate
-the package-local `.venv`, install `hash-functions` before this package, and
-invoke Ruff, MyPy, and pytest through that exact interpreter. They are safe to
-run repeatedly, including after an interrupted build.
+On Windows, run each line in `BUILD_windows`. Both fronts invoke Ruff, MyPy,
+and the zero-dependency `coding-adventures-test-bootstrap` runner (TAP v14).
 
 ## Real-world deployments
 

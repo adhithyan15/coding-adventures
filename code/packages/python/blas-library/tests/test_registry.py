@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-import pytest
+from typing import TYPE_CHECKING
+
+from conftest import raises, register_classes
 
 from blas_library import BackendRegistry, CpuBlas, create_blas, use_backend
 from blas_library._registry import global_registry
+
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 # =========================================================================
 # BackendRegistry tests
@@ -25,7 +30,7 @@ class TestBackendRegistry:
     def test_get_unknown_raises(self) -> None:
         """Getting an unregistered backend raises RuntimeError."""
         reg = BackendRegistry()
-        with pytest.raises(RuntimeError, match="not registered"):
+        with raises(RuntimeError, match="not registered"):
             reg.get("nonexistent")
 
     def test_list_available(self) -> None:
@@ -49,7 +54,7 @@ class TestBackendRegistry:
     def test_get_best_empty_raises(self) -> None:
         """get_best() with no backends raises RuntimeError."""
         reg = BackendRegistry()
-        with pytest.raises(RuntimeError, match="No BLAS backend"):
+        with raises(RuntimeError, match="No BLAS backend"):
             reg.get_best()
 
     def test_set_priority(self) -> None:
@@ -123,7 +128,7 @@ class TestConvenienceAPI:
 
     def test_create_blas_unknown_raises(self) -> None:
         """create_blas with unknown name raises RuntimeError."""
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             create_blas("nonexistent_backend")
 
     def test_use_backend_context_manager(self) -> None:
@@ -160,3 +165,14 @@ class TestConvenienceAPI:
         """create_blas('opengl') returns an OpenGL backend."""
         blas = create_blas("opengl")
         assert blas.name == "opengl"
+
+
+def register(suite: Suite) -> None:
+    """Register all registry and convenience API tests on ``suite``."""
+    register_classes(
+        suite,
+        "registry",
+        TestBackendRegistry,
+        TestGlobalRegistry,
+        TestConvenienceAPI,
+    )

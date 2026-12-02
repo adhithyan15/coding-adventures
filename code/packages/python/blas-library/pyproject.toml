@@ -26,11 +26,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0",
-    "pytest-cov>=4.0",
+    "coding-adventures-test-bootstrap",
     "ruff>=0.4.0",
     "mypy>=1.10",
 ]
+
+[tool.uv.sources]
+coding-adventures-test-bootstrap = { path = "../test-bootstrap", editable = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -38,10 +40,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/blas_library"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-v --tb=short"
 
 [tool.ruff]
 line-length = 88

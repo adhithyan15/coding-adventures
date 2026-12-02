@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
-import pytest
-from conftest import approx_equal, approx_list
+from conftest import approx_equal, approx_list, raises, register_classes
 
 from blas_library import CpuBlas, Matrix, Vector
 
-
-@pytest.fixture
-def blas() -> CpuBlas:
-    return CpuBlas()
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 
 # =========================================================================
@@ -203,7 +201,7 @@ class TestLayerNorm:
         x = Matrix(data=[1.0, 2.0], rows=1, cols=2)
         gamma = Vector(data=[1.0, 1.0, 1.0], size=3)
         beta = Vector(data=[0.0, 0.0], size=2)
-        with pytest.raises(ValueError, match="gamma"):
+        with raises(ValueError, match="gamma"):
             blas.layer_norm(x, gamma, beta)
 
 
@@ -246,7 +244,7 @@ class TestBatchNorm:
         beta = Vector(data=[0.0, 0.0], size=2)
         rm = Vector(data=[0.0, 0.0], size=2)
         rv = Vector(data=[1.0, 1.0], size=2)
-        with pytest.raises(ValueError, match="gamma"):
+        with raises(ValueError, match="gamma"):
             blas.batch_norm(x, gamma, beta, rm, rv)
 
 
@@ -347,3 +345,21 @@ class TestAttention:
         result = blas.attention(q, k, v)
         assert result.rows == 3
         assert result.cols == 2
+
+
+def register(suite: Suite) -> None:
+    """Register all ML extension tests on ``suite``."""
+    register_classes(
+        suite,
+        "ml_extensions",
+        TestReLU,
+        TestGELU,
+        TestSigmoid,
+        TestTanh,
+        TestSoftmax,
+        TestLayerNorm,
+        TestBatchNorm,
+        TestConv2d,
+        TestAttention,
+        make_args=lambda: (CpuBlas(),),
+    )

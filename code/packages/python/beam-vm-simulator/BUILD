@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../beam-opcode-metadata -e ../beam-bytes-decoder -e ../beam-bytecode-disassembler -e ../simulator-protocol -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/beam-opcode-metadata,python/beam-bytes-decoder,python/beam-bytecode-disassembler,python/simulator-protocol
+PYTHONPATH="src:../test-bootstrap/src:../beam-opcode-metadata/src:../beam-bytes-decoder/src:../beam-bytecode-disassembler/src:../simulator-protocol/src" python3 tests/test_simulator.py

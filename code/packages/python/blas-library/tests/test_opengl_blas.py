@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from conftest import approx_equal, approx_list
+from typing import TYPE_CHECKING
+
+from conftest import approx_equal, approx_list, register_classes
 
 from blas_library import Matrix, OpenGlBlas, Side, Transpose, Vector
 
-
-@pytest.fixture
-def blas() -> OpenGlBlas:
-    return OpenGlBlas()
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 
 class TestOpenGlProperties:
@@ -117,3 +116,16 @@ class TestOpenGlLevel3:
             Transpose.NO_TRANS, Transpose.NO_TRANS, 1.0, identity, a, 0.0, c
         )
         assert approx_list(result.data, [5.0, 6.0, 7.0, 8.0])
+
+
+def register(suite: Suite) -> None:
+    """Register all OpenGL BLAS tests on ``suite``."""
+    register_classes(
+        suite,
+        "opengl",
+        TestOpenGlProperties,
+        TestOpenGlLevel1,
+        TestOpenGlLevel2,
+        TestOpenGlLevel3,
+        make_args=lambda: (OpenGlBlas(),),
+    )

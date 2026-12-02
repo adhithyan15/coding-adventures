@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from conftest import approx_equal, approx_list
+from typing import TYPE_CHECKING
+
+from conftest import approx_equal, approx_list, register_classes
 
 from blas_library import CudaBlas, Matrix, Side, Transpose, Vector
 
-
-@pytest.fixture
-def blas() -> CudaBlas:
-    return CudaBlas()
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 
 class TestCudaProperties:
@@ -138,3 +137,16 @@ class TestCudaLevel3:
         c = Matrix(data=[1.0, 2.0, 3.0, 4.0], rows=2, cols=2)
         result = blas.sgemm(Transpose.NO_TRANS, Transpose.NO_TRANS, 0.0, a, b, 1.0, c)
         assert approx_list(result.data, [1.0, 2.0, 3.0, 4.0])
+
+
+def register(suite: Suite) -> None:
+    """Register all CUDA BLAS tests on ``suite``."""
+    register_classes(
+        suite,
+        "cuda",
+        TestCudaProperties,
+        TestCudaLevel1,
+        TestCudaLevel2,
+        TestCudaLevel3,
+        make_args=lambda: (CudaBlas(),),
+    )

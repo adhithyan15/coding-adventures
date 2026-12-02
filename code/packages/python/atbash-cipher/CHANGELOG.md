@@ -7,6 +7,11 @@
 - Execute all six normative `classical-ciphers-v1` Atbash objects in generated,
   dependency-free native tests pinned to the corpus digest and case roster.
 
+### Changed
+
+- Migrate test suite off `pytest` / `pytest-cov` onto zero-dependency
+  `coding-adventures-test-bootstrap` (TAP v14 `# tf-lane: python`, `--seed` support).
+
 All notable changes to this package will be documented in this file.
 
 ## [0.1.0] - 2026-03-29

@@ -16,6 +16,13 @@ Test Categories
 7. Decrypt function: Verifies decrypt is the inverse of encrypt.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from atbash_cipher import decrypt, encrypt
 
 
@@ -199,3 +206,41 @@ class TestVersion:
 
         assert "encrypt" in __all__
         assert "decrypt" in __all__
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def register(suite: Suite) -> None:
+    """Register all cipher unit tests on ``suite``."""
+    classes: tuple[type[Any], ...] = (
+        TestBasicEncryption,
+        TestCasePreservation,
+        TestNonAlphaPassthrough,
+        TestSelfInverse,
+        TestEdgeCases,
+        TestDecrypt,
+        TestVersion,
+    )
+    for test_cls in classes:
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(cls: type[Any] = test_cls, method_name: str = name) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"cipher/{test_cls.__name__}.{name}", _wrap(_call))
+
+
+if __name__ == "__main__":
+    s = Suite()
+    register(s)
+    raise SystemExit(run_main(s))

@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from conftest import approx_equal, approx_list
+from typing import TYPE_CHECKING
+
+from conftest import approx_equal, approx_list, register_classes
 
 from blas_library import Matrix, MetalBlas, Side, Transpose, Vector
 
-
-@pytest.fixture
-def blas() -> MetalBlas:
-    return MetalBlas()
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 
 class TestMetalProperties:
@@ -117,3 +116,16 @@ class TestMetalLevel3:
             Transpose.NO_TRANS, Transpose.NO_TRANS, 1.0, identity, a, 0.0, c
         )
         assert approx_list(result.data, [5.0, 6.0, 7.0, 8.0])
+
+
+def register(suite: Suite) -> None:
+    """Register all Metal BLAS tests on ``suite``."""
+    register_classes(
+        suite,
+        "metal",
+        TestMetalProperties,
+        TestMetalLevel1,
+        TestMetalLevel2,
+        TestMetalLevel3,
+        make_args=lambda: (MetalBlas(),),
+    )

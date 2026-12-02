@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from conftest import approx_equal, approx_list
+from typing import TYPE_CHECKING
+
+from conftest import approx_equal, approx_list, register_classes
 
 from blas_library import Matrix, OpenClBlas, Side, Transpose, Vector
 
-
-@pytest.fixture
-def blas() -> OpenClBlas:
-    return OpenClBlas()
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 
 class TestOpenClProperties:
@@ -124,3 +123,16 @@ class TestOpenClLevel3:
         c = Matrix(data=[1.0, 2.0, 3.0, 4.0], rows=2, cols=2)
         result = blas.sgemm(Transpose.NO_TRANS, Transpose.NO_TRANS, 0.0, a, b, 1.0, c)
         assert approx_list(result.data, [1.0, 2.0, 3.0, 4.0])
+
+
+def register(suite: Suite) -> None:
+    """Register all OpenCL BLAS tests on ``suite``."""
+    register_classes(
+        suite,
+        "opencl",
+        TestOpenClProperties,
+        TestOpenClLevel1,
+        TestOpenClLevel2,
+        TestOpenClLevel3,
+        make_args=lambda: (OpenClBlas(),),
+    )
