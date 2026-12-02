@@ -1265,6 +1265,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/directed-graph",
                   "code/packages/typescript/display",
                   "code/packages/typescript/document-ast",
+                  "code/packages/typescript/document-ast-sanitizer",
                   "code/packages/typescript/document-ast-to-html",
                   "code/packages/typescript/document-ast-to-layout",
                   "code/packages/typescript/dot-parser",
