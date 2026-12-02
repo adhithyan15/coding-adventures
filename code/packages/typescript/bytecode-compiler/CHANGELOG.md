@@ -2,6 +2,12 @@
 
 All notable changes to the `@coding-adventures/bytecode-compiler` package will be documented in this file.
 
+## [Unreleased]
+
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and `node --test --experimental-test-coverage`.
+- Add conditional `exports` (`development`, `module`, `types`, `import`) while preserving `"main": "src/index.ts"`.
+- Satisfy strict `tsc` checks in `GenericCompiler.emit`, `compileNested`, and `compile`.
+
 ## [0.1.0] - 2026-03-19
 
 ### Added
