@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../compiler-ir -e ../interpreter-ir -e ../ir-optimizer -e ../codegen-core -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v --cov=aot_core --cov-report=term-missing
+REM # build-tool: deps=python/test-bootstrap,python/compiler-ir,python/interpreter-ir,python/ir-optimizer,python/codegen-core
+set PYTHONPATH=src;..\test-bootstrap\src;..\compiler-ir\src;..\interpreter-ir\src;..\ir-optimizer\src;..\codegen-core\src;tests&& where uv >nul 2>&1 & if errorlevel 1 (python -m coverage run --source=src/aot_core tests/run_tests.py && python -m coverage report --fail-under=95 --show-missing) else (uv run --no-project --with coverage python -m coverage run --source=src/aot_core tests/run_tests.py && uv run --no-project --with coverage python -m coverage report --fail-under=95 --show-missing)

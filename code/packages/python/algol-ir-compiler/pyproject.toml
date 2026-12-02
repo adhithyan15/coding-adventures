@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["coverage>=7.0", "ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/algol_ir_compiler"]
@@ -35,10 +35,6 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=algol_ir_compiler --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["src/algol_ir_compiler"]

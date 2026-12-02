@@ -1,3 +1,3 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../algol-lexer -e ../algol-parser -e ../algol-type-checker -e ../compiler-ir -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/state-machine,python/grammar-tools,python/lexer,python/parser,python/algol-type-checker,python/compiler-ir
+PYTHONPATH=src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../algol-lexer/src:../algol-parser/src:../algol-type-checker/src:../compiler-ir/src uv run --no-project --with coverage python -m coverage run --source=src/algol_ir_compiler tests/test_algol_ir_compiler.py
+PYTHONPATH=src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../algol-lexer/src:../algol-parser/src:../algol-type-checker/src:../compiler-ir/src uv run --no-project --with coverage python -m coverage report --fail-under=80 --show-missing

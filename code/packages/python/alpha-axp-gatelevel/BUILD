@@ -1,3 +1,3 @@
-uv venv --quiet --clear
-uv pip install --no-sources -e ../logic-gates -e ../arithmetic -e ../simulator-protocol -e ../alpha-axp-simulator -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/logic-gates,python/arithmetic,python/simulator-protocol
+PYTHONPATH=src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../simulator-protocol/src:../alpha-axp-simulator/src uv run --no-project --with coverage python -m coverage run --source=src/alpha_axp_gatelevel tests/run_tests.py
+PYTHONPATH=src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../simulator-protocol/src:../alpha-axp-simulator/src uv run --no-project --with coverage python -m coverage report --fail-under=80 --show-missing
