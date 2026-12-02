@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "rust",
       "package_root": "code/packages/rust/commonmark",
-      "boundary_sha256": "012541fe94078daadb0eb295de1393b75ad06472640f2b6b13d02986bd37d964",
+      "boundary_sha256": "3702df4689e6d6f23258bf725b203c357a62d871466fff56b3bfe28dfebdca0f",
       "candidates": [
         {"path": "code/packages/rust/.cargo/config.toml", "kind": "symlink", "tracked": true},
         {"path": "code/packages/rust/Cargo.toml", "kind": "reparse_point", "tracked": true},
