@@ -1115,6 +1115,9 @@ jobs:
           # a hand edit or a script change that forgets to regenerate fails here.
           python3 -I code/scripts/portfolio_stats.py --check
           python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_stats.py'
+          # PF-015: the root README's evidence table must equal that JSON.
+          python3 -I code/scripts/readme_stats.py --check
+          python3 -m unittest discover -s code/scripts/tests -p 'test_readme_stats.py'
           # Third-party benchmark item text (HLE etc.) must never be committed;
           # policy: code/specs/data/BENCHMARK-CONTENT-POLICY.md
           python3 code/scripts/benchmark_content_guard.py
@@ -1461,7 +1464,7 @@ jobs:
         shell: bash
         run: |
           python3 code/scripts/generate_phy00_phy01_dart_fixtures.py --check
-          (cd code/packages/dart/trig && dart pub get && dart test test/conformance_fixture_test.dart)
+          (cd code/packages/dart/trig && dart pub get && dart run test/conformance_fixture_test.dart)
           (cd code/packages/dart/wave && dart pub get && dart test test/conformance_fixture_test.dart)
 
   # ── Job 3: D18F six-language message conformance ───────────────
