@@ -493,7 +493,9 @@ console.log(prose, nested);
         # +1: document-ast-sanitizer added a shared TypeScript `build` script
         # and `tsconfig.json` extending `../tsconfig.base.json` when migrating
         # off Vitest onto @coding-adventures/test-bootstrap.
-        self.assertEqual(summary.total_projects, 541)
+        # +1: aes-modes added a standalone TypeScript `build` script when
+        # migrating off Vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.total_projects, 542)
         self.assertEqual(summary.shared_projects, 308)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
@@ -543,8 +545,9 @@ console.log(prose, nested);
         # +1: eniac is an isolated standalone emitter (`outDir: dist`) after
         # migrating off vitest onto @coding-adventures/test-bootstrap.
         # +1: TypeScript microbenchmark is an isolated standalone emitter.
-        self.assertEqual(summary.standalone_emit_projects, 200)
-        self.assertEqual(summary.isolated_standalone_projects, 200)
+        # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
+        self.assertEqual(summary.standalone_emit_projects, 201)
+        self.assertEqual(summary.isolated_standalone_projects, 201)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
