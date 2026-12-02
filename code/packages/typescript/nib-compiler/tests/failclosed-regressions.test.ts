@@ -20,7 +20,7 @@ import { IrOp, IrProgram, imm, reg } from "@coding-adventures/compiler-ir";
 import { assemble } from "@coding-adventures/intel-4004-assembler";
 import { IrToIntel4004Compiler } from "@coding-adventures/ir-to-intel-4004-compiler";
 import { Intel4004Simulator } from "@coding-adventures/intel4004-simulator";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { compileSource, decodeHex } from "../src/index.js";
 
