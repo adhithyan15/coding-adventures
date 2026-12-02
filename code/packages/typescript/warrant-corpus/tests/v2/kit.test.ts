@@ -7,9 +7,9 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { KNOWN_CATEGORIES, jsonEqual, runKit } from "../../src/v2/kit.ts";
-import { KIT_DIR, kitWithExtraCategory, tamperedKit } from "./support.ts";
+import { KIT_DIR, kitWithExtraCategory, tamperedKit, expectMatch, expectMatchObject } from "./support.ts";
 
 const index = JSON.parse(readFileSync(join(KIT_DIR, "index.json"), "utf8")) as { files: { category: string; cases: number }[]; total_cases: number };
 const indexed = (category: string): number => index.files.find((row) => row.category === category)?.cases ?? 0;
@@ -25,18 +25,18 @@ describe("the committed kit", () => {
   let report = {} as ReturnType<typeof runKit>;
   beforeAll(() => {
     report = runKit(KIT_DIR, { sequential: true });
-  }, 600_000);
+  }, { timeout: 600_000 });
 
   it("passes every case of the six known categories whose requires it implements: 0 failed", () => {
     expect(report.failed).toBe(0);
     for (const category of KNOWN_CATEGORIES) {
       const row = report.categories.find((r) => r.category === category);
-      expect(row, category).toBeDefined();
-      expect(row?.failed, category).toEqual([]);
-      expect(row?.skipped, category).toBe(SKIPPED[category]);
-      expect(row?.run, category).toBe(indexed(category) - SKIPPED[category]);
-      expect((row?.run ?? 0) + (row?.skipped ?? 0), category).toBe(indexed(category));
-      expect(row?.passed, category).toBe(indexed(category) - SKIPPED[category]);
+      expect(row).toBeDefined();
+      expect(row?.failed).toEqual([]);
+      expect(row?.skipped).toBe(SKIPPED[category]);
+      expect(row?.run).toBe(indexed(category) - SKIPPED[category]);
+      expect((row?.run ?? 0) + (row?.skipped ?? 0)).toBe(indexed(category));
+      expect(row?.passed).toBe(indexed(category) - SKIPPED[category]);
     }
   });
 
@@ -60,14 +60,14 @@ describe("the harness", () => {
     const dir = kitWithExtraCategory("v2-binding-x", 3);
     const report = runKit(dir, { sequential: false });
     const extra = report.categories.find((row) => row.category === "v2-binding-x");
-    expect(extra).toMatchObject({ indexed: 3, run: 0, skipped: 3, passed: 0, failed: [], unrunnable: 3 });
+    expectMatchObject(extra, { indexed: 3, run: 0, skipped: 3, passed: 0, failed: [], unrunnable: 3 });
     expect(report.failed).toBe(0);
     // cases of an unknown category the runner implements the levels of are cases nothing ran: a manifest may not be written (S7b).
     // The committed kit has such a category of its own since S5d: `v2-binding` (176 `ir.core` cases), which this runner
     // digest-checks and skips whole until S7b runs it.  So the extra category adds its 3 to whatever the rest already holds.
     const binding = report.categories.find((row) => row.category === "v2-binding");
     if (binding) {
-      expect(binding).toMatchObject({ run: 0, failed: [] });
+      expectMatchObject(binding, { run: 0, failed: [] });
       expect(binding.skipped).toBe(binding.indexed);
       expect(binding.unrunnable).toBe(binding.indexed);
     }
@@ -99,7 +99,7 @@ describe("the harness", () => {
     });
     const arith = runKit(dir, { sequential: false, only: ["v2-arith"] }).categories.find((row) => row.category === "v2-arith");
     expect(arith?.failed.map((f) => f.id)).toEqual(["v2-arith/u8-add-wrap"]);
-    expect(arith?.failed[0]?.note).toMatch(/outcome differs/);
+    expectMatch(arith?.failed[0]?.note, /outcome differs/);
   });
 
   it("reports an error the runner does not map as a harness failure, not a crash", () => {
@@ -107,7 +107,7 @@ describe("the harness", () => {
       (cases[0] as { input_hex: string }).input_hex = "zz";
     });
     const value = runKit(dir, { sequential: false, only: ["v2-value"] }).categories.find((row) => row.category === "v2-value");
-    expect(value?.failed[0]?.note).toMatch(/harness error/);
+    expectMatch(value?.failed[0]?.note, /harness error/);
   });
 
   it("refuses a fixture whose digest, count, total or file moved", () => {
@@ -153,7 +153,7 @@ describe("the harness", () => {
       Object.assign(cases[0] as object, { type: "Option<U8>", input_hex: "5b5d" });
     });
     const value = runKit(dir, { sequential: false, only: ["v2-value"] }).categories.find((row) => row.category === "v2-value");
-    expect(value?.failed[0]?.note).toMatch(/harness error/);
+    expectMatch(value?.failed[0]?.note, /harness error/);
   });
 
   it("walks an also_sequential chunk case from chunk 0 unless asked not to", () => {
