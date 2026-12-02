@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types` with `--experimental-test-coverage`.
+
 ## 0.1.0
 
 - Initial implementation of HKDF (RFC 5869)

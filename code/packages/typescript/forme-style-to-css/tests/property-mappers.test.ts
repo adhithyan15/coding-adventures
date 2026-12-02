@@ -7,7 +7,7 @@
  * produces the right output.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { propertyToCss } from "../src/index.js";
 import {
   PROPERTY_KINDS, emptyTokenSet,
@@ -57,7 +57,7 @@ describe("color family", () => {
   });
   it("color unresolved warns", () => {
     expect(emit({ kind: "color", value: { kind: "token-ref", path: "colors.nope" } }).warn)
-      .toMatch(/color: unresolved/);
+      .toContain("color: unresolved");
   });
   it("background → background-color", () => {
     expect(emit({ kind: "background", value: { kind: "named", name: "white" } }).decl)
@@ -82,7 +82,7 @@ describe("typography family", () => {
   });
   it("font-family unresolved warns", () => {
     expect(emit({ kind: "font-family", value: { kind: "token-ref", path: "typography.families.nope" } }).warn)
-      .toMatch(/unresolved/);
+      .toContain("unresolved");
   });
   it("font-size from Length", () => {
     expect(emit({ kind: "font-size", value: { unit: "rem", value: 1.25 } }).decl)
@@ -150,7 +150,7 @@ describe("layout / spacing", () => {
       right:  { kind: "token-ref", path: "space.nope" },
       bottom: { unit: "px", value: 3 },
       left:   { unit: "px", value: 4 },
-    } }).warn).toMatch(/padding: unresolved/);
+    } }).warn).toContain("padding: unresolved");
   });
   it("max-width / min-height", () => {
     expect(emit({ kind: "max-width", value: { unit: "rem", value: 38 } }).decl)

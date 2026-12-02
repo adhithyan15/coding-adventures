@@ -8,7 +8,7 @@
  * exercising the every-variant-happy-path side of the matrix.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   StyleError, validateStyleDocument,
   emptyStyleDocument, styleRuleId, sel,
@@ -217,7 +217,7 @@ describe("happy-path variants (coverage)", () => {
 
   it("StyleError with zero entries produces a sensible fallback message", () => {
     const e = new StyleError([]);
-    expect(e.message).toMatch(/no entries/);
+    expect(/no entries/.test(e.message)).toBe(true);
   });
 
   it("StyleRuleId constructor brands a string", () => {
