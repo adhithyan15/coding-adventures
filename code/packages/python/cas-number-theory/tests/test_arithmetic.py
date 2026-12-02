@@ -1,6 +1,9 @@
 """Tests for cas_number_theory.arithmetic."""
 from __future__ import annotations
-import pytest
+
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from cas_number_theory.arithmetic import divisors, totient, moebius_mu, jacobi_symbol, integer_length
 
 
@@ -57,8 +60,7 @@ def test_jacobi_symbol() -> None:
 
 
 def test_jacobi_symbol_invalid() -> None:
-    with pytest.raises(ValueError):
-        jacobi_symbol(2, 4)  # even modulus
+    assert_raises(ValueError, lambda: jacobi_symbol(2, 4))  # even modulus
 
 
 def test_integer_length_decimal() -> None:
@@ -74,3 +76,14 @@ def test_integer_length_binary() -> None:
 
 def test_integer_length_negative() -> None:
     assert integer_length(-100) == 3
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all arithmetic tests into ``suite``."""
+    register_module_tests(suite, "arithmetic", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
