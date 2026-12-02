@@ -1,5 +1,9 @@
 # Changelog — jvm-jar-writer
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.1.0 — 2026-04-29
 
 ### Added — JVM02 Phase 1: pure JAR writer

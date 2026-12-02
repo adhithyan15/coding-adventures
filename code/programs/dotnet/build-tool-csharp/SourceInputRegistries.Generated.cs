@@ -1135,8 +1135,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/intel8008-gatelevel",
           "code/packages/python/intel8008-simulator",
           "code/packages/python/jit-compiler",
-          "code/packages/python/jvm-simulator",
-          "code/packages/python/lexer",
           "code/packages/python/logic-gates",
           "code/packages/python/midi-core",
           "code/packages/python/ml-framework-core",

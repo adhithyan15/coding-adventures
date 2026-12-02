@@ -7,8 +7,7 @@ be ≤ 72 bytes including the trailing CRLF.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from jvm_jar_writer import JarManifest, JarWriterError, encode_manifest
 
 
@@ -114,30 +113,30 @@ class TestLineLength:
                 reassembled = b"".join(value_chunks).decode("utf-8")
                 assert reassembled == long_value
                 return
-        pytest.fail("expected to find X-Long attribute")
+        raise AssertionError("expected to find X-Long attribute")
 
 
 class TestRejectedInputs:
     def test_invalid_attr_name_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="attribute name"):
+        with raises(JarWriterError, match="attribute name"):
             encode_manifest(JarManifest(extra_attributes={"1Bad": "v"}))
 
     def test_attr_name_with_colon_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="attribute name"):
+        with raises(JarWriterError, match="attribute name"):
             encode_manifest(
                 JarManifest(extra_attributes={"Key:Has:Colon": "v"})
             )
 
     def test_attr_value_with_newline_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="line break"):
+        with raises(JarWriterError, match="line break"):
             encode_manifest(JarManifest(extra_attributes={"X": "a\nb"}))
 
     def test_attr_value_with_cr_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="line break"):
+        with raises(JarWriterError, match="line break"):
             encode_manifest(JarManifest(extra_attributes={"X": "a\rb"}))
 
     def test_extremely_long_attr_name_rejected(self) -> None:
         # 70+ byte name leaves no room for value on the first line.
         long_name = "X" + "y" * 69 + "z"  # 71 bytes
-        with pytest.raises(JarWriterError, match="too long|attribute name"):
+        with raises(JarWriterError, match="too long|attribute name"):
             encode_manifest(JarManifest(extra_attributes={long_name: "v"}))

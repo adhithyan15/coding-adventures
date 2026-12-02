@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../simulator-protocol -e ../jvm-class-file -e ../jvm-bytecode-disassembler -e ../jvm-simulator -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/simulator-protocol,python/jvm-class-file,python/jvm-bytecode-disassembler,python/jvm-simulator
+PYTHONPATH="src:../test-bootstrap/src:../simulator-protocol/src:../jvm-class-file/src:../jvm-bytecode-disassembler/src:../jvm-simulator/src" python3 tests/test_runtime.py

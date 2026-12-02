@@ -1,11 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph --quiet
-uv pip install -e ../grammar-tools --quiet
-uv pip install -e ../state-machine --quiet
-uv pip install -e ../lexer --quiet
-uv pip install -e ../lattice-lexer --quiet
-uv pip install -e ../parser --quiet
-uv pip install -e ../lattice-parser --quiet
-uv pip install -e ../lattice-ast-to-css --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/lattice-lexer,python/parser,python/lattice-parser,python/lattice-ast-to-css
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../lattice-lexer/src:../parser/src:../lattice-parser/src:../lattice-ast-to-css/src" python3 tests/test_lattice_transpiler.py
