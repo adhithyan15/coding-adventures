@@ -6,10 +6,13 @@ that the VM correctly executes each opcode.
 
 from __future__ import annotations
 
-from garbage_collector import ConsCell, MarkAndSweepGC, Symbol
-from virtual_machine import CodeObject, Instruction
+from collections.abc import Callable
+from typing import Any
 
-from lisp_vm import LispFunction, LispOp, NIL, create_lisp_vm
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from garbage_collector import ConsCell, MarkAndSweepGC, Symbol
+from lisp_vm import NIL, LispOp, create_lisp_vm
+from virtual_machine import CodeObject, Instruction
 
 
 def _make_code(
@@ -787,3 +790,39 @@ class TestNIL:
         """NIL should be a singleton (identity check works)."""
         from lisp_vm.handlers import NIL as NIL2
         assert NIL is NIL2
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all Lisp VM tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,23 +1,19 @@
 """Tests for the bytecode-native logic VM."""
 
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_bytecode import (
     LogicBytecodeInstruction,
     LogicBytecodeOp,
     LogicBytecodeProgram,
     compile_program,
 )
-from logic_engine import State, atom, conj, defer, eq, fresh, relation, term, var
-from logic_instructions import (
-    InstructionProgram,
-    defdynamic,
-    defrel,
-    fact,
-    instruction_program,
-    query,
-    rule,
-)
-
 from logic_bytecode_vm import (
     LogicBytecodeVM,
     LogicBytecodeVMError,
@@ -29,6 +25,16 @@ from logic_bytecode_vm import (
     create_logic_bytecode_vm,
     execute,
     execute_all,
+)
+from logic_engine import State, atom, conj, defer, eq, fresh, relation, term, var
+from logic_instructions import (
+    InstructionProgram,
+    defdynamic,
+    defrel,
+    fact,
+    instruction_program,
+    query,
+    rule,
 )
 
 
@@ -187,7 +193,7 @@ class TestLogicBytecodeVM:
         vm = create_logic_bytecode_vm()
         vm.load(bytecode)
 
-        with pytest.raises(LogicBytecodeVMError, match="finish loading"):
+        with _raises(LogicBytecodeVMError, match="finish loading"):
             vm.run_query()
 
     def test_duplicate_relation_declarations_fail_at_runtime(self) -> None:
@@ -208,7 +214,7 @@ class TestLogicBytecodeVM:
         vm.load(malformed)
         vm.step()
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="declared more than once",
         ):
@@ -230,7 +236,7 @@ class TestLogicBytecodeVM:
         vm = create_logic_bytecode_vm()
         vm.load(malformed)
 
-        with pytest.raises(LogicBytecodeVMValidationError, match="undeclared relation"):
+        with _raises(LogicBytecodeVMValidationError, match="undeclared relation"):
             vm.step()
 
     def test_fact_rejects_variables_in_the_head(self) -> None:
@@ -252,7 +258,7 @@ class TestLogicBytecodeVM:
         vm.load(malformed)
         vm.step()
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="facts must be ground",
         ):
@@ -279,7 +285,7 @@ class TestLogicBytecodeVM:
         vm.load(malformed)
         vm.step()
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="rule body references undeclared",
         ):
@@ -302,7 +308,7 @@ class TestLogicBytecodeVM:
         vm = create_logic_bytecode_vm()
         vm.load(malformed)
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="query references undeclared",
         ):
@@ -390,7 +396,7 @@ class TestLogicBytecodeVM:
         vm.load(bytecode)
         vm.run()
 
-        with pytest.raises(LogicBytecodeVMError, match="out of range"):
+        with _raises(LogicBytecodeVMError, match="out of range"):
             vm.run_query()
 
     def test_run_query_supports_limits(self) -> None:
@@ -414,7 +420,7 @@ class TestLogicBytecodeVM:
     def test_stepping_without_a_program_or_after_halt_fails(self) -> None:
         vm = create_logic_bytecode_vm()
 
-        with pytest.raises(LogicBytecodeVMError, match="no loaded bytecode program"):
+        with _raises(LogicBytecodeVMError, match="no loaded bytecode program"):
             vm.step()
 
         bytecode = LogicBytecodeProgram(
@@ -427,14 +433,14 @@ class TestLogicBytecodeVM:
         vm.load(bytecode)
         vm.step()
 
-        with pytest.raises(LogicBytecodeVMError, match="halted"):
+        with _raises(LogicBytecodeVMError, match="halted"):
             vm.step()
 
     def test_register_rejects_duplicate_handlers(self) -> None:
         vm = LogicBytecodeVM()
         vm.register(LogicBytecodeOp.EMIT_RELATION, lambda _vm, _instruction: None)
 
-        with pytest.raises(LogicBytecodeVMError, match="already registered"):
+        with _raises(LogicBytecodeVMError, match="already registered"):
             vm.register(LogicBytecodeOp.EMIT_RELATION, lambda _vm, _instruction: None)
 
     def test_known_opcode_without_registered_handler_raises_runtime_error(self) -> None:
@@ -452,7 +458,7 @@ class TestLogicBytecodeVM:
             ),
         )
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMError,
             match="no handler registered for bytecode opcode",
         ):
@@ -473,7 +479,7 @@ class TestLogicBytecodeVM:
         vm = create_logic_bytecode_vm()
         vm.load(malformed)
 
-        with pytest.raises(
+        with _raises(
             UnknownLogicBytecodeOpcodeError,
             match="unknown logic bytecode opcode",
         ):
@@ -494,7 +500,7 @@ class TestLogicBytecodeVM:
         vm = create_logic_bytecode_vm()
         vm.load(malformed)
 
-        with pytest.raises(LogicBytecodeVMValidationError, match="requires an operand"):
+        with _raises(LogicBytecodeVMValidationError, match="requires an operand"):
             vm.step()
 
     def test_empty_program_rejects_missing_halt_before_fetch(self) -> None:
@@ -509,7 +515,7 @@ class TestLogicBytecodeVM:
             ),
         )
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="missing a final HALT",
         ):
@@ -542,7 +548,7 @@ class TestLogicBytecodeVM:
 
         negative_vm = create_logic_bytecode_vm()
         negative_vm.load(negative)
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="relation pool index -1",
         ):
@@ -550,7 +556,7 @@ class TestLogicBytecodeVM:
 
         out_of_range_vm = create_logic_bytecode_vm()
         out_of_range_vm.load(out_of_range)
-        with pytest.raises(LogicBytecodeVMValidationError, match="fact pool index 7"):
+        with _raises(LogicBytecodeVMValidationError, match="fact pool index 7"):
             out_of_range_vm.step()
 
     def test_halt_must_be_the_final_instruction(self) -> None:
@@ -568,7 +574,7 @@ class TestLogicBytecodeVM:
         vm = create_logic_bytecode_vm()
         vm.load(malformed)
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="HALT must be the final",
         ):
@@ -589,8 +595,61 @@ class TestLogicBytecodeVM:
             ),
         )
 
-        with pytest.raises(
+        with _raises(
             LogicBytecodeVMValidationError,
             match="missing a final HALT",
         ):
             vm.step()
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all logic-bytecode-vm tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

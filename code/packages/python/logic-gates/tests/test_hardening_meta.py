@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from logic_gates import (
     AND,
     NAND,
@@ -74,7 +73,7 @@ def test_metaclass_getattribute_never_dispatched() -> None:
         calls.append(lambda g=gate, a=arity: g(*([obj] * a)))
     for call in calls:
         META_CALLS["n"] = 0
-        with pytest.raises(TypeError, match="Counted"):
+        with raises(TypeError, match="Counted"):
             call()
         assert META_CALLS["n"] == 0
 
@@ -86,9 +85,9 @@ def test_truncation_never_splits_an_escape() -> None:
 
 
 def test_mux_empty_lists_use_exact_length_message() -> None:
-    with pytest.raises(ValueError, match="exactly 2 bits"):
+    with raises(ValueError, match="exactly 2 bits"):
         mux4(0, 0, 0, 0, [])
-    with pytest.raises(ValueError, match="exactly 8 bits"):
+    with raises(ValueError, match="exactly 8 bits"):
         mux8([], [0, 0, 0])
-    with pytest.raises(ValueError, match="exactly 3 bits"):
+    with raises(ValueError, match="exactly 3 bits"):
         mux8([0] * 8, [])

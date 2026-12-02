@@ -7,8 +7,7 @@ edge cases, and error conditions.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import MonkeyPatch, parametrize, raises
 from logic_gates.combinational import (
     decoder,
     demux,
@@ -45,11 +44,11 @@ class TestMux2:
 
     def test_invalid_inputs_raise_error(self) -> None:
         """Non-binary inputs must raise TypeError or ValueError."""
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             mux2(True, 0, 0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             mux2(2, 0, 0)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             mux2(0, 0, True)
 
 
@@ -76,14 +75,14 @@ class TestMux4:
 
     def test_invalid_sel_length(self) -> None:
         """sel must be exactly 2 bits."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             mux4(0, 0, 0, 0, [0])
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             mux4(0, 0, 0, 0, [0, 0, 0])
 
     def test_invalid_sel_type(self) -> None:
         """sel must be a list."""
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             mux4(0, 0, 0, 0, 0)  # type: ignore[arg-type]
 
 
@@ -120,12 +119,12 @@ class TestMux8:
 
     def test_invalid_inputs_length(self) -> None:
         """inputs must be exactly 8 elements."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             mux8([0, 0, 0, 0], [0, 0, 0])
 
     def test_invalid_sel_length(self) -> None:
         """sel must be exactly 3 bits."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             mux8([0] * 8, [0, 0])
 
 
@@ -160,17 +159,17 @@ class TestMuxN:
 
     def test_non_power_of_2_raises(self) -> None:
         """Non-power-of-2 input counts should raise ValueError."""
-        with pytest.raises(ValueError, match="power of 2"):
+        with raises(ValueError, match="power of 2"):
             mux_n([0, 0, 0], [0, 0])
 
     def test_wrong_sel_length_raises(self) -> None:
         """sel length must match log2(N)."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             mux_n([0, 0, 0, 0], [0])  # Need 2 sel bits, got 1
 
     def test_single_input_raises(self) -> None:
         """Must have at least 2 inputs."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             mux_n([0], [])
 
 
@@ -207,9 +206,9 @@ class TestDemux:
 
     def test_invalid_n_outputs(self) -> None:
         """n_outputs must be a power of 2 >= 2."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             demux(1, [0], 3)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             demux(1, [], 1)
 
 
@@ -251,12 +250,12 @@ class TestDecoder:
 
     def test_empty_input_raises(self) -> None:
         """Empty input list should raise ValueError."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decoder([])
 
     def test_invalid_bit_raises(self) -> None:
         """Non-binary values should raise an error."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decoder([2])
 
 
@@ -286,17 +285,17 @@ class TestEncoder:
 
     def test_non_one_hot_raises(self) -> None:
         """Multiple active inputs should raise ValueError."""
-        with pytest.raises(ValueError, match="one-hot"):
+        with raises(ValueError, match="one-hot"):
             encoder([1, 1, 0, 0])
 
     def test_no_active_input_raises(self) -> None:
         """All-zero input should raise ValueError."""
-        with pytest.raises(ValueError, match="one-hot"):
+        with raises(ValueError, match="one-hot"):
             encoder([0, 0, 0, 0])
 
     def test_non_power_of_2_raises(self) -> None:
         """Input length must be power of 2."""
-        with pytest.raises(ValueError, match="power of 2"):
+        with raises(ValueError, match="power of 2"):
             encoder([1, 0, 0])
 
     def test_roundtrip_with_decoder(self) -> None:
@@ -355,7 +354,7 @@ class TestPriorityEncoder:
 
     def test_non_power_of_2_raises(self) -> None:
         """Input length must be power of 2."""
-        with pytest.raises(ValueError, match="power of 2"):
+        with raises(ValueError, match="power of 2"):
             priority_encoder([1, 0, 0])
 
 
@@ -379,16 +378,16 @@ class TestTriState:
 
     def test_invalid_data_raises(self) -> None:
         """Non-binary data should raise an error."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             tri_state(2, 1)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             tri_state(True, 1)
 
     def test_invalid_enable_raises(self) -> None:
         """Non-binary enable should raise an error."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             tri_state(0, 2)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             tri_state(0, False)
 
 
@@ -411,7 +410,7 @@ class TestBounds:
         assert out[0] == 1
 
     def test_decoder_17_rejected_before_allocation(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: MonkeyPatch
     ) -> None:
         # If the cap were checked after allocation, validation of elements
         # (or the AND loop) would run; make any gate call fail loudly.
@@ -421,62 +420,62 @@ class TestBounds:
         monkeypatch.setattr(_comb, "NOT", boom)
         monkeypatch.setattr(_comb, "AND", boom)
         monkeypatch.setattr(_comb, "_validate_bit", boom)
-        with pytest.raises(ValueError, match="at most 16"):
+        with raises(ValueError, match="at most 16"):
             _comb.decoder([0] * 17)
 
     def test_decoder_huge_rejected_fast(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _comb.decoder([0] * 100_000)
 
     def test_demux_max_width_ok_and_plus_one_rejected(self) -> None:
         out = _comb.demux(1, [1] + [0] * 15, 1 << 16)
         assert len(out) == 1 << 16
         assert out[1] == 1
-        with pytest.raises(ValueError, match="exceeds maximum"):
+        with raises(ValueError, match="exceeds maximum"):
             _comb.demux(1, [0] * 17, 1 << 17)
 
     def test_demux_giant_n_outputs_rejected_without_allocation(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _comb.demux(1, [0], 1 << 62)
 
     def test_demux_type_errors(self) -> None:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _comb.demux(1, [0], "4")  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _comb.demux(1, (0, 0), 4)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _comb.demux(1, [0, 0], True)  # type: ignore[arg-type]
 
     def test_mux_n_cap_and_types(self) -> None:
         assert _comb.mux_n([0] * 65536, [0] * 16) == 0
-        with pytest.raises(ValueError, match="maximum"):
+        with raises(ValueError, match="maximum"):
             _comb.mux_n([0] * (1 << 17), [0] * 17)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _comb.mux_n((0, 1), [0])  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _comb.mux_n([0, 1], (0,))  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _comb.mux_n([0, 1, 0, 1], [0])
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "fn", [_comb.encoder, _comb.priority_encoder, _comb.decoder]
     )
-    @pytest.mark.parametrize(
+    @parametrize(
         "bad", [{0: 1, 1: 0}, (0, 1), {0, 1}, "01", None, 5, b"\x00\x01"]
     )
     def test_non_list_containers_rejected(self, fn: object, bad: object) -> None:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             fn(bad)
 
-    @pytest.mark.parametrize("fn", [_comb.encoder, _comb.priority_encoder])
+    @parametrize("fn", [_comb.encoder, _comb.priority_encoder])
     def test_encoder_element_and_size_validation(self, fn: object) -> None:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             fn([0, "1"])
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             fn([0, 2])
-        with pytest.raises(ValueError, match="maximum"):
+        with raises(ValueError, match="maximum"):
             fn([0] * ((1 << 16) + 1))
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             fn([0, 0, 0])
 
     def test_encoder_max_width_ok(self) -> None:
@@ -489,11 +488,11 @@ class TestBounds:
         class L(list):
             pass
 
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _comb.encoder(L([0, 1]))
 
     def test_tri_state_validates(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _comb.tri_state(2, 1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _comb.tri_state(1, 2)

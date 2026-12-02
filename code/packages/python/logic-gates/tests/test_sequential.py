@@ -5,8 +5,9 @@ and edge cases. We test from the bottom up, since higher-level components
 (like registers) depend on lower-level ones (like flip-flops).
 """
 
-import pytest
+from __future__ import annotations
 
+from _harness import parametrize, raises
 from logic_gates.sequential import (
     counter,
     d_flip_flop,
@@ -88,12 +89,12 @@ class TestSRLatch:
 
     def test_invalid_input_type(self) -> None:
         """Non-int inputs should raise TypeError."""
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             sr_latch(True, 0)  # type: ignore[arg-type]
 
     def test_invalid_input_value(self) -> None:
         """Out-of-range inputs should raise ValueError."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sr_latch(2, 0)
 
 
@@ -149,12 +150,12 @@ class TestDLatch:
 
     def test_invalid_input_type(self) -> None:
         """Non-int inputs should raise TypeError."""
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             d_latch(True, 1)  # type: ignore[arg-type]
 
     def test_invalid_input_value(self) -> None:
         """Out-of-range inputs should raise ValueError."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             d_latch(0, 2)
 
 
@@ -229,12 +230,12 @@ class TestDFlipFlop:
 
     def test_invalid_input_type(self) -> None:
         """Non-int inputs should raise TypeError."""
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             d_flip_flop(True, 0)  # type: ignore[arg-type]
 
     def test_invalid_input_value(self) -> None:
         """Out-of-range inputs should raise ValueError."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             d_flip_flop(0, 2)
 
 
@@ -281,23 +282,23 @@ class TestRegister:
 
     def test_width_mismatch_raises(self) -> None:
         """Mismatched data length and width should raise ValueError."""
-        with pytest.raises(ValueError, match="does not match width"):
+        with raises(ValueError, match="does not match width"):
             register([1, 0, 1], 0, width=2)
 
     def test_empty_data_raises(self) -> None:
         """Empty data should raise ValueError."""
-        with pytest.raises(ValueError, match="must not be empty"):
+        with raises(ValueError, match="must not be empty"):
             register([], 0)
 
     def test_non_list_data_raises(self) -> None:
         """Non-list data should raise TypeError."""
-        with pytest.raises(TypeError, match="must be a list"):
+        with raises(TypeError, match="must be a list"):
             register(1, 0)  # type: ignore[arg-type]
 
     def test_state_length_mismatch_raises(self) -> None:
         """Mismatched state and data lengths should raise ValueError."""
         _, state = register([1, 0], 0)
-        with pytest.raises(ValueError, match="does not match data length"):
+        with raises(ValueError, match="does not match data length"):
             register([1, 0, 1], 0, state)
 
     def test_single_bit_register(self) -> None:
@@ -308,7 +309,7 @@ class TestRegister:
 
     def test_invalid_bit_in_data(self) -> None:
         """Invalid bit values in data should raise."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             register([0, 2, 1], 0)
 
     def test_all_zeros(self) -> None:
@@ -423,18 +424,18 @@ class TestShiftRegister:
 
     def test_invalid_direction_raises(self) -> None:
         """Invalid direction should raise ValueError."""
-        with pytest.raises(ValueError, match="direction must be"):
+        with raises(ValueError, match="direction must be"):
             shift_register(1, 0, direction="up")
 
     def test_invalid_width_raises(self) -> None:
         """Width < 1 should raise ValueError."""
-        with pytest.raises(ValueError, match="width must be"):
+        with raises(ValueError, match="width must be"):
             shift_register(1, 0, width=0)
 
     def test_state_length_mismatch_raises(self) -> None:
         """Mismatched state and width should raise ValueError."""
         _, _, state = shift_register(1, 0, width=4)
-        with pytest.raises(ValueError, match="does not match width"):
+        with raises(ValueError, match="does not match width"):
             shift_register(1, 0, state, width=3)
 
     def test_default_width_8(self) -> None:
@@ -540,7 +541,7 @@ class TestCounter:
 
     def test_invalid_width_raises(self) -> None:
         """Width < 1 should raise ValueError."""
-        with pytest.raises(ValueError, match="width must be"):
+        with raises(ValueError, match="width must be"):
             counter(0, width=0)
 
     def test_default_width_8(self) -> None:
@@ -574,7 +575,7 @@ class TestCounterStateValidation:
     def _good(self, width: int = 4) -> dict:
         return {"value": [0] * width, "ff_state": [_ff() for _ in range(width)]}
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("clock", "reset"), [(0, 0), (1, 0), (0, 1), (1, 1)]
     )
     def test_bad_value_element_rejected_on_every_path(
@@ -582,91 +583,91 @@ class TestCounterStateValidation:
     ) -> None:
         st = self._good()
         st["value"] = [0, "x", 0, 0]
-        with pytest.raises((TypeError, ValueError), match=r"state\['value'\]\[1\]"):
+        with raises((TypeError, ValueError), match=r"state\['value'\]\[1\]"):
             _seq.counter(clock, reset, st, 4)
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("clock", "reset"), [(0, 0), (1, 0), (0, 1), (1, 1)]
     )
     def test_value_length_mismatch_rejected(self, clock: int, reset: int) -> None:
         for bad in ([0] * 5, [0] * 3, []):
             st = self._good()
             st["value"] = bad
-            with pytest.raises(ValueError, match="does not match width"):
+            with raises(ValueError, match="does not match width"):
                 _seq.counter(clock, reset, st, 4)
 
     def test_reset_hold_does_not_leak_unvalidated_value(self) -> None:
         st = self._good()
         st["value"] = [object()] * 4
-        with pytest.raises((TypeError, ValueError)):
+        with raises((TypeError, ValueError)):
             _seq.counter(0, 1, st, 4)
 
     def test_value_not_list(self) -> None:
         st = self._good()
         st["value"] = (0, 0, 0, 0)
-        with pytest.raises(TypeError, match="value"):
+        with raises(TypeError, match="value"):
             _seq.counter(1, 0, st, 4)
 
     def test_bad_ff_state(self) -> None:
         st = self._good()
         st["ff_state"] = [_ff(slave_q=7)] + [_ff() for _ in range(3)]
-        with pytest.raises(ValueError, match="ff_state"):
+        with raises(ValueError, match="ff_state"):
             _seq.counter(1, 0, st, 4)
         st["ff_state"] = [_ff()] * 3
-        with pytest.raises(ValueError, match="ff_state"):
+        with raises(ValueError, match="ff_state"):
             _seq.counter(1, 0, st, 4)
         st["ff_state"] = "abcd"
-        with pytest.raises(TypeError, match="ff_state"):
+        with raises(TypeError, match="ff_state"):
             _seq.counter(1, 0, st, 4)
 
     def test_bad_state_container(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _seq.counter(1, 0, {"value": [0] * 4}, 4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _seq.counter(1, 0, [0, 0, 0, 0], 4)  # type: ignore[arg-type]
 
     def test_width_cap(self) -> None:
         bits, _st = _seq.counter(0, 0, None, 64)
         assert len(bits) == 64
-        with pytest.raises(ValueError, match="exceeds maximum"):
+        with raises(ValueError, match="exceeds maximum"):
             _seq.counter(0, 0, None, 65)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _seq.counter(0, 0, None, 0)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _seq.counter(0, 0, None, "4")  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _seq.counter(0, 0, None, 4.0)  # type: ignore[arg-type]
 
 
 class TestRegisterShiftStateValidation:
     def test_register_bad_state_entries(self) -> None:
-        with pytest.raises(ValueError, match=r"state\[1\]"):
+        with raises(ValueError, match=r"state\[1\]"):
             _seq.register([0, 1], 0, [_ff(), {"master_q": 0}])
-        with pytest.raises(ValueError, match="slave_q"):
+        with raises(ValueError, match="slave_q"):
             _seq.register([0, 1], 0, [_ff(), _ff(slave_q=2)])
-        with pytest.raises(ValueError, match=r"state\[0\]"):
+        with raises(ValueError, match=r"state\[0\]"):
             _seq.register([0, 1], 0, [_ff(extra=1), _ff()])
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _seq.register([0, 1], 0, [None, _ff()])  # type: ignore[list-item]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _seq.register([0, 1], 0, {0: _ff(), 1: _ff()})  # type: ignore[arg-type]
 
     def test_register_width_cap(self) -> None:
-        with pytest.raises(ValueError, match="maximum"):
+        with raises(ValueError, match="maximum"):
             _seq.register([0] * ((1 << 16) + 1), 0)
 
     def test_shift_register_bad_state(self) -> None:
-        with pytest.raises(ValueError, match="slave_q"):
+        with raises(ValueError, match="slave_q"):
             _seq.shift_register(1, 0, [_ff(slave_q=2), _ff()], width=2)
-        with pytest.raises(ValueError, match=r"state\[1\]"):
+        with raises(ValueError, match=r"state\[1\]"):
             _seq.shift_register(1, 0, [_ff(), {}], width=2)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _seq.shift_register(1, 0, ({}, {}), width=2)  # type: ignore[arg-type]
 
     def test_shift_register_width_validation(self) -> None:
-        with pytest.raises(ValueError, match="exceeds maximum"):
+        with raises(ValueError, match="exceeds maximum"):
             _seq.shift_register(1, 0, None, width=(1 << 16) + 1)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _seq.shift_register(1, 0, None, width="8")  # type: ignore[arg-type]
 
 
@@ -689,7 +690,7 @@ class _StrSub(str):
 
 class TestRegisterHardening:
     def test_list_subclass_rejected_without_iteration(self) -> None:
-        with pytest.raises(TypeError, match="list of bits"):
+        with raises(TypeError, match="list of bits"):
             _seq.register(_LyingList([1, 0]), 0)
 
     def test_infinite_iter_subclass_rejected_promptly(self) -> None:
@@ -703,7 +704,7 @@ class TestRegisterHardening:
                 while True:
                     yield 1
 
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _seq.register(Endless([1]), 0)
         assert Endless.calls == 0
 
@@ -713,24 +714,24 @@ class TestRegisterHardening:
         data[0] = 99  # mutation after the call cannot matter
         assert out == [0, 0, 0] or out == [1, 0, 1]
 
-    @pytest.mark.parametrize("width", [True, 2.0, "2", None.__class__])
+    @parametrize("width", [True, 2.0, "2", None.__class__])
     def test_register_width_must_be_exact_int(self, width: object) -> None:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             _seq.register([1, 0], 0, None, width)  # type: ignore[arg-type]
 
     def test_register_width_bounds(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _seq.register([1, 0], 0, None, 0)
-        with pytest.raises(ValueError, match="does not match width 3"):
+        with raises(ValueError, match="does not match width 3"):
             _seq.register([1, 0], 0, None, 3)
 
     def test_direction_str_subclass_rejected(self) -> None:
-        with pytest.raises(ValueError, match="direction must be"):
+        with raises(ValueError, match="direction must be"):
             _seq.shift_register(1, 0, None, 4, _StrSub("right"))
 
     def test_direction_not_echoed(self) -> None:
-        with pytest.raises(ValueError) as ei:
+        with raises(ValueError) as ei:
             _seq.shift_register(1, 0, None, 4, "x" * 10_000)
         assert "xxxx" not in str(ei.value)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             _seq.shift_register(1, 0, None, 4, 5)  # type: ignore[arg-type]

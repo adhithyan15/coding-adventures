@@ -1,6 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../symbol-core --quiet
-uv pip install --no-deps -e ../logic-core --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/symbol-core,python/logic-core
+set PYTHONPATH=src;..\test-bootstrap\src;..\symbol-core\src;..\logic-core\src&& python tests\test_logic_engine.py

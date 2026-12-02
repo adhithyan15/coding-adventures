@@ -2,33 +2,18 @@
 
 from __future__ import annotations
 
+import inspect
+import io
 import os
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-import pytest
-from logic_engine import (
-    Compound,
-    LogicVar,
-    Number,
-    atom,
-    conj,
-    disj,
-    eq,
-    fact,
-    fail,
-    fresh,
-    logic_list,
-    num,
-    program,
-    relation,
-    rule,
-    solve_all,
-    solve_n,
-    string,
-    term,
-    var,
-)
-
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_builtins import (
     PrologEvaluationError,
     PrologInstantiationError,
@@ -36,9 +21,9 @@ from logic_builtins import (
     PrologTypeError,
     __version__,
     abolisho,
-    acyclic_termo,
     absolute_file_nameo,
     access_fileo,
+    acyclic_termo,
     add,
     all_differento,
     argo,
@@ -70,6 +55,7 @@ from logic_builtins import (
     compound_name_arityo,
     compoundo,
     convlisto,
+    copy_fileo,
     copytermo,
     current_atomo,
     current_functoro,
@@ -80,19 +66,18 @@ from logic_builtins import (
     current_streamo,
     cuto,
     cyclic_termo,
-    copy_fileo,
     delete_directory_and_contentso,
     delete_directoryo,
     delete_fileo,
     difo,
-    directory_fileso,
     directory_file_patho,
+    directory_fileso,
     div,
     dynamico,
     excludeo,
-    expand_file_nameo,
     exists_directoryo,
     exists_fileo,
+    expand_file_nameo,
     failo,
     falseo,
     fd_addo,
@@ -115,10 +100,10 @@ from logic_builtins import (
     fd_subo,
     fd_sum_relationo,
     fd_sumo,
-    findallo,
     file_base_nameo,
     file_directory_nameo,
     file_name_extensiono,
+    findallo,
     floordiv,
     flush_current_outputo,
     flush_outputo,
@@ -229,9 +214,31 @@ from logic_builtins import (
     univo,
     variant_termo,
     varo,
+    working_directoryo,
     write_currento,
     writeo,
-    working_directoryo,
+)
+from logic_engine import (
+    Compound,
+    LogicVar,
+    Number,
+    atom,
+    conj,
+    disj,
+    eq,
+    fact,
+    fail,
+    fresh,
+    logic_list,
+    num,
+    program,
+    relation,
+    rule,
+    solve_all,
+    solve_n,
+    string,
+    term,
+    var,
 )
 
 
@@ -871,7 +878,7 @@ class TestFileTextBuiltins:
 
     def test_standard_streams_are_available_by_default(
         self,
-        capsys: pytest.CaptureFixture[str],
+        capsys: _CaptureFixture,
     ) -> None:
         current_input = var("CurrentInput")
         current_output = var("CurrentOutput")
@@ -1093,19 +1100,19 @@ class TestAdvancedControlBuiltins:
         ]
 
     def test_advanced_control_rejects_non_goals(self) -> None:
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             iftheno(object(), trueo())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             iftheno(trueo(), object())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             ifthenelseo(object(), trueo(), failo())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             ifthenelseo(trueo(), object(), failo())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             ifthenelseo(trueo(), failo(), object())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             forallo(object(), trueo())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             forallo(trueo(), object())
 
 
@@ -1290,11 +1297,11 @@ class TestCollectionBuiltins:
     def test_collectors_reject_non_goals(self) -> None:
         results = var("Results")
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             findallo("x", object(), results)
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             bagofo("x", object(), results)
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             setofo("x", object(), results)
 
 
@@ -1394,23 +1401,23 @@ class TestArithmeticBuiltins:
             result,
         ]
 
-        with pytest.raises(PrologInstantiationError) as instantiation:
+        with _raises(PrologInstantiationError) as instantiation:
             solve_all(program(), result, prolog_iso(result, add(open_value, 1)))
         assert instantiation.value.kind == "instantiation_error"
 
-        with pytest.raises(PrologTypeError) as type_error:
+        with _raises(PrologTypeError) as type_error:
             solve_all(program(), result, prolog_iso(result, add("tea", 1)))
         assert type_error.value.kind == "type_error"
         assert type_error.value.expected == "evaluable"
 
-        with pytest.raises(PrologEvaluationError) as evaluation:
+        with _raises(PrologEvaluationError) as evaluation:
             solve_all(program(), result, prolog_iso(result, div(7, 0)))
         assert evaluation.value.kind == "evaluation_error"
         assert evaluation.value.evaluation_error == "zero_divisor"
 
-        with pytest.raises(PrologInstantiationError):
+        with _raises(PrologInstantiationError):
             solve_all(program(), result, prolog_lto(open_value, 3))
-        with pytest.raises(PrologTypeError):
+        with _raises(PrologTypeError):
             solve_all(program(), result, prolog_lto("tea", 3))
 
     def test_betweeno_enumerates_inclusive_integer_ranges(self) -> None:
@@ -1700,9 +1707,9 @@ class TestFiniteDomainBuiltins:
     def test_fd_domain_validation_is_eager(self) -> None:
         value = var("Value")
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             fd_ino(value, [1, 2.5])
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             fd_ino(value, range(0, 10_001))
 
     def test_fd_addo_prunes_addend_domains_before_labeling(self) -> None:
@@ -2307,7 +2314,7 @@ class TestControlBuiltins:
     def test_catcho_rethrows_non_matching_exceptions(self) -> None:
         marker = var("Marker")
 
-        with pytest.raises(PrologThrown) as thrown:
+        with _raises(PrologThrown) as thrown:
             solve_all(
                 program(),
                 marker,
@@ -2416,11 +2423,11 @@ class TestControlBuiltins:
         ) == []
 
     def test_control_builtins_reject_non_goals(self) -> None:
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             callo(object())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             onceo(object())
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             noto(object())
 
 
@@ -3677,9 +3684,9 @@ class TestPredicateMetadataBuiltins:
         name = var("Name")
         value = var("Value")
 
-        with pytest.raises(PrologInstantiationError):
+        with _raises(PrologInstantiationError):
             solve_all(program(), value, set_prolog_flago(name, "fail"))
-        with pytest.raises(PrologInstantiationError):
+        with _raises(PrologInstantiationError):
             solve_all(program(), value, set_prolog_flago("unknown", value))
 
     def test_current_predicateo_enumerates_source_predicates(self) -> None:
@@ -4065,3 +4072,104 @@ class TestTermStateBuiltins:
                 groundo(value),
             ),
         ) == [logic_list(["tea"])]
+
+
+@dataclass
+class _ExcInfo:
+    value: Any = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExcInfo]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+@dataclass(frozen=True)
+class _CapturedOutput:
+    out: str
+    err: str
+
+
+class _CaptureFixture:
+    """Minimal replacement for ``pytest.CaptureFixture[str]``."""
+
+    def __init__(self, out_buf: io.StringIO, err_buf: io.StringIO) -> None:
+        self._out = out_buf
+        self._err = err_buf
+
+    def readouterr(self) -> _CapturedOutput:
+        """Return captured stdout/stderr since the previous read and reset."""
+        out = self._out.getvalue()
+        err = self._err.getvalue()
+        self._out.seek(0)
+        self._out.truncate(0)
+        self._err.seek(0)
+        self._err.truncate(0)
+        return _CapturedOutput(out=out, err=err)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all logic-builtins tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+                    params = tuple(inspect.signature(member).parameters)
+
+                    def _call(
+                        cls: type[Any] = obj,
+                        method_name: str = name,
+                        param_names: tuple[str, ...] = params,
+                    ) -> None:
+                        inst = cls()
+                        method = getattr(inst, method_name)
+                        if "tmp_path" in param_names:
+                            with tempfile.TemporaryDirectory() as tmpdir:
+                                method(Path(tmpdir))
+                        elif "capsys" in param_names:
+                            out_buf = io.StringIO()
+                            err_buf = io.StringIO()
+                            cap = _CaptureFixture(out_buf, err_buf)
+                            with redirect_stdout(out_buf), redirect_stderr(err_buf):
+                                method(cap)
+                        else:
+                            method()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

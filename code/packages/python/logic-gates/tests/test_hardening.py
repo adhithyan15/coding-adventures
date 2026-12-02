@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import enum
 
-import pytest
-
+from _harness import parametrize, raises
 from logic_gates import (
     AND,
     NAND,
@@ -111,28 +110,28 @@ def _call(gate, arity: int, pos: int, bad: object):  # noqa: ANN001, ANN202
     return gate(*args)
 
 
-@pytest.mark.parametrize(("gate", "arity"), ALL)
+@parametrize(("gate", "arity"), ALL)
 def test_type_confusion_rows(gate, arity: int) -> None:  # noqa: ANN001
     for pos in range(arity):
         for bad in TYPE_ROWS:
             CALLS["n"] = 0
-            with pytest.raises(TypeError, match="must be an int") as ei:
+            with raises(TypeError, match="must be an int") as ei:
                 _call(gate, arity, pos, bad)
             _check_message(ei.value)
             assert CALLS["n"] == 0, (gate.__name__, bad)
 
 
-@pytest.mark.parametrize(("gate", "arity"), ALL)
+@parametrize(("gate", "arity"), ALL)
 def test_out_of_range_int_rows(gate, arity: int) -> None:  # noqa: ANN001
     for pos in range(arity):
         for bad in VALUE_ROWS:
-            with pytest.raises(ValueError, match="must be 0 or 1") as ei:
+            with raises(ValueError, match="must be 0 or 1") as ei:
                 _call(gate, arity, pos, bad)
             _check_message(ei.value)
 
 
 def test_huge_int_reports_bit_length() -> None:
-    with pytest.raises(ValueError, match="int with 16610 bits"):
+    with raises(ValueError, match="int with 16610 bits"):
         AND(10**5000, 1)
 
 
@@ -157,7 +156,7 @@ def test_block_function_messages_are_bounded() -> None:
         lambda: demux(1, [0], 10**5000),
         lambda: register([0], 1, [], 10**5000),
     ):
-        with pytest.raises((TypeError, ValueError)) as ei:
+        with raises((TypeError, ValueError)) as ei:
             call()
         _check_message(ei.value)
 
@@ -165,19 +164,19 @@ def test_block_function_messages_are_bounded() -> None:
 def test_non_list_containers_are_rejected() -> None:
     """#19946 chose: exact ``list`` only; tuple/range/dict raise TypeError."""
     for bad in ((0, 1), range(2), {0: 1, 1: 0}, "01"):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             decoder(bad)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             encoder(bad)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             priority_encoder(bad)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             mux_n([0, 1], bad)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             mux_n(bad, [0])  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             demux(1, bad, 2)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             register([0, 1], 1, bad, 2)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             shift_register(0, 1, bad, 2)  # type: ignore[arg-type]

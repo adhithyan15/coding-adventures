@@ -14,10 +14,9 @@ code actually executes correctly on the VM.
 
 from __future__ import annotations
 
-import pytest
 from lisp_compiler import compile_lisp
 from lisp_vm import LispOp
-from virtual_machine import CodeObject, Instruction
+from virtual_machine import CodeObject
 
 
 def _opcodes(source: str) -> list[int]:

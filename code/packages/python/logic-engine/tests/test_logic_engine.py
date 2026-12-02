@@ -7,10 +7,11 @@ recursive resolution.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
-
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_engine import (
     Clause,
     DeferredExpr,
@@ -76,13 +77,13 @@ class TestRelationsAndClauses:
     """The public building blocks should validate their shape eagerly."""
 
     def test_relation_rejects_negative_arity(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             relation("broken", -1)
 
     def test_relation_enforces_arity(self) -> None:
         parent = relation("parent", 2)
 
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             parent("homer")
 
     def test_fact_and_rule_require_relation_calls(self) -> None:
@@ -93,10 +94,10 @@ class TestRelationsAndClauses:
         assert isinstance(fact(parent("homer", "bart")), Clause)
         assert isinstance(rule(parent(x, y), parent(x, y)), Clause)
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             fact(x)
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             rule(x, parent(x, y))
 
     def test_program_indexes_clauses_by_relation(self) -> None:
@@ -110,7 +111,7 @@ class TestRelationsAndClauses:
         assert len(family.clauses_for(parent)) == 2
 
     def test_program_rejects_non_clause_entries(self) -> None:
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             Program(clauses=("not-a-clause",))
 
     def test_clause_reports_whether_it_is_a_fact(self) -> None:
@@ -132,10 +133,10 @@ class TestRelationsAndClauses:
     def test_term_coercion_rejects_ambiguous_or_unsupported_values(self) -> None:
         parent = relation("parent", 2)
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             parent(True, "bart")
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             parent(object(), "bart")
 
 
@@ -215,10 +216,10 @@ class TestPersistentClauseDatabase:
     def test_assertion_helpers_reject_invalid_inputs(self) -> None:
         parent = relation("parent", 2)
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             asserta(program(), object())
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             assertz(object(), fact(parent("homer", "bart")))
 
     def test_clauses_matching_uses_head_unification_in_source_order(self) -> None:
@@ -392,16 +393,16 @@ class TestRuntimeDynamicDatabase:
     def test_database_helpers_validate_programs_and_patterns(self) -> None:
         parent = relation("parent", 2)
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             clauses_matching(object(), parent("homer", "bart"))
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             clauses_matching(program(), object())
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             retract_all(program(), object())
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             abolish(program(), object())
 
 
@@ -452,13 +453,13 @@ class TestClauseTermIntrospection:
         ) -> Iterator[State]:
             yield state
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             goal_as_term(fresh(1, lambda inner: eq(inner, "tea")))
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             goal_as_term(defer(eq, "tea", "tea"))
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             goal_as_term(native_goal(passthrough, x))
 
     def test_goal_from_term_lowers_representable_goal_terms(self) -> None:
@@ -512,13 +513,13 @@ class TestClauseTermIntrospection:
         assert not list(solve(program(), goal_from_term(atom("fail"))))
 
     def test_goal_from_term_rejects_non_callable_or_malformed_terms(self) -> None:
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             goal_from_term(num(1))
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             goal_from_term(string("not-callable"))
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             goal_from_term(var("Goal"))
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             goal_from_term(term(",", "true"))
 
     def test_clause_as_term_encodes_facts_and_rules(self) -> None:
@@ -557,16 +558,16 @@ class TestClauseTermIntrospection:
         parent = relation("parent", 2)
         source = fact(parent("homer", "bart"))
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             freshen_clause(source, 1.5)  # type: ignore[arg-type]
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             freshen_clause(source, True)  # type: ignore[arg-type]
 
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             freshen_clause(source, -1)
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             freshen_clause(object(), 0)
 
 
@@ -760,7 +761,7 @@ class TestQueryHelpers:
         x = var("X")
         family = program(fact(parent("homer", "bart")))
 
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             solve_n(family, -1, x, parent("homer", x))
 
     def test_solve_n_supports_tuple_queries(self) -> None:
@@ -774,7 +775,7 @@ class TestQueryHelpers:
         ]
 
     def test_fresh_requires_at_least_one_variable(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             fresh(0, lambda: conj())
 
     def test_native_goal_can_inspect_and_extend_current_state(self) -> None:
@@ -809,7 +810,7 @@ class TestQueryHelpers:
         ) == [logic_list([])]
 
     def test_invalid_goal_expressions_are_rejected(self) -> None:
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             solve_all(program(), var("X"), object())
 
     def test_defer_creates_a_goal_expression(self) -> None:
@@ -933,3 +934,51 @@ class TestSolveIterator:
         assert len(states) == 1
         assert isinstance(states[0], State)
         assert states[0].substitution.reify(x) == atom("bart")
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all logic-engine tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -16,8 +16,7 @@ from collections.abc import Callable
 from decimal import Decimal
 from fractions import Fraction
 
-import pytest
-
+from _harness import parametrize, raises
 from logic_gates import (
     AND,
     NAND,
@@ -70,7 +69,7 @@ class LyingInt(int):
     __hash__ = int.__hash__
 
 
-@pytest.mark.parametrize("name", list(TABLES_2))
+@parametrize("name", list(TABLES_2))
 def test_literal_truth_table_2(name: str) -> None:
     gate, table = TABLES_2[name]
     assert len(table) == 4
@@ -78,14 +77,14 @@ def test_literal_truth_table_2(name: str) -> None:
         assert gate(a, b) == want, (name, a, b)
 
 
-@pytest.mark.parametrize("name", list(TABLES_1))
+@parametrize("name", list(TABLES_1))
 def test_literal_truth_table_1(name: str) -> None:
     gate, table = TABLES_1[name]
     for a, want in table.items():
         assert gate(a) == want, (name, a)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("built", "direct"),
     [(nand_and, AND), (nand_or, OR), (nand_xor, XOR)],
 )
@@ -156,7 +155,7 @@ def _call_with(name: str, pos: int, bad: object, other: object) -> int:
     return gate(*args)
 
 
-@pytest.mark.parametrize("name", ALL_NAMES)
+@parametrize("name", ALL_NAMES)
 def test_every_bad_int_raises_value_error(name: str) -> None:
     arity = ARITY[name][1]
     for pos in range(arity):
@@ -164,30 +163,30 @@ def test_every_bad_int_raises_value_error(name: str) -> None:
             for bad in BAD_INTS:
                 # Both ints: the first invalid position reports; all are
                 # ValueError regardless of which one wins.
-                with pytest.raises(ValueError, match="must be 0 or 1"):
+                with raises(ValueError, match="must be 0 or 1"):
                     _call_with(name, pos, bad, other)
 
 
-@pytest.mark.parametrize("name", ALL_NAMES)
+@parametrize("name", ALL_NAMES)
 def test_type_confusion_matrix_raises_type_error(name: str) -> None:
     arity = ARITY[name][1]
     for pos in range(arity):
         for bad in BAD_TYPES:
             for other in (0, 1, None):
-                with pytest.raises(TypeError, match="must be an int"):
+                with raises(TypeError, match="must be an int"):
                     _call_with(name, pos, bad, other)
             # other argument is an out-of-range int: whichever argument is
             # checked first decides, but it must be one of the two errors.
-            with pytest.raises((TypeError, ValueError)):
+            with raises((TypeError, ValueError)):
                 _call_with(name, pos, bad, 2)
 
 
-@pytest.mark.parametrize("name", [n for n in ALL_NAMES if ARITY[n][1] == 2])
+@parametrize("name", [n for n in ALL_NAMES if ARITY[n][1] == 2])
 def test_first_invalid_argument_is_reported(name: str) -> None:
     gate, _ = ARITY[name]
-    with pytest.raises(ValueError, match="a must be 0 or 1"):
+    with raises(ValueError, match="a must be 0 or 1"):
         gate(5, "x")
-    with pytest.raises(TypeError, match="a must be an int"):
+    with raises(TypeError, match="a must be an int"):
         gate("x", 5)
 
 
@@ -198,16 +197,16 @@ def test_xor_n_literal_cases_for_full_gates_coverage() -> None:
     assert XOR_N(1) == 1
     assert XOR_N(0, 0, 0, 0, 0, 0, 1, 1) == 0
     assert XOR_N(0, 0, 0, 0, 0, 0, 0, 1) == 1
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         XOR_N(1, True)  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         XOR_N(1, 2)
 
 
 def test_error_messages_name_argument_and_type() -> None:
-    with pytest.raises(TypeError, match="b must be an int, got NoneType"):
+    with raises(TypeError, match="b must be an int, got NoneType"):
         AND(1, None)  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="a must be an int, got MyInt"):
+    with raises(TypeError, match="a must be an int, got MyInt"):
         OR(MyInt(1), 0)
-    with pytest.raises(ValueError, match="b must be 0 or 1, got 2"):
+    with raises(ValueError, match="b must be 0 or 1, got 2"):
         NOR(0, 2)
