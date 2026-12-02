@@ -89,7 +89,7 @@ put the bigger model on the audit, not (only) the solve.
 
 **Auditors are not infallible.** On the Crayola/Rhodamine-B item, fw-haiku honestly abstained (no
 reliable public source) and *both* auditors flagged the abstention as an error and pushed toward a
-confident answer ("Razzmatazz") that was itself wrong (gold = "Razzle Dazzle Rose"). The adversarial
+confident answer ("Razzmatazz") that was itself wrong (gold = "[gold removed]"). The adversarial
 critic can over-penalize honest uncertainty and advocate a confidently-incorrect fix. Logged in the
 corpus as a counterexample.
 

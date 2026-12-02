@@ -673,44 +673,66 @@ def render_java(cases: list[dict[str, Any]], digest: str) -> str:
     lines = [
         _header("//", digest),
         "package com.codingadventures.scytalecipher;\n",
-        "import java.util.List;",
-        "import org.junit.jupiter.api.Test;",
-        "import static org.junit.jupiter.api.Assertions.*;\n",
+        "import static com.codingadventures.testbootstrap.l0.Expect.expect;\n",
+        "import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;",
+        "import com.codingadventures.testbootstrap.l0.Expect;",
+        "import com.codingadventures.testbootstrap.l0.L0Runner;",
+        "import com.codingadventures.testbootstrap.l0.Suite;",
+        "import com.codingadventures.testbootstrap.l0.Verdict;",
+        "import java.util.List;\n",
         "class GeneratedClassicalCipherFixtureTest {",
-        "    @Test",
-        "    void matchesAllNormativeScytaleCases() {",
+        "    private static IllegalArgumentException expectIllegalArgument(",
+        "            Expect.ThrowingRunnable action) {",
+        "        try {",
+        "            action.run();",
+        "        } catch (IllegalArgumentException error) {",
+        "            return error;",
+        "        } catch (Throwable other) {",
+        '            throw new BootstrapAssertionError("expected IllegalArgumentException, got " + other.getClass().getName());',
+        "        }",
+        '        throw new BootstrapAssertionError("expected IllegalArgumentException, but nothing was thrown");',
+        "    }\n",
+        "    static void register(Suite suite) {",
+        '        suite.add("generated-matches-all-normative-scytale-cases", ctx -> {',
     ]
     for case in _text_cases(cases):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
-            f"        // {case['id']}",
-            f"        assertEquals({_quote_java(case['expected']['text'])}, ScytaleCipher.{fn}({_quote_java(case['input']['text'])}, {case['input']['key']}));",
+            f"            // {case['id']}",
+            f"            expect(ScytaleCipher.{fn}({_quote_java(case['input']['text'])}, {case['input']['key']})).toBe({_quote_java(case['expected']['text'])});",
         ]
     for index, case in enumerate(_invalid_cases(cases)):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
-            f"        // {case['id']}",
-            f"        var invalidError{index} = assertThrows(IllegalArgumentException.class, () -> ScytaleCipher.{fn}({_quote_java(case['input']['text'])}, {case['input']['key']}));",
-            f"        assertEquals({_quote_java(case['expected']['error_id'])}, invalidError{index}.getMessage().startsWith({_quote_java('key')}) && invalidError{index}.getMessage().contains({_quote_java('must')}) ? {_quote_java('scytale-invalid-key')} : {_quote_java('unexpected-error')});",
+            f"            // {case['id']}",
+            f"            var invalidError{index} = expectIllegalArgument(() -> ScytaleCipher.{fn}({_quote_java(case['input']['text'])}, {case['input']['key']}));",
+            f"            expect(invalidError{index}.getMessage().startsWith({_quote_java('key')}) && invalidError{index}.getMessage().contains({_quote_java('must')}) ? {_quote_java('scytale-invalid-key')} : {_quote_java('unexpected-error')}).toBe({_quote_java(case['expected']['error_id'])});",
         ]
     brute = _brute_case(cases, "brute-force-ascending")
     keys = ", ".join(str(c["key"]) for c in brute["expected"]["candidates"])
     texts = ", ".join(_quote_java(c["text"]) for c in brute["expected"]["candidates"])
     lines += [
-        f"        // {brute['id']}",
-        f"        var brute = ScytaleCipher.bruteForce({_quote_java(brute['input']['text'])});",
-        f"        assertEquals(List.of({keys}), brute.stream().map(result -> result.key).toList());",
-        f"        assertEquals(List.of({texts}), brute.stream().map(result -> result.text).toList());",
+        f"            // {brute['id']}",
+        f"            var brute = ScytaleCipher.bruteForce({_quote_java(brute['input']['text'])});",
+        f"            expect(brute.stream().map(result -> result.key).toList()).toBe(List.of({keys}));",
+        f"            expect(brute.stream().map(result -> result.text).toList()).toBe(List.of({texts}));",
     ]
     short = _brute_case(cases, "brute-force-short")
     limit = _brute_case(cases, "brute-force-preflight-limit")
     repeat_scalar, repeat_count = _repeat_descriptor(limit)
     lines += [
-        f"        // {short['id']}",
-        f"        assertTrue(ScytaleCipher.bruteForce({_quote_java(short['input']['text'])}).isEmpty());",
-        f"        // {limit['id']}",
-        f"        var limitError = assertThrows(IllegalArgumentException.class, () -> ScytaleCipher.bruteForce({_quote_java(repeat_scalar)}.repeat({repeat_count})));",
-        f"        assertEquals({_quote_java(limit['expected']['error_id'])}, limitError.getMessage());",
+        f"            // {short['id']}",
+        f"            expect(ScytaleCipher.bruteForce({_quote_java(short['input']['text'])}).isEmpty()).toBeTrue();",
+        f"            // {limit['id']}",
+        f"            var limitError = expectIllegalArgument(() -> ScytaleCipher.bruteForce({_quote_java(repeat_scalar)}.repeat({repeat_count})));",
+        f"            expect(limitError.getMessage()).toBe({_quote_java(limit['expected']['error_id'])});",
+        "            return Verdict.PASS;",
+        "        });",
+        "    }\n",
+        "    public static void main(String[] args) {",
+        "        Suite suite = new Suite();",
+        "        register(suite);",
+        "        System.exit(L0Runner.runMain(suite, args));",
         "    }",
         "}",
     ]
@@ -769,45 +791,61 @@ def render_kotlin(cases: list[dict[str, Any]], digest: str) -> str:
 def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
     lines = [
         _header("--", digest),
-        'package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path',
-        'local scytale = require("coding_adventures.scytale_cipher")\n',
-        'describe("generated classical-cipher Scytale fixtures", function()',
-        '    it("matches every normative case", function()',
+        'package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path',
+        'local scytale = require("coding_adventures.scytale_cipher")',
+        'local tb = require("coding_adventures.test_bootstrap")',
+        "local Harness = tb.Harness",
+        "local Verdict = tb.Verdict",
+        "local expect = tb.Expect.expect",
+        "",
+        "local suite = Harness.Suite.new()",
+        "local function test(id, fn)",
+        "    suite:add(id, function()",
+        "        fn()",
+        "        return Verdict.pass()",
+        "    end)",
+        "end",
+        "",
     ]
     for case in _text_cases(cases):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
-            f"        -- {case['id']}",
-            f"        assert.equals({_quote_lua(case['expected']['text'])}, scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']}))",
+            f'test("{case["id"]}", function()',
+            f"    expect(scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']})).to_be({_quote_lua(case['expected']['text'])})",
+            "end)",
         ]
-    for index, case in enumerate(_invalid_cases(cases)):
+    for case in _invalid_cases(cases):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
-            f"        -- {case['id']}",
-            f"        local invalid_ok{index}, invalid_error{index} = pcall(function() scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']}) end)",
-            f"        local invalid_id{index} = not invalid_ok{index} and tostring(invalid_error{index}):find({_quote_lua('Key must be')}, 1, true) and {_quote_lua('scytale-invalid-key')} or {_quote_lua('unexpected-error')}",
-            f"        assert.equals({_quote_lua(case['expected']['error_id'])}, invalid_id{index})",
+            f'test("{case["id"]}", function()',
+            f"    local invalid_ok, invalid_error = pcall(function() scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']}) end)",
+            f"    local invalid_id = not invalid_ok and tostring(invalid_error):find({_quote_lua('Key must be')}, 1, true) and {_quote_lua('scytale-invalid-key')} or {_quote_lua('unexpected-error')}",
+            f"    expect(invalid_id).to_be({_quote_lua(case['expected']['error_id'])})",
+            "end)",
         ]
     brute = _brute_case(cases, "brute-force-ascending")
     lines += [
-        f"        -- {brute['id']}",
-        f"        local brute = scytale.brute_force({_quote_lua(brute['input']['text'])})",
-        f"        assert.equals({len(brute['expected']['candidates'])}, #brute)",
+        f'test("{brute["id"]}", function()',
+        f"    local brute = scytale.brute_force({_quote_lua(brute['input']['text'])})",
+        f"    expect(#brute).to_be({len(brute['expected']['candidates'])})",
     ]
     for index, candidate in enumerate(brute["expected"]["candidates"], 1):
         lines += [
-            f"        assert.same({{ key = {candidate['key']}, text = {_quote_lua(candidate['text'])} }}, brute[{index}])"
+            f"    expect(brute[{index}]).to_equal({{ key = {candidate['key']}, text = {_quote_lua(candidate['text'])} }})"
         ]
+    lines.append("end)")
     short = _brute_case(cases, "brute-force-short")
     limit = _brute_case(cases, "brute-force-preflight-limit")
     repeat_scalar, repeat_count = _repeat_descriptor(limit)
     lines += [
-        f"        -- {short['id']}",
-        f"        assert.equals(0, #scytale.brute_force({_quote_lua(short['input']['text'])}))",
-        f"        -- {limit['id']}",
-        f"        assert.has_error(function() scytale.brute_force(string.rep({_quote_lua(repeat_scalar)}, {repeat_count})) end, {_quote_lua(limit['expected']['error_id'])})",
-        "    end)",
+        f'test("{short["id"]}", function()',
+        f"    expect(#scytale.brute_force({_quote_lua(short['input']['text'])})).to_be(0)",
         "end)",
+        f'test("{limit["id"]}", function()',
+        f"    expect(function() scytale.brute_force(string.rep({_quote_lua(repeat_scalar)}, {repeat_count})) end).to_throw({_quote_lua(limit['expected']['error_id'])})",
+        "end)",
+        "",
+        "os.exit(Harness.run_main(suite), true)",
     ]
     return "\n".join(lines) + "\n"
 

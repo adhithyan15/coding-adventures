@@ -58,7 +58,7 @@ ulong big = pcg.NextU64();
 
 ```bash
 cd code/packages/csharp/rng
-dotnet test tests/CodingAdventures.Rng.Tests/CodingAdventures.Rng.Tests.csproj --disable-build-servers
+dotnet run --project tests/CodingAdventures.Rng.Tests/CodingAdventures.Rng.Tests.csproj --disable-build-servers
 ```
 
 Or use the repo build tool:

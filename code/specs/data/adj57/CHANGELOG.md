@@ -61,18 +61,18 @@
 
 - **ADJ67 — does the grounding discipline help? (blind HLE head-to-head + weak-model
   ladder).** Two experiments, reported honestly including where the framework did NOT help.
-  - **Blind HLE head-to-head** (`hle-headtohead.json`): plain Claude vs a grounding-discipline
+  - **Blind HLE head-to-head** (`hle-headtohead.json`, since removed: item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce): plain Claude vs a grounding-discipline
     agent, both blind + closed-book, on real Humanity's Last Exam questions with
     independently-verified answers held aside.
     - *Round 1 (Palmyrene, RIB 1065):* **framework win** — coverage forced engagement with
-      the `ḤRY` token; plain Claude pattern-matched `BT…BR` to "daughter of… son of…" and
-      committed the wrong literal (dropping freedwoman-of-Barates). Both knew the inscription —
+      an inscription token; plain Claude pattern-matched a filiation formula and
+      committed the wrong literal. Both knew the inscription —
       a reasoning-faithfulness/commitment win, not knowledge.
     - *Round 2 (Nicolaou endiandric-acid cascade):* **tie; plain cleaner** — both reached
-      `[8π]-con, [6π]-dis, [4+2]`, but the framework's derive-from-rules discipline tangled on
+      [gold removed], but the framework's derive-from-rules discipline tangled on
       the step *order* (which W-H does not determine), where plain holistic recall was clean.
-  - **Weak local model on the HLE chemistry item** (`pipeline/ollama_hle_chem.py`): fed
-    atomic + grounded, a ~Gemma-class local model reaches `[8π]-con, [6π]-dis, [4+2]` — the
+  - **Weak local model on the HLE chemistry item** (`pipeline/ollama_hle_chem.py`, since removed for the same reason): fed
+    atomic + grounded, a ~Gemma-class local model reaches [gold removed] — the
     answer Opus-framework got tangled on. The framework supplies the π-counts/order/rule
     (stand-in for spider/CAS grounding); the weak model does only rule-application. The
     structural fact Opus slipped on (ordering) is exactly what the grounded decomposition

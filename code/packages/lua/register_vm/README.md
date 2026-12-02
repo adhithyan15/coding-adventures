@@ -220,7 +220,7 @@ execute(code_object, globals)
 bash BUILD
 
 # Run tests manually (from tests/ directory)
-busted . --verbose --pattern=test_
+LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_register_vm.lua
 ```
 
 ## Further Reading

@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "python",
       "package_root": "code/packages/python/logic-gates",
-      "boundary_sha256": "49f0514c21c7599dd03098427d6056a3aa921da2e1644a50ded9bf7f97896c98",
+      "boundary_sha256": "1cf376342cbc0f9d494dc443b3efd799cc38c71ba03264ce235d2cae119b8752",
       "candidates": [
         {"path": "code/packages/python/pyproject.toml", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/packages/python/uv.lock", "kind": "file", "tracked": false, "content_hex": "6c6f63616c0a"},
