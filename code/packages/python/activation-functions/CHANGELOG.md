@@ -3,6 +3,12 @@
 All notable changes to the Python activation-functions package will be
 documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Migrate test suite off `pytest` / `pytest-cov` onto zero-dependency `coding-adventures-test-bootstrap` (TAP v14 `# tf-lane: python`, `--seed` support).
+
 ## [0.2.0] - 2026-09-30
 
 ### Added

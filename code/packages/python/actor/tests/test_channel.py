@@ -7,7 +7,11 @@ persistence to disk, and crash recovery from truncated writes.
 from __future__ import annotations
 
 import struct
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from actor.channel import Channel
 from actor.message import HEADER_FORMAT, HEADER_SIZE, WIRE_MAGIC, Message
@@ -227,34 +231,38 @@ class TestAppendOnly:
 class TestBinaryPersistence:
     """Test 30: Persist messages (text + binary), verify file format."""
 
-    def test_file_starts_with_magic(self, tmp_path: Path) -> None:
+    def test_file_starts_with_magic(self) -> None:
         """Persisted file starts with ACTM magic bytes."""
-        ch = Channel("ch1", "test")
-        ch.append(Message.text("a", "hello"))
-        ch.append(Message.binary("a", "image/png", b"\x89PNG\r\n\x1a\n"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "test")
+            ch.append(Message.text("a", "hello"))
+            ch.append(Message.binary("a", "image/png", b"\x89PNG\r\n\x1a\n"))
+            ch.persist(str(tmp_path))
 
-        log_file = tmp_path / "test.log"
-        assert log_file.exists()
-        with open(log_file, "rb") as f:
-            assert f.read(4) == b"ACTM"
+            log_file = tmp_path / "test.log"
+            assert log_file.exists()
+            with open(log_file, "rb") as f:
+                assert f.read(4) == b"ACTM"
 
-    def test_file_contains_correct_headers(self, tmp_path: Path) -> None:
+    def test_file_contains_correct_headers(self) -> None:
         """Each message in the file has a valid header."""
-        ch = Channel("ch1", "test")
-        ch.append(Message.text("a", "hello"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "test")
+            ch.append(Message.text("a", "hello"))
+            ch.persist(str(tmp_path))
 
-        log_file = tmp_path / "test.log"
-        with open(log_file, "rb") as f:
-            header = f.read(HEADER_SIZE)
-            magic, version, env_len, pay_len = struct.unpack(
-                HEADER_FORMAT, header
-            )
-            assert magic == WIRE_MAGIC
-            assert version == 1
-            assert env_len > 0
-            assert pay_len == 5  # len(b"hello")
+            log_file = tmp_path / "test.log"
+            with open(log_file, "rb") as f:
+                header = f.read(HEADER_SIZE)
+                magic, version, env_len, pay_len = struct.unpack(
+                    HEADER_FORMAT, header
+                )
+                assert magic == WIRE_MAGIC
+                assert version == 1
+                assert env_len > 0
+                assert pay_len == 5  # len(b"hello")
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -265,17 +273,19 @@ class TestBinaryPersistence:
 class TestRecovery:
     """Test 31: Persist a channel, recover from disk, verify messages."""
 
-    def test_full_recovery(self, tmp_path: Path) -> None:
+    def test_full_recovery(self) -> None:
         """All messages are restored including binary payloads."""
-        ch = Channel("ch1", "test")
-        ch.append(Message.text("a", "hello"))
-        ch.append(Message.binary("a", "image/png", b"\x89PNG"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "test")
+            ch.append(Message.text("a", "hello"))
+            ch.append(Message.binary("a", "image/png", b"\x89PNG"))
+            ch.persist(str(tmp_path))
 
-        recovered = Channel.recover(str(tmp_path), "test")
-        assert recovered.length() == 2
-        assert recovered.read(0, 1)[0].payload_text == "hello"
-        assert recovered.read(1, 1)[0].payload == b"\x89PNG"
+            recovered = Channel.recover(str(tmp_path), "test")
+            assert recovered.length() == 2
+            assert recovered.read(0, 1)[0].payload_text == "hello"
+            assert recovered.read(1, 1)[0].payload == b"\x89PNG"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -286,17 +296,19 @@ class TestRecovery:
 class TestRecoveryOrder:
     """Test 32: Persist 100 messages, recover, verify order matches."""
 
-    def test_order_preserved(self, tmp_path: Path) -> None:
+    def test_order_preserved(self) -> None:
         """100 messages are recovered in the exact same order."""
-        ch = Channel("ch1", "test")
-        for i in range(100):
-            ch.append(Message.text("a", f"msg_{i}"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "test")
+            for i in range(100):
+                ch.append(Message.text("a", f"msg_{i}"))
+            ch.persist(str(tmp_path))
 
-        recovered = Channel.recover(str(tmp_path), "test")
-        assert recovered.length() == 100
-        for i in range(100):
-            assert recovered.read(i, 1)[0].payload_text == f"msg_{i}"
+            recovered = Channel.recover(str(tmp_path), "test")
+            assert recovered.length() == 100
+            for i in range(100):
+                assert recovered.read(i, 1)[0].payload_text == f"msg_{i}"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -307,11 +319,12 @@ class TestRecoveryOrder:
 class TestEmptyChannelRecovery:
     """Test 33: Recover from non-existent file, verify empty channel."""
 
-    def test_missing_file_returns_empty(self, tmp_path: Path) -> None:
+    def test_missing_file_returns_empty(self) -> None:
         """Recovering from a non-existent file returns an empty channel."""
-        recovered = Channel.recover(str(tmp_path), "nonexistent")
-        assert recovered.length() == 0
-        assert recovered.name == "nonexistent"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            recovered = Channel.recover(tmp_dir, "nonexistent")
+            assert recovered.length() == 0
+            assert recovered.name == "nonexistent"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -322,24 +335,26 @@ class TestEmptyChannelRecovery:
 class TestMixedContentRecovery:
     """Test 34: Persist text, JSON, and binary; recover all types."""
 
-    def test_mixed_content_types(self, tmp_path: Path) -> None:
+    def test_mixed_content_types(self) -> None:
         """All content types and payloads are correctly recovered."""
-        ch = Channel("ch1", "mixed")
-        ch.append(Message.text("a", "hello text"))
-        ch.append(Message.json("b", {"key": "value"}))
-        ch.append(Message.binary("c", "image/png", b"\x89PNG\r\n\x1a\n"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "mixed")
+            ch.append(Message.text("a", "hello text"))
+            ch.append(Message.json("b", {"key": "value"}))
+            ch.append(Message.binary("c", "image/png", b"\x89PNG\r\n\x1a\n"))
+            ch.persist(str(tmp_path))
 
-        recovered = Channel.recover(str(tmp_path), "mixed")
-        assert recovered.length() == 3
+            recovered = Channel.recover(str(tmp_path), "mixed")
+            assert recovered.length() == 3
 
-        msgs = recovered.read(0, 3)
-        assert msgs[0].content_type == "text/plain"
-        assert msgs[0].payload_text == "hello text"
-        assert msgs[1].content_type == "application/json"
-        assert msgs[1].payload_json == {"key": "value"}
-        assert msgs[2].content_type == "image/png"
-        assert msgs[2].payload == b"\x89PNG\r\n\x1a\n"
+            msgs = recovered.read(0, 3)
+            assert msgs[0].content_type == "text/plain"
+            assert msgs[0].payload_text == "hello text"
+            assert msgs[1].content_type == "application/json"
+            assert msgs[1].payload_json == {"key": "value"}
+            assert msgs[2].content_type == "image/png"
+            assert msgs[2].payload == b"\x89PNG\r\n\x1a\n"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -350,40 +365,44 @@ class TestMixedContentRecovery:
 class TestTruncatedWriteRecovery:
     """Test 35: Simulate crash mid-write, recover complete messages only."""
 
-    def test_truncated_header(self, tmp_path: Path) -> None:
+    def test_truncated_header(self) -> None:
         """Truncated header at end of file is silently discarded."""
-        ch = Channel("ch1", "test")
-        ch.append(Message.text("a", "msg_0"))
-        ch.append(Message.text("a", "msg_1"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "test")
+            ch.append(Message.text("a", "msg_0"))
+            ch.append(Message.text("a", "msg_1"))
+            ch.persist(str(tmp_path))
 
-        # Append a partial header to simulate crash mid-write
-        log_file = tmp_path / "test.log"
-        with open(log_file, "ab") as f:
-            f.write(b"ACTM\x01")  # Only 5 of 17 header bytes
+            # Append a partial header to simulate crash mid-write
+            log_file = tmp_path / "test.log"
+            with open(log_file, "ab") as f:
+                f.write(b"ACTM\x01")  # Only 5 of 17 header bytes
 
-        recovered = Channel.recover(str(tmp_path), "test")
-        assert recovered.length() == 2
-        assert recovered.read(0, 1)[0].payload_text == "msg_0"
-        assert recovered.read(1, 1)[0].payload_text == "msg_1"
+            recovered = Channel.recover(str(tmp_path), "test")
+            assert recovered.length() == 2
+            assert recovered.read(0, 1)[0].payload_text == "msg_0"
+            assert recovered.read(1, 1)[0].payload_text == "msg_1"
 
-    def test_truncated_payload(self, tmp_path: Path) -> None:
+    def test_truncated_payload(self) -> None:
         """Truncated payload at end of file is silently discarded."""
-        ch = Channel("ch1", "test")
-        ch.append(Message.text("a", "complete"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "test")
+            ch.append(Message.text("a", "complete"))
+            ch.persist(str(tmp_path))
 
-        # Write a complete header but truncated payload for a second message
-        log_file = tmp_path / "test.log"
-        msg2 = Message.text("a", "this will be truncated")
-        full_bytes = msg2.to_bytes()
-        with open(log_file, "ab") as f:
-            # Write everything except the last 5 bytes of payload
-            f.write(full_bytes[:-5])
+            # Write a complete header but truncated payload for a second message
+            log_file = tmp_path / "test.log"
+            msg2 = Message.text("a", "this will be truncated")
+            full_bytes = msg2.to_bytes()
+            with open(log_file, "ab") as f:
+                # Write everything except the last 5 bytes of payload
+                f.write(full_bytes[:-5])
 
-        recovered = Channel.recover(str(tmp_path), "test")
-        assert recovered.length() == 1
-        assert recovered.read(0, 1)[0].payload_text == "complete"
+            recovered = Channel.recover(str(tmp_path), "test")
+            assert recovered.length() == 1
+            assert recovered.read(0, 1)[0].payload_text == "complete"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -399,18 +418,20 @@ class TestMixedVersionRecovery:
     implementation, which is a future extension.
     """
 
-    def test_v1_messages_recovered(self, tmp_path: Path) -> None:
+    def test_v1_messages_recovered(self) -> None:
         """V1 messages are correctly parsed during recovery."""
-        ch = Channel("ch1", "test")
-        ch.append(Message.text("a", "v1_message_1"))
-        ch.append(Message.text("b", "v1_message_2"))
-        ch.persist(str(tmp_path))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ch = Channel("ch1", "test")
+            ch.append(Message.text("a", "v1_message_1"))
+            ch.append(Message.text("b", "v1_message_2"))
+            ch.persist(str(tmp_path))
 
-        recovered = Channel.recover(str(tmp_path), "test")
-        assert recovered.length() == 2
-        msgs = recovered.read(0, 2)
-        assert msgs[0].sender_id == "a"
-        assert msgs[1].sender_id == "b"
+            recovered = Channel.recover(str(tmp_path), "test")
+            assert recovered.length() == 2
+            msgs = recovered.read(0, 2)
+            assert msgs[0].sender_id == "a"
+            assert msgs[1].sender_id == "b"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -433,10 +454,63 @@ class TestChannelRepr:
 class TestChannelPersistCreatesDirectory:
     """Persist creates the directory if it does not exist."""
 
-    def test_creates_directory(self, tmp_path: Path) -> None:
+    def test_creates_directory(self) -> None:
         """Nested directory is created automatically."""
-        nested = tmp_path / "a" / "b" / "c"
-        ch = Channel("ch1", "test")
-        ch.append(Message.text("a", "hello"))
-        ch.persist(str(nested))
-        assert (nested / "test.log").exists()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            nested = tmp_path / "a" / "b" / "c"
+            ch = Channel("ch1", "test")
+            ch.append(Message.text("a", "hello"))
+            ch.persist(str(nested))
+            assert (nested / "test.log").exists()
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+_TEST_CLASSES = (
+    TestCreateChannel,
+    TestAppendAndLength,
+    TestAppendSequenceNumber,
+    TestReadFromBeginning,
+    TestReadWithOffset,
+    TestReadPastEnd,
+    TestReadWithLimit,
+    TestSlice,
+    TestIndependentReaders,
+    TestAppendOnly,
+    TestBinaryPersistence,
+    TestRecovery,
+    TestRecoveryOrder,
+    TestEmptyChannelRecovery,
+    TestMixedContentRecovery,
+    TestTruncatedWriteRecovery,
+    TestMixedVersionRecovery,
+    TestChannelRepr,
+    TestChannelPersistCreatesDirectory,
+)
+
+
+def register_tests(suite: Suite, prefix: str = "channel") -> None:
+    """Register all channel unit tests on ``suite``."""
+    for cls in _TEST_CLASSES:
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

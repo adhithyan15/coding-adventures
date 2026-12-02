@@ -13,7 +13,19 @@ const ADL_CORE: &[u8] = include_bytes!("../../../../specs/data/pif/adl-core.pif"
 const ADL_NAT: &[u8] = include_bytes!("../../../../specs/data/pif/adl-nat.pif");
 const ADL_INT: &[u8] = include_bytes!("../../../../specs/data/pif/adl-int.pif");
 const ADL_INT_ADDITIVE: &[u8] = include_bytes!("../../../../specs/data/pif/adl-int-additive.pif");
+const ADL_INT_MULTIPLICATIVE: &[u8] =
+    include_bytes!("../../../../specs/data/pif/adl-int-multiplicative.pif");
+const ADL_ORDER: &[u8] = include_bytes!("../../../../specs/data/pif/adl-order.pif");
+const ORDER_INPUTS: [(&str, &[u8]); 6] = [
+    ("prelude.pif", PRELUDE),
+    ("adl-core.pif", ADL_CORE),
+    ("adl-nat.pif", ADL_NAT),
+    ("adl-int.pif", ADL_INT),
+    ("adl-int-additive.pif", ADL_INT_ADDITIVE),
+    ("adl-int-multiplicative.pif", ADL_INT_MULTIPLICATIVE),
+];
 const ACCEPTED_SHA256: &str = "683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac";
+const ORDER_SHA256: &str = "1e9dd8c75c5e600eb70fe29dbf9f22dcbf0444efee56db1c0feec2073abfd180";
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct PrivateTempDir(PathBuf);
@@ -166,10 +178,10 @@ fn explicit_int_path_and_unshipped_mode_names_remain_legacy_inputs() {
     let directory = PrivateTempDir::new();
     let expected = adl_prelude::generate(PRELUDE);
     directory.write("--int", PRELUDE);
-    directory.write("--order", PRELUDE);
+    directory.write("--core-support", PRELUDE);
     directory.write("--unknown", PRELUDE);
 
-    for path in ["./--int", "--order", "--unknown"] {
+    for path in ["./--int", "--core-support", "--unknown"] {
         let output = directory.run([path]);
         assert!(output.status.success(), "{path}: {:?}", output.stderr);
         assert!(output.stderr.is_empty());
@@ -247,9 +259,9 @@ fn explicit_additive_path_and_unshipped_mode_remain_legacy_inputs() {
     let directory = PrivateTempDir::new();
     let expected = adl_prelude::generate(PRELUDE);
     directory.write("--int-additive", PRELUDE);
-    directory.write("--order", PRELUDE);
+    directory.write("--core-support", PRELUDE);
 
-    for path in ["./--int-additive", "--order"] {
+    for path in ["./--int-additive", "--core-support"] {
         let output = directory.run([path]);
         assert!(output.status.success(), "{path}: {:?}", output.stderr);
         assert!(output.stderr.is_empty());
@@ -333,17 +345,79 @@ fn multiplicative_mode_reports_empty_prefix_without_panicking() {
 }
 
 #[test]
-fn explicit_multiplicative_path_and_unshipped_order_mode_remain_legacy_inputs() {
+fn explicit_multiplicative_path_and_unshipped_core_support_mode_remain_legacy_inputs() {
     let directory = PrivateTempDir::new();
     let expected = adl_prelude::generate(PRELUDE);
     directory.write("--int-multiplicative", PRELUDE);
-    directory.write("--order", PRELUDE);
+    directory.write("--core-support", PRELUDE);
     directory.write("--unknown", PRELUDE);
 
-    for path in ["./--int-multiplicative", "--order", "--unknown"] {
+    for path in ["./--int-multiplicative", "--core-support", "--unknown"] {
         let output = directory.run([path]);
         assert!(output.status.success(), "{path}: {:?}", output.stderr);
         assert!(output.stderr.is_empty());
         assert_eq!(output.stdout, expected.as_bytes());
     }
+}
+
+#[test]
+fn order_mode_refuses_wrong_arities_before_opening_any_operand() {
+    let directory = PrivateTempDir::new();
+    directory.write("--order", PRELUDE);
+
+    for count in [0, 1, 2, 3, 4, 5, 7] {
+        let mut args = vec![std::ffi::OsString::from("--order")];
+        args.extend((0..count).map(|index| format!("missing-{index}.pif").into()));
+        assert_usage(&directory.run(args));
+    }
+}
+
+#[test]
+fn order_mode_matches_fixture_api_and_keeps_explicit_mode_path_legacy() {
+    assert_eq!(sha256_hex(ADL_ORDER), ORDER_SHA256);
+    let directory = PrivateTempDir::new();
+    let mut paths = Vec::new();
+    for (name, bytes) in ORDER_INPUTS {
+        paths.push(directory.write(name, bytes));
+    }
+
+    let mut args = vec![std::ffi::OsString::from("--order")];
+    args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
+    let output = directory.run(args);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, ADL_ORDER);
+    assert_eq!(
+        output.stdout,
+        adl_prelude::generate_order(&ORDER_INPUTS.map(|(_, bytes)| bytes))
+            .unwrap()
+            .as_bytes()
+    );
+
+    directory.write("--order", PRELUDE);
+    directory.write("--core-support", PRELUDE);
+    directory.write("--unknown", PRELUDE);
+    for path in ["./--order", "--core-support", "--unknown"] {
+        let legacy = directory.run([path]);
+        assert!(legacy.status.success(), "{path}: {:?}", legacy.stderr);
+        assert!(legacy.stderr.is_empty());
+        assert_eq!(legacy.stdout, adl_prelude::generate(PRELUDE).as_bytes());
+    }
+}
+
+#[test]
+fn order_mode_reports_an_empty_prefix_without_panicking() {
+    let directory = PrivateTempDir::new();
+    let mut args = vec![std::ffi::OsString::from("--order")];
+    for (index, (name, bytes)) in ORDER_INPUTS.into_iter().enumerate() {
+        let path = directory.write(name, if index == 5 { b"" } else { bytes });
+        args.push(path.into_os_string());
+    }
+    let output = directory.run(args);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap().trim(),
+        "Order prefix files must be nonempty"
+    );
 }

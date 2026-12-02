@@ -1,7 +1,8 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:coding_adventures_b_tree/coding_adventures_b_tree.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
 final class _Key {
   const _Key(this.value);
@@ -9,47 +10,46 @@ final class _Key {
   final int value;
 }
 
-void main() {
-  group('construction and metadata', () {
-    test('rejects a minimum degree below two', () {
-      expect(() => BTree<int, String>(1), throwsArgumentError);
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('construction/rejects_a_minimum_degree_below_two', (_) {
+      expect(() => BTree<int, String>(1)).toThrow(ArgumentError);
 
       final tree = BTree<int, String>();
-      expect(tree.minimumDegree, 2);
-      expect(tree.count, 0);
-      expect(tree.isEmpty, isTrue);
-      expect(tree.height, 0);
-      expect(tree.isValid(), isTrue);
-      expect(tree.toString(), 'BTree(t=2, size=0, height=0)');
-    });
-  });
-
-  group('insert and lookup', () {
-    test('upserts values without changing count', () {
+      expect(tree.minimumDegree).toBe(2);
+      expect(tree.count).toBe(0);
+      expect(tree.isEmpty).toBeTruthy();
+      expect(tree.height).toBe(0);
+      expect(tree.isValid()).toBeTruthy();
+      expect(tree.toString()).toBe('BTree(t=2, size=0, height=0)');
+      return const Pass();
+    })
+    ..add('insert/upserts_values_without_changing_count', (_) {
       final tree = BTree<int, String>(3);
       for (final key in [10, 5, 20, 1, 15, 30]) {
         tree.insert(key, 'v$key');
       }
       tree.insert(15, 'updated');
 
-      expect(tree.count, 6);
-      expect(tree.contains(20), isTrue);
-      expect(tree.contains(99), isFalse);
-      expect(tree.search(15), 'updated');
-      expect(tree.search(99), isNull);
-      expect(tree.isValid(), isTrue);
-    });
-
-    test('contains distinguishes a nullable value from a missing key', () {
+      expect(tree.count).toBe(6);
+      expect(tree.contains(20)).toBeTruthy();
+      expect(tree.contains(99)).toBeFalsy();
+      expect(tree.search(15)).toBe('updated');
+      expect(tree.search(99)).toBeNull();
+      expect(tree.isValid()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('insert/contains_distinguishes_a_nullable_value_from_a_missing_key',
+        (_) {
       final tree = BTree<int, String?>()..insert(42, null);
 
-      expect(tree.contains(42), isTrue);
-      expect(tree.search(42), isNull);
-      expect(tree.contains(7), isFalse);
-      expect(tree.isValid(), isTrue);
-    });
-
-    test('accepts a custom comparator for non-Comparable keys', () {
+      expect(tree.contains(42)).toBeTruthy();
+      expect(tree.search(42)).toBeNull();
+      expect(tree.contains(7)).toBeFalsy();
+      expect(tree.isValid()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('insert/accepts_a_custom_comparator_for_non_comparable_keys', (_) {
       final tree = BTree<_Key, String>(
         2,
         (left, right) => left.value.compareTo(right.value),
@@ -57,29 +57,28 @@ void main() {
         ..insert(const _Key(2), 'two')
         ..insert(const _Key(1), 'one');
 
-      expect(tree.search(const _Key(2)), 'two');
-      expect(tree.inorder().map((entry) => entry.$1.value), [1, 2]);
-      expect(tree.isValid(), isTrue);
-    });
-
-    test('sequential inserts split the root and traverse in order', () {
+      expect(tree.search(const _Key(2))).toBe('two');
+      expect(tree.inorder().map((entry) => entry.$1.value).toList())
+          .toEqual([1, 2]);
+      expect(tree.isValid()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('insert/sequential_inserts_split_the_root_and_traverse_in_order',
+        (_) {
       final tree = BTree<int, String>();
       for (var key = 0; key < 100; key++) {
         tree.insert(key, 'v$key');
-        expect(tree.isValid(), isTrue, reason: 'invalid after inserting $key');
+        expect(tree.isValid()).toBeTruthy();
       }
 
-      expect(tree.count, 100);
-      expect(tree.height, greaterThan(0));
-      expect(
-        tree.inorder().map((entry) => entry.$1),
-        orderedEquals(List<int>.generate(100, (index) => index)),
-      );
-    });
-  });
-
-  group('deletion', () {
-    test('handles leaf removal, borrowing, merging, and root shrink', () {
+      expect(tree.count).toBe(100);
+      expect(tree.height).toBeGreaterThan(0);
+      expect(tree.inorder().map((entry) => entry.$1).toList())
+          .toEqual(List<int>.generate(100, (index) => index));
+      return const Pass();
+    })
+    ..add('deletion/handles_leaf_removal_borrowing_merging_and_root_shrink',
+        (_) {
       final tree = BTree<int, String>();
       for (var key = 1; key <= 25; key++) {
         tree.insert(key, 'v$key');
@@ -112,90 +111,86 @@ void main() {
         10,
       ];
       for (final key in deletionOrder) {
-        expect(tree.delete(key), isTrue);
-        expect(tree.contains(key), isFalse);
-        expect(tree.isValid(), isTrue, reason: 'invalid after deleting $key');
+        expect(tree.delete(key)).toBeTruthy();
+        expect(tree.contains(key)).toBeFalsy();
+        expect(tree.isValid()).toBeTruthy();
       }
 
-      expect(tree.count, 1);
-      expect(tree.minKey(), 11);
-      expect(tree.maxKey(), 11);
-      expect(tree.height, 0);
-    });
-
-    test('missing deletion is a no-op', () {
+      expect(tree.count).toBe(1);
+      expect(tree.minKey()).toBe(11);
+      expect(tree.maxKey()).toBe(11);
+      expect(tree.height).toBe(0);
+      return const Pass();
+    })
+    ..add('deletion/missing_deletion_is_a_no_op', (_) {
       final tree = BTree<int, String>()..insert(10, 'ten');
 
-      expect(tree.delete(99), isFalse);
-      expect(tree.contains(10), isTrue);
-      expect(tree.count, 1);
-      expect(tree.isValid(), isTrue);
-    });
-  });
-
-  group('ordered queries', () {
-    test('min, max, and inclusive range queries cross tree levels', () {
+      expect(tree.delete(99)).toBeFalsy();
+      expect(tree.contains(10)).toBeTruthy();
+      expect(tree.count).toBe(1);
+      expect(tree.isValid()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('ordered/min_max_and_inclusive_range_queries_cross_tree_levels', (_) {
       final tree = BTree<int, String>(3);
       for (var key = 1; key <= 50; key++) {
         tree.insert(key, 'v$key');
       }
 
-      expect(tree.minKey(), 1);
-      expect(tree.maxKey(), 50);
-      expect(
-        tree.rangeQuery(10, 20).map((entry) => entry.$1),
-        orderedEquals(List<int>.generate(11, (index) => index + 10)),
-      );
-      expect(tree.rangeQuery(60, 70), isEmpty);
-      expect(tree.rangeQuery(20, 10), isEmpty);
-      expect(tree.isValid(), isTrue);
-    });
-
-    test('empty queries are predictable', () {
+      expect(tree.minKey()).toBe(1);
+      expect(tree.maxKey()).toBe(50);
+      expect(tree.rangeQuery(10, 20).map((entry) => entry.$1).toList())
+          .toEqual(List<int>.generate(11, (index) => index + 10));
+      expect(tree.rangeQuery(60, 70)).toHaveLength(0);
+      expect(tree.rangeQuery(20, 10)).toHaveLength(0);
+      expect(tree.isValid()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('ordered/empty_queries_are_predictable', (_) {
       final tree = BTree<int, String>();
 
-      expect(() => tree.minKey(), throwsStateError);
-      expect(() => tree.maxKey(), throwsStateError);
-      expect(tree.rangeQuery(1, 10), isEmpty);
-      expect(tree.inorder(), isEmpty);
-    });
-  });
+      expect(() => tree.minKey()).toThrow(StateError);
+      expect(() => tree.maxKey()).toThrow(StateError);
+      expect(tree.rangeQuery(1, 10)).toHaveLength(0);
+      expect(tree.inorder()).toHaveLength(0);
+      return const Pass();
+    })
+    ..add('randomized/randomized_operations_match_a_sorted_reference_map', (_) {
+      final tree = BTree<int, String>(3);
+      final reference = <int, String>{};
+      final random = Random(1234);
+      final keys = List<int>.generate(400, (index) => index)..shuffle(random);
 
-  test('randomized operations match a sorted reference map', () {
-    final tree = BTree<int, String>(3);
-    final reference = <int, String>{};
-    final random = Random(1234);
-    final keys = List<int>.generate(400, (index) => index)..shuffle(random);
-
-    for (final key in keys) {
-      tree.insert(key, 'v$key');
-      reference[key] = 'v$key';
-    }
-    for (final key in keys) {
-      expect(tree.search(key), reference[key]);
-    }
-    for (final key in keys.take(175)) {
-      expect(tree.delete(key), isTrue);
-      reference.remove(key);
-    }
-
-    for (var step = 0; step < 100; step++) {
-      final key = random.nextInt(600);
-      if (random.nextBool()) {
+      for (final key in keys) {
         tree.insert(key, 'v$key');
         reference[key] = 'v$key';
-      } else {
-        final wasPresent = reference.remove(key) != null;
-        expect(tree.delete(key), wasPresent);
       }
-    }
+      for (final key in keys) {
+        expect(tree.search(key)).toBe(reference[key]);
+      }
+      for (final key in keys.take(175)) {
+        expect(tree.delete(key)).toBeTruthy();
+        reference.remove(key);
+      }
 
-    final expectedKeys = reference.keys.toList()..sort();
-    expect(tree.count, reference.length);
-    expect(tree.isValid(), isTrue);
-    expect(
-      tree.inorder().map((entry) => entry.$1),
-      orderedEquals(expectedKeys),
-    );
-  });
+      for (var step = 0; step < 100; step++) {
+        final key = random.nextInt(600);
+        if (random.nextBool()) {
+          tree.insert(key, 'v$key');
+          reference[key] = 'v$key';
+        } else {
+          final wasPresent = reference.remove(key) != null;
+          expect(tree.delete(key)).toBe(wasPresent);
+        }
+      }
+
+      final expectedKeys = reference.keys.toList()..sort();
+      expect(tree.count).toBe(reference.length);
+      expect(tree.isValid()).toBeTruthy();
+      expect(tree.inorder().map((entry) => entry.$1).toList())
+          .toEqual(expectedKeys);
+      return const Pass();
+    });
+
+  exitCode = await runMain(suite, args);
 }

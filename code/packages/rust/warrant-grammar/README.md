@@ -356,6 +356,18 @@ of a binder deep-copies its value and charges nothing, so many reads of one
 large value can take far more memory than its charge. VER04k section 9.1 (note
 on E4) records this as an open hazard, tracked as backlog WX-RD1.
 
+## Model-only claims (VER04m E18/V9)
+
+A closed Boolean `claim` with no applied operation call, or a universally
+quantified claim over supported complete finite domains, is evaluated as a
+model lemma and recorded in the generated test manifest's `tests[]` rows with
+`kind="lemma"`; the assurance report exposes these rows in `model_lemmas[]`.
+Unsupported or sampled domains are refused; a passing row requires at least
+one admitted case. These rows are diagnostic contract results: they do not
+contribute subject strength, negative-control coverage, or citation
+entitlement. By-value state closure, initialization witnesses, and adopter
+integration remain separate work.
+
 ## Portable corpus (VER04i WD-003)
 
 `examples/gen_corpus.rs` compiles the checked `ct-compare` Warrant v0 source into
@@ -412,6 +424,17 @@ also changes the case *set* of a `List` of byte strings).
 until S13.
 
 ## Tests and regeneration
+
+`tests/d197_single_transition_evidence.rs` is a fixture-only check of one generated
+claim's actual native transition count. It runs an unfiltered `run_main`, checks the
+writer's fresh manifest, and uses bounded reader/judge subprocesses for duplicate-call
+and exact fault controls. It does not change generator behavior or provide adopter
+evidence. Run the focused fixture and exact regeneration check with:
+
+```sh
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_evidence
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_regen
+```
 
 From the Rust workspace:
 

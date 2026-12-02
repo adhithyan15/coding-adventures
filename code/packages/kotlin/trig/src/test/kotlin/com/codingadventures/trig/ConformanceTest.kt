@@ -25,158 +25,172 @@
 
 package com.codingadventures.trig
 
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.TreeMap
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import kotlin.test.fail
+import kotlin.math.abs
 
-class ConformanceTest {
+private val fixture = Paths.get("../../../specs/fixtures/trig-reference-v1")
+private val groups = listOf("edge", "sweep-binade", "sweep-cw", "sweep-prng")
+private const val QNAN_BITS = 0x7FF8000000000000L
 
-    /** Gradle runs tests with the project directory (code/packages/kotlin/trig) as cwd. */
-    private val fixture = Paths.get("../../../specs/fixtures/trig-reference-v1")
+private data class Row(val op: String, val x: String, val y: String, val cr: String, val flags: String)
 
-    private val groups = listOf("edge", "sweep-binade", "sweep-cw", "sweep-prng")
-    private val qnanBits = 0x7FF8000000000000L
+private fun check(condition: Boolean, message: String) {
+    if (!condition) throw BootstrapAssertionError(message)
+}
 
-    /** One parsed fixture row. */
-    private data class Row(val op: String, val x: String, val y: String, val cr: String, val flags: String)
-
-    // -------------------------------------------------------------------------
-    // Helpers: bit casts, parsing, dispatch
-    // -------------------------------------------------------------------------
-
-    private fun fromHex(hex: String): Double = Double.fromBits(java.lang.Long.parseUnsignedLong(hex, 16))
-
-    private fun load(group: String): List<Row> {
-        val text = String(Files.readAllBytes(fixture.resolve("$group.tsv")), Charsets.UTF_8)
-        assertTrue(text.endsWith("\n"), "$group: final newline")
-        val rows = ArrayList<Row>()
-        for (line in text.split("\n")) {
-            if (line.isEmpty()) continue
-            val f = line.split("\t")
-            assertEquals(5, f.size, line)
-            rows.add(Row(f[0], f[1], f[2], f[3], f[4]))
-        }
-        return rows
+private fun assertCloseExact(expected: Double, actual: Double, tol: Double) {
+    if (expected.isNaN() || actual.isNaN() || abs(expected - actual) > tol) {
+        throw BootstrapAssertionError("expected $actual to be within $tol of $expected")
     }
+}
 
-    /** Call the public function named by [op]; an unknown op fails the test. */
-    private fun call(op: String, x: String): Double {
-        if (op == "atan2") {
-            val comma = x.indexOf(',')
-            return Trig.atan2(fromHex(x.substring(0, comma)), fromHex(x.substring(comma + 1)))
-        }
-        val v = fromHex(x)
-        return when (op) {
-            "sin" -> Trig.sin(v)
-            "cos" -> Trig.cos(v)
-            "tan" -> Trig.tan(v)
-            "radians" -> Trig.radians(v)
-            "degrees" -> Trig.degrees(v)
-            "sqrt" -> Trig.sqrt(v)
-            "atan" -> Trig.atan(v)
-            else -> fail("unknown op in fixture: $op")
+private fun fromHex(hex: String): Double = Double.fromBits(java.lang.Long.parseUnsignedLong(hex, 16))
+
+private fun load(group: String): List<Row> {
+    val text = String(Files.readAllBytes(fixture.resolve("$group.tsv")), Charsets.UTF_8)
+    check(text.endsWith("\n"), "$group: final newline")
+    val rows = ArrayList<Row>()
+    for (line in text.split("\n")) {
+        if (line.isEmpty()) continue
+        val f = line.split("\t")
+        check(f.size == 5, "expected 5 tab-separated fields: $line")
+        rows.add(Row(f[0], f[1], f[2], f[3], f[4]))
+    }
+    return rows
+}
+
+private fun call(op: String, x: String): Double {
+    if (op == "atan2") {
+        val comma = x.indexOf(',')
+        return Trig.atan2(fromHex(x.substring(0, comma)), fromHex(x.substring(comma + 1)))
+    }
+    val v = fromHex(x)
+    return when (op) {
+        "sin" -> Trig.sin(v)
+        "cos" -> Trig.cos(v)
+        "tan" -> Trig.tan(v)
+        "radians" -> Trig.radians(v)
+        "degrees" -> Trig.degrees(v)
+        "sqrt" -> Trig.sqrt(v)
+        "atan" -> Trig.atan(v)
+        else -> throw BootstrapAssertionError("unknown op in fixture: $op")
+    }
+}
+
+private fun matches(r: Row): Boolean {
+    if (r.y == "error") {
+        // sqrt of a negative: this port's idiomatic error is ArithmeticException.
+        return try {
+            call(r.op, r.x)
+            false
+        } catch (expected: ArithmeticException) {
+            true
         }
     }
+    val got = call(r.op, r.x)
+    val want = java.lang.Long.parseUnsignedLong(r.y, 16)
+    if (want == QNAN_BITS) return got.isNaN()
+    return got.toRawBits() == want
+}
 
-    /** True when the row's result matches the reference under VER04p "same". */
-    private fun matches(r: Row): Boolean {
-        if (r.y == "error") {
-            // sqrt of a negative: this port's idiomatic error is ArithmeticException.
-            return try {
-                call(r.op, r.x)
-                false
-            } catch (expected: ArithmeticException) {
-                true
-            }
+private fun manifest(): String =
+    String(Files.readAllBytes(fixture.resolve("manifest.json")), Charsets.UTF_8)
+
+private fun checkGroup(group: String) {
+    val failing = TreeMap<String, Int>()
+    val first = ArrayList<String>()
+    var checked = 0
+    for (r in load(group)) {
+        checked++
+        if (!matches(r)) {
+            failing.merge(r.op, 1) { a, b -> a + b }
+            if (first.size < 8) first.add("${r.op} ${r.x} want ${r.y}")
         }
-        val got = call(r.op, r.x)
-        val want = java.lang.Long.parseUnsignedLong(r.y, 16)
-        if (want == qnanBits) return got.isNaN()
-        return got.toRawBits() == want
     }
+    check(checked > 0, "$group has rows")
+    check(failing.isEmpty(), "$group: failing rows per op $failing; first $first")
+}
 
+private fun ordered(bits: Long): Long {
+    val mag = bits and Long.MAX_VALUE
+    return if (bits < 0) -mag else mag
+}
+
+internal fun registerConformanceTests(suite: Suite) {
     // -------------------------------------------------------------------------
     // 1. Fixture integrity
     // -------------------------------------------------------------------------
 
-    private fun manifest(): String =
-        String(Files.readAllBytes(fixture.resolve("manifest.json")), Charsets.UTF_8)
-
-    @Test
-    fun manifestHashesAndCountsMatchTheFiles() {
+    suite.add("trig/conformance/manifest_hashes_and_counts_match_the_files") {
         val m = manifest()
-        assertTrue(m.contains("\"algorithm\": \"TRIG-REF-1\""))
+        expect(m.contains("\"algorithm\": \"TRIG-REF-1\"")).toBeTrue()
         for (group in groups) {
             val data = Files.readAllBytes(fixture.resolve("$group.tsv"))
             val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
             val g = Regex(
-                "\"file\": \"$group\\.tsv\",\\s*\"name\": \"$group\",\\s*\"rows\": (\\d+),\\s*\"sha256\": \"([0-9a-f]{64})\""
+                "\"file\": \"$group\\.tsv\",\\s*\"name\": \"$group\",\\s*\"rows\": (\\d+),\\s*\"sha256\": \"([0-9a-f]{64})\"",
             ).find(m)
-            assertTrue(g != null, "manifest group $group")
-            assertEquals(g.groupValues[2], sha, "$group sha256")
-            assertEquals(g.groupValues[1].toLong(), data.count { it == '\n'.code.toByte() }.toLong(), "$group row count")
+            check(g != null, "manifest group $group")
+            check(g!!.groupValues[2] == sha, "$group sha256: expected ${g.groupValues[2]}, got $sha")
+            val rowCount = data.count { it == '\n'.code.toByte() }.toLong()
+            check(g.groupValues[1].toLong() == rowCount, "$group row count: expected ${g.groupValues[1]}, got $rowCount")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun rowSyntaxIsClosed() {
+    suite.add("trig/conformance/row_syntax_is_closed") {
         val hex = Regex("[0-9a-f]{16}")
         val ops = listOf("sin", "cos", "tan", "radians", "degrees", "sqrt", "atan", "atan2")
         for (group in groups) {
             for (r in load(group)) {
-                assertTrue(r.op in ops, "op ${r.op}")
+                check(r.op in ops, "op ${r.op}")
                 val inputs = if (r.op == "atan2") r.x.split(",") else listOf(r.x)
-                assertEquals(if (r.op == "atan2") 2 else 1, inputs.size)
-                for (input in inputs) assertTrue(hex.matches(input), "x field $input")
-                assertTrue(r.y == "error" || hex.matches(r.y), "y ${r.y}")
-                assertTrue(r.cr == "-" || hex.matches(r.cr), "cr ${r.cr}")
+                expect(inputs.size).toBe(if (r.op == "atan2") 2 else 1)
+                for (input in inputs) check(hex.matches(input), "x field $input")
+                check(r.y == "error" || hex.matches(r.y), "y ${r.y}")
+                check(r.cr == "-" || hex.matches(r.cr), "cr ${r.cr}")
             }
         }
+        Verdict.PASS
     }
 
     // -------------------------------------------------------------------------
     // 2. Bit-for-bit match, per group, failing rows counted per op
     // -------------------------------------------------------------------------
 
-    private fun checkGroup(group: String) {
-        val failing = TreeMap<String, Int>()
-        val first = ArrayList<String>()
-        var checked = 0
-        for (r in load(group)) {
-            checked++
-            if (!matches(r)) {
-                failing.merge(r.op, 1) { a, b -> a + b }
-                if (first.size < 8) first.add("${r.op} ${r.x} want ${r.y}")
-            }
-        }
-        assertTrue(checked > 0, "$group has rows")
-        assertTrue(failing.isEmpty(), "$group: failing rows per op $failing; first $first")
+    suite.add("trig/conformance/edge_vectors_match_bit_for_bit") {
+        checkGroup("edge")
+        Verdict.PASS
     }
 
-    @Test fun edgeVectorsMatchBitForBit() = checkGroup("edge")
-    @Test fun sweepBinadeVectorsMatchBitForBit() = checkGroup("sweep-binade")
-    @Test fun sweepCwVectorsMatchBitForBit() = checkGroup("sweep-cw")
-    @Test fun sweepPrngVectorsMatchBitForBit() = checkGroup("sweep-prng")
+    suite.add("trig/conformance/sweep_binade_vectors_match_bit_for_bit") {
+        checkGroup("sweep-binade")
+        Verdict.PASS
+    }
+
+    suite.add("trig/conformance/sweep_cw_vectors_match_bit_for_bit") {
+        checkGroup("sweep-cw")
+        Verdict.PASS
+    }
+
+    suite.add("trig/conformance/sweep_prng_vectors_match_bit_for_bit") {
+        checkGroup("sweep-prng")
+        Verdict.PASS
+    }
 
     // -------------------------------------------------------------------------
     // 3. Accuracy against the correctly rounded column
     // -------------------------------------------------------------------------
 
-    /** Map a double's bits onto a monotone integer line so that steps can be counted. */
-    private fun ordered(bits: Long): Long {
-        val mag = bits and Long.MAX_VALUE
-        return if (bits < 0) -mag else mag
-    }
-
-    @Test
-    fun accuracyAgainstTheCorrectlyRoundedColumn() {
+    suite.add("trig/conformance/accuracy_against_the_correctly_rounded_column") {
         val limit = mapOf("sin" to 3L, "cos" to 3L, "radians" to 1L, "degrees" to 1L)
         // PHY00a 3.8: NO accuracy claim for tan (sin / cos plus a division and a pinned
         // pole sentinel), although tan rows carry a cr.  A tan gate is a separate follow-up.
@@ -186,7 +200,7 @@ class ConformanceTest {
             for (r in load(group)) {
                 if (r.cr == "-" || r.op == noClaim) continue
                 // Fail closed: any other op with a cr value must have a stated limit.
-                assertTrue(r.op in limit, "op ${r.op} has a cr value but no accuracy limit")
+                check(r.op in limit, "op ${r.op} has a cr value but no accuracy limit")
                 val got = call(r.op, r.x).toRawBits()
                 val steps = Math.abs(ordered(got) - ordered(java.lang.Long.parseUnsignedLong(r.cr, 16)))
                 worst.merge(r.op, steps) { a, b -> maxOf(a, b) }
@@ -194,104 +208,109 @@ class ConformanceTest {
         }
         for ((op, lim) in limit) {
             val w = worst[op] ?: 0L
-            assertTrue(w <= lim, "$op: worst $w steps > $lim")
+            check(w <= lim, "$op: worst $w steps > $lim")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun anUnknownOpFails() {
-        assertFailsWith<AssertionError> { call("sinh", "0000000000000000") }
+    suite.add("trig/conformance/an_unknown_op_fails") {
+        expectThrown { call("sinh", "0000000000000000") }.toThrow<AssertionError>()
+        Verdict.PASS
     }
 
     // -------------------------------------------------------------------------
     // Contract points of PHY00a 3.3 asserted directly
     // -------------------------------------------------------------------------
 
-    @Test
-    fun sinOfNegativeZeroIsNegativeZero() {
-        assertEquals(Long.MIN_VALUE, Trig.sin(-0.0).toRawBits())
-        assertEquals(0L, Trig.sin(0.0).toRawBits())
+    suite.add("trig/conformance/sin_of_negative_zero_is_negative_zero") {
+        expect(Trig.sin(-0.0).toRawBits()).toBe(Long.MIN_VALUE)
+        expect(Trig.sin(0.0).toRawBits()).toBe(0L)
+        Verdict.PASS
     }
 
-    @Test
-    fun cosOfZeroIsOne() {
-        assertEquals(1.0, Trig.cos(0.0))
-        assertEquals(1.0, Trig.cos(-0.0))
+    suite.add("trig/conformance/cos_of_zero_is_one") {
+        expect(Trig.cos(0.0)).toBe(1.0)
+        expect(Trig.cos(-0.0)).toBe(1.0)
+        Verdict.PASS
     }
 
-    @Test
-    fun tinyArgumentsAreReturnedUnchanged() {
+    suite.add("trig/conformance/tiny_arguments_are_returned_unchanged") {
         val tiny = fromHex("3e3fffffffffffff")
-        assertEquals(tiny.toRawBits(), Trig.sin(tiny).toRawBits())
-        assertEquals(Double.MIN_VALUE.toRawBits(), Trig.sin(Double.MIN_VALUE).toRawBits())
-        assertEquals(1.0, Trig.cos(tiny))
+        expect(Trig.sin(tiny).toRawBits()).toBe(tiny.toRawBits())
+        expect(Trig.sin(Double.MIN_VALUE).toRawBits()).toBe(Double.MIN_VALUE.toRawBits())
+        expect(Trig.cos(tiny)).toBe(1.0)
+        Verdict.PASS
     }
 
-    @Test
-    fun outsideTheDomainIsNaN() {
+    suite.add("trig/conformance/outside_the_domain_is_nan") {
         val xs = doubleArrayOf(
-            Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1e20,
-            536870912.0 * (1.0 + Math.ulp(1.0)), Double.MAX_VALUE,
+            Double.NaN,
+            Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY,
+            1e20,
+            536870912.0 * (1.0 + Math.ulp(1.0)),
+            Double.MAX_VALUE,
         )
         for (x in xs) {
-            assertTrue(Trig.sin(x).isNaN(), "sin $x")
-            assertTrue(Trig.cos(x).isNaN(), "cos $x")
-            assertTrue(Trig.tan(x).isNaN(), "tan $x")
+            check(Trig.sin(x).isNaN(), "sin $x")
+            check(Trig.cos(x).isNaN(), "cos $x")
+            check(Trig.tan(x).isNaN(), "tan $x")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun theLastInDomainValueIsFinite() {
-        assertEquals(0x3FD4E67C0E2622DFL, Trig.sin(536870912.0).toRawBits())
-        assertEquals(0xBFEE3EDD2DFEEF90uL.toLong(), Trig.cos(536870912.0).toRawBits())
+    suite.add("trig/conformance/the_last_in_domain_value_is_finite") {
+        expect(Trig.sin(536870912.0).toRawBits()).toBe(0x3FD4E67C0E2622DFL)
+        expect(Trig.cos(536870912.0).toRawBits()).toBe(0xBFEE3EDD2DFEEF90uL.toLong())
+        Verdict.PASS
     }
 
-    @Test
-    fun radiansAndDegreesAreSingleMultiplies() {
-        assertEquals(Trig.PI, Trig.radians(180.0))
-        assertEquals(180.0, Trig.degrees(Trig.PI))
-        assertEquals(Double.POSITIVE_INFINITY, Trig.degrees(1.7e308))
-        assertTrue(Trig.radians(Double.NaN).isNaN())
-        assertEquals(Long.MIN_VALUE, Trig.radians(-0.0).toRawBits())
-        assertEquals(Long.MIN_VALUE, Trig.degrees(-0.0).toRawBits())
+    suite.add("trig/conformance/radians_and_degrees_are_single_multiplies") {
+        expect(Trig.radians(180.0)).toBe(Trig.PI)
+        expect(Trig.degrees(Trig.PI)).toBe(180.0)
+        expect(Trig.degrees(1.7e308)).toBe(Double.POSITIVE_INFINITY)
+        expect(Trig.radians(Double.NaN).isNaN()).toBeTrue()
+        expect(Trig.radians(-0.0).toRawBits()).toBe(Long.MIN_VALUE)
+        expect(Trig.degrees(-0.0).toRawBits()).toBe(Long.MIN_VALUE)
+        Verdict.PASS
     }
 
-    @Test
-    fun tanPoleSentinel() {
-        assertEquals(1e308, Trig.tan(Trig.PI / 2.0))
-        assertEquals(-1e308, Trig.tan(-Trig.PI / 2.0))
+    suite.add("trig/conformance/tan_pole_sentinel") {
+        expect(Trig.tan(Trig.PI / 2.0)).toBe(1e308)
+        expect(Trig.tan(-Trig.PI / 2.0)).toBe(-1e308)
+        Verdict.PASS
     }
 
-    @Test
-    fun atan2OfNaNIsNaN() {
+    suite.add("trig/conformance/atan2_of_nan_is_nan") {
         val nan = Double.NaN
-        assertTrue(Trig.atan2(nan, 1.0).isNaN())
-        assertTrue(Trig.atan2(1.0, nan).isNaN())
-        assertTrue(Trig.atan2(-1.0, nan).isNaN())
-        assertTrue(Trig.atan2(nan, nan).isNaN())
-        assertTrue(Trig.atan2(nan, -1.0).isNaN())
-        assertTrue(Trig.atan2(nan, 0.0).isNaN())
+        expect(Trig.atan2(nan, 1.0).isNaN()).toBeTrue()
+        expect(Trig.atan2(1.0, nan).isNaN()).toBeTrue()
+        expect(Trig.atan2(-1.0, nan).isNaN()).toBeTrue()
+        expect(Trig.atan2(nan, nan).isNaN()).toBeTrue()
+        expect(Trig.atan2(nan, -1.0).isNaN()).toBeTrue()
+        expect(Trig.atan2(nan, 0.0).isNaN()).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun atan2PinnedConventions() {
-        assertEquals(Trig.PI, Trig.atan2(-0.0, -1.0))
-        assertEquals(0.0, Trig.atan2(0.0, 0.0))
-        assertTrue(Trig.atan2(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY).isNaN())
-        assertEquals(Trig.PI / 2.0, Trig.atan2(1e300, 1e-300))
+    suite.add("trig/conformance/atan2_pinned_conventions") {
+        expect(Trig.atan2(-0.0, -1.0)).toBe(Trig.PI)
+        expect(Trig.atan2(0.0, 0.0)).toBe(0.0)
+        expect(Trig.atan2(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY).isNaN()).toBeTrue()
+        expect(Trig.atan2(1e300, 1e-300)).toBe(Trig.PI / 2.0)
+        Verdict.PASS
     }
 
-    @Test
-    fun atanKeepsTheSignOfZero() {
-        assertEquals(Long.MIN_VALUE, Trig.atan(-0.0).toRawBits())
+    suite.add("trig/conformance/atan_keeps_the_sign_of_zero") {
+        expect(Trig.atan(-0.0).toRawBits()).toBe(Long.MIN_VALUE)
+        Verdict.PASS
     }
 
-    @Test
-    fun negativeQuadrantArithmetic() {
+    suite.add("trig/conformance/negative_quadrant_arithmetic") {
         // k = -1 and k = -5 map to quadrant 3: "and 3" is the floor modulus.
         val halfPi = Trig.PI / 2.0
-        assertEquals(-Trig.sin(halfPi), Trig.sin(-halfPi))
-        assertEquals(0.0, Trig.cos(-5 * halfPi), 1e-15)
-        assertFalse(Trig.sin(-5 * halfPi).isNaN())
+        expect(Trig.sin(-halfPi)).toBe(-Trig.sin(halfPi))
+        assertCloseExact(0.0, Trig.cos(-5 * halfPi), 1e-15)
+        expect(Trig.sin(-5 * halfPi).isNaN()).toBeFalse()
+        Verdict.PASS
     }
 }

@@ -1526,6 +1526,7 @@ pub const BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWO
 pub enum DeviceError {
     Protocol(ProtocolError),
     OutputTooSmall,
+    InvalidRequestEnvelope,
 }
 
 impl From<ProtocolError> for DeviceError {
@@ -1560,8 +1561,7 @@ impl<'a> DeviceDescriptor<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct UploadState {
     program_id: u16,
     expected_len: usize,
@@ -1569,7 +1569,6 @@ struct UploadState {
     received_len: usize,
     active: bool,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BackgroundRun {
@@ -1734,6 +1733,9 @@ where
                 );
             }
         };
+        if !is_board_request(request) {
+            return Err(DeviceError::InvalidRequestEnvelope);
+        }
         let result = self.dispatch(request, payload_out, frame_out);
         match result {
             Ok(len) => Ok(len),
@@ -2317,6 +2319,22 @@ where
     }
 }
 
+fn is_board_request(frame: Frame<'_>) -> bool {
+    if frame.request_id == 0 || frame.flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) != 0 {
+        return false;
+    }
+    !matches!(
+        frame.message_type,
+        MessageType::HELLO_ACK
+            | MessageType::CAPS_REPORT
+            | MessageType::RUN_REPORT
+            | MessageType::STATE_REPORT
+            | MessageType::EVENT
+            | MessageType::LOG
+            | MessageType::ERROR
+    )
+}
+
 fn map_decode_wire_error<E>(error: ProtocolError) -> DeviceStreamError<E> {
     match error {
         ProtocolError::OutputTooSmall | ProtocolError::PayloadTooLarge => {
@@ -2574,8 +2592,8 @@ mod tests {
     use board_vm_ir::CapabilitySet;
     use board_vm_protocol::{
         decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
-        decode_run_report_header, decode_wire_frame, encode_wire_frame, RunStatus, Value,
-        BOOT_RUN_AT_BOOT,
+        decode_run_report_header, decode_wire_frame, encode_run_request, encode_wire_frame,
+        RunRequest, RunStatus, Value, BOOT_RUN_AT_BOOT,
     };
     use board_vm_runtime::{GpioMode, HalError, Level};
 
@@ -2751,6 +2769,233 @@ mod tests {
         NETWORK_DNS_EXCHANGE_UDP_FALLBACK_DESCRIPTOR,
         PROGRAM_RAM_EXEC_DESCRIPTOR,
     ];
+
+    #[test]
+    fn board_request_admission_matches_bounded_exhaustive_oracle() {
+        let mut checked = 0usize;
+        for tag in u8::MIN..=u8::MAX {
+            for flags in u8::MIN..=u8::MAX {
+                for request_id in [0, 1, u16::MAX] {
+                    let board_only = matches!(tag, 0x02 | 0x04 | 0x09 | 0x0F | 0x11 | 0x12 | 0x13);
+                    let expected = request_id != 0
+                        && flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) == 0
+                        && !board_only;
+                    let frame = Frame {
+                        flags,
+                        message_type: MessageType(tag),
+                        request_id,
+                        payload: &[],
+                    };
+                    assert_eq!(
+                        is_board_request(frame),
+                        expected,
+                        "tag={tag:#04x} flags={flags:#04x} id={request_id}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 256 * 256 * 3);
+    }
+
+    #[test]
+    fn rejected_program_begin_envelopes_do_not_mutate_device_or_outputs() {
+        let mut device = new_device();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        let mut host_payload = [0u8; 128];
+        let mut host_request = [0u8; 192];
+        let mut session = HostSession::new();
+        let begin = session
+            .program_begin_frame(
+                DEFAULT_PROGRAM_ID,
+                &module[..module_len],
+                &mut host_payload,
+                &mut host_request,
+            )
+            .unwrap();
+        let decoded = decode_frame(&host_request[..begin.len]).unwrap();
+
+        // Seed non-default state that PROGRAM_BEGIN would clear or overwrite.
+        device.program[..3].copy_from_slice(&[7, 8, 9]);
+        device.program_len = 3;
+        device.program_id = 0x1234;
+        device.upload = UploadState {
+            program_id: 0x1234,
+            expected_len: 3,
+            expected_crc32: 0xCAFE_BABE,
+            received_len: 2,
+            active: true,
+        };
+        device.background = Some(BackgroundRun {
+            program_id: 0x1234,
+            cursor: RunCursor::new(),
+        });
+        device.bootloader_reboot_requested = true;
+        device.hal_mut().now_ms = 55;
+        device.hal_mut().event_len = 1;
+        device.hal_mut().events[0] = Some(Event::SleepMs(55));
+
+        let before_program = device.program;
+        let before_program_len = device.program_len;
+        let before_program_id = device.program_id;
+        let before_upload = device.upload;
+        let before_background = device.background;
+        let before_reboot = device.bootloader_reboot_requested;
+        let before_hal_now = device.hal().now_ms;
+        let before_hal_events = device.hal().events;
+        let before_hal_event_len = device.hal().event_len;
+        let mut raw = [0u8; 192];
+        let mut payload_out = [0xA5u8; 128];
+        let mut frame_out = [0x5Au8; 192];
+
+        for (flags, request_id) in [(FLAG_IS_RESPONSE, 7), (FLAG_IS_ERROR_RESPONSE, 7), (0, 0)] {
+            let request = Frame {
+                flags,
+                message_type: MessageType::PROGRAM_BEGIN,
+                request_id,
+                payload: decoded.payload,
+            };
+            let raw_len = encode_frame(&request, &mut raw).unwrap();
+            payload_out.fill(0xA5);
+            frame_out.fill(0x5A);
+            assert_eq!(
+                device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(DeviceError::InvalidRequestEnvelope)
+            );
+            assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+            assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+            assert_eq!(device.program, before_program);
+            assert_eq!(device.program_len, before_program_len);
+            assert_eq!(device.program_id, before_program_id);
+            assert_eq!(device.upload, before_upload);
+            assert_eq!(device.background, before_background);
+            assert_eq!(device.bootloader_reboot_requested, before_reboot);
+            assert_eq!(device.hal().now_ms, before_hal_now);
+            assert_eq!(device.hal().events, before_hal_events);
+            assert_eq!(device.hal().event_len, before_hal_event_len);
+        }
+    }
+
+    #[test]
+    fn rejected_run_envelope_does_not_reset_or_run_vm() {
+        let mut device = new_device();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        device.program[..module_len].copy_from_slice(&module[..module_len]);
+        device.program_len = module_len;
+        device.program_id = 0x1234;
+        let mut run_payload = [0u8; 32];
+        let run_len = encode_run_request(
+            &RunRequest {
+                program_id: 0x1234,
+                flags: RUN_FLAG_RESET_VM_BEFORE_RUN,
+                instruction_budget: 1000,
+                time_budget_ms: 0,
+            },
+            &mut run_payload,
+        )
+        .unwrap();
+        let request = Frame {
+            flags: FLAG_IS_RESPONSE,
+            message_type: MessageType::RUN,
+            request_id: 1,
+            payload: &run_payload[..run_len],
+        };
+        let mut raw = [0u8; 64];
+        let raw_len = encode_frame(&request, &mut raw).unwrap();
+        let before_hal_now = device.hal().now_ms;
+        let before_hal_events = device.hal().events;
+        let before_background = device.background;
+        let mut payload_out = [0xA5u8; 128];
+        let mut frame_out = [0x5Au8; 192];
+        assert_eq!(
+            device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+            Err(DeviceError::InvalidRequestEnvelope)
+        );
+        assert_eq!(device.hal().now_ms, before_hal_now);
+        assert_eq!(device.hal().events, before_hal_events);
+        assert_eq!(device.background, before_background);
+        assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+        assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+    }
+
+    #[test]
+    fn board_only_tags_are_rejected_and_vendor_tags_reach_dispatch() {
+        let mut device = new_device();
+        let mut raw = [0u8; 32];
+        let mut payload_out = [0u8; 128];
+        let mut frame_out = [0u8; 192];
+        for tag in u8::MIN..=u8::MAX {
+            let frame = Frame {
+                flags: FLAG_IS_RESPONSE,
+                message_type: MessageType(tag),
+                request_id: 1,
+                payload: &[],
+            };
+            let raw_len = encode_frame(&frame, &mut raw).unwrap();
+            let decoded = decode_frame(&raw[..raw_len]).unwrap();
+            assert_eq!(decoded.message_type.0, tag);
+            assert_eq!(decoded.flags, FLAG_IS_RESPONSE);
+            payload_out.fill(0xA5);
+            frame_out.fill(0x5A);
+            assert_eq!(
+                device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(DeviceError::InvalidRequestEnvelope)
+            );
+            assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+            assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+        }
+        for tag in [0x02, 0x04, 0x09, 0x0F, 0x11, 0x12, 0x13] {
+            let frame = Frame {
+                flags: 0,
+                message_type: MessageType(tag),
+                request_id: 1,
+                payload: &[],
+            };
+            let raw_len = encode_frame(&frame, &mut raw).unwrap();
+            assert_eq!(
+                device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(DeviceError::InvalidRequestEnvelope)
+            );
+        }
+
+        let vendor = Frame {
+            flags: 0,
+            message_type: MessageType(0x80),
+            request_id: u16::MAX,
+            payload: &[],
+        };
+        let raw_len = encode_frame(&vendor, &mut raw).unwrap();
+        let response_len = device
+            .handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out)
+            .unwrap();
+        let response = decode_frame(&frame_out[..response_len]).unwrap();
+        let error = decode_error_payload(response.payload).unwrap();
+        assert_eq!(error.code, ERROR_UNSUPPORTED_MESSAGE);
+    }
+
+    #[test]
+    fn malformed_crc_precedes_request_admission() {
+        let mut device = new_device();
+        let mut raw = [0u8; 32];
+        let request = Frame {
+            flags: FLAG_IS_RESPONSE,
+            message_type: MessageType::PROGRAM_BEGIN,
+            request_id: 0,
+            payload: &[],
+        };
+        let raw_len = encode_frame(&request, &mut raw).unwrap();
+        raw[raw_len - 1] ^= 0x80;
+        let mut payload_out = [0u8; 128];
+        let mut frame_out = [0u8; 192];
+        let response_len = device
+            .handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out)
+            .unwrap();
+        let response = decode_frame(&frame_out[..response_len]).unwrap();
+        let error = decode_error_payload(response.payload).unwrap();
+        assert_eq!(error.code, ERROR_BAD_CRC);
+    }
 
     fn new_device() -> Device {
         BoardVmDevice::new(
