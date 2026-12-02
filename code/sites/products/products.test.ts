@@ -1,14 +1,17 @@
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { buildReport, describeOutput, reportJson } from "./build-report.ts";
-import { existsAtHead, lintProduct, loadWordlist } from "./claims.ts";
+import { existsAtHead, gitExecutable, lintProduct, loadWordlist } from "./claims.ts";
 import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
 
 const dataDir = new URL("./data/", import.meta.url);
-const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
+// fileURLToPath, not URL.pathname: on Windows .pathname is "/D:/a/..." and
+// resolve() then prefixes the drive again ("D:\\D:\\a\\...").
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 const files = (await readdir(dataDir)).filter(name => name.endsWith(".product")).sort();
 const raws = await Promise.all(files.map(async name => JSON.parse(await readFile(new URL(name, dataDir), "utf8"))));
 const models = raws.map((raw, i) => parseProductModel(raw, files[i]));
@@ -172,5 +175,27 @@ describe("build-tool source-input registry", () => {
         "build-tool projections, and running: python3 code/scripts/build_tool_conformance.py sync-boundary",
     ).toEqual([]);
     expect([...listed].sort()).toEqual([...expected].sort());
+  });
+});
+
+describe("gitExecutable", () => {
+  it("uses git from PATH everywhere except Windows", () => {
+    expect(gitExecutable("linux", {}, () => false)).toBe("git");
+    expect(gitExecutable("darwin", {}, () => true)).toBe("git");
+  });
+
+  it("on Windows prefers a git.exe found on PATH", () => {
+    const env = { Path: "C:\\tools;C:\\Program Files\\Git\\cmd\\", ProgramFiles: "C:\\Program Files" };
+    const found = gitExecutable("win32", env, p => p === "C:\\Program Files\\Git\\cmd\\git.exe");
+    expect(found).toBe("C:\\Program Files\\Git\\cmd\\git.exe");
+  });
+
+  it("on Windows falls back to Git's install directory when PATH lacks it", () => {
+    const env = { PATH: "C:\\Windows\\system32", ProgramFiles: "D:\\Apps" };
+    expect(gitExecutable("win32", env, p => p === "D:\\Apps\\Git\\bin\\git.exe")).toBe("D:\\Apps\\Git\\bin\\git.exe");
+  });
+
+  it("on Windows returns plain git (so the spawn fails loudly) when Git is nowhere", () => {
+    expect(gitExecutable("win32", { PATH: "C:\\Windows" }, () => false)).toBe("git");
   });
 });

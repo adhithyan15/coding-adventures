@@ -6,6 +6,12 @@ All notable changes to the products site are recorded here.
 
 ### Fixed
 
+- The claims lint finds git on Windows even when the build's PATH lacks it.
+  It tries Git for Windows' standard install locations, and otherwise fails
+  loudly; it never falls back to the filesystem. The products tests failed on
+  the Windows build with `spawnSync git ENOENT`.
+- `products.test.ts` derives the repository root with `fileURLToPath`; on
+  Windows `URL.pathname` produced `D:\D:\a\...`.
 - `package-lock.json` regenerated with npm 11.13.0, the version CI installs. The
   npm 10 lockfile lacked esbuild's platform package entries, so CI's `npm ci`
   refused it and the site failed on Linux and Windows without any output.

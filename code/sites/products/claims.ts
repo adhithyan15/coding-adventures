@@ -24,7 +24,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { ProductModel } from "./model.ts";
 
@@ -128,13 +128,37 @@ export function existsAtHead(repoRoot: string, absolute: string): boolean {
   return headTree(repoRoot).has(rel);
 }
 
+/**
+ * The git executable to run.  `git` on PATH is the normal answer.  Windows CI
+ * runs package builds with a PATH that can lack Git even though Git for Windows
+ * is installed (the products tests failed there with `spawnSync git ENOENT`),
+ * so on Windows we also try Git's standard install locations.  If none exists
+ * we return plain "git" and let the spawn fail: the lint never falls back to
+ * the filesystem, because untracked files must not count as evidence.
+ */
+export function gitExecutable(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (path: string) => boolean = existsSync,
+): string {
+  if (platform !== "win32") return "git";
+  const onPath = (env.PATH ?? env.Path ?? "")
+    .split(";")
+    .filter(dir => dir !== "")
+    .map(dir => `${dir.replace(/[\\/]+$/, "")}\\git.exe`);
+  const roots = [env.ProgramFiles, env["ProgramFiles(x86)"], env.ProgramW6432, "C:\\Program Files"]
+    .filter((root): root is string => typeof root === "string" && root !== "");
+  const installed = roots.flatMap(root => [`${root}\\Git\\cmd\\git.exe`, `${root}\\Git\\bin\\git.exe`]);
+  return [...onPath, ...installed].find(candidate => exists(candidate)) ?? "git";
+}
+
 const headTrees = new Map<string, Set<string>>();
 
 /** Every file and directory path in HEAD's tree, listed once per repo root. */
 function headTree(repoRoot: string): Set<string> {
   let tree = headTrees.get(repoRoot);
   if (tree === undefined) {
-    const listing = execFileSync("git", ["ls-tree", "-r", "-t", "--name-only", "-z", "HEAD"], {
+    const listing = execFileSync(gitExecutable(), ["ls-tree", "-r", "-t", "--name-only", "-z", "HEAD"], {
       cwd: repoRoot,
       encoding: "utf8",
       maxBuffer: 1 << 30,
