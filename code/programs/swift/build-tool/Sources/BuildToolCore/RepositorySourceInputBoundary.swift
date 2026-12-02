@@ -202,7 +202,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/compiler-pipeline",
                   "code/packages/python/compute-runtime",
                   "code/packages/python/compute-unit",
-                  "code/packages/python/cpu-simulator",
                   "code/packages/python/daw-envelope-lfo",
                   "code/packages/python/daw-eq-dynamics",
                   "code/packages/python/daw-mixer",

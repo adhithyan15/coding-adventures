@@ -8,11 +8,33 @@ at-rules, values, nesting, and error handling.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
+from lang_parser import ASTNode, GrammarParseError, GrammarParser
+from lexer import Token
 
 from css_parser import create_css_parser, parse_css
-from lang_parser import ASTNode, GrammarParser, GrammarParseError
-from lexer import Token
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"expected {exc_type} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -615,27 +637,27 @@ class TestErrors:
 
     def test_missing_closing_brace(self) -> None:
         """Missing closing brace should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_css("h1 { color: red;")
 
     def test_missing_semicolon(self) -> None:
         """Missing semicolon after declaration should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_css("h1 { color: red }")
 
     def test_missing_colon(self) -> None:
         """Missing colon in declaration should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_css("h1 { color red; }")
 
     def test_missing_value(self) -> None:
         """Missing value in declaration should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_css("h1 { color: ; }")
 
     def test_invalid_at_rule(self) -> None:
         """An at-rule missing both semicolon and block should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_css("@import")
 
 
@@ -704,3 +726,55 @@ class TestEdgeCases:
         dim_tokens = find_tokens(ast, "DIMENSION")
         assert len(dim_tokens) == 1
         assert dim_tokens[0].value == "1.5em"
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every CSS parser test in deterministic order."""
+    suite = Suite()
+    test_classes: tuple[type[Any], ...] = (
+        TestFactory,
+        TestMinimal,
+        TestSimpleSelectors,
+        TestCombinators,
+        TestSelectorList,
+        TestAttributeSelectors,
+        TestPseudoSelectors,
+        TestDeclarations,
+        TestFunctionCalls,
+        TestAtRules,
+        TestNesting,
+        TestRealWorldCSS,
+        TestErrors,
+        TestEdgeCases,
+    )
+    for test_cls in test_classes:
+        for name in sorted(dir(test_cls)):
+            if not name.startswith("test_"):
+                continue
+            method_obj = getattr(test_cls, name)
+            if callable(method_obj):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}/{name}", _wrap_test(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
