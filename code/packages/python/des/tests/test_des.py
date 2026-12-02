@@ -11,15 +11,26 @@ Coverage targets:
   - Error handling (invalid key/block lengths, bad ciphertext)
 """
 
-import pytest
+from __future__ import annotations
+
+from collections.abc import Callable
+
 from coding_adventures_des import (
-    expand_key,
-    des_encrypt_block,
     des_decrypt_block,
-    des_ecb_encrypt,
     des_ecb_decrypt,
-    tdea_encrypt_block,
+    des_ecb_encrypt,
+    des_encrypt_block,
+    expand_key,
     tdea_decrypt_block,
+    tdea_encrypt_block,
+)
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
 )
 
 
@@ -141,12 +152,10 @@ class TestExpandKey:
         assert len(set(subkeys)) > 1
 
     def test_invalid_key_length(self):
-        with pytest.raises(ValueError, match="8 bytes"):
-            expand_key(b"\x00" * 7)
+        expect(lambda: expand_key(b"\x00" * 7)).to_raise(ValueError, "8 bytes")
 
     def test_invalid_key_length_too_long(self):
-        with pytest.raises(ValueError, match="8 bytes"):
-            expand_key(b"\x00" * 9)
+        expect(lambda: expand_key(b"\x00" * 9)).to_raise(ValueError, "8 bytes")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -209,20 +218,19 @@ class TestEcbDecrypt:
         assert des_ecb_decrypt(des_ecb_encrypt(plain, self.KEY), self.KEY) == plain
 
     def test_invalid_length_not_multiple_of_8(self):
-        with pytest.raises(ValueError, match="multiple of 8"):
-            des_ecb_decrypt(b"\x00" * 7, self.KEY)
+        expect(lambda: des_ecb_decrypt(b"\x00" * 7, self.KEY)).to_raise(
+            ValueError, "multiple of 8"
+        )
 
     def test_invalid_empty_ciphertext(self):
-        with pytest.raises(ValueError):
-            des_ecb_decrypt(b"", self.KEY)
+        expect(lambda: des_ecb_decrypt(b"", self.KEY)).to_raise(ValueError)
 
     def test_bad_padding_raises(self):
         """Corrupted ciphertext should raise ValueError on unpadding."""
         ct = des_ecb_encrypt(b"test data", self.KEY)
         # Flip the last byte to corrupt the padding block
         corrupted = ct[:-1] + bytes([ct[-1] ^ 0xFF])
-        with pytest.raises(ValueError):
-            des_ecb_decrypt(corrupted, self.KEY)
+        expect(lambda: des_ecb_decrypt(corrupted, self.KEY)).to_raise(ValueError)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -286,21 +294,71 @@ class TestInvalidInputs:
     KEY = h("0133457799BBCDFF")
 
     def test_encrypt_block_wrong_block_size(self):
-        with pytest.raises(ValueError, match="8 bytes"):
-            des_encrypt_block(b"\x00" * 7, self.KEY)
+        expect(lambda: des_encrypt_block(b"\x00" * 7, self.KEY)).to_raise(
+            ValueError, "8 bytes"
+        )
 
     def test_encrypt_block_wrong_block_size_long(self):
-        with pytest.raises(ValueError, match="8 bytes"):
-            des_encrypt_block(b"\x00" * 16, self.KEY)
+        expect(lambda: des_encrypt_block(b"\x00" * 16, self.KEY)).to_raise(
+            ValueError, "8 bytes"
+        )
 
     def test_decrypt_block_wrong_block_size(self):
-        with pytest.raises(ValueError, match="8 bytes"):
-            des_decrypt_block(b"\x00" * 9, self.KEY)
+        expect(lambda: des_decrypt_block(b"\x00" * 9, self.KEY)).to_raise(
+            ValueError, "8 bytes"
+        )
 
     def test_encrypt_block_wrong_key_size(self):
-        with pytest.raises(ValueError, match="8 bytes"):
-            des_encrypt_block(b"\x00" * 8, b"\x00" * 4)
+        expect(lambda: des_encrypt_block(b"\x00" * 8, b"\x00" * 4)).to_raise(
+            ValueError, "8 bytes"
+        )
 
     def test_decrypt_block_wrong_key_size(self):
-        with pytest.raises(ValueError, match="8 bytes"):
-            des_decrypt_block(b"\x00" * 8, b"\x00" * 16)
+        expect(lambda: des_decrypt_block(b"\x00" * 8, b"\x00" * 16)).to_raise(
+            ValueError, "8 bytes"
+        )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all DES / 3DES tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    test_classes: tuple[type[object], ...] = (
+        TestDesEncryptBlock,
+        TestDesDecryptBlock,
+        TestExpandKey,
+        TestEcbEncrypt,
+        TestEcbDecrypt,
+        TestTdea,
+        TestInvalidInputs,
+    )
+    for cls in test_classes:
+        cls_name = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _make_fn(
+                _cls: type[object] = cls, _name: str = name
+            ) -> Callable[[], None]:
+                def _call() -> None:
+                    getattr(_cls(), _name)()
+
+                return _call
+
+            suite.add(f"des/{cls_name}/{name}", _wrap(_make_fn()))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

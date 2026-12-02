@@ -1123,7 +1123,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/daw-mixer",
           "code/packages/python/daw-time-fx",
           "code/packages/python/daw-timeline",
-          "code/packages/python/device-simulator",
           "code/packages/python/dsp-complex",
           "code/packages/python/dsp-conv",
           "code/packages/python/dsp-dct",

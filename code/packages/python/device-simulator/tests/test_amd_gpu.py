@@ -1,8 +1,12 @@
 """Tests for AMD GPU device simulator."""
 
-from gpu_core import limm, halt
+from __future__ import annotations
 
-from device_simulator import AmdGPU, KernelDescriptor, AmdGPUConfig, ShaderEngineConfig
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite
+from gpu_core import halt, limm
+
+from device_simulator import AmdGPU, AmdGPUConfig, KernelDescriptor, ShaderEngineConfig
 
 
 class TestConstruction:
@@ -134,3 +138,18 @@ class TestReset:
         gpu.run(500)
         stats = gpu.stats
         assert stats.total_kernels_launched == 1
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all AMD GPU tests."""
+    register_class_tests(
+        suite,
+        "amd_gpu",
+        (
+            TestConstruction,
+            TestKernelExecution,
+            TestMemory,
+            TestTraces,
+            TestReset,
+        ),
+    )

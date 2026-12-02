@@ -22,7 +22,16 @@ Coverage target: 95%+
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from directed_graph import (
     DirectedGraph,
@@ -153,8 +162,7 @@ class TestDirectedGraphBasic:
         g: DirectedGraph[str] = DirectedGraph()
         g.add_node("A")
         g.add_node("B")
-        with pytest.raises(KeyError):
-            g.remove_edge("A", "B")
+        expect(lambda: g.remove_edge("A", "B")).to_raise(KeyError)
 
     def test_remove_node_removes_edges(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
@@ -181,8 +189,7 @@ class TestDirectedGraphBasic:
 
     def test_remove_node_missing_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            g.remove_node("X")
+        expect(lambda: g.remove_node("X")).to_raise(KeyError)
 
     def test_edges_directed(self) -> None:
         """edges() includes both A→B and B→A when both are added."""
@@ -200,8 +207,7 @@ class TestDirectedGraphBasic:
 
     def test_self_loop_disallowed_by_default(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(ValueError):
-            g.add_edge("A", "A")
+        expect(lambda: g.add_edge("A", "A")).to_raise(ValueError)
 
     def test_self_loop_allowed(self) -> None:
         g: DirectedGraph[str] = DirectedGraph(allow_self_loops=True)
@@ -305,15 +311,12 @@ class TestDirectedGraphProperties:
         g.add_edge("A", "B", 1.5, {"trainable": True})
 
         g.remove_edge("A", "B")
-        with pytest.raises(KeyError):
-            g.edge_properties("A", "B")
+        expect(lambda: g.edge_properties("A", "B")).to_raise(KeyError)
 
         g.add_edge("A", "B", 1.5, {"trainable": True})
         g.remove_node("A")
-        with pytest.raises(KeyError):
-            g.node_properties("A")
-        with pytest.raises(KeyError):
-            g.edge_properties("A", "B")
+        expect(lambda: g.node_properties("A")).to_raise(KeyError)
+        expect(lambda: g.edge_properties("A", "B")).to_raise(KeyError)
 
 
 # ---------------------------------------------------------------------------
@@ -338,13 +341,11 @@ class TestSuccessorsPredecessors:
 
     def test_successors_missing_node_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            g.successors("X")
+        expect(lambda: g.successors("X")).to_raise(KeyError)
 
     def test_predecessors_missing_node_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            g.predecessors("X")
+        expect(lambda: g.predecessors("X")).to_raise(KeyError)
 
     def test_out_degree(self) -> None:
         g = make_diamond()
@@ -360,13 +361,11 @@ class TestSuccessorsPredecessors:
 
     def test_out_degree_missing_node_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            g.out_degree("X")
+        expect(lambda: g.out_degree("X")).to_raise(KeyError)
 
     def test_in_degree_missing_node_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            g.in_degree("X")
+        expect(lambda: g.in_degree("X")).to_raise(KeyError)
 
     def test_successors_returns_frozenset(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
@@ -413,8 +412,7 @@ class TestNeighborsOverride:
 
     def test_neighbors_missing_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            g.neighbors("X")
+        expect(lambda: g.neighbors("X")).to_raise(KeyError)
 
     def test_neighbors_returns_frozenset(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
@@ -469,14 +467,12 @@ class TestTopologicalSort:
         g.add_edge("A", "B")
         g.add_edge("B", "C")
         g.add_edge("C", "A")
-        with pytest.raises(ValueError, match="cycle"):
-            topological_sort(g)
+        expect(lambda: topological_sort(g)).to_raise(ValueError, "cycle")
 
     def test_self_loop_raises_value_error(self) -> None:
         g: DirectedGraph[str] = DirectedGraph(allow_self_loops=True)
         g.add_edge("A", "A")
-        with pytest.raises(ValueError):
-            topological_sort(g)
+        expect(lambda: topological_sort(g)).to_raise(ValueError)
 
     def test_result_respects_edge_order(self) -> None:
         """Every u→v edge must have u before v in the result."""
@@ -622,8 +618,7 @@ class TestTransitiveClosure:
 
     def test_missing_node_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            transitive_closure(g, "X")
+        expect(lambda: transitive_closure(g, "X")).to_raise(KeyError)
 
     def test_cycle_graph_reachability(self) -> None:
         """In a cycle A→B→C→A, every node can reach every other node."""
@@ -694,8 +689,7 @@ class TestTransitiveDependents:
 
     def test_missing_node_raises(self) -> None:
         g: DirectedGraph[str] = DirectedGraph()
-        with pytest.raises(KeyError):
-            transitive_dependents(g, "X")
+        expect(lambda: transitive_dependents(g, "X")).to_raise(KeyError)
 
     def test_build_system_scenario(self) -> None:
         """Build system: A→B means A depends on B.
@@ -758,8 +752,7 @@ class TestIndependentGroups:
         g: DirectedGraph[str] = DirectedGraph()
         g.add_edge("A", "B")
         g.add_edge("B", "A")
-        with pytest.raises(ValueError, match="cycle"):
-            independent_groups(g)
+        expect(lambda: independent_groups(g)).to_raise(ValueError, "cycle")
 
     def test_groups_cover_all_nodes(self) -> None:
         """Every node must appear in exactly one group."""
@@ -993,13 +986,11 @@ class TestLabeledDirectedGraph:
         g.add_edge("A", "B", label="x")
         g.remove_edge("A", "B")
         assert not g.has_edge("A", "B")
-        with pytest.raises(KeyError):
-            g.edge_label("A", "B")
+        expect(lambda: g.edge_label("A", "B")).to_raise(KeyError)
 
     def test_remove_edge_missing_raises(self) -> None:
         g: LabeledDirectedGraph[str] = LabeledDirectedGraph()
-        with pytest.raises(KeyError):
-            g.remove_edge("A", "B")
+        expect(lambda: g.remove_edge("A", "B")).to_raise(KeyError)
 
     def test_remove_node(self) -> None:
         g: LabeledDirectedGraph[str] = LabeledDirectedGraph()
@@ -1012,15 +1003,13 @@ class TestLabeledDirectedGraph:
 
     def test_remove_node_missing_raises(self) -> None:
         g: LabeledDirectedGraph[str] = LabeledDirectedGraph()
-        with pytest.raises(KeyError):
-            g.remove_node("X")
+        expect(lambda: g.remove_node("X")).to_raise(KeyError)
 
     def test_edge_label_missing_raises(self) -> None:
         g: LabeledDirectedGraph[str] = LabeledDirectedGraph()
         g.add_node("A")
         g.add_node("B")
-        with pytest.raises(KeyError):
-            g.edge_label("A", "B")
+        expect(lambda: g.edge_label("A", "B")).to_raise(KeyError)
 
     def test_edges_labeled(self) -> None:
         g: LabeledDirectedGraph[str] = LabeledDirectedGraph()
@@ -1054,8 +1043,7 @@ class TestLabeledDirectedGraph:
 
     def test_self_loop_disallowed_by_default(self) -> None:
         g: LabeledDirectedGraph[str] = LabeledDirectedGraph()
-        with pytest.raises(ValueError):
-            g.add_edge("A", "A", label="self")
+        expect(lambda: g.add_edge("A", "A", label="self")).to_raise(ValueError)
 
     def test_self_loop_allowed(self) -> None:
         g: LabeledDirectedGraph[str] = LabeledDirectedGraph(allow_self_loops=True)
@@ -1166,3 +1154,54 @@ class TestCompatibilityWithGraphAlgorithms:
         assert weighted["B"] == 3.0
         # B has no outgoing edges.
         assert g.neighbors_weighted("B") == {}
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all DirectedGraph tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    test_classes: tuple[type[object], ...] = (
+        TestDirectedGraphBasic,
+        TestDirectedGraphProperties,
+        TestSuccessorsPredecessors,
+        TestNeighborsOverride,
+        TestTopologicalSort,
+        TestHasCycle,
+        TestTransitiveClosure,
+        TestTransitiveDependents,
+        TestIndependentGroups,
+        TestAffectedNodes,
+        TestStronglyConnectedComponents,
+        TestLabeledDirectedGraph,
+        TestCompatibilityWithGraphAlgorithms,
+    )
+    for cls in test_classes:
+        cls_name = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _make_fn(
+                _cls: type[object] = cls, _name: str = name
+            ) -> Callable[[], None]:
+                def _call() -> None:
+                    getattr(_cls(), _name)()
+
+                return _call
+
+            suite.add(f"directed_graph/{cls_name}/{name}", _wrap(_make_fn()))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

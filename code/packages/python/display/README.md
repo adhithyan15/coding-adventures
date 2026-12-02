@@ -56,6 +56,5 @@ driver.put_char_at(5, 10, ord('X'), attr)
 ## Running Tests
 
 ```bash
-pip install -e ".[dev]"
-pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_display.py
 ```
