@@ -12,4 +12,5 @@
 - Declare the actual clock, revision environment, and standard-stream capabilities; bound direct analysis inputs to the documented pair limit.
 - Invoke the installed consumer verifier with `pwsh` from the POSIX BUILD recipe.
 - Replay the native 40-pair CLI report through the separately installed NuGet consumer.
+- Pass the native 40-pair JSON report to the installed consumer via a temporary file in `verify-consumer.ps1` so Windows PowerShell argument quoting does not corrupt multiline JSON.
 - Reject NUL in every metadata value and preserve empty invocation arguments during replay.

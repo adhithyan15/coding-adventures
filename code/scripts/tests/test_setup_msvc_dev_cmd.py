@@ -10,7 +10,7 @@ from unittest.mock import patch
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import setup_msvc_dev_cmd as msvc
+import setup_msvc_dev_cmd as msvc  # noqa: E402
 
 
 class EnvironmentParsingTests(unittest.TestCase):
@@ -242,44 +242,123 @@ class ClangClSelectionTests(unittest.TestCase):
                 )
 
 
+class WindowsPathNormalizationTests(unittest.TestCase):
+    def test_deduplicates_case_insensitively_with_trailing_slashes(self) -> None:
+        raw = "C:\\Tools;C:\\Tools\\;c:\\tools;C:\\Windows\\System32\\;C:\\"
+        self.assertEqual(
+            "C:\\Tools;C:\\Windows\\System32\\;C:\\",
+            msvc.deduplicate_path_like(raw),
+        )
+
+    def test_orders_msvc_then_vs_clang_then_opam_cygwin_ahead_of_msys_and_git(self) -> None:
+        env = {
+            "VCToolsInstallDir": r"C:\VS\VC\Tools\MSVC\14.52.37025\\",
+            "llvmX64": r"C:\VS\VC\Tools\Llvm\x64\bin",
+            "OPAMROOT": r"C:\.opam",
+        }
+        priority = msvc.collect_priority_dirs(
+            env,
+            "x64",
+            is_msvc_dir=lambda d: d == r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
+            has_clang_cl=lambda d: d == r"C:\VS\VC\Tools\Llvm\x64\bin",
+            is_cygwin_dir=lambda d: d == r"C:\.opam\.cygwin\root\bin",
+        )
+        self.assertEqual(
+            [
+                r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
+                r"C:\VS\VC\Tools\Llvm\x64\bin",
+                r"C:\.opam\.cygwin\root\bin",
+            ],
+            priority,
+        )
+        raw_path = ";".join(
+            [
+                r"C:\Ruby\msys64\ucrt64\bin",
+                r"C:\Ruby\msys64\usr\bin",
+                r"C:\.opam\.cygwin\root\bin",
+                r"C:\Program Files\Git\usr\bin",
+                r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
+                r"C:\Swift\usr\bin",
+                r"C:\Ruby\msys64\ucrt64\bin\\",
+            ]
+        )
+        normalized = msvc.normalize_windows_path(raw_path, priority_dirs=priority)
+        self.assertEqual(
+            ";".join(
+                [
+                    r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
+                    r"C:\VS\VC\Tools\Llvm\x64\bin",
+                    r"C:\.opam\.cygwin\root\bin",
+                    r"C:\Ruby\msys64\ucrt64\bin",
+                    r"C:\Ruby\msys64\usr\bin",
+                    r"C:\Program Files\Git\usr\bin",
+                    r"C:\Swift\usr\bin",
+                ]
+            ),
+            normalized,
+        )
+
+    def test_formats_posix_path_export_with_shell_quoting(self) -> None:
+        exported = msvc.format_posix_path_export(
+            r"C:\Program Files\MSVC\bin;C:\Windows",
+            to_posix_path_list=lambda p: "/c/Program Files/MSVC/bin:/c/Windows"
+            if ";" in p
+            else p,
+        )
+        self.assertEqual(
+            "export PATH='/c/Program Files/MSVC/bin:/c/Windows'",
+            exported,
+        )
+
+
 class WindowsMixedToolchainWorkflowTests(unittest.TestCase):
-    def test_swift_paths_are_appended_without_preempting_msvc_or_llvm(self) -> None:
+    def test_swift_uses_github_path_and_windows_path_is_normalized_before_builds(self) -> None:
         repository = Path(__file__).resolve().parents[3]
         workflow = (repository / ".github/workflows/ci.yml").read_text(
             encoding="utf-8"
         )
-        marker = "      - name: Set up Swift (Windows)\n"
-        self.assertIn(marker, workflow)
-        swift_step = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
+        swift_marker = "      - name: Set up Swift (Windows)\n"
+        self.assertIn(swift_marker, workflow)
+        swift_step = workflow.split(swift_marker, 1)[1].split("\n      - name:", 1)[0]
 
-        # GITHUB_PATH prepends paths in subsequent steps. Swift's installer
-        # therefore updates the existing ordered PATH through GITHUB_ENV,
-        # keeping MSVC bin and the selected LLVM bin ahead of Swift.
-        self.assertNotIn("$env:GITHUB_PATH", swift_step)
-        self.assertIn('$env:Path = "$env:Path;$($newPathEntries -join \';\')"', swift_step)
-        self.assertIn('$env:Path = "$env:Path;$toolchainBin"', swift_step)
-        self.assertIn('"PATH=$env:Path" | Out-File -FilePath $env:GITHUB_ENV', swift_step)
-        self.assertLess(
-            swift_step.index('$env:Path = "$env:Path;$($newPathEntries -join \';\')"'),
-            swift_step.index('"PATH=$env:Path" | Out-File'),
-        )
-        self.assertLess(
-            swift_step.index('$env:Path = "$env:Path;$toolchainBin"'),
-            swift_step.index('"PATH=$env:Path" | Out-File'),
-        )
+        # Swift must write to GITHUB_PATH rather than freezing PATH in
+        # GITHUB_ENV, or later GITHUB_PATH additions (OCaml Cygwin, Ruby,
+        # .NET, Android) are overwritten in subsequent steps.
+        self.assertIn("$env:GITHUB_PATH", swift_step)
+        self.assertNotIn('"PATH=$env:Path"', swift_step)
 
-        # The dedicated Swift build, affected package build, and full build
-        # all observe the exported PATH. MSVC setup occurs earlier and its
-        # precedence is preserved because Swift no longer writes GITHUB_PATH.
+        repromote_marker = (
+            "      - name: Re-promote the compatible Visual Studio Clang after Swift setup\n"
+        )
+        normalize_marker = "      - name: Normalize Windows PATH before build steps\n"
+        self.assertIn(repromote_marker, workflow)
+        self.assertIn(normalize_marker, workflow)
+
         msvc_setup = workflow.index("- name: Set up MSVC (Lua + C/C++ + Venture + LANG)")
-        swift_setup = workflow.index(marker)
+        swift_setup = workflow.index(swift_marker)
+        repromote = workflow.index(repromote_marker)
+        android_setup = workflow.index("- name: Set up Android SDK")
+        normalize = workflow.index(normalize_marker)
         swift_build = workflow.index("- name: Build and test affected Swift packages on Windows")
         affected_build = workflow.index("- name: Build and test affected packages")
         full_build = workflow.index("- name: Full build on main merge")
+
         self.assertLess(msvc_setup, swift_setup)
-        self.assertLess(swift_setup, swift_build)
-        self.assertLess(swift_setup, affected_build)
-        self.assertLess(swift_setup, full_build)
+        self.assertLess(swift_setup, repromote)
+        self.assertLess(android_setup, normalize)
+        self.assertLess(normalize, swift_build)
+        self.assertLess(normalize, affected_build)
+        self.assertLess(normalize, full_build)
+
+        for marker in (
+            "      - name: Build and test affected packages\n",
+            "      - name: Full build on main merge\n",
+        ):
+            step = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn(
+                'eval "$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"',
+                step,
+            )
 
 
 if __name__ == "__main__":

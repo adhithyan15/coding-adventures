@@ -41,7 +41,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'native 40-pair benchmark failed' }
     $nativeJson = [string]::Join([Environment]::NewLine, [string[]]$nativeReport)
     if ([string]::IsNullOrWhiteSpace($nativeJson)) { throw 'native benchmark returned no report' }
-    dotnet run --project consumer/Consumer.csproj --no-restore --verbosity quiet -- $nativeJson
+    $reportPath = Join-Path $work 'native-report.json'
+    [System.IO.File]::WriteAllText($reportPath, $nativeJson, [System.Text.UTF8Encoding]::new($false))
+    dotnet run --project consumer/Consumer.csproj --no-restore --verbosity quiet -- --file $reportPath
     if ($LASTEXITCODE -ne 0) { throw 'installed consumer execution failed' }
 }
 finally {

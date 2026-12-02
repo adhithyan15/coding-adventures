@@ -17,6 +17,7 @@ import argparse
 import locale
 import os
 import re
+import shlex
 import shutil
 import subprocess  # nosec B404 -- fixed local runner tools only
 import tempfile
@@ -55,12 +56,25 @@ def deduplicate_path_like(value: str) -> str:
     result: list[str] = []
     seen: set[str] = set()
     for entry in value.split(";"):
-        key = entry.casefold()
+        if not entry:
+            continue
+        trimmed = entry.rstrip("\\/")
+        key = (trimmed if len(trimmed) > 2 else entry).casefold()
         if key in seen:
             continue
         seen.add(key)
         result.append(entry)
     return ";".join(result)
+
+
+def normalize_windows_path(
+    value: str, *, priority_dirs: Iterable[str] = ()
+) -> str:
+    """Place verified toolchain directories first and deduplicate PATH entries."""
+
+    prefix = [entry for entry in priority_dirs if entry]
+    existing = [entry for entry in value.split(";") if entry]
+    return deduplicate_path_like(";".join([*prefix, *existing]))
 
 
 def changed_environment(
@@ -383,13 +397,126 @@ def selected_clang_cl_executable(
     return str((Path(directory) / "clang-cl.exe").resolve())
 
 
+def _default_is_msvc_dir(directory: str) -> bool:
+    return (Path(directory) / "cl.exe").is_file() and (
+        Path(directory) / "link.exe"
+    ).is_file()
+
+
+def _default_is_cygwin_dir(directory: str) -> bool:
+    return (Path(directory) / "x86_64-w64-mingw32-gcc.exe").is_file()
+
+
+def msvc_tools_bin(
+    environment: Mapping[str, str],
+    architecture: str,
+    *,
+    is_msvc_dir: Callable[[str], bool] = _default_is_msvc_dir,
+) -> str | None:
+    """Locate the MSVC native compiler/linker bin directory if configured."""
+
+    vc_tools_key = _find_env_key(environment, "VCToolsInstallDir")
+    if vc_tools_key and environment[vc_tools_key]:
+        candidate = str(
+            Path(environment[vc_tools_key]) / "bin" / "HostX64" / architecture
+        )
+        if is_msvc_dir(candidate):
+            return candidate
+    return None
+
+
+def vs_clang_bin(
+    environment: Mapping[str, str],
+    architecture: str,
+    *,
+    has_clang_cl: Callable[[str], bool] = _default_has_clang_cl,
+) -> str | None:
+    """Locate the vcvars-selected Visual Studio LLVM bin directory if present."""
+
+    for var_name in VS_LLVM_VARS.get(architecture, ()):
+        actual_key = _find_env_key(environment, var_name)
+        directory = environment.get(actual_key, "") if actual_key else ""
+        if directory and has_clang_cl(directory):
+            return directory
+    return None
+
+
+def opam_cygwin_bin(
+    environment: Mapping[str, str],
+    *,
+    is_cygwin_dir: Callable[[str], bool] = _default_is_cygwin_dir,
+) -> str | None:
+    """Locate opam's internal Cygwin bin directory if OCaml was initialized."""
+
+    opam_root_key = _find_env_key(environment, "OPAMROOT")
+    if opam_root_key and environment[opam_root_key]:
+        candidate = str(Path(environment[opam_root_key]) / ".cygwin" / "root" / "bin")
+        if is_cygwin_dir(candidate):
+            return candidate
+    return None
+
+
+def collect_priority_dirs(
+    environment: Mapping[str, str],
+    architecture: str,
+    *,
+    is_msvc_dir: Callable[[str], bool] = _default_is_msvc_dir,
+    has_clang_cl: Callable[[str], bool] = _default_has_clang_cl,
+    is_cygwin_dir: Callable[[str], bool] = _default_is_cygwin_dir,
+) -> list[str]:
+    """Order MSVC native tools > VS clang-cl > opam Cygwin GCC on Windows PATH."""
+
+    dirs: list[str] = []
+    for candidate in (
+        msvc_tools_bin(environment, architecture, is_msvc_dir=is_msvc_dir),
+        vs_clang_bin(environment, architecture, has_clang_cl=has_clang_cl),
+        opam_cygwin_bin(environment, is_cygwin_dir=is_cygwin_dir),
+    ):
+        if candidate:
+            dirs.append(candidate)
+    return dirs
+
+
+def format_posix_path_export(
+    windows_path: str,
+    *,
+    to_posix_path_list: Callable[[str], str] | None = None,
+) -> str:
+    """Convert a normalized Windows PATH into a shell ``export PATH=...`` line."""
+
+    if to_posix_path_list is None:
+        cygpath = shutil.which("cygpath") or "cygpath"
+        result = subprocess.run(  # nosec B603 -- fixed cygpath path converter
+            [cygpath, "-p", "-u", windows_path],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        posix_path = result.stdout.rstrip("\r\n")
+    else:
+        posix_path = to_posix_path_list(windows_path)
+    return f"export PATH={shlex.quote(posix_path)}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", default="x64", choices=("x64", "x86", "arm64"))
     parser.add_argument(
         "--promote-vs-clang-cl",
         action="store_true",
-        help="re-add the vcvars-selected compatible clang-cl directory to GITHUB_PATH without rerunning vcvarsall",
+        help="re-add the vcvars-selected MSVC and compatible clang-cl directories to GITHUB_PATH without rerunning vcvarsall",
+    )
+    parser.add_argument(
+        "--normalize-windows-path",
+        action="store_true",
+        help="deduplicate PATH and enforce MSVC > VS clang-cl > opam Cygwin precedence in GITHUB_ENV",
+    )
+    parser.add_argument(
+        "--print-posix-path",
+        action="store_true",
+        help="print an `export PATH=...` command with normalized Windows PATH converted via cygpath",
     )
     args = parser.parse_args()
 
@@ -399,14 +526,38 @@ def main() -> int:
         github_path = os.environ.get("GITHUB_PATH")
         if not github_path:
             raise RuntimeError("GITHUB_PATH must be set to promote clang-cl")
+        msvc_bin = msvc_tools_bin(os.environ, args.arch)
         directory, version, minimum = select_compatible_vs_clang_cl(
             os.environ, args.arch
         )
+        if msvc_bin:
+            append_github_path(Path(github_path), msvc_bin)
         append_github_path(Path(github_path), directory)
         print(
             f"Re-promoted Visual Studio clang-cl {'.'.join(map(str, version))} "
             f"from {directory}; MSVC STL minimum is {minimum}"
         )
+        return 0
+    if args.normalize_windows_path:
+        github_env = os.environ.get("GITHUB_ENV")
+        if not github_env:
+            raise RuntimeError("GITHUB_ENV must be set to normalize Windows PATH")
+        path_key = _find_env_key(os.environ, "PATH")
+        current_path = os.environ.get(path_key, "") if path_key else ""
+        priority_dirs = collect_priority_dirs(os.environ, args.arch)
+        normalized = normalize_windows_path(current_path, priority_dirs=priority_dirs)
+        append_github_environment(Path(github_env), {"PATH": normalized})
+        print(
+            f"Normalized Windows PATH from {len(current_path)} to {len(normalized)} "
+            f"chars ({len(priority_dirs)} priority dir(s))"
+        )
+        return 0
+    if args.print_posix_path:
+        path_key = _find_env_key(os.environ, "PATH")
+        current_path = os.environ.get(path_key, "") if path_key else ""
+        priority_dirs = collect_priority_dirs(os.environ, args.arch)
+        normalized = normalize_windows_path(current_path, priority_dirs=priority_dirs)
+        print(format_posix_path_export(normalized))
         return 0
 
     program_files = os.environ.get("ProgramFiles(x86)")
