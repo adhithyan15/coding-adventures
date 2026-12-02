@@ -2,7 +2,7 @@
  * sort.test.ts — stable sortBy / sortBy2 with null-last and id tiebreaker.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { sortBy, sortBy2 } from "../src/index.js";
 
 interface Post { id: string; title: string; pubDate: string | null; }
