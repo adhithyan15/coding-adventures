@@ -881,8 +881,8 @@ internal static class SourceInputRegistryProjection
         {
           "id": "typescript-blog-authored-inputs",
           "package_root": "code/sites/blog",
-          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
-          "reason": "The blog Forme pipeline consumes exactly the three reviewed posts, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; TypeScript code remains suffix-selected.",
+          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json", "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json", "data/.2026-12-03-swapping-the-engine-kiln.md.id.json", "data/.2026-12-04-one-lesson-per-file.md.id.json", "data/.2026-12-05-gates-that-fail-closed.md.id.json", "data/.2026-12-06-green-is-not-mergeable.md.id.json", "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json", "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json", "data/.2026-12-09-why-were-replacing-electron.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/2026-12-01-why-we-wrote-our-own-build-tool.md", "data/2026-12-02-ways-our-build-tool-failed-us.md", "data/2026-12-03-swapping-the-engine-kiln.md", "data/2026-12-04-one-lesson-per-file.md", "data/2026-12-05-gates-that-fail-closed.md", "data/2026-12-06-green-is-not-mergeable.md", "data/2026-12-07-nesting-dolls-supply-chain-defence.md", "data/2026-12-08-rce-in-our-own-books-workflow.md", "data/2026-12-09-why-were-replacing-electron.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
+          "reason": "The blog Forme pipeline consumes exactly the reviewed Markdown posts under data/, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; the registered post set is mirrored by the blog verifier, which derives its expected routes from data/*.md; TypeScript code remains suffix-selected.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
         },
         {
@@ -1031,7 +1031,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "e94e06a717f95dc73235e1b79c0b2eb2c60f3ebae14071a4a6f6f0f1d2677fef",
+  "language_source_input_registry_sha256": "61bf5e1faf63143ea76451a1fe3c89515fe4b2ac2c3c37ce7b5be8049727e6aa",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
