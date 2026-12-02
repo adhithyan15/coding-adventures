@@ -533,8 +533,10 @@ console.log(prose, nested);
         # +7: PAR-W15-D packages (SYN01-SYN03, IND01-IND04) are isolated
         # standalone emitters.
         # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
-        self.assertEqual(summary.standalone_emit_projects, 198)
-        self.assertEqual(summary.isolated_standalone_projects, 198)
+        # +1: eniac is an isolated standalone emitter (`outDir: dist`) after
+        # migrating off vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.standalone_emit_projects, 199)
+        self.assertEqual(summary.isolated_standalone_projects, 199)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
