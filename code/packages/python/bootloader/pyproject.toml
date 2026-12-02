@@ -33,11 +33,7 @@ dev = [
     "coding-adventures-cpu-simulator",
     "coding-adventures-logic-gates",
     "coding-adventures-riscv-simulator",
-    "coding-adventures-test-bootstrap",
 ]
-
-[tool.uv.sources]
-coding-adventures-test-bootstrap = { path = "../test-bootstrap" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bootloader"]

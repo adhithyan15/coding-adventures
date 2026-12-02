@@ -32,14 +32,13 @@ dependencies = [
 coding-adventures-brainfuck = { path = "../brainfuck", editable = true }
 coding-adventures-compiler-ir = { path = "../compiler-ir", editable = true }
 coding-adventures-compiler-source-map = { path = "../compiler-source-map", editable = true }
-coding-adventures-test-bootstrap = { path = "../test-bootstrap" }
 
 [project.urls]
 Homepage = "https://github.com/adhithyan15/coding-adventures"
 Repository = "https://github.com/adhithyan15/coding-adventures"
 
 [project.optional-dependencies]
-dev = ["ruff>=0.4", "coding-adventures-test-bootstrap"]
+dev = ["ruff>=0.4"]
 
 [tool.ruff]
 target-version = "py312"

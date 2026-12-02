@@ -32,10 +32,7 @@ Homepage = "https://github.com/adhithyan15/coding-adventures"
 Repository = "https://github.com/adhithyan15/coding-adventures"
 
 [project.optional-dependencies]
-dev = ["ruff>=0.4", "mypy>=1.10", "coding-adventures-test-bootstrap"]
-
-[tool.uv.sources]
-coding-adventures-test-bootstrap = { path = "../test-bootstrap" }
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.ruff]
 target-version = "py312"
