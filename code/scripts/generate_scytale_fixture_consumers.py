@@ -791,45 +791,61 @@ def render_kotlin(cases: list[dict[str, Any]], digest: str) -> str:
 def render_lua(cases: list[dict[str, Any]], digest: str) -> str:
     lines = [
         _header("--", digest),
-        'package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path',
-        'local scytale = require("coding_adventures.scytale_cipher")\n',
-        'describe("generated classical-cipher Scytale fixtures", function()',
-        '    it("matches every normative case", function()',
+        'package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path',
+        'local scytale = require("coding_adventures.scytale_cipher")',
+        'local tb = require("coding_adventures.test_bootstrap")',
+        "local Harness = tb.Harness",
+        "local Verdict = tb.Verdict",
+        "local expect = tb.Expect.expect",
+        "",
+        "local suite = Harness.Suite.new()",
+        "local function test(id, fn)",
+        "    suite:add(id, function()",
+        "        fn()",
+        "        return Verdict.pass()",
+        "    end)",
+        "end",
+        "",
     ]
     for case in _text_cases(cases):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
-            f"        -- {case['id']}",
-            f"        assert.equals({_quote_lua(case['expected']['text'])}, scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']}))",
+            f'test("{case["id"]}", function()',
+            f"    expect(scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']})).to_be({_quote_lua(case['expected']['text'])})",
+            "end)",
         ]
-    for index, case in enumerate(_invalid_cases(cases)):
+    for case in _invalid_cases(cases):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
-            f"        -- {case['id']}",
-            f"        local invalid_ok{index}, invalid_error{index} = pcall(function() scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']}) end)",
-            f"        local invalid_id{index} = not invalid_ok{index} and tostring(invalid_error{index}):find({_quote_lua('Key must be')}, 1, true) and {_quote_lua('scytale-invalid-key')} or {_quote_lua('unexpected-error')}",
-            f"        assert.equals({_quote_lua(case['expected']['error_id'])}, invalid_id{index})",
+            f'test("{case["id"]}", function()',
+            f"    local invalid_ok, invalid_error = pcall(function() scytale.{fn}({_quote_lua(case['input']['text'])}, {case['input']['key']}) end)",
+            f"    local invalid_id = not invalid_ok and tostring(invalid_error):find({_quote_lua('Key must be')}, 1, true) and {_quote_lua('scytale-invalid-key')} or {_quote_lua('unexpected-error')}",
+            f"    expect(invalid_id).to_be({_quote_lua(case['expected']['error_id'])})",
+            "end)",
         ]
     brute = _brute_case(cases, "brute-force-ascending")
     lines += [
-        f"        -- {brute['id']}",
-        f"        local brute = scytale.brute_force({_quote_lua(brute['input']['text'])})",
-        f"        assert.equals({len(brute['expected']['candidates'])}, #brute)",
+        f'test("{brute["id"]}", function()',
+        f"    local brute = scytale.brute_force({_quote_lua(brute['input']['text'])})",
+        f"    expect(#brute).to_be({len(brute['expected']['candidates'])})",
     ]
     for index, candidate in enumerate(brute["expected"]["candidates"], 1):
         lines += [
-            f"        assert.same({{ key = {candidate['key']}, text = {_quote_lua(candidate['text'])} }}, brute[{index}])"
+            f"    expect(brute[{index}]).to_equal({{ key = {candidate['key']}, text = {_quote_lua(candidate['text'])} }})"
         ]
+    lines.append("end)")
     short = _brute_case(cases, "brute-force-short")
     limit = _brute_case(cases, "brute-force-preflight-limit")
     repeat_scalar, repeat_count = _repeat_descriptor(limit)
     lines += [
-        f"        -- {short['id']}",
-        f"        assert.equals(0, #scytale.brute_force({_quote_lua(short['input']['text'])}))",
-        f"        -- {limit['id']}",
-        f"        assert.has_error(function() scytale.brute_force(string.rep({_quote_lua(repeat_scalar)}, {repeat_count})) end, {_quote_lua(limit['expected']['error_id'])})",
-        "    end)",
+        f'test("{short["id"]}", function()',
+        f"    expect(#scytale.brute_force({_quote_lua(short['input']['text'])})).to_be(0)",
         "end)",
+        f'test("{limit["id"]}", function()',
+        f"    expect(function() scytale.brute_force(string.rep({_quote_lua(repeat_scalar)}, {repeat_count})) end).to_throw({_quote_lua(limit['expected']['error_id'])})",
+        "end)",
+        "",
+        "os.exit(Harness.run_main(suite), true)",
     ]
     return "\n".join(lines) + "\n"
 
