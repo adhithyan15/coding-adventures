@@ -15,8 +15,8 @@ adj51/
 ├── src/
 │   └── main.rs             — domain-agnostic runner (cargo run --bin adj51)
 ├── experiment/             — PMC12750962 (cardiology stress test)
-│   ├── 00-ground-truth.txt
-│   ├── 01-case-prose.txt
+│   ├── 00-ground-truth.txt   — removed 2026-12-01 (see note below)
+│   ├── 01-case-prose.txt     — removed 2026-12-01 (see note below)
 │   ├── 02-ingestion.json   — ingester output (byte-accounted)
 │   ├── 03-derived-rulebook.adj          — deriver output (LR magnitudes)
 │   ├── 03a-derived-rulebook-as-logits.adj — deriver's original signed-logit form (pre-conversion)
@@ -26,8 +26,8 @@ adj51/
 │   ├── build_vignette.py      — JSON → adj-lang vignette generator
 │   └── convert_logits_to_lr.py — converts signed logits to multiplicative LRs
 └── experiment2/            — PMC12914605 (lymphoma masquerading as infection)
-    ├── 00-ground-truth.txt
-    ├── 01-case-prose.txt   — sanitised prose (no final-diagnosis or expert-recommendation leaks)
+    ├── 00-ground-truth.txt   — removed 2026-12-01
+    ├── 01-case-prose.txt   — removed 2026-12-01 (was: sanitised prose)
     ├── 02-ingestion.json
     ├── 03-derived-rulebook.adj           — derived under the rulebook byte-contract
     ├── 03-derived-rulebook.adj.pairs.json — rationale/clause pairs extracted by validator
@@ -128,3 +128,18 @@ colonizer-vs-pathogen).
   2 was sanitised to remove any byte that named the final diagnosis
   or named expert recommendations, forcing the framework to derive
   the answer from raw clinical observations alone.
+
+## Article text removed (2026-12-01)
+
+The case prose and ground-truth summaries came from two PubMed Central case
+reports (PMC12750962, PMC12914605). Their redistribution licence could not be
+verified, so per `code/specs/data/BENCHMARK-CONTENT-POLICY.md` they were removed
+from the tree. Verbatim excerpts inside `02-ingestion.json`, `04-vignette.adj`
+and the ADJ52 ingester output were replaced with `[article text removed
+2026-12-01]`. The byte ranges, typed facts, rulebooks, code and results remain.
+
+To reproduce the byte-accounting check, fetch each article from PMC yourself,
+reconstruct the sanitised prose, and run
+`python3 experiment/validate_ingestion.py <your-prose.txt> experiment/02-ingestion.json`.
+The byte offsets only line up if the prose is byte-identical to the original,
+so treat the committed ranges as a record of the run, not a portable fixture.
