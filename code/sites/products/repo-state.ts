@@ -27,10 +27,11 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { gitExecutable } from "./claims.ts";
 
 export function repoStateDigest(repoRoot: string): string {
   const cwd = resolve(repoRoot);
-  const git = (...args: string[]): Buffer => execFileSync("git", args, { cwd, maxBuffer: 1 << 29, stdio: ["ignore", "pipe", "ignore"] });
+  const git = (...args: string[]): Buffer => execFileSync(gitExecutable(), args, { cwd, maxBuffer: 1 << 29, stdio: ["ignore", "pipe", "ignore"] });
   try {
     const hash = createHash("sha256");
     hash.update(git("rev-parse", "HEAD"));

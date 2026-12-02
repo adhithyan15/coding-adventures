@@ -9,8 +9,9 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { gitRepoIo } from "./docs-generators.ts";
 import { parseProductModel } from "./model.ts";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 
 describe("the real docs entries", () => {
   it("render from the repository sources and cover every promised page", () => {

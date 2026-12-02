@@ -8,8 +8,10 @@ import { parsePageModel, pageStrings, type PageModel } from "./page-model.ts";
 import { inline, plain, renderPage, statValue, type PageContext } from "./render-pages.ts";
 import { checkStats, loadStats } from "./stats.ts";
 import { NO_ACTIVITY } from "./activity.ts";
+import { gitExecutable } from "./claims.ts";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 const pagesDir = new URL("./data/pages/", import.meta.url);
 const names = (await readdir(pagesDir)).filter(name => name.endsWith(".page")).sort();
 const raws = await Promise.all(names.map(async name => JSON.parse(await readFile(new URL(name, pagesDir), "utf8"))));
@@ -17,7 +19,7 @@ const pages = raws.map((raw, i) => parsePageModel(raw, names[i]));
 const { stats, ci } = loadStats(resolve(repoRoot, "code/sites/data"));
 const lessons = readLessons(repoLessonIo(repoRoot));
 const ctx: PageContext = { css: "", stats, ci, lessons, activity: NO_ACTIVITY };
-const tracked = new Set(execFileSync("git", ["ls-tree", "-r", "-t", "--name-only", "HEAD"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 30 }).split("\n"));
+const tracked = new Set(execFileSync(gitExecutable(), ["ls-tree", "-r", "-t", "--name-only", "HEAD"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 30 }).split("\n"));
 const page = (route: string) => pages.find(p => p.route === route)!;
 
 describe("page model", () => {

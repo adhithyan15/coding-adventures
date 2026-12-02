@@ -25,6 +25,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { gitExecutable } from "./claims.ts";
 
 export const UNCATEGORISED = "Uncategorised";
 
@@ -45,7 +46,7 @@ export interface LessonIo {
 export function repoLessonIo(repoRoot: string): LessonIo {
   return {
     list: () =>
-      execFileSync("git", ["ls-files", "-z", "--", "lessons.d"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 26 })
+      execFileSync(gitExecutable(), ["ls-files", "-z", "--", "lessons.d"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 26 })
         .split("\0")
         .filter(name => name !== ""),
     read: path => readFileSync(resolve(repoRoot, path), "utf8"),

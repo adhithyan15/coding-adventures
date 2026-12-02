@@ -7,8 +7,10 @@ import { parseWaybackCollection, waybackEntries, type WaybackCollection } from "
 import { renderCatalog, renderProductPage } from "./render-products.ts";
 import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
 import { STATUSES, parseProductModel } from "./model.ts";
+import { gitExecutable } from "./claims.ts";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 const raw = JSON.parse(await readFile(new URL("./data/wayback.collection", import.meta.url), "utf8"));
 const collection = parseWaybackCollection(raw);
 const entries = waybackEntries(collection);
@@ -19,7 +21,7 @@ const zooSection = collection.sections.find(s => s.subpage !== null)!;
 const zooPage = renderWaybackSubpage(collection, zooSection, "");
 /** Every entry is a card on exactly one of these two pages. */
 const page = mainPage + zooPage;
-const head = (...paths: string[]) => execFileSync("git", ["ls-tree", "-r", "-t", "--name-only", "HEAD", ...paths], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 30 }).split("\n").filter(Boolean);
+const head = (...paths: string[]) => execFileSync(gitExecutable(), ["ls-tree", "-r", "-t", "--name-only", "HEAD", ...paths], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 30 }).split("\n").filter(Boolean);
 
 describe("wayback model", () => {
   it("has the five sections in the promised order", () => {

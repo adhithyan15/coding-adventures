@@ -17,8 +17,10 @@ import {
 } from "./docs-generators.ts";
 import { docsHref, docsRoutes, renderDocs } from "./render-docs.ts";
 import { parseProductModel, type ProductModel } from "./model.ts";
+import { gitExecutable } from "./claims.ts";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 
 // ─── the docs list in a product record ──────────────────────────────────
 
@@ -251,7 +253,7 @@ describe("Built with Forme generator", () => {
 describe("generators against the real repository", () => {
   const io = gitRepoIo(repoRoot);
   it("counts the CLI spec files exactly as git does", () => {
-    const grepped = execFileSync("git", ["grep", "-l", "-F", '"cli_builder_spec_version"', "--", ":(glob)**/*.json"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter(Boolean);
+    const grepped = execFileSync(gitExecutable(), ["grep", "-l", "-F", '"cli_builder_spec_version"', "--", ":(glob)**/*.json"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter(Boolean);
     const scan = findSpecs(io);
     expect(scan.specs.length + scan.rejected.length).toBe(grepped.length);
     expect(scan.specs.length).toBeGreaterThan(300);
@@ -269,7 +271,7 @@ describe("generators against the real repository", () => {
     expect(found.some(dir => /\/cli[-_]builder$/.test(dir))).toBe(false);
   }, 120_000);
   it("lists every forme-* package that git tracks", () => {
-    const tracked = execFileSync("git", ["ls-files", "code/packages/typescript"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 28 })
+    const tracked = execFileSync(gitExecutable(), ["ls-files", "code/packages/typescript"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 28 })
       .split("\n").filter(p => /^code\/packages\/typescript\/forme-[^/]+\/README\.md$/.test(p));
     const packages = findFormePackages(io);
     expect(packages.length).toBe(tracked.length);

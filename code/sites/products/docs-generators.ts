@@ -33,6 +33,7 @@ import { readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import { BASE, attr, html } from "./site-shell.ts";
 import { githubUrl, type PageHeading } from "./docs-markdown.ts";
+import { gitExecutable } from "./claims.ts";
 
 // ─── repository access ──────────────────────────────────────────────────
 
@@ -55,7 +56,7 @@ export function gitRepoIo(repoRoot: string): RepoIo {
   let listing: string[] | null = null;
   return {
     files: () => {
-      listing ??= execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 29 })
+      listing ??= execFileSync(gitExecutable(), ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 29 })
         .split("\0").filter(name => name !== "").sort();
       return listing;
     },
@@ -63,7 +64,7 @@ export function gitRepoIo(repoRoot: string): RepoIo {
     grep: (pattern, pathspecs, ignoreCase) => {
       const args = ["grep", "-l", "-z", "-I", "-E", ...(ignoreCase ? ["-i"] : []), "-e", pattern, "--", ...pathspecs.map(spec => `:(glob)${spec}`)];
       try {
-        return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(name => name !== "").sort();
+        return execFileSync(gitExecutable(), args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(name => name !== "").sort();
       } catch (error) {
         // `git grep` exits 1 when nothing matches, which is an answer, not a failure.
         if ((error as { status?: number }).status === 1) return [];

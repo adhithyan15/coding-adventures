@@ -6,9 +6,10 @@ import { buildReport, describeOutput, reportJson } from "./build-report.ts";
 import { existsAtHead, lintProduct, loadWordlist } from "./claims.ts";
 import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
+import { fileURLToPath } from "node:url";
 
 const dataDir = new URL("./data/", import.meta.url);
-const repoRoot = resolve(new URL(".", import.meta.url).pathname, "../../..");
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 const files = (await readdir(dataDir)).filter(name => name.endsWith(".product")).sort();
 const raws = await Promise.all(files.map(async name => JSON.parse(await readFile(new URL(name, dataDir), "utf8"))));
 const models = raws.map((raw, i) => parseProductModel(raw, files[i]));
