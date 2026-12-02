@@ -31,6 +31,45 @@ export interface LandingWorkshopItem {
   readonly description: string;
 }
 
+/**
+ * One of the three front doors: where a visitor goes depending on what they
+ * came to find out. `points` are the short topics the destination covers, so a
+ * reader can tell the doors apart before clicking.
+ */
+export interface LandingDoor {
+  readonly number: string;
+  readonly title: string;
+  readonly href: string;
+  readonly description: string;
+  readonly points: readonly string[];
+  readonly cta: string;
+}
+
+/**
+ * One product line (PF00 section 2.2). The anchor on the products site is
+ * derived from the name by `lineAnchor`, never typed, so the two sites cannot
+ * drift apart on spelling.
+ */
+export interface LandingLine {
+  readonly name: string;
+  readonly description: string;
+  readonly flagships: readonly string[];
+}
+
+/**
+ * The "Wayback machine" section: six featured historical rebuilds, one link
+ * to the full collection, and one line naming the CPU zoo and old languages
+ * that sit behind them. Cards reuse `LandingWorkshopItem` and the demo-card
+ * look so the section reads as part of the same visual system.
+ */
+export interface LandingWayback {
+  readonly title: string;
+  readonly lede: string;
+  readonly items: readonly LandingWorkshopItem[];
+  readonly collection: LandingLink;
+  readonly more: string;
+}
+
 export interface LandingModel {
   readonly schemaVersion: 1;
   readonly site: {
@@ -42,7 +81,6 @@ export interface LandingModel {
     readonly ogImage: string;
     readonly ogImageWidth: number;
     readonly ogImageHeight: number;
-    readonly updated: string;
   };
   readonly hero: {
     readonly eyebrow: string;
@@ -53,10 +91,23 @@ export interface LandingModel {
     readonly secondaryAction: LandingLink;
     readonly stack: readonly { readonly label: string; readonly detail: string }[];
   };
-  readonly snapshot: {
-    readonly items: readonly LandingStat[];
+  /** Copy around the evidence strip. The numbers themselves are generated. */
+  readonly evidence: {
+    readonly title: string;
     readonly note: string;
   };
+  readonly doors: readonly LandingDoor[];
+  readonly lines: {
+    readonly title: string;
+    readonly lede: string;
+    readonly items: readonly LandingLine[];
+  };
+  readonly demos: {
+    readonly title: string;
+    readonly lede: string;
+    readonly items: readonly LandingWorkshopItem[];
+  };
+  readonly wayback: LandingWayback;
   readonly paths: readonly LandingPath[];
   readonly labs: readonly LandingLab[];
   readonly forme: {
@@ -78,8 +129,11 @@ export function parseLandingModel(value: unknown): LandingModel {
   if (root.schemaVersion !== 1) fail("schemaVersion must equal 1");
   const site = record(root.site, "site");
   const hero = record(root.hero, "hero");
-  const snapshot = record(root.snapshot, "snapshot");
+  const evidence = record(root.evidence, "evidence");
+  const lines = record(root.lines, "lines");
+  const demos = record(root.demos, "demos");
   const forme = record(root.forme, "forme");
+  const wayback = record(root.wayback, "wayback");
 
   return {
     schemaVersion: 1,
@@ -92,7 +146,6 @@ export function parseLandingModel(value: unknown): LandingModel {
       ogImage: relativePath(site, "ogImage"),
       ogImageWidth: positiveInteger(site, "ogImageWidth"),
       ogImageHeight: positiveInteger(site, "ogImageHeight"),
-      updated: date(site, "updated"),
     },
     hero: {
       eyebrow: text(hero, "eyebrow"),
@@ -106,9 +159,24 @@ export function parseLandingModel(value: unknown): LandingModel {
         return { label: text(entry, "label"), detail: text(entry, "detail") };
       }),
     },
-    snapshot: {
-      items: array(snapshot.items, "snapshot.items", stat),
-      note: text(snapshot, "note"),
+    evidence: { title: text(evidence, "title"), note: text(evidence, "note") },
+    doors: array(root.doors, "doors", door),
+    lines: {
+      title: text(lines, "title"),
+      lede: text(lines, "lede"),
+      items: array(lines.items, "lines.items", productLine),
+    },
+    demos: {
+      title: text(demos, "title"),
+      lede: text(demos, "lede"),
+      items: array(demos.items, "demos.items", workshopItem),
+    },
+    wayback: {
+      title: text(wayback, "title"),
+      lede: text(wayback, "lede"),
+      items: array(wayback.items, "wayback.items", workshopItem),
+      collection: link(wayback.collection, "wayback.collection"),
+      more: text(wayback, "more"),
     },
     paths: array(root.paths, "paths", path),
     labs: array(root.labs, "labs", lab),
@@ -126,6 +194,29 @@ export function parseLandingModel(value: unknown): LandingModel {
     workshop: array(root.workshop, "workshop", workshopItem),
     footer: text(root, "footer"),
   };
+}
+
+function door(value: unknown, index: number): LandingDoor {
+  const entry = record(value, `doors[${index}]`);
+  return {
+    number: text(entry, "number"),
+    title: text(entry, "title"),
+    href: href(entry, "href"),
+    description: text(entry, "description"),
+    points: array(entry.points, `doors[${index}].points`, (point, pointIndex) =>
+      nonEmptyString(point, `doors[${index}].points[${pointIndex}]`)),
+    cta: text(entry, "cta"),
+  };
+}
+
+function productLine(value: unknown, index: number): LandingLine {
+  const entry = record(value, `lines.items[${index}]`);
+  const flagships = array(entry.flagships, `lines.items[${index}].flagships`, (name, nameIndex) =>
+    nonEmptyString(name, `lines.items[${index}].flagships[${nameIndex}]`));
+  if (flagships.length < 3 || flagships.length > 5) {
+    fail(`lines.items[${index}].flagships must list 3 to 5 names`);
+  }
+  return { name: text(entry, "name"), description: text(entry, "description"), flagships };
 }
 
 function path(value: unknown, index: number): LandingPath {
@@ -238,12 +329,6 @@ function positiveInteger(value: RecordValue, key: string): number {
   return result;
 }
 
-function date(value: RecordValue, key: string): string {
-  const result = text(value, key);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(result)) fail(`${key} must be YYYY-MM-DD`);
-  return result;
-}
-
 function boolean(value: unknown, name: string): boolean {
   if (typeof value !== "boolean") fail(`${name} must be boolean`);
   return value;
@@ -251,4 +336,14 @@ function boolean(value: unknown, name: string): boolean {
 
 function fail(message: string): never {
   throw new Error(`landing model: ${message}`);
+}
+
+/**
+ * The anchor a product line has on the products site: `line-` plus the slug
+ * of the line name ("Trust & Security" becomes "line-trust-security"). This
+ * mirrors `lineId` in `code/sites/products/model.ts`; the landing test pins the
+ * seven expected values so a change on either side fails loudly.
+ */
+export function lineAnchor(name: string): string {
+  return `line-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}`;
 }

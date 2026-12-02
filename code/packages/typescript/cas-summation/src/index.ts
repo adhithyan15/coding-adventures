@@ -20,11 +20,11 @@ import {
 export const GAMMA_FUNC = sym("GammaFunc");
 
 // Re-exported from ``gosper.ts``.  Track H2 — see PR #5366 (H1, Python).
-export { tryGosperSum, MAX_POLY_DEGREE } from "./gosper";
-import { tryGosperSum } from "./gosper";
+export { tryGosperSum, MAX_POLY_DEGREE } from "./gosper.js";
+import { tryGosperSum } from "./gosper.js";
 // Re-exported from ``seriesClosedForms.ts``.  Track I2 — see PR #5382 (I1, Python).
-export { tryClosedFormSeries, bernoulliRational } from "./seriesClosedForms";
-import { tryClosedFormSeries } from "./seriesClosedForms";
+export { tryClosedFormSeries, bernoulliRational } from "./seriesClosedForms.js";
+import { tryClosedFormSeries } from "./seriesClosedForms.js";
 
 export interface RationalValue {
   readonly numer: bigint;

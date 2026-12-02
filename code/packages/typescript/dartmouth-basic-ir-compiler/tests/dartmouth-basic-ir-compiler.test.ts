@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { compileDartmouthBasic, emitDartmouthBasic, parseBasicLines, runDartmouthBasic, tokenizeBasicExpr } from "../src/index.js";
 
 describe("dartmouth-basic-ir-compiler", () => {
