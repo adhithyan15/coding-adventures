@@ -1,11 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@coding-adventures/test-bootstrap";
 import { ConstantWaveform, SineWaveform } from "@coding-adventures/analog-waveform";
 import {
   IdealResistor,
   analyzeDcResistor,
   analyzeVoltageDivider,
   sampleVoltageDrivenResistor,
-} from "../src/index";
+} from "../src/index.js";
 
 describe("IdealResistor", () => {
   test("obeys Ohm's law", () => {

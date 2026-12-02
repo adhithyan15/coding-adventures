@@ -5,7 +5,7 @@
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=95 --test`) via `tsconfig.test.json` (`dist-test/`).
-- Loaded shared geometry2d-v1 fixture JSON via `node:fs` in tests, added conditional `exports` in `package.json`, `BUILD_windows`, `.gitignore`, and regenerated `package-lock.json`.
+- Loaded shared geometry2d-v1 fixture JSON via `node:fs` in tests, added `tests/resolve-ts.mjs`, `BUILD_windows`, `.gitignore`, and regenerated `package-lock.json`.
 
 ### Fixed
 - Compute tight center-form bounds from analytic rotated extrema, including signed wraparound and zero sweeps.

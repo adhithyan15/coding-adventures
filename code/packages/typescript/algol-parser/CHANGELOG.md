@@ -10,7 +10,7 @@ This package uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
-- Added conditional `exports` in `package.json`, `.gitignore`, updated `BUILD` and `BUILD_windows` to build local prerequisites, and regenerated `package-lock.json`.
+- Added `tests/resolve-ts.mjs`, `.gitignore`, updated `BUILD` and `BUILD_windows` to build local prerequisites, and regenerated `package-lock.json`.
 
 ## [0.1.1] - 2026-08-17
 

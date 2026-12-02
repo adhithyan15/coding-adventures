@@ -4,14 +4,6 @@
   "description": "Document AST → HTML renderer — converts a Document AST (TE00) into an HTML string",
   "type": "module",
   "main": "src/index.ts",
-  "exports": {
-    ".": {
-      "development": "./src/index.ts",
-      "module": "./src/index.ts",
-      "types": "./src/index.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",

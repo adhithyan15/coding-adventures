@@ -8,4 +8,5 @@ npm run build --prefix ../test-bootstrap
 (cd ../state-machine && npm ci --quiet)
 (cd ../parser && npm ci --quiet)
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

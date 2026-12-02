@@ -6,16 +6,19 @@ Gem::Specification.new do |spec|
   spec.name = "coding_adventures_test_bootstrap"
   spec.version = CodingAdventures::TestBootstrap::VERSION
   spec.authors = ["Adhithya Rajasekaran"]
-  spec.summary = "Deterministic property-based testing and coverage-guided fuzz engines (VER05h, VER06i)"
-  spec.description = "SplitMix64-driven generators, integrated shrinking with a hierarchical " \
-                     "work budget, an honest runner with a closed failure vocabulary, and a " \
-                     "strict runner for the shared pbt-v1 conformance corpus; plus a coverage-guided " \
-                     "fuzz engine (real in-process Coverage branch edges, budgeted handles, private " \
-                     "reporting) and its fuzz-v1 corpus runner. Zero dependencies."
+  spec.summary = "TF01 L0 bootstrap harness, L1 matchers, L2 PBT engine (VER05h), and coverage-guided fuzz engine (VER06i)"
+  spec.description = "Zero-dependency TF01 Level 0 bootstrap harness (TFV v1 AST/parser/encoder, " \
+                     "canonical IEEE-754 bit equality, SplitMix64/FNV-1a deterministic ordering, " \
+                     "closed 15-ID failure vocabulary, TAP v14 Suite/Ctx runner, Level 1 " \
+                     "expectation matchers, and test-bootstrap-v1 self-corpus runner), plus the " \
+                     "Level 2 property-based testing engine (VER05h) and coverage-guided fuzz " \
+                     "engine (VER06i). Zero runtime dependencies."
   spec.homepage = "https://github.com/adhithyan15/coding-adventures"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.2.0"
-  spec.files = Dir["lib/**/*.rb", "README.md", "CHANGELOG.d/*.md"]
+  spec.files = Dir["lib/**/*.rb", "exe/*", "README.md", "CHANGELOG.d/*.md"]
+  spec.bindir = "exe"
+  spec.executables = ["self_corpus_runner"]
   spec.require_paths = ["lib"]
   spec.metadata = {
     "source_code_uri" => "https://github.com/adhithyan15/coding-adventures",

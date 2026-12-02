@@ -1931,6 +1931,46 @@ The numbering continues from 14.1.
     claim which calls no operation (the contract's lemmas) is W0701 (VOS-D005), is unchanged:
     those lemmas stay unevidenced.
 
+56. **Retire healthy observer workers before normal process exit (VOS-D184).**
+    The bounded per-call supervisor and the intentionally abandoned worker path
+    in item 53 remain unchanged. On Windows, an opt-in WX-H generated runner
+    retires its healthy observer worker before it emits the terminal TAP result
+    or writes an evidence manifest. Its single monotonic cleanup deadline is
+    five seconds and starts before extracting the worker from thread-local
+    storage; extraction, releasing borrows/locks, requesting stop, waiting for
+    actual OS-thread termination, joining, and disposing of the sender all
+    consume that same budget. The worker checks a private stop latch while
+    idle, using a receive wait no longer than 50 ms. The supervisor retains the
+    OS join handle and on Windows waits for the owned thread handle to signal
+    before joining or dropping the sender; a stop acknowledgement,
+    `JoinHandle::is_finished`, or receipt of a message is not proof that thread
+    teardown and TLS destructors completed. This cleanup sub-cap does not add
+    time to the observer-call, negctl, BUILD, or other outer deadline and does
+    not change allocations, measured peaks, fault behavior, or acceptance
+    budgets.
+
+    If healthy retirement cannot be verified within the sub-cap, the runner
+    must withhold the terminal TAP result and evidence manifest. The failure
+    path must retain the uncertain worker state without unwinding, dropping its
+    sender/receiver/join handle, or restoring it to TLS. On Windows it uses an
+    immediate no-unwind process-termination primitive with status 70, with a
+    non-returning no-unwind fallback if that primitive fails; it does not use
+    `std::process::exit` or perform potentially blocking diagnostics after the
+    deadline. Thus a negative control cannot receive credit from a complete
+    `not ok` stream when cleanup failed, even if the diagnostic cannot be
+    written. This initial termination guarantee is Windows-only; other
+    platforms retain the existing behavior and receive no D184 quiescence
+    claim. Stalled calls, allocation-cap trips, and other intentionally
+    abandoned workers are never joined or treated as healthy retirement.
+
+    The opt-in runner uses TF01 §5.2.1's preterminal finalizer. Default
+    test-bootstrap behavior is unchanged. Generated adopter harnesses that
+    enable D184 must be regenerated together after the Warrant source freeze;
+    a producer-only change does not establish that existing generated
+    harnesses have the shutdown fix. The finalizer also runs before returning
+    a TAP result-write error after callback execution has begun, so an output
+    failure cannot bypass healthy worker retirement; `finish` remains withheld.
+
 ### 14.3 WX-E (fixed-length byte arrays across the host boundary)
 
 **What was missing, exactly.**  The *language* already has a length-indexed bytes
