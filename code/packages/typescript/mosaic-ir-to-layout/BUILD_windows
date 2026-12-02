@@ -1,19 +1,21 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../layout-ir && npm ci --quiet
-cd ../layout-text-measure-estimated && npm ci --quiet
-cd ../pixel-container && npm ci --quiet
-cd ../paint-instructions && npm ci --quiet
-cd ../layout-flexbox && npm ci --quiet
-cd ../layout-to-paint && npm ci --quiet
-cd ../directed-graph && npm ci --quiet
-cd ../cli-builder && npm ci --quiet
-cd ../grammar-tools && npm ci --quiet
-cd ../lexer && npm ci --quiet
-cd ../state-machine && npm ci --quiet
-cd ../parser && npm ci --quiet
-cd ../mosaic-lexer && npm ci --quiet
-cd ../mosaic-parser && npm ci --quiet
-cd ../mosaic-analyzer && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../layout-ir --silent
+npm run build --prefix ../layout-ir
+npm ci --prefix ../layout-text-measure-estimated --silent
+npm ci --prefix ../pixel-container --silent
+npm ci --prefix ../paint-instructions --silent
+npm ci --prefix ../layout-flexbox --silent
+npm ci --prefix ../layout-to-paint --silent
+npm ci --prefix ../directed-graph --silent
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm ci --prefix ../lexer --silent
+npm ci --prefix ../state-machine --silent
+npm ci --prefix ../parser --silent
+npm ci --prefix ../mosaic-lexer --silent
+npm ci --prefix ../mosaic-parser --silent
+npm ci --prefix ../mosaic-analyzer --silent
+npm ci --silent
+npm test
