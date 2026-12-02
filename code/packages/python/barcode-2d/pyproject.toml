@@ -16,8 +16,8 @@ dependencies = ["coding-adventures-paint-instructions"]
 dev = ["coding-adventures-test-bootstrap", "ruff>=0.4", "mypy>=1.10"]
 
 [tool.uv.sources]
-coding-adventures-paint-instructions = { path = "../paint-instructions", editable = true }
-coding-adventures-test-bootstrap = { path = "../test-bootstrap", editable = true }
+coding-adventures-paint-instructions = { path = "../paint-instructions" }
+coding-adventures-test-bootstrap = { path = "../test-bootstrap" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/barcode_2d"]
