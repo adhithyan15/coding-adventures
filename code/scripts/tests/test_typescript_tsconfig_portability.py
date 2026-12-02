@@ -487,7 +487,9 @@ console.log(prose, nested);
         # and indian-percussion (PAR-W15-D standalone packages).
         # +1: loss-functions added a standalone TypeScript `build` script when
         # migrating off Jest onto @coding-adventures/test-bootstrap.
-        self.assertEqual(summary.total_projects, 539)
+        # +1: aes-modes added a standalone TypeScript `build` script when
+        # migrating off Vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.total_projects, 540)
         self.assertEqual(summary.shared_projects, 307)
         self.assertEqual(summary.inherited_root_dir, 138)
         self.assertEqual(summary.inherited_out_dir, 141)
@@ -533,8 +535,8 @@ console.log(prose, nested);
         # +7: PAR-W15-D packages (SYN01-SYN03, IND01-IND04) are isolated
         # standalone emitters.
         # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
-        self.assertEqual(summary.standalone_emit_projects, 198)
-        self.assertEqual(summary.isolated_standalone_projects, 198)
+        self.assertEqual(summary.standalone_emit_projects, 199)
+        self.assertEqual(summary.isolated_standalone_projects, 199)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
