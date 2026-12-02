@@ -4,6 +4,14 @@
   "description": "Vulkan-inspired compute runtime — Layer 5 of the accelerator computing stack. Manages device discovery, memory allocation, command recording/submission, synchronization, and pipeline management.",
   "type": "module",
   "main": "src/index.ts",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "module": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",

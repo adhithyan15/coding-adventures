@@ -4,6 +4,14 @@
   "description": "Fundamental logic gate implementations (AND, OR, NOT, XOR, NAND, NOR) — Layer 1 of the computing stack",
   "type": "module",
   "main": "src/index.ts",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "module": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
