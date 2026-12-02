@@ -7,7 +7,7 @@ of what GPU programs look like at the core level.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from fp_arithmetic import BF16, FP16
 
 from gpu_core.core import GPUCore
@@ -289,5 +289,5 @@ class TestEdgeCases:
             beq(0, 1, 0),  # infinite: jump to self
             halt(),
         ])
-        with pytest.raises(RuntimeError, match="Execution limit"):
+        with raises(RuntimeError, match="Execution limit"):
             core.run(max_steps=50)

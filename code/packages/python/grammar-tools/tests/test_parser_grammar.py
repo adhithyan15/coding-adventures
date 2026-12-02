@@ -8,7 +8,7 @@ semantic issues like undefined references and unreachable rules.
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture, raises
 
 from grammar_tools.parser_grammar import (
     Alternation,
@@ -223,22 +223,22 @@ class TestParseErrors:
 
     def test_missing_semicolon(self) -> None:
         """A rule without a trailing ; raises an error."""
-        with pytest.raises(ParserGrammarError, match="Expected SEMI"):
+        with raises(ParserGrammarError, match="Expected SEMI"):
             parse_parser_grammar("program = NUMBER")
 
     def test_unexpected_character(self) -> None:
         """An unexpected character raises an error."""
-        with pytest.raises(ParserGrammarError, match="Unexpected character"):
+        with raises(ParserGrammarError, match="Unexpected character"):
             parse_parser_grammar("program = NUMBER @ ;")
 
     def test_unterminated_string(self) -> None:
         """A string literal without closing quote raises an error."""
-        with pytest.raises(ParserGrammarError, match="Unterminated"):
+        with raises(ParserGrammarError, match="Unterminated"):
             parse_parser_grammar('program = "hello ;')
 
     def test_unmatched_brace(self) -> None:
         """An unmatched { raises an error."""
-        with pytest.raises(ParserGrammarError):
+        with raises(ParserGrammarError):
             parse_parser_grammar("program = { statement ;")
 
     def test_error_includes_line_number(self) -> None:
@@ -246,7 +246,7 @@ class TestParseErrors:
         source = """program = { statement } ;
 bad_rule = ;
 """
-        with pytest.raises(ParserGrammarError) as exc_info:
+        with raises(ParserGrammarError) as exc_info:
             parse_parser_grammar(source)
         assert exc_info.value.line_number == 2
 
@@ -259,7 +259,7 @@ bad_rule = ;
 class TestQueryMethods:
     """Test rule_names(), token_references(), and rule_references()."""
 
-    @pytest.fixture()
+    @fixture()
     def sample_grammar(self) -> ParserGrammar:
         source = """
 expression = term { ( PLUS | MINUS ) term } ;

@@ -1,8 +1,6 @@
 """Tests for the HIR expression evaluator."""
 
-import pytest
-
-from hardware_vm.eval import evaluate, referenced_signals
+from _harness import parametrize, raises
 from hdl_ir import (
     Attribute,
     BinaryOp,
@@ -20,6 +18,8 @@ from hdl_ir import (
     UnaryOp,
     VarRef,
 )
+
+from hardware_vm.eval import evaluate, referenced_signals
 
 
 def lookup(name: str) -> int:
@@ -68,7 +68,7 @@ def test_var_ref():
 # ---- Binary ops ----
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "op,a,b,expected",
     [
         ("+", 5, 3, 8),
@@ -110,7 +110,7 @@ def test_binary_unknown_op():
     expr = BinaryOp("+", Lit(1, TyLogic()), Lit(2, TyLogic()))
     # Manually break the op
     object.__setattr__(expr, "op", "@@@")
-    with pytest.raises(ValueError, match="unknown binary"):
+    with raises(ValueError, match="unknown binary"):
         evaluate(expr, lookup)
 
 

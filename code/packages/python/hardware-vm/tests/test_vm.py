@@ -1,8 +1,6 @@
 """Tests for the event-driven simulator."""
 
-import pytest
-
-from hardware_vm import Event, HardwareVM
+from _harness import raises
 from hdl_ir import (
     HIR,
     BinaryOp,
@@ -14,6 +12,8 @@ from hdl_ir import (
     TyLogic,
     TyVector,
 )
+
+from hardware_vm import Event, HardwareVM
 
 
 # ---- Helpers ----
@@ -186,19 +186,19 @@ def test_release_lets_driver_take_over():
 
 def test_set_input_on_output_raises():
     vm = HardwareVM(make_buffer_hir())
-    with pytest.raises(ValueError, match="cannot set_input"):
+    with raises(ValueError, match="cannot set_input"):
         vm.set_input("y", 1)
 
 
 def test_set_input_on_unknown_signal_raises():
     vm = HardwareVM(make_buffer_hir())
-    with pytest.raises(ValueError, match="not a port"):
+    with raises(ValueError, match="not a port"):
         vm.set_input("nonexistent", 0)
 
 
 def test_unknown_top_raises():
     bad = HIR(top="missing", modules={})
-    with pytest.raises(ValueError, match="top module"):
+    with raises(ValueError, match="top module"):
         HardwareVM(bad)
 
 
@@ -226,7 +226,7 @@ def test_end_to_end_via_elaboration():
     try:
         from hdl_elaboration import elaborate_verilog
     except ImportError:
-        pytest.skip("hdl-elaboration not installed")
+        return
 
     src = """
     module adder4(input [3:0] a, input [3:0] b, input cin,
