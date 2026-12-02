@@ -2,7 +2,7 @@
  * Tests for the WASM stack-based virtual machine simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { Simulator } from "@coding-adventures/simulator-protocol";
 import {
   WasmDecoder,
@@ -390,7 +390,7 @@ describe("TestSimulatorProtocol", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/max_steps/);
+    expect(result.error ?? "").toContain("max_steps");
     expect(result.steps).toBe(2);
   });
 });
