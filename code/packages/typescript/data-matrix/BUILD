@@ -6,4 +6,5 @@ cd ../paint-vm && npm ci --quiet
 cd ../paint-vm-svg && npm ci --quiet
 cd ../barcode-2d && npm ci --quiet
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

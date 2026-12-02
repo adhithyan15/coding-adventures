@@ -1,4 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+
+function expectThrows(fn: () => unknown, ctor: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ctor).toBe(true);
+}
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(typeof actual === "object" && actual !== null).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    expect(record[key]).toEqual(value);
+  }
+}
 import {
   VERSION,
   InvalidEan13CheckDigitError,
@@ -29,11 +47,11 @@ describe("normalizeEan13()", () => {
   });
 
   it("rejects non-digit input", () => {
-    expect(() => normalizeEan13("40063813339A")).toThrow(InvalidEan13InputError);
+    expectThrows(() => normalizeEan13("40063813339A"), InvalidEan13InputError);
   });
 
   it("rejects a bad supplied check digit", () => {
-    expect(() => normalizeEan13("4006381333932")).toThrow(InvalidEan13CheckDigitError);
+    expectThrows(() => normalizeEan13("4006381333932"), InvalidEan13CheckDigitError);
   });
 });
 
@@ -46,9 +64,9 @@ describe("leftParityPattern()", () => {
 describe("encodeEan13()", () => {
   it("encodes the left side with L/G parity and the right side with R", () => {
     const encoded = encodeEan13("400638133393");
-    expect(encoded[0]).toMatchObject({ digit: "0", encoding: "L" });
-    expect(encoded[1]).toMatchObject({ digit: "0", encoding: "G" });
-    expect(encoded[11]).toMatchObject({ digit: "1", encoding: "R", role: "check" });
+    expectMatchObject(encoded[0], { digit: "0", encoding: "L" });
+    expectMatchObject(encoded[1], { digit: "0", encoding: "G" });
+    expectMatchObject(encoded[11], { digit: "1", encoding: "R", role: "check" });
   });
 });
 
