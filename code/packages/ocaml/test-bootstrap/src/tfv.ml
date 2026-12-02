@@ -83,9 +83,7 @@ let valid_field_name t =
 let canonical_f64 bits =
   let exp_mask = 0x7ff0_0000_0000_0000L in
   let mant_mask = 0x000f_ffff_ffff_ffffL in
-  if
-    Int64.logand bits exp_mask = exp_mask
-    && Int64.logand bits mant_mask <> 0L
+  if Int64.logand bits exp_mask = exp_mask && Int64.logand bits mant_mask <> 0L
   then 0x7ff8_0000_0000_0000L
   else bits
 
@@ -112,9 +110,7 @@ let rec add_canonical_key buf = function
   | List xs ->
       let parts = List.map canonical_key xs in
       Printf.bprintf buf "L%d:" (List.length parts);
-      List.iter
-        (fun p -> Printf.bprintf buf "%d:%s" (String.length p) p)
-        parts
+      List.iter (fun p -> Printf.bprintf buf "%d:%s" (String.length p) p) parts
   | Map entries ->
       let pairs =
         List.map

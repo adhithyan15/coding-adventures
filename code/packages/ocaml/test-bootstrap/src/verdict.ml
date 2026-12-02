@@ -18,9 +18,7 @@ let pbt_failure_ids = Types.failure_ids
 let fuzz_failure_ids =
   [ "fuzz-crash"; "fuzz-timeout"; "fuzz-oom"; "fuzz-leak"; "fuzz-panic" ]
 
-let registered_failure_ids =
-  l0_failure_ids @ pbt_failure_ids @ fuzz_failure_ids
-
+let registered_failure_ids = l0_failure_ids @ pbt_failure_ids @ fuzz_failure_ids
 let is_registered_failure_id id = List.mem id registered_failure_ids
 
 type t = Pass | Fail of { failure_id : string; message : string }

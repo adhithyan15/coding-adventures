@@ -50,8 +50,7 @@ let get_u64_list record name =
 let get_text_list record name =
   List.map
     (function
-      | Tfv.Text s -> s
-      | _ -> raise (Malformed "expected text item in list"))
+      | Tfv.Text s -> s | _ -> raise (Malformed "expected text item in list"))
     (get_list record name)
 
 let agree ok detail =
@@ -109,10 +108,11 @@ let check_record ctx record =
         let seed = Bigint.to_int64_wrap (get_u64_bigint record "seed") in
         let want = get_u64_list record "outputs" in
         let rng = Prng.create seed in
-        let got = List.map (fun _ -> Bigint.of_uint64 (Prng.next_u64 rng)) want in
-        agree
-          (List.equal Bigint.equal got want)
-          (fun () -> "splitmix64 outputs mismatch")
+        let got =
+          List.map (fun _ -> Bigint.of_uint64 (Prng.next_u64 rng)) want
+        in
+        agree (List.equal Bigint.equal got want) (fun () ->
+            "splitmix64 outputs mismatch")
     | "fnv1a64" ->
         let input = get_bytes record "input" in
         let want = get_u64_bigint record "hash" in
@@ -125,9 +125,8 @@ let check_record ctx record =
         let ids = get_text_list record "ids" in
         let want = get_text_list record "order" in
         let got = Prng.shuffle_order seed ids in
-        agree
-          (List.equal String.equal got want)
-          (fun () -> "shuffle order mismatch")
+        agree (List.equal String.equal got want) (fun () ->
+            "shuffle order mismatch")
     | "sub_seed" ->
         let seed = Bigint.to_int64_wrap (get_u64_bigint record "seed") in
         let test_id = get_text record "test_id" in

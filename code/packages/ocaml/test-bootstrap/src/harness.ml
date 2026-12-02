@@ -18,7 +18,8 @@ let max_u64 = Bigint.sub (Bigint.pow2 64) Bigint.one
 
 let parse_seed_u64 raw =
   if raw = "" || not (String.for_all (fun c -> c >= '0' && c <= '9') raw) then
-    raise (Usage_error (Printf.sprintf "--seed needs a decimal u64, got %S" raw));
+    raise
+      (Usage_error (Printf.sprintf "--seed needs a decimal u64, got %S" raw));
   let len = String.length raw in
   let i = ref 0 in
   while !i < len && raw.[!i] = '0' do
@@ -104,15 +105,13 @@ type suite = {
   mutable problems : string list;
 }
 
-let create_suite () =
-  { tests = []; seen = Hashtbl.create 32; problems = [] }
+let create_suite () = { tests = []; seen = Hashtbl.create 32; problems = [] }
 
 let add suite id body =
   if not (Tfv.valid_record_id id) then
     suite.problems <- Printf.sprintf "invalid test id %S" id :: suite.problems
   else if Hashtbl.mem suite.seen id then
-    suite.problems <-
-      Printf.sprintf "duplicate test id %S" id :: suite.problems
+    suite.problems <- Printf.sprintf "duplicate test id %S" id :: suite.problems
   else (
     Hashtbl.add suite.seen id ();
     suite.tests <- (id, body) :: suite.tests)
@@ -149,7 +148,13 @@ let run ?(options = default_options) ~write_out ~flush_out ?write_err suite =
     let rec step number passed failed outcomes = function
       | [] ->
           flush_out ();
-          { total; passed; failed; bailed = false; outcomes = List.rev outcomes }
+          {
+            total;
+            passed;
+            failed;
+            bailed = false;
+            outcomes = List.rev outcomes;
+          }
       | id :: rest -> (
           let body = Hashtbl.find by_id id in
           let ctx =
@@ -209,8 +214,7 @@ let run_main_with ~write_out ~flush_out ~write_err suite args =
   match parse_args args with
   | exception Usage_error msg ->
       write_err (Printf.sprintf "test-bootstrap: %s\n" msg);
-      write_err
-        "usage: <test binary> [--seed <u64>] [--sabotage always-pass]\n";
+      write_err "usage: <test binary> [--seed <u64>] [--sabotage always-pass]\n";
       usage_exit
   | options -> (
       try

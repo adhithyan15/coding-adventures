@@ -62,8 +62,7 @@ let test_tfv_ast_and_roundtrip () =
           D7ff0000000000001");
       let r3 = List.nth recs 2 in
       check_b "encode_record roundtrip 3" true
-        (Tfv.encode_record r3
-       = "rec.3 R4 Ka X Kb X00ff Kc S Kd S68c3a96c6c6f");
+        (Tfv.encode_record r3 = "rec.3 R4 Ka X Kb X00ff Kc S Kd S68c3a96c6c6f");
       let r4 = List.nth recs 3 in
       check_b "encode_record roundtrip 4" true
         (Tfv.encode_record r4
@@ -100,8 +99,7 @@ let test_tfv_f64_and_equality () =
     (Tfv.float_of_f64_bits (Tfv.f64_bits_of_float 1.5) = 1.5);
   check_s "hex_of_string" "00ff61" (Tfv.hex_of_string "\x00\xffa");
   check_b "int <> f64" false
-    (Tfv.values_equal
-       (Tfv.Int Bigint.one)
+    (Tfv.values_equal (Tfv.Int Bigint.one)
        (Tfv.F64 (Tfv.f64_bits_of_float 1.0)));
   check_b "bytes <> text" false
     (Tfv.values_equal (Tfv.Bytes "a") (Tfv.Text "a"));
@@ -118,7 +116,9 @@ let test_tfv_f64_and_equality () =
   check_b "constructed map dup keys unequal" false
     (Tfv.values_equal
        (Tfv.Map
-          [ (Tfv.Int Bigint.one, Tfv.Null); (Tfv.Int Bigint.one, Tfv.Bool true) ])
+          [
+            (Tfv.Int Bigint.one, Tfv.Null); (Tfv.Int Bigint.one, Tfv.Bool true);
+          ])
        (Tfv.Map
           [ (Tfv.Int Bigint.one, Tfv.Null); (Tfv.Int Bigint.one, Tfv.Null) ]))
 
@@ -146,8 +146,7 @@ let test_tfv_reject_and_encoder_errors () =
     ]
   in
   List.iter
-    (fun (name, doc) ->
-      check_b (name ^ " rejected") false (Tfv.valid doc))
+    (fun (name, doc) -> check_b (name ^ " rejected") false (Tfv.valid doc))
     rejects;
   (* NUL and noncharacters U+FFFE / U+FFFF are valid UTF-8 in S. *)
   check_b "nul and noncharacters valid" true
@@ -156,11 +155,14 @@ let test_tfv_reject_and_encoder_errors () =
     (Tfv.valid ("tfv 1\nr R1 Ka I-" ^ String.make 1000 '9' ^ "\n"));
   (* Mixed 64-deep list+map valid vs 65-deep invalid *)
   let mixed d =
-    String.concat " " (List.init d (fun i -> if i mod 2 = 0 then "L1" else "M1 N"))
+    String.concat " "
+      (List.init d (fun i -> if i mod 2 = 0 then "L1" else "M1 N"))
     ^ " N"
   in
-  check_b "64 mixed valid" true (Tfv.valid ("tfv 1\nr R1 Ka " ^ mixed 64 ^ "\n"));
-  check_b "65 mixed invalid" false (Tfv.valid ("tfv 1\nr R1 Ka " ^ mixed 65 ^ "\n"));
+  check_b "64 mixed valid" true
+    (Tfv.valid ("tfv 1\nr R1 Ka " ^ mixed 64 ^ "\n"));
+  check_b "65 mixed invalid" false
+    (Tfv.valid ("tfv 1\nr R1 Ka " ^ mixed 65 ^ "\n"));
   (* Encoder argument errors *)
   let expect_arg_err fn =
     match fn () with
@@ -200,7 +202,8 @@ let test_verdict_and_prng () =
       "fuzz-panic";
     ];
   List.iter
-    (fun id -> check_b ("bad:" ^ id) false (Verdict.is_registered_failure_id id))
+    (fun id ->
+      check_b ("bad:" ^ id) false (Verdict.is_registered_failure_id id))
     [ ""; "PANIC"; "panic "; "panic\nok 1 - x"; "unknown" ];
   check_b "deep_equal pass" true
     (Verdict.deep_equal (Tfv.Int Bigint.one) (Tfv.Int Bigint.one) = Verdict.Pass);
@@ -243,13 +246,18 @@ let test_harness_cli_and_contracts () =
   check_b "default opts" true (o0.seed = 0L && not o0.sabotage);
   let o1 =
     Harness.parse_args
-      [ "--seed"; "007"; "--nocapture"; "--seed"; "18446744073709551615";
-        "--sabotage"; "always-pass" ]
+      [
+        "--seed";
+        "007";
+        "--nocapture";
+        "--seed";
+        "18446744073709551615";
+        "--sabotage";
+        "always-pass";
+      ]
   in
   check_b "last seed and sabotage" true (o1.seed = -1L && o1.sabotage);
-  let o2 =
-    Harness.parse_args [ "--seed"; String.make 30 '0' ^ "42" ]
-  in
+  let o2 = Harness.parse_args [ "--seed"; String.make 30 '0' ^ "42" ] in
   check_b "many leading zeros" true (o2.seed = 42L);
   List.iter
     (fun bad_args ->
@@ -284,13 +292,18 @@ let test_harness_cli_and_contracts () =
   (* Registration bail-out *)
   let bad_suite = Harness.create_suite () in
   let ran = ref false in
-  Harness.add bad_suite "bad id" (fun _ -> ran := true; Verdict.Pass);
-  Harness.add bad_suite "dup" (fun _ -> ran := true; Verdict.Pass);
-  Harness.add bad_suite "dup" (fun _ -> ran := true; Verdict.Pass);
+  Harness.add bad_suite "bad id" (fun _ ->
+      ran := true;
+      Verdict.Pass);
+  Harness.add bad_suite "dup" (fun _ ->
+      ran := true;
+      Verdict.Pass);
+  Harness.add bad_suite "dup" (fun _ ->
+      ran := true;
+      Verdict.Pass);
   let b_buf = Buffer.create 128 in
   let s_bad =
-    Harness.run bad_suite
-      ~write_out:(Buffer.add_string b_buf)
+    Harness.run bad_suite ~write_out:(Buffer.add_string b_buf)
       ~flush_out:(fun () -> ())
   in
   check_b "did not run" false !ran;
@@ -321,8 +334,7 @@ let test_harness_cli_and_contracts () =
       ~options:{ seed = 42L; sabotage = false }
       ~write_out:(Buffer.add_string out)
       ~flush_out:(fun () -> ())
-      ~write_err:(Buffer.add_string err)
-      suite
+      ~write_err:(Buffer.add_string err) suite
   in
   check_b "plan flushed upfront" true !saw_plan_before_test;
   check_i "passed 1" 1 s.passed;
@@ -345,20 +357,14 @@ let test_harness_cli_and_contracts () =
   Harness.add inv_suite "01-ok" (fun _ -> Verdict.Pass);
   Harness.add inv_suite "02-bad" (fun _ ->
       Verdict.Fail
-        {
-          failure_id = "unregistered-id-xyz";
-          message = "secret-bad-message";
-        });
+        { failure_id = "unregistered-id-xyz"; message = "secret-bad-message" });
   Harness.add inv_suite "03-never" (fun _ ->
       ran_after_invalid := true;
       Verdict.Pass);
   let inv_buf = Buffer.create 256 in
   let inv_s =
-    Harness.run
-      ~options:{ seed = mid_seed; sabotage = false }
-      inv_suite
-      ~write_out:(Buffer.add_string inv_buf)
-      ~flush_out:(fun () -> ())
+    Harness.run ~options:{ seed = mid_seed; sabotage = false } inv_suite
+      ~write_out:(Buffer.add_string inv_buf) ~flush_out:(fun () -> ())
   in
   let inv_tap = Buffer.contents inv_buf in
   check_b "bailed on invalid failure id" true inv_s.bailed;
@@ -416,7 +422,9 @@ let test_harness_cli_and_contracts () =
       Harness.add s_prop "boom" (fun _ -> raise exn);
       try
         ignore
-          (Harness.run s_prop ~write_out:(fun _ -> ()) ~flush_out:(fun () -> ()));
+          (Harness.run s_prop
+             ~write_out:(fun _ -> ())
+             ~flush_out:(fun () -> ()));
         Alcotest.fail "expected propagation"
       with e -> check_b "same exn" true (e == exn || e = exn))
     [ Sys.Break; Out_of_memory ]
@@ -490,7 +498,8 @@ let test_expect_matchers () =
   expect_fail (fun () ->
       expect (fun () -> raise Not_found)
       |> to_throw_matching (function Invalid_argument _ -> true | _ -> false));
-  expect_fail (fun () -> expect (fun () -> ()) |> to_throw_matching (fun _ -> true))
+  expect_fail (fun () ->
+      expect (fun () -> ()) |> to_throw_matching (fun _ -> true))
 
 let test_self_corpus_replay_and_sabotage () =
   let path = find_cases_tfv () in
@@ -502,8 +511,7 @@ let test_self_corpus_replay_and_sabotage () =
       let suite = Self_corpus.build_suite records in
       let out = Buffer.create 4096 in
       let summary =
-        Harness.run suite
-          ~write_out:(Buffer.add_string out)
+        Harness.run suite ~write_out:(Buffer.add_string out)
           ~flush_out:(fun () -> ())
       in
       check_i "85/85 passed" 85 summary.passed;
@@ -526,11 +534,10 @@ let test_self_corpus_replay_and_sabotage () =
         List.filter_map
           (fun (r : Tfv.record) ->
             match
-              ( List.assoc_opt "op" r.fields,
-                List.assoc_opt "verdict" r.fields )
+              (List.assoc_opt "op" r.fields, List.assoc_opt "verdict" r.fields)
             with
-            | Some (Tfv.Text ("deep_equal" | "error_is")), Some (Tfv.Text "fail")
-              ->
+            | ( Some (Tfv.Text ("deep_equal" | "error_is")),
+                Some (Tfv.Text "fail") ) ->
                 Some r.id
             | _ -> None)
           records
@@ -667,11 +674,15 @@ let suites =
     ( "verdict and prng (TF01r)",
       [ tc "15-ID vocabulary, verdicts, and shuffle" test_verdict_and_prng ] );
     ( "harness contracts (TF01r)",
-      [ tc "CLI, TAP v14, panic containment, boundary bail-out"
-          test_harness_cli_and_contracts ] );
+      [
+        tc "CLI, TAP v14, panic containment, boundary bail-out"
+          test_harness_cli_and_contracts;
+      ] );
     ( "expect matchers (TF01r)",
       [ tc "Level 1 matchers and not_" test_expect_matchers ] );
     ( "self corpus (TF01r)",
-      [ tc "85-case replay, sabotage, and malformed records"
-          test_self_corpus_replay_and_sabotage ] );
+      [
+        tc "85-case replay, sabotage, and malformed records"
+          test_self_corpus_replay_and_sabotage;
+      ] );
   ]

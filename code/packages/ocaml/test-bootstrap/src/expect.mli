@@ -1,5 +1,5 @@
-(** Level 1 Jest/Vitest-style assertion matchers built on TF01 deep equality
-    and explicit negation ({!not_}). *)
+(** Level 1 Jest/Vitest-style assertion matchers built on TF01 deep equality and
+    explicit negation ({!not_}). *)
 
 exception Assertion_error of { message : string; operator : string }
 
@@ -9,11 +9,7 @@ val expect : 'a -> 'a expectation
 val not_ : 'a expectation -> 'a expectation
 
 val to_be :
-  ?eq:('a -> 'a -> bool) ->
-  ?show:('a -> string) ->
-  'a ->
-  'a expectation ->
-  unit
+  ?eq:('a -> 'a -> bool) -> ?show:('a -> string) -> 'a -> 'a expectation -> unit
 
 val to_be_phys : ?show:('a -> string) -> 'a -> 'a expectation -> unit
 val to_be_f64 : float -> float expectation -> unit

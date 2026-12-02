@@ -2561,105 +2561,105 @@ let test_finally_raised () =
 let () =
   Alcotest.run "test-bootstrap (VER05q + TF01r)"
     ([
-      ( "bigint",
-        [
-          tc "arithmetic vectors" test_bigint_vectors;
-          tc "misc" test_bigint_misc;
-          tc "parse errors" test_bigint_parse_errors;
-          tc "division identities" test_bigint_identities;
-        ] );
-      ( "prng",
-        [
-          tc "basics and hashes" test_prng_basics;
-          tc "bounded vectors (independent reference)" test_bounded_vectors;
-          tc "bounded_big vectors" test_bounded_big_vectors;
-          tc "pinned values (rejection, 2^63+1, bounded(1))" test_pins;
-          tc "argument errors" test_bounded_errors;
-          tc "bounded_big thirds" test_bounded_big_thirds;
-        ] );
-      ( "shrink",
-        [
-          tc "integer pins" test_shrink_int_pins;
-          tc "negative bisection floors" test_shrink_floor;
-          tc "monotone thresholds" test_shrink_monotone_thresholds;
-          tc "list pins and evaluation order" test_shrink_list_pins;
-          tc "list 1-minimal" test_shrink_list_one_minimal;
-          tc "bytes" test_shrink_bytes_pins;
-          tc "replay" test_simulate_replay;
-          tc "argument errors" test_shrink_errors;
-        ] );
-      ( "gen",
-        [
-          tc "primitives" test_gen_basics;
-          tc "combinators" test_gen_combinators;
-          tc "invalid generators fail closed" test_gen_invalid;
-          tc "integrated shrinkers" test_gen_shrinkers;
-          tc "corpus entry caps" test_corpus_gen_caps;
-        ] );
-      ( "runner",
-        [
-          tc "verdicts" test_runner_verdicts;
-          tc "CI redaction" test_runner_redaction;
-          tc "witness re-verification" test_runner_reverification;
-          tc "determinism" test_runner_determinism;
-          tc "types" test_types;
-        ] );
-      ( "hazards",
-        [
-          tc "exceptions classified by constructor" test_exceptions;
-          tc "Sys.Break and Out_of_memory propagate"
-            test_break_and_oom_propagate;
-          tc "effects" test_effects;
-          tc "user values" test_user_values;
-          tc "canonical rendering" test_canon_render;
-          tc "same_val" test_same_val;
-        ] );
-      ( "budget",
-        [
-          tc "all-or-nothing charges" test_budget_charges;
-          tc "huge costs" test_budget_huge_cost;
-          tc "scope release" test_budget_scope_release;
-          tc "depth cap joins" test_budget_depth_cap;
-          tc "ambient carrier" test_budget_ambient;
-          tc "nested checks" test_nested_checks;
-          tc "check nesting cap" test_check_nesting_cap;
-          tc "filter retries" test_filter_budget;
-          tc "recursing shrinker" test_recursing_shrinker;
-          tc "refused re-verification keeps the witness"
-            test_refused_reverification;
-          tc "concurrent charging" test_concurrent_charging;
-          tc "domains" test_domain_inheritance;
-        ] );
-      ( "security fixes",
-        [
-          tc "interleaved scopes do not poison the domain"
-            test_interleaved_scopes;
-          tc "frequency weight overflow" test_frequency_overflow;
-          tc "Finally_raised unwrapping and wide tfv" test_finally_raised;
-        ] );
-      ( "edges",
-        [
-          tc "val_work" test_val_work;
-          tc "top-level starvation" test_top_level_starvation;
-          tc "spent scopes" test_spent_scopes;
-          tc "generator canon and edges" test_gen_canon_and_edges;
-          tc "synthetic corpus cases" test_corpus_synthetic;
-          tc "runner misc" test_runner_misc;
-        ] );
-      ( "json and tfv",
-        [
-          tc "json accepts" test_json_accepts;
-          tc "json rejects" test_json_rejects;
-          tc "tfv" test_tfv;
-          tc "value decoding" test_values_decode;
-        ] );
-      ( "corpus",
-        [
-          tc "replay (pbt-v1 25/25)" test_corpus_replay;
-          tc "negative controls" test_corpus_negative_controls;
-          tc "parse" test_corpus_parse;
-          tc "sabotage" test_corpus_sabotage;
-          tc "threshold 0 blind spot" test_threshold_blind_spot;
-        ] );
-    ]
+       ( "bigint",
+         [
+           tc "arithmetic vectors" test_bigint_vectors;
+           tc "misc" test_bigint_misc;
+           tc "parse errors" test_bigint_parse_errors;
+           tc "division identities" test_bigint_identities;
+         ] );
+       ( "prng",
+         [
+           tc "basics and hashes" test_prng_basics;
+           tc "bounded vectors (independent reference)" test_bounded_vectors;
+           tc "bounded_big vectors" test_bounded_big_vectors;
+           tc "pinned values (rejection, 2^63+1, bounded(1))" test_pins;
+           tc "argument errors" test_bounded_errors;
+           tc "bounded_big thirds" test_bounded_big_thirds;
+         ] );
+       ( "shrink",
+         [
+           tc "integer pins" test_shrink_int_pins;
+           tc "negative bisection floors" test_shrink_floor;
+           tc "monotone thresholds" test_shrink_monotone_thresholds;
+           tc "list pins and evaluation order" test_shrink_list_pins;
+           tc "list 1-minimal" test_shrink_list_one_minimal;
+           tc "bytes" test_shrink_bytes_pins;
+           tc "replay" test_simulate_replay;
+           tc "argument errors" test_shrink_errors;
+         ] );
+       ( "gen",
+         [
+           tc "primitives" test_gen_basics;
+           tc "combinators" test_gen_combinators;
+           tc "invalid generators fail closed" test_gen_invalid;
+           tc "integrated shrinkers" test_gen_shrinkers;
+           tc "corpus entry caps" test_corpus_gen_caps;
+         ] );
+       ( "runner",
+         [
+           tc "verdicts" test_runner_verdicts;
+           tc "CI redaction" test_runner_redaction;
+           tc "witness re-verification" test_runner_reverification;
+           tc "determinism" test_runner_determinism;
+           tc "types" test_types;
+         ] );
+       ( "hazards",
+         [
+           tc "exceptions classified by constructor" test_exceptions;
+           tc "Sys.Break and Out_of_memory propagate"
+             test_break_and_oom_propagate;
+           tc "effects" test_effects;
+           tc "user values" test_user_values;
+           tc "canonical rendering" test_canon_render;
+           tc "same_val" test_same_val;
+         ] );
+       ( "budget",
+         [
+           tc "all-or-nothing charges" test_budget_charges;
+           tc "huge costs" test_budget_huge_cost;
+           tc "scope release" test_budget_scope_release;
+           tc "depth cap joins" test_budget_depth_cap;
+           tc "ambient carrier" test_budget_ambient;
+           tc "nested checks" test_nested_checks;
+           tc "check nesting cap" test_check_nesting_cap;
+           tc "filter retries" test_filter_budget;
+           tc "recursing shrinker" test_recursing_shrinker;
+           tc "refused re-verification keeps the witness"
+             test_refused_reverification;
+           tc "concurrent charging" test_concurrent_charging;
+           tc "domains" test_domain_inheritance;
+         ] );
+       ( "security fixes",
+         [
+           tc "interleaved scopes do not poison the domain"
+             test_interleaved_scopes;
+           tc "frequency weight overflow" test_frequency_overflow;
+           tc "Finally_raised unwrapping and wide tfv" test_finally_raised;
+         ] );
+       ( "edges",
+         [
+           tc "val_work" test_val_work;
+           tc "top-level starvation" test_top_level_starvation;
+           tc "spent scopes" test_spent_scopes;
+           tc "generator canon and edges" test_gen_canon_and_edges;
+           tc "synthetic corpus cases" test_corpus_synthetic;
+           tc "runner misc" test_runner_misc;
+         ] );
+       ( "json and tfv",
+         [
+           tc "json accepts" test_json_accepts;
+           tc "json rejects" test_json_rejects;
+           tc "tfv" test_tfv;
+           tc "value decoding" test_values_decode;
+         ] );
+       ( "corpus",
+         [
+           tc "replay (pbt-v1 25/25)" test_corpus_replay;
+           tc "negative controls" test_corpus_negative_controls;
+           tc "parse" test_corpus_parse;
+           tc "sabotage" test_corpus_sabotage;
+           tc "threshold 0 blind spot" test_threshold_blind_spot;
+         ] );
+     ]
     @ Test_tf01.suites)

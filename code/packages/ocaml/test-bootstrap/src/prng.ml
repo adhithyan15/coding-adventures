@@ -37,8 +37,7 @@ let bounded_strict r n =
   if
     Int64.unsigned_compare n 1L < 0
     || Int64.unsigned_compare n 0x1_0000_0000L > 0
-  then
-    raise (Error.Argument_error "bounded_strict(n) requires 1 <= n <= 2^32")
+  then raise (Error.Argument_error "bounded_strict(n) requires 1 <= n <= 2^32")
   else bounded_u64 r n
 
 let two64 = Bigint.pow2 64

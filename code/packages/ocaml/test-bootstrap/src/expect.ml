@@ -27,14 +27,12 @@ let string_contains ~haystack ~needle =
     at 0
 
 let to_be ?(eq = ( = )) ?(show = fun _ -> "<value>") expected exp =
-  assert_result exp ~operator:"to_be"
-    ~pass:(eq exp.actual expected)
+  assert_result exp ~operator:"to_be" ~pass:(eq exp.actual expected)
     ~message:
       (Printf.sprintf "expected %s to be %s" (show exp.actual) (show expected))
 
 let to_be_phys ?(show = fun _ -> "<value>") expected exp =
-  assert_result exp ~operator:"to_be_phys"
-    ~pass:(exp.actual == expected)
+  assert_result exp ~operator:"to_be_phys" ~pass:(exp.actual == expected)
     ~message:
       (Printf.sprintf "expected %s to be physically equal to %s"
          (show exp.actual) (show expected))
@@ -75,9 +73,15 @@ let check_bool ~operator ~expected_bool exp =
     ~message:(Printf.sprintf "expected %b to be %b" exp.actual expected_bool)
 
 let to_be_true exp = check_bool ~operator:"to_be_true" ~expected_bool:true exp
-let to_be_false exp = check_bool ~operator:"to_be_false" ~expected_bool:false exp
-let to_be_truthy exp = check_bool ~operator:"to_be_truthy" ~expected_bool:true exp
-let to_be_falsy exp = check_bool ~operator:"to_be_falsy" ~expected_bool:false exp
+
+let to_be_false exp =
+  check_bool ~operator:"to_be_false" ~expected_bool:false exp
+
+let to_be_truthy exp =
+  check_bool ~operator:"to_be_truthy" ~expected_bool:true exp
+
+let to_be_falsy exp =
+  check_bool ~operator:"to_be_falsy" ~expected_bool:false exp
 
 let to_be_none exp =
   assert_result exp ~operator:"to_be_none"
@@ -92,8 +96,7 @@ let to_be_some exp =
     ~message:"expected option to be Some"
 
 let to_be_ok exp =
-  assert_result exp ~operator:"to_be_ok"
-    ~pass:(Result.is_ok exp.actual)
+  assert_result exp ~operator:"to_be_ok" ~pass:(Result.is_ok exp.actual)
     ~message:"expected result to be Ok"
 
 let to_be_error exp =
@@ -102,8 +105,7 @@ let to_be_error exp =
     ~message:"expected result to be Error"
 
 let to_be_nan exp =
-  assert_result exp ~operator:"to_be_nan"
-    ~pass:(Float.is_nan exp.actual)
+  assert_result exp ~operator:"to_be_nan" ~pass:(Float.is_nan exp.actual)
     ~message:(Printf.sprintf "expected %g to be NaN" exp.actual)
 
 let to_be_close_to ?(precision = 2) expected exp =

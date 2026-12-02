@@ -51,8 +51,7 @@ let () =
   let text =
     try In_channel.with_open_bin path In_channel.input_all
     with Sys_error msg ->
-      fail_err
-        (Printf.sprintf "test-bootstrap: failed to read %s: %s" path msg)
+      fail_err (Printf.sprintf "test-bootstrap: failed to read %s: %s" path msg)
   in
   match Tfv.parse_file text with
   | Error msg ->

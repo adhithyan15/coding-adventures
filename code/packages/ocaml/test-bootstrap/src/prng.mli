@@ -22,8 +22,8 @@ val bounded_u64 : t -> int64 -> int64
     [bounded(1)] consumes one word. *)
 
 val bounded_strict : t -> int64 -> int64
-(** [bounded_strict r n]: TF01 §5.1/§8.5 bounded draw for [1 <= n <= 2^32]
-    read as unsigned. Raises [Error.Argument_error] outside that range. *)
+(** [bounded_strict r n]: TF01 §5.1/§8.5 bounded draw for [1 <= n <= 2^32] read
+    as unsigned. Raises [Error.Argument_error] outside that range. *)
 
 val bounded : t -> Bigint.t -> Bigint.t
 (** Uniform on 0 .. n-1 for [1 <= n <= 2^64]; [2^64] is one raw word. Raises
@@ -42,5 +42,5 @@ val sub_seed : int64 -> string -> int64
 
 val shuffle_order : int64 -> string list -> string list
 (** [shuffle_order run_seed ids] sorts [ids] by unsigned UTF-8 byte order
-    ([String.compare]) and applies Fisher-Yates using [SplitMix64(run_seed)]
-    and {!bounded_strict}. *)
+    ([String.compare]) and applies Fisher-Yates using [SplitMix64(run_seed)] and
+    {!bounded_strict}. *)
