@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Added conditional `"exports"` (`development`/`module`/`types` -> `./src/index.ts`, `import` -> `./dist/index.js`) so Node ESM consumers resolve built `dist/index.js` while Vitest/Vite consumers keep resolving `src/index.ts`.
+
 ## 0.1.0
 
 - Add the first TypeScript `jvm-class-file` package with conservative parsing,

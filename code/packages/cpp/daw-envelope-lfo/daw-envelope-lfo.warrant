@@ -1,0 +1,170 @@
+-- DAW01 -- Envelope, LFO, Parameter Smoother, and Acyclic Modulation Matrix.
+--
+-- Warrant specification for rust/daw-envelope-lfo (VER04c / DAW01).
+-- Compatible with both test-bootstrap parseWarrant(...) and warrant-grammar.
+-- Covers bounded resource limits (CWE-400), finite/monotonic input validation
+-- (CWE-20), division-by-zero / integer-overflow prevention (CWE-190/CWE-369),
+-- and iterative cycle rejection (CWE-674/CWE-835).
+
+warrant daw_envelope_lfo
+  error EnvelopeLfoError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | CYCLE_DETECTED | LIMIT_EXCEEDED
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 1 and rate_hz <= 384000
+  model valid_sustain(sustain_bps: Int) -> Bool = sustain_bps >= 0 and sustain_bps <= 10000
+  model valid_stages(stages: Int) -> Bool = stages >= 2 and stages <= 32
+  model valid_routes(routes: Int) -> Bool = routes >= 0 and routes <= 128
+  model valid_frames(frames: Int) -> Bool = frames >= 0 and frames <= 65536
+  model clamp_bipolar(v: Int) -> Int = if v > 10000 then 10000 else (if v < 0 - 10000 then 0 - 10000 else v)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, EnvelopeLfoError>
+  op validate_sustain_bps(sustain_bps: Int) -> Result<Int, EnvelopeLfoError>
+  op validate_stage_count(stages: Int) -> Result<Int, EnvelopeLfoError>
+  op validate_mod_route_count(routes: Int) -> Result<Int, EnvelopeLfoError>
+  op validate_block_frames(frames: Int) -> Result<Int, EnvelopeLfoError>
+  op check_mod_edge(source: Int, target: Int) -> Result<Bool, EnvelopeLfoError>
+  op clamp_bipolar_scaled(value: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_sustain_bps:
+    sustain_bps public
+  labels validate_stage_count:
+    stages public
+  labels validate_mod_route_count:
+    routes public
+  labels validate_block_frames:
+    frames public
+  labels check_mod_edge:
+    source public
+    target public
+  labels clamp_bipolar_scaled:
+    value public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with EnvelopeLfoError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_sustain_bps.sustain_bps:
+    hostile
+    rejects sustain_bps < 0 or sustain_bps > 10000 with EnvelopeLfoError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_stage_count.stages:
+    hostile
+    rejects stages > 32 with EnvelopeLfoError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_mod_route_count.routes:
+    hostile
+    rejects routes > 128 with EnvelopeLfoError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_block_frames.frames:
+    hostile
+    rejects frames > 65536 with EnvelopeLfoError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input check_mod_edge.source:
+    hostile
+    ensures no_panic, terminates
+  input check_mod_edge.target:
+    hostile
+    ensures no_panic, terminates
+
+  input clamp_bipolar_scaled.value:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_sustain_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_stage_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_mod_route_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound check_mod_edge:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_bipolar_scaled:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(EnvelopeLfoError.ZERO_DIVISION)
+  example rate_negative_rejected:
+    validate_sample_rate(0 - 1) == Err(EnvelopeLfoError.OUT_OF_RANGE)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(EnvelopeLfoError.OUT_OF_RANGE)
+  example sustain_half_ok:
+    validate_sustain_bps(5000) == Ok(5000)
+  example sustain_over_one_rejected:
+    validate_sustain_bps(10001) == Err(EnvelopeLfoError.OUT_OF_RANGE)
+  example stages_32_ok:
+    validate_stage_count(32) == Ok(32)
+  example stages_one_rejected:
+    validate_stage_count(1) == Err(EnvelopeLfoError.OUT_OF_RANGE)
+  example stages_33_rejected:
+    validate_stage_count(33) == Err(EnvelopeLfoError.LIMIT_EXCEEDED)
+  example routes_128_ok:
+    validate_mod_route_count(128) == Ok(128)
+  example routes_129_rejected:
+    validate_mod_route_count(129) == Err(EnvelopeLfoError.LIMIT_EXCEEDED)
+  example block_65536_ok:
+    validate_block_frames(65536) == Ok(65536)
+  example block_65537_rejected:
+    validate_block_frames(65537) == Err(EnvelopeLfoError.LIMIT_EXCEEDED)
+  example self_loop_rejected:
+    check_mod_edge(3, 3) == Err(EnvelopeLfoError.CYCLE_DETECTED)
+  example acyclic_edge_ok:
+    check_mod_edge(0, 1) == Ok(true)
+  example clamp_pos_overflow:
+    clamp_bipolar_scaled(25000) == 10000
+  example clamp_neg_overflow:
+    clamp_bipolar_scaled(0 - 25000) == 0 - 10000
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim clamp_always_bounded:
+    forall v: Int. clamp_bipolar_scaled(v) == clamp_bipolar(v)
+  claim self_loop_always_rejected:
+    forall n: Int. check_mod_edge(n, n) == Err(EnvelopeLfoError.CYCLE_DETECTED)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0

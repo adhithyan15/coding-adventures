@@ -192,9 +192,6 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "python",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/python/arithmetic",
-                  "code/packages/python/arm-simulator",
-                  "code/packages/python/arm1-simulator",
                   "code/packages/python/assembler",
                   "code/packages/python/blas-library",
                   "code/packages/python/bytecode-compiler",
@@ -206,6 +203,11 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/compute-runtime",
                   "code/packages/python/compute-unit",
                   "code/packages/python/cpu-simulator",
+                  "code/packages/python/daw-envelope-lfo",
+                  "code/packages/python/daw-eq-dynamics",
+                  "code/packages/python/daw-mixer",
+                  "code/packages/python/daw-time-fx",
+                  "code/packages/python/daw-timeline",
                   "code/packages/python/device-simulator",
                   "code/packages/python/dsp-complex",
                   "code/packages/python/dsp-conv",
@@ -224,6 +226,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/jvm-simulator",
                   "code/packages/python/lexer",
                   "code/packages/python/logic-gates",
+                  "code/packages/python/midi-core",
                   "code/packages/python/ml-framework-core",
                   "code/packages/python/ml-framework-keras",
                   "code/packages/python/ml-framework-tf",
@@ -1117,7 +1120,6 @@ enum RepositorySourceInputBoundaryProjection {
               "applies_to": {
                 "exact_roots": [
                   "code/packages/typescript/arithmetic",
-                  "code/packages/typescript/repl",
                   "code/packages/typescript/sir-runtime-array",
                   "code/packages/typescript/sir-runtime-core",
                   "code/packages/typescript/sir-runtime-exceptions",

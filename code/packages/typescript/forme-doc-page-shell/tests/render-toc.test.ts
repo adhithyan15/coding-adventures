@@ -2,7 +2,7 @@
  * render-toc.test.ts — TOC tree → HTML tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { renderToc } from "../src/index.js";
 import type { TocEntry } from "../src/index.js";
 
