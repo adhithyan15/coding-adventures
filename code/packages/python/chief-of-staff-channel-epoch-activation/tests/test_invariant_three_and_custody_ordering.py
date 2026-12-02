@@ -6,10 +6,19 @@ because the first attempt at the invariant-3 test in the Go port passed even
 with the entire check deleted.
 """
 
+from __future__ import annotations
+
+import sys
+from functools import partial
+from pathlib import Path
 from typing import Literal
 
-import pytest
-from coding_adventures_chief_of_staff_channel_crypto import (
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import assert_raises, wrap_test  # noqa: E402
+from coding_adventures_chief_of_staff_channel_crypto import (  # noqa: E402
     ChannelMasterKey,
     OriginatorSigningKey,
     ReceiverKeyPair,
@@ -17,7 +26,7 @@ from coding_adventures_chief_of_staff_channel_crypto import (
     RotationReceiver,
     plan_rotation,
 )
-from coding_adventures_chief_of_staff_channel_store import (
+from coding_adventures_chief_of_staff_channel_store import (  # noqa: E402
     ChannelDefinition,
     ChannelDefinitionStore,
     MemoryChannelStorage,
@@ -28,14 +37,15 @@ from coding_adventures_chief_of_staff_channel_store import (
     StorageRecord,
     key_grant_record_key,
 )
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
 
-from coding_adventures_chief_of_staff_channel_epoch_activation import (
+from coding_adventures_chief_of_staff_channel_epoch_activation import (  # noqa: E402
     EpochActivationError,
     EpochActivationStore,
     InMemoryKeyCustody,
     PublicPreparation,
 )
-from coding_adventures_chief_of_staff_channel_epoch_activation.activation import (
+from coding_adventures_chief_of_staff_channel_epoch_activation.activation import (  # noqa: E402
     _validate_public_preparation,
 )
 
@@ -170,9 +180,6 @@ class Context:
         self.receiver_b_key.destroy()
 
 
-@pytest.mark.parametrize(
-    "fault", ["vanishes", "mutated_body", "mutated_content_type"]
-)
 def test_activation_refuses_when_a_grant_is_not_retrievable(
     fault: GrantReadFault,
 ) -> None:
@@ -194,9 +201,11 @@ def test_activation_refuses_when_a_grant_is_not_retrievable(
     store = EpochActivationStore.open_for_testing(faulty, context.custody, CHANNEL_ID)
     faulty.fault = fault
 
-    with pytest.raises(EpochActivationError) as raised:
-        store.activate_prepared_epoch(context.definition, 1)
-    assert raised.value.code == "corrupt_record"
+    raised = assert_raises(
+        EpochActivationError,
+        lambda: store.activate_prepared_epoch(context.definition, 1),
+    )
+    assert raised.code == "corrupt_record"
 
     # And the epoch must not have advanced.
     faulty.fault = "healthy"
@@ -264,11 +273,13 @@ def test_mismatched_definition_cannot_wedge_the_custody_slot() -> None:
         1_725_000_000_000_000_000,
         0,
     )
-    with pytest.raises(EpochActivationError) as raised:
-        context.store.create_epoch_channel(
+    raised = assert_raises(
+        EpochActivationError,
+        lambda: context.store.create_epoch_channel(
             impostor, ChannelMasterKey.from_bytes(bytes([0x99]) * 32)
-        )
-    assert raised.value.code == "invalid_plan"
+        ),
+    )
+    assert raised.code == "invalid_plan"
 
     # The slot was never claimed, so the legitimate owner can still open it.
     assert context.custody.retained_key_count == 0
@@ -295,9 +306,11 @@ def test_create_erases_the_callers_key_on_every_rejection_path() -> None:
         0,
     )
     cmk = ChannelMasterKey.from_bytes(CURRENT_CMK)
-    with pytest.raises(EpochActivationError) as raised:
-        context.store.create_epoch_channel(foreign, cmk)
-    assert raised.value.code == "invalid_plan"
+    raised = assert_raises(
+        EpochActivationError,
+        lambda: context.store.create_epoch_channel(foreign, cmk),
+    )
+    assert raised.code == "invalid_plan"
     # A destroyed key refuses to hand its bytes back.
     assert repr(cmk) == "ChannelMasterKey(<destroyed>)"
     context.close()
@@ -321,7 +334,47 @@ def test_a_saturated_base_epoch_is_epoch_exhausted_not_invalid_plan() -> None:
     saturated = PublicPreparation(
         CHANNEL_ID, (1 << 64) - 1, 0, genuine.plan_bytes, genuine.grants
     )
-    with pytest.raises(EpochActivationError) as raised:
-        _validate_public_preparation(context.definition, saturated)
-    assert raised.value.code == "epoch_exhausted"
+    raised = assert_raises(
+        EpochActivationError,
+        lambda: _validate_public_preparation(context.definition, saturated),
+    )
+    assert raised.code == "epoch_exhausted"
     context.close()
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all invariant-3 and custody-ordering tests into ``suite``."""
+    faults: tuple[GrantReadFault, ...] = (
+        "vanishes",
+        "mutated_body",
+        "mutated_content_type",
+    )
+    for fault in faults:
+        test_id = (
+            "invariant_three/"
+            f"test_activation_refuses_when_a_grant_is_not_retrievable/{fault}"
+        )
+        fn = partial(test_activation_refuses_when_a_grant_is_not_retrievable, fault)
+        suite.add(test_id, wrap_test(fn))
+    suite.add(
+        "invariant_three/test_grant_read_back_is_reached_at_all",
+        wrap_test(test_grant_read_back_is_reached_at_all),
+    )
+    suite.add(
+        "invariant_three/test_mismatched_definition_cannot_wedge_the_custody_slot",
+        wrap_test(test_mismatched_definition_cannot_wedge_the_custody_slot),
+    )
+    suite.add(
+        "invariant_three/test_create_erases_the_callers_key_on_every_rejection_path",
+        wrap_test(test_create_erases_the_callers_key_on_every_rejection_path),
+    )
+    suite.add(
+        "invariant_three/test_a_saturated_base_epoch_is_epoch_exhausted_not_invalid_plan",
+        wrap_test(test_a_saturated_base_epoch_is_epoch_exhausted_not_invalid_plan),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

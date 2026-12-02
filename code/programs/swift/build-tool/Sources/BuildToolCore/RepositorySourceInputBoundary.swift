@@ -197,7 +197,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/bytecode-compiler",
                   "code/packages/python/ca-capability-analyzer",
                   "code/packages/python/cache",
-                  "code/packages/python/clock",
                   "code/packages/python/clr-simulator",
                   "code/packages/python/compiler-pipeline",
                   "code/packages/python/compute-runtime",

@@ -22,8 +22,18 @@ from CIR can actually be compiled by the existing backends.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+from functools import partial
+
 from codegen_core import CIRInstr
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 from compiler_ir import IrImmediate, IrLabel, IrOp, IrRegister
 
 from cir_to_compiler_ir import (
@@ -625,16 +635,18 @@ class TestMemoryAccess:
             CIRInstr("load_mem", "x", ["ptr"], "f64"),
             CIRInstr("ret_void", None, [], "void"),
         ]
-        with pytest.raises(CIRLoweringError, match="load_mem"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "load_mem"
+        )
 
     def test_store_mem_rejects_non_integer_type(self):
         instrs = [
             CIRInstr("store_mem", None, ["ptr", "v"], "any"),
             CIRInstr("ret_void", None, [], "void"),
         ]
-        with pytest.raises(CIRLoweringError, match="store_mem"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "store_mem"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -673,13 +685,15 @@ class TestCallBuiltinIO:
 
     def test_putchar_missing_value_raises(self):
         instrs = [CIRInstr("call_builtin", None, ["putchar"], "void")]
-        with pytest.raises(CIRLoweringError, match="putchar"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "putchar"
+        )
 
     def test_getchar_without_dest_raises(self):
         instrs = [CIRInstr("call_builtin", None, ["getchar"], "u8")]
-        with pytest.raises(CIRLoweringError, match="getchar"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "getchar"
+        )
 
     def test_unknown_builtin_falls_through_to_unknown_op(self):
         # "alloc_cons" is the canonical Twig cons-cell allocator — it has
@@ -688,8 +702,7 @@ class TestCallBuiltinIO:
         instrs = [
             CIRInstr("call_builtin", "h", ["alloc_cons", "a", "b"], "any"),
         ]
-        with pytest.raises(CIRLoweringError):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(CIRLoweringError)
 
 
 # ---------------------------------------------------------------------------
@@ -699,29 +712,34 @@ class TestCallBuiltinIO:
 class TestErrorCases:
     def test_call_runtime_raises(self):
         instrs = [CIRInstr("call_runtime", None, ["alloc_list"], "any")]
-        with pytest.raises(CIRLoweringError, match="call_runtime"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "call_runtime"
+        )
 
     def test_io_in_raises(self):
         instrs = [CIRInstr("io_in", "x", [], "i32")]
-        with pytest.raises(CIRLoweringError, match="io_in"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "io_in"
+        )
 
     def test_io_out_raises(self):
         instrs = [CIRInstr("io_out", None, ["x"], "void")]
-        with pytest.raises(CIRLoweringError, match="io_out"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "io_out"
+        )
 
     def test_unknown_op_raises(self):
         instrs = [CIRInstr("frobnicate_i32", "x", ["y"], "i32")]
-        with pytest.raises(CIRLoweringError, match="frobnicate_i32"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "frobnicate_i32"
+        )
 
     def test_unknown_const_suffix_raises(self):
         """const_blob is not a known type suffix."""
         instrs = [CIRInstr("const_blob", "x", [42], "blob")]
-        with pytest.raises(CIRLoweringError, match="blob"):
-            lower_cir_to_ir_program(instrs)
+        expect(lambda: lower_cir_to_ir_program(instrs)).to_raise(
+            CIRLoweringError, "blob"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -788,8 +806,9 @@ class TestValidator:
 
     def test_lower_raises_on_invalid_list(self):
         """lower_cir_to_ir_program raises CIRLoweringError if validation fails."""
-        with pytest.raises(CIRLoweringError, match="validation failed"):
-            lower_cir_to_ir_program([])
+        expect(lambda: lower_cir_to_ir_program([])).to_raise(
+            CIRLoweringError, "validation failed"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -996,3 +1015,36 @@ class TestRoundTrip:
         prog = lower_cir_to_ir_program(self._simple_program())
         errors = validate_for_jvm(prog)
         assert errors == [], f"JVM validation failed: {errors}"
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def _run_method(cls: type[object], method_name: str) -> None:
+    getattr(cls(), method_name)()
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all cir-to-compiler-ir test classes into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for attr in sorted(dir(obj)):
+                if attr.startswith("test_") and callable(getattr(obj, attr)):
+                    suite.add(
+                        f"cir/{name}.{attr}",
+                        _wrap_test(partial(_run_method, obj, attr)),
+                    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

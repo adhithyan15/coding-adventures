@@ -3,6 +3,12 @@
 All notable changes to this package will be documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite off `pytest` onto `python/test-bootstrap` (`tests/test_cir_to_compiler_ir.py`).
+
 ## [0.3.0] — 2026-04-28 (BF06)
 
 ### Added

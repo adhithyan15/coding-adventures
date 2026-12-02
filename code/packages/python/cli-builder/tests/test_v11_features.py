@@ -13,17 +13,24 @@ This module covers the four backwards-compatible features introduced in v1.1:
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
+from pathlib import Path
 from typing import Any
 
-import pytest
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
 
-from cli_builder.errors import ParseErrors, SpecError
-from cli_builder.parser import Parser
-from cli_builder.positional_resolver import coerce_value
-from cli_builder.spec_loader import SpecLoader
-from cli_builder.token_classifier import TokenClassifier
-from cli_builder.types import ParseResult
+from _harness import assert_raises, register_module_tests  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from cli_builder.errors import ParseErrors, SpecError  # noqa: E402
+from cli_builder.parser import Parser  # noqa: E402
+from cli_builder.positional_resolver import coerce_value  # noqa: E402
+from cli_builder.spec_loader import SpecLoader  # noqa: E402
+from cli_builder.token_classifier import TokenClassifier  # noqa: E402
+from cli_builder.types import ParseResult  # noqa: E402
 
 # =========================================================================
 # Helpers
@@ -308,8 +315,11 @@ class TestDefaultWhenPresent:
             ],
         }
         spec_path = make_spec_file(bad_spec)
-        with pytest.raises(SpecError, match="default_when_present"):
-            SpecLoader(spec_path).load()
+        assert_raises(
+            SpecError,
+            lambda: SpecLoader(spec_path).load(),
+            match="default_when_present",
+        )
 
     def test_spec_validation_dwp_on_non_enum_type(self):
         """default_when_present is only valid for enum flags."""
@@ -328,8 +338,11 @@ class TestDefaultWhenPresent:
             ],
         }
         spec_path = make_spec_file(bad_spec)
-        with pytest.raises(SpecError, match="only 'enum'"):
-            SpecLoader(spec_path).load()
+        assert_raises(
+            SpecError,
+            lambda: SpecLoader(spec_path).load(),
+            match="only 'enum'",
+        )
 
     def test_help_shows_optional_value_syntax(self):
         """Help text should show ``[=VALUE]`` for enum flags with dwp."""
@@ -483,18 +496,20 @@ class TestInt64RangeValidation:
         """Integer positional arguments also get range checked."""
         spec_path = make_spec_file(INT64_SPEC)
         huge = str(2**100)
-        with pytest.raises(ParseErrors) as exc_info:
-            Parser(spec_path, ["myapp", huge]).parse()
-        errors = exc_info.value.errors
+        exc_info = assert_raises(
+            ParseErrors, lambda: Parser(spec_path, ["myapp", huge]).parse()
+        )
+        errors = exc_info.errors
         assert any(e.error_type == "invalid_value" for e in errors)
 
     def test_integer_flag_range_check(self):
         """Integer flags also get range checked."""
         spec_path = make_spec_file(INT64_SPEC)
         huge = str(2**100)
-        with pytest.raises(ParseErrors) as exc_info:
-            Parser(spec_path, ["myapp", "--count", huge]).parse()
-        errors = exc_info.value.errors
+        exc_info = assert_raises(
+            ParseErrors, lambda: Parser(spec_path, ["myapp", "--count", huge]).parse()
+        )
+        errors = exc_info.errors
         assert any(e.error_type == "invalid_value" for e in errors)
 
     def test_zero_accepted(self):
@@ -514,3 +529,14 @@ class TestInt64RangeValidation:
         val, err = coerce_value("abc", "integer", [], [], "test")
         assert err is not None
         assert err.error_type == "invalid_value"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all v1.1 feature tests into ``suite``."""
+    register_module_tests(suite, "v11_features", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -11,10 +11,17 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import pytest
+import sys
 
-from cli_builder.errors import SpecError
-from cli_builder.spec_loader import SpecLoader
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import assert_raises, register_module_tests  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from cli_builder.errors import SpecError  # noqa: E402
+from cli_builder.spec_loader import SpecLoader  # noqa: E402
 
 
 # =========================================================================
@@ -148,8 +155,7 @@ def test_missing_version_field_raises() -> None:
     bad = dict(MINIMAL_SPEC)
     del bad["cli_builder_spec_version"]
     path = make_spec_file(bad)
-    with pytest.raises(SpecError, match="cli_builder_spec_version"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="cli_builder_spec_version")
 
 
 def test_wrong_version_raises() -> None:
@@ -157,8 +163,7 @@ def test_wrong_version_raises() -> None:
     bad = dict(MINIMAL_SPEC)
     bad["cli_builder_spec_version"] = "2.0"
     path = make_spec_file(bad)
-    with pytest.raises(SpecError, match="Unsupported spec version"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Unsupported spec version")
 
 
 # =========================================================================
@@ -170,16 +175,14 @@ def test_missing_name_raises() -> None:
     """Missing 'name' raises SpecError."""
     bad = {k: v for k, v in MINIMAL_SPEC.items() if k != "name"}
     path = make_spec_file(bad)
-    with pytest.raises(SpecError, match="'name'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="'name'")
 
 
 def test_missing_description_raises() -> None:
     """Missing 'description' raises SpecError."""
     bad = {k: v for k, v in MINIMAL_SPEC.items() if k != "description"}
     path = make_spec_file(bad)
-    with pytest.raises(SpecError, match="'description'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="'description'")
 
 
 # =========================================================================
@@ -207,8 +210,7 @@ def test_duplicate_flag_ids_raise() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Duplicate flag id 'verbose'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Duplicate flag id 'verbose'")
 
 
 def test_flag_without_name_form_raises() -> None:
@@ -223,8 +225,7 @@ def test_flag_without_name_form_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="must have at least one of"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="must have at least one of")
 
 
 def test_enum_without_enum_values_raises() -> None:
@@ -240,8 +241,7 @@ def test_enum_without_enum_values_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="enum_values"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="enum_values")
 
 
 def test_unknown_conflicts_with_raises() -> None:
@@ -258,8 +258,7 @@ def test_unknown_conflicts_with_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="unknown flag 'nonexistent-flag'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="unknown flag 'nonexistent-flag'")
 
 
 def test_unknown_requires_raises() -> None:
@@ -276,8 +275,7 @@ def test_unknown_requires_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="unknown flag"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="unknown flag")
 
 
 # =========================================================================
@@ -305,8 +303,7 @@ def test_circular_requires_raises() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Circular"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Circular")
 
 
 def test_three_way_cycle_raises() -> None:
@@ -336,8 +333,7 @@ def test_three_way_cycle_raises() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Circular"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Circular")
 
 
 def test_non_circular_requires_ok() -> None:
@@ -394,8 +390,7 @@ def test_multiple_variadic_raises() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="more than one variadic"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="more than one variadic")
 
 
 def test_duplicate_argument_ids_raise() -> None:
@@ -416,8 +411,7 @@ def test_duplicate_argument_ids_raise() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Duplicate argument id"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Duplicate argument id")
 
 
 # =========================================================================
@@ -427,8 +421,7 @@ def test_duplicate_argument_ids_raise() -> None:
 
 def test_nonexistent_file_raises() -> None:
     """A nonexistent spec file raises SpecError."""
-    with pytest.raises(SpecError, match="Cannot read"):
-        SpecLoader("/nonexistent/path/spec.json").load()
+    assert_raises(SpecError, lambda: SpecLoader("/nonexistent/path/spec.json").load(), match="Cannot read")
 
 
 def test_invalid_json_raises() -> None:
@@ -437,15 +430,13 @@ def test_invalid_json_raises() -> None:
         mode="w", suffix=".json", delete=False
     ) as f:
         f.write("{not valid json")
-    with pytest.raises(SpecError, match="not valid JSON"):
-        SpecLoader(f.name).load()
+    assert_raises(SpecError, lambda: SpecLoader(f.name).load(), match="not valid JSON")
 
 
 def test_non_object_json_raises() -> None:
     """A JSON file that is not an object raises SpecError."""
     path = make_spec_file([1, 2, 3])  # type: ignore[arg-type]
-    with pytest.raises(SpecError, match="JSON object"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="JSON object")
 
 
 # =========================================================================
@@ -472,8 +463,7 @@ def test_exclusive_group_unknown_flag_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="unknown flag"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="unknown flag")
 
 
 # =========================================================================
@@ -486,8 +476,7 @@ def test_invalid_parsing_mode_raises() -> None:
     spec = dict(MINIMAL_SPEC)
     spec["parsing_mode"] = "weird_mode"
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Invalid parsing_mode"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Invalid parsing_mode")
 
 
 # =========================================================================
@@ -511,8 +500,7 @@ def test_duplicate_command_names_raise() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Duplicate command"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Duplicate command")
 
 
 def test_duplicate_command_ids_raise() -> None:
@@ -531,8 +519,7 @@ def test_duplicate_command_ids_raise() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Duplicate command id"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Duplicate command id")
 
 
 def test_command_missing_id_raises() -> None:
@@ -546,8 +533,7 @@ def test_command_missing_id_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing required field 'id'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing required field 'id'")
 
 
 def test_command_missing_name_raises() -> None:
@@ -561,8 +547,7 @@ def test_command_missing_name_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'name'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'name'")
 
 
 def test_command_missing_description_raises() -> None:
@@ -576,8 +561,7 @@ def test_command_missing_description_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'description'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'description'")
 
 
 def test_command_alias_duplicates_name_raises() -> None:
@@ -597,8 +581,7 @@ def test_command_alias_duplicates_name_raises() -> None:
         },
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="Duplicate command"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="Duplicate command")
 
 
 # =========================================================================
@@ -618,8 +601,7 @@ def test_flag_missing_id_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing required field 'id'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing required field 'id'")
 
 
 def test_flag_missing_description_raises() -> None:
@@ -634,8 +616,7 @@ def test_flag_missing_description_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'description'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'description'")
 
 
 def test_flag_missing_type_raises() -> None:
@@ -650,8 +631,7 @@ def test_flag_missing_type_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'type'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'type'")
 
 
 def test_flag_invalid_type_raises() -> None:
@@ -666,8 +646,7 @@ def test_flag_invalid_type_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="invalid type"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="invalid type")
 
 
 # =========================================================================
@@ -687,8 +666,7 @@ def test_argument_missing_id_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing required field 'id'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing required field 'id'")
 
 
 def test_argument_missing_name_raises() -> None:
@@ -703,8 +681,7 @@ def test_argument_missing_name_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'display_name'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'display_name'")
 
 
 def test_argument_missing_description_raises() -> None:
@@ -719,8 +696,7 @@ def test_argument_missing_description_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'description'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'description'")
 
 
 def test_argument_missing_type_raises() -> None:
@@ -735,8 +711,7 @@ def test_argument_missing_type_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'type'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'type'")
 
 
 def test_argument_invalid_type_raises() -> None:
@@ -751,8 +726,7 @@ def test_argument_invalid_type_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="invalid type"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="invalid type")
 
 
 def test_argument_enum_without_values_raises() -> None:
@@ -768,8 +742,7 @@ def test_argument_enum_without_values_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="enum_values"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="enum_values")
 
 
 # =========================================================================
@@ -795,8 +768,7 @@ def test_exclusive_group_missing_id_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="missing 'id'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="missing 'id'")
 
 
 def test_exclusive_group_empty_flag_ids_raises() -> None:
@@ -817,8 +789,7 @@ def test_exclusive_group_empty_flag_ids_raises() -> None:
         }
     ]
     path = make_spec_file(spec)
-    with pytest.raises(SpecError, match="empty 'flag_ids'"):
-        SpecLoader(path).load()
+    assert_raises(SpecError, lambda: SpecLoader(path).load(), match="empty 'flag_ids'")
 
 
 # =========================================================================
@@ -987,3 +958,14 @@ def test_builtin_flags_defaults() -> None:
     spec = SpecLoader(path).load()
     assert spec["builtin_flags"]["help"] is True
     assert spec["builtin_flags"]["version"] is True
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all spec-loader tests into ``suite``."""
+    register_module_tests(suite, "spec_loader", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

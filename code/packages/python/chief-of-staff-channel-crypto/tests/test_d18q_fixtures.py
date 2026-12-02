@@ -2,19 +2,25 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-import pytest
-from coding_adventures_x25519 import (  # type: ignore[import-untyped]
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import assert_raises, sanitize_test_id, wrap_test  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+from coding_adventures_x25519 import (  # type: ignore[import-untyped] # noqa: E402
     generate_keypair as x25519_public_key,
 )
-from coding_adventures_x25519 import x25519  # type: ignore[import-untyped]
+from coding_adventures_x25519 import x25519  # type: ignore[import-untyped] # noqa: E402
 
-from coding_adventures_chief_of_staff_channel_crypto import (
+from coding_adventures_chief_of_staff_channel_crypto import (  # noqa: E402
     KEY_GRANT_ERROR_CODES,
     ChannelMasterKey,
     KeyGrantFields,
@@ -58,10 +64,9 @@ def _decode(value: str) -> bytes:
 
 
 def _expect_error(code: str, operation: Callable[[], object]) -> None:
-    with pytest.raises(KeyGrantProfileError) as raised:
-        operation()
-    assert raised.value.code == code
-    assert str(raised.value) == code
+    raised = assert_raises(KeyGrantProfileError, operation)
+    assert raised.code == code
+    assert str(raised) == code
 
 
 def _assert_case_roster(
@@ -248,9 +253,6 @@ def test_manifest_topology_error_vocabulary_and_erasure_are_closed() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "case", _FIXTURE["positive_cases"], ids=lambda case: case["name"]
-)
 def test_positive_cases_lock_every_intermediate_and_d18g_byte(
     case: dict[str, str],
 ) -> None:
@@ -363,9 +365,6 @@ def test_structural_field_and_seal_failures_use_declared_codes() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "case", _FIXTURE["opening_negative_cases"], ids=lambda case: case["name"]
-)
 def test_opening_failures_follow_normative_validation_order(
     case: dict[str, str],
 ) -> None:
@@ -553,8 +552,7 @@ def test_entropy_lifecycle_immutability_and_rotation_edges() -> None:
         ),
     )
     assert grant_serialize(grant) == _decode(first["d18g_b64"])
-    with pytest.raises(FrozenInstanceError):
-        grant.key_epoch = 9  # type: ignore[misc]
+    assert_raises(FrozenInstanceError, lambda: setattr(grant, "key_epoch", 9))
     mutable_originator = bytearray(first["originator_id_b64"].encode())
     copied_fields = KeyGrantFields(mutable_originator, b"receiver", _CHANNEL_ID, 0)  # type: ignore[arg-type]
     mutable_originator[:] = bytes(len(mutable_originator))
@@ -694,3 +692,55 @@ def test_public_constructor_shapes_and_high_level_encoder_are_fail_closed() -> N
         originator_signature=bytes(64),
     )
     _expect_error("invalid_field", lambda: grant_serialize(structurally_decodable))
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all D18Q fixture tests into ``suite``."""
+    suite.add(
+        "d18q/test_manifest_topology_error_vocabulary_and_erasure_are_closed",
+        wrap_test(test_manifest_topology_error_vocabulary_and_erasure_are_closed),
+    )
+    for case in _FIXTURE["positive_cases"]:
+        cid = sanitize_test_id(case["name"])
+        suite.add(
+            f"d18q/positive/{cid}",
+            wrap_test(
+                partial(test_positive_cases_lock_every_intermediate_and_d18g_byte, case)
+            ),
+        )
+    suite.add(
+        "d18q/test_structural_field_and_seal_failures_use_declared_codes",
+        wrap_test(test_structural_field_and_seal_failures_use_declared_codes),
+    )
+    for case in _FIXTURE["opening_negative_cases"]:
+        cid = sanitize_test_id(case["name"])
+        suite.add(
+            f"d18q/opening_negative/{cid}",
+            wrap_test(
+                partial(test_opening_failures_follow_normative_validation_order, case)
+            ),
+        )
+    suite.add(
+        "d18q/test_receiver_trace_is_atomic_monotonic_and_allows_skipped_epochs",
+        wrap_test(test_receiver_trace_is_atomic_monotonic_and_allows_skipped_epochs),
+    )
+    suite.add(
+        "d18q/test_rotation_reproduces_prospective_revocation_fixture",
+        wrap_test(test_rotation_reproduces_prospective_revocation_fixture),
+    )
+    suite.add(
+        "d18q/test_entropy_lifecycle_immutability_and_rotation_edges",
+        wrap_test(test_entropy_lifecycle_immutability_and_rotation_edges),
+    )
+    suite.add(
+        "d18q/test_public_constructor_shapes_and_high_level_encoder_are_fail_closed",
+        wrap_test(
+            test_public_constructor_shapes_and_high_level_encoder_are_fail_closed
+        ),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
