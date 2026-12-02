@@ -26,7 +26,9 @@ process, environment, clock, entropy, console, FFI, or native authority. Run:
 dart pub get
 dart format --output=none --set-exit-if-changed lib test
 dart analyze --fatal-infos
-dart run coverage:test_with_coverage --branch-coverage --function-coverage --fail-under=90
+dart run test/atbash_cipher_test.dart
+dart run test/generated_classical_cipher_fixture_test.dart
+dart run coverage:test_with_coverage --test=test/atbash_cipher_test.dart --branch-coverage --function-coverage --fail-under=90
 ```
 ## Language-neutral conformance
 

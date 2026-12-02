@@ -24,6 +24,7 @@ typedef enum tf_jmp_reason {
 typedef struct tf_options {
     uint64_t seed;
     bool sabotage;
+    const char *lane; /* NULL or empty defaults to TF_LANE ("c") */
 } tf_options_t;
 
 tf_options_t tf_options_default(void);
@@ -108,10 +109,12 @@ typedef struct tf_suite {
     char **problems;
     size_t problem_count;
     size_t problem_cap;
+    const char *lane; /* Optional override when options.lane is NULL */
 } tf_suite_t;
 
 void tf_suite_init(tf_suite_t *suite);
 void tf_suite_free(tf_suite_t *suite);
+void tf_suite_set_lane(tf_suite_t *suite, const char *lane);
 int tf_suite_add(tf_suite_t *suite, const char *id, tf_test_fn fn, void *user);
 
 typedef struct tf_outcome {
