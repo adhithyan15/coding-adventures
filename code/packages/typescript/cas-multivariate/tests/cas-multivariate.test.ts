@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   LIST,
@@ -44,7 +44,7 @@ import {
   sPoly,
   solveUnivariate,
   totalDegree,
-} from "../src/index";
+} from "../src/index.js";
 
 const x = sym("x");
 const y = sym("y");
@@ -59,6 +59,16 @@ function expectPoly(poly: MPoly, terms: Array<readonly [readonly number[], Fract
 
 function list(...args: IRNode[]): IRNode {
   return app(LIST, args);
+}
+
+function expectThrows(fn: () => unknown, errorType: Function): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof errorType).toBe(true);
 }
 
 describe("monomial helpers", () => {
@@ -141,7 +151,7 @@ describe("reduction and Groebner bases", () => {
     expect(reducePoly(f1, basis, "lex").isZero()).toBe(true);
     expect(reducePoly(f2, basis, "lex").isZero()).toBe(true);
     expect(buchberger([MPoly.zero(2)], "grlex")).toEqual([]);
-    expect(() => buchberger([p([[[9, 0], 1]])], "grlex")).toThrow(GrobnerError);
+    expectThrows(() => buchberger([p([[[9, 0], 1]])], "grlex"), GrobnerError);
   });
 });
 
@@ -186,10 +196,10 @@ describe("Symbolic IR conversion and handlers", () => {
   });
 
   it("rejects non-polynomial IR shapes", () => {
-    expect(() => irToMPoly(sym("z"), ["x", "y"])).toThrow(ConversionError);
-    expect(() => irToMPoly(app(POW, [x, int(-1)]), ["x"])).toThrow(ConversionError);
-    expect(() => irToMPoly(app(POW, [x, y]), ["x", "y"])).toThrow(ConversionError);
-    expect(() => irToMPoly(app(SIN, [x]), ["x"])).toThrow(ConversionError);
+    expectThrows(() => irToMPoly(sym("z"), ["x", "y"]), ConversionError);
+    expectThrows(() => irToMPoly(app(POW, [x, int(-1)]), ["x"]), ConversionError);
+    expectThrows(() => irToMPoly(app(POW, [x, y]), ["x", "y"]), ConversionError);
+    expectThrows(() => irToMPoly(app(SIN, [x]), ["x"]), ConversionError);
   });
 
   it("extracts variable and polynomial lists", () => {

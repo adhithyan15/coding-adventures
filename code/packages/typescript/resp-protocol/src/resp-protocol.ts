@@ -174,7 +174,7 @@ export function decodeAll(input: Uint8Array | string): RespDecodeAllResult {
 }
 
 export class RespDecoder {
-  private buffer = new Uint8Array(0);
+  private buffer: Uint8Array = new Uint8Array(0);
   private queue: RespValue[] = [];
   private error: RespDecodeError | null = null;
 

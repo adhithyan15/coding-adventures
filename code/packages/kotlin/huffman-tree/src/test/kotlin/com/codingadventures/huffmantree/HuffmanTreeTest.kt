@@ -1,12 +1,74 @@
 package com.codingadventures.huffmantree
 
-import org.junit.jupiter.api.DisplayName
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = HuffmanTreeTest()
+
+    add(suite, "construction/buildEmptyThrows", t::buildEmptyThrows)
+    add(suite, "construction/buildZeroFreqThrows", t::buildZeroFreqThrows)
+    add(suite, "construction/buildNegativeFreqThrows", t::buildNegativeFreqThrows)
+    add(suite, "construction/singleSymbol", t::singleSymbol)
+    add(suite, "construction/twoSymbols", t::twoSymbols)
+    add(suite, "construction/threeSymbols", t::threeSymbols)
+    add(suite, "construction/isValidAfterBuild", t::isValidAfterBuild)
+    add(suite, "construction/largeAlphabet", t::largeAlphabet)
+
+    add(suite, "codeTable/aaabbcFrequencies", t::codeTableAAABBCFrequencies)
+    add(suite, "codeTable/singleSymbol", t::codeTableSingleSymbol)
+    add(suite, "codeTable/prefixFree", t::codeTablePrefixFree)
+    add(suite, "codeTable/containsAllSymbols", t::codeTableContainsAllSymbols)
+
+    add(suite, "codeFor/matchesTable", t::codeForMatchesTable)
+    add(suite, "codeFor/missing", t::codeForMissing)
+    add(suite, "codeFor/singleSymbol", t::codeForSingleSymbol)
+
+    add(suite, "canonical/aaabbc", t::canonicalAAABBC)
+    add(suite, "canonical/lengthsMatchRegular", t::canonicalLengthsMatchRegular)
+    add(suite, "canonical/singleSymbol", t::canonicalSingleSymbol)
+    add(suite, "canonical/prefixFree", t::canonicalPrefixFree)
+
+    add(suite, "roundTrip/singleSymbol", t::roundTripSingleSymbol)
+    add(suite, "roundTrip/aaabbc", t::roundTripAAABBC)
+    add(suite, "roundTrip/allBytes", t::roundTripAllBytes)
+    add(suite, "roundTrip/decodeExhausted", t::decodeExhausted)
+
+    add(suite, "inspection/weightSum", t::weightSum)
+    add(suite, "inspection/depthSingleSymbol", t::depthSingleSymbol)
+    add(suite, "inspection/depthTwoSymbols", t::depthTwoSymbols)
+    add(suite, "inspection/depthThreeSymbols", t::depthThreeSymbols)
+    add(suite, "inspection/symbolCountBasic", t::symbolCountBasic)
+    add(suite, "inspection/leavesWithCodesSingle", t::leavesWithCodesSingle)
+    add(suite, "inspection/leavesWithCodesThreeSymbols", t::leavesWithCodesThreeSymbols)
+
+    add(suite, "determinism/equalWeightsValid", t::equalWeightsValid)
+    add(suite, "determinism/equalWeightsDeterministic", t::equalWeightsDeterministic)
+    add(suite, "determinism/equalWeightsLowerSymbolLeft", t::equalWeightsLowerSymbolLeft)
+
+    add(suite, "isValid/true", t::isValidTrue)
+    add(suite, "isValid/large", t::isValidLarge)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 /**
  * Comprehensive tests for [HuffmanTree].
@@ -39,178 +101,136 @@ class HuffmanTreeTest {
     // 1. Construction
     // =========================================================================
 
-    @Test
-    @DisplayName("build() from empty list throws")
     fun buildEmptyThrows() {
-        var threw = false
-        try { HuffmanTree.build(emptyList()) } catch (e: IllegalArgumentException) { threw = true }
-        assertTrue(threw)
+        expectThrown { HuffmanTree.build(emptyList()) }.toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    @DisplayName("build() with zero frequency throws")
     fun buildZeroFreqThrows() {
-        var threw = false
-        try { build(65, 0) } catch (e: IllegalArgumentException) { threw = true }
-        assertTrue(threw)
+        expectThrown { build(65, 0) }.toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    @DisplayName("build() with negative frequency throws")
     fun buildNegativeFreqThrows() {
-        var threw = false
-        try { build(65, -1) } catch (e: IllegalArgumentException) { threw = true }
-        assertTrue(threw)
+        expectThrown { build(65, -1) }.toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    @DisplayName("Single symbol: symbolCount=1, weight=freq")
     fun singleSymbol() {
         val tree = build(65, 5)
-        assertEquals(1, tree.symbolCount())
-        assertEquals(5, tree.weight())
+        expect(tree.symbolCount()).toBe(1)
+        expect(tree.weight()).toBe(5)
     }
 
-    @Test
-    @DisplayName("Two symbols: symbolCount=2, weight=sum of freqs")
     fun twoSymbols() {
         val tree = build(65, 3, 66, 1)
-        assertEquals(2, tree.symbolCount())
-        assertEquals(4, tree.weight())
+        expect(tree.symbolCount()).toBe(2)
+        expect(tree.weight()).toBe(4)
     }
 
-    @Test
-    @DisplayName("Three symbols AAABBC: symbolCount=3, weight=6")
     fun threeSymbols() {
         val tree = build(65, 3, 66, 2, 67, 1)
-        assertEquals(3, tree.symbolCount())
-        assertEquals(6, tree.weight())
+        expect(tree.symbolCount()).toBe(3)
+        expect(tree.weight()).toBe(6)
     }
 
-    @Test
-    @DisplayName("isValid() is true after build")
     fun isValidAfterBuild() {
-        assertTrue(build(65, 3, 66, 2, 67, 1).isValid())
+        expect(build(65, 3, 66, 2, 67, 1).isValid()).toBeTrue()
     }
 
-    @Test
-    @DisplayName("Large alphabet (256 symbols) builds and is valid")
     fun largeAlphabet() {
         val weights = (0 until 256).map { i -> intArrayOf(i, i + 1) }
         val tree = HuffmanTree.build(weights)
-        assertEquals(256, tree.symbolCount())
-        assertTrue(tree.isValid())
+        expect(tree.symbolCount()).toBe(256)
+        expect(tree.isValid()).toBeTrue()
     }
 
     // =========================================================================
     // 2. Code table
     // =========================================================================
 
-    @Test
-    @DisplayName("AAABBC: A gets shortest code (highest frequency)")
     fun codeTableAAABBCFrequencies() {
-        val tree  = build(65, 3, 66, 2, 67, 1)
+        val tree = build(65, 3, 66, 2, 67, 1)
         val table = tree.codeTable()
-        assertTrue(table.getValue(65).length < table.getValue(66).length)
-        assertTrue(table.getValue(66).length <= table.getValue(67).length)
+        expect(table.getValue(65).length < table.getValue(66).length).toBeTrue()
+        expect(table.getValue(66).length <= table.getValue(67).length).toBeTrue()
     }
 
-    @Test
-    @DisplayName("Single symbol: code is \"0\"")
     fun codeTableSingleSymbol() {
-        assertEquals("0", build(65, 1).codeTable()[65])
+        expect(build(65, 1).codeTable()[65]).toBe("0")
     }
 
-    @Test
-    @DisplayName("All codes are prefix-free (10 symbols)")
     fun codeTablePrefixFree() {
         val weights = (0 until 10).map { i -> intArrayOf(i, i + 1) }
-        val table   = HuffmanTree.build(weights).codeTable()
-        val codes   = table.values.toList()
+        val table = HuffmanTree.build(weights).codeTable()
+        val codes = table.values.toList()
         for (i in codes.indices) {
             for (j in codes.indices) {
-                if (i != j) assertFalse(codes[i].startsWith(codes[j]),
-                    "${codes[i]} starts with ${codes[j]}")
+                if (i != j) {
+                    expect(codes[i].startsWith(codes[j])).toBeFalse()
+                }
             }
         }
     }
 
-    @Test
-    @DisplayName("codeTable contains an entry for every symbol")
     fun codeTableContainsAllSymbols() {
         val table = build(65, 3, 66, 2, 67, 1).codeTable()
-        assertTrue(table.containsKey(65))
-        assertTrue(table.containsKey(66))
-        assertTrue(table.containsKey(67))
+        expect(table.containsKey(65)).toBeTrue()
+        expect(table.containsKey(66)).toBeTrue()
+        expect(table.containsKey(67)).toBeTrue()
     }
 
     // =========================================================================
     // 3. codeFor
     // =========================================================================
 
-    @Test
-    @DisplayName("codeFor matches codeTable for each symbol")
     fun codeForMatchesTable() {
-        val tree  = build(65, 3, 66, 2, 67, 1)
+        val tree = build(65, 3, 66, 2, 67, 1)
         val table = tree.codeTable()
-        assertEquals(table[65], tree.codeFor(65))
-        assertEquals(table[66], tree.codeFor(66))
-        assertEquals(table[67], tree.codeFor(67))
+        expect(tree.codeFor(65)).toBe(table[65])
+        expect(tree.codeFor(66)).toBe(table[66])
+        expect(tree.codeFor(67)).toBe(table[67])
     }
 
-    @Test
-    @DisplayName("codeFor returns null for absent symbol")
     fun codeForMissing() {
-        assertNull(build(65, 3, 66, 2).codeFor(99))
+        expect(build(65, 3, 66, 2).codeFor(99)).toBeNull()
     }
 
-    @Test
-    @DisplayName("codeFor single symbol returns \"0\"")
     fun codeForSingleSymbol() {
-        assertEquals("0", build(65, 5).codeFor(65))
+        expect(build(65, 5).codeFor(65)).toBe("0")
     }
 
     // =========================================================================
     // 4. Canonical code table
     // =========================================================================
 
-    @Test
-    @DisplayName("AAABBC canonical: A→\"0\", B→\"10\", C→\"11\"")
     fun canonicalAAABBC() {
         val canonical = build(65, 3, 66, 2, 67, 1).canonicalCodeTable()
-        assertEquals("0",  canonical[65])
-        assertEquals("10", canonical[66])
-        assertEquals("11", canonical[67])
+        expect(canonical[65]).toBe("0")
+        expect(canonical[66]).toBe("10")
+        expect(canonical[67]).toBe("11")
     }
 
-    @Test
-    @DisplayName("Canonical code lengths match regular code lengths (8 symbols)")
     fun canonicalLengthsMatchRegular() {
-        val weights   = (0 until 8).map { i -> intArrayOf(i, i + 1) }
-        val tree      = HuffmanTree.build(weights)
-        val regular   = tree.codeTable()
+        val weights = (0 until 8).map { i -> intArrayOf(i, i + 1) }
+        val tree = HuffmanTree.build(weights)
+        val regular = tree.codeTable()
         val canonical = tree.canonicalCodeTable()
         for (sym in regular.keys) {
-            assertEquals(regular.getValue(sym).length, canonical.getValue(sym).length,
-                "Length mismatch for symbol $sym")
+            expect(canonical.getValue(sym).length).toBe(regular.getValue(sym).length)
         }
     }
 
-    @Test
-    @DisplayName("Canonical single symbol returns {sym → \"0\"}")
     fun canonicalSingleSymbol() {
-        assertEquals("0", build(65, 5).canonicalCodeTable()[65])
+        expect(build(65, 5).canonicalCodeTable()[65]).toBe("0")
     }
 
-    @Test
-    @DisplayName("Canonical codes are prefix-free (10 symbols)")
     fun canonicalPrefixFree() {
-        val weights   = (0 until 10).map { i -> intArrayOf(i, i + 1) }
+        val weights = (0 until 10).map { i -> intArrayOf(i, i + 1) }
         val canonical = HuffmanTree.build(weights).canonicalCodeTable()
-        val codes     = canonical.values.toList()
+        val codes = canonical.values.toList()
         for (i in codes.indices) {
             for (j in codes.indices) {
-                if (i != j) assertFalse(codes[i].startsWith(codes[j]))
+                if (i != j) {
+                    expect(codes[i].startsWith(codes[j])).toBeFalse()
+                }
             }
         }
     }
@@ -219,145 +239,111 @@ class HuffmanTreeTest {
     // 5. Encode / decode round-trips
     // =========================================================================
 
-    @Test
-    @DisplayName("Single-symbol round-trip: [A,A,A]")
     fun roundTripSingleSymbol() {
-        val tree  = build(65, 5)
-        val code  = tree.codeTable().getValue(65)
-        val bits  = code + code + code
-        assertEquals(listOf(65, 65, 65), tree.decodeAll(bits, 3))
+        val tree = build(65, 5)
+        val code = tree.codeTable().getValue(65)
+        val bits = code + code + code
+        expect(tree.decodeAll(bits, 3)).toBe(listOf(65, 65, 65))
     }
 
-    @Test
-    @DisplayName("AAABBC round-trip: encode then decode")
     fun roundTripAAABBC() {
         val symbols = listOf(65, 65, 65, 66, 66, 67)
-        val tree    = build(65, 3, 66, 2, 67, 1)
-        val table   = tree.codeTable()
-        val bits    = symbols.joinToString("") { table.getValue(it) }
-        assertEquals(symbols, tree.decodeAll(bits, symbols.size))
+        val tree = build(65, 3, 66, 2, 67, 1)
+        val table = tree.codeTable()
+        val bits = symbols.joinToString("") { table.getValue(it) }
+        expect(tree.decodeAll(bits, symbols.size)).toBe(symbols)
     }
 
-    @Test
-    @DisplayName("All 256 byte values round-trip")
     fun roundTripAllBytes() {
-        val weights  = (0 until 256).map { i -> intArrayOf(i, i + 1) }
-        val tree     = HuffmanTree.build(weights)
-        val table    = tree.codeTable()
-        val symbols  = (0 until 256).toList()
-        val bits     = symbols.joinToString("") { table.getValue(it) }
-        assertEquals(symbols, tree.decodeAll(bits, 256))
+        val weights = (0 until 256).map { i -> intArrayOf(i, i + 1) }
+        val tree = HuffmanTree.build(weights)
+        val table = tree.codeTable()
+        val symbols = (0 until 256).toList()
+        val bits = symbols.joinToString("") { table.getValue(it) }
+        expect(tree.decodeAll(bits, 256)).toBe(symbols)
     }
 
-    @Test
-    @DisplayName("decodeAll throws when bit stream exhausted")
     fun decodeExhausted() {
-        val tree   = build(65, 3, 66, 2, 67, 1)
-        var threw  = false
-        try { tree.decodeAll("0", 5) } catch (e: IllegalArgumentException) { threw = true }
-        assertTrue(threw)
+        val tree = build(65, 3, 66, 2, 67, 1)
+        expectThrown { tree.decodeAll("0", 5) }.toThrow<IllegalArgumentException>()
     }
 
     // =========================================================================
     // 6. Inspection
     // =========================================================================
 
-    @Test
-    @DisplayName("weight() returns sum of all frequencies")
     fun weightSum() {
-        assertEquals(6, build(65, 3, 66, 2, 67, 1).weight())
+        expect(build(65, 3, 66, 2, 67, 1).weight()).toBe(6)
     }
 
-    @Test
-    @DisplayName("depth() of single-symbol tree is 0")
     fun depthSingleSymbol() {
-        assertEquals(0, build(65, 1).depth())
+        expect(build(65, 1).depth()).toBe(0)
     }
 
-    @Test
-    @DisplayName("depth() of two-symbol tree is 1")
     fun depthTwoSymbols() {
-        assertEquals(1, build(65, 3, 66, 1).depth())
+        expect(build(65, 3, 66, 1).depth()).toBe(1)
     }
 
-    @Test
-    @DisplayName("depth() of AAABBC tree is 2")
     fun depthThreeSymbols() {
-        assertEquals(2, build(65, 3, 66, 2, 67, 1).depth())
+        expect(build(65, 3, 66, 2, 67, 1).depth()).toBe(2)
     }
 
-    @Test
-    @DisplayName("symbolCount() returns number of distinct symbols")
     fun symbolCountBasic() {
         val weights = (0 until 10).map { i -> intArrayOf(i, i + 1) }
-        assertEquals(10, HuffmanTree.build(weights).symbolCount())
+        expect(HuffmanTree.build(weights).symbolCount()).toBe(10)
     }
 
-    @Test
-    @DisplayName("leavesWithCodes() single symbol returns [(65, \"0\")]")
     fun leavesWithCodesSingle() {
         val leaves = build(65, 5).leavesWithCodes()
-        assertEquals(1, leaves.size)
-        assertEquals(65,  leaves[0].first)
-        assertEquals("0", leaves[0].second)
+        expect(leaves.size).toBe(1)
+        expect(leaves[0].first).toBe(65)
+        expect(leaves[0].second).toBe("0")
     }
 
-    @Test
-    @DisplayName("leavesWithCodes() contains all symbols in AAABBC tree")
     fun leavesWithCodesThreeSymbols() {
-        val tree   = build(65, 3, 66, 2, 67, 1)
+        val tree = build(65, 3, 66, 2, 67, 1)
         val leaves = tree.leavesWithCodes()
-        assertEquals(3, leaves.size)
+        expect(leaves.size).toBe(3)
         val syms = leaves.map { it.first }.toSet()
-        assertTrue(65 in syms)
-        assertTrue(66 in syms)
-        assertTrue(67 in syms)
+        expect(65 in syms).toBeTrue()
+        expect(66 in syms).toBeTrue()
+        expect(67 in syms).toBeTrue()
     }
 
     // =========================================================================
     // 7. Tie-breaking determinism
     // =========================================================================
 
-    @Test
-    @DisplayName("Equal-weight alphabet is structurally valid")
     fun equalWeightsValid() {
         val tree = build(65, 1, 66, 1, 67, 1, 68, 1)
-        assertTrue(tree.isValid())
-        assertEquals(4, tree.symbolCount())
-        assertEquals(4, tree.weight())
+        expect(tree.isValid()).toBeTrue()
+        expect(tree.symbolCount()).toBe(4)
+        expect(tree.weight()).toBe(4)
     }
 
-    @Test
-    @DisplayName("Same input always produces same code table")
     fun equalWeightsDeterministic() {
         val weights = (0 until 8).map { i -> intArrayOf(i, 1) }
         val t1 = HuffmanTree.build(weights.map { it.clone() })
         val t2 = HuffmanTree.build(weights.map { it.clone() })
-        assertEquals(t1.codeTable(), t2.codeTable())
+        expect(t2.codeTable()).toBe(t1.codeTable())
     }
 
-    @Test
-    @DisplayName("Two equal-weight leaves: lower symbol (65) gets code '0' (left branch)")
     fun equalWeightsLowerSymbolLeft() {
         val table = build(65, 1, 66, 1).codeTable()
-        assertEquals(1, table.getValue(65).length)
-        assertEquals(1, table.getValue(66).length)
+        expect(table.getValue(65).length).toBe(1)
+        expect(table.getValue(66).length).toBe(1)
     }
 
     // =========================================================================
     // 8. isValid
     // =========================================================================
 
-    @Test
-    @DisplayName("isValid() is true for a well-formed tree")
     fun isValidTrue() {
-        assertTrue(build(65, 3, 66, 2, 67, 1).isValid())
+        expect(build(65, 3, 66, 2, 67, 1).isValid()).toBeTrue()
     }
 
-    @Test
-    @DisplayName("isValid() is true for large tree (50 symbols)")
     fun isValidLarge() {
         val weights = (0 until 50).map { i -> intArrayOf(i, i + 1) }
-        assertTrue(HuffmanTree.build(weights).isValid())
+        expect(HuffmanTree.build(weights).isValid()).toBeTrue()
     }
 }

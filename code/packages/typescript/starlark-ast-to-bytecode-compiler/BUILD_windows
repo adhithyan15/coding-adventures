@@ -1,3 +1,5 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../directed-graph && npm ci --silent
 cd ../cli-builder && npm ci --silent
 cd ../grammar-tools && npm ci --silent

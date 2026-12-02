@@ -7,6 +7,7 @@
   "types": "dist/matrix.d.ts",
   "exports": {
     ".": {
+      "compiled": "./dist/entry-node.js",
       "node": {
         "types": "./src/entry-node.ts",
         "import": "./src/entry-node.ts",

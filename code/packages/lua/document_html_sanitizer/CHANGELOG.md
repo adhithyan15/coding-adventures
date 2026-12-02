@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test suite (`spec/html_sanitizer_spec.lua`, `BUILD`, `BUILD_windows`) off `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, `Harness.run_main` with TAP v14 output).
+
 ## [0.1.0] — 2026-03-24
 
 ### Added

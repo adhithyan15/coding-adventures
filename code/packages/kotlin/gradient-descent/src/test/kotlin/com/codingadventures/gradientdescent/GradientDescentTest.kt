@@ -1,19 +1,83 @@
 package com.codingadventures.gradientdescent
 
-import org.junit.jupiter.api.Assertions.assertArrayEquals
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotSame
-import org.junit.jupiter.api.Assertions.assertSame
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.util.SplittableRandom
+import kotlin.math.abs
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = GradientDescentTest()
+
+    add(suite, "specParityVector", t::specParityVector)
+    add(suite, "dyadicWitnessIsExact", t::dyadicWitnessIsExact)
+    add(suite, "singleElementAndZeroLearningRate", t::singleElementAndZeroLearningRate)
+    add(suite, "negativeLearningRateIsGradientAscent", t::negativeLearningRateIsGradientAscent)
+    add(suite, "returnsFreshArrayAndDoesNotMutateInputs", t::returnsFreshArrayAndDoesNotMutateInputs)
+    add(suite, "subnormalAndSignedZeroInputsAreFinite", t::subnormalAndSignedZeroInputsAreFinite)
+    add(suite, "errorCodesCarryContractIdsAndMessages", t::errorCodesCarryContractIdsAndMessages)
+
+    add(suite, "class1PrecedenceNullOverLengthMismatch", t::class1PrecedenceNullOverLengthMismatch)
+    add(suite, "class1PrecedenceLengthMismatchOverEmpty", t::class1PrecedenceLengthMismatchOverEmpty)
+    add(suite, "class1PrecedenceEmptyOverInputTooLarge", t::class1PrecedenceEmptyOverInputTooLarge)
+    add(suite, "class1PrecedenceInputTooLargeOverNonFiniteLearningRate", t::class1PrecedenceInputTooLargeOverNonFiniteLearningRate)
+    add(suite, "class1PrecedenceNonFiniteLearningRateOverNonFiniteInput", t::class1PrecedenceNonFiniteLearningRateOverNonFiniteInput)
+    add(suite, "class1PrecedenceNonFiniteInputOverNumericOverflow", t::class1PrecedenceNonFiniteInputOverNumericOverflow)
+    add(suite, "class2VectorDosCeilingAtBoundary", t::class2VectorDosCeilingAtBoundary)
+    add(suite, "class3NonFiniteWeightsAndGradientsRejected", t::class3NonFiniteWeightsAndGradientsRejected)
+    add(suite, "class3NumericOverflowRefused", t::class3NumericOverflowRefused)
+    add(suite, "class4AliasSafetyAndCallerMutationIsolation", t::class4AliasSafetyAndCallerMutationIsolation)
+    add(suite, "class5PayloadBlindConfidentiality", t::class5PayloadBlindConfidentiality)
+    add(suite, "prngDyadicMultiStepLinearity", t::prngDyadicMultiStepLinearity)
+    add(suite, "adversarialMutationFuzzLoop", t::adversarialMutationFuzzLoop)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class GradientDescentTest {
 
     companion object {
         private const val TOLERANCE = 1e-12
+
+        private inline fun <reified E : Throwable> expectThrows(action: () -> Unit): E {
+            try {
+                action()
+            } catch (caught: Throwable) {
+                if (caught is E) {
+                    return caught
+                }
+                throw BootstrapAssertionError("expected ${E::class.java.name}, got ${caught::class.java.name}")
+            }
+            throw BootstrapAssertionError("expected ${E::class.java.name}, but action returned normally")
+        }
+
+        private fun expectClose(expected: Double, actual: Double, tolerance: Double) {
+            expect(actual.isFinite()).toBeTrue()
+            expect(abs(actual - expected)).toBeLessThanOrEqual(tolerance)
+        }
+
+        private fun expectArrayClose(expected: DoubleArray, actual: DoubleArray, tolerance: Double) {
+            expect(actual.size).toBe(expected.size)
+            for (i in expected.indices) {
+                expectClose(expected[i], actual[i], tolerance)
+            }
+        }
 
         private fun expectError(
             expected: GradientDescentErrorCode,
@@ -21,12 +85,12 @@ class GradientDescentTest {
             gradients: DoubleArray?,
             lr: Double
         ): InvalidGradientDescentInputException {
-            val e = assertThrows(InvalidGradientDescentInputException::class.java) {
+            val e = expectThrows<InvalidGradientDescentInputException> {
                 GradientDescent.sgd(weights, gradients, lr)
             }
-            assertSame(expected, e.code)
-            assertEquals(expected.errorId, e.errorId)
-            assertEquals(expected.message, e.message)
+            expect(e.code).toBeSameAs(expected)
+            expect(e.errorId).toBe(expected.errorId)
+            expect(e.message).toBe(expected.message)
             return e
         }
 
@@ -37,120 +101,106 @@ class GradientDescentTest {
         }
     }
 
-    @Test
     fun specParityVector() {
         val w = doubleArrayOf(1.0, -0.5, 2.0)
         val g = doubleArrayOf(0.1, -0.2, 0.0)
         val lr = 0.1
         val result = GradientDescent.sgd(w, g, lr)
-        assertArrayEquals(doubleArrayOf(0.99, -0.48, 2.0), result, TOLERANCE)
+        expectArrayClose(doubleArrayOf(0.99, -0.48, 2.0), result, TOLERANCE)
         for (i in w.indices) {
             val step = lr * g[i]
             val reference = w[i] - step
-            assertEquals(
-                java.lang.Double.doubleToRawLongBits(reference),
-                java.lang.Double.doubleToRawLongBits(result[i]),
-                "result must be bit-exact with the unfused reference"
+            expect(java.lang.Double.doubleToRawLongBits(result[i])).toBe(
+                java.lang.Double.doubleToRawLongBits(reference)
             )
         }
     }
 
-    @Test
     fun dyadicWitnessIsExact() {
         val result = GradientDescent.sgd(
             doubleArrayOf(1.0, -0.5, 2.0),
             doubleArrayOf(0.5, -0.25, 0.0),
             0.5
         )
-        assertArrayEquals(doubleArrayOf(0.75, -0.375, 2.0), result, 0.0)
+        expectArrayClose(doubleArrayOf(0.75, -0.375, 2.0), result, 0.0)
     }
 
-    @Test
     fun singleElementAndZeroLearningRate() {
-        assertArrayEquals(
+        expectArrayClose(
             doubleArrayOf(3.0),
             GradientDescent.sgd(doubleArrayOf(3.0), doubleArrayOf(100.0), 0.0),
             0.0
         )
     }
 
-    @Test
     fun negativeLearningRateIsGradientAscent() {
-        assertArrayEquals(
+        expectArrayClose(
             doubleArrayOf(2.0),
             GradientDescent.sgd(doubleArrayOf(1.0), doubleArrayOf(1.0), -1.0),
             0.0
         )
     }
 
-    @Test
     fun returnsFreshArrayAndDoesNotMutateInputs() {
         val w = doubleArrayOf(1.0, 2.0)
         val g = doubleArrayOf(0.5, 0.5)
         val result = GradientDescent.sgd(w, g, 1.0)
-        assertNotSame(w, result)
-        assertNotSame(g, result)
-        assertArrayEquals(doubleArrayOf(1.0, 2.0), w, 0.0)
-        assertArrayEquals(doubleArrayOf(0.5, 0.5), g, 0.0)
-        assertArrayEquals(doubleArrayOf(0.5, 1.5), result, 0.0)
+        expect(result).not().toBeSameAs(w)
+        expect(result).not().toBeSameAs(g)
+        expectArrayClose(doubleArrayOf(1.0, 2.0), w, 0.0)
+        expectArrayClose(doubleArrayOf(0.5, 0.5), g, 0.0)
+        expectArrayClose(doubleArrayOf(0.5, 1.5), result, 0.0)
     }
 
-    @Test
     fun subnormalAndSignedZeroInputsAreFinite() {
         val result = GradientDescent.sgd(
             doubleArrayOf(Double.MIN_VALUE, -0.0),
             doubleArrayOf(-0.0, Double.MIN_VALUE),
             1.0
         )
-        assertEquals(Double.MIN_VALUE, result[0], 0.0)
-        assertEquals(-Double.MIN_VALUE, result[1], 0.0)
+        expectClose(Double.MIN_VALUE, result[0], 0.0)
+        expectClose(-Double.MIN_VALUE, result[1], 0.0)
     }
 
-    @Test
     fun errorCodesCarryContractIdsAndMessages() {
         val ids = mutableSetOf<String>()
         for (code in GradientDescentErrorCode.values()) {
-            assertTrue(ids.add(code.errorId), "duplicate error id: ${code.errorId}")
-            assertTrue(code.message.isNotEmpty())
+            expect(ids.add(code.errorId)).toBeTrue()
+            expect(code.message.isNotEmpty()).toBeTrue()
             val ex = InvalidGradientDescentInputException(code)
-            assertEquals(code.errorId, ex.errorId)
-            assertEquals(code.message, ex.message)
-            assertSame(code, ex.code)
+            expect(ex.errorId).toBe(code.errorId)
+            expect(ex.message).toBe(code.message)
+            expect(ex.code).toBeSameAs(code)
         }
-        assertEquals(7, ids.size)
-        assertEquals("0.1.0", GradientDescentConstants.VERSION)
-        assertEquals(1_048_576, GradientDescentConstants.MAX_VECTOR_LENGTH)
-        assertEquals("<redacted>", GradientDescentMessages.REDACTED_PLACEHOLDER)
-        assertEquals("<invalid>", GradientDescentMessages.INVALID_PLACEHOLDER)
+        expect(ids.size).toBe(7)
+        expect(GradientDescentConstants.VERSION).toBe("0.1.0")
+        expect(GradientDescentConstants.MAX_VECTOR_LENGTH).toBe(1_048_576)
+        expect(GradientDescentMessages.REDACTED_PLACEHOLDER).toBe("<redacted>")
+        expect(GradientDescentMessages.INVALID_PLACEHOLDER).toBe("<invalid>")
     }
 
     // ----------------- 5-Class ML02 Optimizer Security Showcase -----------------
 
-    @Test
     fun class1PrecedenceNullOverLengthMismatch() {
         expectError(GradientDescentErrorCode.NULL_INPUT, null, doubleArrayOf(1.0), 0.1)
         expectError(GradientDescentErrorCode.NULL_INPUT, doubleArrayOf(1.0), null, 0.1)
         expectError(GradientDescentErrorCode.NULL_INPUT, null, null, 0.1)
     }
 
-    @Test
     fun class1PrecedenceLengthMismatchOverEmpty() {
         expectError(GradientDescentErrorCode.LENGTH_MISMATCH, doubleArrayOf(), doubleArrayOf(1.0), 0.1)
         expectError(GradientDescentErrorCode.LENGTH_MISMATCH, doubleArrayOf(1.0), doubleArrayOf(), 0.1)
     }
 
-    @Test
     fun class1PrecedenceEmptyOverInputTooLarge() {
         expectError(GradientDescentErrorCode.EMPTY_INPUT, doubleArrayOf(), doubleArrayOf(), 0.1)
     }
 
-    @Test
     fun class1PrecedenceInputTooLargeOverNonFiniteLearningRate() {
         val tooLarge = filled(GradientDescentConstants.MAX_VECTOR_LENGTH + 1, 1.0)
         expectError(GradientDescentErrorCode.INPUT_TOO_LARGE, tooLarge, tooLarge, Double.NaN)
     }
 
-    @Test
     fun class1PrecedenceNonFiniteLearningRateOverNonFiniteInput() {
         expectError(
             GradientDescentErrorCode.NON_FINITE_LEARNING_RATE,
@@ -166,7 +216,6 @@ class GradientDescentTest {
         )
     }
 
-    @Test
     fun class1PrecedenceNonFiniteInputOverNumericOverflow() {
         expectError(
             GradientDescentErrorCode.NON_FINITE_INPUT,
@@ -176,18 +225,16 @@ class GradientDescentTest {
         )
     }
 
-    @Test
     fun class2VectorDosCeilingAtBoundary() {
         val atLimit = filled(GradientDescentConstants.MAX_VECTOR_LENGTH, 1.0)
         val result = GradientDescent.sgd(atLimit, atLimit, 0.5)
-        assertEquals(GradientDescentConstants.MAX_VECTOR_LENGTH, result.size)
-        assertEquals(0.5, result[0], 0.0)
+        expect(result.size).toBe(GradientDescentConstants.MAX_VECTOR_LENGTH)
+        expectClose(0.5, result[0], 0.0)
 
         val overLimit = filled(GradientDescentConstants.MAX_VECTOR_LENGTH + 1, 1.0)
         expectError(GradientDescentErrorCode.INPUT_TOO_LARGE, overLimit, overLimit, 0.5)
     }
 
-    @Test
     fun class3NonFiniteWeightsAndGradientsRejected() {
         val badValues = doubleArrayOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
         for (bad in badValues) {
@@ -197,7 +244,6 @@ class GradientDescentTest {
         }
     }
 
-    @Test
     fun class3NumericOverflowRefused() {
         // Step addition causes overflow
         expectError(
@@ -215,17 +261,15 @@ class GradientDescentTest {
         )
     }
 
-    @Test
     fun class4AliasSafetyAndCallerMutationIsolation() {
         val x = doubleArrayOf(1.0, -2.0, 4.0)
         val result = GradientDescent.sgd(x, x, 0.5)
-        assertArrayEquals(doubleArrayOf(0.5, -1.0, 2.0), result, 0.0)
-        assertArrayEquals(doubleArrayOf(1.0, -2.0, 4.0), x, 0.0)
+        expectArrayClose(doubleArrayOf(0.5, -1.0, 2.0), result, 0.0)
+        expectArrayClose(doubleArrayOf(1.0, -2.0, 4.0), x, 0.0)
         x[0] = 999.0
-        assertEquals(0.5, result[0], 0.0)
+        expectClose(0.5, result[0], 0.0)
     }
 
-    @Test
     fun class5PayloadBlindConfidentiality() {
         val sentinelWeight = 13371337.0
         val sentinelRate = 0.4242
@@ -247,17 +291,16 @@ class GradientDescentTest {
         )
 
         for (run in runs) {
-            val ex = assertThrows(InvalidGradientDescentInputException::class.java) { run() }
+            val ex = expectThrows<InvalidGradientDescentInputException> { run() }
             val message = ex.message ?: ""
             val asString = ex.toString()
             for (secret in forbidden) {
-                assertFalse(message.contains(secret), "message leaked sensitive value: $secret")
-                assertFalse(asString.contains(secret), "toString leaked sensitive value: $secret")
+                expect(message.contains(secret)).toBeFalse()
+                expect(asString.contains(secret)).toBeFalse()
             }
         }
     }
 
-    @Test
     fun prngDyadicMultiStepLinearity() {
         val rng = SplittableRandom(0xC0FFEE)
         fun dyadic(maxK: Int, shift: Int): Double {
@@ -272,11 +315,10 @@ class GradientDescentTest {
             val b = dyadic(8, 3)
             val twoSteps = GradientDescent.sgd(GradientDescent.sgd(weights, gradients, a), gradients, b)
             val oneStep = GradientDescent.sgd(weights, gradients, a + b)
-            assertArrayEquals(twoSteps, oneStep, 0.0)
+            expectArrayClose(twoSteps, oneStep, 0.0)
         }
     }
 
-    @Test
     fun adversarialMutationFuzzLoop() {
         val rng = SplittableRandom(0x5EED1234)
         val specials = doubleArrayOf(
@@ -311,18 +353,18 @@ class GradientDescentTest {
             val lr = pick()
             try {
                 val result = GradientDescent.sgd(weights, gradients, lr)
-                assertEquals(wLen, result.size)
+                expect(result.size).toBe(wLen)
                 for (v in result) {
-                    assertTrue(v.isFinite())
+                    expect(v.isFinite()).toBeTrue()
                 }
                 accepted++
             } catch (e: InvalidGradientDescentInputException) {
-                assertTrue(knownCodes.contains(e.code))
+                expect(knownCodes.contains(e.code)).toBeTrue()
                 rejected++
             }
         }
 
-        assertTrue(accepted > 0)
-        assertTrue(rejected > 0)
+        expect(accepted > 0).toBeTrue()
+        expect(rejected > 0).toBeTrue()
     }
 }

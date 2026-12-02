@@ -16,8 +16,24 @@ import json
 import os
 from collections import defaultdict
 
+def _external_dir(var="E2_EXTERNAL_DIR"):
+    """Directory holding items_e2.json.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (items_e2.json). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-cells = {c["idx"]: c for c in json.load(open(os.path.join(HERE, "items_e2.json")))}
+cells = {c["idx"]: c for c in json.load(open(os.path.join(_external_dir(), "items_e2.json")))}
 results = json.load(open(os.path.join(HERE, "localize_results.json")))
 
 SCORE = {"hit": 1.0, "partial": 0.5, "miss": 0.0, "n/a": None}

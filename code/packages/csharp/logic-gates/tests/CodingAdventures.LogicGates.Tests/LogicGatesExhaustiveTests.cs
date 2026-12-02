@@ -1,6 +1,9 @@
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.LogicGates.Tests;
 
-public sealed class LogicGatesExhaustiveTests
+public static class LogicGatesExhaustiveTests
 {
     private static readonly int[] Bits = [0, 1];
 
@@ -37,16 +40,26 @@ public sealed class LogicGatesExhaustiveTests
         ("NandXor", 2, LogicGates.NandXor, [0, 1, 1, 0]),
     ];
 
-    [Fact]
-    public void LiteralTruthTablesForAllElevenGates()
+    public static void Register(Suite suite)
     {
-        Assert.Equal(11, Gates.Length);
+        suite.Add("LogicGatesExhaustiveTests/LiteralTruthTablesForAllElevenGates", _ => { LiteralTruthTablesForAllElevenGates(); return Verdict.Pass; });
+        suite.Add("LogicGatesExhaustiveTests/NandBuiltEqualsDirect", _ => { NandBuiltEqualsDirect(); return Verdict.Pass; });
+        suite.Add("LogicGatesExhaustiveTests/ValidInputsNeverThrowAndResultsAreBits", _ => { ValidInputsNeverThrowAndResultsAreBits(); return Verdict.Pass; });
+        suite.Add("LogicGatesExhaustiveTests/EveryBadValueInEveryPositionIsRejectedWithRightNameAndValue", _ => { EveryBadValueInEveryPositionIsRejectedWithRightNameAndValue(); return Verdict.Pass; });
+        suite.Add("LogicGatesExhaustiveTests/NandBuiltGatesDoNotLeakInnerParameterNames", _ => { NandBuiltGatesDoNotLeakInnerParameterNames(); return Verdict.Pass; });
+        suite.Add("LogicGatesExhaustiveTests/MultiInputGatesValidateAllInputsUpFront", _ => { MultiInputGatesValidateAllInputsUpFront(); return Verdict.Pass; });
+        suite.Add("LogicGatesExhaustiveTests/ImplicitlyWidenedNonIntArgumentsAreRejectedByValue", _ => { ImplicitlyWidenedNonIntArgumentsAreRejectedByValue(); return Verdict.Pass; });
+    }
+
+    private static void LiteralTruthTablesForAllElevenGates()
+    {
+        Expect(Gates.Length).ToBe(11);
         foreach (var (name, arity, f, expected) in Gates)
         {
             if (arity == 1)
             {
-                Assert.True(expected[0] == f(0, 0), name);
-                Assert.True(expected[1] == f(1, 0), name);
+                Expect(f(0, 0)).ToBe(expected[0]);
+                Expect(f(1, 0)).ToBe(expected[1]);
                 continue;
             }
 
@@ -55,39 +68,37 @@ public sealed class LogicGatesExhaustiveTests
             {
                 foreach (var b in Bits)
                 {
-                    Assert.True(expected[i] == f(a, b), $"{name}({a},{b})");
+                    Expect(f(a, b)).ToBe(expected[i]);
                     i++;
                 }
             }
         }
     }
 
-    [Fact]
-    public void NandBuiltEqualsDirect()
+    private static void NandBuiltEqualsDirect()
     {
         foreach (var a in Bits)
         {
-            Assert.Equal(LogicGates.Not(a), LogicGates.NandNot(a));
+            Expect(LogicGates.NandNot(a)).ToBe(LogicGates.Not(a));
             foreach (var b in Bits)
             {
-                Assert.Equal(LogicGates.And(a, b), LogicGates.NandAnd(a, b));
-                Assert.Equal(LogicGates.Or(a, b), LogicGates.NandOr(a, b));
-                Assert.Equal(LogicGates.Xor(a, b), LogicGates.NandXor(a, b));
+                Expect(LogicGates.NandAnd(a, b)).ToBe(LogicGates.And(a, b));
+                Expect(LogicGates.NandOr(a, b)).ToBe(LogicGates.Or(a, b));
+                Expect(LogicGates.NandXor(a, b)).ToBe(LogicGates.Xor(a, b));
             }
         }
     }
 
-    [Fact]
-    public void ValidInputsNeverThrowAndResultsAreBits()
+    private static void ValidInputsNeverThrowAndResultsAreBits()
     {
-        foreach (var (name, _, f, _) in Gates)
+        foreach (var (_, _, f, _) in Gates)
         {
             foreach (var a in Bits)
             {
                 foreach (var b in Bits)
                 {
                     var r = f(a, b);
-                    Assert.True(r is 0 or 1, $"{name}({a},{b}) = {r}");
+                    Expect(r is 0 or 1).ToBeTrue();
                 }
             }
         }
@@ -95,15 +106,14 @@ public sealed class LogicGatesExhaustiveTests
 
     private static void AssertRejected(Func<int> call, string param, int value)
     {
-        var ex = Assert.Throws<InvalidBitException>(() => { call(); });
-        Assert.Equal(param, ex.ParamName);
-        Assert.Equal(param, ex.ParameterName);
-        Assert.Equal(value, ex.Value);
-        Assert.IsAssignableFrom<ArgumentOutOfRangeException>(ex);
+        var ex = TestHelpers.ExpectThrows<InvalidBitException>(() => { call(); });
+        Expect(ex.ParamName).ToBe(param);
+        Expect(ex.ParameterName).ToBe(param);
+        Expect(ex.Value).ToBe(value);
+        Expect(ex is ArgumentOutOfRangeException).ToBeTrue();
     }
 
-    [Fact]
-    public void EveryBadValueInEveryPositionIsRejectedWithRightNameAndValue()
+    private static void EveryBadValueInEveryPositionIsRejectedWithRightNameAndValue()
     {
         foreach (var (_, arity, f, _) in Gates)
         {
@@ -128,8 +138,7 @@ public sealed class LogicGatesExhaustiveTests
         }
     }
 
-    [Fact]
-    public void NandBuiltGatesDoNotLeakInnerParameterNames()
+    private static void NandBuiltGatesDoNotLeakInnerParameterNames()
     {
         AssertRejected(() => LogicGates.NandOr(1, 2), "b", 2);
         AssertRejected(() => LogicGates.NandOr(0, -1), "b", -1);
@@ -137,22 +146,20 @@ public sealed class LogicGatesExhaustiveTests
         AssertRejected(() => LogicGates.NandAnd(1, 2), "b", 2);
     }
 
-    [Fact]
-    public void MultiInputGatesValidateAllInputsUpFront()
+    private static void MultiInputGatesValidateAllInputsUpFront()
     {
-        var ex = Assert.Throws<InvalidBitException>(() => { LogicGates.AndN(1, 1, 5); });
-        Assert.Equal("inputs[2]", ex.ParamName);
-        Assert.Equal(5, ex.Value);
-        ex = Assert.Throws<InvalidBitException>(() => { LogicGates.OrN(0, 0, 0, -3); });
-        Assert.Equal("inputs[3]", ex.ParamName);
-        ex = Assert.Throws<InvalidBitException>(() => { LogicGates.XorN(1, 2); });
-        Assert.Equal("inputs[1]", ex.ParamName);
+        var ex = TestHelpers.ExpectThrows<InvalidBitException>(() => { LogicGates.AndN(1, 1, 5); });
+        Expect(ex.ParamName).ToBe("inputs[2]");
+        Expect(ex.Value).ToBe(5);
+        ex = TestHelpers.ExpectThrows<InvalidBitException>(() => { LogicGates.OrN(0, 0, 0, -3); });
+        Expect(ex.ParamName).ToBe("inputs[3]");
+        ex = TestHelpers.ExpectThrows<InvalidBitException>(() => { LogicGates.XorN(1, 2); });
+        Expect(ex.ParamName).ToBe("inputs[1]");
     }
 
     // C# implicitly widens these to int, so they compile and are rejected at
     // runtime by value (long/uint/double/bool do not convert at all).
-    [Fact]
-    public void ImplicitlyWidenedNonIntArgumentsAreRejectedByValue()
+    private static void ImplicitlyWidenedNonIntArgumentsAreRejectedByValue()
     {
         char c = 'a';
         byte by = 7;
@@ -169,11 +176,11 @@ public sealed class LogicGatesExhaustiveTests
 
         // A widened value that happens to be 0 or 1 is a valid bit.
         byte one = 1;
-        Assert.Equal(1, LogicGates.And(one, one));
+        Expect(LogicGates.And(one, one)).ToBe(1);
     }
 }
 
-public sealed class LogicGatesNaryTests
+public static class LogicGatesNaryTests
 {
     private static readonly int[] Vals = [-1, 0, 1, 2];
 
@@ -186,60 +193,64 @@ public sealed class LogicGatesNaryTests
         yield return ("XorN", LogicGates.XorN, 0, a => a.Sum() % 2);
     }
 
-    [Fact]
-    public void NullIsArgumentNull()
+    public static void Register(Suite suite)
     {
-        Assert.Throws<ArgumentNullException>(() => LogicGates.AndN(null!));
-        Assert.Throws<ArgumentNullException>(() => LogicGates.OrN(null!));
-        Assert.Throws<ArgumentNullException>(() => LogicGates.XorN(null!));
-        // `AndN(null)` without the bang binds to the params array as null too.
-        Assert.Throws<ArgumentNullException>(() => LogicGates.XorN((int[])null!));
+        suite.Add("LogicGatesNaryTests/NullIsArgumentNull", _ => { NullIsArgumentNull(); return Verdict.Pass; });
+        suite.Add("LogicGatesNaryTests/LengthCap", _ => { LengthCap(); return Verdict.Pass; });
+        suite.Add("LogicGatesNaryTests/ShapeWinsOverBitErrors", _ => { ShapeWinsOverBitErrors(); return Verdict.Pass; });
+        suite.Add("LogicGatesNaryTests/FirstBadElementIsNamed", _ => { FirstBadElementIsNamed(); return Verdict.Pass; });
+        suite.Add("LogicGatesNaryTests/ExhaustiveSmallLengths", _ => { ExhaustiveSmallLengths(); return Verdict.Pass; });
     }
 
-    [Fact]
-    public void LengthCap()
+    private static void NullIsArgumentNull()
+    {
+        Expect(() => LogicGates.AndN(null!)).ToThrow<ArgumentNullException>();
+        Expect(() => LogicGates.OrN(null!)).ToThrow<ArgumentNullException>();
+        Expect(() => LogicGates.XorN(null!)).ToThrow<ArgumentNullException>();
+        // `AndN(null)` without the bang binds to the params array as null too.
+        Expect(() => LogicGates.XorN((int[])null!)).ToThrow<ArgumentNullException>();
+    }
+
+    private static void LengthCap()
     {
         foreach (var (_, g, _, _) in Gates())
         {
-            Assert.Equal(0, g(new int[LogicGates.MaxInputs]));
-            var ex = Assert.Throws<ArgumentException>(() => g(new int[LogicGates.MaxInputs + 1]));
-            Assert.IsNotType<InvalidBitException>(ex);
-            Assert.Equal("inputs", ex.ParamName);
+            Expect(g(new int[LogicGates.MaxInputs])).ToBe(0);
+            var ex = TestHelpers.ExpectThrows<ArgumentException>(() => g(new int[LogicGates.MaxInputs + 1]));
+            Expect(ex is InvalidBitException).ToBeFalse();
+            Expect(ex.ParamName).ToBe("inputs");
         }
     }
 
-    [Fact]
-    public void ShapeWinsOverBitErrors()
+    private static void ShapeWinsOverBitErrors()
     {
         var big = new int[LogicGates.MaxInputs + 1];
         big[0] = 7;
         foreach (var (_, g, _, _) in Gates())
         {
-            Assert.Throws<ArgumentException>(() => g(big));
+            Expect(() => g(big)).ToThrow<ArgumentException>();
         }
 
-        Assert.Throws<ArgumentException>(() => LogicGates.AndN(9));
-        Assert.Throws<ArgumentException>(() => LogicGates.OrN(9));
+        Expect(() => LogicGates.AndN(9)).ToThrow<ArgumentException>();
+        Expect(() => LogicGates.OrN(9)).ToThrow<ArgumentException>();
     }
 
-    [Fact]
-    public void FirstBadElementIsNamed()
+    private static void FirstBadElementIsNamed()
     {
         var a = new int[100];
         a[41] = 3;
         a[77] = -1;
         foreach (var (_, g, _, _) in Gates())
         {
-            var ex = Assert.Throws<InvalidBitException>(() => g(a));
-            Assert.Equal("inputs[41]", ex.ParamName);
-            Assert.Equal(3, ex.Value);
+            var ex = TestHelpers.ExpectThrows<InvalidBitException>(() => g(a));
+            Expect(ex.ParamName).ToBe("inputs[41]");
+            Expect(ex.Value).ToBe(3);
         }
     }
 
-    [Fact]
-    public void ExhaustiveSmallLengths()
+    private static void ExhaustiveSmallLengths()
     {
-        foreach (var (name, g, min, reference) in Gates())
+        foreach (var (_, g, min, reference) in Gates())
         {
             for (var len = 0; len <= 8; len++)
             {
@@ -254,24 +265,24 @@ public sealed class LogicGatesNaryTests
 
                     if (len < min)
                     {
-                        Assert.Throws<ArgumentException>(() => g(arr));
+                        Expect(() => g(arr)).ToThrow<ArgumentException>();
                     }
                     else
                     {
                         var bad = Array.FindIndex(arr, x => x is not (0 or 1));
                         if (bad >= 0)
                         {
-                            var ex = Assert.Throws<InvalidBitException>(() => g(arr));
-                            Assert.Equal($"inputs[{bad}]", ex.ParamName);
-                            Assert.Equal(arr[bad], ex.Value);
+                            var ex = TestHelpers.ExpectThrows<InvalidBitException>(() => g(arr));
+                            Expect(ex.ParamName).ToBe($"inputs[{bad}]");
+                            Expect(ex.Value).ToBe(arr[bad]);
                         }
                         else
                         {
-                            Assert.Equal(reference(arr), g(arr));
+                            Expect(g(arr)).ToBe(reference(arr));
                         }
                     }
 
-                    Assert.True(before.SequenceEqual(arr), name + " mutated caller array");
+                    Expect(before.SequenceEqual(arr)).ToBeTrue();
                 }
             }
         }
