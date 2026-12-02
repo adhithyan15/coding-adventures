@@ -4,7 +4,7 @@ source "https://rubygems.org"
 
 gemspec
 
-gem "coding_adventures_test_bootstrap", "~> 0.2.2", path: "../test_bootstrap"
+gem "coding_adventures_test_bootstrap", "~> 0.3.0", path: "../test_bootstrap"
 gem "minitest", "~> 5.0"
 gem "rake", "~> 13.0"
 gem "simplecov", "~> 0.22"
