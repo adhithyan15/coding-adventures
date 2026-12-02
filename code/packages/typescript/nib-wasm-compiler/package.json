@@ -5,9 +5,9 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test-coverage-functions=80 --test-coverage-branches=70 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test-coverage-functions=80 --test-coverage-branches=70 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -36,11 +36,10 @@
     "@coding-adventures/wasm-validator": "file:../wasm-validator"
   },
   "devDependencies": {
-    "@types/node": "^24.9.0",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@coding-adventures/wasm-leb128": "file:../wasm-leb128",
     "@coding-adventures/wasm-opcodes": "file:../wasm-opcodes",
-    "@vitest/coverage-v8": "^4.1.11",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "@types/node": "^24.9.0",
+    "typescript": "^5.0.0"
   }
 }

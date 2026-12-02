@@ -19,8 +19,9 @@ reusable package, so you can pick up just the part you need.
 
 ## By the numbers
 
-<!-- Counted from git on 2026-12-01 (code/scripts/portfolio_stats.py). A CI
-     drift check that regenerates this table lands with that script. -->
+<!-- Generated: do not edit by hand. Regenerate with
+     `python3 code/scripts/readme_stats.py --write`; CI runs `--check`.
+     Source: code/sites/data/portfolio-stats.json (from portfolio_stats.py). -->
 <!-- readme-stats:begin -->
 | Measure | Count |
 |---|---:|

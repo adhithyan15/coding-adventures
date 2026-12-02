@@ -7,5 +7,6 @@ the closed status, badge and line vocabularies of PF00) and
 `code/scripts/portfolio_claims_lint.py`, which refuses unknown vocabulary,
 paths missing from `git ls-files`, non-Live products without limitations,
 `Kernel-checked` evidence that is not a `.pif`, and `{{stat:key}}` tokens absent
-from `portfolio-stats.json`. Fixtures: one valid and one per failure. Runs in
-the `contracts` CI job. Tests: 27, 99% coverage.
+from `portfolio-stats.json`. Fixtures: one valid and one per failure. Registered as
+`code/scripts/portfolio_checks.d/claims-lint.json`, so the `contracts` CI job runs it
+without a ci.yml edit. Tests: 27, 99% coverage.

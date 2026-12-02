@@ -8,8 +8,6 @@ assembles a program, executes it, and returns the final state.
 
 from __future__ import annotations
 
-import pytest
-
 from apple_m1_simulator import AppleM1Simulator, AppleM1State
 from apple_m1_simulator.simulator import (
     COND_AL,
@@ -95,7 +93,6 @@ def run(instructions: list[bytes], max_steps: int = 1000) -> AppleM1State:
     return result.final_state
 
 
-@pytest.fixture
 def sim() -> AppleM1Simulator:
     """Return a freshly reset AppleM1Simulator."""
     return AppleM1Simulator()

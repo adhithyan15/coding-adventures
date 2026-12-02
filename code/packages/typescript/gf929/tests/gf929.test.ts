@@ -10,7 +10,7 @@
  * 6. Error conditions (div by zero, invalid exponent)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   PRIME,
   ORDER,

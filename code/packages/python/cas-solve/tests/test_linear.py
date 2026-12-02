@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRInteger, IRRational
 
 from cas_solve import ALL, solve_linear
@@ -35,3 +37,14 @@ def test_zero_constant() -> None:
     """3x = 0 → x = 0."""
     out = solve_linear(Fraction(3), Fraction(0))
     assert out == [IRInteger(0)]
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all linear solver tests into ``suite``."""
+    register_module_tests(suite, "linear", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
