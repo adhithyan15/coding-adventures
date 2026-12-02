@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_timeline import (
     MAX_CLIPS,
     MAX_TEMPO_POINTS,
@@ -57,11 +57,11 @@ def test_warrant_known_examples() -> None:
         (480, 480, 40_001, 48_000),
         (480, 480, 12_000, 7_999),
     ):
-        with pytest.raises(TimelineError) as exc:
+        with raises(TimelineError) as exc:
             ticks_to_sample_count(*bad_args)
         assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         ticks_to_sample_count(U64_MAX, 1, 2_000, 384_000)
     assert exc.value.kind == TimelineErrorKind.ARITHMETIC_OVERFLOW
 
@@ -79,7 +79,7 @@ def test_warrant_known_examples() -> None:
 
     assert split_clip_bounds(480, 960, 120, 720) == (240, 360)
     for bad in ((480, 960, 0, 480), (480, 960, 0, 1_440), (480, 0, 0, 500)):
-        with pytest.raises(TimelineError) as exc:
+        with raises(TimelineError) as exc:
             split_clip_bounds(*bad)
         assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
 
@@ -218,11 +218,11 @@ def test_tracks_solo_mute_and_clip_types() -> None:
     s_auto = tl.register_source(ClipSourceKind.Automation(auto_clip))
 
     # Mismatched track kind fails
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl.place_clip(t_aud, s_midi, 0, 480, 0, 1.0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl.place_clip(t_inst, s_aud, 0, 480, 0, 1.0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl.place_clip(t_auto, s_midi, 0, 480, 0, 1.0)
 
     # Layered audio placement allows overlap
@@ -319,7 +319,7 @@ def test_tempo_map_and_clip_instance_edge_cases() -> None:
 
     # NotFound & TimelineError formatting/equality
     tl = Timeline.new(480, 48_000.0, 120.0)
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl.is_track_audible(999)
     assert exc.value.kind == TimelineErrorKind.NOT_FOUND
     assert "999" in str(exc.value)
@@ -401,21 +401,21 @@ def test_loop_full_wraps_non_looped_automation_and_equalities() -> None:
     assert repr(AutomationClip.new(10, []))
 
     # Error checks for type guards and NotFound
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.set_track_mute(999, True)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.set_track_solo(999, True)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.split_clip(t_midi, 999, 100)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.trim_clip(t_midi, 999, 0, 100)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.slip_clip(t_midi, 999, 10)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.set_clip_loop(t_midi, 999, False, 0, 0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.place_clip(t_midi, 999, 0, 10, 0, 1.0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.schedule_block(1, "not_a_list")  # type: ignore[arg-type]
 
 
@@ -458,7 +458,7 @@ def test_looped_midi_wrap_note_offs_and_validation_branches() -> None:
 
     # Non-looped trim start advancing past source clip length must fail
     tl.set_clip_loop(t_m, cm, False, 0, 240)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl.trim_clip(t_m, cm, 999, 10)
     tl.set_clip_loop(t_m, cm, True, 0, 240)
 
@@ -520,7 +520,15 @@ def test_looped_midi_wrap_note_offs_and_validation_branches() -> None:
         lambda: tl.set_clip_loop(t_m, cm, "bad", 0, 10),  # type: ignore[arg-type]
         lambda: tl.set_clip_loop(t_m, cm, True, 0, 0),
     ):
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             bad_call()
 
+def register_tests(suite: Suite) -> None:
+    """Register all timeline_unit tests into ``suite``."""
+    register_module_tests(suite, "timeline_unit", globals())
 
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

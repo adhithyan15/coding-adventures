@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_envelope_lfo import (
     MAX_MOD_NODES,
     MAX_MOD_ROUTES,
@@ -234,7 +234,7 @@ def test_pbt_modulation_matrix_dags_accept_and_reverse_reject() -> None:
             assert_hygienic(v, -1.0, 1.0)
 
         first = mat.routes()[0]
-        with pytest.raises(EnvelopeLfoError) as exc:
+        with raises(EnvelopeLfoError) as exc:
             mat.add_route(
                 ModRoute(
                     source=first.target,
@@ -244,3 +244,13 @@ def test_pbt_modulation_matrix_dags_accept_and_reverse_reject() -> None:
                 )
             )
         assert exc.value.kind == "CycleDetected"
+
+def register_tests(suite: Suite) -> None:
+    """Register all pbt tests into ``suite``."""
+    register_module_tests(suite, "pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

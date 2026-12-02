@@ -2,12 +2,11 @@
 
 import json
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from debug_sidecar.reader import DebugSidecarReader
 from debug_sidecar.types import SourceLocation, Variable
 from debug_sidecar.writer import DebugSidecarWriter
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -55,26 +54,26 @@ class TestInit:
         assert reader is not None
 
     def test_invalid_utf8_raises_value_error(self):
-        with pytest.raises(ValueError, match="invalid sidecar"):
+        with raises(ValueError, match="invalid sidecar"):
             DebugSidecarReader(b"\xff\xfe not utf-8")
 
     def test_invalid_json_raises_value_error(self):
-        with pytest.raises(ValueError, match="invalid sidecar"):
+        with raises(ValueError, match="invalid sidecar"):
             DebugSidecarReader(b"not json at all")
 
     def test_wrong_version_raises_value_error(self):
         data = _make_sidecar(version=42)
-        with pytest.raises(ValueError, match="unsupported sidecar version"):
+        with raises(ValueError, match="unsupported sidecar version"):
             DebugSidecarReader(data)
 
     def test_missing_version_raises_value_error(self):
         data = json.dumps({"source_files": [], "line_table": {}, "functions": {}, "variables": {}}).encode()
-        with pytest.raises(ValueError, match="unsupported sidecar version"):
+        with raises(ValueError, match="unsupported sidecar version"):
             DebugSidecarReader(data)
 
     def test_version_none_raises_value_error(self):
         data = _make_sidecar(version=None)
-        with pytest.raises(ValueError, match="unsupported sidecar version"):
+        with raises(ValueError, match="unsupported sidecar version"):
             DebugSidecarReader(data)
 
 
@@ -308,3 +307,13 @@ class TestRoundTrip:
         loc = reader.lookup("big", 15_000)
         assert loc is not None
         assert loc.line == 9999  # between 10000 and 20000 → preceding record
+
+def register_tests(suite: Suite) -> None:
+    """Register all reader tests into ``suite``."""
+    register_module_tests(suite, "reader", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

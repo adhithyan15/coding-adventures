@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_envelope_lfo import (
     CurveShape,
     DahdsrConfig,
@@ -386,3 +388,13 @@ def test_matrix_dag_propagation_and_clear() -> None:
     mat.clear()
     assert mat.routes() == []
     assert mat.topological_order() == [0, 1, 2, 3]
+
+def register_tests(suite: Suite) -> None:
+    """Register all daw_envelope_lfo tests into ``suite``."""
+    register_module_tests(suite, "daw_envelope_lfo", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

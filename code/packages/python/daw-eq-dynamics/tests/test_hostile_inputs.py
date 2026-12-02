@@ -7,8 +7,8 @@ from __future__ import annotations
 import math
 from collections import deque
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_eq_dynamics import (
     MAX_BLOCK_FRAMES,
     MAX_CHANNELS,
@@ -47,63 +47,63 @@ FLOAT_MAX: float = 1.7976931348623157e308
 
 def test_hostile_cwe_20_non_finite_rejected_across_all_processors() -> None:
     for bad in NON_FINITES:
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             flush_denormal(bad)
         assert e.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             db_to_linear(bad)
         assert e.value.kind == "NonFiniteInput" and e.value.field == "db"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(bad, 2, [])
         assert e.value.kind == "NonFiniteInput" and e.value.field == "sample_rate_hz"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(48_000.0, 1, [EqBand(freq_hz=bad)])
         assert e.value.kind == "NonFiniteInput" and e.value.field == "freq_hz"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(48_000.0, 1, [EqBand(q=bad)])
         assert e.value.kind == "NonFiniteInput" and e.value.field == "q"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(48_000.0, 1, [EqBand(gain_db=bad)])
         assert e.value.kind == "NonFiniteInput" and e.value.field == "gain_db"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             Compressor(48_000.0, 2, CompressorConfig(threshold_db=bad))
         assert e.value.kind == "NonFiniteInput" and e.value.field == "threshold_db"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             Compressor(48_000.0, 2, CompressorConfig(ratio=bad))
         assert e.value.kind == "NonFiniteInput" and e.value.field == "ratio"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             Compressor(48_000.0, 2, CompressorConfig(lookahead_ms=bad))
         assert e.value.kind == "NonFiniteInput" and e.value.field == "lookahead_ms"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             LookaheadLimiter(48_000.0, 2, LookaheadLimiterConfig(ceiling_db=bad))
         assert e.value.kind == "NonFiniteInput" and e.value.field == "ceiling_db"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             LookaheadLimiter(48_000.0, 2, LookaheadLimiterConfig(lookahead_ms=bad))
         assert e.value.kind == "NonFiniteInput" and e.value.field == "lookahead_ms"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             NoiseGate(48_000.0, 2, NoiseGateConfig(hysteresis_db=bad))
         assert e.value.kind == "NonFiniteInput" and e.value.field == "hysteresis_db"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             NoiseGate(48_000.0, 2, NoiseGateConfig(floor_db=bad))
         assert e.value.kind == "NonFiniteInput" and e.value.field == "floor_db"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             LoudnessMeter(bad, 2)
         assert e.value.kind == "NonFiniteInput" and e.value.field == "sample_rate_hz"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             LoudnessMeter.with_channel_weights(48_000.0, [1.0, bad])
         assert e.value.kind == "NonFiniteInput" and e.value.field == "channel_weight"
 
@@ -112,134 +112,134 @@ def test_hostile_python_bool_and_huge_int_and_type_rejection() -> None:
     huge_int = 1 << 2000
 
     for bad_bool in (True, False):
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(bad_bool, 1, [])  # type: ignore[arg-type]
         assert e.value.kind == "NonFiniteInput"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(48_000.0, bad_bool, [])  # type: ignore[arg-type]
         assert e.value.kind == "OutOfRange"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             flush_denormal(bad_bool)  # type: ignore[arg-type]
         assert e.value.kind == "NonFiniteOutput"
 
         eq = ParametricEq(48_000.0, 1, [EqBand()])
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             eq.process_sample(bad_bool, 0.5)  # type: ignore[arg-type]
         assert e.value.kind == "ShapeMismatch"
 
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             eq.set_band(bad_bool, EqBand())  # type: ignore[arg-type]
         assert e.value.kind == "OutOfRange"
 
         buf = [bad_bool, 0.5]
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             eq.process_block([buf])  # type: ignore[list-item]
         assert e.value.kind == "NonFiniteInput"
         assert buf == [bad_bool, 0.5]
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         flush_denormal(huge_int)
     assert e.value.kind == "NonFiniteOutput"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         ParametricEq(huge_int, 1, [])
     assert e.value.kind == "NonFiniteInput"
 
     eq = ParametricEq(48_000.0, 1, [EqBand()])
     huge_buf: list[float] = [0.25, huge_int]  # type: ignore[list-item]
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.process_block([huge_buf])
     assert e.value.kind == "NonFiniteInput"
     assert huge_buf[0] == 0.25
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         measure_true_peak("not-a-buffer")  # type: ignore[arg-type]
     assert e.value.kind == "ShapeMismatch"
 
     # Shape mismatches across EQ, Compressor, Sidechain, and LoudnessMeter
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.process_sample(5, 0.1)
     assert e.value.kind == "ShapeMismatch"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.set_band(5, EqBand())
     assert e.value.kind == "OutOfRange"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.set_bands([EqBand() for _ in range(MAX_EQ_BANDS + 1)])
     assert e.value.kind == "LimitExceeded"
 
     eq_stereo = ParametricEq(48_000.0, 2, [EqBand()])
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq_stereo.process_block([[0.1, 0.2]])
     assert e.value.kind == "ShapeMismatch"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq_stereo.process_block([[0.1, 0.2], [0.1]])
     assert e.value.kind == "ShapeMismatch"
 
     comp_stereo = Compressor(48_000.0, 2)
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         comp_stereo.process_block([[0.1, 0.2], [0.1, 0.2]], sidechain=[[0.1]])
     assert e.value.kind == "ShapeMismatch"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         comp_stereo.process_block([[0.1, 0.2], [0.1, 0.2]], sidechain=[])
     assert e.value.kind == "ShapeMismatch"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         LoudnessMeter.with_channel_weights(48_000.0, [1.0, 20.0])
     assert e.value.kind == "OutOfRange"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         LoudnessMeter.with_channel_weights(48_000.0, "bad")  # type: ignore[arg-type]
     assert e.value.kind == "ShapeMismatch"
 
 
 def test_hostile_cwe_369_zero_divisors_and_zero_dimensions_rejected() -> None:
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         ParametricEq(0.0, 2, [])
     assert e.value.kind == "ZeroDivision" and e.value.field == "sample_rate_hz"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         ParametricEq(48_000.0, 0, [])
     assert e.value.kind == "ZeroDimension" and e.value.field == "channels"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         ParametricEq(48_000.0, 1, [EqBand(q=0.0)])
     assert e.value.kind == "ZeroDivision" and e.value.field == "q"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         Compressor(48_000.0, 2, CompressorConfig(ratio=0.0))
     assert e.value.kind == "ZeroDivision" and e.value.field == "ratio"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         NoiseGate(48_000.0, 2, NoiseGateConfig(ratio=0.0))
     assert e.value.kind == "ZeroDivision" and e.value.field == "ratio"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         LoudnessMeter(0.0, 2)
     assert e.value.kind == "ZeroDivision" and e.value.field == "sample_rate_hz"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         LoudnessMeter(48_000.0, 0)
     assert e.value.kind == "ZeroDimension" and e.value.field == "channels"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         measure_true_peak([])
     assert e.value.kind == "ZeroDimension" and e.value.field == "channels"
 
 
 def test_hostile_cwe_20_nyquist_and_parameter_bounds_rejected() -> None:
     for bad_freq in (0.0, -100.0, 0.495 * 48_000.0, 24_000.0, 48_000.0):
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(48_000.0, 1, [EqBand(freq_hz=bad_freq)])
         assert e.value.kind == "OutOfRange" and e.value.field == "freq_hz"
 
     for bad_gain in (MAX_EQ_GAIN_DB + 0.01, -MAX_EQ_GAIN_DB - 0.01):
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             ParametricEq(48_000.0, 1, [EqBand(gain_db=bad_gain)])
         assert e.value.kind == "OutOfRange" and e.value.field == "gain_db"
 
@@ -249,25 +249,25 @@ def test_hostile_cwe_20_nyquist_and_parameter_bounds_rejected() -> None:
         CompressorConfig(knee_db=MAX_KNEE_DB + 0.1),
         CompressorConfig(lookahead_ms=MAX_LOOKAHEAD_MS + 0.01),
     ):
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             Compressor(48_000.0, 1, bad_cfg)
         assert e.value.kind == "OutOfRange"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         LookaheadLimiter(
             48_000.0, 1, LookaheadLimiterConfig(lookahead_ms=MAX_LOOKAHEAD_MS + 0.01)
         )
     assert e.value.kind == "OutOfRange" and e.value.field == "lookahead_ms"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         LookaheadLimiter(48_000.0, 1, LookaheadLimiterConfig(ceiling_db=0.01))
     assert e.value.kind == "OutOfRange" and e.value.field == "ceiling_db"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         LoudnessMeter(MIN_LOUDNESS_SAMPLE_RATE_HZ - 1.0, 2)
     assert e.value.kind == "OutOfRange" and e.value.field == "sample_rate_hz"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         ParametricEq(MAX_SAMPLE_RATE_HZ + 1.0, 1, [])
     assert e.value.kind == "OutOfRange" and e.value.field == "sample_rate_hz"
 
@@ -280,17 +280,17 @@ def test_hostile_cwe_400_resource_caps_enforced() -> None:
         lambda: NoiseGate(48_000.0, MAX_CHANNELS + 1),
         lambda: LoudnessMeter(48_000.0, MAX_CHANNELS + 1),
     ):
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             factory()
         assert e.value.kind == "LimitExceeded" and e.value.limit == "MAX_CHANNELS"
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         ParametricEq(48_000.0, 1, [EqBand() for _ in range(MAX_EQ_BANDS + 1)])
     assert e.value.kind == "LimitExceeded" and e.value.limit == "MAX_EQ_BANDS"
 
     eq = ParametricEq(48_000.0, 1, [EqBand()])
     huge = [0.0] * (MAX_BLOCK_FRAMES + 1)
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.process_block([huge])
     assert e.value.kind == "LimitExceeded" and e.value.limit == "MAX_BLOCK_FRAMES"
 
@@ -319,7 +319,7 @@ def test_hostile_cwe_20_subnormals_flushed_and_atomic_error_paths() -> None:
     eq_ref = eq.clone()
     left = [0.25, 0.5, 0.75, 1.0]
     right = [0.25, 0.5, 0.75, math.nan]
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.process_block([left, right])
     assert e.value.kind == "NonFiniteInput" and e.value.field == "sample"
     assert left == [0.25, 0.5, 0.75, 1.0]
@@ -343,7 +343,7 @@ def test_hostile_cwe_20_subnormals_flushed_and_atomic_error_paths() -> None:
     cl = [0.5, 0.5, 0.5, 0.5]
     cr = [0.5, 0.5, 0.5, 0.5]
     bad_sc = [0.5, 0.5, 0.5, math.inf]
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         comp.process_block([cl, cr], sidechain=[bad_sc])
     assert e.value.kind == "NonFiniteInput" and e.value.field == "sidechain_sample"
     assert cl == [0.5] * 4
@@ -354,21 +354,21 @@ def test_hostile_cwe_20_subnormals_flushed_and_atomic_error_paths() -> None:
     lim_ref = lim.clone()
     ll = [0.5, 0.5]
     lr = [0.5, -math.inf]
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         lim.process_block([ll, lr])
     assert ll == [0.5, 0.5]
     assert lim == lim_ref
 
     gate = NoiseGate(48_000.0, 2)
     gate_ref = gate.clone()
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         gate.process_block([ll, lr])
     assert ll == [0.5, 0.5]
     assert gate == gate_ref
 
     meter = LoudnessMeter(48_000.0, 2)
     meter_ref = meter.clone()
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         meter.process_block([[0.5, 0.5], [0.5, math.nan]])
     assert meter == meter_ref
 
@@ -445,14 +445,14 @@ def test_regression_mid_block_non_finite_output_is_strictly_transactional() -> N
     )
     eq_orig = eq.clone()
     buf = [0.25, FLOAT_MAX]
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.process_block([buf])
     assert e.value.kind == "NonFiniteOutput"
     assert buf[0] == 0.25
     assert buf[1] == FLOAT_MAX
     assert eq == eq_orig
 
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         eq.process_sample(0, FLOAT_MAX)
     assert e.value.kind == "NonFiniteOutput"
     assert eq == eq_orig
@@ -464,7 +464,7 @@ def test_regression_mid_block_non_finite_output_is_strictly_transactional() -> N
     )
     comp_orig = comp.clone()
     cbuf = [0.25, FLOAT_MAX]
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         comp.process_block([cbuf])
     assert e.value.kind == "NonFiniteOutput"
     assert cbuf[0] == 0.25
@@ -472,7 +472,7 @@ def test_regression_mid_block_non_finite_output_is_strictly_transactional() -> N
 
     meter = LoudnessMeter(48_000.0, 1)
     meter_orig = meter.clone()
-    with pytest.raises(EqDynamicsError) as e:
+    with raises(EqDynamicsError) as e:
         meter.process_block([[0.25, FLOAT_MAX]])
     assert e.value.kind == "NonFiniteOutput"
     assert meter == meter_orig
@@ -545,7 +545,7 @@ def test_regression_deque_and_non_list_containers_rejected_atomically() -> None:
     ):
         d0 = deque([0.1, 0.2, 0.3])
         d1 = deque([0.4, 0.5, 0.6])
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             proc.process_block([d0, d1])
         assert e.value.kind == "ShapeMismatch"
         assert list(d0) == [0.1, 0.2, 0.3]
@@ -553,7 +553,7 @@ def test_regression_deque_and_non_list_containers_rejected_atomically() -> None:
         assert proc == ref
 
         valid_ch0 = [0.1, 0.2, 0.3]
-        with pytest.raises(EqDynamicsError) as e_mixed:
+        with raises(EqDynamicsError) as e_mixed:
             proc.process_block([valid_ch0, d1])
         assert e_mixed.value.kind == "ShapeMismatch"
         assert valid_ch0 == [0.1, 0.2, 0.3]
@@ -562,7 +562,7 @@ def test_regression_deque_and_non_list_containers_rejected_atomically() -> None:
 
         t0 = (0.1, 0.2, 0.3)
         t1 = (0.4, 0.5, 0.6)
-        with pytest.raises(EqDynamicsError) as e_tuple:
+        with raises(EqDynamicsError) as e_tuple:
             proc.process_block([t0, t1])  # type: ignore[list-item]
         assert e_tuple.value.kind == "ShapeMismatch"
         assert proc == ref
@@ -592,7 +592,7 @@ def test_regression_aliased_mutable_channel_buffers_rejected() -> None:
         (gate, gate_ref),
     ):
         shared = [0.25, -0.5, 0.75]
-        with pytest.raises(EqDynamicsError) as e:
+        with raises(EqDynamicsError) as e:
             proc.process_block([shared, shared])
         assert e.value.kind == "ShapeMismatch"
         assert shared == [0.25, -0.5, 0.75]
@@ -602,7 +602,7 @@ def test_regression_aliased_mutable_channel_buffers_rejected() -> None:
 def test_regression_subnormal_freq_and_scalar_canonicalization() -> None:
     for topo in (EqTopology.ZDF_SVF, EqTopology.BIQUAD_DF2T):
         for sub_freq in (5.0e-324, 1.0e-31, -1.0e-31, -0.0):
-            with pytest.raises(EqDynamicsError) as e:
+            with raises(EqDynamicsError) as e:
                 ParametricEq(
                     48_000.0, 1, [EqBand(topology=topo, freq_hz=sub_freq)]
                 )
@@ -623,19 +623,19 @@ def test_regression_subnormal_freq_and_scalar_canonicalization() -> None:
         assert math.copysign(1.0, r_nonneg) > 0.0
 
     for sub_neg in (-5.0e-324, -1.0e-31):
-        with pytest.raises(EqDynamicsError) as e_neg:
+        with raises(EqDynamicsError) as e_neg:
             validate_range("scalar", sub_neg, 0.0, 10.0)
         assert e_neg.value.kind == "OutOfRange"
 
     assert validate_finite("scalar", SUBNORMAL_THRESHOLD) == SUBNORMAL_THRESHOLD
 
     for zero_val in (0.0, -0.0):
-        with pytest.raises(EqDynamicsError) as e_zero:
+        with raises(EqDynamicsError) as e_zero:
             validate_positive_nonzero("divisor", zero_val, 1.0e-4, 100.0)
         assert e_zero.value.kind == "ZeroDivision"
 
     for sub_pos in (5.0e-324, 1.0e-31, -1.0e-31):
-        with pytest.raises(EqDynamicsError) as e_sub:
+        with raises(EqDynamicsError) as e_sub:
             validate_positive_nonzero("divisor", sub_pos, 1.0e-4, 100.0)
         assert e_sub.value.kind == "OutOfRange"
 
@@ -715,3 +715,13 @@ def test_regression_subnormal_freq_and_scalar_canonicalization() -> None:
     unity_comp.process_block([dry_comp])
     for s in dry_comp:
         assert s == 0.0 and math.copysign(1.0, s) > 0.0
+
+def register_tests(suite: Suite) -> None:
+    """Register all hostile_inputs tests into ``suite``."""
+    register_module_tests(suite, "hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

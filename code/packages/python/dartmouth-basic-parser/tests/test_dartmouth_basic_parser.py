@@ -37,11 +37,11 @@ Test Coverage Goals
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+from dartmouth_basic_parser import create_dartmouth_basic_parser, parse_dartmouth_basic
 from lang_parser import ASTNode, GrammarParseError, GrammarParser
 from lexer import Token
-
-from dartmouth_basic_parser import create_dartmouth_basic_parser, parse_dartmouth_basic
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -692,18 +692,18 @@ class TestBuiltinFunctions:
     Each is called with a single parenthesised argument expression.
     """
 
-    @pytest.mark.parametrize("fn", [
-        "SIN", "COS", "TAN", "ATN", "EXP", "LOG",
-        "ABS", "SQR", "INT", "RND", "SGN",
-    ])
-    def test_builtin_function(self, fn: str) -> None:
+    def test_builtin_function(self) -> None:
         """Each built-in function parses as part of an expression."""
-        source = f"10 LET Y = {fn}(X)\n"
-        ast = parse_dartmouth_basic(source)
-        stmts = find_nodes(ast, "let_stmt")
-        assert len(stmts) == 1
-        primary_nodes = find_nodes(ast, "primary")
-        assert len(primary_nodes) >= 1
+        for fn in (
+            "SIN", "COS", "TAN", "ATN", "EXP", "LOG",
+            "ABS", "SQR", "INT", "RND", "SGN",
+        ):
+            source = f"10 LET Y = {fn}(X)\n"
+            ast = parse_dartmouth_basic(source)
+            stmts = find_nodes(ast, "let_stmt")
+            assert len(stmts) == 1
+            primary_nodes = find_nodes(ast, "primary")
+            assert len(primary_nodes) >= 1
 
 
 # ---------------------------------------------------------------------------
@@ -890,7 +890,7 @@ class TestErrors:
         The EQ token is required. Without it, the token stream doesn't match
         the grammar and the parser raises an error.
         """
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parse_dartmouth_basic("10 LET X 5\n")
 
     def test_missing_then_in_if(self) -> None:
@@ -899,7 +899,7 @@ class TestErrors:
         Grammar: if_stmt = "IF" expr relop expr "THEN" LINE_NUM
         The THEN keyword and target line number are required.
         """
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parse_dartmouth_basic("10 IF X > 0 100\n")
 
     def test_missing_to_in_for(self) -> None:
@@ -909,5 +909,15 @@ class TestErrors:
         The TO keyword is required to separate the initial value from the
         final value.
         """
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parse_dartmouth_basic("10 FOR I = 1 10\n")
+
+def register_tests(suite: Suite) -> None:
+    """Register all dartmouth_basic_parser tests into ``suite``."""
+    register_module_tests(suite, "dartmouth_basic_parser", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
