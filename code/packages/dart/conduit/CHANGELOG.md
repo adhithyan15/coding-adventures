@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
-  (`dart run test/conduit_test.dart`).
+- Migrate `test/conduit_test.dart` and `test/standalone_test.dart` off
+  `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`,
+  `expect`, TAP v14 output), and update `tools/run-tests.sh` and
+  `tools/run-tests.ps1` to run `dart analyze --fatal-infos` and both test files
+  directly via `dart run`.
 
 - Windows now builds conduit-capi (shared helper
   `code/scripts/stage-conduit-capi-windows.ps1`) and conduit-dart-bridge, sets

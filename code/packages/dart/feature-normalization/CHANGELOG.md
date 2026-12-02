@@ -1,11 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## Unreleased
 
-### Changed
-
-- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
-  (`dart run test/feature_normalization_test.dart`).
+- Migrate unit tests off `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14 output).
 
 ## 0.1.0 - 2026-08-02
 

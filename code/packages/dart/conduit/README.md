@@ -90,5 +90,7 @@ and the calling Rust thread blocks until Dart returns. `serve()` is therefore
 sh tools/run-tests.sh
 ```
 
-The script builds `conduit-capi` in release mode, sets `CONDUIT_CAPI_PATH`, and
-runs `dart run test/conduit_test.dart`.
+The script builds `conduit-capi` and `conduit-dart-bridge` in release mode, sets
+`CONDUIT_CAPI_PATH` and `CONDUIT_DART_BRIDGE_PATH`, runs `dart analyze --fatal-infos`,
+and runs `test/conduit_test.dart` and `test/standalone_test.dart` via
+`coding_adventures_test_bootstrap`.

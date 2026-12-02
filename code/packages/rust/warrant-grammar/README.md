@@ -425,6 +425,17 @@ until S13.
 
 ## Tests and regeneration
 
+`tests/d197_single_transition_evidence.rs` is a fixture-only check of one generated
+claim's actual native transition count. It runs an unfiltered `run_main`, checks the
+writer's fresh manifest, and uses bounded reader/judge subprocesses for duplicate-call
+and exact fault controls. It does not change generator behavior or provide adopter
+evidence. Run the focused fixture and exact regeneration check with:
+
+```sh
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_evidence
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_regen
+```
+
 From the Rust workspace:
 
 ```sh

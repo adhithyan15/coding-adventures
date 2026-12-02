@@ -5,6 +5,15 @@ import 'dart:typed_data';
 import 'package:coding_adventures_der_tlv/der_tlv.dart';
 import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
+void _expectThrows<E extends Object>(void Function() fn) {
+  try {
+    fn();
+  } on E {
+    return;
+  }
+  throw BootstrapAssertionError('expected $E to be thrown');
+}
+
 Map<String, dynamic> loadFixture() {
   final candidates = [
     '../../../../specs/fixtures/der-tlv-v1/cases.json',
@@ -85,8 +94,9 @@ Map<String, dynamic> runDecode(
     if (testCase['operation'] == 'decode-one') {
       final result = decodeOne(input, configured);
       final projection = elementResult(result.element, 0);
-      expect(projection['remainder_offset'])
-          .toBe(input.length - result.remainder.length);
+      expect(
+        projection['remainder_offset'],
+      ).toBe(input.length - result.remainder.length);
       return projection;
     }
     return elementResult(decodeExact(input, configured), 0);
@@ -134,7 +144,7 @@ Future<void> main(List<String> args) async {
   final cases = fixture['cases'] as List<dynamic>;
 
   final suite = Suite()
-    ..add('pins-the-closed-der-tlv-profile', (_) {
+    ..add('profile/pins_closed_der_tlv_profile', (ctx) {
       expect(cases).toHaveLength(54);
       expect(fixture['error_ids'] as List<dynamic>).toHaveLength(17);
       return const Pass();
@@ -142,7 +152,8 @@ Future<void> main(List<String> args) async {
 
   for (final raw in cases) {
     final testCase = raw as Map<String, dynamic>;
-    suite.add(testCase['id'] as String, (_) {
+    final caseId = testCase['id'] as String;
+    suite.add('cases/$caseId', (ctx) {
       final input = materialize(testCase['input'] as List<dynamic>);
       final configured = limits(fixture, testCase);
       final actual = testCase['operation'] == 'cursor'
@@ -157,16 +168,16 @@ Future<void> main(List<String> args) async {
   }
 
   suite
-    ..add('element-views-share-the-caller-buffer', (_) {
+    ..add('views/element_views_share_caller_buffer', (ctx) {
       final input = Uint8List.fromList([0x04, 0x01, 0x2a]);
       final element = decodeExact(input);
       input[2] = 0x7f;
       expect(element.value).toEqual(Uint8List.fromList([0x7f]));
       return const Pass();
     })
-    ..add('negative-limits-are-rejected', (_) {
-      expect(() => DerLimits(maxElements: -1)).toThrow(ArgumentError);
-      expect(() => DerLimits(maxTagNumber: 0x100000000)).toThrow(ArgumentError);
+    ..add('limits/negative_limits_are_rejected', (ctx) {
+      _expectThrows<ArgumentError>(() => DerLimits(maxElements: -1));
+      _expectThrows<ArgumentError>(() => DerLimits(maxTagNumber: 0x100000000));
       return const Pass();
     });
 

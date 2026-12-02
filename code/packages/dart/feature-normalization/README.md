@@ -21,7 +21,7 @@ final normalized = transformStandard(rows, scaler);
 Run the package checks with:
 
 ```sh
-dart pub get
-dart analyze
+dart pub get --offline
+dart analyze --fatal-infos
 dart run test/feature_normalization_test.dart
 ```

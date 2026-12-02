@@ -29,7 +29,7 @@ and format-specific behavior belong in downstream packages.
 Run the package checks with:
 
 ```sh
-dart pub get
-dart analyze
+dart pub get --offline
+dart analyze --fatal-infos
 dart run test/document_ast_test.dart
 ```

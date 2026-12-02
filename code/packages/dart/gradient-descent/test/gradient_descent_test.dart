@@ -4,31 +4,23 @@ import 'dart:math';
 import 'package:coding_adventures_gradient_descent/gradient_descent.dart';
 import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
-void _expectThrowsCode(
-  void Function() fn,
-  GradientDescentErrorCode code,
-) {
+/// Asserts that [body] throws [InvalidGradientDescentInputError] with [code].
+void expectThrowsCode(void Function() body, GradientDescentErrorCode code) {
   try {
-    fn();
-  } on InvalidGradientDescentInputError catch (err) {
-    expect(err.errorCode).toBe(code);
-    expect(err.errorId).toBe(code.errorId);
+    body();
+  } on InvalidGradientDescentInputError catch (e) {
+    expect(e.errorCode).toBe(code);
+    expect(e.errorId).toBe(code.errorId);
     return;
-  } catch (err) {
-    throw BootstrapAssertionError(
-      'expected InvalidGradientDescentInputError(${code.errorId}), '
-      'got ${err.runtimeType}: $err',
-    );
   }
   throw BootstrapAssertionError(
-    'expected InvalidGradientDescentInputError(${code.errorId}), '
-    'but function returned normally',
+    'expected InvalidGradientDescentInputError(${code.errorId}), but returned normally',
   );
 }
 
 Future<void> main(List<String> args) async {
   final suite = Suite()
-    ..add('ml02-spec/parity-vector-matches-within-1e-12-and-bit-exactly', (_) {
+    ..add('ml02-spec-vectors/parity-vector', (ctx) {
       final weights = [1.0, -0.5, 2.0];
       final gradients = [0.1, -0.2, 0.0];
       const lr = 0.1;
@@ -36,19 +28,20 @@ Future<void> main(List<String> args) async {
       final expected = [0.99, -0.48, 2.0];
       expect(result).toHaveLength(3);
       for (var i = 0; i < 3; i++) {
-        expect(result[i]).toBeCloseTo(expected[i], 12);
+        expect((result[i] - expected[i]).abs()).toBeLessThanOrEqual(1e-12);
         // Unfused reference: multiply, round, subtract, round.
         final step = lr * gradients[i];
         expect(result[i]).toBe(weights[i] - step);
       }
       return const Pass();
     })
-    ..add('ml02-spec/dyadic-witness-is-exact', (_) {
-      expect(sgd([1.0, -0.5, 2.0], [0.5, -0.25, 0.0], 0.5))
-          .toEqual([0.75, -0.375, 2.0]);
+    ..add('ml02-spec-vectors/dyadic-witness', (ctx) {
+      expect(
+        sgd([1.0, -0.5, 2.0], [0.5, -0.25, 0.0], 0.5),
+      ).toEqual([0.75, -0.375, 2.0]);
       return const Pass();
     })
-    ..add('ml02-spec/result-is-unmodifiable-and-inputs-not-mutated', (_) {
+    ..add('ml02-spec-vectors/unmodifiable-and-immutable-inputs', (ctx) {
       final weights = [1.0, 2.0];
       final gradients = [0.5, 0.25];
       final result = sgd(weights, gradients, 0.5);
@@ -57,84 +50,83 @@ Future<void> main(List<String> args) async {
       expect(gradients).toEqual([0.5, 0.25]);
       return const Pass();
     })
-    ..add('ml02-spec/package-metadata-is-exported', (_) {
+    ..add('ml02-spec-vectors/package-metadata', (ctx) {
       expect(gradientDescentVersion).toBe('0.1.0');
       expect(maxVectorLength).toBe(1048576);
       return const Pass();
     })
-    ..add('security-resilience/class-1-validation-precedence-deterministic',
-        (_) {
+    ..add('security-showcase/class-1-validation-precedence', (ctx) {
       // length-mismatch beats empty-input
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd([], [1.0], 0.1),
         GradientDescentErrorCode.lengthMismatch,
       );
       // empty-input beats non-finite learning rate
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd([], [], double.nan),
         GradientDescentErrorCode.emptyInput,
       );
       // input-too-large beats non-finite learning rate
       final big = List<double>.filled(maxVectorLength + 1, 0.0);
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd(big, big, double.nan),
         GradientDescentErrorCode.inputTooLarge,
       );
       // non-finite learning rate beats non-finite input
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd([double.nan], [1.0], double.infinity),
         GradientDescentErrorCode.nonFiniteLearningRate,
       );
       // non-finite input (anywhere) beats overflow (earlier element)
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd([1e308, 1.0], [-1e308, double.nan], 1.0),
         GradientDescentErrorCode.nonFiniteInput,
       );
       return const Pass();
     })
-    ..add('security-resilience/class-2-cwe-400-pre-allocation-ceiling', (_) {
+    ..add('security-showcase/class-2-cwe400-ceiling', (ctx) {
       final atLimit = List<double>.filled(maxVectorLength, 1.0);
       final result = sgd(atLimit, atLimit, 0.5);
       expect(result).toHaveLength(maxVectorLength);
       expect(result.first).toBe(0.5);
       final overLimit = List<double>.filled(maxVectorLength + 1, 1.0);
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd(overLimit, overLimit, 0.5),
         GradientDescentErrorCode.inputTooLarge,
       );
       return const Pass();
     })
-    ..add('security-resilience/class-3-cwe-682-nan-infinity-and-overflow', (_) {
+    ..add('security-showcase/class-3-cwe682-nonfinite-and-overflow', (ctx) {
       for (final bad in [
         double.nan,
         double.infinity,
         double.negativeInfinity,
       ]) {
-        _expectThrowsCode(
+        expectThrowsCode(
           () => sgd([1.0], [1.0], bad),
           GradientDescentErrorCode.nonFiniteLearningRate,
         );
-        _expectThrowsCode(
+        expectThrowsCode(
           () => sgd([bad], [1.0], 0.1),
           GradientDescentErrorCode.nonFiniteInput,
         );
-        _expectThrowsCode(
+        expectThrowsCode(
           () => sgd([1.0], [bad], 0.1),
           GradientDescentErrorCode.nonFiniteInput,
         );
       }
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd([1e308], [-1e308], 1.0),
         GradientDescentErrorCode.numericOverflow,
       );
       // Overflow inside the multiply step is refused as well.
-      _expectThrowsCode(
+      expectThrowsCode(
         () => sgd([0.0], [1e200], 1e200),
         GradientDescentErrorCode.numericOverflow,
       );
       return const Pass();
     })
-    ..add('security-resilience/class-4-aliasing-and-mutation-isolation', (_) {
+    ..add('security-showcase/class-4-aliasing-isolation', (ctx) {
       final x = [1.0, -2.0, 4.0];
       final result = sgd(x, x, 0.5);
       expect(result).toEqual([0.5, -1.0, 2.0]);
@@ -143,7 +135,7 @@ Future<void> main(List<String> args) async {
       expect(result[0]).toBe(0.5);
       return const Pass();
     })
-    ..add('security-resilience/class-5-cwe-209-payload-blind-diagnostics', (_) {
+    ..add('security-showcase/class-5-cwe209-payload-blind', (ctx) {
       const sentinelWeight = 13371337.0;
       const sentinelRate = 0.4242;
       final weights = List<double>.filled(7, sentinelWeight);
@@ -176,8 +168,7 @@ Future<void> main(List<String> args) async {
       expect(failures).toHaveLength(3);
       return const Pass();
     })
-    ..add('security-resilience/every-error-code-has-stable-id-and-message',
-        (_) {
+    ..add('security-showcase/error-code-ids-and-messages', (ctx) {
       final ids = GradientDescentErrorCode.values.map((c) => c.errorId).toSet();
       expect(ids).toHaveLength(GradientDescentErrorCode.values.length);
       expect(GradientDescentErrorCode.nullInput.errorId).toBe('null-input');
@@ -189,7 +180,7 @@ Future<void> main(List<String> args) async {
       }
       return const Pass();
     })
-    ..add('prng-dyadic-linearity/two-steps-equal-one-step-with-sum', (_) {
+    ..add('prng-dyadic-linearity/two-steps-equal-one-step', (ctx) {
       final rng = Random(0xC0FFEE);
       // Dyadic values k / 2^m with small k keep every product and sum exact
       // in binary64, so the identity must hold bit-for-bit.
@@ -207,7 +198,7 @@ Future<void> main(List<String> args) async {
       }
       return const Pass();
     })
-    ..add('adversarial-fuzz/10000-iterations-finite-or-known-error', (_) {
+    ..add('fuzz-loop/10000-adversarial-iterations', (ctx) {
       final rng = Random(0x5EED1234);
       const specials = [
         double.nan,

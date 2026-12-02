@@ -1,20 +1,41 @@
 package com.codingadventures.hamurabi;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Suite;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
-import org.junit.jupiter.api.Test;
+import java.util.Objects;
 
 /**
  * Conformance test running the shared Hamurabi corpus (code/specs/fixtures/hamurabi-v1/cases.txt).
  */
-class ConformanceTest {
+public final class ConformanceTest {
+
+    private ConformanceTest() {}
+
+    public static void register(Suite suite) {
+        HamurabiTest.test(
+                suite,
+                "ConformanceTest/testEveryCorpusCaseMatches",
+                ConformanceTest::testEveryCorpusCaseMatches);
+    }
+
+    private static void assertEq(Object expected, Object actual, String msg) {
+        if (!Objects.equals(expected, actual)) {
+            throw new BootstrapAssertionError(
+                    msg + ": expected " + expected + ", got " + actual);
+        }
+    }
+
+    private static void assertTrue(boolean cond, String msg) {
+        if (!cond) {
+            throw new BootstrapAssertionError(msg);
+        }
+    }
 
     private static Path findCorpusPath() {
         Path[] candidates = new Path[]{
@@ -44,7 +65,6 @@ class ConformanceTest {
             return new GameStatus.Won(rating);
         }
         if (statusStr.startsWith("Impeached(")) {
-            // format: Impeached(starved=50, percent=50)
             String inner = statusStr.substring(10, statusStr.length() - 1);
             String[] parts = inner.split(", ");
             long starved = Long.parseLong(parts[0].split("=")[1]);
@@ -113,25 +133,24 @@ class ConformanceTest {
     }
 
     private static void assertStateEquals(HamurabiState expected, HamurabiState actual, String msg) {
-        assertEquals(expected.year(), actual.year(), msg + " [year]");
-        assertEquals(expected.population(), actual.population(), msg + " [population]");
-        assertEquals(expected.bushels(), actual.bushels(), msg + " [bushels]");
-        assertEquals(expected.acres(), actual.acres(), msg + " [acres]");
-        assertEquals(expected.landPrice(), actual.landPrice(), msg + " [landPrice]");
-        assertEquals(expected.harvestPerAcre(), actual.harvestPerAcre(), msg + " [harvestPerAcre]");
-        assertEquals(expected.ratsEaten(), actual.ratsEaten(), msg + " [ratsEaten]");
-        assertEquals(expected.starvedLastYear(), actual.starvedLastYear(), msg + " [starvedLastYear]");
-        assertEquals(expected.starvedTotal(), actual.starvedTotal(), msg + " [starvedTotal]");
-        assertEquals(expected.percentStarvedSum(), actual.percentStarvedSum(), msg + " [percentStarvedSum]");
-        assertEquals(expected.immigrantsLastYear(), actual.immigrantsLastYear(), msg + " [immigrantsLastYear]");
-        assertEquals(expected.plagueStruck(), actual.plagueStruck(), msg + " [plagueStruck]");
-        assertEquals(expected.status(), actual.status(), msg + " [status]");
-        assertEquals(expected.rngState(), actual.rngState(), msg + " [rngState]");
-        assertEquals(expected.rngInc(), actual.rngInc(), msg + " [rngInc]");
+        assertEq(expected.year(), actual.year(), msg + " [year]");
+        assertEq(expected.population(), actual.population(), msg + " [population]");
+        assertEq(expected.bushels(), actual.bushels(), msg + " [bushels]");
+        assertEq(expected.acres(), actual.acres(), msg + " [acres]");
+        assertEq(expected.landPrice(), actual.landPrice(), msg + " [landPrice]");
+        assertEq(expected.harvestPerAcre(), actual.harvestPerAcre(), msg + " [harvestPerAcre]");
+        assertEq(expected.ratsEaten(), actual.ratsEaten(), msg + " [ratsEaten]");
+        assertEq(expected.starvedLastYear(), actual.starvedLastYear(), msg + " [starvedLastYear]");
+        assertEq(expected.starvedTotal(), actual.starvedTotal(), msg + " [starvedTotal]");
+        assertEq(expected.percentStarvedSum(), actual.percentStarvedSum(), msg + " [percentStarvedSum]");
+        assertEq(expected.immigrantsLastYear(), actual.immigrantsLastYear(), msg + " [immigrantsLastYear]");
+        assertEq(expected.plagueStruck(), actual.plagueStruck(), msg + " [plagueStruck]");
+        assertEq(expected.status(), actual.status(), msg + " [status]");
+        assertEq(expected.rngState(), actual.rngState(), msg + " [rngState]");
+        assertEq(expected.rngInc(), actual.rngInc(), msg + " [rngInc]");
     }
 
-    @Test
-    void testEveryCorpusCaseMatches() throws IOException {
+    private static void testEveryCorpusCaseMatches() throws IOException {
         Path path = findCorpusPath();
         List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
 
@@ -140,7 +159,6 @@ class ConformanceTest {
         int executedRefusals = 0;
 
         String caseId = "";
-        Long caseSeed = null;
         HamurabiState currentState = null;
         TurnOrder pendingOrder = null;
 
@@ -157,7 +175,6 @@ class ConformanceTest {
             if (line.startsWith("CASE ")) {
                 String[] tokens = line.split(" ");
                 caseId = tokens[1];
-                caseSeed = "null".equals(tokens[2]) ? null : Long.parseUnsignedLong(tokens[2]);
                 currentState = null;
                 pendingOrder = null;
                 totalCases++;
@@ -180,7 +197,7 @@ class ConformanceTest {
             } else if (line.startsWith("REPORT ")) {
                 String expectedReport = line.substring(7).replace("\\n", "\n");
                 String actualReport = Hamurabi.formatReport(currentState);
-                assertEquals(expectedReport, actualReport, "Case " + caseId + " report mismatch");
+                assertEq(expectedReport, actualReport, "Case " + caseId + " report mismatch");
             } else if (line.startsWith("REFUSAL ")) {
                 String[] tokens = line.split(" ");
                 long acresDelta = Long.parseLong(tokens[1]);
@@ -192,11 +209,11 @@ class ConformanceTest {
 
                 Result<Void, HamurabiError> valRes = Hamurabi.validateOrder(currentState, badOrder);
                 assertTrue(valRes.isErr(), "Case " + caseId + " validateOrder expected error but succeeded");
-                assertEquals(expectedError, valRes.unwrapErr(), "Case " + caseId + " validateOrder error mismatch");
+                assertEq(expectedError, valRes.unwrapErr(), "Case " + caseId + " validateOrder error mismatch");
 
                 Result<HamurabiState, HamurabiError> stepRes = Hamurabi.stepYear(currentState, badOrder);
                 assertTrue(stepRes.isErr(), "Case " + caseId + " stepYear expected error but succeeded");
-                assertEquals(expectedError, stepRes.unwrapErr(), "Case " + caseId + " stepYear error mismatch");
+                assertEq(expectedError, stepRes.unwrapErr(), "Case " + caseId + " stepYear error mismatch");
 
                 executedRefusals++;
             }

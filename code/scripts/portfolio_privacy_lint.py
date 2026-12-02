@@ -58,7 +58,13 @@ HOME_PATH_RE = re.compile(
     r"(?:/Users/[^\s/\\\"'`<>:]+|/home/[^\s/\\\"'`<>:]+|[A-Za-z]:[\\/]+Users[\\/]+[^\s/\\\"'`<>:]+)"
 )
 
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+)")
+# E-mail addresses.  The domain must end in an alphabetic top-level label of two
+# or more letters, as every real e-mail domain does.  Without that rule a
+# package version spec such as "name@1.2.3" or "pkg@v2.0.1" (npm, Go modules and
+# lock files all use them) reads as an address and fails the lint.
+EMAIL_RE = re.compile(
+    r"[A-Za-z0-9._%+\-]+@((?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,})(?![A-Za-z0-9\-])"
+)
 ALLOWED_EMAILS = frozenset({"noreply@anthropic.com"})
 ALLOWED_EMAIL_DOMAINS = frozenset({"example.com", "example.org"})
 

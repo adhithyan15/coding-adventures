@@ -3,16 +3,18 @@ import 'dart:io';
 import 'package:coding_adventures_document_ast/document_ast.dart';
 import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
-void _expectListEquals<T>(List<T> actual, List<T> expected) {
-  expect(actual.length).toBe(expected.length);
-  for (var i = 0; i < expected.length; i++) {
-    expect(actual[i] == expected[i]).toBeTruthy();
+void _expectThrows<E extends Object>(void Function() fn) {
+  try {
+    fn();
+  } on E {
+    return;
   }
+  throw BootstrapAssertionError('expected $E to be thrown');
 }
 
 Future<void> main(List<String> args) async {
   final suite = Suite()
-    ..add('block-nodes/builds-core-te00-document-structure', (_) {
+    ..add('block_nodes/core_te00_document_structure', (ctx) {
       final heading = HeadingNode(1, [TextNode('Document AST')]);
       final paragraph = ParagraphNode([
         TextNode('Hello '),
@@ -36,15 +38,15 @@ Future<void> main(List<String> args) async {
       ]);
       return const Pass();
     })
-    ..add('block-nodes/supports-heading-levels-and-rejects-invalid', (_) {
+    ..add('block_nodes/heading_levels_and_validation', (ctx) {
       for (var level = 1; level <= 6; level++) {
         expect(HeadingNode(level, []).level).toBe(level);
       }
-      expect(() => HeadingNode(0, [])).toThrow(ArgumentError);
-      expect(() => HeadingNode(7, [])).toThrow(ArgumentError);
+      _expectThrows<ArgumentError>(() => HeadingNode(0, []));
+      _expectThrows<ArgumentError>(() => HeadingNode(7, []));
       return const Pass();
     })
-    ..add('block-nodes/represents-literal-quotation-and-raw-blocks', (_) {
+    ..add('block_nodes/literal_quotation_and_raw_blocks', (ctx) {
       final code = CodeBlockNode(language: 'dart', value: 'final x = 1;\n');
       final unlabelled = CodeBlockNode(language: null, value: 'plain\n');
       final quote = BlockquoteNode([
@@ -65,14 +67,14 @@ Future<void> main(List<String> args) async {
       expect(const ThematicBreakNode().type).toBe('thematic_break');
       return const Pass();
     })
-    ..add('block-nodes/represents-regular-and-task-list-items', (_) {
+    ..add('block_nodes/regular_and_task_list_items', (ctx) {
       final regular = ListItemNode([
         ParagraphNode([TextNode('first')]),
       ]);
       final task = TaskItemNode(
         checked: true,
         children: [
-          ParagraphNode([TextNode('ship it')])
+          ParagraphNode([TextNode('ship it')]),
         ],
       );
       final unordered = ListNode(
@@ -100,18 +102,18 @@ Future<void> main(List<String> args) async {
       expect(ordered.ordered).toBeTruthy();
       return const Pass();
     })
-    ..add('block-nodes/represents-stabilized-table-model', (_) {
+    ..add('block_nodes/stabilized_table_model', (ctx) {
       final header = TableRowNode(
         isHeader: true,
         children: [
-          TableCellNode([TextNode('Name')])
+          TableCellNode([TextNode('Name')]),
         ],
       );
       final body = TableRowNode(
         isHeader: false,
         children: [
           TableCellNode([
-            StrongNode([TextNode('Ada')])
+            StrongNode([TextNode('Ada')]),
           ]),
         ],
       );
@@ -121,22 +123,21 @@ Future<void> main(List<String> args) async {
       );
 
       expect(table.type).toBe('table');
-      _expectListEquals(table.align, [TableAlignment.left]);
+      expect(table.align).toHaveLength(1);
+      expect(table.align[0]).toBe(TableAlignment.left);
       expect(table.children).toHaveLength(2);
       expect(table.children.first.type).toBe('table_row');
       expect(table.children.first.isHeader).toBeTruthy();
       expect(table.children.first.children.first.type).toBe('table_cell');
-      expect(table.children.last.children.first.children.first.type)
-          .toBe('strong');
-      expect(TableAlignment.values.map((value) => value.name).toList())
-          .toEqual([
-        'left',
-        'right',
-        'center',
-      ]);
+      expect(
+        table.children.last.children.first.children.first.type,
+      ).toBe('strong');
+      expect(TableAlignment.values.map((value) => value.name).toList()).toEqual(
+        ['left', 'right', 'center'],
+      );
       return const Pass();
     })
-    ..add('inline-nodes/represents-text-and-nested-formatting', (_) {
+    ..add('inline_nodes/text_and_nested_formatting', (ctx) {
       final text = TextNode('Hello & κόσμε');
       final emphasis = EmphasisNode([text, CodeSpanNode('&amp;')]);
       final strong = StrongNode([emphasis]);
@@ -150,7 +151,7 @@ Future<void> main(List<String> args) async {
       expect(strike.type).toBe('strikethrough');
       return const Pass();
     })
-    ..add('inline-nodes/represents-resolved-links-images-and-autolinks', (_) {
+    ..add('inline_nodes/resolved_links_images_and_autolinks', (ctx) {
       final link = LinkNode(
         destination: 'https://example.com',
         title: 'Example',
@@ -186,7 +187,7 @@ Future<void> main(List<String> args) async {
       expect(url.isEmail).toBeFalsy();
       return const Pass();
     })
-    ..add('inline-nodes/represents-raw-content-and-break-leaves', (_) {
+    ..add('inline_nodes/raw_content_and_break_leaves', (ctx) {
       final raw = RawInlineNode(format: 'html', value: '<em>raw</em>');
       const hard = HardBreakNode();
       const soft = SoftBreakNode();
@@ -198,7 +199,7 @@ Future<void> main(List<String> args) async {
       expect(soft.type).toBe('soft_break');
       return const Pass();
     })
-    ..add('sealed-discriminators/covers-every-block-node-discriminator', (_) {
+    ..add('sealed_discriminators/every_block_node_discriminator', (ctx) {
       final nodes = <BlockNode>[
         DocumentNode([]),
         HeadingNode(1, []),
@@ -232,7 +233,7 @@ Future<void> main(List<String> args) async {
       ]);
       return const Pass();
     })
-    ..add('sealed-discriminators/covers-every-inline-node-discriminator', (_) {
+    ..add('sealed_discriminators/every_inline_node_discriminator', (ctx) {
       final nodes = <InlineNode>[
         TextNode(''),
         EmphasisNode([]),
@@ -262,125 +263,139 @@ Future<void> main(List<String> args) async {
       ]);
       return const Pass();
     })
-    ..add('immutability/defensively-copies-child-and-alignment-lists', (_) {
-      final inlineChildren = <InlineNode>[TextNode('before')];
-      final paragraph = ParagraphNode(inlineChildren);
-      inlineChildren.add(TextNode('after'));
+    ..add(
+      'immutability_and_value_semantics/defensively_copies_child_and_alignment_lists',
+      (ctx) {
+        final inlineChildren = <InlineNode>[TextNode('before')];
+        final paragraph = ParagraphNode(inlineChildren);
+        inlineChildren.add(TextNode('after'));
 
-      final blockChildren = <BlockNode>[paragraph];
-      final document = DocumentNode(blockChildren);
-      blockChildren.clear();
+        final blockChildren = <BlockNode>[paragraph];
+        final document = DocumentNode(blockChildren);
+        blockChildren.clear();
 
-      final align = <TableAlignment?>[TableAlignment.center, null];
-      final table = TableNode(align: align, children: []);
-      align[0] = TableAlignment.left;
+        final align = <TableAlignment?>[TableAlignment.center, null];
+        final table = TableNode(align: align, children: []);
+        align[0] = TableAlignment.left;
 
-      expect(paragraph.children).toHaveLength(1);
-      _expectListEquals(document.children, [paragraph]);
-      _expectListEquals(table.align, [TableAlignment.center, null]);
-      expect(() => paragraph.children.add(TextNode('no')))
-          .toThrow(UnsupportedError);
-      expect(() => document.children.clear()).toThrow(UnsupportedError);
-      expect(() => table.align.add(TableAlignment.right))
-          .toThrow(UnsupportedError);
-      return const Pass();
-    })
-    ..add('immutability/uses-structural-equality-and-stable-hash-codes', (_) {
-      final left = DocumentNode([
-        HeadingNode(2, [TextNode('Title')]),
-        ParagraphNode([TextNode('Body'), const SoftBreakNode()]),
-      ]);
-      final right = DocumentNode([
-        HeadingNode(2, [TextNode('Title')]),
-        ParagraphNode([TextNode('Body'), const SoftBreakNode()]),
-      ]);
-      final different = DocumentNode([
-        HeadingNode(3, [TextNode('Title')]),
-      ]);
+        expect(paragraph.children).toHaveLength(1);
+        expect(document.children).toHaveLength(1);
+        expect(document.children[0] == paragraph).toBeTruthy();
+        expect(table.align).toHaveLength(2);
+        expect(table.align[0]).toBe(TableAlignment.center);
+        expect(table.align[1]).toBeNull();
+        _expectThrows<UnsupportedError>(
+          () => paragraph.children.add(TextNode('no')),
+        );
+        _expectThrows<UnsupportedError>(() => document.children.clear());
+        _expectThrows<UnsupportedError>(
+          () => table.align.add(TableAlignment.right),
+        );
+        return const Pass();
+      },
+    )
+    ..add(
+      'immutability_and_value_semantics/structural_equality_and_stable_hash_codes',
+      (ctx) {
+        final left = DocumentNode([
+          HeadingNode(2, [TextNode('Title')]),
+          ParagraphNode([TextNode('Body'), const SoftBreakNode()]),
+        ]);
+        final right = DocumentNode([
+          HeadingNode(2, [TextNode('Title')]),
+          ParagraphNode([TextNode('Body'), const SoftBreakNode()]),
+        ]);
+        final different = DocumentNode([
+          HeadingNode(3, [TextNode('Title')]),
+        ]);
 
-      expect(left == right).toBeTruthy();
-      expect(left.hashCode).toBe(right.hashCode);
-      expect(left == different).toBeFalsy();
-      expect(TextNode('same') == TextNode('same')).toBeTruthy();
-      expect(TextNode('same') == TextNode('different')).toBeFalsy();
-      return const Pass();
-    })
-    ..add('immutability/applies-value-semantics-to-every-variant', (_) {
-      final pairs = <(Node, Node)>[
-        (DocumentNode([]), DocumentNode([])),
-        (HeadingNode(2, []), HeadingNode(2, [])),
-        (ParagraphNode([]), ParagraphNode([])),
-        (
-          const CodeBlockNode(language: 'dart', value: 'x\n'),
-          const CodeBlockNode(language: 'dart', value: 'x\n'),
-        ),
-        (BlockquoteNode([]), BlockquoteNode([])),
-        (
-          ListNode(
-            ordered: true,
-            start: 3,
-            tight: false,
-            children: [],
-          ),
-          ListNode(
-            ordered: true,
-            start: 3,
-            tight: false,
-            children: [],
-          ),
-        ),
-        (ListItemNode([]), ListItemNode([])),
-        (
-          TaskItemNode(checked: true, children: []),
-          TaskItemNode(checked: true, children: []),
-        ),
-        (const ThematicBreakNode(), const ThematicBreakNode()),
-        (
-          const RawBlockNode(format: 'html', value: '<hr>'),
-          const RawBlockNode(format: 'html', value: '<hr>'),
-        ),
-        (
-          TableNode(align: [TableAlignment.right, null], children: []),
-          TableNode(align: [TableAlignment.right, null], children: []),
-        ),
-        (
-          TableRowNode(isHeader: true, children: []),
-          TableRowNode(isHeader: true, children: []),
-        ),
-        (TableCellNode([]), TableCellNode([])),
-        (const TextNode('text'), const TextNode('text')),
-        (EmphasisNode([]), EmphasisNode([])),
-        (StrongNode([]), StrongNode([])),
-        (StrikethroughNode([]), StrikethroughNode([])),
-        (const CodeSpanNode('code'), const CodeSpanNode('code')),
-        (
-          LinkNode(destination: '/', title: 'home', children: []),
-          LinkNode(destination: '/', title: 'home', children: []),
-        ),
-        (
-          const ImageNode(destination: 'x.png', title: null, alt: 'x'),
-          const ImageNode(destination: 'x.png', title: null, alt: 'x'),
-        ),
-        (
-          const AutolinkNode(destination: 'x@y.test', isEmail: true),
-          const AutolinkNode(destination: 'x@y.test', isEmail: true),
-        ),
-        (
-          const RawInlineNode(format: 'html', value: '<b>x</b>'),
-          const RawInlineNode(format: 'html', value: '<b>x</b>'),
-        ),
-        (const HardBreakNode(), const HardBreakNode()),
-        (const SoftBreakNode(), const SoftBreakNode()),
-      ];
-
-      expect(pairs.map((pair) => pair.$1.type).toSet()).toHaveLength(24);
-      for (final (left, right) in pairs) {
         expect(left == right).toBeTruthy();
         expect(left.hashCode).toBe(right.hashCode);
-      }
-      return const Pass();
-    })
-    ..add('walks-a-nested-document-through-typed-containment', (_) {
+        expect(left == different).toBeFalsy();
+        expect(TextNode('same') == TextNode('same')).toBeTruthy();
+        expect(TextNode('same') == TextNode('different')).toBeFalsy();
+        return const Pass();
+      },
+    )
+    ..add(
+      'immutability_and_value_semantics/value_semantics_for_every_stabilized_node_variant',
+      (ctx) {
+        final pairs = <(Node, Node)>[
+          (DocumentNode([]), DocumentNode([])),
+          (HeadingNode(2, []), HeadingNode(2, [])),
+          (ParagraphNode([]), ParagraphNode([])),
+          (
+            const CodeBlockNode(language: 'dart', value: 'x\n'),
+            const CodeBlockNode(language: 'dart', value: 'x\n'),
+          ),
+          (BlockquoteNode([]), BlockquoteNode([])),
+          (
+            ListNode(
+              ordered: true,
+              start: 3,
+              tight: false,
+              children: [],
+            ),
+            ListNode(
+              ordered: true,
+              start: 3,
+              tight: false,
+              children: [],
+            ),
+          ),
+          (ListItemNode([]), ListItemNode([])),
+          (
+            TaskItemNode(checked: true, children: []),
+            TaskItemNode(checked: true, children: []),
+          ),
+          (const ThematicBreakNode(), const ThematicBreakNode()),
+          (
+            const RawBlockNode(format: 'html', value: '<hr>'),
+            const RawBlockNode(format: 'html', value: '<hr>'),
+          ),
+          (
+            TableNode(align: [TableAlignment.right, null], children: []),
+            TableNode(align: [TableAlignment.right, null], children: []),
+          ),
+          (
+            TableRowNode(isHeader: true, children: []),
+            TableRowNode(isHeader: true, children: []),
+          ),
+          (TableCellNode([]), TableCellNode([])),
+          (const TextNode('text'), const TextNode('text')),
+          (EmphasisNode([]), EmphasisNode([])),
+          (StrongNode([]), StrongNode([])),
+          (StrikethroughNode([]), StrikethroughNode([])),
+          (const CodeSpanNode('code'), const CodeSpanNode('code')),
+          (
+            LinkNode(destination: '/', title: 'home', children: []),
+            LinkNode(destination: '/', title: 'home', children: []),
+          ),
+          (
+            const ImageNode(destination: 'x.png', title: null, alt: 'x'),
+            const ImageNode(destination: 'x.png', title: null, alt: 'x'),
+          ),
+          (
+            const AutolinkNode(destination: 'x@y.test', isEmail: true),
+            const AutolinkNode(destination: 'x@y.test', isEmail: true),
+          ),
+          (
+            const RawInlineNode(format: 'html', value: '<b>x</b>'),
+            const RawInlineNode(format: 'html', value: '<b>x</b>'),
+          ),
+          (const HardBreakNode(), const HardBreakNode()),
+          (const SoftBreakNode(), const SoftBreakNode()),
+        ];
+
+        expect(pairs.map((pair) => pair.$1.type).toSet()).toHaveLength(24);
+        for (final (left, right) in pairs) {
+          expect(left == right).toBeTruthy();
+          expect(left.hashCode).toBe(right.hashCode);
+        }
+        return const Pass();
+      },
+    )
+    ..add('walk/walks_nested_document_through_typed_containment', (ctx) {
       final document = DocumentNode([
         HeadingNode(1, [TextNode('Hello')]),
         BlockquoteNode([

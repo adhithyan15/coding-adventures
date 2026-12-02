@@ -1,11 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## Unreleased
 
-### Changed
-
-- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
-  (`dart run test/gradient_descent_test.dart`).
+- Migrated test suite off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
 
 ## 0.1.0
 
