@@ -16,6 +16,7 @@
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_huffman_compression.py`).
 - Pin the canonical and Windows BUILD environments to Python 3.13 so the
   heap and Huffman Tree prerequisite closure is standalone-clean.
 
