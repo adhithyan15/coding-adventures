@@ -1,5 +1,11 @@
 # Changelog — coding_adventures_pixel_container
 
+## Unreleased
+
+### Changed
+
+- Migrated unit tests off `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14), and added `BUILD_windows` and `.gitignore`.
+
 ## 0.1.0 — 2026-07-12
 
 ### Added

@@ -4,6 +4,10 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14).
+
 ### Added
 
 - `paint_line`, `paint_glyph_placement`/`paint_glyph_run`, `paint_group`,

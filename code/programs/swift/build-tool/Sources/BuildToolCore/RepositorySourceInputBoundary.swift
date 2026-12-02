@@ -192,9 +192,6 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "python",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/python/arithmetic",
-                  "code/packages/python/arm-simulator",
-                  "code/packages/python/arm1-simulator",
                   "code/packages/python/assembler",
                   "code/packages/python/blas-library",
                   "code/packages/python/bytecode-compiler",
@@ -1123,7 +1120,6 @@ enum RepositorySourceInputBoundaryProjection {
               "applies_to": {
                 "exact_roots": [
                   "code/packages/typescript/arithmetic",
-                  "code/packages/typescript/repl",
                   "code/packages/typescript/sir-runtime-array",
                   "code/packages/typescript/sir-runtime-core",
                   "code/packages/typescript/sir-runtime-exceptions",
@@ -1266,6 +1262,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/directed-graph",
                   "code/packages/typescript/display",
                   "code/packages/typescript/document-ast",
+                  "code/packages/typescript/document-ast-sanitizer",
                   "code/packages/typescript/document-ast-to-html",
                   "code/packages/typescript/document-ast-to-layout",
                   "code/packages/typescript/dot-parser",

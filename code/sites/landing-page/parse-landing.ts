@@ -57,7 +57,17 @@ const parseLanding = defineStage({
 function modelToDocument(model: LandingModel): DocumentNode {
   const children: BlockNode[] = [
     heading(1, `${model.hero.title} ${model.hero.accent}`),
-    paragraph(model.hero.intro),
+    // The hero intro and the evidence numbers are generated at render time
+    // from portfolio-stats.json, so this stage (whose cache is keyed on the
+    // .landing file alone) carries only the short description.
+    paragraph(model.site.shortDescription),
+    heading(2, model.evidence.title),
+    heading(2, "Three doors"),
+    ...model.doors.flatMap(item => [heading(3, item.title), paragraph(item.description)]),
+    heading(2, model.lines.title),
+    ...model.lines.items.flatMap(item => [heading(3, item.name), paragraph(item.description)]),
+    heading(2, model.demos.title),
+    ...model.demos.items.flatMap(item => [heading(3, item.title), paragraph(item.description)]),
     heading(2, "Learning paths"),
     ...model.paths.flatMap(item => [heading(3, item.title), paragraph(item.description)]),
     heading(2, "Live labs"),
@@ -72,7 +82,7 @@ function modelToDocument(model: LandingModel): DocumentNode {
         type: "image",
         destination: model.site.ogImage,
         title: "Coding Adventures social preview",
-        alt: "Coding Adventures — Build the stack.",
+        alt: "Coding Adventures — A software factory run by AI agents.",
       }],
     },
   ];

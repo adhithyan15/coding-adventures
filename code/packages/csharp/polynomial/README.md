@@ -71,7 +71,7 @@ var (q, r) = Polynomial.DivMod(new double[] { 5, 1, 3, 2 }, new double[] { 2, 1 
 ## Running tests
 
 ```bash
-dotnet test tests/CodingAdventures.Polynomial.Tests/CodingAdventures.Polynomial.Tests.csproj
+dotnet run --project tests/CodingAdventures.Polynomial.Tests/CodingAdventures.Polynomial.Tests.csproj --disable-build-servers
 ```
 
 ## Version

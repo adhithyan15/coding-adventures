@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:coding_adventures_hash_functions/coding_adventures_hash_functions.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart'
+    hide fnv1a64;
 
 const _mask32 = 0xffffffff;
 final _mask64 = (BigInt.one << 64) - BigInt.one;
@@ -62,119 +65,114 @@ BigInt _referencePolynomial(List<int> data, BigInt base, BigInt modulus) {
   return value;
 }
 
-void main() {
-  test(
-      'seeded long-input properties and one-bit mutation history '
-      '(seed=0x445431375f70726f70, cases=192, length=0..512)', () {
-    final random = _SplitMix64(BigInt.parse('445431375f70726f70', radix: 16));
-    final defaultModulus = BigInt.parse('2305843009213693951');
+void registerPropertyMutationTests(Suite suite) {
+  suite
+    ..add('property-mutation/seeded-long-input-and-one-bit-mutation', (ctx) {
+      final random = _SplitMix64(BigInt.parse('445431375f70726f70', radix: 16));
+      final defaultModulus = BigInt.parse('2305843009213693951');
 
-    for (var caseIndex = 0; caseIndex < 192; caseIndex++) {
-      final length = random.nextInt(513);
-      final data = List<int>.generate(length, (_) => random.nextInt(256));
-      final original = List<int>.of(data);
-      final seed = random.nextInt(0x100000000);
-      final key = List<int>.generate(16, (_) => random.nextInt(256));
-      final keySnapshot = List<int>.of(key);
-      final base = random.next64();
-      final generatedModulus = random.next64();
-      final modulus =
-          generatedModulus == BigInt.zero ? BigInt.one : generatedModulus;
+      for (var caseIndex = 0; caseIndex < 192; caseIndex++) {
+        final length = random.nextInt(513);
+        final data = List<int>.generate(length, (_) => random.nextInt(256));
+        final original = List<int>.of(data);
+        final seed = random.nextInt(0x100000000);
+        final key = List<int>.generate(16, (_) => random.nextInt(256));
+        final keySnapshot = List<int>.of(key);
+        final base = random.next64();
+        final generatedModulus = random.next64();
+        final modulus =
+            generatedModulus == BigInt.zero ? BigInt.one : generatedModulus;
 
-      final fnv32 = fnv1a32(data);
-      final fnv64 = fnv1a64(data);
-      final djb = djb2(data);
-      final polyDefault = polynomialRolling(data);
-      final polyCustom = polynomialRollingWithParams(
-        data,
-        base: base,
-        modulus: modulus,
-      );
-      final murmur = murmur3_32(data, seed: seed);
-      final sip = siphash2_4(data, key);
+        final fnv32 = fnv1a32(data);
+        final fnv64 = fnv1a64(data);
+        final djb = djb2(data);
+        final polyDefault = polynomialRolling(data);
+        final polyCustom = polynomialRollingWithParams(
+          data,
+          base: base,
+          modulus: modulus,
+        );
+        final murmur = murmur3_32(data, seed: seed);
+        final sip = siphash2_4(data, key);
 
-      expect(fnv32, _referenceFnv32(data), reason: 'case=$caseIndex fnv32');
-      expect(fnv64, _referenceFnv64(data), reason: 'case=$caseIndex fnv64');
-      expect(djb, _referenceDjb2(data), reason: 'case=$caseIndex djb2');
-      expect(
-        polyDefault,
-        _referencePolynomial(data, BigInt.from(31), defaultModulus),
-        reason: 'case=$caseIndex polynomial-default',
-      );
-      expect(
-        polyCustom,
-        _referencePolynomial(data, base, modulus),
-        reason: 'case=$caseIndex polynomial-params',
-      );
-      expect(fnv32 >= 0 && fnv32 <= _mask32, isTrue,
-          reason: 'case=$caseIndex fnv32-range');
-      expect(fnv64 >= BigInt.zero && fnv64 <= _mask64, isTrue,
-          reason: 'case=$caseIndex fnv64-range');
-      expect(djb >= BigInt.zero && djb <= _mask64, isTrue,
-          reason: 'case=$caseIndex djb2-range');
-      expect(murmur >= 0 && murmur <= _mask32, isTrue,
-          reason: 'case=$caseIndex murmur-range');
-      expect(sip >= BigInt.zero && sip <= _mask64, isTrue,
-          reason: 'case=$caseIndex sip-range');
+        expect(fnv32).toBe(_referenceFnv32(data));
+        expect(fnv64).toBe(_referenceFnv64(data));
+        expect(djb).toBe(_referenceDjb2(data));
+        expect(polyDefault).toBe(
+          _referencePolynomial(data, BigInt.from(31), defaultModulus),
+        );
+        expect(polyCustom).toBe(_referencePolynomial(data, base, modulus));
+        expect(fnv32 >= 0 && fnv32 <= _mask32).toBeTruthy();
+        expect(fnv64 >= BigInt.zero && fnv64 <= _mask64).toBeTruthy();
+        expect(djb >= BigInt.zero && djb <= _mask64).toBeTruthy();
+        expect(murmur >= 0 && murmur <= _mask32).toBeTruthy();
+        expect(sip >= BigInt.zero && sip <= _mask64).toBeTruthy();
 
-      // Interleave the same operations and wrappers to catch hidden state and
-      // accidental mutation of caller-owned input/key lists.
-      expect(fnv1a32(data), fnv32, reason: 'case=$caseIndex fnv32-repeat');
-      expect(Murmur3_32(seed: seed).hash(data), murmur,
-          reason: 'case=$caseIndex murmur-wrapper');
-      expect(SipHash24(key).hash(data), sip,
-          reason: 'case=$caseIndex sip-wrapper');
-      expect(data, original, reason: 'case=$caseIndex input-ownership');
-      expect(key, keySnapshot, reason: 'case=$caseIndex key-ownership');
+        // Interleave the same operations and wrappers to catch hidden state and
+        // accidental mutation of caller-owned input/key lists.
+        expect(fnv1a32(data)).toBe(fnv32);
+        expect(Murmur3_32(seed: seed).hash(data)).toBe(murmur);
+        expect(SipHash24(key).hash(data)).toBe(sip);
+        expect(data).toEqual(original);
+        expect(key).toEqual(keySnapshot);
 
-      if (data.isNotEmpty) {
-        final changed = List<int>.of(data);
-        final byteIndex = random.nextInt(changed.length);
-        changed[byteIndex] ^= 1 << random.nextInt(8);
-        final changedBeforeCall = List<int>.of(changed);
-        // A mutation may collide for some hash functions; the property here
-        // is that each mutated input remains independently processable and
-        // does not alter either the original or the supplied mutation.
-        final changedHash = fnv1a64(changed);
-        expect(changedHash, _referenceFnv64(changed),
-            reason: 'case=$caseIndex mutated-fnv64');
-        expect(changed, changedBeforeCall,
-            reason: 'case=$caseIndex mutated-input-ownership');
-        expect(data, original,
-            reason: 'case=$caseIndex original-after-mutation');
+        if (data.isNotEmpty) {
+          final changed = List<int>.of(data);
+          final byteIndex = random.nextInt(changed.length);
+          changed[byteIndex] ^= 1 << random.nextInt(8);
+          final changedBeforeCall = List<int>.of(changed);
+          // A mutation may collide for some hash functions; the property here
+          // is that each mutated input remains independently processable and
+          // does not alter either the original or the supplied mutation.
+          final changedHash = fnv1a64(changed);
+          expect(changedHash).toBe(_referenceFnv64(changed));
+          expect(changed).toEqual(changedBeforeCall);
+          expect(data).toEqual(original);
+        }
       }
-    }
-  });
+      return const Pass();
+    })
+    ..add('property-mutation/strategy-wrappers-consistent', (ctx) {
+      final random = _SplitMix64(BigInt.parse('445431375f77726170', radix: 16));
+      final fnv32 = Fnv1a32();
+      final fnv64 = Fnv1a64();
+      final djb = Djb2();
+      final polynomial = PolynomialRolling();
+      final murmur = Murmur3_32(seed: 0x9747b28c);
+      final key = List<int>.generate(16, (_) => random.nextInt(256));
+      final sip = SipHash24(key);
 
-  test(
-      'strategy wrappers remain consistent across deterministic call sequences',
-      () {
-    final random = _SplitMix64(BigInt.parse('445431375f77726170', radix: 16));
-    final fnv32 = Fnv1a32();
-    final fnv64 = Fnv1a64();
-    final djb = Djb2();
-    final polynomial = PolynomialRolling();
-    final murmur = Murmur3_32(seed: 0x9747b28c);
-    final key = List<int>.generate(16, (_) => random.nextInt(256));
-    final sip = SipHash24(key);
+      for (var callIndex = 0; callIndex < 96; callIndex++) {
+        final data = List<int>.generate(
+          random.nextInt(257),
+          (_) => random.nextInt(256),
+        );
+        expect(fnv32.hash(data)).toBe(fnv1a32(data));
+        expect(fnv64.hash(data)).toBe(fnv1a64(data));
+        expect(djb.hash(data)).toBe(djb2(data));
+        expect(polynomial.hash(data)).toBe(polynomialRolling(data));
+        expect(murmur.hash(data)).toBe(murmur3_32(data, seed: 0x9747b28c));
+        expect(sip.hash(data)).toBe(siphash2_4(data, key));
+      }
+      return const Pass();
+    });
+}
 
-    for (var callIndex = 0; callIndex < 96; callIndex++) {
-      final data = List<int>.generate(
-        random.nextInt(257),
-        (_) => random.nextInt(256),
-      );
-      expect(fnv32.hash(data), fnv1a32(data), reason: 'call=$callIndex fnv32');
-      expect(fnv64.hash(data), fnv1a64(data), reason: 'call=$callIndex fnv64');
-      expect(djb.hash(data), djb2(data), reason: 'call=$callIndex djb2');
-      expect(polynomial.hash(data), polynomialRolling(data),
-          reason: 'call=$callIndex polynomial');
-      expect(
-        murmur.hash(data),
-        murmur3_32(data, seed: 0x9747b28c),
-        reason: 'call=$callIndex murmur',
-      );
-      expect(sip.hash(data), siphash2_4(data, key),
-          reason: 'call=$callIndex siphash');
+void main(List<String> args) {
+  final suite = Suite();
+  registerPropertyMutationTests(suite);
+  if (identical(1, 1.0)) {
+    final out = StringBuffer();
+    final err = StringBuffer();
+    final summary = suite.run(out: out, errOut: err);
+    if (err.isNotEmpty) {
+      print(err.toString());
     }
-  });
+    print(out.toString());
+    if (summary.exitCode != 0) {
+      throw StateError('TAP suite failed');
+    }
+    return;
+  }
+  runMain(suite, args).then((code) => exitCode = code);
 }

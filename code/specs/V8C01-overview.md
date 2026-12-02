@@ -1,5 +1,11 @@
 # V8C01 — V8-on-LANG-VM clone overview
 
+> **Status (2026-11-30):** design only. The engine is not built. The one
+> implemented piece is the parse-level test262 gate
+> ([`v8-test262`](../packages/rust/v8-test262/README.md)): 83,741 of 102,955
+> test262 results parse correctly (`expected/parse.txt`); no `run`-level result
+> exists. Do not describe this as a working JavaScript engine.
+
 ## What this is
 
 A pedagogical re-implementation of [V8](https://v8.dev), the

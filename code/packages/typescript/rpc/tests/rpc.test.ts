@@ -27,7 +27,7 @@
  *   7. Message type round-trips through MockCodec
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
 import {
   RpcErrorCodes,
   RpcError,
@@ -123,7 +123,13 @@ class MockCodec implements RpcCodec<unknown> {
         }
         return { kind: "response", id: wire.id, result: wire.result };
       case "error":
-        return { kind: "error", id: wire.id, code: wire.code, message: wire.message, data: wire.data };
+        return {
+          kind: "error",
+          id: wire.id,
+          code: wire.code,
+          message: wire.message,
+          ...(wire.data !== undefined ? { data: wire.data } : {}),
+        };
       case "notification":
         return { kind: "notification", method: wire.method, params: wire.params };
       default:
@@ -218,8 +224,8 @@ describe("RpcErrorCodes", () => {
 describe("RpcError", () => {
   it("is throwable and has code and message", () => {
     const err = new RpcError(RpcErrorCodes.ParseError, "bad bytes");
-    expect(err).toBeInstanceOf(Error);
-    expect(err).toBeInstanceOf(RpcError);
+    expect(err instanceof Error).toBe(true);
+    expect(err instanceof RpcError).toBe(true);
     expect(err.code).toBe(-32700);
     expect(err.message).toBe("bad bytes");
     expect(err.name).toBe("RpcError");
@@ -232,7 +238,7 @@ describe("RpcError", () => {
     } catch (e) {
       caught = e;
     }
-    expect(caught).toBeInstanceOf(RpcError);
+    expect(caught instanceof RpcError).toBe(true);
     if (caught instanceof RpcError) {
       expect(caught.code).toBe(-32601);
     }
@@ -278,21 +284,21 @@ describe("MockCodec (round-trips)", () => {
 
   it("throws ParseError on non-JSON bytes", () => {
     expect(() => codec.decode(Buffer.from("{bad json", "utf8")))
-      .toThrow(RpcError);
+      .toThrow(RpcError as unknown as new (...args: unknown[]) => Error);
   });
 
   it("ParseError has code -32700", () => {
     try {
       codec.decode(Buffer.from("not json at all!!!", "utf8"));
     } catch (e) {
-      expect(e).toBeInstanceOf(RpcError);
+      expect(e instanceof RpcError).toBe(true);
       if (e instanceof RpcError) expect(e.code).toBe(-32700);
     }
   });
 
   it("throws InvalidRequest for JSON without kind", () => {
     expect(() => codec.decode(Buffer.from('{"foo":"bar"}', "utf8")))
-      .toThrow(RpcError);
+      .toThrow(RpcError as unknown as new (...args: unknown[]) => Error);
   });
 });
 
@@ -456,7 +462,7 @@ describe("RpcServer", () => {
   // -------------------------------------------------------------------------
 
   it("dispatches Notification to its handler and writes NO response", () => {
-    const spy = vi.fn();
+    const spy = vi.fn<[unknown], void>();
     const framer = new MockFramer([
       encodeFrame({ kind: "notification", method: "ping", params: { t: 1 } }),
     ]);
@@ -465,8 +471,8 @@ describe("RpcServer", () => {
     server.serve();
 
     // Handler was called with the params
-    expect(spy).toHaveBeenCalledOnce();
-    expect(spy).toHaveBeenCalledWith({ t: 1 });
+    expect(spy.mock.calls).toHaveLength(1);
+    expect(spy.mock.calls[0]).toEqual([{ t: 1 }]);
 
     // No response frames written
     expect(framer.writtenFrames).toHaveLength(0);
@@ -559,7 +565,7 @@ describe("RpcServer", () => {
   });
 
   it("handles interleaved requests and notifications", () => {
-    const notifSpy = vi.fn();
+    const notifSpy = vi.fn<[unknown], void>();
     const responses = runServer(
       [
         encodeFrame({ kind: "request", id: 20, method: "ping" }),
@@ -573,7 +579,7 @@ describe("RpcServer", () => {
     );
     // Two request responses, zero notification responses
     expect(responses).toHaveLength(2);
-    expect(notifSpy).toHaveBeenCalledOnce();
+    expect(notifSpy.mock.calls).toHaveLength(1);
   });
 
   // -------------------------------------------------------------------------
@@ -697,7 +703,9 @@ describe("RpcClient", () => {
       encodeFrame({ kind: "error", id: 1, code: -32601, message: "Method not found" }),
     ]);
 
-    expect(() => client.request("missing")).toThrow(RpcClientError);
+    expect(() => client.request("missing")).toThrow(
+      RpcClientError as unknown as new (...args: unknown[]) => Error,
+    );
   });
 
   it("RpcClientError has correct code and message", () => {
@@ -708,7 +716,7 @@ describe("RpcClient", () => {
     try {
       client.request("bad");
     } catch (e) {
-      expect(e).toBeInstanceOf(RpcClientError);
+      expect(e instanceof RpcClientError).toBe(true);
       if (e instanceof RpcClientError) {
         expect(e.code).toBe(-32602);
         expect(e.message).toBe("Invalid params");
@@ -725,7 +733,9 @@ describe("RpcClient", () => {
     // No response frames at all — EOF immediately.
     const { client } = makeClient([]);
 
-    expect(() => client.request("ping")).toThrow(RpcClientError);
+    expect(() => client.request("ping")).toThrow(
+      RpcClientError as unknown as new (...args: unknown[]) => Error,
+    );
   });
 
   it("EOF error has InternalError code", () => {
@@ -734,7 +744,7 @@ describe("RpcClient", () => {
     try {
       client.request("ping");
     } catch (e) {
-      expect(e).toBeInstanceOf(RpcClientError);
+      expect(e instanceof RpcClientError).toBe(true);
       if (e instanceof RpcClientError) {
         expect(e.code).toBe(RpcErrorCodes.InternalError);
       }
@@ -786,8 +796,8 @@ describe("RpcClient", () => {
     const result = client.request("wait");
 
     expect(result).toBe("done");
-    expect(notifSpy).toHaveBeenCalledOnce();
-    expect(notifSpy).toHaveBeenCalledWith({ x: 1 });
+    expect(notifSpy.mock.calls).toHaveLength(1);
+    expect(notifSpy.mock.calls[0]).toEqual([{ x: 1 }]);
   });
 
   it("multiple server-push notifications are dispatched before response", () => {
@@ -803,7 +813,7 @@ describe("RpcClient", () => {
     client.onNotification("progress", spy);
     client.request("longOp");
 
-    expect(spy).toHaveBeenCalledTimes(3);
+    expect(spy.mock.calls).toHaveLength(3);
   });
 
   // -------------------------------------------------------------------------
@@ -880,8 +890,8 @@ describe("RpcClient", () => {
 describe("RpcClientError", () => {
   it("is an Error subclass", () => {
     const err = new RpcClientError(-32601, "not found");
-    expect(err).toBeInstanceOf(Error);
-    expect(err).toBeInstanceOf(RpcClientError);
+    expect(err instanceof Error).toBe(true);
+    expect(err instanceof RpcClientError).toBe(true);
     expect(err.name).toBe("RpcClientError");
     expect(err.code).toBe(-32601);
     expect(err.message).toBe("not found");
