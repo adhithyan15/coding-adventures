@@ -4,7 +4,7 @@
  * These tests verify that all six vendor API simulators can coexist and
  * that the underlying compute runtime is shared correctly.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { halt } from "@coding-adventures/gpu-core";
 
 import {

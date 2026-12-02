@@ -2,7 +2,7 @@
  * forme-stage — clock tests
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { frozenClock, systemClock } from "../src/index.js";
 
 describe("systemClock", () => {
@@ -35,15 +35,26 @@ describe("systemClock", () => {
   });
 
   it("falls back gracefully when performance.now is missing", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "performance");
     const original = (globalThis as { performance?: unknown }).performance;
-    // Stub performance with no `now` method.
-    vi.stubGlobal("performance", {});
-    const c = systemClock();
-    const v = c.monotonicMs();
-    expect(typeof v).toBe("number");
-    expect(v).toBeGreaterThan(0);
-    // Restore so other tests aren't affected.
-    vi.unstubAllGlobals();
+    try {
+      // Stub performance with no `now` method.
+      Object.defineProperty(globalThis, "performance", {
+        value: {},
+        configurable: true,
+        writable: true,
+      });
+      const c = systemClock();
+      const v = c.monotonicMs();
+      expect(typeof v).toBe("number");
+      expect(v).toBeGreaterThan(0);
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(globalThis, "performance", descriptor);
+      } else {
+        delete (globalThis as { performance?: unknown }).performance;
+      }
+    }
     expect((globalThis as { performance?: unknown }).performance).toBe(original);
   });
 });
@@ -53,14 +64,14 @@ describe("frozenClock", () => {
 
   it("nowMs always returns the fixed timestamp", async () => {
     const c = frozenClock({ timestamp: FIXED });
-    await expect(c.nowMs()).resolves.toBe(FIXED);
-    await expect(c.nowMs()).resolves.toBe(FIXED);
-    await expect(c.nowMs()).resolves.toBe(FIXED);
+    expect(await c.nowMs()).toBe(FIXED);
+    expect(await c.nowMs()).toBe(FIXED);
+    expect(await c.nowMs()).toBe(FIXED);
   });
 
   it("nowIso reflects the fixed timestamp", async () => {
     const c = frozenClock({ timestamp: FIXED });
-    await expect(c.nowIso()).resolves.toBe("2026-05-15T12:00:00.000Z");
+    expect(await c.nowIso()).toBe("2026-05-15T12:00:00.000Z");
   });
 
   it("nowIso is cached (same string instance across calls)", async () => {

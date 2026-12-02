@@ -4,8 +4,9 @@ npm run build --prefix ../test-bootstrap
 (cd ../cli-builder && npm ci --quiet)
 (cd ../grammar-tools && npm ci --quiet)
 (cd ../lexer && npm ci --quiet)
-(cd ../css-lexer && npm ci --quiet)
+(cd ../css-lexer && npm ci --quiet && npm run build --silent)
 (cd ../state-machine && npm ci --quiet)
 (cd ../parser && npm ci --quiet)
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

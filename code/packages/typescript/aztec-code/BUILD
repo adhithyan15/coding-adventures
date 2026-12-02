@@ -1,13 +1,18 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../pixel-container && npm ci --quiet
-cd ../paint-instructions && npm ci --quiet
-cd ../paint-vm && npm ci --quiet
-cd ../paint-vm-svg && npm ci --quiet
-npm ci --prefix ../test-bootstrap --silent
-npm run build --prefix ../test-bootstrap
-cd ../gf256 && npm ci --quiet
-cd ../reed-solomon && npm ci --quiet
-cd ../barcode-2d && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../pixel-container --silent
+npm run build --prefix ../pixel-container
+npm ci --prefix ../paint-instructions --silent
+npm run build --prefix ../paint-instructions
+npm ci --prefix ../paint-vm --silent
+npm run build --prefix ../paint-vm
+npm ci --prefix ../paint-vm-svg --silent
+npm run build --prefix ../paint-vm-svg
+npm ci --prefix ../gf256 --silent
+npm ci --prefix ../reed-solomon --silent
+npm run build --prefix ../reed-solomon
+npm ci --prefix ../barcode-2d --silent
+npm run build --prefix ../barcode-2d
+npm ci --silent
+npm run build
+npm test

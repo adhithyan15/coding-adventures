@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../document-ast -e ../commonmark-parser -e ../document-ast-to-html -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/document-ast,python/commonmark-parser,python/document-ast-to-html
+PYTHONPATH="src:../test-bootstrap/src:../document-ast/src:../commonmark-parser/src:../document-ast-to-html/src" python3 tests/test_commonmark.py

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   Barcode1DError,
@@ -11,6 +11,9 @@ import {
   totalModules,
   type Barcode1DRun,
 } from "../src/index.js";
+
+const Barcode1DErrorCtor = Barcode1DError as unknown as new (...args: unknown[]) => Error;
+const InvalidBarcode1DConfigurationErrorCtor = InvalidBarcode1DConfigurationError as unknown as new (...args: unknown[]) => Error;
 
 describe("VERSION", () => {
   it("stays at 0.1.0", () => {
@@ -26,12 +29,12 @@ describe("runsFromBinaryPattern()", () => {
         sourceIndex: -1,
         role: "guard",
       }),
-    ).toEqual<Barcode1DRun[]>([
+    ).toEqual([
       { color: "bar", modules: 2, sourceLabel: "start", sourceIndex: -1, role: "guard" },
       { color: "space", modules: 1, sourceLabel: "start", sourceIndex: -1, role: "guard" },
       { color: "bar", modules: 1, sourceLabel: "start", sourceIndex: -1, role: "guard" },
       { color: "space", modules: 2, sourceLabel: "start", sourceIndex: -1, role: "guard" },
-    ]);
+    ] as Barcode1DRun[]);
   });
 
   it("rejects non-binary input", () => {
@@ -41,7 +44,7 @@ describe("runsFromBinaryPattern()", () => {
         sourceIndex: 0,
         role: "data",
       }),
-    ).toThrow(Barcode1DError);
+    ).toThrow(Barcode1DErrorCtor);
   });
 });
 
@@ -53,13 +56,13 @@ describe("runsFromWidthPattern()", () => {
         sourceIndex: 0,
         role: "data",
       }),
-    ).toEqual<Barcode1DRun[]>([
+    ).toEqual([
       { color: "bar", modules: 1, sourceLabel: "0", sourceIndex: 0, role: "data" },
       { color: "space", modules: 3, sourceLabel: "0", sourceIndex: 0, role: "data" },
       { color: "bar", modules: 1, sourceLabel: "0", sourceIndex: 0, role: "data" },
       { color: "space", modules: 1, sourceLabel: "0", sourceIndex: 0, role: "data" },
       { color: "bar", modules: 3, sourceLabel: "0", sourceIndex: 0, role: "data" },
-    ]);
+    ] as Barcode1DRun[]);
   });
 });
 
@@ -95,7 +98,7 @@ describe("computeBarcode1DLayout()", () => {
         { color: "bar", modules: 1, sourceLabel: "A", sourceIndex: 0, role: "data" },
         { color: "bar", modules: 1, sourceLabel: "A", sourceIndex: 0, role: "data" },
       ]),
-    ).toThrow(Barcode1DError);
+    ).toThrow(Barcode1DErrorCtor);
   });
 });
 
@@ -129,7 +132,7 @@ describe("layoutBarcode1D()", () => {
       layoutBarcode1D(runs, {
         renderConfig: { moduleWidth: 0 },
       }),
-    ).toThrow(InvalidBarcode1DConfigurationError);
+    ).toThrow(InvalidBarcode1DConfigurationErrorCtor);
   });
 
   it("rejects human-readable text until text metrics exist", () => {
@@ -143,7 +146,7 @@ describe("layoutBarcode1D()", () => {
       layoutBarcode1D(runs, {
         humanReadableText: "012345",
       }),
-    ).toThrow(InvalidBarcode1DConfigurationError);
+    ).toThrow(InvalidBarcode1DConfigurationErrorCtor);
   });
 });
 

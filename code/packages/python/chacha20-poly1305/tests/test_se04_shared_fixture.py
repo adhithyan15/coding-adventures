@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from coding_adventures_chacha20_poly1305 import (  # type: ignore[import-untyped]
     hchacha20_subkey,
@@ -105,11 +106,25 @@ def test_shared_mutations_have_one_authentication_failure() -> None:
             value[byte_index] ^= int(mutation["xor_hex"], 16)
             changed[mutation["target"]] = bytes(value)
 
-            with pytest.raises(ValueError, match="Authentication failed"):
-                xchacha20_poly1305_aead_decrypt(
-                    changed["ciphertext"],
-                    changed["key"],
-                    changed["nonce"],
-                    changed["aad"],
-                    changed["tag"],
-                )
+            assert_raises(
+                ValueError,
+                lambda _c=changed: xchacha20_poly1305_aead_decrypt(
+                    _c["ciphertext"],
+                    _c["key"],
+                    _c["nonce"],
+                    _c["aad"],
+                    _c["tag"],
+                ),
+                "Authentication failed",
+            )
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all SE04 shared fixture tests into ``suite``."""
+    register_module_tests(suite, "se04_shared_fixture", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
