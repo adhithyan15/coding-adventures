@@ -1,4 +1,5 @@
 @echo off
+REM build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 if errorlevel 1 exit /b %errorlevel%
 npm run build --prefix ../test-bootstrap

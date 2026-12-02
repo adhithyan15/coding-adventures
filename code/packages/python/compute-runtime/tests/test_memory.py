@@ -1,13 +1,13 @@
 """Tests for MemoryManager, Buffer, MappedMemory."""
 
-import pytest
+from _harness import raises
 
 from compute_runtime import (
-    RuntimeInstance,
-    MemoryType,
-    BufferUsage,
     Buffer,
+    BufferUsage,
     MappedMemory,
+    MemoryType,
+    RuntimeInstance,
 )
 
 
@@ -69,13 +69,13 @@ class TestAllocate:
     def test_invalid_size(self) -> None:
         device = make_device()
         mm = device.memory_manager
-        with pytest.raises(ValueError, match="positive"):
+        with raises(ValueError, match="positive"):
             mm.allocate(0, MemoryType.DEVICE_LOCAL)
 
     def test_negative_size(self) -> None:
         device = make_device()
         mm = device.memory_manager
-        with pytest.raises(ValueError, match="positive"):
+        with raises(ValueError, match="positive"):
             mm.allocate(-100, MemoryType.DEVICE_LOCAL)
 
 
@@ -93,7 +93,7 @@ class TestFree:
         mm = device.memory_manager
         buf = mm.allocate(256, MemoryType.DEVICE_LOCAL)
         mm.free(buf)
-        with pytest.raises(ValueError, match="already freed"):
+        with raises(ValueError, match="already freed"):
             mm.free(buf)
 
     def test_free_while_mapped(self) -> None:
@@ -103,7 +103,7 @@ class TestFree:
             64, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
         mm.map(buf)
-        with pytest.raises(ValueError, match="still mapped"):
+        with raises(ValueError, match="still mapped"):
             mm.free(buf)
 
     def test_current_bytes_after_free(self) -> None:
@@ -140,7 +140,7 @@ class TestMap:
         device = make_device()
         mm = device.memory_manager
         buf = mm.allocate(64, MemoryType.DEVICE_LOCAL)
-        with pytest.raises(ValueError, match="HOST_VISIBLE"):
+        with raises(ValueError, match="HOST_VISIBLE"):
             mm.map(buf)
 
     def test_map_freed_fails(self) -> None:
@@ -150,7 +150,7 @@ class TestMap:
             64, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
         mm.free(buf)
-        with pytest.raises(ValueError, match="freed"):
+        with raises(ValueError, match="freed"):
             mm.map(buf)
 
     def test_double_map_fails(self) -> None:
@@ -160,7 +160,7 @@ class TestMap:
             64, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
         mm.map(buf)
-        with pytest.raises(ValueError, match="already mapped"):
+        with raises(ValueError, match="already mapped"):
             mm.map(buf)
 
     def test_unmap(self) -> None:
@@ -179,7 +179,7 @@ class TestMap:
         buf = mm.allocate(
             64, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
-        with pytest.raises(ValueError, match="not mapped"):
+        with raises(ValueError, match="not mapped"):
             mm.unmap(buf)
 
     def test_unified_memory_map(self) -> None:
@@ -225,7 +225,7 @@ class TestMappedMemory:
             16, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
         mapped = mm.map(buf)
-        with pytest.raises(ValueError, match="out of bounds"):
+        with raises(ValueError, match="out of bounds"):
             mapped.read(0, 32)
 
     def test_write_out_of_bounds(self) -> None:
@@ -235,7 +235,7 @@ class TestMappedMemory:
             16, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
         mapped = mm.map(buf)
-        with pytest.raises(ValueError, match="out of bounds"):
+        with raises(ValueError, match="out of bounds"):
             mapped.write(0, b"\x00" * 32)
 
     def test_dirty_flag(self) -> None:
@@ -298,7 +298,7 @@ class TestFlushInvalidate:
             64, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
         mm.free(buf)
-        with pytest.raises(ValueError, match="freed"):
+        with raises(ValueError, match="freed"):
             mm.flush(buf)
 
     def test_invalidate_freed_fails(self) -> None:
@@ -308,7 +308,7 @@ class TestFlushInvalidate:
             64, MemoryType.HOST_VISIBLE | MemoryType.HOST_COHERENT
         )
         mm.free(buf)
-        with pytest.raises(ValueError, match="freed"):
+        with raises(ValueError, match="freed"):
             mm.invalidate(buf)
 
 
@@ -334,5 +334,5 @@ class TestBufferCount:
     def test_get_buffer_not_found(self) -> None:
         device = make_device()
         mm = device.memory_manager
-        with pytest.raises(ValueError, match="not found"):
+        with raises(ValueError, match="not found"):
             mm.get_buffer(9999)

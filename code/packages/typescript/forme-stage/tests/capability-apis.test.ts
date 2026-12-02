@@ -5,7 +5,7 @@
  * throw `CapabilityError` with the right capability string embedded.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { CapabilityError } from "@coding-adventures/forme-errors";
 import {
   deniedEnvApi,
@@ -15,39 +15,50 @@ import {
   deniedStorageApi,
 } from "../src/index.js";
 
+async function expectRejectsCapability(
+  promise: Promise<unknown>,
+  capability?: string,
+): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught).toBeInstanceOf(CapabilityError);
+  if (capability !== undefined) {
+    expect((caught as CapabilityError).capability).toBe(capability);
+  }
+}
+
 describe("deniedStorageApi", () => {
   const api = deniedStorageApi();
 
   it("read denies with storage:read", async () => {
-    await expect(api.read("foo")).rejects.toMatchObject({
-      capability: "storage:read",
-    });
-    await expect(api.readBounded("foo", 1024)).rejects.toMatchObject({
-      capability: "storage:read",
-    });
+    await expectRejectsCapability(api.read("foo"), "storage:read");
+    await expectRejectsCapability(api.readBounded("foo", 1024), "storage:read");
   });
 
   it("write denies with storage:write", async () => {
-    await expect(api.write("foo", new Uint8Array())).rejects.toMatchObject({
-      capability: "storage:write",
-    });
+    await expectRejectsCapability(api.write("foo", new Uint8Array()), "storage:write");
   });
 
   it("exists/list/watch/stat all deny with storage:read", async () => {
-    await expect(api.exists("foo")).rejects.toMatchObject({ capability: "storage:read" });
-    await expect(api.stat("foo")).rejects.toMatchObject({ capability: "storage:read" });
+    await expectRejectsCapability(api.exists("foo"), "storage:read");
+    await expectRejectsCapability(api.stat("foo"), "storage:read");
 
     const listIter = api.list("foo")[Symbol.asyncIterator]();
-    await expect(listIter.next()).rejects.toMatchObject({ capability: "storage:read" });
+    await expectRejectsCapability(listIter.next(), "storage:read");
 
     const watchIter = api.watch("foo")[Symbol.asyncIterator]();
-    await expect(watchIter.next()).rejects.toMatchObject({ capability: "storage:read" });
+    await expectRejectsCapability(watchIter.next(), "storage:read");
   });
 
   it("remove denies with storage:write", async () => {
-    await expect(api.remove("foo")).rejects.toMatchObject({
-      capability: "storage:write",
-    });
+    await expectRejectsCapability(api.remove("foo"), "storage:write");
   });
 
   it("error message names the operation and the missing capability", async () => {
@@ -66,9 +77,7 @@ describe("deniedNetworkApi", () => {
   const api = deniedNetworkApi();
 
   it("fetch denies with network:*", async () => {
-    await expect(api.fetch("https://example.com")).rejects.toMatchObject({
-      capability: "network:*",
-    });
+    await expectRejectsCapability(api.fetch("https://example.com"), "network:*");
   });
 
   it("error message includes the requested URL", async () => {
@@ -79,7 +88,7 @@ describe("deniedNetworkApi", () => {
   });
 
   it("accepts Request objects", async () => {
-    await expect(api.fetch(new Request("https://example.com"))).rejects.toBeInstanceOf(CapabilityError);
+    await expectRejectsCapability(api.fetch(new Request("https://example.com")));
   });
 });
 
@@ -87,15 +96,11 @@ describe("deniedEnvApi", () => {
   const api = deniedEnvApi();
 
   it("get rejects with env:<NAME>", async () => {
-    await expect(api.get("GITHUB_TOKEN")).rejects.toThrow(CapabilityError);
-    try { await api.get("GITHUB_TOKEN"); }
-    catch (e) {
-      expect((e as CapabilityError).capability).toBe("env:GITHUB_TOKEN");
-    }
+    await expectRejectsCapability(api.get("GITHUB_TOKEN"), "env:GITHUB_TOKEN");
   });
 
   it("getOrThrow also rejects with CapabilityError (not the missing-var error)", async () => {
-    await expect(api.getOrThrow("ANY")).rejects.toThrow(CapabilityError);
+    await expectRejectsCapability(api.getOrThrow("ANY"));
   });
 });
 
@@ -103,23 +108,17 @@ describe("deniedFilesystemApi", () => {
   const api = deniedFilesystemApi();
 
   it("readAbsolute denies with filesystem:user", async () => {
-    await expect(api.readAbsolute("/etc/passwd")).rejects.toMatchObject({
-      capability: "filesystem:user",
-    });
-    await expect(api.readAbsoluteBounded("/etc/passwd", 1024)).rejects.toMatchObject({
-      capability: "filesystem:user",
-    });
+    await expectRejectsCapability(api.readAbsolute("/etc/passwd"), "filesystem:user");
+    await expectRejectsCapability(api.readAbsoluteBounded("/etc/passwd", 1024), "filesystem:user");
   });
 
   it("writeAbsolute denies with filesystem:user", async () => {
-    await expect(api.writeAbsolute("/tmp/x", new Uint8Array())).rejects.toMatchObject({
-      capability: "filesystem:user",
-    });
+    await expectRejectsCapability(api.writeAbsolute("/tmp/x", new Uint8Array()), "filesystem:user");
   });
 
   it("homeDir/tempDir reject with filesystem:user", async () => {
-    await expect(api.homeDir()).rejects.toThrow(CapabilityError);
-    await expect(api.tempDir()).rejects.toThrow(CapabilityError);
+    await expectRejectsCapability(api.homeDir());
+    await expectRejectsCapability(api.tempDir());
   });
 });
 
@@ -127,9 +126,7 @@ describe("deniedShellApi", () => {
   const api = deniedShellApi();
 
   it("run denies with system:shell", async () => {
-    await expect(api.run("ls", ["-la"])).rejects.toMatchObject({
-      capability: "system:shell",
-    });
+    await expectRejectsCapability(api.run("ls", ["-la"]), "system:shell");
   });
 
   it("error message names the command and args", async () => {

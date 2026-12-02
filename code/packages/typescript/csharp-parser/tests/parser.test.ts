@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import type { ASTNode } from "@coding-adventures/parser";
 
 import { createCSharpParser, parseCSharp } from "../src/parser.js";

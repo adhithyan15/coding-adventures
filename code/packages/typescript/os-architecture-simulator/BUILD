@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# build-tool: deps=typescript/test-bootstrap
 set -eu
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
