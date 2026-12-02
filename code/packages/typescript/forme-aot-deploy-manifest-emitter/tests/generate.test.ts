@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateDeployManifest.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateDeployManifest } from "../src/index.js";
 
 const MIN_BUNDLE = JSON.stringify({
@@ -61,13 +61,13 @@ describe("generateDeployManifest — minimal", () => {
     expect(m.version).toBe(1);
     expect(m.fileCount).toBe(1);
     expect(m.totalSizeBytes).toBe(100);
-    expect(m.files["index.html"]).toMatchObject({
+    expect(m.files["index.html"]).toEqual({
       outputPath: "index.html",
       contentType: "text/html; charset=utf-8",
       sizeBytes: 100,
       sha256: "AAAA",
-      route: "/",
       source: "page-bundle",
+      route: "/",
     });
   });
   it("baseUrl propagated from page bundle", () => {
@@ -86,11 +86,9 @@ describe("generateDeployManifest — sitemap / robots / web app manifest", () =>
       pageBundle: MIN_BUNDLE,
       sitemapXml: "<?xml?><urlset/>",
     }));
-    expect(m.files["sitemap.xml"]).toMatchObject({
-      outputPath: "sitemap.xml",
-      contentType: "application/xml",
-      source: "sitemap",
-    });
+    expect(m.files["sitemap.xml"].outputPath).toBe("sitemap.xml");
+    expect(m.files["sitemap.xml"].contentType).toBe("application/xml");
+    expect(m.files["sitemap.xml"].source).toBe("sitemap");
     expect(m.files["sitemap.xml"].sizeBytes).toBeGreaterThan(0);
   });
   it("robots entry synthesised", () => {
@@ -98,22 +96,18 @@ describe("generateDeployManifest — sitemap / robots / web app manifest", () =>
       pageBundle: MIN_BUNDLE,
       robotsTxt: "User-agent: *\nAllow: /\n",
     }));
-    expect(m.files["robots.txt"]).toMatchObject({
-      outputPath: "robots.txt",
-      contentType: "text/plain; charset=utf-8",
-      source: "robots",
-    });
+    expect(m.files["robots.txt"].outputPath).toBe("robots.txt");
+    expect(m.files["robots.txt"].contentType).toBe("text/plain; charset=utf-8");
+    expect(m.files["robots.txt"].source).toBe("robots");
   });
   it("web app manifest synthesised", () => {
     const m = JSON.parse(generateDeployManifest({
       pageBundle: MIN_BUNDLE,
       manifestJson: '{"name":"App"}',
     }));
-    expect(m.files["manifest.webmanifest"]).toMatchObject({
-      outputPath: "manifest.webmanifest",
-      contentType: "application/manifest+json",
-      source: "web-app-manifest",
-    });
+    expect(m.files["manifest.webmanifest"].outputPath).toBe("manifest.webmanifest");
+    expect(m.files["manifest.webmanifest"].contentType).toBe("application/manifest+json");
+    expect(m.files["manifest.webmanifest"].source).toBe("web-app-manifest");
   });
   it("non-string sitemapXml throws", () => {
     expect(() => generateDeployManifest({
@@ -138,11 +132,9 @@ describe("generateDeployManifest — extraFiles", () => {
       pageBundle: MIN_BUNDLE,
       extraFiles: [{ outputPath: "favicon.ico", content: "base64data", contentType: "image/x-icon" }],
     }));
-    expect(m.files["favicon.ico"]).toMatchObject({
-      outputPath: "favicon.ico",
-      contentType: "image/x-icon",
-      source: "extra",
-    });
+    expect(m.files["favicon.ico"].outputPath).toBe("favicon.ico");
+    expect(m.files["favicon.ico"].contentType).toBe("image/x-icon");
+    expect(m.files["favicon.ico"].source).toBe("extra");
   });
   it("multiple extras", () => {
     const m = JSON.parse(generateDeployManifest({

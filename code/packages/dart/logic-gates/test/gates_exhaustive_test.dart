@@ -1,5 +1,7 @@
+import 'dart:io';
+
 import 'package:coding_adventures_logic_gates/coding_adventures_logic_gates.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
 // Dart ints are 64-bit on the VM; write the extremes without a literal that
 // would overflow on the web.
@@ -19,7 +21,7 @@ final List<int> badValues = [
   -2147483648,
 ];
 
-void main() {
+void registerGatesExhaustiveTests(Suite suite) {
   const pairs = [(0, 0), (0, 1), (1, 0), (1, 1)];
 
   final binary = <String, (int Function(int, int), List<int>)>{
@@ -47,121 +49,124 @@ void main() {
     'nandXnor': XNOR,
   };
 
-  group('literal truth tables', () {
-    binary.forEach((name, spec) {
-      test(name, () {
-        final got = [for (final p in pairs) spec.$1(p.$1, p.$2)];
-        expect(got, spec.$2);
-      });
-    });
-    unary.forEach((name, spec) {
-      test(name, () {
-        expect([spec.$1(0), spec.$1(1)], spec.$2);
-      });
-    });
-  });
-
-  test('NAND-built gates equal direct gates', () {
-    expect(nandNot(0), NOT(0));
-    expect(nandNot(1), NOT(1));
-    direct.forEach((name, gate) {
-      for (final p in pairs) {
-        expect(binary[name]!.$1(p.$1, p.$2), gate(p.$1, p.$2), reason: name);
-      }
-    });
-  });
-
-  group('invalid bits', () {
-    InvalidBitError capture(void Function() body) {
-      try {
-        body();
-      } on InvalidBitError catch (e) {
-        return e;
-      }
-      fail('expected InvalidBitError');
+  InvalidBitError capture(void Function() body) {
+    try {
+      body();
+    } on InvalidBitError catch (e) {
+      return e;
     }
+    throw BootstrapAssertionError('expected InvalidBitError');
+  }
 
-    unary.forEach((name, spec) {
-      test('$name rejects every invalid int', () {
-        for (final v in badValues) {
-          final e = capture(() => spec.$1(v));
-          expect(e.name, 'a');
-          expect(e.invalidValue, v);
-          expect(e, isA<ArgumentError>());
-        }
-      });
-    });
-
-    binary.forEach((name, spec) {
-      test('$name rejects every invalid int in either position', () {
+  binary.forEach((name, spec) {
+    suite
+      ..add('gates-exhaustive/truth-table/$name', (ctx) {
+        final got = [for (final p in pairs) spec.$1(p.$1, p.$2)];
+        expect(got).toEqual(spec.$2);
+        return const Pass();
+      })
+      ..add('gates-exhaustive/invalid-bits/$name', (ctx) {
         final gate = spec.$1;
         for (final v in badValues) {
           for (final other in [0, 1]) {
             var e = capture(() => gate(v, other));
-            expect(e.name, 'a', reason: '$name($v,$other)');
-            expect(e.invalidValue, v);
+            expect(e.name).toBe('a');
+            expect(e.invalidValue).toBe(v);
             e = capture(() => gate(other, v));
-            expect(e.name, 'b', reason: '$name($other,$v)');
-            expect(e.invalidValue, v);
+            expect(e.name).toBe('b');
+            expect(e.invalidValue).toBe(v);
           }
           // Both invalid: the FIRST invalid parameter is reported.
           final e = capture(() => gate(v, 2));
-          expect(e.name, 'a');
-          expect(e.invalidValue, v);
+          expect(e.name).toBe('a');
+          expect(e.invalidValue).toBe(v);
+        }
+        return const Pass();
+      });
+  });
+
+  unary.forEach((name, spec) {
+    suite
+      ..add('gates-exhaustive/truth-table/$name', (ctx) {
+        expect([spec.$1(0), spec.$1(1)]).toEqual(spec.$2);
+        return const Pass();
+      })
+      ..add('gates-exhaustive/invalid-bits/$name', (ctx) {
+        for (final v in badValues) {
+          final e = capture(() => spec.$1(v));
+          expect(e.name).toBe('a');
+          expect(e.invalidValue).toBe(v);
+          expect(e).toBeInstanceOf<ArgumentError>();
+        }
+        return const Pass();
+      });
+  });
+
+  suite
+    ..add('gates-exhaustive/nand-built-equal-direct', (ctx) {
+      expect(nandNot(0)).toBe(NOT(0));
+      expect(nandNot(1)).toBe(NOT(1));
+      direct.forEach((name, gate) {
+        for (final p in pairs) {
+          expect(binary[name]!.$1(p.$1, p.$2)).toBe(gate(p.$1, p.$2));
         }
       });
-    });
-
-    test('nandOr(1, 2) reports b, not an inner name', () {
+      return const Pass();
+    })
+    ..add('gates-exhaustive/invalid-bits/nandOr-reports-b', (ctx) {
       final e = capture(() => nandOr(1, 2));
-      expect(e.name, 'b');
-      expect(e.invalidValue, 2);
+      expect(e.name).toBe('b');
+      expect(e.invalidValue).toBe(2);
+      return const Pass();
+    })
+    ..add('gates-exhaustive/all-valid-inputs-return-0-or-1', (ctx) {
+      for (final p in pairs) {
+        for (final spec in binary.values) {
+          final r = spec.$1(p.$1, p.$2);
+          expect(r == 0 || r == 1).toBeTruthy();
+        }
+      }
+      for (final spec in unary.values) {
+        for (final b in [0, 1]) {
+          final r = spec.$1(b);
+          expect(r == 0 || r == 1).toBeTruthy();
+        }
+      }
+      return const Pass();
     });
-  });
 
-  test('no valid input throws and results are exactly 0 or 1', () {
-    for (final p in pairs) {
-      for (final spec in binary.values) {
-        final r = spec.$1(p.$1, p.$2);
-        expect(r == 0 || r == 1, isTrue);
-      }
-    }
-    for (final spec in unary.values) {
-      for (final b in [0, 1]) {
-        final r = spec.$1(b);
-        expect(r == 0 || r == 1, isTrue);
-      }
-    }
-  });
-
-  group('dynamic type confusion (Dart VM)',
-      skip: isWeb ? 'VM-only: dart2js accepts integral doubles' : false, () {
-    final confused = <Object?>[1.0, 0.0, true, false, '1', null];
-    final gates = <String, Function>{
-      for (final e in binary.entries) e.key: e.value.$1,
-      for (final e in unary.entries) e.key: e.value.$1,
-    };
-
-    test('non-int arguments never produce a result', () {
+  if (!isWeb) {
+    suite.add('gates-exhaustive/dynamic-type-confusion-vm', (ctx) {
+      final confused = <Object?>[1.0, 0.0, true, false, '1', null];
+      final gates = <String, Function>{
+        for (final e in binary.entries) e.key: e.value.$1,
+        for (final e in unary.entries) e.key: e.value.$1,
+      };
       gates.forEach((name, gate) {
         final arity = unary.containsKey(name) ? 1 : 2;
         for (final bad in confused) {
           for (var position = 0; position < arity; position++) {
             final args = List<Object?>.filled(arity, 1);
             args[position] = bad;
-            Object? result;
             var threw = false;
             try {
-              result = Function.apply(gate, args);
+              Function.apply(gate, args);
             } on TypeError {
               threw = true;
             } on ArgumentError {
               threw = true;
             }
-            expect(threw, isTrue, reason: '$name$args produced $result');
+            expect(threw).toBeTruthy();
           }
         }
       });
+      return const Pass();
     });
-  });
+  }
+}
+
+Future<void> main(List<String> args) async {
+  final suite = Suite();
+  registerGatesExhaustiveTests(suite);
+  exitCode = await runMain(suite, args);
 }

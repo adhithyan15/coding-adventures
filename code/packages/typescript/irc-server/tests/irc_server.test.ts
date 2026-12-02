@@ -2,7 +2,7 @@
  * Tests for irc-server — IRCServer state machine.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { IRCServer, ConnId, Response } from "../src/index.js";
 import { parse, Message } from "@coding-adventures/irc-proto";
 

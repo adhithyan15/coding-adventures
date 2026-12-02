@@ -1,9 +1,76 @@
 package com.codingadventures.gf256
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = GF256Test()
+
+    add(suite, "exp_table_first_entry_is_1", t::expTableFirstEntryIs1)
+    add(suite, "exp_table_second_entry_is_2", t::expTableSecondEntryIs2)
+    add(suite, "exp_table_entry_8_is_29", t::expTableEntry8Is29)
+    add(suite, "generator_has_order_255", t::generatorHasOrder255)
+    add(suite, "log_of_0_is_minus_1", t::logOf0IsMinus1)
+    add(suite, "log_and_exp_are_inverses", t::logAndExpAreInverses)
+    add(suite, "all_255_non_zero_elements_in_exp", t::all255NonZeroElementsInExp)
+
+    add(suite, "add_is_xor", t::addIsXor)
+    add(suite, "add_is_own_inverse", t::addIsOwnInverse)
+    add(suite, "add_is_commutative", t::addIsCommutative)
+    add(suite, "add_with_zero_is_identity", t::addWithZeroIsIdentity)
+
+    add(suite, "sub_equals_add", t::subEqualsAdd)
+
+    add(suite, "mul_of_zero_is_zero", t::mulOfZeroIsZero)
+    add(suite, "mul_by_one_is_identity", t::mulByOneIsIdentity)
+    add(suite, "mul_is_commutative", t::mulIsCommutative)
+    add(suite, "mul_spot_check_3_times_7", t::mulSpotCheck3Times7)
+    add(suite, "mul_spot_check_inverse_pair", t::mulSpotCheckInversePair)
+    add(suite, "mul_is_distributive_over_add", t::mulIsDistributiveOverAdd)
+
+    add(suite, "div_by_zero_throws", t::divByZeroThrows)
+    add(suite, "div_zero_by_non_zero_is_zero", t::divZeroByNonZeroIsZero)
+    add(suite, "div_is_inverse_of_mul", t::divIsInverseOfMul)
+    add(suite, "div_x_by_x_is_1", t::divXByXIs1)
+
+    add(suite, "pow_0_to_0_is_1", t::pow0To0Is1)
+    add(suite, "pow_0_to_positive_is_0", t::pow0ToPositiveIs0)
+    add(suite, "pow_anything_to_0_is_1", t::powAnythingTo0Is1)
+    add(suite, "pow_anything_to_1_is_itself", t::powAnythingTo1IsItself)
+    add(suite, "pow_generator_to_255_is_1", t::powGeneratorTo255Is1)
+    add(suite, "pow_negative_exponent_throws", t::powNegativeExponentThrows)
+    add(suite, "pow_agrees_with_repeated_mul", t::powAgreesWithRepeatedMul)
+    add(suite, "pow_large_exponent_uses_modular_arithmetic", t::powLargeExponentUsesModularArithmetic)
+
+    add(suite, "inv_of_zero_throws", t::invOfZeroThrows)
+    add(suite, "inv_of_1_is_1", t::invOf1Is1)
+    add(suite, "a_times_inv_a_equals_1", t::aTimesInvAEquals1)
+    add(suite, "inv_of_inv_is_original", t::invOfInvIsOriginal)
+    add(suite, "inv_spot_check_0x53", t::invSpotCheck0x53)
+
+    add(suite, "mul_is_associative", t::mulIsAssociative)
+    add(suite, "add_is_associative", t::addIsAssociative)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 /**
  * Tests for GF(256) arithmetic with primitive polynomial 0x11D.
@@ -17,82 +84,70 @@ class GF256Test {
     // Table sanity
     // =========================================================================
 
-    @Test
-    fun `EXP table first entry is 1 (generator to the power 0)`() {
+    fun expTableFirstEntryIs1() {
         // g^0 = 1 in any multiplicative group
-        assertEquals(1, GF256.EXP[0])
+        expect(GF256.EXP[0]).toBe(1)
     }
 
-    @Test
-    fun `EXP table second entry is 2 (the generator itself)`() {
+    fun expTableSecondEntryIs2() {
         // g = 2 is our primitive element
-        assertEquals(2, GF256.EXP[1])
+        expect(GF256.EXP[1]).toBe(2)
     }
 
-    @Test
-    fun `EXP table entry 8 is 29 (first reduction step)`() {
-        // 2^8 = 256; 256 XOR 0x11D = 29.  The first time we overflow a byte.
-        assertEquals(29, GF256.EXP[8])
+    fun expTableEntry8Is29() {
+        // 2^8 = 256; 256 XOR 0x11D = 29. The first time we overflow a byte.
+        expect(GF256.EXP[8]).toBe(29)
     }
 
-    @Test
-    fun `generator has order 255 - EXP 255 equals EXP 0`() {
+    fun generatorHasOrder255() {
         // g^255 wraps back to 1 (the multiplicative group has order 255).
-        assertEquals(GF256.EXP[0], GF256.EXP[255])
+        expect(GF256.EXP[255]).toBe(GF256.EXP[0])
     }
 
-    @Test
-    fun `LOG of 0 is -1 (undefined)`() {
-        assertEquals(-1, GF256.LOG[0])
+    fun logOf0IsMinus1() {
+        expect(GF256.LOG[0]).toBe(-1)
     }
 
-    @Test
-    fun `LOG and EXP are inverses for all non-zero elements`() {
+    fun logAndExpAreInverses() {
         // For every x in 1..255: EXP[LOG[x]] == x
         for (x in 1..255) {
-            assertEquals(x, GF256.EXP[GF256.LOG[x]],
-                "EXP[LOG[$x]] should equal $x")
+            expect(GF256.EXP[GF256.LOG[x]]).toBe(x)
         }
     }
 
-    @Test
-    fun `all 255 non-zero elements appear exactly once in EXP 0 through 254`() {
+    fun all255NonZeroElementsInExp() {
         // The primitive element generates all non-zero field elements.
         val seen = mutableSetOf<Int>()
         for (i in 0 until 255) {
             val v = GF256.EXP[i]
-            assert(v in 1..255) { "EXP[$i] = $v is out of range" }
-            assert(seen.add(v)) { "EXP[$i] = $v appeared more than once" }
+            expect(v in 1..255).toBeTrue()
+            expect(seen.add(v)).toBeTrue()
         }
-        assertEquals(255, seen.size)
+        expect(seen.size).toBe(255)
     }
 
     // =========================================================================
     // Addition
     // =========================================================================
 
-    @Test
-    fun `add is XOR`() {
-        assertEquals(0x53 xor 0xCA, GF256.add(0x53, 0xCA))
+    fun addIsXor() {
+        expect(GF256.add(0x53, 0xCA)).toBe(0x53 xor 0xCA)
     }
 
-    @Test
-    fun `add is its own inverse - add(x, x) equals 0 for all x`() {
+    fun addIsOwnInverse() {
         // In characteristic-2, every element is its own additive inverse.
         for (x in 0..255) {
-            assertEquals(0, GF256.add(x, x), "add($x, $x) should be 0")
+            expect(GF256.add(x, x)).toBe(0)
         }
     }
 
-    @Test
-    fun `add is commutative`() {
-        assertEquals(GF256.add(0x53, 0xCA), GF256.add(0xCA, 0x53))
+    fun addIsCommutative() {
+        expect(GF256.add(0x53, 0xCA)).toBe(GF256.add(0xCA, 0x53))
     }
 
-    @Test
-    fun `add with zero is identity`() {
+    fun addWithZeroIsIdentity() {
         for (x in 0..255) {
-            assertEquals(x, GF256.add(x, 0), "add($x, 0) should be $x")
+            expect(GF256.add(x, 0)).toBe(x)
         }
     }
 
@@ -100,12 +155,11 @@ class GF256Test {
     // Subtraction
     // =========================================================================
 
-    @Test
-    fun `sub equals add in GF(256)`() {
+    fun subEqualsAdd() {
         // Subtraction and addition are identical in characteristic-2 fields.
         for (a in 0..15) {
             for (b in 0..15) {
-                assertEquals(GF256.add(a, b), GF256.sub(a, b))
+                expect(GF256.sub(a, b)).toBe(GF256.add(a, b))
             }
         }
     }
@@ -114,55 +168,45 @@ class GF256Test {
     // Multiplication
     // =========================================================================
 
-    @Test
-    fun `mul of zero with anything is zero`() {
+    fun mulOfZeroIsZero() {
         for (x in 0..255) {
-            assertEquals(0, GF256.mul(0, x))
-            assertEquals(0, GF256.mul(x, 0))
+            expect(GF256.mul(0, x)).toBe(0)
+            expect(GF256.mul(x, 0)).toBe(0)
         }
     }
 
-    @Test
-    fun `mul by one is identity`() {
+    fun mulByOneIsIdentity() {
         for (x in 0..255) {
-            assertEquals(x, GF256.mul(x, 1), "mul($x, 1) should be $x")
+            expect(GF256.mul(x, 1)).toBe(x)
         }
     }
 
-    @Test
-    fun `mul is commutative`() {
+    fun mulIsCommutative() {
         for (a in 0..15) {
             for (b in 0..15) {
-                assertEquals(GF256.mul(a, b), GF256.mul(b, a))
+                expect(GF256.mul(a, b)).toBe(GF256.mul(b, a))
             }
         }
     }
 
-    @Test
-    fun `mul spot check - 3 times 7 equals 9`() {
-        // Known value from GF(256) with 0x11D:
-        // LOG[3] = 25, LOG[7] = 198 (verify: EXP[25+198 mod 255] = EXP[223] = 9? wait,
-        // let's just test the actual value since the TS impl agrees with 9)
-        // The precise value depends on the table; cross-checked with TypeScript.
-        assertEquals(9, GF256.mul(3, 7))
+    fun mulSpotCheck3Times7() {
+        // Known value from GF(256) with 0x11D; cross-checked with TypeScript.
+        expect(GF256.mul(3, 7)).toBe(9)
     }
 
-    @Test
-    fun `mul spot check - known inverse pair`() {
+    fun mulSpotCheckInversePair() {
         // Under 0x11D polynomial: 0x53 × 0x8C = 1
-        // (This is the Reed-Solomon inverse pair; different from AES 0x11B pair.)
-        assertEquals(1, GF256.mul(0x53, 0x8C))
+        expect(GF256.mul(0x53, 0x8C)).toBe(1)
     }
 
-    @Test
-    fun `mul is distributive over add`() {
+    fun mulIsDistributiveOverAdd() {
         // a × (b + c) = (a × b) + (a × c)
         for (a in listOf(2, 3, 7, 0x53)) {
             for (b in listOf(1, 5, 0xCA, 0xFF)) {
                 for (c in listOf(0, 3, 0xAB)) {
                     val lhs = GF256.mul(a, GF256.add(b, c))
                     val rhs = GF256.add(GF256.mul(a, b), GF256.mul(a, c))
-                    assertEquals(lhs, rhs)
+                    expect(lhs).toBe(rhs)
                 }
             }
         }
@@ -172,35 +216,30 @@ class GF256Test {
     // Division
     // =========================================================================
 
-    @Test
-    fun `div by zero throws ArithmeticException`() {
-        assertThrows<ArithmeticException> { GF256.div(1, 0) }
-        assertThrows<ArithmeticException> { GF256.div(0, 0) }
+    fun divByZeroThrows() {
+        expectThrown { GF256.div(1, 0) }.toThrow<ArithmeticException>()
+        expectThrown { GF256.div(0, 0) }.toThrow<ArithmeticException>()
     }
 
-    @Test
-    fun `div zero by anything non-zero is zero`() {
+    fun divZeroByNonZeroIsZero() {
         for (b in 1..255) {
-            assertEquals(0, GF256.div(0, b))
+            expect(GF256.div(0, b)).toBe(0)
         }
     }
 
-    @Test
-    fun `div is inverse of mul`() {
+    fun divIsInverseOfMul() {
         // For all a in 1..255, b in 1..255: div(mul(a, b), b) == a
         for (a in listOf(1, 2, 3, 0x53, 0xFF)) {
             for (b in listOf(1, 2, 7, 0x8C, 0xFE)) {
                 val product = GF256.mul(a, b)
-                assertEquals(a, GF256.div(product, b),
-                    "div(mul($a, $b), $b) should equal $a")
+                expect(GF256.div(product, b)).toBe(a)
             }
         }
     }
 
-    @Test
-    fun `div x by x is 1 for all non-zero x`() {
+    fun divXByXIs1() {
         for (x in 1..255) {
-            assertEquals(1, GF256.div(x, x), "div($x, $x) should be 1")
+            expect(GF256.div(x, x)).toBe(1)
         }
     }
 
@@ -208,121 +247,99 @@ class GF256Test {
     // Power
     // =========================================================================
 
-    @Test
-    fun `pow 0 to the 0 is 1 by convention`() {
-        assertEquals(1, GF256.pow(0, 0))
+    fun pow0To0Is1() {
+        expect(GF256.pow(0, 0)).toBe(1)
     }
 
-    @Test
-    fun `pow 0 to any positive exponent is 0`() {
+    fun pow0ToPositiveIs0() {
         for (n in 1..10) {
-            assertEquals(0, GF256.pow(0, n))
+            expect(GF256.pow(0, n)).toBe(0)
         }
     }
 
-    @Test
-    fun `pow anything to the 0 is 1`() {
+    fun powAnythingTo0Is1() {
         for (x in 0..255) {
-            assertEquals(1, GF256.pow(x, 0), "pow($x, 0) should be 1")
+            expect(GF256.pow(x, 0)).toBe(1)
         }
     }
 
-    @Test
-    fun `pow anything to the 1 is itself`() {
+    fun powAnythingTo1IsItself() {
         for (x in 0..255) {
-            assertEquals(x, GF256.pow(x, 1), "pow($x, 1) should be $x")
+            expect(GF256.pow(x, 1)).toBe(x)
         }
     }
 
-    @Test
-    fun `pow generator to 255 is 1 (field order)`() {
+    fun powGeneratorTo255Is1() {
         // g^255 = 1 because the multiplicative group has order 255.
-        assertEquals(1, GF256.pow(2, 255))
+        expect(GF256.pow(2, 255)).toBe(1)
     }
 
-    @Test
-    fun `pow negative exponent throws`() {
-        assertThrows<IllegalArgumentException> { GF256.pow(2, -1) }
+    fun powNegativeExponentThrows() {
+        expectThrown { GF256.pow(2, -1) }.toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    fun `pow agrees with repeated mul`() {
-        // pow(3, 5) should match mul(mul(mul(mul(3, 3), 3), 3), 3)
+    fun powAgreesWithRepeatedMul() {
         var manual = 1
         for (i in 0 until 5) manual = GF256.mul(manual, 3)
-        assertEquals(manual, GF256.pow(3, 5))
+        expect(GF256.pow(3, 5)).toBe(manual)
     }
 
-    @Test
-    fun `pow large exponent uses modular arithmetic`() {
+    fun powLargeExponentUsesModularArithmetic() {
         // g^255 = 1, so g^256 = g^1 = 2, g^510 = g^0 = 1
-        assertEquals(2, GF256.pow(2, 256))
-        assertEquals(1, GF256.pow(2, 510))
+        expect(GF256.pow(2, 256)).toBe(2)
+        expect(GF256.pow(2, 510)).toBe(1)
     }
 
     // =========================================================================
     // Inverse
     // =========================================================================
 
-    @Test
-    fun `inv of zero throws ArithmeticException`() {
-        assertThrows<ArithmeticException> { GF256.inv(0) }
+    fun invOfZeroThrows() {
+        expectThrown { GF256.inv(0) }.toThrow<ArithmeticException>()
     }
 
-    @Test
-    fun `inv of 1 is 1 (multiplicative identity)`() {
-        assertEquals(1, GF256.inv(1))
+    fun invOf1Is1() {
+        expect(GF256.inv(1)).toBe(1)
     }
 
-    @Test
-    fun `a times inv(a) equals 1 for all non-zero a`() {
+    fun aTimesInvAEquals1() {
         for (a in 1..255) {
-            assertEquals(1, GF256.mul(a, GF256.inv(a)),
-                "mul($a, inv($a)) should be 1")
+            expect(GF256.mul(a, GF256.inv(a))).toBe(1)
         }
     }
 
-    @Test
-    fun `inv of inv is original element`() {
+    fun invOfInvIsOriginal() {
         for (a in 1..255) {
-            assertEquals(a, GF256.inv(GF256.inv(a)),
-                "inv(inv($a)) should be $a")
+            expect(GF256.inv(GF256.inv(a))).toBe(a)
         }
     }
 
-    @Test
-    fun `inv spot check - 0x53 inverts to 0x8C under 0x11D`() {
-        assertEquals(0x8C, GF256.inv(0x53))
+    fun invSpotCheck0x53() {
+        expect(GF256.inv(0x53)).toBe(0x8C)
     }
 
     // =========================================================================
     // Field axioms (comprehensive)
     // =========================================================================
 
-    @Test
-    fun `mul is associative`() {
+    fun mulIsAssociative() {
         // (a × b) × c = a × (b × c)
         for (a in listOf(2, 3, 0x53)) {
             for (b in listOf(5, 7, 0xCA)) {
                 for (c in listOf(11, 0x8C, 0xFF)) {
                     val lhs = GF256.mul(GF256.mul(a, b), c)
                     val rhs = GF256.mul(a, GF256.mul(b, c))
-                    assertEquals(lhs, rhs,
-                        "Associativity failed for mul($a, $b, $c)")
+                    expect(lhs).toBe(rhs)
                 }
             }
         }
     }
 
-    @Test
-    fun `add is associative`() {
+    fun addIsAssociative() {
         for (a in 0..15) {
             for (b in 0..15) {
                 for (c in 0..15) {
-                    assertEquals(
-                        GF256.add(GF256.add(a, b), c),
-                        GF256.add(a, GF256.add(b, c))
-                    )
+                    expect(GF256.add(GF256.add(a, b), c)).toBe(GF256.add(a, GF256.add(b, c)))
                 }
             }
         }
