@@ -4,14 +4,6 @@
   "description": "Parses token streams into abstract syntax trees using recursive descent — Layer 7 of the computing stack",
   "type": "module",
   "main": "src/index.ts",
-  "exports": {
-    ".": {
-      "development": "./src/index.ts",
-      "module": "./src/index.ts",
-      "types": "./src/index.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",

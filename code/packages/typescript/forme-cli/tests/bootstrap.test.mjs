@@ -78,40 +78,6 @@ describe("local dependency bootstrap", () => {
     expect(logs).toEqual(["[bootstrap] leaf", "[bootstrap] project"]);
   });
 
-  it("builds local packages that declare conditional exports even outside frozen mode", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "forme-cli-bootstrap-exports-"));
-    roots.push(root);
-    const leaf = await packageAt(root, "leaf", {
-      exports: { ".": { import: "./dist/index.js" } },
-    });
-    const project = await packageAt(root, "project", {
-      dependencies: { leaf: "file:../leaf" },
-    });
-    const calls = [];
-    await bootstrap(project, {
-      npmCommand: "npm-test",
-      log: () => {},
-      install: async (command, args, cwd) => { calls.push({ command, args, cwd }); },
-    });
-    expect(calls).toEqual([
-      {
-        command: "npm-test",
-        args: ["install", "--silent", "--package-lock=false", "--legacy-peer-deps"],
-        cwd: leaf,
-      },
-      {
-        command: "npm-test",
-        args: ["run", "build", "--if-present"],
-        cwd: leaf,
-      },
-      {
-        command: "npm-test",
-        args: ["install", "--silent", "--package-lock=false", "--legacy-peer-deps"],
-        cwd: project,
-      },
-    ]);
-  });
-
   it("offers a lock-enforced lifecycle-script-free install mode", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "forme-cli-bootstrap-frozen-"));
     roots.push(root);

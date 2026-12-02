@@ -5,7 +5,7 @@ All notable changes to this package will be documented in this file.
 ## Unreleased
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
-- Added conditional `exports` in `package.json`, `BUILD_windows`, and `.gitignore`, and updated `BUILD` to build local prerequisites before running tests.
+- Added `tests/resolve-ts.mjs`, `BUILD_windows`, and `.gitignore`, and updated `BUILD` to build local prerequisites before running tests.
 - Added strict portable-v1 expansion, layout, and rectangle-scene entry points
   with dynamic coverage of all 56 language-neutral fixture cases.
 - Added stable error IDs, bounded Unicode-scalar and metadata handling,

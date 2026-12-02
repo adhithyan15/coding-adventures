@@ -4,14 +4,6 @@
   "description": "WebAssembly 1.0 runtime: parse, validate, instantiate, and execute WASM modules",
   "type": "module",
   "main": "src/index.ts",
-  "exports": {
-    ".": {
-      "development": "./src/index.ts",
-      "module": "./src/index.ts",
-      "types": "./src/index.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
