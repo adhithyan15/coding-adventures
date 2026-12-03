@@ -1,0 +1,111 @@
+{
+  "slug": "capability-security",
+  "name": "Capability Security",
+  "line": "Trust & Security",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/capability-os-sandbox",
+      "note": "26 tests; lowers one manifest to Landlock and seccomp, Seatbelt, Windows or BSD plans"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/capability-runtime-conformance",
+      "note": "the VER08b runtime gate: 18 negative controls in each of 3 modes; live only on Linux, where it runs in CI"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/capability-cage",
+      "note": "the Go pilot: compile-time capability manifests (#302)"
+    },
+    {
+      "badge": "Tested",
+      "path": ".github/workflows/kiln-sandbox.yml",
+      "note": "the build sandbox (seccomp, mount isolation) is a required CI gate on Linux (#20453)"
+    }
+  ],
+  "pitch": "Every package declares what it may touch, static analysis checks the source, and a Linux sandbox checks what the code actually did.",
+  "why": "A repository that publishes to registries in 18 language lanes is a supply-chain target. The threat model (spec 13, 2026-03-19) is a compromised maintainer account or dependency, and the goal is friction engineering: make an attack slow, loud and expensive. Each layer assumes the one inside it has already failed.",
+  "how": [
+    "Declared capabilities: every package carries a required_capabilities.json, and 4,033 of them are tracked. Static analyzers such as the Go ca-capability-analyzer flag undeclared file, network, unsafe or FFI use, and the capability cage bakes the manifest in at build time.",
+    "Runtime enforcement (VER08b): the policy is derived from the manifest and armed in-process as no_new_privs, Landlock and a kill-by-default seccomp filter, while a parent run under strace -f observes every syscall and a container arm runs with the network off, a read-only root and all capabilities dropped. 18 forbidden operations are run as negative controls to prove the gate fails when it should. It writes capability_runtime_evidence.json.",
+    "capability-os-sandbox lowers a single manifest to a sandbox plan for Linux, macOS Seatbelt, Windows or BSD. A platform that cannot enforce a plan reports a launch failure rather than running unconfined.",
+    "Isolated builds: the Kiln sandbox adds a hand-written seccomp filter, mount isolation and environment scrubbing, and a CI run that skips the sandbox counts as a failure.",
+    "A macOS install-script sandbox (PF-041) is a Prototype in two pull requests. It turns a capability manifest into a deny-default Seatbelt profile and runs a package install script under it. It has live fixtures: a malicious script that reads a fake SSH private key and connects to a loopback listener is denied and reported, while an unsandboxed negative control really does exfiltrate to the listener. Neither PR is on main yet."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust/capability-os-sandbox && cargo test --offline",
+      "expected": "test result: ok. 26 passed; 0 failed."
+    },
+    {
+      "cmd": "cd code/packages/go/capability-cage && go test ./...",
+      "expected": "ok for the capability-cage package."
+    },
+    {
+      "cmd": "git ls-files | grep -c required_capabilities.json",
+      "expected": "4033 on the author's checkout."
+    }
+  ],
+  "limitations": [
+    "The VER08b runtime gate is live on Linux only. On macOS and Windows it reports NOT-LIVE (RCG010), which is never a pass. Its CI evidence is not reproduced here: the gate was not run locally, because it needs Linux with strace.",
+    "The runtime jail is a Prototype. The pilot package is ct-compare, and about 50 crates depend on the gate crate, but only exercised paths are checked: environment reads, timing channels and host:port scoping for network access are observed, not enforced.",
+    "macOS has enforcement plans but no detection gate on main. The install-script sandbox is open: #20610 is open against main and #20611 is stacked on it, so neither is on main. It is macOS-only, reports a denied connect as a port rather than a host, and does not kill escapees that call setsid at timeout.",
+    "Nothing yet runs a third-party install script inside these sandboxes on main, and CI's npm ci runs without --ignore-scripts (2026-11-30 audit).",
+    "Kiln observes undeclared reads but does not fail on them.",
+    "There is no advisory scanning (no cargo-deny or OSV) and no SBOM, and CodeQL does not scan Rust, the dominant language here (2026-11-30 audit).",
+    "Dependencies: 1,298 of 1,571 Rust crates have no non-path dependency, and 273 have at least one. Only one crate declares #![no_std], so the bare-metal end state is far off (2026-11-30 audit)."
+  ],
+  "timeline": [
+    {
+      "pr": 21,
+      "date": "2026-03-20",
+      "note": "Capability-based security spec: friction engineering for the supply chain."
+    },
+    {
+      "pr": 302,
+      "date": "2026-03-25",
+      "note": "capability-cage Go pilot: compile-time capability manifests."
+    },
+    {
+      "pr": 344,
+      "date": "2026-03-26",
+      "note": "Go static analyzer for the capability layers."
+    },
+    {
+      "pr": 3210,
+      "date": "2026-05-14",
+      "note": "Rust capability sandbox planning primitives."
+    },
+    {
+      "pr": 19079,
+      "date": "2026-11-10",
+      "note": "VER08b: sandboxed runtime proof that a package uses only its declared capabilities."
+    },
+    {
+      "pr": 20453,
+      "date": "2026-11-30",
+      "note": "Kiln sandbox gate extracted into a reusable, required workflow."
+    }
+  ],
+  "paths": [
+    "code/specs/13-capability-security.md",
+    "code/specs/VER08b-runtime-capability-conformance.md",
+    "code/packages/rust/capability-os-sandbox",
+    "code/packages/rust/capability-runtime-conformance",
+    "code/packages/rust/ct-compare/tests/runtime_capability.rs",
+    "code/packages/go/capability-cage",
+    "code/packages/go/ca-capability-analyzer",
+    "code/programs/go/kiln/internal/sandbox",
+    ".github/workflows/kiln-sandbox.yml"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

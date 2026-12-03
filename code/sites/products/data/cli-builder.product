@@ -1,0 +1,101 @@
+{
+  "slug": "cli-builder",
+  "name": "CLI Builder",
+  "line": "Developer Infrastructure",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/cli-builder",
+      "note": "the Go lane reports 91.9% statement coverage"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/specs/cli-builder-spec.md",
+      "note": "one JSON spec format implemented in 15 language lanes, each tested on its own; 353 spec JSON files in the repository use it"
+    }
+  ],
+  "pitch": "Describe a command line once, in JSON. Get routing, parsing, validation, did-you-mean errors and generated help in 15 languages.",
+  "why": "Most CLI libraries mix what a tool accepts with what it does. CLI Builder (spec #59, 2026-03-21) keeps the first in a language-agnostic JSON file and treats a valid argv as a path through a directed graph, so the same spec behaves the same in every lane. It also answers a practical need: the repository's unix tools, grammar tools, scaffold generator and cowsay all want uniform command lines.",
+  "how": [
+    "Parsing has three phases. Routing walks a directed graph of subcommands. Scanning is a modal state machine with a token classifier that prefers the longest match, so -classpath is one flag rather than stacked -c -l -a. Validation checks flag dependencies and conflicts, a second graph, so cycles in a spec are caught as spec errors.",
+    "Four parsing modes cover real tools: gnu, posix, subcommand_first and traditional (tar-style stacked flags without a dash).",
+    "It dogfoods the repository's own directed-graph and state-machine packages, and 353 spec JSON files in the tree use it, from code/specs/cowsay.json to the Mosaic compiler's."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/go/cli-builder && go test -cover ./...",
+      "expected": "ok, with coverage: 91.9% of statements (measured at the time of writing)."
+    },
+    {
+      "cmd": "cd code/programs/go/cowsay && go build -o /tmp/cowsay . && /tmp/cowsay --help && /tmp/cowsay --bogus hi",
+      "expected": "--help prints generated USAGE, DESCRIPTION and OPTIONS sections with defaults (for example '-e, --eyes <EYES> ... [default: oo]'). The bogus flag prints: parse error: unknown flag \"--bogus\", and the process exits with status 1."
+    }
+  ],
+  "limitations": [
+    "There is no shared conformance corpus: each lane tests itself, so 'identical in 15 languages' is a design goal enforced by the spec text, not by a replayed set of argv cases.",
+    "There is no JSON Schema for the spec file, so editors cannot validate a spec while you type.",
+    "There are no shell-completion generators (bash, zsh, fish) yet.",
+    "The spec is written by hand; it does not generate typed structs.",
+    "Nothing is published to a package registry. The Go lane is the one measured here; coverage in the other 14 lanes was not re-measured."
+  ],
+  "timeline": [
+    {
+      "pr": 59,
+      "date": "2026-03-21",
+      "note": "Specification: declarative CLI parsing via a directed graph and a state machine."
+    },
+    {
+      "pr": 61,
+      "date": "2026-03-21",
+      "note": "First implementations in Go, Ruby, Python, TypeScript, Rust and Elixir."
+    },
+    {
+      "pr": 64,
+      "date": "2026-03-21",
+      "note": "Coverage expanded to about 95% across the six lanes."
+    },
+    {
+      "pr": 114,
+      "date": "2026-03-22",
+      "note": "Roadmap of 56 unix tools that become CLI Builder's heaviest consumers."
+    },
+    {
+      "pr": 156,
+      "date": "2026-03-23",
+      "note": "Spec v1.1: count type, optional enum values, explicit flags, int64 range."
+    },
+    {
+      "pr": 345,
+      "date": "2026-03-26",
+      "note": "grammar-tools becomes a program driven by a CLI Builder spec."
+    },
+    {
+      "pr": 15608,
+      "date": "2026-09-21",
+      "note": "closurec adds upstream long-flag aliases, a consumer driving the library."
+    }
+  ],
+  "paths": [
+    "code/packages/go/cli-builder",
+    "code/packages/python/cli-builder",
+    "code/packages/typescript/cli-builder",
+    "code/packages/rust/cli-builder",
+    "code/packages/swift/cli-builder",
+    "code/packages/ruby/cli_builder",
+    "code/specs/cli-builder-spec.md",
+    "code/specs/cli-builder-v1.1-spec.md",
+    "code/specs/cowsay.json",
+    "code/programs/go/cowsay"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "forme"
+  ],
+  "posts": []
+}
