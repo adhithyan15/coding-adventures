@@ -22,10 +22,10 @@ type traceOperation struct {
 	Action       string  `json:"action"`
 	KeyHex       string  `json:"key_hex"`
 	ValueHex     string  `json:"value_hex,omitempty"`
-	Sequence     uint64  `json:"sequence,omitempty"`
-	Snapshot     uint64  `json:"snapshot,omitempty"`
+	Sequence     uint64  `json:"sequence,string,omitempty"`
+	Snapshot     uint64  `json:"snapshot,string,omitempty"`
 	WantKind     string  `json:"want_kind,omitempty"`
-	WantSequence uint64  `json:"want_sequence,omitempty"`
+	WantSequence uint64  `json:"want_sequence,string,omitempty"`
 	WantValueHex *string `json:"want_value_hex,omitempty"`
 	WantLength   int     `json:"want_length"`
 }

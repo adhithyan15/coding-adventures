@@ -45,3 +45,6 @@ owner: callers must serialize access that overlaps writes. Snapshot assignment,
 on-disk publication, and concurrent publication are separate contracts.
 
 Run `sh BUILD` for tests, race detection, and vet.
+
+The JSON traces store sequence and snapshot fields as decimal strings so
+consumers can parse the full 56-bit range as exact integers.

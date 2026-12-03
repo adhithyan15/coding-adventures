@@ -1,13 +1,13 @@
 {
   "name": "ordered-frozen-records",
   "writes": [
-    {"action":"put","key_hex":"","value_hex":"","sequence":0},
-    {"action":"delete","key_hex":"","sequence":0},
-    {"action":"put","key_hex":"61","value_hex":"6f6c64","sequence":5},
-    {"action":"delete","key_hex":"61","sequence":2},
-    {"action":"put","key_hex":"6100","value_hex":"00ff","sequence":0},
-    {"action":"put","key_hex":"61","value_hex":"7265706c61636564","sequence":5},
-    {"action":"delete","key_hex":"ff00","sequence":72057594037927935}
+    {"action":"put","key_hex":"","value_hex":"","sequence":"0"},
+    {"action":"delete","key_hex":"","sequence":"0"},
+    {"action":"put","key_hex":"61","value_hex":"6f6c64","sequence":"5"},
+    {"action":"delete","key_hex":"61","sequence":"2"},
+    {"action":"put","key_hex":"6100","value_hex":"00ff","sequence":"0"},
+    {"action":"put","key_hex":"61","value_hex":"7265706c61636564","sequence":"5"},
+    {"action":"delete","key_hex":"ff00","sequence":"72057594037927935"}
   ],
   "entries": [
     {"internal_key_hex":"0100000000000000","value_hex":""},

@@ -27,7 +27,7 @@ type frozenTraceWrite struct {
 	Action   string `json:"action"`
 	KeyHex   string `json:"key_hex"`
 	ValueHex string `json:"value_hex,omitempty"`
-	Sequence uint64 `json:"sequence"`
+	Sequence uint64 `json:"sequence,string"`
 }
 
 type frozenTraceEntry struct {
