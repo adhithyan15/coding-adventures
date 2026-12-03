@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path, PureWindowsPath
 
 from coding_adventures_warrant_oracle.corpus_v1 import build_program
+from coding_adventures_warrant_oracle.errors import OracleError
 from coding_adventures_warrant_oracle.lower import lower_document
 from coding_adventures_warrant_oracle.parser import parse_source
 from coding_adventures_warrant_oracle.suites import SuitePlan
@@ -55,6 +56,48 @@ def reference_mismatches(warrant: Path) -> list[tuple[int, int, int]]:
     if seen != expected_domain:
         raise AssertionError(f"suite enumerated {len(seen)} values, not the complete Bytes<1> domain")
     return mismatches
+
+
+def assert_reference_rejects(name: str, source: str, expected_message: str) -> None:
+    with tempfile.TemporaryDirectory(prefix=f"board-vm-crc-{name}-") as temp:
+        warrant = Path(temp) / f"{name}.warrant"
+        warrant.write_text(source, encoding="utf-8")
+        try:
+            reference_mismatches(warrant)
+        except (AssertionError, OracleError) as error:
+            if expected_message not in str(error):
+                raise AssertionError(f"{name} failed for the wrong reason: {error}") from error
+        else:
+            raise AssertionError(f"CRC reference checker accepted {name}")
+
+
+def run_shape_controls() -> None:
+    original = SPEC.read_text(encoding="utf-8")
+    claim = "  claim crc16_singleton:\n    forall a: Bytes<1>. crc16(a) == crc16_reference(a)\n"
+    if original.count(claim) != 1:
+        raise AssertionError("expected the committed claim exactly once")
+    assert_reference_rejects("missing-claim", original.replace(claim, ""), "expected one suite")
+    assert_reference_rejects("wrong-suite-id", original.replace("claim crc16_singleton:", "claim crc16_other:"), "unexpected CRC suite")
+    assert_reference_rejects(
+        "wrong-suite-kind",
+        original.replace("crc16(a) == crc16_reference(a)", "crc16_reference(a) == crc16_reference(a)"),
+        "unexpected CRC suite",
+    )
+    wrong_binder = original.replace(
+        "model crc16_reference(a: Bytes<1>) -> U16 = crc_four_bits(crc_four_bits(bit_xor(65535u16, shl(widen<U16>(from_be<U8>(a)), 8))))",
+        "model crc16_reference(a: Bytes<2>) -> U16 = 0u16",
+    ).replace("forall a: Bytes<1>.", "forall a: Bytes<2>.")
+    assert_reference_rejects("wrong-binder-domain", wrong_binder, "expected exactly binder a: Bytes<1>")
+    assert_reference_rejects(
+        "wrong-reference-expression",
+        original.replace("crc16(a) == crc16_reference(a)", "crc16(a) == crc16_reference(a) + 1u16"),
+        "claim subject/RHS changed",
+    )
+    assert_reference_rejects(
+        "incomplete-byte-domain",
+        original.replace("forall a: Bytes<1>.", 'forall a: Bytes<1> | a != b"00".'),
+        "not the complete Bytes<1> domain",
+    )
 
 
 def run_controls() -> None:
@@ -127,8 +170,9 @@ def main() -> int:
     report, _ = verify_v2(FIXTURE, SPEC, PROFILE, repo_root=ROOT)
     if not report.ok:
         raise AssertionError(f"committed v2 corpus failed independent verification: {report.mismatches!r}")
+    run_shape_controls()
     run_controls()
-    print("board-vm-crc: PASS, 256/256 Bytes<1> claim RHS values match binascii.crc_hqx")
+    print("board-vm-crc: PASS, 256/256 Bytes<1> claim RHS values match binascii.crc_hqx; missing, malformed, wrong-suite, wrong-RHS, and incomplete-domain claims rejected")
     print("board-vm-crc controls: PASS, stale source hash rejected; damaged chunk rejected; regenerated wrong model passes v2 but fails 255/256 CRC comparisons")
     return 0
 
