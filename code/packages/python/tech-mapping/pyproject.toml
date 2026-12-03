@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "coding-adventures-tech-mapping"
-version = "0.1.0"
+version = "0.1.1"
 description = "Technology mapping: generic HNL -> standard-cell HNL with bubble-pushing."
 requires-python = ">=3.12"
 license = "MIT"
