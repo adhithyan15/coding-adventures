@@ -230,21 +230,29 @@ source hash in its run-produced manifest, and comparing that manifest with the
 committed receipt detects source-only drift. Second, semantic discrimination:
 run the existing generator `--check` against those immutable evidence inputs,
 then copy the checked-in generated harness and package into an isolated
-worktree or directory, mutate the CRC polynomial or initial value, and execute
-the unchanged harness against the mutated real export. The harness itself does
-not embed a source hash; the actual mutant run must produce a manifest with a
-well-formed source hash that differs from the committed source hash. Require
-the specific table-row TAP failure in stdout and the published example failure
+system-temporary directory, mutate the CRC polynomial or initial value, and
+execute the unchanged harness against the mutated real export. The harness
+itself does not embed a source hash. Independently compute `source_sha256` from
+the copied `src/` tree using the `warrant-src-v1` framing defined in
+`test-bootstrap/src/manifest.rs`, and require the actual mutant run's manifest
+hash to equal that exact digest and differ from the committed source digest.
+Require the unique table manifest row to be `fail`, `cases=256`,
+`rows_pinned=256`, use the approved TFV SHA, and contain a positive `failed_rows`
+plus nonzero `failed_rows`. When `failed_ids` are present, validate their
+entries against the table keys; CI mode may redact them to an empty array.
+Require the exact published example row
+to be `fail`, the mutant spec hash and evidence seed to equal the baseline, and
+the same named table TAP failure in stdout plus the published example failure
 accepted by the existing `warrant_negctl.py` judge. A generic nonzero build,
-stale-hash refusal, compile failure, missing manifest, malformed TAP, or
-failure reported only on stderr does not show that the oracle detects an
-algorithm bug. The native table control already checks table fault
+stale-hash refusal, compile failure, missing/malformed manifest, malformed
+TAP, or failure reported only on stderr does not show that the oracle detects
+an algorithm bug. The native table control already checks table fault
 discrimination; do not add an unsupported table ID to the external judge.
-Mutation runs use separate source, target, output and manifest directories,
-clean their owned temporary directory on every exit, and never patch the
-working checkout. The child process and descendants must be terminated on
-timeout before temporary files are removed. They must be safe in concurrent
-regular BUILD recipes.
+Mutation runs use an exclusively owned system-temporary directory for source,
+target, output and manifest, clean it on every exit, and never patch the
+working checkout or use shared-prefix cleanup. The child process and all
+started descendants must be terminated on timeout before temporary files are
+removed. They must be safe in concurrent regular BUILD recipes.
 
 ## 4. Cross-cutting assurance requirements
 
