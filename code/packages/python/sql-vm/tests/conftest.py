@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture
 from sql_backend.in_memory import InMemoryBackend
 from sql_backend.schema import ColumnDef
 
-collect_ignore_glob = ["* 2.py"]
 
-
-@pytest.fixture
+@fixture
 def employees() -> InMemoryBackend:
     be = InMemoryBackend()
     be.create_table(
@@ -35,7 +33,7 @@ def employees() -> InMemoryBackend:
     return be
 
 
-@pytest.fixture
+@fixture
 def empty_backend() -> InMemoryBackend:
     be = InMemoryBackend()
     be.create_table(

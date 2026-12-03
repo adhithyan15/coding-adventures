@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ".[dev]" --quiet
-.venv/bin/python -c "import pathlib, platform; [p.unlink() for p in pathlib.Path('.venv/lib').glob('python*/site-packages/coverage/tracer*.so')] if platform.system() == 'Darwin' else None"
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/graph,python/directed-graph,python/state-machine,python/grammar-tools,python/lexer
+PYTHONPATH="src:../test-bootstrap/src:../grammar-tools/src:../graph/src:../directed-graph/src:../state-machine/src:../lexer/src" python3 tests/test_swi_prolog_lexer.py

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/graph,python/directed-graph
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src" python3 tests/run_tests.py

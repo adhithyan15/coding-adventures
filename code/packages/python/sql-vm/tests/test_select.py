@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from sql_backend.in_memory import InMemoryBackend
 from sql_codegen import compile
 from sql_planner import (
@@ -287,7 +287,7 @@ def test_unknown_table_raises(empty_backend: InMemoryBackend) -> None:
         input=Scan(table="nonexistent", alias="nope"),
         items=(ProjectionItem(expr=Column("nope", "x"), alias="x"),),
     )
-    with pytest.raises(TableNotFound):
+    with raises(TableNotFound):
         execute(compile(plan), empty_backend)
 
 

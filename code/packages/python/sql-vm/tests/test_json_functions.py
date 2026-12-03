@@ -25,7 +25,7 @@ and SQLite's documented JSON1 extension behaviour.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_vm.errors import WrongNumberOfArguments
 from sql_vm.scalar_functions import call
@@ -170,7 +170,7 @@ class TestJsonObject:
         assert result == '{"pi":3.14}'
 
     def test_odd_args_raises(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("json_object", "key")   # missing value
 
     def test_no_args(self) -> None:
@@ -461,7 +461,7 @@ class TestJsonRemove:
         assert fn("json_remove", "bad", "$.a") is None
 
     def test_too_few_args_raises(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("json_remove", '{"a":1}')   # missing path
 
     def test_non_string_json(self) -> None:
@@ -500,7 +500,7 @@ class TestJsonSet:
         assert result == "[1,99,3]"
 
     def test_wrong_arg_count_raises(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("json_set", '{"a":1}', "$.a")   # missing value
 
     def test_non_string_json(self) -> None:
@@ -528,7 +528,7 @@ class TestJsonInsert:
         assert fn("json_insert", None, "$.a", 1) is None
 
     def test_wrong_arg_count_raises(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("json_insert", '{"a":1}', "$.b")  # missing value
 
     def test_non_string_json(self) -> None:
@@ -558,7 +558,7 @@ class TestJsonReplace:
         assert fn("json_replace", None, "$.a", 1) is None
 
     def test_wrong_arg_count_raises(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("json_replace", '{"a":1}', "$.a")  # missing value
 
     def test_non_string_json(self) -> None:

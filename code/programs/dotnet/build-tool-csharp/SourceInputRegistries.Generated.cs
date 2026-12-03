@@ -1149,7 +1149,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/riscv-simulator",
           "code/packages/python/rom-bios",
           "code/packages/python/simulator-protocol",
-          "code/packages/python/state-machine",
           "code/packages/python/test-bootstrap",
           "code/packages/python/tree-set-native",
           "code/packages/python/vendor-api-simulators",

@@ -90,8 +90,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
-
+from _harness import parametrize, raises
 from storage_sqlite import PAGE_SIZE, BTree, Freelist, Header, Pager, record
 from storage_sqlite.schema import Schema, SchemaError, initialize_new_database
 
@@ -145,7 +144,7 @@ class TestInitializeNewDatabase:
         path = str(tmp_path / "existing.db")
         pager = Pager.create(path)
         pager.allocate()  # page 1 now exists
-        with pytest.raises(ValueError, match="already has"):
+        with raises(ValueError, match="already has"):
             initialize_new_database(pager)
         pager.close()
 
@@ -330,7 +329,7 @@ class TestCreateTable:
     def test_raises_on_duplicate_name(self, tmp_path):
         pager, schema = _new_db(tmp_path)
         schema.create_table("users", "CREATE TABLE users (id INTEGER)")
-        with pytest.raises(SchemaError, match="already exists"):
+        with raises(SchemaError, match="already exists"):
             schema.create_table("users", "CREATE TABLE users (id INTEGER)")
         pager.close()
 
@@ -403,7 +402,7 @@ class TestDropTable:
 
     def test_raises_for_unknown_table(self, tmp_path):
         pager, schema = _new_db(tmp_path)
-        with pytest.raises(SchemaError, match="does not exist"):
+        with raises(SchemaError, match="does not exist"):
             schema.drop_table("nope")
         pager.close()
 
@@ -757,7 +756,7 @@ class TestSchemaTriggers:
         pager, schema = _new_db(tmp_path)
         schema.create_table("t", "CREATE TABLE t (x INTEGER)")
         schema.create_trigger("trg", "t", "CREATE TRIGGER trg AFTER INSERT ON t BEGIN END")
-        with pytest.raises(SchemaError):
+        with raises(SchemaError):
             schema.create_trigger("trg", "t", "CREATE TRIGGER trg AFTER INSERT ON t BEGIN END")
         pager.close()
 
@@ -774,7 +773,7 @@ class TestSchemaTriggers:
     def test_drop_nonexistent_trigger_raises(self, tmp_path):
         """drop_trigger raises SchemaError for a name that doesn't exist."""
         pager, schema = _new_db(tmp_path)
-        with pytest.raises(SchemaError):
+        with raises(SchemaError):
             schema.drop_trigger("ghost")
         pager.close()
 
@@ -837,7 +836,7 @@ class TestUpdateTableSql:
     def test_update_sql_unknown_table_raises(self, tmp_path):
         """update_table_sql raises SchemaError for an unknown table name."""
         pager, schema = _new_db(tmp_path)
-        with pytest.raises(SchemaError):
+        with raises(SchemaError):
             schema.update_table_sql("ghost", "CREATE TABLE ghost (x INTEGER)")
         pager.close()
 
@@ -859,7 +858,7 @@ class TestUpdateTableSql:
 class TestNonDefaultPageSize:
     """End-to-end: initialize, create table, write rows, close, reopen."""
 
-    @pytest.mark.parametrize("ps", [1024, 8192])
+    @parametrize("ps", [1024, 8192])
     def test_initialize_reports_correct_page_size(self, tmp_path, ps: int) -> None:
         """initialize_new_database writes the page size into the header."""
         path = str(tmp_path / "db.db")
@@ -870,7 +869,7 @@ class TestNonDefaultPageSize:
         assert hdr.page_size == ps
         pager.close()
 
-    @pytest.mark.parametrize("ps", [1024, 8192])
+    @parametrize("ps", [1024, 8192])
     def test_reopen_detects_page_size(self, tmp_path, ps: int) -> None:
         """Pager.open detects the page size from the SQLite header on reopen."""
         path = str(tmp_path / "db.db")
@@ -881,7 +880,7 @@ class TestNonDefaultPageSize:
         with Pager.open(path) as pager2:
             assert pager2.page_size == ps
 
-    @pytest.mark.parametrize("ps", [1024, 8192])
+    @parametrize("ps", [1024, 8192])
     def test_create_table_and_reopen(self, tmp_path, ps: int) -> None:
         """Create a table in a non-4096 database, close, reopen, verify it survives."""
         path = str(tmp_path / "db.db")

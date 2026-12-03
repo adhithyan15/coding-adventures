@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
-
+from _harness import parametrize, raises
 from storage_sqlite.errors import CorruptDatabaseError
 from storage_sqlite.header import HEADER_SIZE, MAGIC, Header
 
@@ -22,14 +21,14 @@ def test_new_database_defaults() -> None:
     assert h.leaf_payload_fraction == 32
 
 
-@pytest.mark.parametrize("ps", [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536])
+@parametrize("ps", [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536])
 def test_new_database_accepts_all_valid_page_sizes(ps: int) -> None:
     h = Header.new_database(page_size=ps)
     assert h.page_size == ps
 
 
 def test_new_database_rejects_invalid_page_size() -> None:
-    with pytest.raises(ValueError, match="page_size must be one of"):
+    with raises(ValueError, match="page_size must be one of"):
         Header.new_database(page_size=3000)
 
 
@@ -77,14 +76,14 @@ def test_round_trip_page_size_65536() -> None:
 
 
 def test_from_bytes_rejects_short_input() -> None:
-    with pytest.raises(CorruptDatabaseError, match="at least"):
+    with raises(CorruptDatabaseError, match="at least"):
         Header.from_bytes(b"\x00" * 50)
 
 
 def test_from_bytes_rejects_bad_magic() -> None:
     raw = bytearray(Header.new_database().to_bytes())
     raw[:16] = b"NotSQLite\x00\x00\x00\x00\x00\x00\x00"
-    with pytest.raises(CorruptDatabaseError, match="bad magic"):
+    with raises(CorruptDatabaseError, match="bad magic"):
         Header.from_bytes(bytes(raw))
 
 
@@ -92,28 +91,28 @@ def test_from_bytes_rejects_invalid_page_size() -> None:
     raw = bytearray(Header.new_database().to_bytes())
     # 3000 isn't in the valid set.
     struct.pack_into(">H", raw, 16, 3000)
-    with pytest.raises(CorruptDatabaseError, match="invalid page_size"):
+    with raises(CorruptDatabaseError, match="invalid page_size"):
         Header.from_bytes(bytes(raw))
 
 
 def test_from_bytes_rejects_bad_payload_fractions() -> None:
     raw = bytearray(Header.new_database().to_bytes())
     raw[21] = 60  # max_embedded_payload_fraction should be 64
-    with pytest.raises(CorruptDatabaseError, match="payload fractions"):
+    with raises(CorruptDatabaseError, match="payload fractions"):
         Header.from_bytes(bytes(raw))
 
 
 def test_from_bytes_rejects_non_utf8_encoding() -> None:
     raw = bytearray(Header.new_database().to_bytes())
     struct.pack_into(">I", raw, 56, 2)  # UTF-16le
-    with pytest.raises(CorruptDatabaseError, match="text encoding"):
+    with raises(CorruptDatabaseError, match="text encoding"):
         Header.from_bytes(bytes(raw))
 
 
 def test_from_bytes_rejects_nonzero_reserved() -> None:
     raw = bytearray(Header.new_database().to_bytes())
     raw[80] = 0x01
-    with pytest.raises(CorruptDatabaseError, match="reserved bytes"):
+    with raises(CorruptDatabaseError, match="reserved bytes"):
         Header.from_bytes(bytes(raw))
 
 

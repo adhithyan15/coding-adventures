@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from virtual_machine import (
     CodeObject,
@@ -117,7 +117,7 @@ class TestTypeErrors:
             ],
             constants=["hello", 42],
         )
-        with pytest.raises(VMTypeError, match="Cannot add"):
+        with raises(VMTypeError, match="Cannot add"):
             vm.execute(code)
 
     def test_subtract_strings_raises(self):
@@ -131,7 +131,7 @@ class TestTypeErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="Cannot subtract"):
+        with raises(VMTypeError, match="Cannot subtract"):
             vm.execute(code)
 
     def test_divide_by_zero_raises(self):
@@ -145,7 +145,7 @@ class TestTypeErrors:
             ],
             constants=[10, 0],
         )
-        with pytest.raises(DivisionByZeroError):
+        with raises(DivisionByZeroError):
             vm.execute(code)
 
 
@@ -185,7 +185,7 @@ class TestBuiltins:
         assert builtin_len([{"a": 1}]) == 1
 
     def test_len_wrong_type(self):
-        with pytest.raises(VMTypeError):
+        with raises(VMTypeError):
             builtin_len([42])
 
     def test_range_one_arg(self):
@@ -278,7 +278,7 @@ class TestUndefinedVariable:
             ],
             names=["undefined_var"],
         )
-        with pytest.raises(UndefinedNameError):
+        with raises(UndefinedNameError):
             vm.execute(code)
 
 

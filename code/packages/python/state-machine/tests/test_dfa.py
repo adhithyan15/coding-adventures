@@ -10,7 +10,7 @@ These tests cover:
 7. Error cases
 """
 
-import pytest
+from _harness import fixture, raises
 
 from state_machine.dfa import DFA
 from state_machine.types import TransitionRecord
@@ -20,7 +20,7 @@ from state_machine.types import TransitionRecord
 # ============================================================
 
 
-@pytest.fixture()
+@fixture
 def turnstile() -> DFA:
     """The classic turnstile: insert coin to unlock, push to lock."""
     return DFA(
@@ -37,7 +37,7 @@ def turnstile() -> DFA:
     )
 
 
-@pytest.fixture()
+@fixture
 def div_by_3() -> DFA:
     """DFA that accepts binary strings representing numbers divisible by 3.
 
@@ -64,7 +64,7 @@ def div_by_3() -> DFA:
     )
 
 
-@pytest.fixture()
+@fixture
 def branch_predictor() -> DFA:
     """2-bit saturating counter branch predictor as a DFA.
 
@@ -109,7 +109,7 @@ class TestDFAConstruction:
 
     def test_empty_states_rejected(self) -> None:
         """An empty states set is not a valid DFA."""
-        with pytest.raises(ValueError, match="non-empty"):
+        with raises(ValueError, match="non-empty"):
             DFA(
                 states=set(),
                 alphabet={"a"},
@@ -120,7 +120,7 @@ class TestDFAConstruction:
 
     def test_initial_not_in_states(self) -> None:
         """The initial state must be in the states set."""
-        with pytest.raises(ValueError, match="Initial state"):
+        with raises(ValueError, match="Initial state"):
             DFA(
                 states={"q0", "q1"},
                 alphabet={"a"},
@@ -131,7 +131,7 @@ class TestDFAConstruction:
 
     def test_accepting_not_subset_of_states(self) -> None:
         """Accepting states must be a subset of the states set."""
-        with pytest.raises(ValueError, match="Accepting states"):
+        with raises(ValueError, match="Accepting states"):
             DFA(
                 states={"q0", "q1"},
                 alphabet={"a"},
@@ -142,7 +142,7 @@ class TestDFAConstruction:
 
     def test_transition_source_not_in_states(self) -> None:
         """Transition sources must be in the states set."""
-        with pytest.raises(ValueError, match="source"):
+        with raises(ValueError, match="source"):
             DFA(
                 states={"q0"},
                 alphabet={"a"},
@@ -153,7 +153,7 @@ class TestDFAConstruction:
 
     def test_transition_event_not_in_alphabet(self) -> None:
         """Transition events must be in the alphabet."""
-        with pytest.raises(ValueError, match="alphabet"):
+        with raises(ValueError, match="alphabet"):
             DFA(
                 states={"q0"},
                 alphabet={"a"},
@@ -164,7 +164,7 @@ class TestDFAConstruction:
 
     def test_transition_target_not_in_states(self) -> None:
         """Transition targets must be in the states set."""
-        with pytest.raises(ValueError, match="target"):
+        with raises(ValueError, match="target"):
             DFA(
                 states={"q0"},
                 alphabet={"a"},
@@ -175,7 +175,7 @@ class TestDFAConstruction:
 
     def test_action_without_transition(self) -> None:
         """An action defined for a non-existent transition should be rejected."""
-        with pytest.raises(ValueError, match="no transition"):
+        with raises(ValueError, match="no transition"):
             DFA(
                 states={"q0"},
                 alphabet={"a"},
@@ -258,7 +258,7 @@ class TestDFAProcessing:
 
     def test_process_invalid_event(self, turnstile: DFA) -> None:
         """Processing an event not in the alphabet should raise ValueError."""
-        with pytest.raises(ValueError, match="not in the alphabet"):
+        with raises(ValueError, match="not in the alphabet"):
             turnstile.process("kick")
 
     def test_process_undefined_transition(self) -> None:
@@ -270,7 +270,7 @@ class TestDFAProcessing:
             initial="q0",
             accepting=set(),
         )
-        with pytest.raises(ValueError, match="No transition"):
+        with raises(ValueError, match="No transition"):
             dfa.process("b")
 
     def test_self_loop(self) -> None:
@@ -383,7 +383,7 @@ class TestDFAAcceptance:
 
     def test_accepts_invalid_event(self, turnstile: DFA) -> None:
         """accepts() should raise on events not in alphabet."""
-        with pytest.raises(ValueError, match="not in the alphabet"):
+        with raises(ValueError, match="not in the alphabet"):
             turnstile.accepts(["kick"])
 
     def test_div_by_3(self, div_by_3: DFA) -> None:

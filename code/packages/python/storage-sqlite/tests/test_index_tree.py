@@ -22,8 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
+from _harness import raises
 from storage_sqlite import PAGE_SIZE, Freelist, Header, IndexTree, Pager
 from storage_sqlite.index_tree import (
     DuplicateIndexKeyError,
@@ -128,7 +127,7 @@ class TestSingleEntry:
         pager = _make_pager(tmp_path)
         tree = IndexTree.create(pager)
         tree.insert([5], 1)
-        with pytest.raises(DuplicateIndexKeyError):
+        with raises(DuplicateIndexKeyError):
             tree.insert([5], 1)
         pager.close()
 
@@ -763,7 +762,7 @@ class TestErrorPaths:
         # Construct a key that, when encoded as a record with a rowid, exceeds
         # the inline threshold.
         giant_text = "x" * (_MAX_LOCAL + 1)
-        with pytest.raises(IndexTreeError, match="exceeds inline limit"):
+        with raises(IndexTreeError, match="exceeds inline limit"):
             tree.insert([giant_text], 1)
         pager.close()
 
@@ -771,7 +770,7 @@ class TestErrorPaths:
         """_type_class raises TypeError for non-SQL values."""
         from storage_sqlite.index_tree import _type_class
 
-        with pytest.raises(TypeError, match="unsupported SQL value type"):
+        with raises(TypeError, match="unsupported SQL value type"):
             _type_class([1, 2, 3])  # type: ignore[arg-type]
 
     def test_cmp_keys_partial_different_lengths(self) -> None:
@@ -867,7 +866,7 @@ class TestUniqueIndex:
         pager = _make_pager(tmp_path)
         tree = IndexTree.create(pager, is_unique=True)
         tree.insert([42], 1)
-        with pytest.raises(DuplicateIndexKeyError, match="UNIQUE"):
+        with raises(DuplicateIndexKeyError, match="UNIQUE"):
             tree.insert([42], 2)  # same key, different rowid
         # The failed insert leaves the tree unchanged.
         rowids = [rid for _, rid in tree.range_scan([42], [42])]
@@ -896,7 +895,7 @@ class TestUniqueIndex:
         tree.insert([1, None], 2)
         # But (1, "x") inserted twice must be rejected.
         tree.insert([1, "x"], 3)
-        with pytest.raises(DuplicateIndexKeyError):
+        with raises(DuplicateIndexKeyError):
             tree.insert([1, "x"], 4)
         pager.close()
 
@@ -908,10 +907,10 @@ class TestUniqueIndex:
         for i in range(200):
             tree.insert([i], i + 1)
         # Now try to re-insert an existing key with a different rowid.
-        with pytest.raises(DuplicateIndexKeyError):
+        with raises(DuplicateIndexKeyError):
             tree.insert([100], 9999)
         # And an existing key with a smaller rowid.
-        with pytest.raises(DuplicateIndexKeyError):
+        with raises(DuplicateIndexKeyError):
             tree.insert([0], 0)
         pager.close()
 
@@ -933,6 +932,6 @@ class TestUniqueIndex:
         pager2 = Pager.open(db)
         tree2 = IndexTree.open(pager2, root, is_unique=True)
         assert tree2.is_unique is True
-        with pytest.raises(DuplicateIndexKeyError):
+        with raises(DuplicateIndexKeyError):
             tree2.insert([1], 99)
         pager2.close()

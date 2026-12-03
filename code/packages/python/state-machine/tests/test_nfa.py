@@ -10,7 +10,7 @@ These tests cover:
 7. Classic examples
 """
 
-import pytest
+from _harness import fixture, raises
 
 from state_machine.nfa import EPSILON, NFA
 
@@ -19,7 +19,7 @@ from state_machine.nfa import EPSILON, NFA
 # ============================================================
 
 
-@pytest.fixture()
+@fixture
 def contains_ab() -> NFA:
     """NFA that accepts strings containing 'ab' as a substring.
 
@@ -43,7 +43,7 @@ def contains_ab() -> NFA:
     )
 
 
-@pytest.fixture()
+@fixture
 def epsilon_chain() -> NFA:
     """NFA with a chain of epsilon transitions: q0 --ε--> q1 --ε--> q2.
 
@@ -62,7 +62,7 @@ def epsilon_chain() -> NFA:
     )
 
 
-@pytest.fixture()
+@fixture
 def a_or_ab() -> NFA:
     """NFA that accepts "a" or "ab" using epsilon transitions.
 
@@ -102,45 +102,45 @@ class TestNFAConstruction:
 
     def test_empty_states_rejected(self) -> None:
         """Empty states set is invalid."""
-        with pytest.raises(ValueError, match="non-empty"):
+        with raises(ValueError, match="non-empty"):
             NFA(states=set(), alphabet={"a"}, transitions={},
                 initial="q0", accepting=set())
 
     def test_epsilon_in_alphabet_rejected(self) -> None:
         """The alphabet must not contain the empty string."""
-        with pytest.raises(ValueError, match="epsilon"):
+        with raises(ValueError, match="epsilon"):
             NFA(states={"q0"}, alphabet={"a", ""}, transitions={},
                 initial="q0", accepting=set())
 
     def test_initial_not_in_states(self) -> None:
         """Initial state must be in the states set."""
-        with pytest.raises(ValueError, match="Initial"):
+        with raises(ValueError, match="Initial"):
             NFA(states={"q0"}, alphabet={"a"}, transitions={},
                 initial="q_bad", accepting=set())
 
     def test_accepting_not_subset(self) -> None:
         """Accepting states must be a subset of states."""
-        with pytest.raises(ValueError, match="Accepting"):
+        with raises(ValueError, match="Accepting"):
             NFA(states={"q0"}, alphabet={"a"}, transitions={},
                 initial="q0", accepting={"q_bad"})
 
     def test_transition_source_invalid(self) -> None:
         """Transition source must be in states."""
-        with pytest.raises(ValueError, match="source"):
+        with raises(ValueError, match="source"):
             NFA(states={"q0"}, alphabet={"a"},
                 transitions={("q_bad", "a"): {"q0"}},
                 initial="q0", accepting=set())
 
     def test_transition_event_invalid(self) -> None:
         """Transition event must be in alphabet or epsilon."""
-        with pytest.raises(ValueError, match="alphabet"):
+        with raises(ValueError, match="alphabet"):
             NFA(states={"q0"}, alphabet={"a"},
                 transitions={("q0", "z"): {"q0"}},
                 initial="q0", accepting=set())
 
     def test_transition_target_invalid(self) -> None:
         """Transition targets must be in states."""
-        with pytest.raises(ValueError, match="targets"):
+        with raises(ValueError, match="targets"):
             NFA(states={"q0"}, alphabet={"a"},
                 transitions={("q0", "a"): {"q_bad"}},
                 initial="q0", accepting=set())
@@ -257,7 +257,7 @@ class TestNFAProcessing:
 
     def test_process_invalid_event(self, contains_ab: NFA) -> None:
         """Invalid events should raise ValueError."""
-        with pytest.raises(ValueError, match="not in the alphabet"):
+        with raises(ValueError, match="not in the alphabet"):
             contains_ab.process("c")
 
     def test_process_sequence(self, contains_ab: NFA) -> None:
@@ -327,7 +327,7 @@ class TestNFAAcceptance:
 
     def test_accepts_invalid_event(self, contains_ab: NFA) -> None:
         """accepts() should raise on invalid events."""
-        with pytest.raises(ValueError, match="not in the alphabet"):
+        with raises(ValueError, match="not in the alphabet"):
             contains_ab.accepts(["c"])
 
     def test_early_rejection(self) -> None:

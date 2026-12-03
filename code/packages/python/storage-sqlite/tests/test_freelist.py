@@ -43,8 +43,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
-
+from _harness import raises
 from storage_sqlite import TRUNK_CAPACITY, BTree, Freelist, Pager, record
 from storage_sqlite.freelist import (
     _HDR_FIRST_TRUNK_OFFSET,
@@ -371,19 +370,19 @@ class TestFreelistValidation:
     def test_free_page_one_raises(self, tmp_path):
         pager, _ = _make_db(tmp_path)
         fl = Freelist(pager)
-        with pytest.raises(ValueError, match="page 1"):
+        with raises(ValueError, match="page 1"):
             fl.free(1)
 
     def test_free_page_zero_raises(self, tmp_path):
         pager, _ = _make_db(tmp_path)
         fl = Freelist(pager)
-        with pytest.raises(ValueError, match="pgno must be >= 1"):
+        with raises(ValueError, match="pgno must be >= 1"):
             fl.free(0)
 
     def test_free_beyond_size_raises(self, tmp_path):
         pager, _ = _make_db(tmp_path)
         fl = Freelist(pager)
-        with pytest.raises(ValueError, match="beyond the current database size"):
+        with raises(ValueError, match="beyond the current database size"):
             fl.free(9999)
 
 

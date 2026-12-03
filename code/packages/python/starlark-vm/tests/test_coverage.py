@@ -6,7 +6,7 @@ and vm.py to bring overall coverage above 80%.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from virtual_machine import (
     CodeObject,
@@ -92,7 +92,7 @@ class TestStarlarkIterator:
         assert next(it) == 1
         assert next(it) == 2
         assert next(it) == 3
-        with pytest.raises(StopIteration):
+        with raises(StopIteration):
             next(it)
 
     def test_repr(self):
@@ -187,7 +187,7 @@ class TestLocalVariables:
             constants=[],
             names=[],
         )
-        with pytest.raises(UndefinedNameError):
+        with raises(UndefinedNameError):
             vm.execute(code)
 
 
@@ -242,7 +242,7 @@ class TestMultiplicationBranches:
             ],
             constants=["a", [1]],
         )
-        with pytest.raises(VMTypeError, match="Cannot multiply"):
+        with raises(VMTypeError, match="Cannot multiply"):
             vm.execute(code)
 
 
@@ -283,7 +283,7 @@ class TestStringFormatting:
             ],
             constants=[[1], [2]],
         )
-        with pytest.raises(VMTypeError, match="Cannot compute"):
+        with raises(VMTypeError, match="Cannot compute"):
             vm.execute(code)
 
     def test_mod_by_zero(self):
@@ -297,7 +297,7 @@ class TestStringFormatting:
             ],
             constants=[10, 0],
         )
-        with pytest.raises(DivisionByZeroError):
+        with raises(DivisionByZeroError):
             vm.execute(code)
 
 
@@ -449,7 +449,7 @@ class TestLoadAttr:
             constants=[42],
             names=["nonexistent"],
         )
-        with pytest.raises(VMError, match="has no attribute"):
+        with raises(VMError, match="has no attribute"):
             vm.execute(code)
 
 
@@ -472,7 +472,7 @@ class TestStoreAttr:
             constants=[42],
             names=["x"],
         )
-        with pytest.raises(VMError, match="does not support attribute assignment"):
+        with raises(VMError, match="does not support attribute assignment"):
             vm.execute(code)
 
 
@@ -587,7 +587,7 @@ class TestComprehensionHandlers:
             ],
             constants=[42, 99],
         )
-        with pytest.raises(VMTypeError, match="LIST_APPEND requires a list"):
+        with raises(VMTypeError, match="LIST_APPEND requires a list"):
             vm.execute(code)
 
     def test_dict_set_type_error(self):
@@ -602,7 +602,7 @@ class TestComprehensionHandlers:
             ],
             constants=[42, "key", "val"],
         )
-        with pytest.raises(VMTypeError, match="DICT_SET requires a dict"):
+        with raises(VMTypeError, match="DICT_SET requires a dict"):
             vm.execute(code)
 
 
@@ -642,7 +642,7 @@ class TestModuleHandlers:
             constants=[{"__name__": "mod"}],
             names=["missing"],
         )
-        with pytest.raises(VMError, match="Cannot import"):
+        with raises(VMError, match="Cannot import"):
             vm.execute(code)
 
 
@@ -665,7 +665,7 @@ class TestFrozenMode:
             constants=[42],
             names=["x"],
         )
-        with pytest.raises(VMError, match="frozen"):
+        with raises(VMError, match="frozen"):
             vm.execute(code)
 
     def test_frozen_store_subscript_raises(self):
@@ -682,7 +682,7 @@ class TestFrozenMode:
             constants=[99, 0],
             names=["x"],
         )
-        with pytest.raises(VMError, match="frozen"):
+        with raises(VMError, match="frozen"):
             vm.execute(code)
 
 
@@ -723,7 +723,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="floor-divide"):
+        with raises(VMTypeError, match="floor-divide"):
             vm.execute(code)
 
     def test_floor_div_by_zero(self):
@@ -737,7 +737,7 @@ class TestArithmeticErrors:
             ],
             constants=[10, 0],
         )
-        with pytest.raises(DivisionByZeroError):
+        with raises(DivisionByZeroError):
             vm.execute(code)
 
     def test_power_type_error(self):
@@ -751,7 +751,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="Cannot compute"):
+        with raises(VMTypeError, match="Cannot compute"):
             vm.execute(code)
 
     def test_negate_type_error(self):
@@ -764,7 +764,7 @@ class TestArithmeticErrors:
             ],
             constants=["hello"],
         )
-        with pytest.raises(VMTypeError, match="Cannot negate"):
+        with raises(VMTypeError, match="Cannot negate"):
             vm.execute(code)
 
     def test_bit_and_type_error(self):
@@ -778,7 +778,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="bitwise AND"):
+        with raises(VMTypeError, match="bitwise AND"):
             vm.execute(code)
 
     def test_bit_or_type_error(self):
@@ -792,7 +792,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="bitwise OR"):
+        with raises(VMTypeError, match="bitwise OR"):
             vm.execute(code)
 
     def test_bit_xor_type_error(self):
@@ -806,7 +806,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="bitwise XOR"):
+        with raises(VMTypeError, match="bitwise XOR"):
             vm.execute(code)
 
     def test_bit_not_type_error(self):
@@ -819,7 +819,7 @@ class TestArithmeticErrors:
             ],
             constants=["hello"],
         )
-        with pytest.raises(VMTypeError, match="bitwise NOT"):
+        with raises(VMTypeError, match="bitwise NOT"):
             vm.execute(code)
 
     def test_lshift_type_error(self):
@@ -833,7 +833,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="left-shift"):
+        with raises(VMTypeError, match="left-shift"):
             vm.execute(code)
 
     def test_rshift_type_error(self):
@@ -847,7 +847,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="right-shift"):
+        with raises(VMTypeError, match="right-shift"):
             vm.execute(code)
 
     def test_div_type_error(self):
@@ -861,7 +861,7 @@ class TestArithmeticErrors:
             ],
             constants=["a", "b"],
         )
-        with pytest.raises(VMTypeError, match="Cannot divide"):
+        with raises(VMTypeError, match="Cannot divide"):
             vm.execute(code)
 
 
@@ -892,26 +892,26 @@ class TestBuiltinErrors:
     """Test error paths in built-in functions."""
 
     def test_type_wrong_args(self):
-        with pytest.raises(VMTypeError, match="type.*takes"):
+        with raises(VMTypeError, match="type.*takes"):
             builtin_type([1, 2])
 
     def test_bool_wrong_args(self):
-        with pytest.raises(VMTypeError, match="bool.*takes"):
+        with raises(VMTypeError, match="bool.*takes"):
             builtin_bool([])
 
     def test_int_wrong_args(self):
-        with pytest.raises(VMTypeError, match="int.*takes"):
+        with raises(VMTypeError, match="int.*takes"):
             builtin_int([])
 
     def test_int_bad_type(self):
-        with pytest.raises(VMTypeError, match="int.*argument"):
+        with raises(VMTypeError, match="int.*argument"):
             builtin_int([[1, 2]])
 
     def test_int_with_base(self):
         assert builtin_int(["ff", 16]) == 255
 
     def test_int_with_base_non_string(self):
-        with pytest.raises(VMTypeError, match="non-string"):
+        with raises(VMTypeError, match="non-string"):
             builtin_int([42, 10])
 
     def test_int_from_bool(self):
@@ -919,18 +919,18 @@ class TestBuiltinErrors:
         assert builtin_int([False]) == 0
 
     def test_float_wrong_args(self):
-        with pytest.raises(VMTypeError, match="float.*takes"):
+        with raises(VMTypeError, match="float.*takes"):
             builtin_float([1, 2])
 
     def test_float_from_string(self):
         assert builtin_float(["3.14"]) == 3.14
 
     def test_float_bad_type(self):
-        with pytest.raises(VMTypeError, match="float.*argument"):
+        with raises(VMTypeError, match="float.*argument"):
             builtin_float([[1]])
 
     def test_str_wrong_args(self):
-        with pytest.raises(VMTypeError, match="str.*takes"):
+        with raises(VMTypeError, match="str.*takes"):
             builtin_str([1, 2])
 
     def test_str_none(self):
@@ -944,14 +944,14 @@ class TestBuiltinErrors:
         assert builtin_str(["hello"]) == "hello"
 
     def test_len_wrong_args(self):
-        with pytest.raises(VMTypeError, match="len.*takes"):
+        with raises(VMTypeError, match="len.*takes"):
             builtin_len([1, 2])
 
     def test_len_tuple(self):
         assert builtin_len([(1, 2, 3)]) == 3
 
     def test_list_wrong_args(self):
-        with pytest.raises(VMTypeError, match="list.*takes"):
+        with raises(VMTypeError, match="list.*takes"):
             builtin_list([1, 2])
 
     def test_list_empty(self):
@@ -961,33 +961,33 @@ class TestBuiltinErrors:
         assert builtin_dict([[("a", 1), ("b", 2)]]) == {"a": 1, "b": 2}
 
     def test_dict_wrong_args(self):
-        with pytest.raises(VMTypeError, match="dict.*takes"):
+        with raises(VMTypeError, match="dict.*takes"):
             builtin_dict([1, 2])
 
     def test_tuple_empty(self):
         assert builtin_tuple([]) == ()
 
     def test_tuple_wrong_args(self):
-        with pytest.raises(VMTypeError, match="tuple.*takes"):
+        with raises(VMTypeError, match="tuple.*takes"):
             builtin_tuple([1, 2])
 
     def test_range_wrong_args(self):
-        with pytest.raises(VMTypeError, match="range.*takes"):
+        with raises(VMTypeError, match="range.*takes"):
             builtin_range([1, 2, 3, 4])
 
     def test_sorted_wrong_args(self):
-        with pytest.raises(VMTypeError, match="sorted.*takes"):
+        with raises(VMTypeError, match="sorted.*takes"):
             builtin_sorted([])
 
     def test_sorted_reverse(self):
         assert builtin_sorted([[3, 1, 2], True]) == [3, 2, 1]
 
     def test_reversed_wrong_args(self):
-        with pytest.raises(VMTypeError, match="reversed.*takes"):
+        with raises(VMTypeError, match="reversed.*takes"):
             builtin_reversed([1, 2])
 
     def test_enumerate_wrong_args(self):
-        with pytest.raises(VMTypeError, match="enumerate.*takes"):
+        with raises(VMTypeError, match="enumerate.*takes"):
             builtin_enumerate([])
 
     def test_enumerate_with_start(self):
@@ -1000,26 +1000,26 @@ class TestBuiltinErrors:
         assert builtin_max([[3, 1, 2]]) == 3
 
     def test_abs_wrong_args(self):
-        with pytest.raises(VMTypeError, match="abs.*takes"):
+        with raises(VMTypeError, match="abs.*takes"):
             builtin_abs([1, 2])
 
     def test_all_wrong_args(self):
-        with pytest.raises(VMTypeError, match="all.*takes"):
+        with raises(VMTypeError, match="all.*takes"):
             builtin_all([1, 2])
 
     def test_any_wrong_args(self):
-        with pytest.raises(VMTypeError, match="any.*takes"):
+        with raises(VMTypeError, match="any.*takes"):
             builtin_any([1, 2])
 
     def test_repr_wrong_args(self):
-        with pytest.raises(VMTypeError, match="repr.*takes"):
+        with raises(VMTypeError, match="repr.*takes"):
             builtin_repr([1, 2])
 
     def test_repr_int(self):
         assert builtin_repr([42]) == "42"
 
     def test_hasattr_wrong_args(self):
-        with pytest.raises(VMTypeError, match="hasattr.*takes"):
+        with raises(VMTypeError, match="hasattr.*takes"):
             builtin_hasattr([1])
 
     def test_hasattr_true(self):
@@ -1029,7 +1029,7 @@ class TestBuiltinErrors:
         assert builtin_hasattr([42, "nonexistent"]) is False
 
     def test_getattr_wrong_args(self):
-        with pytest.raises(VMTypeError, match="getattr.*takes"):
+        with raises(VMTypeError, match="getattr.*takes"):
             builtin_getattr([1])
 
     def test_getattr_basic(self):
@@ -1137,7 +1137,7 @@ class TestLoadConstError:
             constants=[42],
         )
         from virtual_machine.vm import InvalidOperandError
-        with pytest.raises(InvalidOperandError):
+        with raises(InvalidOperandError):
             vm.execute(code)
 
 
@@ -1161,7 +1161,7 @@ class TestNameErrors:
             names=["x"],
         )
         from virtual_machine.vm import InvalidOperandError
-        with pytest.raises(InvalidOperandError):
+        with raises(InvalidOperandError):
             vm.execute(code)
 
     def test_load_name_invalid_operand(self):
@@ -1175,7 +1175,7 @@ class TestNameErrors:
             names=["x"],
         )
         from virtual_machine.vm import InvalidOperandError
-        with pytest.raises(InvalidOperandError):
+        with raises(InvalidOperandError):
             vm.execute(code)
 
     def test_load_name_builtin(self):
@@ -1212,7 +1212,7 @@ class TestCallingBuiltins:
             ],
             constants=[42],
         )
-        with pytest.raises(VMTypeError, match="not callable"):
+        with raises(VMTypeError, match="not callable"):
             vm.execute(code)
 
 
@@ -1234,5 +1234,5 @@ class TestUnpackError:
             ],
             constants=[(1, 2, 3)],
         )
-        with pytest.raises(VMError, match="Cannot unpack"):
+        with raises(VMError, match="Cannot unpack"):
             vm.execute(code)

@@ -1,6 +1,12 @@
 """Tests for standard-cell-library."""
 
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from standard_cell_library import (
     LookupTable,
@@ -93,7 +99,7 @@ def test_library_get_known_cell():
 
 def test_library_get_unknown_raises():
     lib = build_default_library()
-    with pytest.raises(KeyError, match="not in library"):
+    with _raises(KeyError, match="not in library"):
         lib.get("nonexistent_cell")
 
 
@@ -178,7 +184,7 @@ def test_select_drive_picks_meeting_target():
 
 def test_select_drive_unknown_base_raises():
     lib = build_default_library()
-    with pytest.raises(KeyError, match="no drives"):
+    with _raises(KeyError, match="no drives"):
         select_drive(lib, "sky130_fd_sc_hd__missing", target_load_ff=1.0)
 
 
@@ -209,3 +215,45 @@ def test_4bit_adder_cells_in_library():
         cell = lib.get(name)
         assert cell.area > 0
         assert len(cell.timing_arcs) > 0
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all standard-cell-library tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("test_") and callable(obj):
+            suite.add(attr_name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -26,7 +26,7 @@ fixups.
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize
 
 from sql_vm.scalar_functions import call
 
@@ -194,7 +194,7 @@ class TestBlobSubstr:
 
 
 class TestSubstringAlias:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("args", "expected"),
         [
             (("hello", 1, 3), "hel"),
