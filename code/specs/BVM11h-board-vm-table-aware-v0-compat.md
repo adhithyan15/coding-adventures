@@ -77,10 +77,13 @@ When IR is integrated, add its exact fixture and embedded-copy pairs:
 `code/specs/fixtures/board-vm-ir-v1/call-u16.tfv`,
 `code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv`, and
 `code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv`.
-Each changed exact file must select `rust/warrant-grammar` and change its
-registered provider hash; nearby lookalike paths must select nothing. Add the
-IR paths in the same integration that introduces the IR adopter so a CRC-only
-tree never hashes absent paths. Reuse existing matcher, direct input
+Each changed exact file must select `rust/warrant-grammar` through this direct
+input route and change that package's registered provider hash. Nearby
+lookalikes must not select `rust/warrant-grammar` through this route; preserve
+any legitimate consumers selected by other existing registries (for example,
+an adopter's recursive fixture-tree input). Add the IR paths in the same
+integration that introduces the IR adopter so a CRC-only tree never hashes
+absent paths. Reuse existing matcher, direct input
 selection, and hashing machinery; do not add a second registry, reverse
 dependency edge, or broad claim about transitive repository-input closure.
 Do not substitute a broad fixtures-directory pattern for exact entries.
