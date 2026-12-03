@@ -24,7 +24,7 @@ export { KitError } from "./errors.ts";
 export type { KitCode, OverflowClass } from "./errors.ts";
 export { DEFINED_LEVELS, IMPLEMENTED_LEVELS, levelOfTag } from "./levels.ts";
 export { parseType, readTypeTable, showType, flows, unify, faultCommon } from "./types.ts";
-export type { Ty, TypeTable } from "./types.ts";
+export type { Ty, TypeTable, RecordField, VariantCtor } from "./types.ts";
 export { decodeJson, decodeTfv, encodeJson, makeWriter, streamBytes } from "./values.ts";
 export type { Value } from "./values.ts";
 export { buildDomain } from "./domains.ts";
@@ -36,6 +36,8 @@ export { enumerateChunk, enumerateChunks, framedDigest, loadSuite, readChunkFile
 export type { ChunkResult, ChunkRow, Suite } from "./chunks.ts";
 export { compileFault } from "./faults.ts";
 export type { CompiledFault } from "./faults.ts";
+export { BindingArgumentError, BindingInvalid, MAX_BINDING_BYTES, REASONS, parseV2Binding, validateV2Binding } from "./binding.ts";
+export type { BindingReason, ParsedV2Binding, NormalizedV2Binding, V2BindingCorpus, V2BindingHost } from "./binding.ts";
 export { checkWork, chunkFileName, loadV2Corpus, runSuite } from "./corpus.ts";
 export type { ControlRecord, SuiteRecord, V2Corpus, Work } from "./corpus.ts";
 export { KNOWN_CATEGORIES, runCase, runKit } from "./kit.ts";

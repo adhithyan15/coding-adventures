@@ -1,9 +1,9 @@
 /**
- * # The conformance kit harness: `warrant-corpus-conformance-v1`, the six `v2-*` categories
+ * # The conformance kit harness: `warrant-corpus-conformance-v1`, the seven `v2-*` categories
  *
  * Every lane runner must pass the shared conformance fixture family.  Version 2
  * adds categories to it (`v2-value`, `v2-arith`, `v2-ir`, `v2-domain`,
- * `v2-chunk`, `v2-fault`, and later `v2-binding`), each case carrying an
+ * `v2-chunk`, `v2-fault`, and `v2-binding`), each case carrying an
  * **envelope**:
  *
  *     { "id": "<category>/<slug>", "summary": "...", "requires": [levels], "expect": {...} }
@@ -12,8 +12,8 @@
  * levels the runner implements**, skipping it otherwise.  Per category, cases
  * run plus cases skipped must equal the index row's `cases`, so a case is never
  * skipped silently and a kit that grows by a level does not break a runner that
- * lacks it.  A category this runner does not know (S5d's `v2-binding`, until
- * S7b) is digest-checked against the index and skipped whole.
+ * lacks it. A category this runner does not know is digest-checked against the
+ * index and skipped whole; S7b's level-independent `v2-binding` is known here.
  *
  * ## What each category runs
  *
@@ -43,6 +43,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { KitError } from "./errors.ts";
 import { CorpusError } from "../errors.ts";
+import { BindingInvalid, parseV2Binding, validateV2Binding, type V2BindingHost } from "./binding.ts";
 import { parseJson, readBytes } from "../jsonio.ts";
 import { buildDomain } from "./domains.ts";
 import { compileFault } from "./faults.ts";
@@ -56,7 +57,7 @@ type Json = unknown;
 type Case = Record<string, Json>;
 
 /** The categories this runner knows how to run. */
-export const KNOWN_CATEGORIES = ["v2-value", "v2-arith", "v2-ir", "v2-domain", "v2-chunk", "v2-fault"] as const;
+export const KNOWN_CATEGORIES = ["v2-value", "v2-arith", "v2-ir", "v2-domain", "v2-chunk", "v2-fault", "v2-binding"] as const;
 
 /** One failed case: its id and a note that never echoes input. */
 export interface Failure {
@@ -131,7 +132,7 @@ function errorObject(error: unknown): Case {
 }
 
 // ---------------------------------------------------------------------------
-// The six categories
+// The v2 category handlers
 // ---------------------------------------------------------------------------
 
 function runValue(c: Case): Case {
@@ -352,6 +353,19 @@ function runFault(c: Case, runnerLevels: ReadonlySet<string>): Case {
   }
 }
 
+function runBinding(c: Case): Case {
+  if (typeof c["binding_hex"] !== "string") throw new Error("a binding kit case has no binding_hex");
+  const bytes = fromHex(c["binding_hex"]);
+  if (bytes === undefined) throw new Error("a binding kit case has invalid binding_hex");
+  try {
+    const parsed = parseV2Binding(bytes);
+    return { outcome: "accept", normalized: validateV2Binding(parsed, c["corpus"] as { types: unknown; ops: unknown }, c["host"] as V2BindingHost) };
+  } catch (error) {
+    if (error instanceof BindingInvalid) return { outcome: "reject", error: error.code, reason: error.reason };
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The harness
 // ---------------------------------------------------------------------------
@@ -445,6 +459,8 @@ function runOne(category: string, c: Case, context: { sequential: boolean; level
       return runDomain(c);
     case "v2-chunk":
       return runChunk(c, context);
+    case "v2-binding":
+      return runBinding(c);
     default:
       return runFault(c, context.levels);
   }
