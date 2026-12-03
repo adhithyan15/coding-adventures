@@ -7,7 +7,9 @@
 - Stripped per-item auditor prose from the e2 localization results and removed
   the superseded pilot copy. `aggregate.py` writes hashed item keys.
 - `benchmark_content_guard.py` now flags HLE-style item IDs (24-hex ObjectIds,
-  or 10-hex prefixes in an item context) under `data/adj<N>*`, `data/e2-*` and
-  `data/*hle*`, with a documented `benchmark-guard: allow-ids` opt-out and
-  sabotage tests. `BENCHMARK-CONTENT-POLICY.md` no longer permits item IDs in
+  or 10-23 hex ObjectId-prefixed runs under `data/adj<N>*`, `data/e2-*`,
+  `data/*hle*`, `*humanity*`, `*last-exam*`). 24-hex IDs fail in every file;
+  exemptions live only in `code/scripts/benchmark_guard_allowlist.txt` (exact
+  paths with reasons, missing files refused). Oversize or unreadable files now
+  fail the run, self-exemption is by exact path, and the scan is linear. `BENCHMARK-CONTENT-POLICY.md` no longer permits item IDs in
   those directories.

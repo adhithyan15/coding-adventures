@@ -2,6 +2,7 @@
 
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -65,49 +66,126 @@ class GuardTests(unittest.TestCase):
             self.assertIn("bad.md", problems[0])
 
     def test_repo_is_clean(self):
-        self.assertEqual(g.scan(None, g.load_banned()), [])
+        allowed, errors = g.load_allowlist()
+        self.assertEqual(errors + g.scan(None, g.load_banned(), allowed), [])
 
 
 class ItemIdTests(unittest.TestCase):
-    """Item IDs inside benchmark data directories (synthetic IDs only)."""
+    """Item IDs (synthetic IDs only)."""
 
     BENCH = "code/specs/data/adj99-hle100-run/FINDINGS.md"
     OID24 = "6612ab34cd56ef7801a2b3c4"
     PFX10 = "66e1a2b3c4"
 
+    def flagged(self, text, path=None, **kw):
+        return bool(g.scan_text(text, {}, path or self.BENCH, **kw))
+
     def test_planted_24_hex_id_is_caught(self):
-        # Sabotage case: an ObjectId planted in a findings file must fail.
-        text = f"Some prose about a result for {self.OID24} and more."
-        self.assertTrue(g.scan_text(text, {}, self.BENCH))
+        self.assertTrue(self.flagged(f"prose about {self.OID24} and more."))
 
-    def test_prefix_in_item_context_is_caught(self):
-        text = f"- `{self.PFX10}`: the gold value is wrong"
-        self.assertTrue(g.scan_text(text, {}, self.BENCH))
+    def test_24_hex_is_caught_in_every_file(self):
+        for path in ("code/specs/fixtures/x/cases.json", "code/packages/a/b.py", None):
+            self.assertTrue(g.scan_text(f"item {self.OID24}", {}, path), path)
 
-    def test_prefix_as_json_key_is_caught(self):
-        text = f'{{"grid": {{"{self.PFX10}": {{"arm": "C"}}}}}}'
-        self.assertTrue(g.scan_text(text, {}, "code/specs/data/e2-correctability/x.json"))
+    def test_24_hex_never_exempt_by_commit_keyword_on_line(self):
+        self.assertTrue(self.flagged(f"answer {self.OID24} see git"))
+        self.assertTrue(self.flagged(f"commit {self.OID24}"))
 
-    def test_prefix_without_item_context_is_ignored(self):
-        self.assertEqual(g.scan_text(f"checksum {self.PFX10} ok", {}, self.BENCH), [])
+    def test_uppercase_and_underscore_forms(self):
+        self.assertTrue(self.flagged(f"item {self.OID24.upper()}"))
+        self.assertTrue(self.flagged(f"item_{self.PFX10}"))
+        self.assertTrue(self.flagged(f"item_{self.PFX10.upper()}"))
+        self.assertTrue(self.flagged(f"x_{self.OID24}"))
 
-    def test_commit_hash_line_is_ignored(self):
-        text = f"Fixed in commit {self.PFX10} after the item review."
-        self.assertEqual(g.scan_text(text, {}, self.BENCH), [])
+    def test_prefix_flagged_without_any_context_word(self):
+        self.assertTrue(self.flagged(f"| {self.PFX10} | C |"))
+        self.assertTrue(self.flagged(f"{self.PFX10}"))
+        self.assertTrue(self.flagged('{"' + self.PFX10 + '": 1}'))
 
-    def test_non_benchmark_paths_are_not_scoped(self):
-        text = f"item {self.OID24}"
-        self.assertEqual(g.scan_text(text, {}, "code/specs/fixtures/hash-v1/cases.json"), [])
-        self.assertEqual(g.scan_text(text, {}, "code/specs/data/adj-facts-stdlib/x.md"), [])
-        self.assertEqual(g.scan_text(text, {}), [])
+    def test_11_to_23_hex_runs_flagged_in_scope(self):
+        self.assertTrue(self.flagged("66e1a2b3c4d5e6"))
+        self.assertTrue(self.flagged("66e1a2b3c4d5e6f7a8b9c0"))
 
-    def test_allow_marker_opts_out(self):
-        text = f"# benchmark-guard: allow-ids\nitem {self.OID24}"
-        self.assertEqual(g.scan_text(text, {}, self.BENCH), [])
+    def test_prefix_not_flagged_outside_scope(self):
+        self.assertEqual(g.scan_text(f"item {self.PFX10}", {}, "code/specs/other/x.md"), [])
 
-    def test_hashed_and_lettered_references_are_clean(self):
-        text = "item E, hash 3f9a1c0d2b7e, 64-hex " + "ab12" * 16
-        self.assertEqual(g.scan_text(text, {}, self.BENCH), [])
+    def test_scope_is_case_insensitive_and_covers_humanity(self):
+        for path in ("code/specs/DATA/ADJ12-x/a.md", "code/specs/data/Humanity-run/a.md",
+                     "code/specs/data/last-exam-x/a.md", "code/specs/data/e2-x/a.md"):
+            self.assertTrue(self.flagged(f"{self.PFX10}", path), path)
+
+    def test_commit_cue_exempts_only_10_hex_directly_after_cue(self):
+        for cue in ("commit ", "sha ", "@", "/commit/", "merge "):
+            self.assertFalse(self.flagged(f"fixed in {cue}{self.PFX10}"), cue)
+        # A keyword elsewhere on the line does not exempt.
+        self.assertTrue(self.flagged(f"the shape of {self.PFX10} after commit"))
+        self.assertTrue(self.flagged(f"share {self.PFX10}"))
+
+    def test_plain_words_and_digits_are_clean(self):
+        self.assertEqual(g.scan_text("6200000000 and 66666666666", {}, self.BENCH), [])
+
+    def test_in_file_marker_no_longer_exempts(self):
+        text = f"# benchmark-guard: allow-ids\nitem {self.OID24} {self.PFX10}"
+        self.assertTrue(self.flagged(text))
+
+    def test_allow_ids_comes_only_from_the_allowlist(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "fx").mkdir()
+            (root / "fx" / "a.json").write_text(f'{{"h": "{self.OID24}"}}')
+            self.assertEqual(len(g.scan(root, {})), 1)
+            self.assertEqual(g.scan(root, {}, {"fx/a.json"}), [])
+            self.assertEqual(len(g.scan(root, {}, {"fx/other.json"})), 1)
+
+    def test_allowlist_refuses_missing_files_and_missing_reasons(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "real.txt").write_text("x")
+            al = root / "al.txt"
+            al.write_text("# c\nreal.txt :: fixture\nghost.txt :: why\nreal.txt\n")
+            allowed, errors = g.load_allowlist(al, root)
+            self.assertEqual(allowed, {"real.txt"})
+            self.assertEqual(len(errors), 2)
+
+    def test_repo_allowlist_is_valid(self):
+        _, errors = g.load_allowlist()
+        self.assertEqual(errors, [])
+
+    def test_self_files_are_exact_paths(self):
+        self.assertTrue(all("/" in f for f in g.SELF_FILES))
+        with tempfile.TemporaryDirectory() as d:
+            sub = Path(d) / "elsewhere"
+            sub.mkdir()
+            (sub / "benchmark_content_guard.py").write_text(f"item {self.OID24}")
+            self.assertEqual(len(g.scan(Path(d), {})), 1)
+
+    def test_oversize_and_unreadable_files_fail_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "big.txt").write_text("x" * 100)
+            old = g.MAX_FILE_BYTES
+            g.MAX_FILE_BYTES = 10
+            try:
+                problems = g.scan(root, {})
+            finally:
+                g.MAX_FILE_BYTES = old
+            self.assertEqual(len(problems), 1)
+            self.assertIn("not scanned", problems[0])
+
+    def test_invalid_utf8_is_decoded_with_replacement(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "a.bin.txt").write_bytes(b"\xff\xfe item " + self.OID24.encode())
+            self.assertEqual(len(g.scan(Path(d), {})), 1)
+
+    def test_long_single_line_is_fast(self):
+        text = " ".join([self.PFX10] * 2000) + " item"
+        t = time.perf_counter()
+        n = g.item_id_count(text, True)
+        self.assertEqual(n, 2000)
+        self.assertLess(time.perf_counter() - t, 0.5)
+        t = time.perf_counter()
+        g.scan_text("item " * 40000 + self.OID24, {}, self.BENCH)
+        self.assertLess(time.perf_counter() - t, 1.0)
 
     def test_scan_root_catches_planted_id_in_tree(self):
         with tempfile.TemporaryDirectory() as d:
@@ -116,7 +194,6 @@ class ItemIdTests(unittest.TestCase):
             (sub / "FINDINGS.md").write_text(f"gold for {self.OID24} was wrong")
             problems = g.scan(Path(d), {})
             self.assertEqual(len(problems), 1)
-            self.assertIn("FINDINGS.md", problems[0])
             self.assertNotIn(self.OID24, problems[0])
 
 

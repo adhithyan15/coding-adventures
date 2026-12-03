@@ -42,8 +42,8 @@ SCORE = {"hit": 1.0, "partial": 0.5, "miss": 0.0, "n/a": None}
 
 def arm_scale(cid):
     c = cells[cid]
-    # Item IDs are never written out; a stable hash pairs the arms instead.
-    return c["arm"], c["scale"], hashlib.sha256(c["item_id"].encode()).hexdigest()[:12], c["category"]
+    # Item IDs are never written out; a stable hash ("h" + 12 hex) pairs the arms instead.
+    return c["arm"], c["scale"], "h" + hashlib.sha256(c["item_id"].encode()).hexdigest()[:12], c["category"]
 
 
 # join: per (scale) collect paired item -> {framework: score, plain: score, fooled}

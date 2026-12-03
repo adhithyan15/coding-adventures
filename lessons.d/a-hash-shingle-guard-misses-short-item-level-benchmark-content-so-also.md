@@ -13,7 +13,7 @@ exactly what the benchmark owners ask to keep out of training corpora.
 Do instead: treat item references as item-level content. Reference items by
 letter or a one-way hash, record only counts and rates, and keep a path-scoped
 check for ID-shaped strings in benchmark data directories (see
-`ITEM_ID_REFS` in `code/scripts/benchmark_content_guard.py`, opt-out marker
-`benchmark-guard: allow-ids`). A text-similarity guard is necessary but not
+`ITEM_ID_REFS` in `code/scripts/benchmark_content_guard.py`, exemptions only via
+`benchmark_guard_allowlist.txt`, never an in-file marker). A text-similarity guard is necessary but not
 sufficient: also review for short, high-signal leakage (IDs, gold values,
 per-item descriptions), and give the guard a sabotage test with a planted ID.
