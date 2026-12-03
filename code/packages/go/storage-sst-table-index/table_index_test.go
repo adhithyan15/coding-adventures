@@ -243,3 +243,177 @@ func readUvarint(t *testing.T, input []byte, position int) (uint64, int) {
 	}
 	return value, position + size
 }
+
+func TestDecodeCanonicalEmptyAndGoldenIndex(t *testing.T) {
+	empty := []byte{0, 0, 0, 0, 1, 0, 0, 0}
+	got, err := Decode(empty)
+	if err != nil || got != nil {
+		t.Fatalf("Decode(empty) = %#v, %v; want nil, nil", got, err)
+	}
+	golden := []byte{0, 1, 2, 'k', 1, 2, 0, 0, 0, 0, 1, 0, 0, 0}
+	entries, err := Decode(golden)
+	want := []Entry{{Key: []byte("k"), Handle: storagesstblockhandle.Handle{Offset: 1, Size: 2}}}
+	if err != nil || !equalIndexEntries(entries, want) {
+		t.Fatalf("Decode(golden) = %#v, %v; want %#v", entries, err, want)
+	}
+}
+
+func TestDecodePreservesOpaqueOrderAndDetachesKeys(t *testing.T) {
+	want := []Entry{
+		{Key: []byte{0xff, 0, 0x80}, Handle: storagesstblockhandle.Handle{Offset: 0, Size: 0}},
+		{Key: []byte("same"), Handle: storagesstblockhandle.Handle{Offset: 127, Size: 128}},
+		{Key: []byte("same"), Handle: storagesstblockhandle.Handle{Offset: storagesstblockhandle.Unset - 1, Size: 16_384}},
+		{Key: []byte{}, Handle: storagesstblockhandle.Handle{Offset: 1 << 63, Size: 1}},
+	}
+	encoded, err := Encode(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(encoded)
+	if err != nil || !equalIndexEntries(got, want) {
+		t.Fatalf("Decode = %#v, %v; want %#v", got, err, want)
+	}
+	encoded[0] ^= 0xff
+	got[0].Key[0] ^= 0xff
+	if !bytes.Equal(got[0].Key[1:], want[0].Key[1:]) || !bytes.Equal(want[0].Key, []byte{0xff, 0, 0x80}) {
+		t.Fatal("decoded key aliases the encoded bytes or original input")
+	}
+}
+
+func TestDecodeRejectsRestartMismatchBeforeWalkingEntries(t *testing.T) {
+	key := bytes.Repeat([]byte{'q'}, 60_000)
+	entries := []storagesstrestartblock.Entry{
+		{Key: key, Value: mustHandleValue(t, storagesstblockhandle.Handle{Offset: 1, Size: 2})},
+		{Key: append(bytes.Clone(key[:len(key)-1]), 'r'), Value: mustHandleValue(t, storagesstblockhandle.Handle{Offset: 3, Size: 4})},
+	}
+	compact, err := storagesstrestartblock.Encode(entries, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(compact) > 61_000 {
+		t.Fatalf("large shared-prefix fixture is not compact: %d bytes", len(compact))
+	}
+	if got, err := Decode(compact); got != nil || err != ErrIndexRestarts {
+		t.Fatalf("mismatched restart count = (%v, %v)", got, err)
+	}
+}
+
+func TestDecodeRequiresExactlyOneCanonicalHandle(t *testing.T) {
+	cases := []struct {
+		name  string
+		value []byte
+		want  error
+	}{
+		{"truncated", []byte{0x80}, storagesstblockhandle.ErrTruncated},
+		{"noncanonical", []byte{0x80, 0, 0}, storagesstblockhandle.ErrNoncanonical},
+		{"unset", []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 0}, storagesstblockhandle.ErrUnsetField},
+		{"trailing", []byte{1, 2, 0}, ErrTrailingHandleBytes},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			encoded, err := storagesstrestartblock.Encode([]storagesstrestartblock.Entry{{Key: []byte("x"), Value: test.value}}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Decode(encoded)
+			if got != nil || !errors.Is(err, test.want) {
+				t.Fatalf("Decode = %#v, %v; want nil and %v", got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestDecodeLateHandleFailureReturnsNoPartialEntries(t *testing.T) {
+	valid := mustHandleValue(t, storagesstblockhandle.Handle{Offset: 1, Size: 2})
+	encoded, err := storagesstrestartblock.Encode([]storagesstrestartblock.Entry{
+		{Key: []byte("first"), Value: valid},
+		{Key: []byte("second"), Value: append(bytes.Clone(valid), 0)},
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(encoded)
+	if got != nil || err != ErrTrailingHandleBytes {
+		t.Fatalf("late failure = (%#v, %v), want nil and trailing-byte refusal", got, err)
+	}
+}
+
+func TestDecodeFullCapacityAndGeneratedIndices(t *testing.T) {
+	full := make([]Entry, storagesstrestartblock.MaxEntries)
+	for index := range full {
+		full[index] = Entry{Key: []byte{}, Handle: storagesstblockhandle.Handle{Offset: uint64(index), Size: uint64(index + 1)}}
+	}
+	encoded, err := Encode(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := Decode(encoded)
+	if err != nil || !equalIndexEntries(decoded, full) {
+		t.Fatalf("full index decode count=%d err=%v", len(decoded), err)
+	}
+	rng := rand.New(rand.NewSource(0x21_0a))
+	for trial := 0; trial < 512; trial++ {
+		count := rng.Intn(24)
+		entries := make([]Entry, count)
+		for index := range entries {
+			key := make([]byte, rng.Intn(12))
+			_, _ = rng.Read(key)
+			entries[index] = Entry{
+				Key: key,
+				Handle: storagesstblockhandle.Handle{
+					Offset: rng.Uint64() % storagesstblockhandle.Unset,
+					Size:   rng.Uint64() % storagesstblockhandle.Unset,
+				},
+			}
+		}
+		payload, err := Encode(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Decode(payload)
+		if err != nil || !equalIndexEntries(got, entries) {
+			t.Fatalf("trial %d: Decode mismatch, err=%v", trial, err)
+		}
+	}
+}
+
+func FuzzDecodeOpaqueIndex(f *testing.F) {
+	f.Add([]byte("key"), uint64(1), uint64(2))
+	f.Add([]byte{0, 0xff, 0x80}, storagesstblockhandle.Unset-1, uint64(1<<63))
+	f.Add([]byte{}, uint64(0), uint64(0))
+	f.Fuzz(func(t *testing.T, key []byte, offset, size uint64) {
+		if len(key) > 16_384 || offset == storagesstblockhandle.Unset || size == storagesstblockhandle.Unset {
+			t.Skip()
+		}
+		original := []Entry{{Key: bytes.Clone(key), Handle: storagesstblockhandle.Handle{Offset: offset, Size: size}}}
+		encoded, err := Encode(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := Decode(encoded)
+		if err != nil || !equalIndexEntries(decoded, original) {
+			t.Fatalf("Decode mismatch: got=%#v err=%v", decoded, err)
+		}
+	})
+}
+
+func mustHandleValue(t *testing.T, handle storagesstblockhandle.Handle) []byte {
+	t.Helper()
+	value, err := storagesstblockhandle.Encode(handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func equalIndexEntries(left, right []Entry) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if !bytes.Equal(left[index].Key, right[index].Key) || left[index].Handle != right[index].Handle {
+			return false
+		}
+	}
+	return true
+}

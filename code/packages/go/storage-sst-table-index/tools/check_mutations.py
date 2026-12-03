@@ -53,3 +53,18 @@ run_mutation(
     "TestEncodePreservesOpaqueOrderAndEveryRestart",
     "restart count does not equal entry count",
 )
+
+run_mutation(
+    "accept-restart-spacing",
+    "if restartCount != entryCount {",
+    "if restartCount == 0 {",
+    "TestDecodeRejectsRestartMismatchBeforeWalkingEntries",
+    "mismatched restart count",
+)
+run_mutation(
+    "accept-trailing-handle-bytes",
+    "if consumed != len(decoded.Value) {",
+    "if consumed != len(decoded.Value) && false {",
+    "TestDecodeRequiresExactlyOneCanonicalHandle",
+    "trailing",
+)

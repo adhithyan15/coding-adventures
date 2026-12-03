@@ -24,3 +24,10 @@ nil payload and the lower typed error.
 Run `sh BUILD` for native tests, coverage, race checks, and vet. Use
 `sh BUILD_windows` for the Windows recipe. The package imports only the SST
 block-handle and restart-block packages.
+
+`Decode(payload)` validates the complete restart block, then checks its entry
+and restart counts before creating a cursor. A nonempty table index must place
+every entry at a restart point. Each stored handle must be exactly one
+canonical block-handle value, with no trailing bytes. Decode preserves opaque
+key order and returns detached keys. Canonical empty input returns a nil entry
+slice, and every refusal returns no partial entries.

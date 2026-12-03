@@ -3,6 +3,8 @@
 package storagessttableindex
 
 import (
+	"errors"
+
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
 	storagesstrestartblock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-restart-block"
 )
@@ -37,4 +39,47 @@ func Encode(entries []Entry) ([]byte, error) {
 		}
 	}
 	return builder.Snapshot(), nil
+}
+
+var (
+	ErrIndexRestarts       = errors.New("SST index: restart count must equal entry count")
+	ErrTrailingHandleBytes = errors.New("SST index: trailing bytes after block handle")
+)
+
+// Decode validates one complete restart block and returns its opaque entries
+// in physical order. Nonempty indices require every entry to be a restart.
+// Handle values must contain exactly one canonical lower-level block handle.
+// No partial entries are returned after any refusal.
+func Decode(encoded []byte) ([]Entry, error) {
+	block, err := storagesstrestartblock.Open(encoded)
+	if err != nil {
+		return nil, err
+	}
+	entryCount := block.EntryCount()
+	restartCount := block.RestartCount()
+	if entryCount == 0 {
+		// Open admits the canonical empty encoding with one restart at offset 0.
+		return nil, nil
+	}
+	if restartCount != entryCount {
+		return nil, ErrIndexRestarts
+	}
+
+	entries := make([]Entry, 0, entryCount)
+	cursor := block.Cursor()
+	for range entryCount {
+		decoded, ok := cursor.Next()
+		if !ok {
+			return nil, ErrIndexRestarts
+		}
+		handle, consumed, err := storagesstblockhandle.Decode(decoded.Value)
+		if err != nil {
+			return nil, err
+		}
+		if consumed != len(decoded.Value) {
+			return nil, ErrTrailingHandleBytes
+		}
+		entries = append(entries, Entry{Key: decoded.Key, Handle: handle})
+	}
+	return entries, nil
 }
