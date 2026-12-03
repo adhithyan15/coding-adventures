@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 SPEC_FILE = str(Path(__file__).parent.parent / "rmdir.json")
 
@@ -134,7 +134,7 @@ class TestRemoveDirectory:
         result = remove_directory(dirpath, verbose=False, ignore_non_empty=True)
         assert result is False  # Still fails, but no error message.
 
-    def test_verbose_output(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_verbose_output(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         dirpath = str(tmp_path / "verbose")
         os.mkdir(dirpath)
         remove_directory(dirpath, verbose=True, ignore_non_empty=False)

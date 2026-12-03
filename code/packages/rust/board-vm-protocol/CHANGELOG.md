@@ -13,3 +13,4 @@
   model-only lemma, generated evidence, and bounded mutation controls. Its scope
   is limited to those named inputs and does not cover the package or arbitrary
   byte strings.
+- Reject zero bytes inside COBS data spans; add the shared malformed-frame vector and retain canonical 254/508-byte full-run encoding.
