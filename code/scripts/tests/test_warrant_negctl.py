@@ -621,21 +621,50 @@ class Hang(unittest.TestCase):
 
 class RunCommandContext(unittest.TestCase):
     def test_optional_cwd_and_child_env_are_scoped(self):
-        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp:
-            expected_cwd = os.path.realpath(tmp)
+        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp, tempfile.TemporaryDirectory(
+            prefix="negctl-other-cwd-"
+        ) as other:
             env = os.environ.copy()
-            env["WARRANT_NEGCTL_CONTEXT_TEST"] = "child-only"
+            key = "WARRANT_NEGCTL_CONTEXT_TEST"
+            parent_value = os.environ.get(key)
+            env[key] = "child-only"
             code, stdout, stderr, launch, timed_out = negctl.run_command(
                 child("import os; print(os.getcwd()); print(os.environ['WARRANT_NEGCTL_CONTEXT_TEST'])"),
                 5,
                 cwd=tmp,
                 env=env,
             )
-        self.assertIsNone(launch)
-        self.assertFalse(timed_out, stderr)
-        self.assertEqual(code, 0, stderr)
-        self.assertEqual(stdout.splitlines(), [expected_cwd, "child-only"])
-        self.assertNotIn("WARRANT_NEGCTL_CONTEXT_TEST", os.environ)
+            self.assertIsNone(launch)
+            self.assertFalse(timed_out, stderr)
+            self.assertEqual(code, 0, stderr)
+            child_cwd, child_value = stdout.splitlines()
+            self.assertTrue(os.path.samefile(child_cwd, tmp))
+            self.assertFalse(os.path.samefile(child_cwd, other))
+            self.assertEqual(child_value, "child-only")
+            self.assertEqual(os.environ.get(key), parent_value)
+
+    def test_cwd_symlink_alias_preserves_directory_identity(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-cwd-alias-") as tmp, tempfile.TemporaryDirectory(
+            prefix="negctl-cwd-distinct-"
+        ) as other:
+            target = pathlib.Path(tmp) / "target"
+            target.mkdir()
+            alias = pathlib.Path(tmp) / "alias"
+            try:
+                alias.symlink_to(target, target_is_directory=True)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"directory symlinks unavailable: {error}")
+
+            code, stdout, stderr, launch, timed_out = negctl.run_command(
+                child("import os; print(os.getcwd())"), 5, cwd=alias
+            )
+
+            self.assertIsNone(launch, stderr)
+            self.assertFalse(timed_out, stderr)
+            self.assertEqual(code, 0, stderr)
+            child_cwd = stdout.strip()
+            self.assertTrue(os.path.samefile(child_cwd, target))
+            self.assertFalse(os.path.samefile(child_cwd, other))
 
     def test_short_timeout_kills_grandchild_before_temp_cleanup(self):
         with tempfile.TemporaryDirectory(prefix="negctl-grandchild-") as tmp:
