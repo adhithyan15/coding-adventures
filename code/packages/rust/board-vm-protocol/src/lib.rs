@@ -436,6 +436,9 @@ pub fn cobs_decode(input: &[u8], out: &mut [u8]) -> Result<usize, ProtocolError>
             return Err(ProtocolError::InvalidCobs);
         }
         let copy_len = end - read_index;
+        if input[read_index..end].contains(&0) {
+            return Err(ProtocolError::InvalidCobs);
+        }
         if write_index + copy_len > out.len() {
             return Err(ProtocolError::OutputTooSmall);
         }
@@ -1180,18 +1183,57 @@ mod tests {
     }
 
     #[test]
-    fn cobs_uses_canonical_full_nonzero_block() {
-        let raw = [0x7Au8; 254];
-        let mut encoded = [0u8; 256];
-        let encoded_len = encode_wire_frame(&raw, &mut encoded).unwrap();
-        assert_eq!(encoded_len, 256);
-        assert_eq!(encoded[0], 0xFF);
-        assert_eq!(encoded[255], 0x00);
+    fn cobs_rejects_zero_data_even_when_the_decoded_raw_crc_is_valid() {
+        let frame = Frame {
+            flags: 0,
+            message_type: MessageType(0),
+            request_id: 1,
+            payload: &[],
+        };
+        let mut raw = [0u8; 16];
+        let raw_len = encode_frame(&frame, &mut raw).unwrap();
+        assert!(
+            decode_frame(&raw[..raw_len]).is_ok(),
+            "fixture raw frame CRC must be valid"
+        );
 
-        let mut decoded = [0u8; 254];
-        let decoded_len = decode_wire_frame(&encoded[..encoded_len], &mut decoded).unwrap();
-        assert_eq!(decoded_len, raw.len());
-        assert_eq!(decoded, raw);
+        // Code 3 copies version and flags as data (including this illegal
+        // zero); its implicit separator reconstructs message_type = 0.
+        let mut malformed = [0u8; 32];
+        malformed[0] = 3;
+        malformed[1..3].copy_from_slice(&raw[..2]);
+        let mut suffix = [0u8; 32];
+        let suffix_len = cobs_encode(&raw[3..raw_len], &mut suffix).unwrap();
+        malformed[3..3 + suffix_len].copy_from_slice(&suffix[..suffix_len]);
+        let block_len = 3 + suffix_len;
+        assert!(malformed[..block_len].contains(&0));
+        malformed[block_len] = 0;
+
+        let mut decoded = [0u8; 16];
+        assert_eq!(
+            decode_wire_frame(&malformed[..=block_len], &mut decoded),
+            Err(ProtocolError::InvalidCobs)
+        );
+    }
+
+    #[test]
+    fn cobs_uses_canonical_full_nonzero_block_without_terminal_code() {
+        for length in [254usize, 508] {
+            let raw_storage = [0x7Au8; 508];
+            let raw = &raw_storage[..length];
+            let mut encoded = [0u8; 512];
+            let encoded_len = encode_wire_frame(raw, &mut encoded).unwrap();
+            assert_eq!(encoded_len, length + length / 254 + 1);
+            for block in 0..length / 254 {
+                assert_eq!(encoded[block * 255], 0xFF);
+            }
+            assert_eq!(encoded[encoded_len - 1], 0x00);
+
+            let mut decoded = [0u8; 508];
+            let decoded_len = decode_wire_frame(&encoded[..encoded_len], &mut decoded).unwrap();
+            assert_eq!(decoded_len, raw.len());
+            assert_eq!(&decoded[..decoded_len], raw);
+        }
     }
 
     #[test]

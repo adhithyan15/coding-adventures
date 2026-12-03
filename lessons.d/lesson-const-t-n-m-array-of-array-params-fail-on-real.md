@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # Lesson: `const T[N][M]` array-of-array params fail on real gcc but not Apple clang
 
 **Context:** The c/des and c/aes ports built clean locally (macOS `gcc` = Apple
