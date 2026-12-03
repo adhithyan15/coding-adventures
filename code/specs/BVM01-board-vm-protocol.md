@@ -142,6 +142,10 @@ the outstanding request id. A response whose transport-reported byte count is
 larger than the provided response buffer is rejected before slicing or frame
 decoding. Each failure is surfaced as a typed client error.
 
+The current Rust host client permits `FLAG_RESPONSE_REQUIRED` on a response.
+The v1 protocol does not yet define cross-implementation behavior for that
+combination, so client parity on this bit remains an open compatibility point.
+
 ### Board request admission
 
 A board admits a frame to command dispatch only when its `request_id` is

@@ -910,6 +910,86 @@ mod tests {
         );
     }
 
+    #[test]
+    fn checks_run_return_count_against_payload_boundary_matrix() {
+        use board_vm_protocol::{
+            decode_frame, encode_frame, encode_run_report_header, encode_value, Frame,
+            RunReportHeader, Value, FLAG_IS_RESPONSE,
+        };
+
+        struct CountBoundaryTransport {
+            declared: u32,
+            present_values: usize,
+            payload: [u8; 32],
+        }
+
+        impl RawFrameTransport for CountBoundaryTransport {
+            fn exchange_raw_frame(
+                &mut self,
+                request: &[u8],
+                response_out: &mut [u8],
+            ) -> Result<usize, TransportError> {
+                let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+                let mut payload_len = encode_run_report_header(
+                    &RunReportHeader {
+                        program_id: 1,
+                        status: RunStatus::Halted,
+                        instructions_executed: 0,
+                        elapsed_ms: 0,
+                        stack_depth: 0,
+                        open_handles: 0,
+                        return_count: self.declared,
+                    },
+                    &mut self.payload,
+                )
+                .map_err(|_| TransportError::Io)?;
+                for _ in 0..self.present_values {
+                    payload_len += encode_value(&Value::Unit, &mut self.payload[payload_len..])
+                        .map_err(|_| TransportError::Io)?;
+                }
+                encode_frame(
+                    &Frame {
+                        flags: FLAG_IS_RESPONSE,
+                        message_type: MessageType::RUN_REPORT,
+                        request_id: request.request_id,
+                        payload: &self.payload[..payload_len],
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io)
+            }
+        }
+
+        let mut cases = 0;
+        for declared in 0..=3 {
+            for present_values in 0..=3 {
+                let transport = CountBoundaryTransport {
+                    declared,
+                    present_values,
+                    payload: [0; 32],
+                };
+                let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+                let actual = client.run_background(1, 1).map(|report| report.returns);
+                let expected = if declared as usize > present_values {
+                    Err(ClientError::RunReturnCountExceedsPayload {
+                        declared,
+                        remaining_bytes: present_values,
+                    })
+                } else if (declared as usize) < present_values {
+                    Err(ClientError::Protocol(ProtocolError::TrailingBytes))
+                } else {
+                    Ok(vec![RunValue::Unit; present_values])
+                };
+                assert_eq!(
+                    actual, expected,
+                    "declared={declared}, bytes={present_values}"
+                );
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 16);
+    }
+
     struct EncodedReplyTransport {
         frame: Vec<u8>,
         reported_len: Option<usize>,
@@ -1027,6 +1107,103 @@ mod tests {
             Err(ClientError::ErrorResponseNotMarked),
             "ERROR type without error-response flag must not be surfaced as board error"
         );
+    }
+
+    #[test]
+    fn exhaustively_checks_all_response_flag_bytes_and_correlation_relations() {
+        use board_vm_protocol::{
+            crc16_ccitt_false, ALLOWED_V1_FLAGS, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+        };
+
+        // This public-path oracle is derived from the protocol contract rather
+        // than the implementation's sequence of checks. Reserved bits reject
+        // during frame decode. For admitted flags, the outer ID and response
+        // marker are required; error marker/type/inner ID must agree; normal
+        // replies must have the expected type. Bit 0 remains allowed on
+        // responses because v1 does not prohibit it.
+        let message_types = [
+            MessageType::PONG,
+            MessageType::ERROR,
+            MessageType::PING,
+            MessageType(0x80),
+        ];
+        let mut cases = 0;
+        for flags in 0..=u8::MAX {
+            for message_type in message_types {
+                for outer_id_matches in [false, true] {
+                    for inner_id_matches in [false, true] {
+                        let outer_id = if outer_id_matches { 7 } else { 8 };
+                        let inner_id = if inner_id_matches { 7 } else { 8 };
+                        let payload = if message_type == MessageType::ERROR {
+                            encoded_board_error(inner_id)
+                        } else {
+                            Vec::new()
+                        };
+                        let mut frame = encoded_reply(0, message_type, outer_id, &payload);
+                        frame[1] = flags;
+                        let crc_offset = frame.len() - 2;
+                        let crc = crc16_ccitt_false(&frame[..crc_offset]);
+                        frame[crc_offset..].copy_from_slice(&crc.to_le_bytes());
+                        let transport = EncodedReplyTransport {
+                            frame,
+                            reported_len: None,
+                        };
+                        let mut client: BoardVmClient<_, 64, 64, 64> =
+                            BoardVmClient::new(transport);
+
+                        let expected = if flags & !ALLOWED_V1_FLAGS != 0 {
+                            Err(ClientError::Protocol(ProtocolError::ReservedFlags(
+                                flags & !ALLOWED_V1_FLAGS,
+                            )))
+                        } else if !outer_id_matches {
+                            Err(ClientError::RequestIdMismatch {
+                                expected: 7,
+                                actual: 8,
+                            })
+                        } else if flags & FLAG_IS_RESPONSE == 0 {
+                            Err(ClientError::ResponseNotMarked)
+                        } else if flags & FLAG_IS_ERROR_RESPONSE != 0 {
+                            if message_type != MessageType::ERROR {
+                                Err(ClientError::ErrorResponseWrongType {
+                                    actual: message_type,
+                                })
+                            } else if !inner_id_matches {
+                                Err(ClientError::ErrorPayloadRequestIdMismatch {
+                                    expected: 7,
+                                    actual: 8,
+                                })
+                            } else {
+                                Err(ClientError::Board(BoardError {
+                                    code: 9,
+                                    request_id: 7,
+                                    program_id: 1,
+                                    bytecode_offset: u32::MAX,
+                                    message: "test error".to_owned(),
+                                }))
+                            }
+                        } else if message_type == MessageType::ERROR {
+                            Err(ClientError::ErrorResponseNotMarked)
+                        } else if message_type != MessageType::PONG {
+                            Err(ClientError::UnexpectedMessage {
+                                expected: MessageType::PONG,
+                                actual: message_type,
+                            })
+                        } else {
+                            Ok(())
+                        };
+
+                        assert_eq!(
+                            client.exchange_checked(7, 0, MessageType::PONG).map(|_| ()),
+                            expected,
+                            "flags={flags:#04x}, type={:#04x}, outer_id_matches={outer_id_matches}, inner_id_matches={inner_id_matches}",
+                            message_type.0
+                        );
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 256 * 4 * 2 * 2);
     }
 
     #[test]
