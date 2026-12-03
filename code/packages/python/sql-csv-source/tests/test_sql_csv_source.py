@@ -19,14 +19,33 @@ Fixture data:
         2  | Marketing   | 200000
 """
 
-import os
-from pathlib import Path
+from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from sql_execution_engine.errors import TableNotFoundError
 
 from sql_csv_source import CsvDataSource, execute_csv
 from sql_csv_source.csv_data_source import _coerce
-from sql_execution_engine.errors import TableNotFoundError
+
+
+class _ExcInfo[E: BaseException]:
+    value: E
+
+
+@contextmanager
+def _raises[E: BaseException](exc_type: type[E]) -> Iterator[_ExcInfo[E]]:
+    info: _ExcInfo[E] = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 # ---------------------------------------------------------------------------
 # Fixture directory (relative to this test file)
@@ -103,7 +122,7 @@ class TestSchema:
 
     def test_unknown_table_raises(self) -> None:
         source = CsvDataSource(FIXTURES)
-        with pytest.raises(TableNotFoundError) as exc_info:
+        with _raises(TableNotFoundError) as exc_info:
             source.schema("nonexistent")
         assert "nonexistent" in str(exc_info.value)
 
@@ -154,7 +173,7 @@ class TestScan:
 
     def test_unknown_table_raises(self) -> None:
         source = CsvDataSource(FIXTURES)
-        with pytest.raises(TableNotFoundError):
+        with _raises(TableNotFoundError):
             source.scan("missing")
 
 
@@ -238,7 +257,7 @@ class TestExecuteCsv:
 
     def test_unknown_table_raises(self) -> None:
         """Querying a non-existent table raises TableNotFoundError."""
-        with pytest.raises(TableNotFoundError):
+        with _raises(TableNotFoundError):
             execute_csv("SELECT * FROM ghosts", FIXTURES)
 
     def test_execute_csv_convenience_returns_same_as_direct(self) -> None:
@@ -251,3 +270,37 @@ class TestExecuteCsv:
 
         assert wrapper_result.columns == direct_result.columns
         assert wrapper_result.rows == direct_result.rows
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sql-csv-source tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(
+                        cls: type[Any] = obj, method_name: str = name
+                    ) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner import (
     AggFunc,
@@ -57,7 +57,7 @@ class TestInsert:
             columns=("id", "bogus"),
             rows=((Literal(value=1), Literal(value=2)),),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(ast, schema())
 
 
@@ -92,7 +92,7 @@ class TestUpdate:
             table="users",
             assignments=(Assignment(column="bogus", value=Literal(value=1)),),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(ast, schema())
 
     def test_agg_in_where_rejected(self) -> None:
@@ -105,7 +105,7 @@ class TestUpdate:
                 right=Literal(value=0),
             ),
         )
-        with pytest.raises(InvalidAggregate):
+        with raises(InvalidAggregate):
             plan(ast, schema())
 
 
@@ -139,5 +139,5 @@ class TestDelete:
                 right=Literal(value=0),
             ),
         )
-        with pytest.raises(InvalidAggregate):
+        with raises(InvalidAggregate):
             plan(ast, schema())

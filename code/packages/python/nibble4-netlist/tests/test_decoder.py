@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize
 from conftest import assert_valid, cell_counts
 from hardware_vm import HnlSimulator
 from intel4004_gatelevel.decoder import decode
@@ -30,7 +30,7 @@ def test_valid_and_counts() -> None:
     assert nl.stats().total_cells == sum(cell_counts(nl).values()) == 43
 
 
-@pytest.mark.parametrize("raw", range(256))
+@parametrize("raw", range(256))
 def test_every_byte(raw: int) -> None:
     sim = _SIM
     sim.set_input("op", raw)
