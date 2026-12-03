@@ -163,9 +163,26 @@ void ensureKnownStackSymbol(
 String eventLabel(TransitionDefinition transition) =>
     transition.on ?? 'epsilon';
 
-/// Sorted copy of a string set.
+/// Scalar-value string order, matching Rust's bytewise `str::cmp`
+/// (UTF-8 preserves scalar order; Dart's UTF-16 `compareTo` differs on
+/// astral characters).
+int compareStrings(String a, String b) {
+  final ai = a.runes.iterator;
+  final bi = b.runes.iterator;
+  while (true) {
+    final an = ai.moveNext();
+    final bn = bi.moveNext();
+    if (!an || !bn) {
+      if (an == bn) return 0;
+      return an ? 1 : -1;
+    }
+    if (ai.current != bi.current) return ai.current.compareTo(bi.current);
+  }
+}
+
+/// Sorted copy of a string set, in scalar order.
 List<String> sortedStrings(Set<String> values) {
-  final sorted = values.toList()..sort();
+  final sorted = values.toList()..sort(compareStrings);
   return sorted;
 }
 

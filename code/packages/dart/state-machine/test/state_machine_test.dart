@@ -326,4 +326,32 @@ void main() {
       );
     });
   });
+
+  group('Scalar ordering', () {
+    test('compareStrings orders by scalar value, not UTF-16 units', () {
+      final bmp = String.fromCharCode(0xffff);
+      final astral = String.fromCharCode(0x10000);
+      expect(compareStrings(bmp, astral), lessThan(0));
+      expect(compareStrings(astral, bmp), greaterThan(0));
+      expect(compareStrings('a', 'a'), 0);
+      expect(compareStrings('a', 'ab'), lessThan(0));
+      expect(compareStrings('ab', 'a'), greaterThan(0));
+      expect(compareStrings('b', 'a'), greaterThan(0));
+      expect(sortedStrings({'b', 'a'}), ['a', 'b']);
+    });
+
+    test('toDefinition sorts astral state ids by scalar value', () {
+      final bmp = String.fromCharCode(0xffff);
+      final astral = String.fromCharCode(0x10000);
+      final dfa = DFA(
+        <String>{bmp, astral},
+        <String>{'e'},
+        <String, String>{transitionKey(bmp, 'e'): bmp},
+        bmp,
+        <String>{},
+      );
+      final ids = dfa.toDefinition('d').states.map((s) => s.id).toList();
+      expect(ids, [bmp, astral]);
+    });
+  });
 }
