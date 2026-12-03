@@ -97,6 +97,32 @@ func TestDecodeRejectsEveryOneBitTrailerMutation(t *testing.T) {
 }
 
 func TestMaximumAndZeroPayloadOwnership(t *testing.T) {
+	if framed, err := FramedSize(0); err != nil || framed != trailerBytes {
+		t.Fatalf("zero FramedSize = (%d, %v)", framed, err)
+	}
+	if framed, err := FramedSize(MaxPayloadBytes); err != nil || framed != MaxPayloadBytes+trailerBytes {
+		t.Fatalf("maximum FramedSize = (%d, %v)", framed, err)
+	}
+	for _, payloadBytes := range []uint64{MaxPayloadBytes + 1, ^uint64(0)} {
+		if framed, err := FramedSize(payloadBytes); !errors.Is(err, ErrPayloadTooLarge) || framed != 0 {
+			t.Fatalf("FramedSize(%d) = (%d, %v), want zero and size refusal", payloadBytes, framed, err)
+		}
+	}
+	for _, length := range []int{0, 1, 17, MaxPayloadBytes} {
+		framed, err := Encode(bytes.Repeat([]byte{0x5a}, length))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := FramedSize(uint64(length))
+		if err != nil || uint64(len(framed)) != want {
+			t.Fatalf("length %d: Encode=%d FramedSize=(%d,%v)", length, len(framed), want, err)
+		}
+		decoded, err := Decode(framed)
+		if err != nil || uint64(len(decoded))+trailerBytes != want {
+			t.Fatalf("length %d: Decode=%d FramedSize=%d err=%v", length, len(decoded), want, err)
+		}
+	}
+
 	zero, err := Encode(nil)
 	if err != nil || len(zero) != trailerBytes {
 		t.Fatalf("zero payload frame len=%d err=%v", len(zero), err)
@@ -143,6 +169,25 @@ func FuzzTrailerRoundTrip(f *testing.F) {
 		}
 		if len(framed) != len(payload)+trailerBytes || framed[len(payload)] != CompressionTypeUncompressed {
 			t.Fatal("framed extent or type byte mismatch")
+		}
+	})
+}
+
+func FuzzFramedSize(f *testing.F) {
+	f.Add(uint64(0))
+	f.Add(uint64(MaxPayloadBytes))
+	f.Add(uint64(MaxPayloadBytes + 1))
+	f.Add(^uint64(0))
+	f.Fuzz(func(t *testing.T, payloadBytes uint64) {
+		framed, err := FramedSize(payloadBytes)
+		if payloadBytes > MaxPayloadBytes {
+			if framed != 0 || !errors.Is(err, ErrPayloadTooLarge) {
+				t.Fatalf("oversized FramedSize(%d)=(%d,%v)", payloadBytes, framed, err)
+			}
+			return
+		}
+		if err != nil || framed != payloadBytes+trailerBytes {
+			t.Fatalf("FramedSize(%d)=(%d,%v)", payloadBytes, framed, err)
 		}
 	})
 }

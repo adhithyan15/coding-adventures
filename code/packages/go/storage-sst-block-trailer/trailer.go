@@ -26,13 +26,23 @@ var (
 	ErrChecksumMismatch = errors.New("SST block trailer: masked CRC-32C does not match")
 )
 
+// FramedSize reports the payload length plus its five-byte uncompressed
+// trailer. It checks the payload bound before adding the trailer width.
+func FramedSize(payloadBytes uint64) (uint64, error) {
+	if payloadBytes > MaxPayloadBytes {
+		return 0, ErrPayloadTooLarge
+	}
+	return payloadBytes + trailerBytes, nil
+}
+
 // Encode appends the uncompressed type byte and masked CRC-32C trailer to an
 // opaque payload. The returned bytes are detached from payload.
 func Encode(payload []byte) ([]byte, error) {
-	if len(payload) > MaxPayloadBytes {
-		return nil, ErrPayloadTooLarge
+	framedSize, err := FramedSize(uint64(len(payload)))
+	if err != nil {
+		return nil, err
 	}
-	framed := make([]byte, len(payload)+trailerBytes)
+	framed := make([]byte, int(framedSize))
 	copy(framed, payload)
 	framed[len(payload)] = CompressionTypeUncompressed
 	checksum := maskChecksum(storagecrc32c.Checksum(framed[:len(payload)+1]))

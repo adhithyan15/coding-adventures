@@ -14,7 +14,7 @@ SOURCE = PACKAGE / "trailer.go"
 GO = os.environ.get("GO", "go")
 
 
-def run_mutation(name: str, old: str, new: str, marker: str) -> None:
+def run_mutation(name: str, old: str, new: str, marker: str, test: str = "TestIndependentLevelDBGoldenVectors") -> None:
     original = SOURCE.read_text(encoding="utf-8")
     if original.count(old) != 1:
         raise SystemExit(f"{name}: source anchor is not unique")
@@ -28,7 +28,7 @@ def run_mutation(name: str, old: str, new: str, marker: str) -> None:
             encoding="utf-8",
         )
         result = subprocess.run(
-            [GO, "test", f"-overlay={overlay}", "-count=1", "-run", "^TestIndependentLevelDBGoldenVectors$", "."],
+            [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{test}$", "."],
             cwd=PACKAGE,
             text=True,
             stdout=subprocess.PIPE,
@@ -52,4 +52,11 @@ run_mutation(
 	"maskChecksum(storagecrc32c.Checksum(framed[:len(payload)+1]))",
 	"maskChecksum(storagecrc32c.Checksum(payload))",
     "Encode(",
+)
+run_mutation(
+    "accept-oversized-framed-length",
+    "if payloadBytes > MaxPayloadBytes {\n\t\treturn 0, ErrPayloadTooLarge\n\t}",
+    "if payloadBytes > MaxPayloadBytes {\n\t\treturn payloadBytes + trailerBytes, nil\n\t}",
+    "FramedSize(",
+    "TestMaximumAndZeroPayloadOwnership",
 )
