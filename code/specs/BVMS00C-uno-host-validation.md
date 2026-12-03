@@ -32,12 +32,14 @@ The CLI tests must execute the actual
 `uno-r4-wifi-serialusb-artifact` host binary. Each child receives a `PATH` that
 contains only owned logging stubs for `rustup`, `rustc`, and `cargo`, plus a
 rejecting `llvm-objcopy` sentinel; all explicit tool paths also point inside
-that test's temporary directory. The stubs may answer
-the startup `rustup which --toolchain stable rustc` and `rustc -vV` lookups. They
-must log every invocation and fail any build request. The parent test must not
-modify its own environment. The integration target uses Unix shell stubs and
-process groups, so it is Unix-only and does not qualify native Windows CLI
-execution.
+that test's temporary directory. The stubs may answer the startup
+`rustup which --toolchain stable rustc` and `rustc -vV` lookups and must log every
+invocation. In the help, unknown-option, and print-only scenarios, they reject
+any invocation beyond those two startup lookups. In execution scenarios, they
+accept only the exact tool vectors listed below and return the scenario's
+controlled status; all other invocations fail. The parent test must not modify
+its own environment. The integration target uses Unix shell stubs and process
+groups, so it is Unix-only and does not qualify native Windows CLI execution.
 
 The tested public modes are:
 
@@ -118,9 +120,12 @@ Add two independent source-mutant controls for these assertions: (d) change the
 smoke gate so a nonempty port triggers smoke even when `--smoke` is absent; the
 no-smoke case must detect an unexpected cargo record. (e) on explicit objcopy
 launch failure, retry by the bare name `llvm-objcopy`; the missing-executable
-case must detect the sentinel invocation and wrong status. Run each mutant from
-its own source copy and unique Cargo target, separate from normal and coverage
-targets, and retain source/executable hashes and named failing oracles.
+case must detect the PATH sentinel invocation as its primary oracle. Capture
+the child status and invocation log before asserting, so the mutant receipt can
+also record the wrong status produced by the sentinel (94) without losing the
+sentinel evidence to an earlier assertion panic. Run each mutant from its own
+source copy and unique Cargo target, separate from normal and coverage targets,
+and retain source/executable hashes and named failing oracles.
 
 As an independent semantic control, run each short-circuit expectation against
 an isolated source copy with its own Cargo target directory and one deliberately
