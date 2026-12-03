@@ -1,0 +1,55 @@
+{
+  "slug": "lattice",
+  "name": "Lattice",
+  "line": "Languages & Compilers",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/typescript/lattice-transpiler",
+      "note": "the first release shipped with 372 tests across 4 packages (#169)"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/grammars/lattice",
+      "note": "one grammar drives 15 language lanes; rigour varies by lane"
+    }
+  ],
+  "pitch": "A pure CSS superset language, with a live in-browser playground.",
+  "why": "Lattice is the proof that grammar files can become a language factory: write a lexer and parser once as declarative .tokens and .grammar files, and get them in every lane. It was dogfooded in the Engram app, which found 5 transpiler bugs that were then fixed (#303).",
+  "how": [
+    "The grammar files are compiled into checked-in, readable code rather than interpreted at runtime.",
+    "The transpiler runs entirely in the browser: the playground has no server and needs no network calls after load."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/lattice/",
+    "label": "Open the Lattice playground"
+  },
+  "commands": [],
+  "limitations": [],
+  "timeline": [
+    {
+      "pr": 169,
+      "date": "2026-03-23",
+      "note": "CSS superset transpiler: 4 packages."
+    },
+    {
+      "pr": 303,
+      "date": "2026-03-25",
+      "note": "Fixed 5 transpiler bugs found by stress-testing it in the Engram app."
+    }
+  ],
+  "paths": [
+    "code/grammars/lattice",
+    "code/programs/typescript/lattice-docs",
+    "code/packages/typescript/lattice-transpiler"
+  ],
+  "builtFrom": [
+    "grammar-engine"
+  ],
+  "usedBy": [
+    "engram"
+  ],
+  "posts": []
+}

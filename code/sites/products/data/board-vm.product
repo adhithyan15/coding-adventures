@@ -1,0 +1,114 @@
+{
+  "slug": "board-vm",
+  "name": "Board VM",
+  "line": "Systems & Data",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/board-vm-cli",
+      "note": "its tests drive HELLO, capabilities, upload, run, PING and STOP against an in-memory fake board, over loopback TCP and over fake BLE"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/board-vm-runtime",
+      "note": "fuel-limited, no_std device runtime; the slice-fuel bug fix (#20396) shipped with a regression test"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/ruby/board_vm",
+      "note": "Ruby and Python bridges and C/C++ protocol ports speak the same wire protocol; the Rust core owns the logic so bridges stay thin"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/BVM00-board-vm-architecture.md",
+      "note": "true AOT eject, which lowers the bytecode to native firmware without the interpreter, exists only as a specification"
+    }
+  ],
+  "pitch": "Put a tiny bytecode VM on a microcontroller board, drive the hardware from a REPL, then eject what you built into a standalone artifact.",
+  "why": "Embedded work usually means edit, compile, flash, wait. Board VM aims for the feel of a REPL on a real board without putting a language interpreter on it. The board runs a small, capability-aware bytecode VM; any host language talks to it over one binary protocol; and when the behaviour is right, the exact program you explored is packaged to run without the host attached. It is deliberately not a Python or Ruby interpreter on the board: host languages are clients that encode portable operations.",
+  "how": [
+    "A host (the CLI, a Ruby gem, a Python extension) builds a validated bytecode module with a CRC, uploads it over serial, USB CDC, TCP or Bluetooth, and the no_std runtime runs it in fuel-limited slices. The board reports its capabilities first, and a module declares the capabilities it needs; the IR re-derives them so a front end cannot lie.",
+    "The blink program is 36 bytes. Handles, stack depth and types are validated fail-closed.",
+    "board-vm sim runs the REPL against a simulated board built from the loopback harness. It speaks the real protocol and runs the real runtime; only the pins are fake, and every pin change is printed.",
+    "Eject packages the module with its capability and boot metadata. Today that means embedding the bytecode in firmware or storing it on the device, not native code.",
+    "Scale of the codebase: 28 board-vm Rust crates, a Ruby gem, a Python native extension and C/C++ protocol ports, under specs BVM00 to BVM07 and BVM10. The core landed on 2026-05-05 and fixes continued through 2026-11-29."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && printf 'caps\\nblink\\nstop\\nquit\\n' | cargo run -q -p board-vm-cli --bin board-vm -- sim",
+      "expected": "Needs open PR #20589, which adds sim and is not on main yet. Recorded on that branch with no hardware: it connects to sim://loopback, caps lists 6 capabilities (gpio.open, gpio.write, gpio.read, gpio.close, time.sleep_ms, program.ram_exec), and blink uploads program_id=1 (bytes=36, crc32=0xBAD6949E), then prints [sim] D13 open Output, D13 HIGH, sleep 250 ms, D13 LOW and a run line with instructions=12 elapsed_ms=250. stop reports Stopped."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo run -q -p board-vm-cli --bin board-vm -- eject blink --out /tmp/blink.rs --boot-policy run-if-no-host",
+      "expected": "Writes a Rust constants file for embedding in firmware and prints one line: program_id=1, bytes=36, crc32=0xBAD6949E, required_capabilities=[0x0001,0x0002,0x0010], boot_policy=2. Needs no board. Recorded on the #20589 branch; the same code is on main."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p board-vm-cli -p board-vm-loopback -p board-vm-eject",
+      "expected": "Every test binary reports ok. On the #20589 branch: 50 CLI unit tests plus 5 simulated-session tests, 3 loopback and 7 eject tests, 0 failures. The audit that preceded this page measured ir 89, protocol 14, runtime 54 and CLI 48 on main."
+    }
+  ],
+  "limitations": [
+    "No committed receipt from a real board. Firmware scaffolds exist for Uno R4, ESP32 and Pico, but there is no commit-bound log of a physical board blinking an LED; that needs the owner's hardware. Everything on this page was exercised against the simulator or the in-memory fake board.",
+    "Eject is bytecode today. The 36-byte blink program is wrapped for embedding, but lowering to native code that removes the interpreter (true AOT) is specified and not built.",
+    "Eject only knows the blink program; it cannot yet capture a REPL session as a program.",
+    "board-vm sim is in open PR #20589. Until it merges there is no hardware-free entry point on main: the fake board was test-only.",
+    "There is no browser demo and no WASM build yet.",
+    "Firmware cross-builds, the Ruby and Python bridge tests and Miri were not run for this page."
+  ],
+  "timeline": [
+    {
+      "pr": 2081,
+      "date": "2026-05-05",
+      "note": "BVM00 to BVM07: the interactive hardware specs, including the eject and AOT design."
+    },
+    {
+      "pr": 2180,
+      "date": "2026-05-05",
+      "note": "The loopback fake board and protocol harness."
+    },
+    {
+      "pr": 2218,
+      "date": "2026-05-06",
+      "note": "The CLI blink eject command."
+    },
+    {
+      "pr": 2545,
+      "date": "2026-05-09",
+      "note": "TCP endpoint transport."
+    },
+    {
+      "pr": 20396,
+      "date": "2026-11-29",
+      "note": "Enforce slice fuel independently of counter totals."
+    },
+    {
+      "pr": 20589,
+      "date": "2026-12-01",
+      "note": "Open: sim:// simulated board and board-vm sim, the hardware-free demo."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/board-vm-cli",
+    "code/packages/rust/board-vm-eject",
+    "code/packages/rust/board-vm-loopback",
+    "code/packages/rust/board-vm-runtime",
+    "code/packages/rust/board-vm-ir",
+    "code/packages/rust/board-vm-protocol",
+    "code/packages/rust/board-vm-uno-r4-firmware",
+    "code/packages/ruby/board_vm",
+    "code/packages/python/board-vm-native",
+    "code/packages/c/board-vm-protocol",
+    "code/specs/BVM00-board-vm-architecture.md",
+    "code/specs/BVM05-board-vm-blink-mvp.md",
+    "code/specs/BVM10-board-vm-verification-profiles.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

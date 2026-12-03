@@ -890,6 +890,13 @@ const languageSourceInputRegistryJSON = `
           "paths": ["data/.index.landing.id.json", "data/assets/.og.jpg.id.json", "data/assets/og.jpg", "data/index.landing", "landing.css"],
           "reason": "The landing Forme pipeline consumes exactly the reviewed landing document, persisted identities, checked image, and root stylesheet.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
+        },
+        {
+          "id": "typescript-products-site-authored-inputs",
+          "package_root": "code/sites/products",
+          "paths": ["data/.adjudication.product.id.json", "data/.board-vm.product.id.json", "data/.build-tool.product.id.json", "data/.capability-security.product.id.json", "data/.chief-of-staff.product.id.json", "data/.cli-builder.product.id.json", "data/.database.product.id.json", "data/.engram.product.id.json", "data/.forme.product.id.json", "data/.grammar-engine.product.id.json", "data/.kiln.product.id.json", "data/.lang-platform.product.id.json", "data/.lattice.product.id.json", "data/.mosaic.product.id.json", "data/.nib.product.id.json", "data/.nibble-4.product.id.json", "data/.proof-kernel.product.id.json", "data/.trestle.product.id.json", "data/.twig.product.id.json", "data/.venture.product.id.json", "data/.warrant.product.id.json", "data/adjudication.product", "data/board-vm.product", "data/build-tool.product", "data/capability-security.product", "data/chief-of-staff.product", "data/cli-builder.product", "data/database.product", "data/engram.product", "data/forme.product", "data/grammar-engine.product", "data/kiln.product", "data/lang-platform.product", "data/lattice.product", "data/mosaic.product", "data/nib.product", "data/nibble-4.product", "data/proof-kernel.product", "data/trestle.product", "data/twig.product", "data/venture.product", "data/warrant.product", "products.css"],
+          "reason": "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files here and re-running sync-boundary.",
+          "owner": "build-tool-site-authored-resource-source-input-extension"
         }
       ],
     "case_alias_groups": [],
@@ -1020,4 +1027,4 @@ const languageSourceInputRegistryJSON = `
 }
 `
 
-const languageSourceInputRegistryDigest = "98fa1731c59c6eb9ba5b1e2810fd3be5f2d7c93dd4a67d7e1cec9c408649ea26"
+const languageSourceInputRegistryDigest = "6b61f49f20ac3abe849aec6a8d24af11a30564f2865b0fb0946775e1f355fe0a"

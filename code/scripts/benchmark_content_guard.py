@@ -8,7 +8,8 @@ Why this exists
 Some benchmark datasets (Humanity's Last Exam above all) ask that their items
 never appear in training corpora, and several others have no licence that
 permits redistribution.  A public repository is a training corpus.  We may
-commit item IDs, hashes and our own measurements; we may not commit item text.
+commit hashes and our own measurements; we may not commit item text, and (in
+benchmark data directories) not item IDs either.
 
 How it detects item text without storing any
 --------------------------------------------
@@ -26,6 +27,22 @@ Other rules
 * FORBIDDEN_PATH_PATTERNS: paths of files that were removed and must not come back.
 * ITEM_SHAPE: JSON that looks like a raw HLE item record (10-hex or 24-hex id +
   question + answer + category keys close together).
+* ITEM_ID_REFS: official item IDs used as item references.  An ID next to a gold
+  value or a result row identifies exactly which item a finding is about, so it
+  is item-level content: reference items by a one-way hash or a letter.
+  - Any 24-hex string is flagged inside benchmark data directories; elsewhere
+    only on a line that also has an item word (answer, gold, question, hle,
+    humanity, benchmark, item_id, exam), because nonces and Xcode object IDs
+    are legitimately 24 hex.
+  - Inside benchmark data directories (``data/adj<N>*``, ``data/e2-*``,
+    ``data/*hle*``, ``*humanity*``, ``*last-exam*``; case-insensitive) any 10-23
+    hex token that starts like an ObjectId (``6[2-9a-b]``) and mixes digits and
+    letters is flagged, whatever the surrounding words.  A 10-hex token is
+    exempt only when it directly follows a commit cue (``commit ``, ``sha ``,
+    ``@``, ``/commit/``, ``merge ``).
+  - Legitimate hex fixtures are exempted ONLY by exact repository path in
+    ``benchmark_guard_allowlist.txt`` (one ``path :: reason`` per line; an entry
+    whose file does not exist is an error).  In-file markers are never honoured.
 * HLE_MARKERS: a dataset canary GUID, if one is ever added (none was present
   in the removed files; the tuple is empty on purpose).
 
@@ -79,16 +96,39 @@ ITEM_SHAPE = re.compile(
     re.DOTALL,
 )
 
+BENCHMARK_DATA_DIR = re.compile(
+    r"(?:^|/)data/(?:adj\d[^/]*|e2-[^/]*|[^/]*(?:hle|humanity|last-exam)[^/]*)/",
+    re.IGNORECASE,
+)
+ALLOWLIST_FILE = HERE / "benchmark_guard_allowlist.txt"
+REPO = HERE.parent.parent
+
+# Boundaries are alphanumeric only ("_" is NOT a boundary: item_<id> must match).
+_B0 = r"(?<![0-9A-Za-z])"
+_B1 = r"(?![0-9A-Za-z])"
+OID24_RE = re.compile(_B0 + r"[0-9a-f]{24}" + _B1, re.IGNORECASE)
+# 10-23 hex with an ObjectId timestamp prefix (2022-2027), digits AND letters.
+SCOPED_ID_RE = re.compile(_B0 + r"6[2-9ab][0-9a-f]{8,21}" + _B1, re.IGNORECASE)
+# Outside benchmark data directories a 24-hex token is flagged only when the same
+# line talks about benchmark items (crypto nonces, Xcode object IDs and other
+# legitimate 24-hex strings are everywhere in a repository).
+ITEM_WORDS = re.compile(
+    r"(?<![0-9A-Za-z])(?:answer|gold|question|hle|humanity|benchmark|item_?id|exams?(?![0-9A-Za-z]))",
+    re.IGNORECASE,
+)
+COMMIT_CUE = re.compile(r"(?:commit |sha |@|/commit/|merge )$", re.IGNORECASE)
+
 SKIP_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".ico", ".woff", ".woff2", ".zip",
     ".gz", ".bin", ".wasm", ".rlib", ".parquet", ".onnx", ".safetensors",
 }
 # The guard, its hash list and its own tests (which build hostile fixtures
 # on purpose) are exempt from scanning themselves.
+# Exact repository paths (never basenames).
 SELF_FILES = {
-    "benchmark_content_guard.py",
-    "benchmark_banned_shingles.txt",
-    "test_benchmark_content_guard.py",
+    "code/scripts/benchmark_content_guard.py",
+    "code/scripts/benchmark_banned_shingles.txt",
+    "code/scripts/tests/test_benchmark_content_guard.py",
 }
 
 _WORD = re.compile(r"[a-z0-9]+")
@@ -135,9 +175,56 @@ def load_banned(path: Path = HASH_FILE) -> dict[str, set[str]]:
     return banned
 
 
-def scan_text(text: str, banned: dict[str, set[str]]) -> list[str]:
-    """Return reasons (never item text) why ``text`` is banned; [] when clean."""
+def _mixed(tok: str) -> bool:
+    return any(c.isdigit() for c in tok) and any(c.isalpha() for c in tok)
+
+
+def item_id_count(text: str, scoped: bool) -> int:
+    """Count item-ID tokens.  Linear: one regex pass over the text.
+
+    Scoped (benchmark data directory): every 24-hex ObjectId and every 10-23 hex
+    ObjectId-prefixed run.  Elsewhere: a 24-hex token only on a line that also
+    contains an ITEM_WORDS word.
+    """
+    n = 0
+    line_end = -1  # cache: the item-word verdict for the line holding the last token
+    line_has_word = False
+    for m in OID24_RE.finditer(text):
+        if not _mixed(m.group(0)):
+            continue
+        if scoped:
+            n += 1
+            continue
+        if m.start() > line_end:  # first token of a new line: compute the verdict once
+            start = text.rfind("\n", 0, m.start()) + 1
+            end = text.find("\n", m.end())
+            line_end = len(text) if end < 0 else end
+            line_has_word = bool(ITEM_WORDS.search(text, start, line_end))
+        if line_has_word:
+            n += 1
+    if scoped:
+        for m in SCOPED_ID_RE.finditer(text):
+            tok = m.group(0)
+            if len(tok) == 24 or not _mixed(tok):
+                continue  # 24-hex already counted above
+            if len(tok) == 10 and COMMIT_CUE.search(text[max(0, m.start() - 8):m.start()]):
+                continue
+            n += 1
+    return n
+
+
+def scan_text(text: str, banned: dict[str, set[str]], path: str | None = None,
+              allow_ids: bool = False) -> list[str]:
+    """Return reasons (never item text) why ``text`` is banned; [] when clean.
+
+    ``path`` (posix) enables the path-scoped 10-23 hex check; ``allow_ids`` is
+    set only from the central allowlist, never from file content.
+    """
     reasons: list[str] = []
+    if not allow_ids:
+        n = item_id_count(text, bool(path and BENCHMARK_DATA_DIR.search(path)))
+        if n:
+            reasons.append(f"{n} item-ID reference(s) (use a hash or a letter)")
     for marker in HLE_MARKERS:
         if marker in text:
             reasons.append("dataset canary marker present")
@@ -173,20 +260,52 @@ def check_paths(paths: list[Path]) -> list[str]:
     return problems
 
 
-def scan(root: Path | None, banned: dict[str, set[str]]) -> list[str]:
+def load_allowlist(path: Path = ALLOWLIST_FILE, repo: Path = REPO) -> tuple[set[str], list[str]]:
+    """Exact repo paths exempt from the item-ID check; errors for bad entries."""
+    allowed: set[str] = set()
+    errors: list[str] = []
+    if not path.is_file():
+        return allowed, errors
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        entry, sep, reason = line.partition(" :: ")
+        entry = entry.strip()
+        if not sep or not reason.strip():
+            errors.append(f"allowlist line {n}: need '<path> :: <reason>'")
+        elif not (repo / entry).is_file():
+            errors.append(f"allowlist line {n}: no such file {entry}")
+        else:
+            allowed.add(entry)
+    return allowed, errors
+
+
+def rel_path(p: Path, root: Path | None) -> str:
+    try:
+        return p.relative_to(root if root is not None else REPO).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def scan(root: Path | None, banned: dict[str, set[str]],
+         allowlist: set[str] | None = None) -> list[str]:
+    allowed = allowlist or set()
     files = candidate_files(root)
     problems = check_paths(files)
     for p in files:
-        if p.name in SELF_FILES or p.suffix.lower() in SKIP_SUFFIXES:
+        rel = rel_path(p, root)
+        if rel in SELF_FILES or p.suffix.lower() in SKIP_SUFFIXES:
             continue
         try:
             if p.stat().st_size > MAX_FILE_BYTES:
+                problems.append(f"{rel}: over {MAX_FILE_BYTES} bytes, not scanned (fails closed)")
                 continue
-            text = p.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
+            text = p.read_bytes().decode("utf-8", errors="replace")
+        except OSError as e:
+            problems.append(f"{rel}: unreadable ({e.__class__.__name__}), not scanned (fails closed)")
             continue
-        for reason in scan_text(text, banned):
-            problems.append(f"{p.as_posix()}: {reason}")
+        for reason in scan_text(text, banned, p.as_posix(), allow_ids=rel in allowed):
+            problems.append(f"{rel}: {reason}")
     return problems
 
 
@@ -200,7 +319,8 @@ def main(argv: list[str] | None = None) -> int:
 
         sys.stdout.write(generate(json.loads(args.generate.read_text())))
         return 0
-    problems = scan(args.root, load_banned())
+    allowed, errors = load_allowlist()
+    problems = errors + scan(args.root, load_banned(), allowed)
     if problems:
         print("benchmark_content_guard: unpublishable benchmark content found:")
         for line in problems:
