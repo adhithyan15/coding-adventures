@@ -258,9 +258,10 @@ components, wasm-bindgen/CLI, bundler and optimizer binaries/digests and
 lockfiles,
 adapter and embedding-site package manifests/lockfiles and bundler config,
 worker/loader sources, generator scripts, and every file/environment input
-read by build scripts or bundling. Build scripts and tools run in a closed
-input workspace with a closed environment allowlist so an undeclared file or
-environment read fails instead of escaping the manifest. Tool identity uses
+read by build scripts or bundling. Build scripts and tools run under the
+enforced closed-input policy in §6.1; an undeclared file read must be denied.
+The environment policy guarantees that undeclared variables are absent; it
+does not claim to detect a `getenv` call for an unset name. Tool identity uses
 the pinned distribution/container digest and the digest of each executable
 actually invoked; version strings alone are insufficient.
 The producer must derive this closure from the resolved target graph plus
@@ -268,10 +269,11 @@ actual tool inputs; a hand-maintained list of only the Board VM crates is not
 complete. Dev-only/test-only dependencies are not part of the shipped
 artifact closure unless the generator actually consumes them.
 
-Each manifest input is a workspace-relative canonical path plus content
-digest. Paths are normalized and sorted before length-framed hashing; registry
-package checksums alone are not a substitute for hashing the source actually
-compiled. The separately reviewed
+Each manifest input has a canonical logical path plus content digest.
+Repository inputs use workspace-relative paths; registry and tool inputs use
+stable logical roots named below. Paths are normalized and sorted before
+length-framed hashing; registry package checksums alone are not a substitute
+for hashing the source actually compiled. The separately reviewed
 import allowlist is an input. Generated artifacts and the manifest itself are
 outputs, never members of the input closure. The manifest records the resolved
 package IDs/features, compiler and target identity, input closure digest,
@@ -286,21 +288,207 @@ does not require hashing all of `code/` or claim whole-repository closure.
 The clean-check gate regenerates artifacts from the current source/input
 closure and requires byte equality with the recorded artifact hashes and
 manifest. Changing a listed source without refreshing the manifest must fail.
-A second, semantic mutant gate changes the blink GPIO polarity or 250 ms delay,
-rebuilds the artifacts and manifest through the real producer, and then
-requires the independent browser trace oracle to fail. This proves the trace
-test consumes the generated program path rather than merely checking fixture
-text. No manual manifest refresh or edited expected trace can count as a
-passing control.
+A semantic mutant changes the blink GPIO polarity or 250 ms delay, rebuilds
+the artifacts and manifest through the real producer, then executes the
+generated module through its generated `wasm-bindgen` glue and an independent
+trace oracle. If Stage B cannot execute the actual export through that
+consumer path, the semantic mutant result remains pending for the Stage C
+browser gate; it cannot be reported as a Stage B semantic pass. The actual
+browser oracle remains independently required in Stage C. No manual manifest
+refresh or edited expected trace can count as a passing control.
 
 The WASM import table is checked by a real binary-section parser against a
-separately reviewed, committed allowlist of module/name/kind capabilities.
-The allowlist is not generated from the same WASM module being checked. No
-WASI or browser networking/storage imports are allowed. The same parser reads
-the memory section and verifies a finite maximum no greater than the limit
-above; the browser reflection API is not sufficient for this check. Loader or
-binding changes must refresh the source manifest through the real producer,
-not by hand.
+separately reviewed, committed allowlist of exact function-import
+module/name/kind triples. The allowlist is not generated from the same WASM
+module being checked. Function imports are permitted only when their exact
+triple is listed and their generated JavaScript implementation is reviewed;
+prefix or module-wide wildcard entries are forbidden. No WASI or browser
+networking/storage imports are allowed. All glue and worker wrapper bytes are
+bound to the generated manifest, so an allowed import cannot silently gain a
+new JavaScript implementation. Imported memory is forbidden. The same parser
+reads the memory section and verifies the exact memory shape in §6.3; the
+browser reflection API is not sufficient for this check. Loader or binding
+changes must refresh the source manifest through the real producer, not by
+hand.
+
+### 6.1 Resolved build units and closed inputs
+
+The target dependency inventory is anchored to `board-vm-browser`, the
+production profile, and the exact enabled features. `cargo metadata
+--filter-platform wasm32-unknown-unknown` and `cargo tree` are inventories,
+not proof of what the build executed. Capture the actual locked target build
+and its verbose compiler/build-script invocations. The closure includes every
+selected WASM target crate, host-target build-script and procedural-macro
+crate, and every file those units actually compile or read, including
+`include_bytes!`/`include_str!` inputs and generated-source inputs. Record
+target-specific cfg, feature sets, and the host/target unit distinction.
+
+The isolated source mirror contains the actual workspace root manifest,
+`Cargo.lock`, `.cargo` configuration, workspace member manifests and the
+tracked target entrypoints Cargo inspects while loading the workspace, plus
+the complete source for the resolved build closure and the exact `BUILD` and
+`BUILD_windows` fronts. This mirrors real source bytes; no placeholders or
+hand-written package substitutes are allowed. Hash these actual inputs, but
+do not copy or hash unrelated package implementation trees merely to claim a
+whole-repository closure. A changed workspace or dependency graph invalidates
+the derived mirror and requires resolving it again.
+
+Vendored registry inputs are addressed with stable logical identifiers such
+as `registry/<crate>@<version>/<relative-path>` and their actual bytes are
+hashed. Toolchain, target-component, compiler, `wasm-bindgen` CLI, bundler,
+optimizer when invoked, and consumer-runtime executables use stable logical
+names and executable digests. The OCI root-filesystem digest is recorded as a
+system/tool input. The committed manifest contains no absolute host checkout,
+cache, or temporary-directory paths. It may list workspace-relative logical
+paths and content hashes; the exact Git revision and dirty-tree state belong
+only in the external run receipt.
+
+Pin the `wasm-bindgen` crate in the selected target graph and its CLI to the
+same exact version; hash the actual CLI binary and the crate source compiled.
+Pin the bundler and consumer runtime if used. An optimizer is not required if
+the raw output meets the size ceiling; if one is invoked, its exact binary,
+version, configuration, and inputs become closure members. Do not select an
+import list or assume generated glue behavior from a version label alone.
+
+### 6.2 Enforced sandbox and environment
+
+The producer executes from a clean source mirror inside a pinned OCI
+root-filesystem sandbox with network disabled. The sandbox mounts declared
+inputs and toolchain roots read-only; only a private empty output directory
+and private temporary/home/cache directories are writable. It receives no
+host repository mount, host socket, undeclared inherited file descriptor,
+credential, or ambient secret; only declared standard input/output channels
+are available. Registry access is vendored and the build is locked and
+offline. The source mirror contains no `.git` directory; build identity is
+provided by the external receipt, not by a build script probing Git.
+
+The runner starts the build with `env -i` and the exact documented variable
+set and values needed by Cargo, rustc, the producer, and consumer. Undeclared
+environment keys are absent. This does not make `getenv` calls observable; do
+not claim that the producer detects attempts to read unset names. A benign
+control that requires an undeclared variable must fail because the variable
+is absent. A separate benign control that attempts to open an undeclared file
+must receive a denied/missing-file result and fail its named assertion.
+
+The filesystem and network sandbox enforces the boundary; syscall tracing is
+an audit, not the enforcement mechanism. A pinned file/exec tracer runs in
+the same sandbox as the build and follows all descendants. It records
+successful and failed file opens plus executions. Successful reads and
+executions map to a stable logical source/tool input digest or, for an
+artifact created by a declared sandbox descendant during this run, to that
+artifact's logical output path, content digest, and producing command. Writes
+are permitted only under private output/temp roots. Kernel pseudo-files are
+named individually under the pinned image/runtime contract. Failed lookups
+are accepted only when the manifest names the exact logical path, operation,
+and expected errno (for example, a Cargo optional-file probe returning
+`ENOENT`); no directory-prefix allowance is sufficient. Unexpected opens,
+resolutions, or executions fail the producer check. The tracer, runner, OCI
+digest, and kernel-facing interfaces are recorded in the external run
+receipt; host absolute paths are not written into the committed manifest.
+
+The file-denial and unset-environment controls run through this same sandbox
+entrypoint and environment construction. Two independent clean builds start
+with empty output, target cache, temporary, and home directories and must
+produce byte-identical WASM, glue, worker bundle, and input/artifact manifest.
+Use a fixed source epoch/timezone/locale where required for deterministic
+outputs. The Git commit identity is deliberately not injected into generated
+artifacts or the committed manifest.
+
+### 6.3 Binary structure and import authority
+
+The parser validates the emitted core WebAssembly binary directly, including
+magic/version, bounded section lengths, and the standard core section order
+(including the DataCount section's specified position). Every non-custom
+core section must be unique; custom sections may repeat in valid positions.
+It rejects malformed lengths, duplicate non-custom sections, unsupported
+memory flags, and custom page-size forms it does not implement. The parser
+must not allocate from a declared section length until verifying that the
+length fits within the bounded artifact. There must be exactly one
+memory total, defined in the memory section: no imported memory and no second
+defined memory. It must be unshared memory32 with an explicit maximum,
+`minimum <= maximum <= 1,024` standard 64-KiB pages. Imported tables, globals,
+and other non-function external resources are rejected. Each function import
+must match exactly one separately reviewed allowlist entry by module, name,
+and kind; no wildcard is allowed. The parser also rejects unallowlisted
+function imports and every WASI, network, or storage capability.
+
+This policy runs in the host-only `board-vm-browser-wasm-policy` component;
+the checker is not linked into the browser WASM artifact. Its input API accepts
+only the byte slice and the reviewed import allowlist. The artifact ceiling is
+a fixed 2 MiB constant and cannot be widened by a caller argument. It rejects
+oversized input before parsing. The allowlist is limited to 256 entries and
+16 KiB combined UTF-8 module/name bytes, with duplicate `(module, name, kind)`
+keys rejected before parse and indexed exact-key lookup. The check must not
+clone unbounded caller strings or use prefix/module-wide matching.
+
+The checker uses the existing `wasm-module-parser` for structural decoding,
+but it MUST call its bounded parse API, not the legacy `WasmModuleParser::parse`
+entry point. The bounded API carries a checked module-wide `max_total_locals`
+budget across every function body and charges each local run before expanding
+or appending it to an AST vector. It also retains the existing per-function
+1,000,000-local rejection. The browser policy pins the aggregate limit to
+262,144 locals. `parse()` remains behavior-compatible for existing callers;
+it still has only the per-function cap and is not claimed to bound aggregate
+local expansion. That legacy API gap is tracked separately; no untrusted demo
+artifact may pass through it.
+
+Parser positives include the actual built module and an in-memory fixture
+with one defined unshared memory32, a finite allowed maximum, and two harmless
+custom sections. Negatives
+include imported or multiple memories, shared memory, memory64, missing
+maximum, maximum above 1,024, minimum above maximum, malformed and duplicate
+memory sections, duplicate standard non-custom sections, invalid ordering
+(including DataCount), unsupported flags/page sizes, oversized/truncated
+sections, non-function imports, and an unallowlisted function import. These
+parser fixtures do not substitute for checking the actual generated binary.
+The committed function-import
+allowlist (for example,
+`code/packages/rust/board-vm-browser/wasm/import-allowlist.json`) is reviewed
+against the actual wasm-bindgen imports and their exact generated JavaScript
+implementations before the first artifact is accepted. No names are
+pre-approved from a crate/version guess.
+
+The aggregate parser budget has a small safe regression independent of the
+per-function ceiling: a valid two-function module with 2 locals in each body
+parses at an injected total budget of 4; a second module with 2 locals and 3
+locals parses each body below the old per-function limit but MUST fail at the
+same aggregate budget of 4. A source mutant that resets the aggregate counter
+for each body must be run against the named 5-local rejection assertion and
+must fail it. No huge input or large-allocation stress case is needed. The
+policy tests also pin the fixed 2 MiB input ceiling, exact allowlist entry and
+byte-size boundaries, and duplicate rejection.
+
+The in-repository parser establishes the encoded structure and policy fields;
+it does not fully validate instruction streams or module typing. Run every
+small binary fixture through a pinned independent WebAssembly engine using
+`WebAssembly.validate`/`WebAssembly.compile`. Report these outcomes
+separately: structurally malformed inputs rejected by the parser; structurally
+accepted but engine-invalid inputs (for example, a well-formed function whose
+body returns the wrong value type), rejected by the engine; engine-valid
+modules rejected by the stricter demo policy; and modules accepted by both.
+The engine-invalid/type-invalid fixture is not expected to fail the structural
+parser. A bounded five-local module is engine-valid; it is rejected only by the
+four-local injected parser limit in the parser unit control, so it is not
+classified as malformed WASM. That 4/5 control qualifies the bounded parser
+API, not a lower test limit on the public policy wrapper. The policy wrapper
+must separately exercise its public entry point on a small allowed module and
+show that production calls the bounded parser with its fixed constants. This
+engine fixture gate is not a substitute for executing the actual generated
+WASM export through its generated binding glue and the independent trace
+oracle.
+
+### 6.4 Generated-output boundaries
+
+The producer binds output digests for the WASM module, generated
+wasm-bindgen glue, and embedded worker bundle into the committed manifest.
+Generated binaries/bundles stay in the disposable build-output directory and
+are not committed as hand-maintained source artifacts. Only the deterministic
+producer, worker/loader source, input manifest, and separately reviewed
+function-import allowlist are maintained in source. If the Stage B consumer
+runtime cannot execute the generated exports, defer semantic mutant
+qualification to the real Stage C browser path and record the gap; do not
+weaken the independent trace oracle or count a parser-only result as semantic
+execution.
 
 ## 7. Acceptance tests
 
@@ -318,10 +506,14 @@ not by hand.
    actual adapter; assert rejection before board state changes, and similarly
    reject oversized responses before exposing them to the client.
 2. **Generated artifact checks.** Build the pinned `wasm32-unknown-unknown`
-   artifact and glue, verify imports and finite memory, enforce the artifact
-   size ceilings, and run the source-manifest byte-equality check. A stale
-   listed input and each rebuilt GPIO/sleep semantic mutant must fail through
-   the real producer and consumer path.
+   artifact and glue inside the closed producer sandbox, verify the actual
+   binary against the exact function-import allowlist and memory contract,
+   run parser negative controls, enforce artifact size ceilings, and compare
+   two clean builds byte-for-byte. A stale listed input and each rebuilt
+   GPIO/sleep semantic mutant must fail through the real producer and an
+   actual generated-module consumer path. If the generated export cannot be
+   executed in the Stage B consumer runner, defer that semantic mutant result
+   to Stage C and do not mark it as a Stage B pass.
 3. **Actual-browser positive test.** Launch the generated static app in pinned
    headless Chromium from a loopback-only static file server. The test must
    observe a real `WebAssembly` module executing in the worker, assert the
@@ -457,6 +649,87 @@ producer, manifest, binary-section/import checks, and source mutants; (C) the
 same-origin worker, actual-browser CSP/network tests, cancellation, and static
 portfolio embedding; (D) hosted page/worker response-header observation. The
 native crate alone earns no WASM, browser, site, or hosted-demo claim.
+
+### 8.1.2 Native Stage A2 public-input and constructor controls
+
+Stage A2 closes two verification gaps in the native adapter without changing
+its public API or adding a test-only transport hook.
+
+The public integration test in `code/packages/rust/board-vm-browser/tests/native_behavior.rs`
+constructs `BrowserBoard` through
+`BrowserBoard::new()`, then calls `run_blink` with literal budgets `0`,
+`1_001`, and `u16::MAX`. Each call must return exactly
+`DemoError::InvalidInstructionBudget`. On the same board, a subsequent
+`run_blink(1)` must succeed and match the independent budget-1 oracle: one
+instruction, `Running` RUN status, `Stopped` STOP status, zero reported open
+handles, zero close events, an empty normalized event trace, and zero virtual
+elapsed delta. It then calls public `reset()` and verifies that
+`run_blink(3)` succeeds with exactly a `GpioOpen { pin: 13, mode: Output }`
+followed by `GpioClose { pin: 13 }`, one reported close event, zero reported
+open handles, and normal RUN/STOP statuses. These follow-on assertions make stale
+protocol/HAL effects from rejected budgets visible without inspecting private
+transport state. The existing in-crate dispatched-frame counter remains a
+separate private unit witness; it is not presented as public API evidence.
+Expected error variants, event values, and sequence are literal contract
+values, not values inferred from the subject implementation. The existing
+all-budgets independent oracle remains unchanged.
+
+The disposable constructor-control test is named
+`public_constructor_rejects_bad_caps_with_descriptor_mismatch` and is added
+only to `code/packages/rust/board-vm-browser/tests/constructor_descriptor_control.rs`
+inside each isolated copy. It contains only the public constructor call and
+the literal expected typed error; it cannot inspect `BrowserTransport`, the
+loopback's internal descriptor structure, or private adapter state.
+
+Constructor validation also receives a two-layer source-bound control. In an
+isolated copy of the exact qualified package/dependency source closure, a
+dependency fixture changes one required CAPS tuple while keeping the CAPS
+wire response well-formed and decodable (for example, change only the flags
+for `gpio.open` from bytecode-callable to protocol-feature). A control-only
+integration test calls the public `BrowserBoard::new()` and asserts exactly
+`Err(DemoError::DescriptorMismatch)`. The fixture edit must not change the
+subject assertion or derive its expected error from the descriptor bytes.
+This proves that the dependency can deliver a bad peer and that the subject
+constructor rejects it with the specified typed error.
+
+The subject-guard control uses that same bad-peer fixture and the same
+control-only integration test, but applies a separately identified mutation
+to the subject constructor that bypasses the CAPS `descriptor_matches`
+rejection. The expected `DescriptorMismatch` assertion must then fail by
+observing that construction succeeds. A failure caused only by the malformed
+dependency fixture, compilation, or setup does not count as a killed subject
+control. Record the unmodified subject pass and the guard-bypass failure as
+separate named outcomes. The negative fixture and subject mutation are
+confined to hash-recorded disposable copies; canonical package source and
+public constructor behavior remain unmodified.
+
+Before either control is applied, record the exact Git revision, workspace
+`Cargo.toml` and `Cargo.lock`, the `board-vm-browser` package source and
+manifest, and every path dependency source/manifest used by its resolved
+locked package graph. At the reviewed native-stage graph this means the
+`board-vm-ir`, `board-vm-client`, `board-vm-host`, `board-vm-loopback`,
+`board-vm-protocol`, and `board-vm-runtime` package manifests and compiled
+source, plus `board-vm-browser`; `board-vm-client` and `board-vm-loopback`
+reuse members of that same set. Confirm this exact set from locked host-target
+Cargo resolution on the tested head instead of assuming it remains stable.
+Include any build script, generated source input, target-specific config, or
+additional dependency if actual Cargo resolution/build commands use one.
+Each control receipt records the per-file source hashes,
+the single intentional fixture or subject mutation, target directory, Rust
+toolchain identity, exact command, process status, and raw output. Build and
+test the control copies with the repository's existing locked package
+recipes; keep separate target directories for the baseline, malformed-peer
+fixture, and subject-guard mutant. The constructor control test is injected
+only into each disposable copy because the canonical in-process peer has a
+valid descriptor; do not add an impossible public injection API merely to
+make the fixture selectable. Review the named error assertion itself and
+confirm that the guard-bypass run reaches and fails it.
+
+Stage A2 reports the measured production-source coverage for the exact final
+head and test command, including line/region denominators and any uncovered
+branches. These cases close only the named public validation and constructor
+guard gaps; they do not establish browser, WASM, physical-board, or exhaustive
+package coverage.
 
 ## 9. Explicit non-goals
 
