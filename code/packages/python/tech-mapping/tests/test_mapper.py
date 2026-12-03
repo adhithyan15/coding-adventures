@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 from typing import Any
 
@@ -17,7 +18,13 @@ from gate_netlist_format import (
     Port,
 )
 
-from tech_mapping import DEFAULT_MAP, TechMapper, map_to_stdcell, push_bubbles
+from tech_mapping import (
+    DEFAULT_INVERTED_PINS,
+    DEFAULT_MAP,
+    TechMapper,
+    map_to_stdcell,
+    push_bubbles,
+)
 
 
 def make_simple_netlist() -> Netlist:
@@ -174,7 +181,7 @@ def test_push_bubbles_cancels_inv_inv():
             Port("a", Direction.INPUT, 1),
             Port("y", Direction.OUTPUT, 1),
         ],
-        nets=[Net("mid", 1)],
+        nets=[Net("mid", 1), Net("yy", 1)],
         instances=[
             Instance(
                 name="u_inv1",
@@ -189,7 +196,7 @@ def test_push_bubbles_cancels_inv_inv():
                 cell_type="inv_1",
                 connections={
                     "A": NetSlice("mid", (0,)),
-                    "Y": NetSlice("y", (0,)),
+                    "Y": NetSlice("yy", (0,)),
                 },
             ),
             # A consumer of inv2's output, reading net "y"
@@ -197,8 +204,8 @@ def test_push_bubbles_cancels_inv_inv():
                 name="u_consumer",
                 cell_type="buf_1",
                 connections={
-                    "A": NetSlice("y", (0,)),
-                    "X": NetSlice("a", (0,)),  # arbitrary
+                    "A": NetSlice("yy", (0,)),
+                    "X": NetSlice("y", (0,)),
                 },
             ),
         ],
@@ -209,6 +216,9 @@ def test_push_bubbles_cancels_inv_inv():
     inv_count = sum(1 for i in optimized.modules["x"].instances if i.cell_type == "inv_1")
     assert inv_count == 0
     assert count == 1
+    # ...and the consumer now reads the original input directly.
+    buf = next(i for i in optimized.modules["x"].instances if i.name == "u_consumer")
+    assert buf.connections["A"].net == "a"
 
 
 def test_push_bubbles_no_cancellation():
@@ -286,6 +296,294 @@ def test_4bit_adder_mapping_smoke():
     assert sum(1 for t in types if t == "or2_1") == 4
     assert mapped.level == Level.STDCELL
     assert report.unmapped == []
+
+# ---- Polarity: reference evaluation of generic vs mapped netlists ----
+#
+# HNL control pins (R, S, OE) are ACTIVE-HIGH; the Sky130 cells they land on
+# (RESET_B, SET_B, TE_B) are ACTIVE-LOW.  A mapper that only renames pins
+# leaves every flop in reset.  These tests do not look at pin names to decide
+# what is right: they give each cell (generic and Sky130) a tiny *behavioural*
+# model and demand that the mapped netlist computes the same function as the
+# generic one for every input combination.
+
+Z = "Z"  # high-impedance
+
+
+def _generic_cell(cell: str, pins: dict[str, Any], q: int) -> dict[str, Any]:
+    """Behaviour of the HNL built-ins used below (spec: gate-netlist-format.md)."""
+    if cell == "NOT":
+        return {"Y": 1 - pins["A"]}
+    if cell == "BUF":
+        return {"Y": pins["A"]}
+    if cell == "DFF_R":
+        return {"Q": 0 if pins["R"] else (pins["D"] if pins["CLK"] else q)}
+    if cell == "DFF_S":
+        return {"Q": 1 if pins["S"] else (pins["D"] if pins["CLK"] else q)}
+    if cell == "DFF_RS":  # R has priority over S
+        if pins["R"]:
+            return {"Q": 0}
+        return {"Q": 1 if pins["S"] else (pins["D"] if pins["CLK"] else q)}
+    if cell == "TBUF":
+        return {"Y": pins["A"] if pins["OE"] else Z}
+    raise AssertionError(cell)
+
+
+def _sky130_cell(cell: str, pins: dict[str, Any], q: int) -> dict[str, Any]:
+    """Behaviour of the Sky130 cells, from the liberty pin semantics.
+
+    "CLK" here stands for "a rising edge happened this step".
+    RESET_B / SET_B / TE_B are active-LOW.  dfsrtp: reset wins over set.
+    """
+    if cell == "inv_1":
+        return {"Y": 1 - pins["A"]}
+    if cell == "dfrtp_1":
+        return {"Q": 0 if not pins["RESET_B"] else (pins["D"] if pins["CLK"] else q)}
+    if cell == "dfstp_1":
+        return {"Q": 1 if not pins["SET_B"] else (pins["D"] if pins["CLK"] else q)}
+    if cell == "dfsrtp_1":
+        if not pins["RESET_B"]:
+            return {"Q": 0}
+        return {"Q": 1 if not pins["SET_B"] else (pins["D"] if pins["CLK"] else q)}
+    if cell == "ebufn_1":
+        return {"Z": pins["A"] if not pins["TE_B"] else Z}
+    raise AssertionError(cell)
+
+
+_OUT_PINS = {"Y", "X", "Q", "Z"}
+
+
+def _evaluate(mod: Module, model, inputs: dict[str, int], q: int) -> dict[str, Any]:
+    """Resolve every net of ``mod`` for one step; returns {net: value}."""
+    nets: dict[str, Any] = dict(inputs)
+    pending = list(mod.instances)
+    while pending:
+        progressed = False
+        for inst in list(pending):
+            ins = {p: nets.get(s.net) for p, s in inst.connections.items() if p not in _OUT_PINS}
+            if any(v is None for v in ins.values()):
+                continue
+            outs = model(inst.cell_type, ins, q)
+            for p, v in outs.items():
+                nets[inst.connections[p].net] = v
+            pending.remove(inst)
+            progressed = True
+        assert progressed, "netlist has an undriven or cyclic net"
+    return nets
+
+
+def _control_netlist(cell: str, ctrl: list[str], out_pin: str) -> Netlist:
+    ports = [Port("d", Direction.INPUT, 1), Port("clk", Direction.INPUT, 1)]
+    ports += [Port(c.lower(), Direction.INPUT, 1) for c in ctrl]
+    ports.append(Port("q", Direction.OUTPUT, 1))
+    conns = {"CLK": NetSlice("clk", (0,))}
+    if cell == "TBUF":
+        conns = {"A": NetSlice("d", (0,))}
+    else:
+        conns["D"] = NetSlice("d", (0,))
+    for c in ctrl:
+        conns[c] = NetSlice(c.lower(), (0,))
+    conns[out_pin] = NetSlice("q", (0,))
+    m = Module(name="m", ports=ports, instances=[Instance("u", cell, conns)])
+    return Netlist(top="m", modules={"m": m}, level=Level.GENERIC)
+
+
+def _assert_equivalent(cell: str, ctrl: list[str], out_pin: str) -> None:
+    generic = _control_netlist(cell, ctrl, out_pin)
+    mapped, _ = map_to_stdcell(generic)
+    names = ["d", "clk"] + [c.lower() for c in ctrl]
+    for q in (0, 1):
+        for vals in itertools.product((0, 1), repeat=len(names)):
+            ins = dict(zip(names, vals, strict=True))
+            g = _evaluate(generic.modules["m"], _generic_cell, ins, q)["q"]
+            m = _evaluate(mapped.modules["m"], _sky130_cell, ins, q)["q"]
+            assert g == m, f"{cell}: inputs={ins} q0={q}: generic={g} mapped={m}"
+
+
+def test_dff_r_equivalent_to_generic():
+    _assert_equivalent("DFF_R", ["R"], "Q")
+
+
+def test_dff_s_equivalent_to_generic():
+    _assert_equivalent("DFF_S", ["S"], "Q")
+
+
+def test_dff_rs_equivalent_to_generic():
+    _assert_equivalent("DFF_RS", ["R", "S"], "Q")
+
+
+def test_tbuf_equivalent_to_generic():
+    _assert_equivalent("TBUF", ["OE"], "Y")
+
+
+def _insts(nl: Netlist, cell: str) -> list[Instance]:
+    return [i for i in nl.modules["m"].instances if i.cell_type == cell]
+
+
+def test_dff_r_routes_r_through_exactly_one_inverter():
+    mapped, report = map_to_stdcell(_control_netlist("DFF_R", ["R"], "Q"))
+    invs = _insts(mapped, "inv_1")
+    assert len(invs) == 1
+    assert invs[0].connections["A"].net == "r"
+    flop = _insts(mapped, "dfrtp_1")[0]
+    assert flop.connections["RESET_B"] == invs[0].connections["Y"]
+    assert flop.connections["RESET_B"].net != "r"
+    assert report.polarity_inverters == 1
+
+
+def _assert_nets_declared(nl: Netlist) -> None:
+    """Every net an instance touches must be a declared net or a port."""
+    for mod in nl.modules.values():
+        known = {n.name for n in mod.nets} | {p.name for p in mod.ports}
+        for inst in mod.instances:
+            for pin, sl in inst.connections.items():
+                assert sl.net in known, f"{inst.name}.{pin} uses undeclared net {sl.net}"
+
+
+def test_polarity_inverter_net_is_declared():
+    mapped, _ = map_to_stdcell(_control_netlist("DFF_RS", ["R", "S"], "Q"))
+    mod = mapped.modules["m"]
+    declared = {n.name for n in mod.nets}
+    for inv in _insts(mapped, "inv_1"):
+        assert inv.connections["Y"].net in declared
+    assert len(_insts(mapped, "inv_1")) == 2
+    _assert_nets_declared(mapped)
+
+
+def test_inverter_shared_across_fanout():
+    """One reset net feeding many flops gets ONE inverter, not one per flop."""
+    ports = [Port("clk", Direction.INPUT, 1), Port("rst", Direction.INPUT, 1)]
+    insts = []
+    for i in range(4):
+        ports += [Port(f"d{i}", Direction.INPUT, 1), Port(f"q{i}", Direction.OUTPUT, 1)]
+        insts.append(Instance(f"ff{i}", "DFF_R", {
+            "D": NetSlice(f"d{i}", (0,)), "CLK": NetSlice("clk", (0,)),
+            "R": NetSlice("rst", (0,)), "Q": NetSlice(f"q{i}", (0,)),
+        }))
+    nl = Netlist(top="m", modules={"m": Module("m", ports, [], insts)}, level=Level.GENERIC)
+    mapped, report = map_to_stdcell(nl)
+    assert len(_insts(mapped, "inv_1")) == 1
+    assert report.polarity_inverters == 1
+    reset_nets = {f.connections["RESET_B"].net for f in _insts(mapped, "dfrtp_1")}
+    assert len(reset_nets) == 1
+    _assert_nets_declared(mapped)
+
+
+def test_polarity_inverter_name_and_net_do_not_collide():
+    nl = _control_netlist("DFF_R", ["R"], "Q")
+    m = nl.modules["m"]
+    m.nets.append(Net("r_0_n", 1))
+    m.instances.append(Instance("pol_inv_0", "NOT", {
+        "A": NetSlice("d", (0,)), "Y": NetSlice("r_0_n", (0,))}))
+    mapped, _ = map_to_stdcell(nl)
+    names = [i.name for i in mapped.modules["m"].instances]
+    assert len(names) == len(set(names))
+    nets = [n.name for n in mapped.modules["m"].nets]
+    assert len(nets) == len(set(nets))
+
+
+def test_report_counts_include_polarity_inverters():
+    mapped, report = map_to_stdcell(_control_netlist("DFF_RS", ["R", "S"], "Q"))
+    assert report.cells_before == 1
+    assert report.cells_after == 3  # flop + two polarity inverters
+    assert report.polarity_inverters == 2
+
+
+def test_custom_cell_map_without_polarity_info_inserts_nothing():
+    mapper = TechMapper(cell_map=dict(DEFAULT_MAP), inverted_pins={})
+    mapped, report = mapper.map(_control_netlist("DFF_R", ["R"], "Q"))
+    assert report.polarity_inverters == 0
+    assert not _insts(mapped, "inv_1")
+
+
+def test_multibit_inverted_pin_is_rejected():
+    nl = _control_netlist("DFF_R", ["R"], "Q")
+    nl.modules["m"].instances[0].connections["R"] = NetSlice("r", (0, 1))
+    try:
+        map_to_stdcell(nl)
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
+
+
+# ---- Polarity inverter x bubble pushing ----
+
+
+def test_bubble_push_cancels_polarity_inverter_with_driving_inverter():
+    """NOT driving R: NOT + polarity inverter cancel, so RESET_B = the source."""
+    ports = [Port("d", Direction.INPUT, 1), Port("clk", Direction.INPUT, 1),
+             Port("rn", Direction.INPUT, 1), Port("q", Direction.OUTPUT, 1)]
+    insts = [
+        Instance("u_not", "NOT", {"A": NetSlice("rn", (0,)), "Y": NetSlice("r", (0,))}),
+        Instance("ff", "DFF_R", {"D": NetSlice("d", (0,)), "CLK": NetSlice("clk", (0,)),
+                                 "R": NetSlice("r", (0,)), "Q": NetSlice("q", (0,))}),
+    ]
+    nl = Netlist("m", {"m": Module("m", ports, [Net("r", 1)], insts)}, Level.GENERIC)
+    mapped, _ = map_to_stdcell(nl)
+    assert len(_insts(mapped, "inv_1")) == 2
+    opt, n = push_bubbles(mapped)
+    assert n == 1
+    assert not _insts(opt, "inv_1")
+    assert _insts(opt, "dfrtp_1")[0].connections["RESET_B"].net == "rn"
+
+
+def test_bubble_push_keeps_polarity_inverter_when_driver_is_shared():
+    """If the driving inverter's output also feeds other logic, it must stay."""
+    ports = [Port("d", Direction.INPUT, 1), Port("clk", Direction.INPUT, 1),
+             Port("rn", Direction.INPUT, 1), Port("q", Direction.OUTPUT, 1),
+             Port("o", Direction.OUTPUT, 1)]
+    insts = [
+        Instance("u_not", "NOT", {"A": NetSlice("rn", (0,)), "Y": NetSlice("r", (0,))}),
+        Instance("u_buf", "BUF", {"A": NetSlice("r", (0,)), "Y": NetSlice("o", (0,))}),
+        Instance("ff", "DFF_R", {"D": NetSlice("d", (0,)), "CLK": NetSlice("clk", (0,)),
+                                 "R": NetSlice("r", (0,)), "Q": NetSlice("q", (0,))}),
+    ]
+    nl = Netlist("m", {"m": Module("m", ports, [Net("r", 1)], insts)}, Level.GENERIC)
+    mapped, _ = map_to_stdcell(nl)
+    opt, n = push_bubbles(mapped)
+    assert n == 0
+    assert len(_insts(opt, "inv_1")) == 2
+    for q in (0, 1):
+        for vals in itertools.product((0, 1), repeat=4):
+            ins = dict(zip(["d", "clk", "rn"], vals[:3], strict=True))
+            g = _evaluate(nl.modules["m"], _generic_cell, ins, q)
+            o = _evaluate(opt.modules["m"], _sky_with_buf, ins, q)
+            assert g["q"] == o["q"] and g["o"] == o["o"]
+
+
+def _sky_with_buf(cell: str, pins: dict[str, Any], q: int) -> dict[str, Any]:
+    if cell == "buf_1":
+        return {"X": pins["A"]}
+    return _sky130_cell(cell, pins, q)
+
+
+def test_bubble_push_never_removes_port_driver():
+    """An INV pair whose output IS a module port must not be cancelled: the
+    port would lose its driver."""
+    ports = [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)]
+    insts = [
+        Instance("i1", "inv_1", {"A": NetSlice("a", (0,)), "Y": NetSlice("mid", (0,))}),
+        Instance("i2", "inv_1", {"A": NetSlice("mid", (0,)), "Y": NetSlice("y", (0,))}),
+    ]
+    nl = Netlist("m", {"m": Module("m", ports, [Net("mid", 1)], insts)}, Level.STDCELL)
+    opt, n = push_bubbles(nl)
+    assert n == 0
+    assert len(_insts(opt, "inv_1")) == 2
+
+
+# ---- Pin-name audit against Sky130 liberty ----
+
+
+def test_sky130_pin_names_audit():
+    """Pins checked against sky130_fd_sc_hd liberty: xnor3 output is X (unlike
+    xnor2 -> Y); mux2: S=1 selects A1; dlxtp: GATE is active-high; conb: HI/LO."""
+    assert DEFAULT_MAP["XNOR3"][1]["Y"] == "X"
+    assert DEFAULT_MAP["XNOR2"][1]["Y"] == "Y"
+    assert DEFAULT_MAP["MUX2"][1] == {"A": "A0", "B": "A1", "S": "S", "Y": "X"}
+    assert DEFAULT_MAP["DLATCH"][1]["EN"] == "GATE"
+    assert DEFAULT_MAP["CONST_0"][1]["Y"] == "LO"
+    assert DEFAULT_MAP["CONST_1"][1]["Y"] == "HI"
+    assert "DLATCH" not in DEFAULT_INVERTED_PINS
+
 
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
     def _run(_ctx: Ctx) -> HarnessVerdict:

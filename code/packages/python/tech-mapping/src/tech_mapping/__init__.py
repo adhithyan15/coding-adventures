@@ -1,6 +1,7 @@
 """tech-mapping: generic HNL -> standard-cell HNL."""
 
 from tech_mapping.mapper import (
+    DEFAULT_INVERTED_PINS,
     DEFAULT_MAP,
     MappingReport,
     TechMapper,
@@ -8,9 +9,10 @@ from tech_mapping.mapper import (
     push_bubbles,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
+    "DEFAULT_INVERTED_PINS",
     "DEFAULT_MAP",
     "MappingReport",
     "TechMapper",
