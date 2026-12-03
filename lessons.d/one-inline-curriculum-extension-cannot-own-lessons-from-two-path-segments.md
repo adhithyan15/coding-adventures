@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # One inline curriculum extension cannot own lessons from two path segments
 
 An extension listed in a path segment's `inline` array may contain only lessons

@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Pure validation crates should mechanically deny unsafe code
 
 A new dependency-free cryptographic encoding validator contained no unsafe code,
