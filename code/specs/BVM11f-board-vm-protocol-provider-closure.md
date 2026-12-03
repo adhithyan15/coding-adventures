@@ -71,6 +71,12 @@ a deletion, while refusing a lookalike sibling path. The build-tool registry
 must publish the tree classification as well as the path so package hashing
 uses the same recursive input boundary as change selection. Keep file and tree
 inputs distinct; do not infer tree kind from the current filesystem entry.
+Commands that execute code from this newly recursive tree must leave its
+contents unchanged. In particular, both protocol BUILD fronts must run
+`test_generate.py` with Python bytecode writing disabled (`-B`): that test
+loads its sibling `generate.py`, and normal Python execution otherwise creates
+`__pycache__/generate.*.pyc` inside the hashed tree. The standalone generator's
+`--check` remains read-only.
 
 ## 4. Required regression evidence
 
@@ -93,7 +99,10 @@ synthetic provider-hash change alone is insufficient. Separately, prove that
 changing or adding content under the registered CRC fixture tree changes the
 protocol input hash, while a path outside that tree is not absorbed. These
 checks use the existing generic provider-tree hashing support; they must not
-add another hash format or registry mechanism.
+add another hash format or registry mechanism. Also execute the fixture test
+command against a temporary copy of the tree and assert its file inventory and
+package hash are unchanged; this pins the no-bytecode BUILD invocation on the
+host performing the regression.
 
 ## 5. Evidence boundary
 
