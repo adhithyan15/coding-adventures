@@ -82,6 +82,7 @@ EMPTY_WIRE	frame	-	error=input_too_short
 MISSING_TERMINATOR	frame	050101140908040d0c0b0a1bc4	error=missing_terminator
 COBS_ZERO_CODE	frame	0000	error=invalid_cobs
 COBS_TRUNCATED_BLOCK	frame	03aa00	error=invalid_cobs
+COBS_ZERO_IN_DATA	frame	03010002010103807c00	error=invalid_cobs
 COBS_RAW_FRAME_TOO_SHORT	frame	020100	error=input_too_short
 UNSUPPORTED_VERSION_2	frame	020203140108040d0c0b0a5a0d00	error=unsupported_version:2
 RESERVED_FLAGS_08	frame	050108140108040d0c0b0a6a9500	error=reserved_flags:8
