@@ -2,6 +2,9 @@ use crate::callback_state::{
     callback_owner, callback_registration_matches, CallbackRegistration, CallbackState,
 };
 use crate::notification_queue::{NotificationQueue, NotificationQueueLimits};
+use crate::write_flight::{
+    classify_io_wait, IoWaitDecision, WriteFlightId, WriteFlightLedger, WriteOutcome,
+};
 use crate::{
     BleGattIo, BluetoothOpenError, BluetoothTransportError, MacosCoreBluetoothBleConnector,
     MacosCoreBluetoothBleOpenRequest,
@@ -12,6 +15,7 @@ use objc_bridge::{
     CFRelease, CFStringGetCString, ClassPtr, Id, Sel, K_CF_STRING_ENCODING_UTF8, NIL,
 };
 use std::ffi::{c_void, CStr, CString};
+use std::ops::Deref;
 use std::ptr;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -125,7 +129,27 @@ impl MacosCoreBluetoothBleConnector for MacosCoreBluetoothRuntimeBleConnector {
     }
 }
 
-type SharedCoreBluetoothState = CallbackState<CoreBluetoothState>;
+struct SharedCoreBluetoothState {
+    core: CallbackState<CoreBluetoothState>,
+    write_flight: WriteFlightLedger,
+}
+
+impl SharedCoreBluetoothState {
+    fn new(state: CoreBluetoothState) -> Self {
+        Self {
+            core: CallbackState::new(state),
+            write_flight: WriteFlightLedger::new(),
+        }
+    }
+}
+
+impl Deref for SharedCoreBluetoothState {
+    type Target = CallbackState<CoreBluetoothState>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
+}
 
 pub struct MacosCoreBluetoothBleLink {
     delegate: Id,
@@ -144,7 +168,7 @@ impl MacosCoreBluetoothBleLink {
             });
         }
 
-        let state = Rc::new(CallbackState::new(unsafe {
+        let state = Rc::new(SharedCoreBluetoothState::new(unsafe {
             CoreBluetoothState::new(request, timeouts)?
         }));
         let registration = CallbackRegistration::new(&state);
@@ -341,14 +365,20 @@ impl MacosCoreBluetoothBleLink {
                 return Err(BluetoothTransportError::Link);
             }
             let status = self.state.with_mut(|state| {
-                if let Some(error) = state.notifications.terminal_error() {
-                    IoWaitStatus::Terminal(error)
-                } else if ready(state) {
-                    IoWaitStatus::Ready
-                } else if state.error_message.take().is_some() {
-                    IoWaitStatus::Link
-                } else {
-                    IoWaitStatus::Pending
+                match classify_io_wait(
+                    false,
+                    state.notifications.terminal_error(),
+                    state.error_message.take().is_some(),
+                    None,
+                    ready(state),
+                ) {
+                    IoWaitDecision::Terminal(error) => IoWaitStatus::Terminal(error),
+                    IoWaitDecision::CallbackError => IoWaitStatus::Link,
+                    IoWaitDecision::Ready => IoWaitStatus::Ready,
+                    IoWaitDecision::Pending => IoWaitStatus::Pending,
+                    IoWaitDecision::BorrowConflict
+                    | IoWaitDecision::WriteSucceeded
+                    | IoWaitDecision::WriteFailed => unreachable!("read wait classification"),
                 }
             });
             match status {
@@ -363,6 +393,65 @@ impl MacosCoreBluetoothBleLink {
             unsafe {
                 pump_run_loop_once(self.poll_ms())
                     .map_err(|_error| BluetoothTransportError::Link)?;
+            }
+            if !self.current_registration_matches() {
+                return Err(BluetoothTransportError::Link);
+            }
+        }
+    }
+
+    fn wait_until_write(&mut self, flight: WriteFlightId) -> Result<(), BluetoothTransportError> {
+        let Some(timeout_ms) = self.state.with(|state| state.timeouts.io_ms) else {
+            self.state.write_flight.abandon_or_discard(flight);
+            return Err(BluetoothTransportError::Link);
+        };
+        let deadline = Deadline::new(timeout_ms);
+        loop {
+            if self.state.take_borrow_conflict() {
+                self.state.write_flight.abandon_or_discard(flight);
+                return Err(BluetoothTransportError::Link);
+            }
+            let status = self.state.with_mut(|state| {
+                let terminal = state.notifications.terminal_error();
+                let callback_error = state.error_message.take().is_some();
+                let write_result = if terminal.is_none() && !callback_error {
+                    self.state.write_flight.take_completed(flight)
+                } else {
+                    None
+                };
+                classify_io_wait(false, terminal, callback_error, write_result, false)
+            });
+            let status = match status {
+                Some(status) => status,
+                None => {
+                    self.state.write_flight.abandon_or_discard(flight);
+                    return Err(BluetoothTransportError::Link);
+                }
+            };
+            match status {
+                IoWaitDecision::BorrowConflict => {
+                    self.state.write_flight.abandon_or_discard(flight);
+                    return Err(BluetoothTransportError::Link);
+                }
+                IoWaitDecision::Terminal(error) => {
+                    self.state.write_flight.abandon_or_discard(flight);
+                    return Err(error);
+                }
+                IoWaitDecision::CallbackError | IoWaitDecision::WriteFailed => {
+                    self.state.write_flight.abandon_or_discard(flight);
+                    return Err(BluetoothTransportError::Link);
+                }
+                IoWaitDecision::WriteSucceeded => return Ok(()),
+                IoWaitDecision::Ready => unreachable!("write wait is not readiness-based"),
+                IoWaitDecision::Pending => {}
+            }
+            if deadline.expired() {
+                self.state.write_flight.abandon_or_discard(flight);
+                return Err(BluetoothTransportError::Link);
+            }
+            if unsafe { pump_run_loop_once(self.poll_ms()) }.is_err() {
+                self.state.write_flight.abandon_or_discard(flight);
+                return Err(BluetoothTransportError::Link);
             }
             if !self.current_registration_matches() {
                 return Err(BluetoothTransportError::Link);
@@ -399,35 +488,37 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
         characteristic_uuid: &str,
         bytes: &[u8],
     ) -> Result<(), BluetoothTransportError> {
-        let request_and_handles = self
-            .state
-            .with(|state| {
-                (
-                    state.notifications.terminal_error(),
-                    characteristic_uuid
-                        .eq_ignore_ascii_case(&state.request.write_characteristic_uuid),
-                    state.peripheral,
-                    state.write_characteristic,
-                )
-            })
-            .ok_or(BluetoothTransportError::Link)?;
-        if let Some(error) = request_and_handles.0 {
-            return Err(error);
-        }
-        if !request_and_handles.1 || request_and_handles.2 == NIL || request_and_handles.3 == NIL {
+        if self.state.take_borrow_conflict() || !self.current_registration_matches() {
             return Err(BluetoothTransportError::Link);
         }
+        let admission = self
+            .state
+            .with_mut(|state| {
+                if let Some(error) = state.notifications.terminal_error() {
+                    return Err(error);
+                }
+                if state.error_message.take().is_some()
+                    || !characteristic_uuid
+                        .eq_ignore_ascii_case(&state.request.write_characteristic_uuid)
+                    || state.peripheral == NIL
+                    || state.write_characteristic == NIL
+                    || !self.state.write_flight.is_idle()
+                {
+                    return Err(BluetoothTransportError::Link);
+                }
+                Ok((state.peripheral, state.write_characteristic))
+            })
+            .ok_or(BluetoothTransportError::Link)??;
 
-        let peripheral = unsafe { retain(request_and_handles.2) };
-        if !self.current_registration_matches() {
+        let peripheral = unsafe { retain(admission.0) };
+        if peripheral == NIL {
+            return Err(BluetoothTransportError::Link);
+        }
+        let characteristic = unsafe { retain(admission.1) };
+        if characteristic == NIL {
             unsafe { objc_release(peripheral) };
             return Err(BluetoothTransportError::Link);
         }
-        let characteristic_raw = self
-            .state
-            .with(|state| state.write_characteristic)
-            .ok_or(BluetoothTransportError::Link)?;
-        let characteristic = unsafe { retain(characteristic_raw) };
         let data = match unsafe { ns_data_with_bytes(bytes) } {
             Ok(data) => data,
             Err(error) => {
@@ -438,7 +529,8 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
                 return Err(error);
             }
         };
-        if !self.current_registration_matches() {
+
+        if self.state.take_borrow_conflict() {
             unsafe {
                 objc_release(data);
                 objc_release(characteristic);
@@ -446,9 +538,54 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
             }
             return Err(BluetoothTransportError::Link);
         }
-        self.state
-            .with_mut(|state| state.pending_write = true)
-            .ok_or(BluetoothTransportError::Link)?;
+
+        let flight = self.state.with_mut(|state| {
+            if let Some(error) = state.notifications.terminal_error() {
+                return Err(error);
+            }
+            if state.error_message.take().is_some()
+                || state.peripheral != admission.0
+                || state.write_characteristic != admission.1
+                || !characteristic_uuid
+                    .eq_ignore_ascii_case(&state.request.write_characteristic_uuid)
+            {
+                return Err(BluetoothTransportError::Link);
+            }
+            self.state
+                .write_flight
+                .begin()
+                .map_err(|_error| BluetoothTransportError::Link)
+        });
+        let flight = match flight {
+            Some(Ok(flight)) if unsafe { registration_matches(self.delegate, &self.state) } => {
+                flight
+            }
+            Some(Ok(flight)) => {
+                self.state.write_flight.cancel_unsent(flight);
+                unsafe {
+                    objc_release(data);
+                    objc_release(characteristic);
+                    objc_release(peripheral);
+                }
+                return Err(BluetoothTransportError::Link);
+            }
+            Some(Err(error)) => {
+                unsafe {
+                    objc_release(data);
+                    objc_release(characteristic);
+                    objc_release(peripheral);
+                }
+                return Err(error);
+            }
+            None => {
+                unsafe {
+                    objc_release(data);
+                    objc_release(characteristic);
+                    objc_release(peripheral);
+                }
+                return Err(BluetoothTransportError::Link);
+            }
+        };
         unsafe {
             send_void_write_value(peripheral, data, characteristic);
             objc_release(data);
@@ -458,11 +595,7 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
         if !self.current_registration_matches() {
             return Err(BluetoothTransportError::Link);
         }
-
-        self.wait_until_io(
-            "timed out waiting for CoreBluetooth characteristic write",
-            |state| !state.pending_write,
-        )
+        self.wait_until_write(flight)
     }
 
     fn read_notification(
@@ -509,6 +642,7 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
 impl Drop for MacosCoreBluetoothBleLink {
     fn drop(&mut self) {
         unsafe { clear_delegate_state(self.delegate) };
+        self.state.write_flight.invalidate();
         if let Some(objects) = self.state.with_mut(CoreBluetoothState::take_native_objects) {
             unsafe { release_core_bluetooth_objects(objects) };
         }
@@ -536,7 +670,6 @@ struct CoreBluetoothState {
     powered_on: bool,
     scanning: bool,
     ready: bool,
-    pending_write: bool,
     notifications: NotificationQueue,
     error_message: Option<String>,
 }
@@ -613,7 +746,6 @@ impl CoreBluetoothState {
             powered_on: false,
             scanning: false,
             ready: false,
-            pending_write: false,
             notifications: NotificationQueue::new(NotificationQueueLimits::PRODUCTION),
             error_message: None,
         })
@@ -1677,33 +1809,21 @@ extern "C" fn peripheral_did_write_value(
         let Some(lease) = CallbackLease::acquire(this) else {
             return;
         };
-        if !lease
-            .state
-            .with(|state| selected_write_matches(state, peripheral, characteristic))
-            .unwrap_or(false)
-        {
+        if !lease.selected(|state| selected_write_matches(state, peripheral, characteristic)) {
             return;
         }
-        if error != NIL {
-            let device = lease.state.with(|state| state.request.device.clone());
-            let description = error_description(error);
-            if lease.still_registered() {
-                if let Some(device) = device {
-                    let _ = set_callback_error_if(
-                        &lease.state,
-                        |state| selected_write_matches(state, peripheral, characteristic),
-                        format!("CoreBluetooth failed to write BLE characteristic on {device}: {description}"),
-                    );
-                }
-            }
+        let Some(flight) = lease.state.write_flight.callback_id() else {
+            return;
+        };
+        if !lease.selected(|state| selected_write_matches(state, peripheral, characteristic)) {
+            return;
         }
-        if lease.still_registered() {
-            let _ = lease.state.with_mut(|state| {
-                if selected_write_matches(state, peripheral, characteristic) {
-                    state.pending_write = false;
-                }
-            });
-        }
+        let outcome = if error == NIL {
+            WriteOutcome::Succeeded
+        } else {
+            WriteOutcome::Failed
+        };
+        lease.state.write_flight.complete(flight, outcome);
     }
 }
 
@@ -2014,7 +2134,7 @@ pub fn run_no_radio_tests() -> Result<(), String> {
             queued_bytes: 2,
             items: 2,
         });
-        let state = Rc::new(CallbackState::new(state));
+        let state = Rc::new(SharedCoreBluetoothState::new(state));
         let registration = CallbackRegistration::new(&state);
 
         let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
@@ -2184,7 +2304,437 @@ pub fn run_no_radio_tests() -> Result<(), String> {
         run_missing_write_characteristic_test()?;
         run_partial_refusal_ownership_tests()?;
         run_wait_pump_selector_test()?;
-        run_void_dispatch_wrapper_tests()
+        run_void_dispatch_wrapper_tests()?;
+        run_write_completion_tests()
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn synthetic_write_peripheral_class() -> Result<ClassPtr, String> {
+    if let Some(class) = SYNTHETIC_WRITE_PERIPHERAL_CLASS.get() {
+        return Ok(*class as ClassPtr);
+    }
+    let class = objc_allocateClassPair(
+        objc_getClass(c_string("NSObject").as_ptr()),
+        c_string("BoardVmSyntheticWritePeripheral_BVMS58_v1").as_ptr(),
+        0,
+    );
+    if class.is_null() {
+        return Err("could not allocate synthetic writer peripheral".to_string());
+    }
+    if let Err(error) = register_test_method(
+        class,
+        "writeValue:forCharacteristic:type:",
+        synthetic_write_value as *const c_void,
+        "v@:@@q",
+    ) {
+        objc_disposeClassPair(class);
+        return Err(error);
+    }
+    objc_registerClassPair(class);
+    SYNTHETIC_WRITE_PERIPHERAL_CLASS
+        .set(class as usize)
+        .map_err(|_| "synthetic writer peripheral class raced registration".to_string())?;
+    Ok(class)
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+static SYNTHETIC_WRITE_ERROR_CLASS: OnceLock<usize> = OnceLock::new();
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn synthetic_write_error() -> Result<Id, String> {
+    if let Some(class) = SYNTHETIC_WRITE_ERROR_CLASS.get() {
+        let error = msg!(*class as Id, "new");
+        return if error == NIL {
+            Err("could not instantiate hostile write error".to_string())
+        } else {
+            Ok(error)
+        };
+    }
+    let class = objc_allocateClassPair(
+        objc_getClass(c_string("NSObject").as_ptr()),
+        c_string("BoardVmHostileWriteError_BVMS58_v1").as_ptr(),
+        0,
+    );
+    if class.is_null() {
+        return Err("could not allocate hostile write error".to_string());
+    }
+    if let Err(error) = register_test_method(
+        class,
+        "localizedDescription",
+        hostile_write_error_description as *const c_void,
+        "@@:",
+    ) {
+        objc_disposeClassPair(class);
+        return Err(error);
+    }
+    objc_registerClassPair(class);
+    SYNTHETIC_WRITE_ERROR_CLASS
+        .set(class as usize)
+        .map_err(|_| "hostile error class raced registration".to_string())?;
+    let error = msg!(class as Id, "new");
+    if error == NIL {
+        Err("could not instantiate hostile write error".to_string())
+    } else {
+        Ok(error)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn hostile_write_error_description(_this: Id, _cmd: Sel) -> Id {
+    WRITE_TEST_DESCRIPTION_CALLS.with(|calls| calls.set(calls.get().saturating_add(1)));
+    unsafe {
+        let string_class = objc_getClass(c_string("NSString").as_ptr()) as Id;
+        msg!(
+            string_class,
+            "stringWithUTF8String:",
+            c"hostile write detail".as_ptr()
+        )
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn synthetic_write_value(
+    this: Id,
+    _cmd: Sel,
+    _data: Id,
+    characteristic: Id,
+    _write_type: isize,
+) {
+    WRITE_TEST_SENDS.with(|sends| sends.set(sends.get().saturating_add(1)));
+    let mode = WRITE_TEST_MODE.with(std::cell::Cell::get);
+    if mode == 0 {
+        return;
+    }
+    let delegate = WRITE_TEST_DELEGATE.with(std::cell::Cell::get);
+    let error = if mode == 2 {
+        WRITE_TEST_ERROR.with(std::cell::Cell::get)
+    } else {
+        NIL
+    };
+    if delegate != NIL {
+        let dispatch: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+            unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+        unsafe {
+            dispatch(
+                delegate,
+                sel("peripheral:didWriteValueForCharacteristic:error:"),
+                this,
+                characteristic,
+                error,
+            );
+            if mode == 3 {
+                dispatch(
+                    delegate,
+                    sel("peripheral:didWriteValueForCharacteristic:error:"),
+                    this,
+                    characteristic,
+                    WRITE_TEST_ERROR.with(std::cell::Cell::get),
+                );
+            }
+        }
+    }
+    if WRITE_TEST_OVERFLOW_AFTER_CALLBACK.with(std::cell::Cell::get) {
+        WRITE_TEST_STATE.with(|slot| {
+            if let Some(state) = slot.borrow().as_ref().and_then(Weak::upgrade) {
+                let _ = state.with_mut(|value| {
+                    value
+                        .notifications
+                        .reserve(crate::notification_queue::MAX_NOTIFICATION_BYTES + 1)
+                });
+            }
+        });
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn new_write_test_link() -> Result<
+    (
+        MacosCoreBluetoothBleLink,
+        Id,
+        Id,
+        Id,
+        Rc<SharedCoreBluetoothState>,
+    ),
+    String,
+> {
+    let request = MacosCoreBluetoothBleOpenRequest {
+        device: "write-flight-test-device".to_string(),
+        service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+        write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+        notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+    };
+    let timeouts = MacosCoreBluetoothTimeouts {
+        io_ms: 0,
+        ..MacosCoreBluetoothTimeouts::default()
+    };
+    let state = Rc::new(SharedCoreBluetoothState::new(
+        CoreBluetoothState::new(request, timeouts)
+            .map_err(|error| format!("write fixture state failed: {error:?}"))?,
+    ));
+    let registration = CallbackRegistration::new(&state);
+    let peripheral = msg!(synthetic_write_peripheral_class()? as Id, "new");
+    let characteristic = msg!(objc_getClass(c_string("NSObject").as_ptr()) as Id, "new");
+    let manager = msg!(objc_getClass(c_string("NSObject").as_ptr()) as Id, "new");
+    if peripheral == NIL || characteristic == NIL || manager == NIL {
+        return Err("could not allocate synthetic write handles".to_string());
+    }
+    let _ = state.with_mut(|value| {
+        value.manager = retain(manager);
+        value.peripheral = retain(peripheral);
+        value.write_characteristic = retain(characteristic);
+    });
+    let delegate = create_delegate(registration.as_ptr())
+        .map_err(|error| format!("write fixture delegate failed: {error:?}"))?;
+    if delegate == NIL {
+        return Err("write fixture delegate is nil".to_string());
+    }
+    WRITE_TEST_DELEGATE.with(|slot| slot.set(delegate));
+    WRITE_TEST_SENDS.with(|sends| sends.set(0));
+    WRITE_TEST_STATE.with(|slot| *slot.borrow_mut() = Some(Rc::downgrade(&state)));
+    let link = MacosCoreBluetoothBleLink {
+        delegate,
+        state: Rc::clone(&state),
+        registration: Some(registration),
+    };
+    Ok((link, peripheral, characteristic, manager, state))
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn run_write_completion_tests() -> Result<(), String> {
+    unsafe {
+        let _tls_reset = TestTlsReset;
+        let _pool = AutoreleasePool::new()?;
+        let string_class = objc_getClass(c_string("NSString").as_ptr()) as Id;
+        let domain_name = CString::new("BVMS58WriteCompletion").unwrap();
+        let domain = msg!(string_class, "stringWithUTF8String:", domain_name.as_ptr());
+        let foreign_error = msg!(
+            objc_getClass(c_string("NSError").as_ptr()) as Id,
+            "errorWithDomain:code:userInfo:",
+            domain,
+            7isize,
+            NIL
+        );
+        if foreign_error == NIL {
+            return Err("could not create synthetic write NSError".to_string());
+        }
+        WRITE_TEST_ERROR.with(|slot| slot.set(foreign_error));
+
+        // Public A times out after one synthetic send. B cannot overtake it;
+        // a late success drains A, and the next public write completes.
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        WRITE_TEST_MODE.with(|mode| mode.set(0));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[1])
+            != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+        {
+            return Err("public timed-out write A did not send exactly once".to_string());
+        }
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[2])
+            != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+        {
+            return Err("public write B overtook abandoned write A".to_string());
+        }
+        let dispatch: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let disconnect: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let wrong_peripheral = msg!(objc_getClass(c_string("NSObject").as_ptr()) as Id, "new");
+        let wrong_characteristic = msg!(objc_getClass(c_string("NSObject").as_ptr()) as Id, "new");
+        let abandoned_id = state.write_flight.callback_id();
+        dispatch(
+            link.delegate,
+            sel("peripheral:didWriteValueForCharacteristic:error:"),
+            wrong_peripheral,
+            characteristic,
+            foreign_error,
+        );
+        dispatch(
+            link.delegate,
+            sel("peripheral:didWriteValueForCharacteristic:error:"),
+            peripheral,
+            wrong_characteristic,
+            foreign_error,
+        );
+        if state.write_flight.callback_id() != abandoned_id
+            || state
+                .with(|value| value.error_message.is_some())
+                .unwrap_or(true)
+        {
+            return Err("unselected write callback changed link state".to_string());
+        }
+        disconnect(
+            link.delegate,
+            sel("centralManager:didDisconnectPeripheral:error:"),
+            manager,
+            peripheral,
+            NIL,
+        );
+        let waiting = state.write_flight.callback_id();
+        if waiting.is_none() {
+            return Err("nil disconnect was misclassified as a write completion".to_string());
+        }
+        disconnect(
+            link.delegate,
+            sel("centralManager:didDisconnectPeripheral:error:"),
+            manager,
+            peripheral,
+            foreign_error,
+        );
+        if state.write_flight.callback_id() != waiting {
+            return Err("error disconnect was misclassified as a write completion".to_string());
+        }
+        dispatch(
+            link.delegate,
+            sel("peripheral:didWriteValueForCharacteristic:error:"),
+            peripheral,
+            characteristic,
+            NIL,
+        );
+        if !state.write_flight.is_idle() {
+            return Err("late success did not drain the abandoned flight".to_string());
+        }
+        dispatch(
+            link.delegate,
+            sel("peripheral:didWriteValueForCharacteristic:error:"),
+            peripheral,
+            characteristic,
+            foreign_error,
+        );
+        if !state.write_flight.is_idle()
+            || state
+                .with(|value| value.error_message.is_some())
+                .unwrap_or(true)
+        {
+            return Err("duplicate no-flight callback was not ignored".to_string());
+        }
+        WRITE_TEST_MODE.with(|mode| mode.set(1));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[3])
+            != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+        {
+            return Err("disconnect error did not stop the next send".to_string());
+        }
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[4]) != Ok(())
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 2
+        {
+            return Err("fresh write after late success did not complete".to_string());
+        }
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        WRITE_TEST_MODE.with(|mode| mode.set(3));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[10]) != Ok(())
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+            || !state.write_flight.is_idle()
+            || state
+                .with(|value| value.error_message.is_some())
+                .unwrap_or(true)
+        {
+            return Err("duplicate completion replaced the completed write result".to_string());
+        }
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+        objc_release(wrong_peripheral);
+        objc_release(wrong_characteristic);
+
+        // A late failure is also consumed by abandoned A and cannot leak to
+        // the next write. A current failure returns Link before readiness.
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        WRITE_TEST_MODE.with(|mode| mode.set(0));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[4])
+            != Err(BluetoothTransportError::Link)
+        {
+            return Err("late-error fixture write did not time out".to_string());
+        }
+        dispatch(
+            link.delegate,
+            sel("peripheral:didWriteValueForCharacteristic:error:"),
+            peripheral,
+            characteristic,
+            foreign_error,
+        );
+        if !state.write_flight.is_idle()
+            || state
+                .with(|value| value.error_message.is_some())
+                .unwrap_or(true)
+        {
+            return Err("late failure leaked beyond abandoned write A".to_string());
+        }
+        WRITE_TEST_MODE.with(|mode| mode.set(1));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[5]) != Ok(()) {
+            return Err("fresh write after late failure did not complete".to_string());
+        }
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        WRITE_TEST_ERROR.with(|slot| slot.set(foreign_error));
+        WRITE_TEST_MODE.with(|mode| mode.set(2));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[6])
+            != Err(BluetoothTransportError::Link)
+            || state
+                .with(|value| value.error_message.is_some())
+                .unwrap_or(true)
+        {
+            return Err("current NSError write failure was not privately owned".to_string());
+        }
+        let hostile_error = synthetic_write_error()?;
+        WRITE_TEST_ERROR.with(|slot| slot.set(hostile_error));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[7])
+            != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_DESCRIPTION_CALLS.with(std::cell::Cell::get) != 0
+        {
+            return Err("write failure called hostile localizedDescription".to_string());
+        }
+        WRITE_TEST_MODE.with(|mode| mode.set(1));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[8]) != Ok(()) {
+            return Err("current failure leaked into the next operation".to_string());
+        }
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+        objc_release(hostile_error);
+
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        let _ = state.with_mut(|value| value.set_error("pre-existing callback error".to_string()));
+        WRITE_TEST_MODE.with(|mode| mode.set(1));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[8])
+            != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 0
+        {
+            return Err("pre-existing callback error did not stop the native send".to_string());
+        }
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        WRITE_TEST_MODE.with(|mode| mode.set(1));
+        WRITE_TEST_OVERFLOW_AFTER_CALLBACK.with(|overflow| overflow.set(true));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[9])
+            != Err(BluetoothTransportError::FrameTooLarge)
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+            || !state.write_flight.is_idle()
+        {
+            return Err("terminal queue overflow did not outrank ready write success".to_string());
+        }
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+
+        Ok(())
     }
 }
 
@@ -2220,7 +2770,17 @@ thread_local! {
     static REPLACEMENT_CHARACTERISTIC: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
     static DISPATCH_PROBE_CALLS: RefCell<Vec<(usize, usize, [usize; 3])>> = const { RefCell::new(Vec::new()) };
     static SYNTHETIC_CHARACTERISTICS_ARRAY: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
+    static WRITE_TEST_DELEGATE: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
+    static WRITE_TEST_MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static WRITE_TEST_SENDS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static WRITE_TEST_ERROR: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
+    static WRITE_TEST_DESCRIPTION_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static WRITE_TEST_OVERFLOW_AFTER_CALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static WRITE_TEST_STATE: RefCell<Option<Weak<SharedCoreBluetoothState>>> = const { RefCell::new(None) };
 }
+
+#[cfg(feature = "macos-no-radio-tests")]
+static SYNTHETIC_WRITE_PERIPHERAL_CLASS: OnceLock<usize> = OnceLock::new();
 
 #[cfg(feature = "macos-no-radio-tests")]
 struct WeakObserver {
@@ -2288,6 +2848,13 @@ impl Drop for TestTlsReset {
         REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(NIL));
         DISPATCH_PROBE_CALLS.with(|calls| calls.borrow_mut().clear());
         SYNTHETIC_CHARACTERISTICS_ARRAY.with(|slot| slot.set(NIL));
+        WRITE_TEST_DELEGATE.with(|slot| slot.set(NIL));
+        WRITE_TEST_MODE.with(|slot| slot.set(0));
+        WRITE_TEST_SENDS.with(|slot| slot.set(0));
+        WRITE_TEST_ERROR.with(|slot| slot.set(NIL));
+        WRITE_TEST_DESCRIPTION_CALLS.with(|calls| calls.set(0));
+        WRITE_TEST_OVERFLOW_AFTER_CALLBACK.with(|overflow| overflow.set(false));
+        WRITE_TEST_STATE.with(|state| *state.borrow_mut() = None);
     }
 }
 
@@ -2721,7 +3288,7 @@ fn run_wait_pump_selector_test() -> Result<(), String> {
             write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
             notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
         };
-        let state = Rc::new(CallbackState::new(
+        let state = Rc::new(SharedCoreBluetoothState::new(
             CoreBluetoothState::new(request, MacosCoreBluetoothTimeouts::default())
                 .map_err(|error| format!("run-loop test state failed: {error:?}"))?,
         ));
@@ -2826,7 +3393,7 @@ fn run_missing_write_characteristic_test() -> Result<(), String> {
             write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
             notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
         };
-        let state = Rc::new(CallbackState::new(
+        let state = Rc::new(SharedCoreBluetoothState::new(
             CoreBluetoothState::new(request.clone(), MacosCoreBluetoothTimeouts::default())
                 .map_err(|error| format!("missing-write state failed: {error:?}"))?,
         ));
@@ -2909,7 +3476,7 @@ fn run_partial_refusal_ownership_tests() -> Result<(), String> {
             write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
             notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
         };
-        let state = CallbackState::new(
+        let state = SharedCoreBluetoothState::new(
             CoreBluetoothState::new(request, MacosCoreBluetoothTimeouts::default())
                 .map_err(|error| format!("partial-refusal state failed: {error:?}"))?,
         );
@@ -2957,7 +3524,7 @@ fn run_selected_identity_reentry_test() -> Result<(), String> {
             queued_bytes: 2,
             items: 1,
         });
-        let state = Rc::new(CallbackState::new(state_value));
+        let state = Rc::new(SharedCoreBluetoothState::new(state_value));
         let weak_state = Rc::downgrade(&state);
         let registration = CallbackRegistration::new(&state);
         let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
@@ -3074,7 +3641,7 @@ fn run_nested_drop_selector_test() -> Result<(), String> {
             queued_bytes: 2,
             items: 2,
         });
-        let owner = Rc::new(CallbackState::new(value));
+        let owner = Rc::new(SharedCoreBluetoothState::new(value));
         let weak = Rc::downgrade(&owner);
         let registration = CallbackRegistration::new(&owner);
 

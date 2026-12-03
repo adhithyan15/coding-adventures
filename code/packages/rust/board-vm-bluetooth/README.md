@@ -31,6 +31,12 @@ and 4096 queue items. Exceeding a bound clears queued values and makes the link
 report `ResponseTooLarge`. These limits apply after callback delivery; they do
 not specify ATT packet size or bound CoreBluetooth's internal buffering.
 
+CoreBluetooth writes are serialized until their with-response completion
+arrives. A failed completion returns a link error to the write that sent it. If
+that write times out before completion, another write is refused until the
+late completion drains the outstanding write; dropping and reopening the link
+starts a fresh registration.
+
 `MacosCoreBluetoothRuntimeBleConnector` must be opened, used, and dropped on
 the process main thread. Opening it on a background thread returns a backend
 error because the adapter pumps the main run loop for CoreBluetooth callbacks.
