@@ -43,16 +43,23 @@ def run_mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
 
 
 run_mutation(
-    "skip-checks-after-candidate",
-    "found = true\n\t\t\t}",
-    "found = true\n\t\t\t\tbreak\n\t\t\t}",
+    "skip-adjacent-validation-after-candidate",
+    "if order >= 0 {\n\t\t\t\treturn ErrKeyOrder",
+    "if false && order >= 0 {\n\t\t\t\treturn ErrKeyOrder",
     "TestFindChecksEntriesAfterCandidate",
-    "latent later error",
+    "late key-order error",
 )
 run_mutation(
     "miss-a-lower-bound-candidate",
-    "if order >= 0 {\n\t\t\t\tcandidate = entry",
-    "if false && order >= 0 {\n\t\t\t\tcandidate = entry",
+    "if order >= 0 {\n\t\t\tcandidate = entry",
+    "if false && order >= 0 {\n\t\t\tcandidate = entry",
     "TestFindLowerBoundCandidatesAndEmpty",
     "LowerBound(\"0\")",
+)
+run_mutation(
+    "share-singleton-bound-storage",
+    "first = bytes.Clone(first)",
+    "first = bytes.Clone(first)\n\t\tlast = first",
+    "TestKeyBoundsAscendingDescendingSingletonAndEmpty",
+    "singleton outputs share storage",
 )

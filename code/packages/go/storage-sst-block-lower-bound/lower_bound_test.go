@@ -2,6 +2,7 @@ package storagesstblocklowerbound
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"sort"
 	"testing"
@@ -124,6 +125,13 @@ func TestFindChecksEntriesAfterCandidate(t *testing.T) {
 	if err != errLaterKey || found || !isZeroEntry(entry) {
 		t.Fatalf("latent later error = (%+v,%v,%v)", entry, found, err)
 	}
+	duplicateAfterCandidate := checkedBlock(t, []storagesstrestartblock.Entry{
+		{Key: []byte("a")}, {Key: []byte("c")}, {Key: []byte("c")},
+	}, 1)
+	entry, found, err = LowerBound(duplicateAfterCandidate, []byte("a"), lexical)
+	if err != ErrKeyOrder || found || !isZeroEntry(entry) {
+		t.Fatalf("late key-order error = (%+v,%v,%v)", entry, found, err)
+	}
 }
 
 func TestFindPropagatesComparatorErrorsAndDetachesResults(t *testing.T) {
@@ -161,6 +169,115 @@ func TestFindBoundedAdmittedBlock(t *testing.T) {
 	}
 }
 
+func TestKeyBoundsAscendingDescendingSingletonAndEmpty(t *testing.T) {
+	ascending := checkedBlock(t, []storagesstrestartblock.Entry{
+		{Key: []byte("a")}, {Key: []byte("c")}, {Key: []byte("z")},
+	}, 2)
+	bounds, found, err := KeyBounds(ascending, lexical)
+	if err != nil || !found || !bytes.Equal(bounds.First, []byte("a")) || !bytes.Equal(bounds.Last, []byte("z")) {
+		t.Fatalf("ascending bounds = (%q,%q,%v,%v)", bounds.First, bounds.Last, found, err)
+	}
+
+	descending := checkedBlock(t, []storagesstrestartblock.Entry{
+		{Key: []byte("z")}, {Key: []byte("m")}, {Key: []byte("a")},
+	}, 2)
+	bounds, found, err = KeyBounds(descending, func(left, right []byte) (int, error) {
+		return bytes.Compare(right, left), nil
+	})
+	if err != nil || !found || !bytes.Equal(bounds.First, []byte("z")) || !bytes.Equal(bounds.Last, []byte("a")) {
+		t.Fatalf("descending bounds = (%q,%q,%v,%v)", bounds.First, bounds.Last, found, err)
+	}
+
+	emptyKey := checkedBlock(t, []storagesstrestartblock.Entry{{Key: []byte{}}}, 1)
+	bounds, found, err = KeyBounds(emptyKey, lexical)
+	if err != nil || !found || len(bounds.First) != 0 || len(bounds.Last) != 0 {
+		t.Fatalf("empty-key bounds = (%q,%q,%v,%v)", bounds.First, bounds.Last, found, err)
+	}
+
+	singleton := checkedBlock(t, []storagesstrestartblock.Entry{{Key: []byte("only")}}, 1)
+	bounds, found, err = KeyBounds(singleton, lexical)
+	if err != nil || !found || !bytes.Equal(bounds.First, []byte("only")) || !bytes.Equal(bounds.Last, []byte("only")) {
+		t.Fatalf("singleton bounds = (%q,%q,%v,%v)", bounds.First, bounds.Last, found, err)
+	}
+	bounds.First[0] = 'x'
+	if !bytes.Equal(bounds.Last, []byte("only")) {
+		t.Fatalf("singleton outputs share storage: first=%q last=%q", bounds.First, bounds.Last)
+	}
+	again, found, err := KeyBounds(singleton, lexical)
+	if err != nil || !found || !bytes.Equal(again.First, []byte("only")) || !bytes.Equal(again.Last, []byte("only")) {
+		t.Fatalf("caller mutation escaped: (%q,%q,%v,%v)", again.First, again.Last, found, err)
+	}
+
+	empty := checkedBlock(t, nil, 1)
+	if bounds, found, err := KeyBounds(empty, lexical); err != nil || found || bounds.First != nil || bounds.Last != nil {
+		t.Fatalf("empty block bounds = (%q,%q,%v,%v)", bounds.First, bounds.Last, found, err)
+	}
+}
+
+func TestKeyBoundsRefusalOrderAndFullValidation(t *testing.T) {
+	zero := storagesstrestartblock.Block{}
+	if bounds, found, err := KeyBounds(zero, nil); err != ErrMissingComparator || found || !isZeroBounds(bounds) {
+		t.Fatalf("nil comparator = (%+v,%v,%v)", bounds, found, err)
+	}
+	if bounds, found, err := KeyBounds(zero, lexical); err != ErrUnopenedBlock || found || !isZeroBounds(bounds) {
+		t.Fatalf("zero block = (%+v,%v,%v)", bounds, found, err)
+	}
+
+	badKey := checkedBlock(t, []storagesstrestartblock.Entry{{Key: []byte("a")}, {Key: []byte("bad")}}, 1)
+	badCompare := Comparator(func(left, right []byte) (int, error) {
+		if bytes.Equal(left, []byte("bad")) {
+			return 0, errKeyDecode
+		}
+		return bytes.Compare(left, right), nil
+	})
+	if bounds, found, err := KeyBounds(badKey, badCompare); err != errKeyDecode || found || !isZeroBounds(bounds) {
+		t.Fatalf("late bad key = (%+v,%v,%v)", bounds, found, err)
+	}
+
+	duplicate := checkedBlock(t, []storagesstrestartblock.Entry{{Key: []byte("a")}, {Key: []byte("a")}}, 1)
+	if bounds, found, err := KeyBounds(duplicate, lexical); err != ErrKeyOrder || found || !isZeroBounds(bounds) {
+		t.Fatalf("duplicate key = (%+v,%v,%v)", bounds, found, err)
+	}
+}
+
+func TestKeyBoundsUsesTypedInternalKeyOrder(t *testing.T) {
+	internal := func(user string, sequence uint64) []byte {
+		key := append([]byte(user), make([]byte, 8)...)
+		binary.LittleEndian.PutUint64(key[len(user):], sequence)
+		return key
+	}
+	compare := Comparator(func(left, right []byte) (int, error) {
+		if len(left) < 8 || len(right) < 8 {
+			return 0, errKeyDecode
+		}
+		leftUser, rightUser := left[:len(left)-8], right[:len(right)-8]
+		if order := bytes.Compare(leftUser, rightUser); order != 0 {
+			return order, nil
+		}
+		leftTag := binary.LittleEndian.Uint64(left[len(left)-8:])
+		rightTag := binary.LittleEndian.Uint64(right[len(right)-8:])
+		if leftTag > rightTag {
+			return -1, nil
+		}
+		if leftTag < rightTag {
+			return 1, nil
+		}
+		return 0, nil
+	})
+	first, last := internal("a", 9), internal("z", 1)
+	block := checkedBlock(t, []storagesstrestartblock.Entry{
+		{Key: first}, {Key: internal("a", 2)}, {Key: last},
+	}, 1)
+	bounds, found, err := KeyBounds(block, compare)
+	if err != nil || !found || !bytes.Equal(bounds.First, first) || !bytes.Equal(bounds.Last, last) {
+		t.Fatalf("typed internal bounds = (%x,%x,%v,%v)", bounds.First, bounds.Last, found, err)
+	}
+	malformed := checkedBlock(t, []storagesstrestartblock.Entry{{Key: first}, {Key: []byte("bad")}}, 1)
+	if bounds, found, err := KeyBounds(malformed, compare); err != errKeyDecode || found || !isZeroBounds(bounds) {
+		t.Fatalf("late malformed internal key = (%+v,%v,%v)", bounds, found, err)
+	}
+}
+
 func FuzzLowerBound(F *testing.F) {
 	F.Add([]byte{1, 4, 8}, byte(5))
 	F.Add([]byte{}, byte(0))
@@ -192,6 +309,39 @@ func FuzzLowerBound(F *testing.F) {
 	})
 }
 
+func FuzzKeyBounds(F *testing.F) {
+	F.Add([]byte{1, 4, 8})
+	F.Add([]byte{})
+	F.Fuzz(func(t *testing.T, raw []byte) {
+		if len(raw) > 96 {
+			t.Skip()
+		}
+		keys := make([][]byte, len(raw))
+		for i, value := range raw {
+			keys[i] = []byte{value}
+		}
+		sort.Slice(keys, func(i, j int) bool { return keys[i][0] < keys[j][0] })
+		unique := keys[:0]
+		for _, key := range keys {
+			if len(unique) == 0 || unique[len(unique)-1][0] != key[0] {
+				unique = append(unique, key)
+			}
+		}
+		entries := make([]storagesstrestartblock.Entry, len(unique))
+		for i, key := range unique {
+			entries[i] = storagesstrestartblock.Entry{Key: key}
+		}
+		block := checkedBlock(t, entries, 4)
+		bounds, found, err := KeyBounds(block, lexical)
+		if err != nil || found != (len(unique) != 0) {
+			t.Fatalf("KeyBounds found=%v err=%v for %x", found, err, raw)
+		}
+		if found && (!bytes.Equal(bounds.First, unique[0]) || !bytes.Equal(bounds.Last, unique[len(unique)-1])) {
+			t.Fatalf("KeyBounds=(%x,%x), want (%x,%x)", bounds.First, bounds.Last, unique[0], unique[len(unique)-1])
+		}
+	})
+}
+
 func linear(keys [][]byte, target []byte) ([]byte, bool) {
 	for _, key := range keys {
 		if bytes.Compare(key, target) >= 0 {
@@ -199,6 +349,10 @@ func linear(keys [][]byte, target []byte) ([]byte, bool) {
 		}
 	}
 	return nil, false
+}
+
+func isZeroBounds(bounds Bounds) bool {
+	return bounds.First == nil && bounds.Last == nil
 }
 
 func isZeroEntry(entry storagesstrestartblock.Entry) bool {
