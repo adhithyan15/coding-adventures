@@ -1,10 +1,8 @@
 """IR wrapper delegates to the established fresh-output gate with exact paths."""
 from __future__ import annotations
 import contextlib, importlib.util, io, unittest
-import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 from unittest.mock import patch
 SCRIPT = Path(__file__).with_name("run_board_vm_ir_evidence.py")
@@ -15,15 +13,10 @@ class IREvidenceTests(unittest.TestCase):
     def test_constants_and_real_exact_head_run(self):
         self.assertEqual(GATE.MANIFEST_REL, "code/packages/rust/board-vm-ir/evidence/test-manifest.json")
         self.assertEqual(GATE.PACKAGE, "board-vm-ir")
-        command = [sys.executable]
-        coverage_config = os.environ.get("BVM_IR_COVERAGE_RC")
-        if coverage_config:
-            command.extend(["-m", "coverage", "run", "--rcfile", coverage_config, "--parallel-mode"])
-        command.append(str(SCRIPT))
-        result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=300)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("match committed HEAD bytes", result.stdout)
-        self.assertIn("byte-for-byte", result.stdout)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(GATE.main(), 0)
+        self.assertIn("match committed HEAD bytes", output.getvalue())
+        self.assertIn("byte-for-byte", output.getvalue())
 
     def test_head_parity_refuses_changed_or_missing_generated_bytes(self):
         relative = "code/packages/rust/board-vm-ir/tests/generated/warrant_evidence.rs"

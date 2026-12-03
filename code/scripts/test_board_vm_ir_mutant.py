@@ -1,10 +1,10 @@
 """Bounded regression tests for the real IR mutation controls."""
 from __future__ import annotations
+import contextlib
 import hashlib
+import io
 import importlib.util
 import json
-import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -72,15 +72,11 @@ class IRMutantTests(unittest.TestCase):
                 mutated = dict(receipt, **{field: value})
                 self.assertTrue(GATE.call_u16_table_problems(mutated))
     def test_both_real_mutants_are_detected(self):
-        command = [sys.executable]
-        coverage_config = os.environ.get("BVM_IR_COVERAGE_RC")
-        if coverage_config:
-            command.extend(["-m", "coverage", "run", "--rcfile", coverage_config, "--parallel-mode"])
-        command.extend([str(SCRIPT), "--check"])
-        result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=900)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("call_u16", result.stdout)
-        self.assertIn("none_halt", result.stdout)
+        with patch.object(sys, "argv", [str(SCRIPT), "--check"]):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(GATE.main(), 0)
+        self.assertIn("call_u16", output.getvalue())
+        self.assertIn("none_halt", output.getvalue())
     def test_cli_requires_the_bounded_check_flag(self):
         with patch.object(sys, "argv", [str(SCRIPT)]):
             with self.assertRaises(SystemExit) as error:
