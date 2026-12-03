@@ -91,7 +91,7 @@ module CodingAdventures
         ], uno_r4_wifi["network_interfaces"]
         assert_equal ["serial", "wifi", "bluetooth_le"], uno_r4_wifi["connection_options"].map { |item| item["transport"] }
         assert_equal ["wifi"], uno_r4_wifi["connection_options"].select { |item| item["ota_update"] }.map { |item| item["transport"] }
-        assert_equal({ "rows" => 8, "columns" => 12 }, uno_r4_wifi["led_matrix"])
+        assert_equal({"rows" => 8, "columns" => 12}, uno_r4_wifi["led_matrix"])
         assert_equal [
           {"bus" => 0, "name" => "Wire", "sda_pin" => 18, "scl_pin" => 19, "qwiic" => false, "notes" => "Header I2C bus on A4/SDA and A5/SCL"},
           {"bus" => 1, "name" => "Wire1", "sda_pin" => 27, "scl_pin" => 26, "qwiic" => true, "notes" => "UNO R4 WiFi Qwiic I2C bus"}
@@ -121,7 +121,7 @@ module CodingAdventures
         refute a0["supports_pwm"]
         assert_equal "esp32", esp32["family"]
         assert_equal "board-vm-esp32", esp32["runtime_id"]
-        assert_equal({ "kind" => "gpio", "pin" => 2 }, esp32["onboard_led"])
+        assert_equal({"kind" => "gpio", "pin" => 2}, esp32["onboard_led"])
         assert_nil esp32["led_matrix"]
         assert_includes esp32["capabilities"], "gpio.open"
         assert_includes esp32["capabilities"], "transport.bluetooth_classic"
@@ -131,7 +131,7 @@ module CodingAdventures
         assert_equal [], pico["network_interfaces"]
         assert_equal ["serial"], pico["connection_options"].map { |item| item["transport"] }
         refute_includes pico["capabilities"], "transport.wifi"
-        assert_equal({ "kind" => "wireless_chip_gpio", "pin" => 0 }, pico_w["onboard_led"])
+        assert_equal({"kind" => "wireless_chip_gpio", "pin" => 0}, pico_w["onboard_led"])
         assert_includes pico_w["capabilities"], "transport.wifi"
         assert_includes pico_w["capabilities"], "ota.wifi"
       end
