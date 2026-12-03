@@ -146,6 +146,18 @@ class MonkeyPatch:
         self._attr_undo.append((target, name, original))
         setattr(target, name, value)
 
+    def delattr(
+        self, target: object, name: str, raising: bool = True
+    ) -> None:
+        """Temporarily delete ``target.name``."""
+        original = getattr(target, name, _MISSING)
+        if original is _MISSING:
+            if raising:
+                raise AttributeError(f"{target!r} has no attribute {name!r}")
+            return
+        delattr(target, name)
+        self._attr_undo.append((target, name, original))
+
     def setitem(self, mapping: MutableMapping[Any, Any], key: Any, value: Any) -> None:
         """Temporarily set ``mapping[key] = value``."""
         original = mapping.get(key, _MISSING)
@@ -237,7 +249,7 @@ def _wrap(
                         stack.enter_context(
                             TemporaryDirectory(ignore_cleanup_errors=True)
                         )
-                    )
+                    ).resolve()
                 if "capsys" in needed_fixtures:
                     call_kwargs["capsys"] = stack.enter_context(CaptureFixture())
                 if "monkeypatch" in needed_fixtures:
