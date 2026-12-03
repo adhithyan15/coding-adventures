@@ -20,8 +20,13 @@ The public Rust `decode_raw_response` and `decode_wire_response` paths reach
 this code. The Python native extension's `py_decode_response` calls
 `decode_wire_response`, exposed as `board_vm_native.decode_response` and used
 by `Session.decode_response` / `Session._dispatch`. Other wrappers that invoke
-these semantic Rust decoders inherit the same issue; this proposal does not
-claim that every SDK lane has been inventoried. The C ABI
+these semantic Rust decoders inherit the same issue. A source audit also
+confirmed the Ruby native extension's `session_decode_response` calls
+`decode_wire_response` and maps failures through its existing Ruby error
+surface. This proposal does not claim that every SDK lane has been inventoried;
+the implementation qualification adds a direct Python public-path regression,
+while a Ruby public-path regression remains out of scope unless separately
+approved. The C ABI
 `board_vm_language_decode_wire_frame` currently decodes only the frame
 envelope and returns a view into the raw payload; it does not decode
 `RUN_REPORT` values. Preserve that structural API's behavior and ABI.
