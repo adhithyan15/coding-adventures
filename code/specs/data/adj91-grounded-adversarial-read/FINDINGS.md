@@ -9,7 +9,7 @@ unknowns"). Fix = the same invariant applied to the critic: **every objection mu
 `grounding_quote` from the PROBLEM or the FACTS, and a deterministic provenance filter discards any
 objection whose quote isn't actually present in the bytes.** Same standard for the critic as for
 the solver. Two arms (convergence-gated, ungrounded auditor = ADJ90 baseline, vs grounded auditor),
-Al(OH)₃, N=3 each, on **both** Opus and Haiku. All-model; no hints; answer never shown to solver.
+item E, N=3 each, on **both** Opus and Haiku. All-model; no hints; answer never shown to solver.
 
 ## Result
 | model | ungrounded auditor | grounded auditor | objections filtered as ungrounded |
@@ -21,9 +21,9 @@ Al(OH)₃, N=3 each, on **both** Opus and Haiku. All-model; no hints; answer nev
 model did the grounded auditor emit an ungrounded objection to catch. Two readings, both supported:
 
 - **Opus — no-op (2/3 = 2/3).** The disease wasn't present to begin with: Opus's auditor already
-  cites real quotes, and ADJ90's convergence control had already neutralized the destabilizer (K_w
+  cites real quotes, and ADJ90's convergence control had already neutralized the destabilizer (a standard constant
   as an explicit assumption). Grounding is correct but redundant here. The residual 1/3 failure
-  (sample 3) is a **recall miss** — the auditor never *raised* the `[OH⁻]=10⁻⁷` objection — which
+  (sample 3) is a **recall miss** — the auditor never *raised* the key objection — which
   grounding does not address (grounding governs the *quality* of raised objections, not whether
   they're raised).
 
@@ -52,7 +52,7 @@ objections were the failure mode, and is a no-op on the stronger one (Opus), whe
   need a setup that *produces* ungrounded objections (a weak auditor with no grounding requirement,
   or a problem where the critic is more tempted to over-reach).
 - **The dominant residual failure is now a recall MISS (false negative)** — the auditor failing to
-  raise a real objection (`[OH⁻]=10⁻⁷` on the sample-3 regressions). Grounding addresses false
+  raise a real objection (on the sample-3 regressions). Grounding addresses false
   *positives* (ungrounded objections), not false *negatives*. That's the next, orthogonal lever.
 
 ## Next

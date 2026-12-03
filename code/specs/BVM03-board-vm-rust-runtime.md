@@ -93,6 +93,16 @@ stack: [Value; max_stack_values]
 handles: [HandleSlot; max_handles]
 ```
 
+`run_module` and `run_module_slice` validate the complete instruction stream,
+including branch targets landing on instruction boundaries, before execution.
+`run_code` and `run_code_slice` accept raw byte slices and do not perform that
+full validation scan. When an executed branch computes a target beyond the
+slice, or its arithmetic underflows or overflows, raw-slice execution must
+return `RuntimeErrorKind::InvalidBytecode`. A target equal to the slice length
+remains valid and ends execution. Raw-slice execution does not prevalidate
+untaken branch targets and does not promise to reject a target inside an
+operand; callers that need those checks use the module APIs.
+
 Boards with a heap may opt into dynamic buffers later, but tests must cover the
 fixed-buffer path.
 
@@ -469,7 +479,45 @@ The package-level validation record includes these concrete domains:
   every strict truncated prefix and the complete encoding; exercise signed
   jump offsets at the accepted edges and targets before, within, and beyond the
   code slice. Rejections must return a runtime error without executing a
-  partial instruction.
+  partial instruction. For branch target arithmetic, use public
+  `board_vm_ir::validate` and `Runtime::run_module_slice` regressions over
+  modules with code longer than 32 KiB: accept a backward self-branch whose
+  `next_ip` is 40,000 and offset is -2, and reject a forward branch with
+  `next_ip` 65,520 and offset +127 as out of bounds. The valid module must
+  execute one instruction from that branch and return `BudgetExceeded` with
+  its cursor at 39,998; the invalid module must be rejected by module-slice
+  execution as `ValidationFailed` before execution. Use `NOP` bytes for filler
+  so each specified branch location is an instruction boundary. Keep the
+  encoded instruction offsets and expected targets as literal fixture values.
+- **Finite branch-arithmetic oracle:** independently enumerate every unsigned
+  16-bit `next_ip` value and every `i8` offset. Use an independent `i32`
+  mathematical sum as the expected arithmetic result, converting to `Some(usize)`
+  only when nonnegative and representable on the host; compare the production
+  helper's `Option<usize>` result before separately checking the module bound.
+  Include a test-only model of 16-bit signed narrowing as a negative control
+  for the wide fixtures. The 40,000- and 65,520-byte code slices are wide-host
+  source regressions, not valid safe slices on a 16-bit target, whose slice
+  length is bounded by `isize::MAX`; they do not demonstrate acceptance of an
+  invalid branch on a 16-bit target. Add a literal 32,755-byte code-section
+  model ending with `[0x30, 0x7f]`: its next ip is 32,755, mathematical target
+  is 32,882, and serialized module size is 32,767 bytes (8-byte fixed header,
+  three-byte code-length ULEB, code, one-byte empty constant-length ULEB). The
+  old signed intermediate overflows with 16-bit overflow checks; wrapping
+  arithmetic rejects after producing a negative target that is clamped to 0.
+  Also verify raw `run_code_slice` rejects the executed target of `[0x30, 0x7f]`
+  in a two-byte slice and the `next_ip = 32,755`, `+127` legal-size model as
+  `InvalidBytecode`. A raw conditional branch with a false condition and
+  out-of-slice target is rejected when taken; the same branch with a true
+  condition is not evaluated and may continue. These raw-slice cases check
+  arithmetic and slice bounds only, not instruction-boundary validation.
+  The expected behavior is rejection as out of bounds, not a wrong branch
+  acceptance. State explicitly that these tests are a finite arithmetic model
+  and source-level regression, not execution on native 16-bit hardware, an
+  exhaustive proof for arbitrary `usize` widths, or a claim about a deployed
+  board profile. Module APIs and the IR validator must agree on valid,
+  end-of-code, and out-of-bounds branch targets; the raw runtime must reject
+  executed underflow and out-of-slice targets while leaving full boundary
+  validation to the module APIs.
 - **Stack values and operands:** check empty-stack underflow, stack-capacity
   overflow, and wrong-type operands for each public value kind consumed by an
   instruction. Check byte-buffer offsets and lengths at empty, one-byte,
@@ -486,10 +534,13 @@ The package-level validation record includes these concrete domains:
   generation reuse, default optional-HAL refusal mappings, and a literal
   expected DNS A-query byte sequence plus malformed hostname boundaries.
 - **Measured result:** with repository-pinned Rust and `cargo-tarpaulin`
-  0.37.2 using the LLVM engine, the scoped package run reports 835/989 lines
-  (84.43%) in `board-vm-runtime/src/lib.rs`. The command selects only
-  `board-vm-runtime`, includes that crate's `src/*`, and runs its library and
-  tests; it is not a workspace aggregate.
+  0.37.2 using the LLVM engine, the scoped run reports 263/280 lines in
+  `board-vm-ir/src/lib.rs` and 839/993 lines in
+  `board-vm-runtime/src/lib.rs` (1102/1273 combined, 86.57%). It selects only
+  `board-vm-ir` and `board-vm-runtime`, filters coverage to their `src/*` files,
+  and runs the library and runtime validation tests. Inline test functions and
+  other workspace packages are excluded from this production-source measure.
+  This is a scoped package result, not a workspace aggregate.
 
 Finite subdomains are named with their exact values and expected outcomes in
 the tests. A bounded set of cases is never called “exhaustive” for the full

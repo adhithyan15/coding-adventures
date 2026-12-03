@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 
 from build_tool.cache import BuildCache
 from build_tool.discovery import Package, discover_packages

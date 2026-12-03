@@ -26,6 +26,13 @@
    then fill in the file it prints. Don't wait until later. One lesson per
    file: that is what keeps concurrent PRs from conflicting, so never
    reintroduce a shared aggregate.
+9. **Track backlogs in GitHub Issues** — Do not create new `*-BACKLOG.md` files
+   or track mutable task status in shared markdown tables (concurrent PRs
+   collide on them just like old `lessons.md`). Look at and update **GitHub
+   Issues** (`gh issue list` / `gh issue create` / `Closes #<n>`) for backlog
+   items and task tracking. When migrating an existing `*-BACKLOG.md` file to
+   GitHub Issues (after in-flight PRs touching it merge), replace the file with
+   a short pointer stub linking to its GitHub Issue or label.
 
 ## Repo Standards
 

@@ -23,7 +23,7 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 SPEC_FILE = str(Path(__file__).parent.parent / "tar.json")
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -118,7 +118,7 @@ class TestCreateArchive:
             assert any("mydir" in n for n in names)
 
     def test_create_verbose(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Verbose mode prints filenames."""
         f = tmp_path / "hello.txt"
@@ -151,7 +151,7 @@ class TestCreateArchive:
             assert "skip.bak" not in names
 
     def test_create_nonexistent_file(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Nonexistent files are reported but don't fail the archive."""
         (tmp_path / "exists.txt").write_text("here\n")
@@ -268,7 +268,7 @@ class TestExtractArchive:
         assert not (extract_dir / "sub").exists()
 
     def test_extract_verbose(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Verbose extraction prints filenames."""
         archive = self._make_archive(tmp_path)
