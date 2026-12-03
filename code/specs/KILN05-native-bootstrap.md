@@ -121,9 +121,11 @@ identifier matching `[A-Za-z_][A-Za-z0-9_-]*`; N1 `//...` names are refused
 for execution. Pins form a bijection with declared tools: missing, duplicate,
 extra, or malformed pins fail before execution. The hash is lowercase
 64-digit SHA-256. Open the absolute pin path from a held filesystem-root
-handle, walking components without following links and using nonblocking open
-at the leaf before any file-type check; then `fstat` the handle and require a
-regular file. Copy through that verified handle into private staging and hash
+handle, walking components without following links. Pin the leaf with
+`O_PATH|O_NOFOLLOW|O_CLOEXEC`, then `fstat` that held inode and require a regular
+file before any readable open. Acquire a readable handle only to that exact
+held regular inode as specified below. Copy through that verified handle into
+private staging and hash
 the staged bytes. The staged filename is the logical tool name.
 The action's only `PATH` directory contains these immutable staged files, so
 the sandbox's `PathLookup` resolves the logical `argv[0]` while preserving the
@@ -142,7 +144,11 @@ bytes. Tool and runner staging is private and uncached.
 
 The initial execution profile is Linux/amd64 only. Planning remains available
 on other hosts, but `kiln build --check` must explicitly refuse there before
-resolving or running tools. Caller-pinned tools and the Kiln executable used
+argument parsing, input admission, or resolving/running tools, using the existing
+`SANDBOX` diagnostic and exit status 1 with no stdout. The guard uses the actual
+runtime GOOS/GOARCH and admits only the exact `linux`/`amd64` pair. Android is
+not admitted merely because Go's Android target satisfies a `linux` build tag.
+Planning remains platform-independent. Caller-pinned tools and the Kiln executable used
 by the native supervisor are single-file static Linux/amd64 executables with
 no dynamic interpreter or shared-library dependency. Before sandbox execution,
 Kiln obtains a trusted handle to the executable image that is actually
@@ -174,12 +180,40 @@ malformed load ranges. The entry address must fall within the file-backed bytes
 of an executable `PT_LOAD`. Static PIE (`ET_DYN`) is outside this fixture
 profile. Optional section headers are irrelevant to admission.
 
+### Device-safe parent admission
+
+For checkout/control reads and mutable caller-tool paths, O_NONBLOCK on a
+readable open is insufficient type admission: opening a device can invoke its
+driver before fstat. First pin the leaf with O_PATH/no-follow/atomic CLOEXEC,
+check regular type, existing expected identity/snapshot and byte limits, then
+keep that pin live while obtaining the exact readable inode. The parent may use
+the decimal owned pin descriptor beneath a held trusted kernel current-process
+`/proc/self/fd` directory. Verify procfs filesystem type; host control of current-
+process procfs is a separate explicit platform prerequisite, not implied solely
+by that type check. Follow only this internally constructed descriptor magic
+link, never a caller-provided procfs/link path. Open the readable handle with
+O_RDONLY/nonblocking/atomic CLOEXEC and revalidate against the FIRST pin snapshot.
+No path-based fallback or new sandbox-visible host root is allowed. Close every
+owned partial handle on error. The verified readable handle retains the inode
+once acquisition completes; preserve the existing bounded-read and after-read
+snapshot checks. The trusted `/proc/self/exe` runner-handle exception is unchanged.
+
+Apply this to `.kilnignore` as well as BUILD and selected inputs. Only ENOENT
+from the initial control-file leaf lookup means `.kilnignore` is absent. After
+that leaf is pinned, stat/procfs/readable-reopen failures refuse admission; they
+must not become default-ignore fallback. Control-file revalidation needs only
+an O_PATH pin and metadata comparison, not a readable open. Retain all existing
+N1 ignore, regular-file listing, nested-boundary and selector semantics. These
+changes do not alter private phase workspaces, native lifecycle or legacy traced
+execution. An accessible special inode in the supplied filesystem is required
+for the device-open hazard; a Git commit alone cannot supply such an inode.
+
 ### Frozen inputs and phase workspaces
 
 Kiln takes one consistent package inventory and reads the package `BUILD`
-once beneath a held package-root handle. Open it with no-follow and
-nonblocking flags before any file-type check, then `fstat` the opened handle,
-require a regular file, and compare its identity with the `BUILD` entry in
+once beneath a held package-root handle. Pin it with O_PATH/no-follow/atomic
+CLOEXEC, `fstat` the pin and require a regular file before a readable open.
+Compare that first snapshot with the `BUILD` entry in
 that same inventory, whether or not `BUILD` is selected as an input. Freeze
 those exact bytes and use that byte slice for the N1 parser/planner. Resolve
 all N1 input patterns from that same inventory; do not plan from one BUILD or
@@ -194,9 +228,10 @@ FIFO at a nested `BUILD` path must not hide regular files or change the N1
 nested-package boundary result. `Source.Folder.Files` currently omits special
 files, and the ordinary source opener checks a leaf with `Lstat` before
 opening it, leaving a type-change race. Open each resolved input beneath the
-held package root by walking components without following links, and use a
-nonblocking leaf open before `fstat`; require a regular file and compare its
-identity/type with the matching N1 inventory entry before reading. A regular
+held package root by walking components without following links. Pin the leaf
+with O_PATH/no-follow/atomic CLOEXEC, require a regular file and compare its first
+identity/type/metadata with the matching N1 inventory entry before acquiring a
+readable handle to that exact held inode. A regular
 file replaced by a FIFO or link between inventory and open is refused without
 blocking. If `BUILD` is a declared input, reuse its frozen copy; never reopen
 it for execution. A resolved file that disappears or changes identity while
