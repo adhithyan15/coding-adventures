@@ -562,6 +562,58 @@ An OS-labelled green job whose compiler test step was skipped is insufficient
 native acceptance evidence. Linux/macOS ordinary package tests already execute
 on their selected matrix legs.
 
+### VOS core Rust packages get native Windows runtime coverage on incremental PRs
+
+The ordinary Windows package-test step is intentionally skipped for a Rust-only
+change: its condition is limited to other Windows toolchain and native-suite
+selectors. A Rust toolchain flag can therefore add a Windows matrix row and
+install Rust 1.100.0 while no Rust runtime test runs there. The incremental PR
+matrix MUST add one bounded native runtime step for the fixed core owner set:
+
+| Canonical build-plan package | Cargo package / manifest |
+| --- | --- |
+| `rust/warrant-grammar` | `coding_adventures_warrant_grammar` in `code/packages/rust/Cargo.toml` |
+| `rust/ca-assurance-report` | `coding_adventures_ca_assurance_report` in `code/packages/rust/Cargo.toml` |
+| `rust/test-bootstrap` | `coding_adventures_test_bootstrap` in `code/packages/rust/Cargo.toml` |
+| `rust/vos-manifest` | `vos-manifest` in `code/packages/rust/Cargo.toml` |
+| `rust/programs/vos-link` | `vos-link` in `code/programs/rust/vos-link/Cargo.toml` |
+
+Selection MUST use the validated Windows affected-package set from the emitted
+build plan. A Windows platform override is authoritative when present; when it
+is absent, use the top-level affected-package set. An explicit empty list selects
+no core package. A null or otherwise unbounded affected set selects the entire
+five-package allowlist conservatively. Malformed plan/override/list data MUST
+fail closed; it cannot silently produce an empty selection. Only these exact
+canonical identifiers may be dispatched. This bounded lane MUST NOT select
+Warrant adopters, `Any`, or unrelated Rust packages.
+
+A nonempty selection MUST add the Windows runner to an incremental pull-request
+matrix and install the pinned Rust 1.100.0 toolchain even if the global Rust
+toolchain flag is false. Run `cargo test` for the selected workspace packages and
+for `vos-link` only when its canonical program identifier is selected. These are
+runtime tests, not compile-only checks. A nonzero Cargo status fails the native
+step. The matrix planner must publish both the selected canonical identifier list
+and its required boolean; an unconditional final outcome guard must reject
+malformed, duplicate, unknown, mismatched, missing, skipped, cancelled, or failed
+native results when any core package was selected. The planner must assert that
+this selection produces exactly one unsharded `windows-2025` row for an
+incremental PR; the final result gate must require success of the selected
+Windows build aggregate. A green required aggregate with the Windows row omitted
+or the native test skipped is insufficient evidence.
+
+This bounded step applies only to incremental pull requests, including
+adaptive-sharded PRs (where the Windows row remains one unsharded row). Preserve
+Linux and macOS plans and the meaning of existing full-build, push, manual, and
+schedule workflows. In particular, do not repeat this step on all 15 Windows
+cross-OS full-build shards; existing full-build package recipes retain their
+current behavior. A full-build-labeled PR remains Linux-only under existing
+policy and does not supply native Windows receipt evidence. Tests must execute
+the production matrix planner and assert selector-to-Windows-row, selector-to-
+Rust-setup, selector-to-runtime-command, and strict outcome-to-required-build
+rollup behavior, including false-green mutations. They must cover Windows
+override/fallback, empty/unbounded/malformed selections, an unrelated Rust
+package, and preservation of the two/three-shard adaptive Linux matrix.
+
 ### Portable evaluation boundary
 
 The registry decision is a process-free build-tool domain named
