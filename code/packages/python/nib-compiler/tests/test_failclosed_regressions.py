@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-import pytest
+from _harness import parametrize, raises
 from compiler_ir import (
     IDGenerator,
     IrImmediate,
@@ -58,14 +58,15 @@ def _run_behavioural(source: str) -> list[int]:
 
 
 def _run_gatelevel(source: str) -> list[int]:
-    gatelevel = pytest.importorskip("intel4004_gatelevel")
+    import intel4004_gatelevel as gatelevel
+
     cpu = gatelevel.Intel4004GateLevel()
     cpu.run(_binary(source), max_steps=_MAX_STEPS)
     assert cpu.halted, "program did not halt"
     return list(cpu.registers)
 
 
-_RUNNERS = pytest.mark.parametrize(
+_RUNNERS = parametrize(
     "run", [_run_behavioural, _run_gatelevel], ids=["behavioural", "gatelevel"]
 )
 
@@ -76,7 +77,7 @@ _RUNNERS = pytest.mark.parametrize(
 
 
 @_RUNNERS
-@pytest.mark.parametrize(
+@parametrize(
     ("expr", "expected"),
     [
         ("2 +% 3", 5),
@@ -161,7 +162,7 @@ _ORACLE = {
 }
 
 
-@pytest.mark.parametrize("op", list(_ORACLE))
+@parametrize("op", list(_ORACLE))
 def test_comparison_over_all_u4_pairs(op: str) -> None:
     """Exhaustive: all 256 (x, y) pairs on the behavioural simulator."""
     for x in range(16):
@@ -172,9 +173,9 @@ def test_comparison_over_all_u4_pairs(op: str) -> None:
 
 
 @_RUNNERS
-@pytest.mark.parametrize("op", list(_ORACLE))
-@pytest.mark.parametrize("x", [0, 3, 8, 15])
-@pytest.mark.parametrize("y", [0, 3, 9, 15])
+@parametrize("op", list(_ORACLE))
+@parametrize("x", [0, 3, 8, 15])
+@parametrize("y", [0, 3, 9, 15])
 def test_comparison_on_both_simulators(run: Runner, op: str, x: int, y: int) -> None:
     want = 1 if _ORACLE[op](x, y) else 2
     assert run(_CMP_TEMPLATE.format(x=x, y=y, op=op))[4] == want
@@ -200,7 +201,7 @@ def _run_and_imm(value: int, mask: int) -> int:
     return result.final_state.registers[3]
 
 
-@pytest.mark.parametrize("mask", [0, 1, 6, 9, 15, 0x1B, 255])
+@parametrize("mask", [0, 1, 6, 9, 15, 0x1B, 255])
 def test_and_imm_any_mask_matches_python(mask: int) -> None:
     for value in range(16):
         assert _run_and_imm(value, mask) == (value & mask & 0xF), (value, mask)
@@ -212,6 +213,6 @@ def test_and_imm_any_mask_matches_python(mask: int) -> None:
 
 
 def test_saturating_add_is_rejected() -> None:
-    with pytest.raises(PackageError) as info:
+    with raises(PackageError) as info:
         compile_source("fn main() { let a: u4 = 15; let r: u4 = a +? 1; }")
     assert "saturating" in str(info.value)

@@ -13,7 +13,7 @@
  *   - BOM is stripped before frontmatter detection
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Kinds } from "@coding-adventures/forme-types";
 import {
   createCancellationTokenSource,
@@ -91,10 +91,12 @@ describe("parseMarkdown — stage shape", () => {
   });
 
   it("has a configSchema (gfm boolean)", () => {
-    expect(parseMarkdown.configSchema).toMatchObject({
-      type: "object",
-      properties: { gfm: { type: "boolean" } },
-    });
+    const schema = parseMarkdown.configSchema as {
+      type?: unknown;
+      properties?: { gfm?: { type?: unknown } };
+    } | null;
+    expect(schema?.type).toBe("object");
+    expect(schema?.properties?.gfm?.type).toBe("boolean");
   });
 });
 
@@ -167,7 +169,7 @@ describe("parseMarkdown — revision discipline", () => {
     // always).
     const { src, node } = run("# Hello\n");
     expect(node.revision).not.toBe(src.revision);
-    expect(node.revision).toMatch(/^blake2b:/);
+    expect(/^blake2b:/.test(node.revision)).toBe(true);
   });
 
   it("same input bytes + same path → same revision (deterministic)", () => {

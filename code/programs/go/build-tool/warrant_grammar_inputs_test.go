@@ -31,6 +31,8 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		{Name: "csharp/test-bootstrap", Language: "csharp"},
 		{Name: "c/test-bootstrap", Language: "c"},
 		{Name: "cpp/test-bootstrap", Language: "cpp"},
+		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
+		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 	}
 	for _, input := range []string{
@@ -82,7 +84,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		}
 	}
 	got, err := repositoryInputConsumersForChange([]string{"code/scripts/tfv.py"}, packages, "all")
-	want := map[string]bool{"rust/warrant-grammar": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "go/test-bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "rust/ca-assurance-report": true}
+	want := map[string]bool{"rust/warrant-grammar": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "go/test-bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "fsharp/test-bootstrap": true, "ocaml/test-bootstrap": true, "rust/ca-assurance-report": true}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("shared TFV must select every consumer: %v, %v", got, err)
 	}
@@ -108,6 +110,8 @@ func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 		{Name: "csharp/test-bootstrap", Language: "csharp"},
 		{Name: "c/test-bootstrap", Language: "c"},
 		{Name: "cpp/test-bootstrap", Language: "cpp"},
+		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
+		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "python/warrant-corpus", Language: "python"},
 		{Name: "python/ct-compare", Language: "python"},
 		{Name: "typescript/warrant-corpus", Language: "typescript"},
@@ -172,7 +176,7 @@ func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 		}
 	}
 	got, err := repositoryInputConsumersForChange([]string{"code/scripts/tfv.py"}, packages, "all")
-	want := map[string]bool{"rust/warrant-grammar": true, "rust/ca-assurance-report": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "go/test-bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true}
+	want := map[string]bool{"rust/warrant-grammar": true, "rust/ca-assurance-report": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "go/test-bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "fsharp/test-bootstrap": true, "ocaml/test-bootstrap": true}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("shared TFV: got %v, err %v", got, err)
 	}

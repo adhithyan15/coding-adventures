@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../compiler-ir -e ../virtual-machine -e ../wasm-leb128 -e ../wasm-types -e ../wasm-opcodes -e ../wasm-module-parser -e ../wasm-validator -e ../wasm-execution -e ../wasm-runtime -e ../wasm-module-encoder -e ../interpreter-ir -e ../ir-optimizer -e ../codegen-core -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/compiler-ir,python/wasm-leb128,python/wasm-opcodes,python/wasm-types
+PYTHONPATH="src:../test-bootstrap/src:../compiler-ir/src:../virtual-machine/src:../wasm-leb128/src:../wasm-types/src:../wasm-opcodes/src:../wasm-module-parser/src:../wasm-validator/src:../wasm-execution/src:../wasm-runtime/src:../wasm-module-encoder/src:../interpreter-ir/src:../ir-optimizer/src:../codegen-core/src" python3 tests/run_tests.py

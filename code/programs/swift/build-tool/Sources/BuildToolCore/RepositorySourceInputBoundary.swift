@@ -222,11 +222,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/jvm-simulator",
                   "code/packages/python/lexer",
                   "code/packages/python/logic-gates",
-                  "code/packages/python/midi-core",
-                  "code/packages/python/ml-framework-core",
-                  "code/packages/python/ml-framework-keras",
-                  "code/packages/python/ml-framework-tf",
-                  "code/packages/python/ml-framework-torch",
                   "code/packages/python/music-analysis",
                   "code/packages/python/parallel-execution-engine",
                   "code/packages/python/parser",
@@ -1115,7 +1110,6 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "starlark",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/typescript/arithmetic",
                   "code/packages/typescript/sir-runtime-array",
                   "code/packages/typescript/sir-runtime-core",
                   "code/packages/typescript/sir-runtime-exceptions",

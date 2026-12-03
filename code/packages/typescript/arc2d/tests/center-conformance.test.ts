@@ -1,8 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { Point } from "@coding-adventures/point2d";
 import { PI } from "trig";
 import { CenterArc } from "../src/index.js";
-import fixtures from "../../../../specs/fixtures/geometry2d-v1/cases.json";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureRelPath = "specs/fixtures/geometry2d-v1/cases.json";
+const FIXTURE_PATH = existsSync(join(here, "../../../../", fixtureRelPath))
+  ? join(here, "../../../../", fixtureRelPath)
+  : join(here, "../../../../../", fixtureRelPath);
+const fixtures = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as {
+  absolute_tolerance: number;
+  cases: Array<{ operation: string; [key: string]: unknown }>;
+};
+
+const RangeErrorCtor = RangeError as unknown as new (...args: unknown[]) => Error;
 
 // The neutral oracle lives outside this package. Select by operation at runtime
 // so a new record cannot silently become an untested, copied expectation.
@@ -72,7 +86,7 @@ describe("G2D03 center-form conformance", () => {
     }
     for (const [rx, ry] of [[0, 1], [-1, 1], [1, 0], [1, -1]]) {
       for (const op of operations(new CenterArc(Point.origin(), rx, ry, 0, PI, 0))) {
-        expect(op).toThrow(RangeError);
+        expect(op).toThrow(RangeErrorCtor);
       }
     }
   });

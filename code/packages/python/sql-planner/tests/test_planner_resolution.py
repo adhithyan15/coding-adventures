@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner import (
     AmbiguousColumn,
@@ -71,7 +71,7 @@ class TestAmbiguous:
             ),
             items=(SelectItem(expr=Column(None, "id")),),
         )
-        with pytest.raises(AmbiguousColumn) as ei:
+        with raises(AmbiguousColumn) as ei:
             plan(ast, two_table_schema())
         assert ei.value.column == "id"
         assert set(ei.value.tables) == {"a", "b"}
@@ -83,7 +83,7 @@ class TestUnknownColumn:
             from_=TableRef(table="a"),
             items=(SelectItem(expr=Column(None, "nope")),),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(ast, two_table_schema())
 
     def test_qualified_unknown_column(self) -> None:
@@ -91,7 +91,7 @@ class TestUnknownColumn:
             from_=TableRef(table="a"),
             items=(SelectItem(expr=Column("a", "nope")),),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(ast, two_table_schema())
 
     def test_qualified_unknown_table(self) -> None:
@@ -99,7 +99,7 @@ class TestUnknownColumn:
             from_=TableRef(table="a"),
             items=(SelectItem(expr=Column("c", "x")),),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(ast, two_table_schema())
 
 
@@ -109,7 +109,7 @@ class TestUnknownTableInFrom:
             from_=TableRef(table="missing"),
             items=(SelectItem(expr=Wildcard()),),
         )
-        with pytest.raises(UnknownTable):
+        with raises(UnknownTable):
             plan(ast, two_table_schema())
 
 
