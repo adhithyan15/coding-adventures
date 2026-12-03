@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-import pytest
+import _harness as pytest
 from helpers import REPO_ROOT
 
 from coding_adventures_warrant_corpus.v2 import chunks as chunk_lib
