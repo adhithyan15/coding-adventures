@@ -30,11 +30,14 @@ coverage of the production UART or USB transport.
 
 The CLI tests must execute the actual
 `uno-r4-wifi-serialusb-artifact` host binary. Each child receives a `PATH` that
-contains only owned logging stubs for `rustup` and `rustc`; all explicit tool
-paths also point inside that test's temporary directory. The stubs may answer
+contains only owned logging stubs for `rustup`, `rustc`, and `cargo`, plus a
+rejecting `llvm-objcopy` sentinel; all explicit tool paths also point inside
+that test's temporary directory. The stubs may answer
 the startup `rustup which --toolchain stable rustc` and `rustc -vV` lookups. They
 must log every invocation and fail any build request. The parent test must not
-modify its own environment.
+modify its own environment. The integration target uses Unix shell stubs and
+process groups, so it is Unix-only and does not qualify native Windows CLI
+execution.
 
 The tested public modes are:
 
@@ -65,7 +68,9 @@ The startup `rustup which --toolchain stable rustc` and `rustc -vV` calls remain
 owned stubs. The `rustup` stub may also accept only the build invocation below;
 the `rustc` stub accepts only `-vV`. All other argv return a distinctive
 failure status. The explicit `llvm-objcopy` stub and `cargo` stub on the owned
-`PATH` accept only their listed invocation vectors. Each tool appends an
+`PATH` accept only their listed invocation vectors. The PATH `llvm-objcopy`
+sentinel rejects every invocation and is included only to catch an accidental
+fallback from an explicit path. Each tool appends an
 ordered stage/argv record to the owned log and emits a distinct stage marker;
 no stub launches a real process. The explicit Arduino CLI path may be a
 rejecting logger, but must never be invoked. The sandbox is the only working
@@ -92,6 +97,30 @@ observe a marker or log record for any later stage. The fake port is passed only
 to the smoke stub. No scenario passes `--upload`; therefore `arduino-cli`,
 bootloader touch, and serial-port enumeration must not run. Do not introduce a
 test hook or change production behavior to route these commands.
+
+### No-smoke success and executable-start refusal
+
+Also exercise these two distinct public CLI behaviors with the same actual
+binary, owned stubs, and timeout/capture supervisor:
+
+| Scenario | Stub and CLI setup | Required public result |
+| --- | --- | --- |
+| Build and objcopy succeed without smoke | Run with explicit sandbox paths, `--port <sentinel>`, and no `--smoke` or `--upload`; both stage stubs return zero. | CLI exits zero; ordered records are `rustup which`, `rustc -vV`, build, and objcopy only; no cargo/smoke, Arduino CLI, bootloader, or serial-port path runs. |
+| Explicit objcopy executable is missing | Run with `--smoke --port <sentinel>` and no `--upload`; the build stub succeeds. Pass `--objcopy` a sandbox-local path that does not exist. Keep a rejecting owned `llvm-objcopy` sentinel on `PATH`. | CLI exits 1 and reports `failed to start command`; output shows the explicit missing path. Only `rustup which`, `rustc -vV`, and build are logged; no objcopy sentinel or cargo/smoke invocation occurs, and no fallback to a PATH executable is attempted. |
+
+The no-smoke case deliberately supplies a fake port but omits `--smoke`, so a
+port value alone cannot imply a smoke run. The missing-executable case uses an
+explicit path containing a directory separator; it must fail at process launch
+and must not attempt the PATH sentinel. Both cases omit `--upload` and use only
+owned files and stubs.
+
+Add two independent source-mutant controls for these assertions: (d) change the
+smoke gate so a nonempty port triggers smoke even when `--smoke` is absent; the
+no-smoke case must detect an unexpected cargo record. (e) on explicit objcopy
+launch failure, retry by the bare name `llvm-objcopy`; the missing-executable
+case must detect the sentinel invocation and wrong status. Run each mutant from
+its own source copy and unique Cargo target, separate from normal and coverage
+targets, and retain source/executable hashes and named failing oracles.
 
 As an independent semantic control, run each short-circuit expectation against
 an isolated source copy with its own Cargo target directory and one deliberately
