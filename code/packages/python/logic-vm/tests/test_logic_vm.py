@@ -1,6 +1,13 @@
 """Tests for the logic VM runtime."""
 
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_engine import (
     State,
     atom,
@@ -43,6 +50,23 @@ from logic_vm.vm import (
     _handle_query,
     _handle_rule,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def _ancestor_program() -> tuple[InstructionProgram, object, object, object]:
@@ -157,7 +181,7 @@ class TestLogicVM:
         vm = create_logic_vm()
         vm.load(program_value)
 
-        with pytest.raises(LogicVMError, match="finish loading"):
+        with _raises(LogicVMError, match="finish loading"):
             vm.run_query()
 
     def test_duplicate_relation_declarations_fail_at_runtime(self) -> None:
@@ -168,7 +192,7 @@ class TestLogicVM:
         vm.load(program_value)
         vm.step()
 
-        with pytest.raises(LogicVMValidationError, match="declared more than once"):
+        with _raises(LogicVMValidationError, match="declared more than once"):
             vm.step()
 
     def test_fact_requires_declared_relation(self) -> None:
@@ -178,7 +202,7 @@ class TestLogicVM:
         vm = create_logic_vm()
         vm.load(program_value)
 
-        with pytest.raises(LogicVMValidationError, match="undeclared relation"):
+        with _raises(LogicVMValidationError, match="undeclared relation"):
             vm.step()
 
     def test_fact_rejects_variables_in_the_head(self) -> None:
@@ -193,7 +217,7 @@ class TestLogicVM:
         vm.load(program_value)
         vm.step()
 
-        with pytest.raises(LogicVMValidationError, match="facts must be ground"):
+        with _raises(LogicVMValidationError, match="facts must be ground"):
             vm.step()
 
     def test_rule_body_requires_declared_relations(self) -> None:
@@ -211,7 +235,7 @@ class TestLogicVM:
         vm.load(program_value)
         vm.step()
 
-        with pytest.raises(
+        with _raises(
             LogicVMValidationError,
             match="rule body references undeclared",
         ):
@@ -225,7 +249,7 @@ class TestLogicVM:
         vm = create_logic_vm()
         vm.load(program_value)
 
-        with pytest.raises(
+        with _raises(
             LogicVMValidationError,
             match="query references undeclared",
         ):
@@ -357,7 +381,7 @@ class TestLogicVM:
         vm.load(program_value)
         vm.run()
 
-        with pytest.raises(LogicVMError, match="out of range"):
+        with _raises(LogicVMError, match="out of range"):
             vm.run_query()
 
     def test_run_query_supports_limits(self) -> None:
@@ -379,7 +403,7 @@ class TestLogicVM:
     def test_stepping_without_a_program_or_after_halt_fails(self) -> None:
         vm = create_logic_vm()
 
-        with pytest.raises(LogicVMError, match="no loaded instruction program"):
+        with _raises(LogicVMError, match="no loaded instruction program"):
             vm.step()
 
         parent = relation("parent", 2)
@@ -387,7 +411,7 @@ class TestLogicVM:
         vm.load(program_value)
         vm.step()
 
-        with pytest.raises(LogicVMError, match="halted"):
+        with _raises(LogicVMError, match="halted"):
             vm.step()
 
     def test_register_rejects_duplicate_handlers(self) -> None:
@@ -397,7 +421,7 @@ class TestLogicVM:
             lambda _vm, _instruction: None,
         )
 
-        with pytest.raises(LogicVMError, match="already registered"):
+        with _raises(LogicVMError, match="already registered"):
             vm.register(  # type: ignore[arg-type]
                 defrel(relation("parent", 2)).opcode,
                 lambda _vm, _instruction: None,
@@ -411,15 +435,15 @@ class TestLogicVM:
         loaded_rule = rule(parent("homer", "bart"), eq("ok", "ok"))
         loaded_query = query(eq("ok", "ok"))
 
-        with pytest.raises(TypeError, match="DEF_REL handler"):
+        with _raises(TypeError, match="DEF_REL handler"):
             _handle_defrel(vm, loaded_fact)
-        with pytest.raises(TypeError, match="DYNAMIC_REL handler"):
+        with _raises(TypeError, match="DYNAMIC_REL handler"):
             _handle_dynamic_rel(vm, loaded_fact)
-        with pytest.raises(TypeError, match="FACT handler"):
+        with _raises(TypeError, match="FACT handler"):
             _handle_fact(vm, declared)
-        with pytest.raises(TypeError, match="RULE handler"):
+        with _raises(TypeError, match="RULE handler"):
             _handle_rule(vm, loaded_query)
-        with pytest.raises(TypeError, match="QUERY handler"):
+        with _raises(TypeError, match="QUERY handler"):
             _handle_query(vm, loaded_rule)
 
     def test_unknown_opcodes_raise_a_runtime_error(self) -> None:
@@ -428,8 +452,40 @@ class TestLogicVM:
         program_value = instruction_program(defrel(parent))
         vm.load(program_value)
 
-        with pytest.raises(
+        with _raises(
             UnknownInstructionOpcodeError,
             match="no handler registered",
         ):
             vm.step()
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all logic-vm tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
