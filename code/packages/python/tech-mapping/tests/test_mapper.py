@@ -134,7 +134,7 @@ def test_unmapped_cells_pass_through():
         ],
     )
     nl = Netlist(top="top", modules={"top": m}, level=Level.GENERIC)
-    mapped, report = map_to_stdcell(nl)
+    mapped, report = map_to_stdcell(nl, strict=False)
     assert mapped.modules["top"].instances[0].cell_type == "my_user_module"
     assert "my_user_module" in report.unmapped
 
@@ -674,14 +674,20 @@ def test_unknown_cell_on_middle_net_blocks_cancellation():
     assert n == 0
 
 
-def test_inout_or_unknown_pin_on_known_cell_blocks_cancellation():
+def test_unknown_pin_on_known_cell_is_an_error():
+    from tech_mapping import TechMappingError
+
     insts = [
         _inv("i1", _sl("a"), _sl("mid")),
         _inv("i2", _sl("mid"), _sl("w")),
         Instance("b", "buf_1", {"A": _sl("w"), "X": _sl("y"), "ODD": _sl("w")}),
     ]
-    _, n = _pb(insts, ["mid", "w"])
-    assert n == 0
+    try:
+        _pb(insts, ["mid", "w"])
+    except TechMappingError as exc:
+        assert "ODD" in str(exc)
+        return
+    raise AssertionError("expected TechMappingError")
 
 
 def test_direction_comes_from_table_not_pin_name():
@@ -856,6 +862,126 @@ def test_pin_remap_collision_is_an_error():
         [Instance("g", "AND2", {"A": _sl("a"), "B": _sl("b"), "Y": _sl("y")})])}, Level.GENERIC)
     try:
         TechMapper(cell_map=cmap).map(nl)
+    except TechMappingError:
+        return
+    raise AssertionError("expected TechMappingError")
+
+
+# ---- Round 2 hardening ----
+
+
+def test_huge_output_port_width_does_not_hang():
+    import time
+
+    from tech_mapping import TechMappingError, check_drivers
+
+    m = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 10**9)], [],
+               [Instance("b", "buf_1", {"A": _sl("a"), "X": _sl("y")})])
+    t0 = time.time()
+    try:
+        check_drivers(Netlist("m", {"m": m}, Level.STDCELL))
+    except TechMappingError as exc:
+        assert "undriven" in str(exc)
+    else:
+        raise AssertionError("expected TechMappingError")
+    assert time.time() - t0 < 2.0
+
+
+def test_wide_output_port_fully_driven_passes():
+    from tech_mapping import check_drivers
+
+    insts = [Instance(f"b{i}", "buf_1", {"A": _sl("a"), "X": _sl("y", i)}) for i in range(4)]
+    m = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 4)], [], insts)
+    check_drivers(Netlist("m", {"m": m}, Level.STDCELL))
+
+
+def test_composed_rewrites_across_dependent_paths():
+    """a->i1->m->i2->D ; D->j1->n->j2->E ; D->b1->y ; E->b2->z."""
+    insts = [
+        _inv("i1", _sl("a"), _sl("m")), _inv("i2", _sl("m"), _sl("D")),
+        _inv("j1", _sl("D"), _sl("n")), _inv("j2", _sl("n"), _sl("E")),
+        Instance("b1", "buf_1", {"A": _sl("D"), "X": _sl("y")}),
+        Instance("b2", "buf_1", {"A": _sl("E"), "X": _sl("z")}),
+    ]
+    ports = [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1),
+             Port("z", Direction.OUTPUT, 1)]
+    m = Module("m", ports, [Net(n, 1) for n in ("m", "n", "D", "E")], insts)
+    for order in (insts, list(reversed(insts))):
+        mod = Module("m", ports, m.nets, order)
+        opt, pairs = push_bubbles(Netlist("m", {"m": mod}, Level.STDCELL))
+        assert pairs == 2
+        assert not _insts(opt, "inv_1")
+        assert all(b.connections["A"].net == "a" for b in _insts(opt, "buf_1"))
+
+
+def test_cross_path_rewrite_cycle_is_left_alone():
+    """p1: E -> .. -> D and p2: D -> .. -> E: resolving would loop forever."""
+    insts = [
+        _inv("i1", _sl("E"), _sl("m")), _inv("i2", _sl("m"), _sl("D")),
+        _inv("j1", _sl("D"), _sl("n")), _inv("j2", _sl("n"), _sl("E")),
+        Instance("b1", "buf_1", {"A": _sl("D"), "X": _sl("y")}),
+        Instance("b2", "buf_1", {"A": _sl("E"), "X": _sl("z")}),
+    ]
+    ports = [Port("y", Direction.OUTPUT, 1), Port("z", Direction.OUTPUT, 1)]
+    mod = Module("m", ports, [Net(n, 1) for n in ("m", "n", "D", "E")], insts)
+    opt, pairs = push_bubbles(Netlist("m", {"m": mod}, Level.STDCELL))
+    assert pairs <= 1
+    assert _insts(opt, "inv_1")
+
+
+def test_strict_mode_rejects_unmapped_cells():
+    from tech_mapping import TechMappingError
+
+    m = Module("top", [], [], [Instance("u", "mystery", {})])
+    nl = Netlist("top", {"top": m}, Level.GENERIC)
+    try:
+        map_to_stdcell(nl)
+    except TechMappingError as exc:
+        assert "mystery" in str(exc)
+    else:
+        raise AssertionError("strict is the default")
+    _, report = map_to_stdcell(nl, strict=False)
+    assert report.unmapped == ["mystery"]
+
+
+def test_strict_mode_allows_hierarchical_user_modules():
+    sub = Module("sub", [Port("i", Direction.INPUT, 1), Port("o", Direction.OUTPUT, 1)], [],
+                 [Instance("g", "BUF", {"A": _sl("i"), "Y": _sl("o")})])
+    top = Module("top", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)], [],
+                 [Instance("u", "sub", {"i": _sl("a"), "o": _sl("y")})])
+    map_to_stdcell(Netlist("top", {"top": top, "sub": sub}, Level.GENERIC))
+
+
+def test_driving_an_input_port_is_flagged():
+    from tech_mapping import TechMappingError, check_drivers
+
+    insts = [Instance("b", "buf_1", {"A": _sl("a"), "X": _sl("a2")}),
+             Instance("c", "buf_1", {"A": _sl("a2"), "X": _sl("y")}),
+             Instance("evil", "buf_1", {"A": _sl("a2"), "X": _sl("a")})]
+    m = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)],
+               [Net("a2", 1)], insts)
+    try:
+        check_drivers(Netlist("m", {"m": m}, Level.STDCELL))
+    except TechMappingError as exc:
+        assert "input port" in str(exc)
+        return
+    raise AssertionError("expected TechMappingError")
+
+
+def test_inout_net_needs_tristate_drivers():
+    from tech_mapping import TechMappingError, check_drivers
+
+    def build(cell: str, pins: dict[str, str]) -> Netlist:
+        conns = {k: _sl(v) for k, v in pins.items()}
+        insts = [Instance("t", cell, conns),
+                 Instance("r", "buf_1", {"A": _sl("io"), "X": _sl("y")})]
+        m = Module("m", [Port("a", Direction.INPUT, 1), Port("io", Direction.INOUT, 1),
+                         Port("y", Direction.OUTPUT, 1)], [], insts)
+        return Netlist("m", {"m": m}, Level.STDCELL)
+
+    check_drivers(build("ebufn_1", {"A": "a", "TE_B": "a", "Z": "io"}))
+    try:
+        check_drivers(build("buf_1", {"A": "a", "X": "io"}))
     except TechMappingError:
         return
     raise AssertionError("expected TechMappingError")

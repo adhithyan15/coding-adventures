@@ -106,9 +106,13 @@ class TechMapper:
         default_factory=lambda: dict(DEFAULT_INVERTED_PINS)
     )
 
-    def map(self, netlist: Netlist) -> tuple[Netlist, MappingReport]:
+    def map(self, netlist: Netlist, strict: bool = False) -> tuple[Netlist, MappingReport]:
         """Map every Instance's cell_type via the cell_map. Returns a new
-        Netlist with level=STDCELL plus a MappingReport."""
+        Netlist with level=STDCELL plus a MappingReport.
+
+        With ``strict=True`` any cell type that is neither in the cell map nor
+        a module of this netlist raises TechMappingError (it would otherwise
+        pass through unmapped and escape the driver check)."""
         report = MappingReport()
         new_modules: dict[str, Module] = {}
 
@@ -116,6 +120,10 @@ class TechMapper:
             new_module = self._map_module(mod, report)
             new_modules[mod_name] = new_module
 
+        if strict:
+            stray = [t for t in report.unmapped if t not in netlist.modules]
+            if stray:
+                raise TechMappingError(f"unmapped cell types: {', '.join(sorted(stray))}")
         report.cells_after = sum(len(m.instances) for m in new_modules.values())
         result = Netlist(
             top=netlist.top,
@@ -224,9 +232,11 @@ class TechMapper:
         )
 
 
-def map_to_stdcell(netlist: Netlist) -> tuple[Netlist, MappingReport]:
-    """Convenience entrypoint with the default Sky130-style mapping."""
-    return TechMapper().map(netlist)
+def map_to_stdcell(netlist: Netlist, strict: bool = True) -> tuple[Netlist, MappingReport]:
+    """Convenience entrypoint with the default Sky130-style mapping.
+
+    ``strict`` (default) rejects cell types the map does not know about."""
+    return TechMapper().map(netlist, strict=strict)
 
 
 # ----------------------------------------------------------------------------
@@ -337,38 +347,71 @@ def check_drivers(
     """
     cmap = DEFAULT_MAP if cell_map is None else cell_map
     dirs = _directions(netlist, cmap)
+
+    def sane(ds: list[str]) -> bool:
+        return len(ds) == 1 or (len(ds) > 1 and all(c in _TRISTATE_CELLS for c in ds))
+
     for mod in netlist.modules.values():
-        external = {p.name for p in mod.ports if p.direction != Direction.OUTPUT}
+        port_dir = {p.name: p.direction for p in mod.ports}
         drivers: dict[tuple[str, int], list[str]] = {}
         needed: dict[tuple[str, int], str] = {}
         opaque: set[tuple[str, int]] = set()
         for inst in mod.instances:
             d = dirs.get(inst.cell_type)
             for pin, sl in inst.connections.items():
+                if d is not None and pin not in d[0] and pin not in d[1]:
+                    raise TechMappingError(
+                        f"{mod.name}.{inst.name} ({inst.cell_type}): unknown pin {pin}"
+                    )
                 for bit in sl.bits:
                     key = (sl.net, bit)
-                    if d is None or (pin not in d[0] and pin not in d[1]):
+                    if d is None:
                         opaque.add(key)
                     elif pin in d[1]:
                         drivers.setdefault(key, []).append(inst.cell_type)
                     else:
                         needed.setdefault(key, f"{inst.name}.{pin}")
-        # An instance-free module is a black-box declaration: nothing drives
-        # its outputs here, by design.
-        for p in mod.ports if mod.instances else ():
-            if p.direction == Direction.OUTPUT:
-                for bit in range(p.width):
-                    needed.setdefault((p.name, bit), f"port {p.name}")
+        # Who may drive what: an INPUT port is driven from outside, so an
+        # instance output on it is a conflict; an INOUT is shared with the
+        # outside, so only tristate cells may drive it from inside.
+        for (net, bit), ds in drivers.items():
+            kind = port_dir.get(net)
+            if kind == Direction.INPUT:
+                raise TechMappingError(
+                    f"{mod.name}: instance drives input port bit {net}[{bit}]"
+                )
+            if kind == Direction.INOUT and not all(c in _TRISTATE_CELLS for c in ds):
+                raise TechMappingError(
+                    f"{mod.name}: non-tristate instance drives inout port bit {net}[{bit}]"
+                )
         for key, who in needed.items():
-            if key in opaque or key[0] in external:
+            kind = port_dir.get(key[0])
+            if key in opaque or kind in (Direction.INPUT, Direction.INOUT):
                 continue
             ds = drivers.get(key, [])
-            if len(ds) == 1 or (len(ds) > 1 and all(c in _TRISTATE_CELLS for c in ds)):
+            if not sane(ds):
+                raise TechMappingError(
+                    f"{mod.name}: net bit {key[0]}[{key[1]}] read by {who} has "
+                    f"{len(ds)} drivers (undriven or conflicting)"
+                )
+        # Output ports: compare COUNTS of correctly driven bits with the
+        # declared width, never enumerating the width (it is untrusted input).
+        if not mod.instances:
+            continue  # black-box declaration
+        by_net: dict[str, list[tuple[int, list[str]]]] = {}
+        for (net, bit), ds in drivers.items():
+            by_net.setdefault(net, []).append((bit, ds))
+        for p in mod.ports:
+            if p.direction != Direction.OUTPUT:
                 continue
-            raise TechMappingError(
-                f"{mod.name}: net bit {key[0]}[{key[1]}] read by {who} has "
-                f"{len(ds)} drivers"
-            )
+            if any(k[0] == p.name for k in opaque):
+                continue
+            good = sum(1 for bit, ds in by_net.get(p.name, []) if 0 <= bit < p.width and sane(ds))
+            if good != p.width:
+                raise TechMappingError(
+                    f"{mod.name}: output port {p.name} has {p.width - good} undriven "
+                    f"or conflicting bit(s)"
+                )
 
 
 # ----------------------------------------------------------------------------
@@ -438,6 +481,15 @@ def _cancel_inv_pairs(
 
     removed: set[int] = set()
     rewrites: dict[tuple[int, str], NetSlice] = {}
+    # dead net bit -> the slice that replaces it.  A later path may start from
+    # an earlier path's dead net, so replacements are resolved transitively
+    # (and a replacement that would close a loop is refused).
+    dead_map: dict[tuple[str, int], NetSlice] = {}
+
+    def resolve(sl: NetSlice) -> NetSlice:
+        while (sl.net, sl.bits[0]) in dead_map:
+            sl = dead_map[(sl.net, sl.bits[0])]
+        return sl
     pairs = 0
     for start in inv_idx:
         if start in has_pred or start not in succ:
@@ -457,6 +509,9 @@ def _cancel_inv_pairs(
                 and drivers.get(dead_key) == 1
                 and src != dead
             )
+            if safe:
+                end = resolve(src)
+                safe = (end.net, end.bits[0]) != dead_key
             if not safe:
                 k -= 2
         if k <= 0:
@@ -464,6 +519,7 @@ def _cancel_inv_pairs(
         removed.update(path[:k])
         pairs += k // 2
         if k == len(path):
+            dead_map[dead_key] = src
             for r, pin in readers.get(dead_key, []):
                 rewrites[(r, pin)] = src
         else:
@@ -477,7 +533,7 @@ def _cancel_inv_pairs(
         for pin in conns:
             new = rewrites.get((i, pin))
             if new is not None:
-                conns[pin] = new
+                conns[pin] = resolve(new)
         out.append(Instance(
             name=inst.name,
             cell_type=inst.cell_type,
