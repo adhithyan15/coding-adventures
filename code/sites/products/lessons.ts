@@ -23,8 +23,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readRegularFile } from "./safe-read.ts";
 import { gitExecutable } from "./claims.ts";
 
 export const UNCATEGORISED = "Uncategorised";
@@ -49,7 +48,7 @@ export function repoLessonIo(repoRoot: string): LessonIo {
       execFileSync(gitExecutable(), ["ls-files", "-z", "--", "lessons.d"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 26 })
         .split("\0")
         .filter(name => name !== ""),
-    read: path => readFileSync(resolve(repoRoot, path), "utf8"),
+    read: path => readRegularFile(repoRoot, path),
   };
 }
 

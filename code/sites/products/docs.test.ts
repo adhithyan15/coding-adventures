@@ -248,6 +248,13 @@ describe("Built with Forme generator", () => {
     expect(page.html).toContain("/products/p/docs/");
     expect(page.html).toContain("build-report/");
   });
+  it("refuses a deploymentOwner that is not a plain slug", () => {
+    const io = memoryRepoIo({
+      "code/sites/x/forme.config.ts": "export default {}",
+      "code/sites/x/deploy.github-pages.json": JSON.stringify({ deploymentOwner: 'x"><script>' }),
+    });
+    expect(() => findSites(io)).toThrow(/deploymentOwner/);
+  });
 });
 
 describe("generators against the real repository", () => {

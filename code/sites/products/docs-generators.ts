@@ -29,7 +29,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readRegularFile } from "./safe-read.ts";
 import { posix, resolve } from "node:path";
 import { BASE, attr, html } from "./site-shell.ts";
 import { githubUrl, type PageHeading } from "./docs-markdown.ts";
@@ -60,7 +60,7 @@ export function gitRepoIo(repoRoot: string): RepoIo {
         .split("\0").filter(name => name !== "").sort();
       return listing;
     },
-    read: path => readFileSync(resolve(root, path), "utf8"),
+    read: path => readRegularFile(root, path),
     grep: (pattern, pathspecs, ignoreCase) => {
       const args = ["grep", "-l", "-z", "-I", "-E", ...(ignoreCase ? ["-i"] : []), "-e", pattern, "--", ...pathspecs.map(spec => `:(glob)${spec}`)];
       try {
@@ -382,6 +382,10 @@ export function findSites(io: RepoIo): SiteInfo[] {
     try { description = (JSON.parse(io.read(`${dir}/package.json`)) as { description?: string }).description ?? ""; } catch { /* a site without package.json has no description */ }
     let owner: string | null = null;
     try { owner = (JSON.parse(io.read(`${dir}/deploy.github-pages.json`)) as { deploymentOwner?: string }).deploymentOwner ?? null; } catch { /* undeployed */ }
+    // The owner becomes part of a link, so it must be a plain slug.  Checked
+    // outside the try above on purpose: a bad value fails the build, it is not
+    // "undeployed".
+    if (owner !== null && !/^[a-z0-9-]+$/.test(owner)) throw new Error(`${dir}/deploy.github-pages.json: deploymentOwner must match [a-z0-9-]+`);
     return { dir, name, description, routeTemplates: templates, owner };
   });
 }
@@ -436,7 +440,7 @@ export const formeBuiltWith: Generator = ({ io, inventory }) => {
     ["Site", "What it is", "Route template", "Live"],
     sites.map(site => {
       const templates = site.routeTemplates.length === 0 ? "none" : site.routeTemplates.map(t => `<code>${html(t)}</code>`).join(", ");
-      const live = site.owner === null ? "not deployed" : `<a href="${BASE}/${site.owner === "landing" ? "" : `${site.owner}/`}">${site.owner === "landing" ? "front page" : html(site.owner)}</a>`;
+      const live = site.owner === null ? "not deployed" : `<a href="${attr(`${BASE}/${site.owner === "landing" ? "" : `${site.owner}/`}`)}">${site.owner === "landing" ? "front page" : html(site.owner)}</a>`;
       return [link(site.dir, site.name), html(site.description), templates, live];
     }),
     "Sites built with Forme",
