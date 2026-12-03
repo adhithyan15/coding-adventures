@@ -31,4 +31,3 @@ The documented positive forms include `127.0.0.1:*`, `127.0.0.1:4170`, `api.exam
 ## Limits and security meaning
 
 The change makes the Rust analyzer accept the network-target notation already documented by the schema and runtime cage. It does not resolve names, parse or normalize endpoints, prove that a program's socket arguments match a manifest target, or make target strings an enforcement boundary. Runtime cage checks remain the enforcement point when callers actually use that API. This proposal makes no authentication, isolation, or security-certification claim.
-
