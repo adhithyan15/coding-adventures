@@ -91,12 +91,12 @@ helper, with a valid frame CRC, and assert exact typed dispositions:
 | 8 | 7 (`Unit` tags) | Reject with typed count-exceeds-payload error |
 | 8 | 8 (`Unit` tags) | Accept eight returns |
 | 8 | 9 bytes | Reject trailing bytes after decoding eight values |
-| `u32::MAX` | 0 | Reject before reserving or iterating |
 
 Add cases that isolate malformed variable-length/value encodings after the
 minimum-tag check, and exact-size payload consumption. Keep the forged count
 small (for example, 8) whenever the test includes a payload mismatch; never
-construct a test that could reserve a runner-sized allocation. Exercise both
+send a maximum count through an allocating public decoder, including in
+negative-control builds. Exercise both
 `decode_raw_response` and `decode_wire_response`; the latter must use a valid
 COBS wire encoding. Add a Python native-extension public-path control for a
 malformed `decode_response` input when the extension can be built in the
@@ -104,23 +104,34 @@ normal package workflow. Preserve existing Python exception type. A raw C ABI
 control should affirm only its documented structural-decoding behavior, not
 claim it performs semantic report validation.
 
+Exercise the maximum wire count only through a private, pure, nonallocating
+admission helper that performs checked count conversion and the minimum-tag
+comparison. With zero remaining tag bytes, `u32::MAX` must yield the count
+exceeds-payload error on targets where it is representable as `usize`, or the
+not-representable error otherwise. Derive the expected branch from
+`usize::try_from(u32::MAX)` on the target; do not assume pointer width.
+
 Test the reservation-error mapping without memory pressure through a private
-reservation helper that accepts a `usize`: requesting `usize::MAX` from an
-empty vector must produce the typed failure via `try_reserve_exact` capacity
-overflow without attempting a large allocation. This helper is not a public
-fault-injection API. On supported targets, separately assert the exact
-`LanguageCoreError` to existing status-code mapping; do not renumber the C
-status enum. A `u32` input cannot exercise `usize` conversion failure on the
-common 32-bit and 64-bit targets, so cover that branch with a private checked
-conversion boundary test only if it can be exercised without platform
-assumptions; otherwise record it as an architecture-limited branch.
+reservation helper whose vector element is the non-zero-sized
+`LanguageValue`: requesting `usize::MAX` capacity must return the typed
+reservation failure via `try_reserve_exact` capacity overflow, without
+attempting a large allocation. This helper is not a public fault-injection
+API. Wrap its invocation in a test-only `catch_unwind`, first assert that it
+returned normally, then assert the exact typed error. This makes a mutant that
+uses infallible reservation fail a named assertion while containing the
+capacity-overflow panic before any allocator request. Separately test the
+private count-admission helper with the maximum `u32` and derive conversion
+expectations from the target. Map malformed count to the existing
+`BoardVmLanguageStatusCode::ProtocolError` and representability/reservation
+failure to the existing `BoardVmLanguageStatusCode::ValueTooLarge`; do not
+renumber the C status enum.
 
 Run source-mutation controls only in exclusively owned isolated source/build
 copies. One mutation removes the early remaining-byte guard; the bounded
 8-count/7-tag public test must fail on its named typed-error assertion (not
 merely fail to compile or exit nonzero). A second mutation replaces the
-fallible reservation path with an infallible one; the private
-`usize::MAX` reservation test must fail at its named error assertion without
+fallible reservation path with an infallible one; the private `usize::MAX`
+reservation test must fail its named `catch_unwind` success assertion without
 large allocations. Capture complete output and source/build-copy hashes, and
 verify the working checkout remains unchanged. Never patch and restore the
 active source tree for mutation evidence.
