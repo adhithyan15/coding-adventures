@@ -12,7 +12,7 @@ This file validates the six new operations added to cas-matrix 0.3.0:
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import ADD, IRApply, IRInteger, IRRational, IRSymbol
 
 from cas_matrix import (
@@ -250,7 +250,7 @@ class TestPhase19_CharPoly:
     def test_non_square_raises(self):
         A = _mat([1, 2, 3], [4, 5, 6])
         lam = IRSymbol("lambda")
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             charpoly(A, lam)
 
 
@@ -359,7 +359,7 @@ class TestPhase19_Eigenvalues:
                  [0, 0, 1, 0, 0],
                  [0, 0, 0, 1, 0],
                  [0, 0, 0, 0, 1])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             eigenvalues(A)
 
 
@@ -544,12 +544,12 @@ class TestPhase19_LU:
     def test_singular_raises(self):
         # Singular matrix: all zeros
         Z = zero_matrix(2, 2)
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             lu_decompose(Z)
 
     def test_non_square_raises(self):
         A = _mat([1, 2, 3], [4, 5, 6])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             lu_decompose(A)
 
     def test_returns_list_of_three_matrices(self):
@@ -731,12 +731,12 @@ class TestPhase19_Norm:
     def test_norm_matrix_without_frobenius_raises(self):
         # Passing a non-vector without 'frobenius' flag should raise.
         A = _mat([1, 2], [3, 4])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             norm(A)
 
     def test_unknown_norm_kind_raises(self):
         A = _mat([1, 2], [3, 4])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             norm(A, "spectral")
 
 
@@ -750,23 +750,23 @@ class TestPhase19_Fallthrough:
 
     def test_eigenvalues_non_square_raises(self):
         A = _mat([1, 2, 3], [4, 5, 6])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             eigenvalues(A)
 
     def test_eigenvectors_5x5_raises(self):
         I5 = identity_matrix(5)
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             eigenvectors(I5)
 
     def test_lu_singular_raises(self):
         # All-zero row → singular at first pivot column
         A = _mat([0, 0], [0, 0])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             lu_decompose(A)
 
     def test_symbolic_entry_eigenvalues_raises(self):
         A = matrix([[IRSymbol("a"), _i(1)], [_i(0), _i(2)]])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             eigenvalues(A)
 
 

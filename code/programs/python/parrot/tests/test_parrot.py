@@ -39,8 +39,6 @@ either:
 
 from __future__ import annotations
 
-import pytest
-
 from coding_adventures_repl import EchoLanguage, Language, SilentWaiting, run_with_io
 from parrot.prompt import ParrotPrompt
 

@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.0
+
+- Add native TypeScript BVM01 frame codecs, typed HELLO/PING payloads, and a
+  bounded single-flight session over injected transports or explicit TCP.
+- Add deterministic BVM09 corpus, malformed-input, fragmentation, timeout,
+  EOF, and cleanup tests. Program upload, execution, and hardware facade remain
+  deferred to slice 03b.
+- Pin COBS capacity behavior at pre-copy lower bounds, exact canonical output
+  size, and decode ceilings; test every fifth-byte ULEB spelling against an
+  independent BigInt expectation.
+- Reject zero bytes inside COBS blocks and reject resizable, growable, or
+  detached input backing stores before parsing or copying.
+- Consume the shared BVM09 embedded-zero rejection vector in the TypeScript
+  frame consumer.
+- Keep the session single-flight guard active through typed response validation
+  and synchronous closure after a malformed or mismatched PONG.
+- Snapshot byte views using intrinsic offset/length bounds and a species-free
+  copy; reject Proxy option records before reflection. The injected transport
+  session applies the same intrinsic bounds before parsing received chunks.
+- Write COBS code slots through one captured DataView setter and copy validated
+  fields with captured `Object.defineProperty`, preserving exact wire bytes and
+  ordinary own-property descriptors while clearing the current strict
+  analyzer's four lexical CWE-1321 findings.

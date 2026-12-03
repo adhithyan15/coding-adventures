@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A grep for a shape finds the shapes it can see
 
 Fixing the media amplification, I grepped `pub data: Vec<u8>` and found two
