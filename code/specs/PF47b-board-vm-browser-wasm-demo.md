@@ -1,6 +1,6 @@
 # PF-047b — Board VM Browser WASM Demo
 
-- **Status:** Proposed contract; no browser adapter, portfolio page, or WASM artifact is implemented by this specification.
+- **Status:** Proposed contract; the PF-047b browser adapter, page integration, and WASM artifact are not implemented. The static products-site scaffold is on main; this work does not modify it.
 - **Stable work item:** PF-047b in portfolio epic #20869. PF-047a (`sim://`) is already implemented; this is a separate browser presentation of the same in-process board.
 - **Priority:** Independent design work. Board VM runtime reset, handle ownership, and protocol correctness remain ahead of the demo in implementation priority.
 - **Implementation prerequisite:** reviewed and merged BVMS00C runtime reset/owned-handle cleanup (#20891). The demo MUST prove that STOP causes the real `FakeHal` to record GPIO close events; a zero `open_handles` report alone is not cleanup evidence.
@@ -69,7 +69,8 @@ discards the entire simulated board state.
 `DemoReport` contains only bounded scalar values and typed event records:
 
 ```text
-run_status, instructions_executed, virtual_elapsed_delta_ms,
+demo_id="onboard-led-blink", run_status, instructions_executed,
+virtual_elapsed_delta_ms,
 stop_open_handles, gpio_close_events, events[0..24], omitted_event_count
 ```
 
@@ -91,20 +92,24 @@ runs.
 
 The worker accepts only structured messages of the form
 `{type: "run", request_id, instruction_budget}` or
-`{type: "reset", request_id}`. `request_id` is an unsigned 32-bit integer;
+`{type: "reset", request_id}`. `request_id` is an integer from 1 through
+`u32::MAX` (zero is reserved);
 `instruction_budget` is an unsigned integer from 1 through 1,000. Before
 calling generated WASM bindings, JavaScript MUST check `typeof value ===
 "number"`, `Number.isSafeInteger(value)`, and the field's numeric range; it
 MUST NOT coerce with `Number`, bitwise operators, or a `u16`/`u32` binding
 conversion first. Reject `null`, strings, booleans, NaN, infinities,
-fractions, negatives, `65537` as a budget, and `2**32` as a request ID.
+fractions, negatives, zero as a request ID, `65537` as a budget, and `2**32`
+as a request ID.
 
 Admission is post-structured-clone: a worker can validate only after the
 browser has cloned the message, so this limit is not a bound on the browser's
 clone-time allocation. After clone, accept only a plain fixed-shape object
 with exactly the allowed keys and primitive fields. Count its canonical
-fixed-shape representation in schema order (literal field names, the fixed
-`run`/`reset` tag, validated base-10 integer digits, and delimiters) without
+fixed-shape representation in schema order, defined as
+`type=<tag>&request_id=<decimal>[&instruction_budget=<decimal>]` (literal field
+names, the fixed `run`/`reset` tag, validated base-10 integer digits, and
+delimiters), without
 generic `JSON.stringify`, getters, or input coercion; it must be at most 1 KiB
 before WASM dispatch. This representation is tiny by construction, but the
 limit is explicit and tested. Reject unknown fields/message types immediately.
@@ -188,7 +193,7 @@ script-src 'self' 'wasm-unsafe-eval';
 worker-src 'self';
 connect-src 'none';
 style-src 'self';
-img-src 'self' data:;
+img-src 'none';
 base-uri 'none';
 object-src 'none';
 frame-ancestors 'none'
@@ -235,8 +240,10 @@ bundle, and an input/artifact manifest. The producer first resolves
 with the exact production features. The hashed input closure MUST include
 every reachable production, build, and procedural-macro crate's actual source
 package and manifest; workspace/package manifests, `Cargo.lock`, `.cargo`
-configuration, target-specific cfg and feature resolution, Rust toolchain and
-target components, wasm-bindgen/CLI, bundler and optimizer versions, lockfiles,
+configuration, the exact `BUILD`/`BUILD_windows` invocation fronts,
+target-specific cfg and feature resolution, Rust toolchain and target
+components, wasm-bindgen/CLI, bundler and optimizer versions and lockfiles,
+adapter and embedding-site package manifests/lockfiles and bundler config,
 worker/loader sources, generator scripts, and every file/environment input
 read by build scripts or bundling. Build scripts and tools run in a closed
 input workspace so an undeclared read fails instead of escaping the manifest.
@@ -255,7 +262,8 @@ generated WASM/bundle digests, and the declared import/memory limits.
 It MUST NOT contain the commit ID of the commit that contains that manifest:
 that identity would be self-referential. The generated run receipt instead
 records the checked-out Git revision, dirty-tree state, manifest digest,
-producer command, and artifact digests outside the committed manifest. This
+producer command, relevant `BUILD`/`BUILD_windows` and CI gate identities, and
+artifact digests outside the committed manifest. This
 does not require hashing all of `code/` or claim whole-repository closure.
 
 The clean-check gate regenerates artifacts from the current source/input
@@ -287,7 +295,10 @@ not by hand.
    separate report assertion. Run every accepted budget 1–1,000 against an
    independent instruction-phase oracle with expected event counts and virtual
    sleep sums. Cover a fresh board, a second same-board run (including distinct
-   token mapping and cumulative-time delta), and explicit reset/restart.
+   token mapping and cumulative-time delta), and explicit reset/restart. Send
+   over-768-byte encoded frames and over-256-byte decoded payloads through the
+   actual adapter; assert rejection before board state changes, and similarly
+   reject oversized responses before exposing them to the client.
 2. **Generated artifact checks.** Build the pinned `wasm32-unknown-unknown`
    artifact and glue, verify imports and finite memory, enforce the artifact
    size ceilings, and run the source-manifest byte-equality check. A stale
@@ -307,9 +318,11 @@ not by hand.
    and a blob worker. Assert the precise `connect-src` and `worker-src`
    violation reasons and verify that no request reached the test server. Do
    not count expected violations from this negative run against the clean
-   positive test. Over-limit budgets and malformed post-clone worker messages
-   fail before WASM dispatch. A binary-section parser rejects a module whose
-   memory maximum is absent or above the limit. Injected error-shaped strings
+   positive test. Exercise null, strings, booleans, NaN, both infinities,
+   fractional/negative budgets, budget 65537, request IDs zero and 2**32,
+   unknown keys, and nested values; all fail before WASM dispatch. A binary-section parser
+   rejects a module whose memory maximum is absent or above the limit and an
+   import not present in the separately reviewed allowlist. Injected error-shaped strings
    are rendered as literal text and never create DOM elements. Test stale
    responses with a prior Worker instance and a reused request ID; only the
    current Worker-generation/request-ID pair may update the page.
