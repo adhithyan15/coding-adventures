@@ -66,6 +66,11 @@ The build graph and recursive input-hash closure for the native CRC adopter are
 specified separately in [BVM11f](BVM11f-board-vm-protocol-provider-closure.md).
 That proposal changes how the existing generator and its inputs are selected
 and hashed; it does not change this adopter's Warrant or evidence contract.
+The broader checked-in source-file inventory read by the Warrant grammar's v0
+compatibility test is specified separately in
+[BVM11i](BVM11i-warrant-grammar-reader-hash-closure.md); it does not extend the
+CRC adopter's evidence or claim that every globally selected Warrant path is
+hashed.
 
 The current native table manifest reports its supported fields: per table
 `cases`, `rows_pinned`, `table_sha256`, verdict and failed-row data; the run
