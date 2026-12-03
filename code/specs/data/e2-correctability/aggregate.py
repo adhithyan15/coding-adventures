@@ -12,6 +12,7 @@ pairing — the matched design the pre-registration commits to.
 
 Run: python3 aggregate.py
 """
+import hashlib
 import json
 import os
 from collections import defaultdict
@@ -41,7 +42,8 @@ SCORE = {"hit": 1.0, "partial": 0.5, "miss": 0.0, "n/a": None}
 
 def arm_scale(cid):
     c = cells[cid]
-    return c["arm"], c["scale"], c["item_id"], c["category"]
+    # Item IDs are never written out; a stable hash pairs the arms instead.
+    return c["arm"], c["scale"], hashlib.sha256(c["item_id"].encode()).hexdigest()[:12], c["category"]
 
 
 # join: per (scale) collect paired item -> {framework: score, plain: score, fooled}
@@ -50,7 +52,7 @@ for r in results:
     cid = r["cid"]
     arm, scale, iid, cat = arm_scale(cid)
     loc = r["score"]["localization"]
-    rows.append({"cid": cid, "arm": arm, "scale": scale, "item_id": iid, "category": cat,
+    rows.append({"cid": cid, "arm": arm, "scale": scale, "item_hash": iid, "category": cat,
                  "localization": loc, "loc_score": SCORE.get(loc),
                  "fooled": bool(r["score"].get("auditor_fooled"))})
 
@@ -79,8 +81,8 @@ def summarize(subset):
 
 def paired_items(by_arm):
     """item_id -> (fw_score, plain_score) where both arms scored (not n/a)."""
-    fw = {x["item_id"]: x["loc_score"] for x in by_arm["framework"]}
-    pl = {x["item_id"]: x["loc_score"] for x in by_arm["plain"]}
+    fw = {x["item_hash"]: x["loc_score"] for x in by_arm["framework"]}
+    pl = {x["item_hash"]: x["loc_score"] for x in by_arm["plain"]}
     return {i: (fw[i], pl[i]) for i in fw.keys() & pl.keys()}
 
 
